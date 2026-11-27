@@ -102,6 +102,34 @@ To canonicalize a short test recording with FFmpeg:
 ffmpeg -i input.wav -map_metadata -1 -ac 1 -ar 16000 -c:a pcm_s16le -fflags +bitexact .relay-poc/test.wav
 ```
 
+### Android DNS
+
+Initialize iroh's system DNS on Android before calling `Node::bind`. From the client's
+JNI setup, call `iroh::dns::install_android_jni_context` once with the process JavaVM
+and a global reference to the Android Application Context. Keep both alive for the
+process lifetime. This lets iroh resolve a private MagicDNS hostname the same way as
+the app's Android networking stack. KoelRelay uses iroh's embedded WebPKI roots to
+validate the HTTPS certificate.
+
+## Results on Apple M1 Pro
+
+The Host used the checked `ggml-large-v3-turbo-q5_0.bin` model via Metal. Request
+times include the WAV upload and UTF-8 result, measured after session admission.
+
+| Client | Path | Request | Result |
+| --- | --- | ---: | --- |
+| Two local Mac processes on the LAN IP | Direct | 1,163 ms | Human Cantonese Common Voice sample. Whisper returned 「外婆住在西營盤星鑽」. |
+| Two local Mac processes on the LAN IP | Direct | 2,294 ms | English benchmark fixture. Whisper returned “Can we move the meeting to 4 p.m. tomorrow? I'll send the agenda tonight.” |
+| Windows PC | Relay | 1,717 ms | Independent synthetic speech. “mailbox” was misheard as “male docks”. |
+| Windows PC | Relay | 1,149 ms | Second synthetic utterance. Whisper returned “7 green apples are on the kitchen table.” |
+| Android emulator on separate Mac | Relay | 1,804 ms | Android Rust client sent a prerecorded synthetic fixture. Whisper returned “The purple bicycle is beside the library.” exactly. |
+
+The Windows negative identity was admitted by the relay and rejected by the Host
+with `Unauthorized`. The initial Android Rust connection timed out before Host
+admission. It passed after the JNI DNS setup above. The emulator booted with
+`-no-audio` and its AudioRecord probe contained no intelligible speech, so live
+capture and cellular transport remain unverified.
+
 ## Cleanup
 
 Press Ctrl+C or send SIGTERM to the exact Host process. Wait for the process to close its iroh
