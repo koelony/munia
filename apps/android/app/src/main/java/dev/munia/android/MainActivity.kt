@@ -38,7 +38,6 @@ class MainActivity : Activity() {
     private val capture = Capture()
     private lateinit var preferences: VoicePreferences
     private var voicePanel: VoicePanel? = null
-    private var homeMode = VoiceMode.DICTATE
     private var backRegistered = false
     private var imeVisible = false
     private val onBack = OnBackInvokedCallback {
@@ -74,7 +73,6 @@ class MainActivity : Activity() {
         preferences = VoicePreferences(this)
         draft = savedInstanceState?.getString("draft").orEmpty()
         screen = Screen.entries.firstOrNull { it.name == savedInstanceState?.getString("screen") } ?: Screen.HOME
-        homeMode = VoiceMode.entries.firstOrNull { it.name == savedInstanceState?.getString("mode") } ?: VoiceMode.DICTATE
         root = column().apply {
             setBackgroundColor(brand.paper)
             isFocusableInTouchMode = true
@@ -126,7 +124,6 @@ class MainActivity : Activity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("draft", practice?.text?.toString() ?: draft)
         outState.putString("screen", screen.name)
-        outState.putString("mode", homeMode.name)
         super.onSaveInstanceState(outState)
     }
 
@@ -236,10 +233,10 @@ class MainActivity : Activity() {
         hero.addView(introduction, FrameLayout.LayoutParams(-1, -2))
         page.addView(hero)
         page.gap(19)
-        page.addView(control("Guides", brand.slate, brand.onSlate) { display(Screen.GUIDES) })
-        page.gap(13)
         val tryCard = card("Try voice input")
-        addVoicePractice(tryCard, homeMode, allowModeChange = true)
+        addVoicePractice(tryCard)
+        page.gap(14)
+        page.addView(control("Keyboard guides", brand.paper, brand.slate, brand.line) { display(Screen.GUIDES) })
     }
 
     private fun keyboardSetup() {
@@ -256,10 +253,9 @@ class MainActivity : Activity() {
         refreshKeyboard()
     }
 
-    private fun addVoicePractice(card: LinearLayout, mode: VoiceMode, allowModeChange: Boolean = false) {
+    private fun addVoicePractice(card: LinearLayout, mode: VoiceMode? = null) {
         val panel = VoicePanel(
             this, capture, mode,
-            chooseMode = if (allowModeChange) ({ homeMode = it }) else null,
             beforeStart = {
                 inputMethod.hideSoftInputFromWindow(root.windowToken, 0)
                 root.requestFocus()
@@ -290,29 +286,15 @@ class MainActivity : Activity() {
         heading("${mode.title} guide", if (mode == VoiceMode.DICTATE)
             "Practise dictation locally. This build records audio without producing text."
             else "Choose a target, then practise capturing speech. Translation is unavailable in this build.")
-        keyboardSetup()
-        page.gap(13)
-        if (mode == VoiceMode.TRANSLATE) {
-            val target = card("Target language")
-            val current = label(preferences.target.title, 17f, brand.slate, strong = true)
-            target.addView(current)
-            target.gap(9)
-            target.addView(control("Choose target", brand.paper, brand.slate, brand.line) {
-                chooseTarget {
-                    current.text = preferences.target.title
-                    voicePanel?.refreshTarget()
-                }
-            })
-            page.gap(13)
-        }
-        val practiceCard = card(if (mode == VoiceMode.DICTATE) "Practise dictation" else "Practise translation")
-        practiceCard.addView(label(
-            "Use the controls below, or tap the practice field and choose ${mode.title} in Munia Keyboard.", 14f, brand.soft,
-        ))
-        practiceCard.gap(10)
+        val practiceCard = card("Try recording")
         addVoicePractice(practiceCard, mode)
-        practiceCard.gap(10)
-        practice = entry("Practice field", false, draft).also(practiceCard::addView)
+        page.gap(18)
+        keyboardSetup()
+        page.gap(12)
+        val keyboardCard = card("Try Munia Keyboard")
+        keyboardCard.addView(label("Tap the field, then tap ${mode.title} on the keyboard.", 14f, brand.soft))
+        keyboardCard.gap(10)
+        practice = entry("Practice field", false, draft).also(keyboardCard::addView)
     }
 
     private fun refreshKeyboard() {
@@ -325,10 +307,11 @@ class MainActivity : Activity() {
         keyboardState?.text = when {
             selected -> "Munia Keyboard is selected."
             enabled -> "Munia is enabled. Choose it as your keyboard."
-            else -> "Enable Munia in Android settings, then choose it below."
+            else -> "Enable Munia in Android settings to use it in a text field."
         }
         keyboardState?.setTextColor(if (selected) brand.success else brand.soft)
         enableKeyboard?.visibility = if (enabled) View.GONE else View.VISIBLE
+        chooseKeyboard?.visibility = if (enabled && !selected) View.VISIBLE else View.GONE
         chooseKeyboard?.isEnabled = enabled
         chooseKeyboard?.alpha = if (enabled) 1f else 0.50f
     }
@@ -336,7 +319,7 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, grants: IntArray) {
         super.onRequestPermissionsResult(code, permissions, grants)
         if (code == MIC) {
-            if (canRecord()) voicePanel?.startRecording() else voicePanel?.permissionDenied()
+            voicePanel?.permissionResult(canRecord())
         }
     }
 
