@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import i18n from './i18n'
 import { setSiMode } from './i18n/siMode'
 import { useTauriEvents } from './hooks/useTauriEvents'
@@ -24,6 +24,10 @@ import { HomePage } from './components/HomePage'
 import { AskPanel } from './components/AskPanel'
 import { ToastContainer } from './components/Toast'
 import { ShortcutTourPrompt } from './components/ShortcutTourPrompt'
+
+const RelayPage = lazy(() =>
+  import('./components/RelayPage').then(({ RelayPage }) => ({ default: RelayPage })),
+)
 
 function CapsuleApp() {
   useTauriEvents('capsule')
@@ -93,6 +97,7 @@ function MainApp() {
   const setCorrectionRules = useAppStore((s) => s.setCorrectionRules)
   const setAccessibilityTrusted = useAppStore((s) => s.setAccessibilityTrusted)
   const setPlatformCapabilities = useAppStore((s) => s.setPlatformCapabilities)
+  const relayAvailable = useAppStore((s) => s.platformCapabilities?.relayDev)
   const setHotkeyRegistrationError = useAppStore((s) => s.setHotkeyRegistrationError)
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState(false)
@@ -174,7 +179,12 @@ function MainApp() {
 
   return (
     <MainLayout>
-      {route === 'home' && <HomePage />}
+      {(route === 'home' || (route === 'relay' && !relayAvailable)) && <HomePage />}
+      {route === 'relay' && relayAvailable && (
+        <Suspense>
+          <RelayPage />
+        </Suspense>
+      )}
       {route === 'settings' && <Settings />}
       {route === 'dictionary' && <DictionaryPage />}
       {route === 'about' && <AboutPage />}

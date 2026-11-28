@@ -1057,9 +1057,22 @@ pub fn request_accessibility_permission() -> bool {
     pipeline::request_accessibility_permission()
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopCapabilities {
+    #[serde(flatten)]
+    platform: platform::PlatformCapabilities,
+    #[cfg(feature = "relay-dev")]
+    relay_dev: bool,
+}
+
 #[tauri::command]
-pub fn get_platform_capabilities() -> platform::PlatformCapabilities {
-    platform::capabilities()
+pub fn get_platform_capabilities() -> DesktopCapabilities {
+    DesktopCapabilities {
+        platform: platform::capabilities(),
+        #[cfg(feature = "relay-dev")]
+        relay_dev: true,
+    }
 }
 
 #[tauri::command]

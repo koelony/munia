@@ -4216,6 +4216,10 @@ impl PipelineHandle {
     /// Pre-warm the active STT and LLM hosts concurrently so the next dictation can reuse TLS.
     /// Called after startup and whenever provider connection settings change.
     pub async fn pre_warm(&self) {
+        // Relay Dev contacts its configured Speech service only for an admitted WAV request.
+        if cfg!(feature = "relay-dev") {
+            return;
+        }
         let config = self.load_config().await;
 
         let stt_endpoint =

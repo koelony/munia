@@ -1,4 +1,4 @@
-import { Home, Settings, BookOpen, Info } from 'lucide-react'
+import { Home, Settings, BookOpen, Radio, Info } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useRoute, type Route } from '../../lib/router'
 import { useAppStore } from '../../stores/appStore'
@@ -28,6 +28,8 @@ const baseNavItems: NavItem[] = [
 
 /** Pinned to the bottom of the sidebar, apart from the main tabs. */
 const bottomNavItem: NavItem = { id: 'about', labelKey: 'nav.about', icon: Info }
+
+const relayNavItem: NavItem = { id: 'relay', labelKey: 'nav.relay', icon: Radio }
 
 interface Props {
   children: React.ReactNode
@@ -124,6 +126,7 @@ function ConnectionStatus() {
 
 export function MainLayout({ children }: Props) {
   const { route, navigate } = useRoute()
+  const relayAvailable = useAppStore((s) => s.platformCapabilities?.relayDev)
   const { t } = useTranslation()
 
   return (
@@ -144,6 +147,9 @@ export function MainLayout({ children }: Props) {
           {baseNavItems.map((item) => (
             <NavButton key={item.id} item={item} active={route === item.id} onSelect={navigate} />
           ))}
+          {relayAvailable && (
+            <NavButton item={relayNavItem} active={route === 'relay'} onSelect={navigate} />
+          )}
         </nav>
 
         <div className="flex-1" />
@@ -154,7 +160,7 @@ export function MainLayout({ children }: Props) {
       <main className="content-surface flex min-w-0 flex-1 flex-col">
         {/* Keeps page content below the drag strip. */}
         <div className="h-7 flex-none" aria-hidden="true" />
-        <AccessibilityBanner />
+        {(route !== 'relay' || !relayAvailable) && <AccessibilityBanner />}
         <div className="relative isolate min-h-0 flex-1">
           {route !== 'about' && <HomeScenery />}
           {children}

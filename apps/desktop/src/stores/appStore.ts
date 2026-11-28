@@ -261,6 +261,7 @@ export interface PlatformCapabilities {
   globalHotkeyReliable: boolean
   keyboardOutputReliable: boolean
   clipboardAutoPasteReliable: boolean
+  relayDev?: boolean
 }
 
 export interface ContextProfileSummary {
