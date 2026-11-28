@@ -1,9 +1,36 @@
 {
+  "relay": {
+    "subtitle": "別のデバイスから、このMacで選択した音声認識設定を使います。",
+    "host": "Relayホスト",
+    "lanSocket": "MacのWi-FiアドレスとUDPポート",
+    "statusError": "Relayの状態を取得できませんでした。",
+    "changeError": "Relayを更新できませんでした。",
+    "connect": "デバイスを接続",
+    "connectHelp": "同じWi-Fiに接続し、QRコードを読み取るか、設定をクライアントに貼り付けます。下の欄でデバイスの公開エンドポイントIDを承認してください。",
+    "connectionConfig": "接続設定",
+    "qrAlt": "スキャンしてRelay接続を追加",
+    "qrError": "QRコードを作成できませんでした。下の設定テキストを使ってください。",
+    "copy": "設定をコピー",
+    "copied": "コピー済み",
+    "copyError": "コピーできませんでした。下のテキストを選択してコピーしてください。",
+    "approvedDevices": "承認済みのデバイス",
+    "approveHelp": "信頼できるデバイスに表示されている公開エンドポイントIDを追加します。",
+    "noDevices": "承認済みのデバイスはまだありません。",
+    "peerId": "デバイスの公開エンドポイントID",
+    "approve": "デバイスを承認",
+    "states": {
+      "working": "更新中…",
+      "running": "Wi-Fiで稼働中",
+      "off": "オフ",
+      "error": "エラー"
+    }
+  },
   "app": {
     "name": "{{appName}}",
     "tagline": "AI 音声入力"
   },
   "nav": {
+    "relay": "Relay",
     "home": "ホーム",
     "ask": "質問",
     "settings": "設定",

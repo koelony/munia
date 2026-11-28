@@ -30,7 +30,9 @@ def main():
     parser.add_argument("--identity", type=Path, required=True)
     args = parser.parse_args()
 
-    if not 0 < args.port < 65536 or args.bind_ip.is_unspecified or args.bind_ip.is_multicast:
+    private_subnets = tuple(ipaddress.IPv4Network(net) for net in
+                            ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+    if not 0 < args.port < 65536 or not any(args.bind_ip in net for net in private_subnets):
         parser.error("expected a concrete LAN socket")
     if len(args.client_id) != 64 or any(c not in "0123456789abcdef" for c in args.client_id):
         parser.error("expected a full lowercase hex client Endpoint ID")
@@ -79,16 +81,25 @@ def main():
         dest / "settings.json",
         {"app_config": config, "onboarding_completed": original.get("onboarding_completed", False)},
     )
-    save_private_json(
-        dest / "relay-host.json",
-        {
-            "bind": f"{args.bind_ip}:{args.port}",
-            "identity": str(dev_identity),
-            "allowed_client": args.client_id,
-            "speech_preset_id": source_id,
-        },
+    relay_path = dest / "relay-host.json"
+    try:
+        relay = json.loads(relay_path.read_text())
+    except FileNotFoundError:
+        relay = {}
+    previously_approved = set(relay.get("allowed_clients", []))
+    legacy_client = relay.pop("allowed_client", None)
+    if legacy_client:
+        previously_approved.add(legacy_client)
+    previously_approved.add(args.client_id)
+    relay.setdefault("enabled", False)
+    relay.update(
+        bind=f"{args.bind_ip}:{args.port}",
+        identity=str(dev_identity),
+        allowed_clients=sorted(previously_approved),
+        speech_preset_id=source_id,
     )
-    print("Copied app settings with active PC Speech and paired one LAN client.")
+    save_private_json(relay_path, relay)
+    print("Copied app settings with active PC Speech and approved the specified LAN client.")
 
 
 if __name__ == "__main__":

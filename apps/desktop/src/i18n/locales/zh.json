@@ -1,9 +1,36 @@
 {
+  "relay": {
+    "subtitle": "从其他设备使用这台 Mac 选定的语音识别预设。",
+    "host": "Relay 主机",
+    "lanSocket": "Mac 的 Wi-Fi 地址和 UDP 端口",
+    "statusError": "无法读取 Relay 状态。",
+    "changeError": "无法更新 Relay。",
+    "connect": "连接设备",
+    "connectHelp": "连接同一 Wi-Fi 后，扫描二维码或将配置粘贴到客户端。然后在下方批准设备的公开 Endpoint ID。",
+    "connectionConfig": "连接配置",
+    "qrAlt": "扫描以导入 Relay 连接",
+    "qrError": "无法生成二维码，请使用下方的配置文本。",
+    "copy": "复制配置",
+    "copied": "已复制",
+    "copyError": "复制失败，请选择并复制下方的文本。",
+    "approvedDevices": "已批准设备",
+    "approveHelp": "添加受信任设备上显示的公开 Endpoint ID。",
+    "noDevices": "尚未批准任何设备。",
+    "peerId": "设备的公开 Endpoint ID",
+    "approve": "批准设备",
+    "states": {
+      "working": "正在更新…",
+      "running": "正在 Wi-Fi 上运行",
+      "off": "已关闭",
+      "error": "错误"
+    }
+  },
   "app": {
     "name": "{{appName}}",
     "tagline": "AI 语音输入"
   },
   "nav": {
+    "relay": "Relay",
     "home": "首页",
     "ask": "问答",
     "settings": "设置",

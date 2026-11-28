@@ -1,9 +1,36 @@
 {
+  "relay": {
+    "subtitle": "Use this Mac’s selected Speech preset from another device.",
+    "host": "Relay Host",
+    "lanSocket": "Mac Wi-Fi address and UDP port",
+    "states": {
+      "working": "Updating…",
+      "running": "Running on Wi-Fi",
+      "off": "Off",
+      "error": "Error"
+    },
+    "statusError": "Could not read Relay status.",
+    "changeError": "Could not update Relay.",
+    "connect": "Connect a device",
+    "connectHelp": "On the same Wi-Fi, scan the QR code or paste this configuration into the client. Approve its public Endpoint ID below.",
+    "connectionConfig": "Connection configuration",
+    "qrAlt": "Scan to import this Relay connection",
+    "qrError": "Could not create the QR code. Use the configuration text below.",
+    "copy": "Copy configuration",
+    "copied": "Copied",
+    "copyError": "Could not copy. Select and copy the text below.",
+    "approvedDevices": "Approved devices",
+    "approveHelp": "Add the public Endpoint ID shown on a device you trust.",
+    "noDevices": "No devices approved yet.",
+    "peerId": "Device public Endpoint ID",
+    "approve": "Approve device"
+  },
   "app": {
     "name": "{{appName}}",
     "tagline": "AI Voice Input"
   },
   "nav": {
+    "relay": "Relay",
     "home": "Home",
     "ask": "Ask",
     "settings": "Settings",

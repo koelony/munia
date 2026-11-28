@@ -1,55 +1,350 @@
 use std::{
     collections::HashSet,
-    net::SocketAddr,
+    fs,
+    io::{self, Write},
+    net::{SocketAddr, SocketAddrV4},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::Arc,
 };
 
 use anyhow::{anyhow, ensure, Context, Result};
-use koel_connect::{EndpointId, HandlerError, Host, Node, Transport};
-use serde::Deserialize;
+use koel_connect::{EndpointId, HandlerError, Host, Node, SecretKey, Transport};
+use serde::{Deserialize, Serialize};
 use tauri::Manager;
+use tokio::sync::Mutex;
 
 use crate::{
     credentials::{resolve_stt_config_secret, SystemCredentialVault},
     relay_wav::{canonical_pcm, read_identity, SAMPLE_RATE},
-    storage::{AppConfig, SpeechProviderKind},
+    storage::{AppConfig, ConfigManager, SpeechProviderKind},
     stt::{provider_for_preset, SttConfig},
     timing::UploadProbe,
 };
 
 pub const BUNDLE_ID: &str = "dev.oratype.mac.relay-dev";
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
 struct Settings {
-    bind: SocketAddr,
-    identity: PathBuf,
-    allowed_client: EndpointId,
-    speech_preset_id: String,
+    enabled: Option<bool>,
+    bind: Option<SocketAddr>,
+    identity: Option<PathBuf>,
+    #[serde(skip_serializing)]
+    allowed_client: Option<EndpointId>,
+    allowed_clients: HashSet<EndpointId>,
+    speech_preset_id: Option<String>,
 }
 
-struct RunningHost(Mutex<Option<Host>>);
+impl Settings {
+    fn load(path: &Path) -> Result<Self> {
+        let bytes = match fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(error) => return Err(error.into()),
+        };
+        let mut settings: Self = serde_json::from_slice(&bytes)?;
+        // The Xperia POC had one approved client and always started on launch.
+        if let Some(client) = settings.allowed_client.take() {
+            settings.allowed_clients.insert(client);
+            settings.enabled.get_or_insert(true);
+        }
+        Ok(settings)
+    }
 
-pub async fn start(app: &tauri::AppHandle, data_dir: &Path, config: &AppConfig) -> Result<()> {
+    fn save(&self, path: &Path) -> Result<()> {
+        let mut file =
+            tempfile::NamedTempFile::new_in(path.parent().context("settings directory")?)?;
+        serde_json::to_writer_pretty(&mut file, self)?;
+        file.as_file().sync_all()?;
+        file.persist(path)?;
+        Ok(())
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    running: bool,
+    error: Option<String>,
+    bind: Option<SocketAddr>,
+    approved_clients: Vec<String>,
+    connection_config: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ConnectionConfig {
+    version: u8,
+    transport: &'static str,
+    locator: SocketAddr,
+    host_endpoint_id: String,
+}
+
+struct Runtime {
+    settings: Settings,
+    readable: bool,
+    host: Option<Host>,
+    error: Option<String>,
+}
+
+impl Runtime {
+    fn status(&self) -> Status {
+        let mut approved_clients: Vec<_> = self
+            .settings
+            .allowed_clients
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        approved_clients.sort_unstable();
+        let connection_config =
+            self.host
+                .as_ref()
+                .zip(self.settings.bind)
+                .and_then(|(host, locator)| {
+                    serde_json::to_string(&ConnectionConfig {
+                        version: 1,
+                        transport: "lan",
+                        locator,
+                        host_endpoint_id: host.addr().id.to_string(),
+                    })
+                    .ok()
+                });
+        Status {
+            running: self.host.is_some(),
+            error: self.error.clone(),
+            bind: self.settings.bind,
+            approved_clients,
+            connection_config,
+        }
+    }
+
+    async fn stop(&mut self) -> Result<()> {
+        if let Some(host) = self.host.take() {
+            host.shutdown()
+                .await
+                .map_err(|_| anyhow!("Could not shut down the Relay Host"))?;
+        }
+        Ok(())
+    }
+
+    async fn start(&mut self, data_dir: &Path, config: &AppConfig) {
+        match bind_host(data_dir, &self.settings, config).await {
+            Ok(host) => {
+                self.host = Some(host);
+                self.error = None;
+            }
+            Err(error) => self.error = Some(error.to_string()),
+        }
+    }
+}
+
+pub struct RelayHost {
+    data_dir: PathBuf,
+    settings_file: PathBuf,
+    runtime: Mutex<Runtime>,
+}
+
+impl RelayHost {
+    fn new(data_dir: PathBuf) -> Self {
+        let settings_file = data_dir.join("relay-host.json");
+        let loaded = Settings::load(&settings_file);
+        let readable = loaded.is_ok();
+        Self {
+            data_dir,
+            settings_file,
+            runtime: Mutex::new(Runtime {
+                settings: loaded.unwrap_or_default(),
+                readable,
+                host: None,
+                error: (!readable).then(|| "Could not read the saved Relay settings".to_string()),
+            }),
+        }
+    }
+
+    async fn set_enabled(&self, enable: bool, bind: String, config: &AppConfig) -> Result<Status> {
+        let mut runtime = self.runtime.lock().await;
+        ensure!(runtime.readable, "Could not read the saved Relay settings");
+        if enable && runtime.host.is_some() {
+            return Ok(runtime.status());
+        }
+
+        let mut next = runtime.settings.clone();
+        next.enabled = Some(enable);
+        if enable {
+            next.bind = Some(parse_lan_socket(&bind)?);
+            if next.speech_preset_id.is_none() {
+                let preset = config.active_speech_preset();
+                ensure!(
+                    preset.id == config.active_speech_preset_id
+                        && preset.kind == SpeechProviderKind::OpenaiCompatible,
+                    "Select the intended OpenAI-compatible Speech preset in Settings first"
+                );
+                crate::stt::config::build_whisper_config(preset)
+                    .map_err(|_| anyhow!("Complete the Speech preset in Settings first"))?;
+                next.speech_preset_id = Some(preset.id.clone());
+            }
+        }
+        if enable {
+            match bind_host(&self.data_dir, &next, config).await {
+                Ok(host) if next.save(&self.settings_file).is_ok() => {
+                    runtime.settings = next;
+                    runtime.host = Some(host);
+                    runtime.error = None;
+                }
+                Ok(host) => {
+                    let _ = host.shutdown().await;
+                    runtime.error = Some("Could not save the Relay settings".to_string());
+                }
+                Err(error) => runtime.error = Some(error.to_string()),
+            }
+        } else {
+            let saved = next.save(&self.settings_file);
+            if saved.is_ok() {
+                runtime.settings = next;
+            }
+            let stopped = runtime.stop().await;
+            runtime.error = if saved.is_err() {
+                Some("Relay stopped, but its Off preference could not be saved".to_string())
+            } else {
+                stopped.err().map(|error| error.to_string())
+            };
+        }
+        Ok(runtime.status())
+    }
+
+    async fn approve(&self, client: EndpointId, config: &AppConfig) -> Result<Status> {
+        let mut runtime = self.runtime.lock().await;
+        ensure!(runtime.readable, "Could not read the saved Relay settings");
+        let mut next = runtime.settings.clone();
+        if !next.allowed_clients.insert(client) {
+            return Ok(runtime.status());
+        }
+        next.save(&self.settings_file)
+            .map_err(|_| anyhow!("Could not save the approved device"))?;
+        runtime.settings = next;
+        if runtime.host.is_some() {
+            if let Err(error) = runtime.stop().await {
+                runtime.error = Some(error.to_string());
+            } else {
+                runtime.start(&self.data_dir, config).await;
+            }
+        }
+        Ok(runtime.status())
+    }
+}
+
+pub async fn init(app: &tauri::AppHandle, data_dir: PathBuf, config: &AppConfig) {
+    let relay = RelayHost::new(data_dir);
+    {
+        let mut runtime = relay.runtime.lock().await;
+        if runtime.settings.enabled == Some(true) {
+            runtime.start(&relay.data_dir, config).await;
+        }
+    }
+    app.manage(relay);
+}
+
+pub fn stop(app: &tauri::AppHandle) {
+    if let Some(relay) = app.try_state::<RelayHost>() {
+        tauri::async_runtime::block_on(async {
+            let _ = relay.runtime.lock().await.stop().await;
+        });
+    }
+}
+
+#[tauri::command]
+pub async fn relay_status(relay: tauri::State<'_, RelayHost>) -> Result<Status, String> {
+    Ok(relay.runtime.lock().await.status())
+}
+
+#[tauri::command]
+pub async fn set_relay_enabled(
+    relay: tauri::State<'_, RelayHost>,
+    config: tauri::State<'_, ConfigManager>,
+    enabled: bool,
+    bind: String,
+) -> Result<Status, String> {
+    let config = config
+        .load()
+        .await
+        .map_err(|_| "Could not read Speech settings")?;
+    relay
+        .set_enabled(enabled, bind, &config)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn approve_relay_client(
+    relay: tauri::State<'_, RelayHost>,
+    config: tauri::State<'_, ConfigManager>,
+    endpoint_id: String,
+) -> Result<Status, String> {
+    let value = endpoint_id.trim().to_ascii_lowercase();
+    let client = parse_endpoint_id(&value).map_err(|error| error.to_string())?;
+    let config = config
+        .load()
+        .await
+        .map_err(|_| "Could not read Speech settings")?;
+    relay
+        .approve(client, &config)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+fn parse_endpoint_id(value: &str) -> Result<EndpointId> {
     ensure!(
-        app.config().identifier == BUNDLE_ID,
-        "Relay Dev requires its own bundle ID"
+        value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()),
+        "Enter the device’s 64-character public Endpoint ID"
     );
-    let settings: Settings = serde_json::from_slice(
-        &std::fs::read(data_dir.join("relay-host.json")).context("read Relay Dev pairing")?,
-    )
-    .context("parse Relay Dev pairing")?;
-    let ip = settings.bind.ip();
+    value
+        .parse()
+        .map_err(|_| anyhow!("Enter a valid public Endpoint ID"))
+}
+
+fn parse_lan_socket(value: &str) -> Result<SocketAddr> {
+    let socket: SocketAddrV4 = value.trim().parse().map_err(|_| {
+        anyhow!("Enter a Wi-Fi IPv4 address and UDP port, such as 192.168.1.20:42179")
+    })?;
     ensure!(
-        !ip.is_unspecified() && !ip.is_multicast() && settings.bind.port() != 0,
-        "Relay Dev requires a concrete LAN address and port"
+        socket.ip().is_private() && socket.port() != 0,
+        "Use a private Wi-Fi IPv4 address and a nonzero UDP port"
     );
-    let secret = read_identity(&settings.identity)?;
+    Ok(SocketAddr::V4(socket))
+}
+
+fn load_or_create_identity(path: &Path) -> Result<SecretKey> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => return read_identity(path),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    let key = SecretKey::generate();
+    let mut file = tempfile::NamedTempFile::new_in(path.parent().context("identity directory")?)?;
+    file.write_all(&key.to_bytes())?;
+    file.as_file().sync_all()?;
+    match file.persist_noclobber(path) {
+        Ok(_) => Ok(key),
+        Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => read_identity(path),
+        Err(error) => Err(error.into()),
+    }
+}
+
+async fn bind_host(data_dir: &Path, settings: &Settings, config: &AppConfig) -> Result<Host> {
+    let bind = settings
+        .bind
+        .context("Enter the Mac’s Wi-Fi IPv4 address and UDP port")?;
+    let bind = parse_lan_socket(&bind.to_string())?;
+    let identity = settings
+        .identity
+        .clone()
+        .unwrap_or_else(|| data_dir.join("relay-host.key"));
+    let secret = load_or_create_identity(&identity)
+        .map_err(|_| anyhow!("Could not access the private Host identity"))?;
     let preset = config.active_speech_preset().clone();
     ensure!(
         preset.id == config.active_speech_preset_id
-            && preset.id == settings.speech_preset_id
+            && settings.speech_preset_id.as_deref() == Some(preset.id.as_str())
             && preset.kind == SpeechProviderKind::OpenaiCompatible,
         "The copied PC Speech preset must be active"
     );
@@ -66,18 +361,13 @@ pub async fn start(app: &tauri::AppHandle, data_dir: &Path, config: &AppConfig) 
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|_| anyhow!("Unable to prepare PC Speech HTTP client"))?;
-    let node = Node::bind(
-        secret,
-        Transport::Lan {
-            bind: settings.bind,
-        },
-    )
-    .await
-    .map_err(|_| anyhow!("Unable to bind the Relay Dev LAN socket"))?;
+    let node = Node::bind(secret, Transport::Lan { bind })
+        .await
+        .map_err(|_| anyhow!("Unable to bind the Relay Dev LAN socket"))?;
     let preset = Arc::new(preset);
     let stt_config = Arc::new(stt_config);
     let inference = Arc::new(tokio::sync::Semaphore::new(1));
-    let host = node.serve(HashSet::from([settings.allowed_client]), move |peer, wav| {
+    let host = node.serve(settings.allowed_clients.clone(), move |peer, wav| {
         let preset = Arc::clone(&preset);
         let stt_config = Arc::clone(&stt_config);
         let inference = Arc::clone(&inference);
@@ -106,16 +396,207 @@ pub async fn start(app: &tauri::AppHandle, data_dir: &Path, config: &AppConfig) 
             answer.map(|text| text.unwrap_or_default().into_bytes()).map_err(|_| HandlerError)
         }
     });
-    tracing::info!(host = %host.addr().id, bind = %settings.bind, "Relay Dev LAN ready");
-    app.manage(RunningHost(Mutex::new(Some(host))));
-    Ok(())
+    tracing::info!(host = %host.addr().id, %bind, "Relay Dev LAN ready");
+    Ok(host)
 }
 
-pub fn stop(app: &tauri::AppHandle) {
-    if let Some(state) = app.try_state::<RunningHost>() {
-        let host = state.0.lock().unwrap_or_else(|e| e.into_inner()).take();
-        if let Some(host) = host {
-            let _ = tauri::async_runtime::block_on(host.shutdown());
+#[cfg(test)]
+mod tests {
+    use std::{
+        io::{BufRead, BufReader, Read},
+        net::{Ipv4Addr, TcpListener, UdpSocket},
+        time::Duration,
+    };
+
+    use koel_connect::{EndpointAddr, Error, Path as NetworkPath};
+
+    use super::*;
+    use crate::{
+        storage::SpeechPreset,
+        stt::{silence::pcm_tone, whisper_compat::WhisperCompatProvider},
+    };
+
+    #[test]
+    fn preserves_legacy_pairing_and_fresh_settings_are_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("relay-host.json");
+        assert_ne!(Settings::load(&path).unwrap().enabled, Some(true));
+
+        let peer = SecretKey::generate().public();
+        fs::write(
+            &path,
+            serde_json::to_vec(&serde_json::json!({
+                "bind": "192.168.1.20:42179",
+                "identity": "/test/host.key",
+                "allowed_client": peer,
+                "speech_preset_id": "existing-pc"
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let old = Settings::load(&path).unwrap();
+        assert_eq!(old.enabled, Some(true));
+        assert!(old.allowed_clients.contains(&peer));
+        assert_eq!(old.identity.as_deref(), Some(Path::new("/test/host.key")));
+        assert_eq!(old.speech_preset_id.as_deref(), Some("existing-pc"));
+        for invalid in [
+            "0.0.0.0:42179",
+            "127.0.0.1:42179",
+            "8.8.8.8:42179",
+            "192.168.1.20:0",
+        ] {
+            assert!(parse_lan_socket(invalid).is_err());
         }
+    }
+
+    // This uses the Mac's own Wi-Fi IP for iroh and a separate loopback-only HTTP stub for speech.
+    #[tokio::test]
+    #[ignore = "requires MUNIA_TEST_LAN_IP pointing to this Mac’s private Wi-Fi interface"]
+    async fn lan_lifecycle_admission_and_local_speech() {
+        let ip: Ipv4Addr = std::env::var("MUNIA_TEST_LAN_IP").unwrap().parse().unwrap();
+        let reserved = UdpSocket::bind((ip, 0)).unwrap();
+        let bind = reserved.local_addr().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let stub = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let stub_url = format!("http://{}/v1", stub.local_addr().unwrap());
+        let mut preset =
+            SpeechPreset::server("relay-local-test", "Local stub", &stub_url, "test-only");
+        preset.language = "en".to_string();
+        let config = AppConfig {
+            active_speech_preset_id: preset.id.clone(),
+            speech_presets: vec![preset],
+            ..AppConfig::default()
+        };
+
+        let relay = RelayHost::new(dir.path().to_path_buf());
+        assert!(!relay.runtime.lock().await.status().running);
+        let blocked = relay
+            .set_enabled(true, bind.to_string(), &config)
+            .await
+            .unwrap();
+        assert!(!blocked.running);
+        assert!(blocked.error.is_some());
+        assert!(blocked.connection_config.is_none());
+        drop(reserved);
+
+        let first = relay
+            .set_enabled(true, bind.to_string(), &config)
+            .await
+            .unwrap();
+        assert!(first.running, "{:?}", first.error);
+        let payload = first.connection_config.unwrap();
+        let json: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(json.as_object().unwrap().len(), 4);
+        assert_eq!(json["version"], 1);
+        assert_eq!(json["transport"], "lan");
+        assert_eq!(json["locator"], bind.to_string());
+        let host = parse_endpoint_id(json["hostEndpointId"].as_str().unwrap()).unwrap();
+        let target = EndpointAddr::new(host).with_ip_addr(bind);
+
+        let key = SecretKey::generate();
+        let client_id = key.public();
+        let client = Node::bind(
+            key,
+            Transport::Lan {
+                bind: SocketAddr::from((ip, 0)),
+            },
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            client.connect(target.clone()).await,
+            Err(Error::Unauthorized)
+        ));
+        let approved = relay.approve(client_id, &config).await.unwrap();
+        assert!(approved.running);
+        assert_eq!(approved.approved_clients, [client_id.to_string()]);
+        assert_eq!(
+            approved.connection_config.as_deref(),
+            Some(payload.as_str())
+        );
+
+        let mut session = client.connect(target.clone()).await.unwrap();
+        assert_eq!(session.selected_path(), Some(NetworkPath::Direct));
+        let reply = tokio::task::spawn_blocking(move || serve_speech_stub(stub));
+        let mut pcm = vec![0; 16_000];
+        pcm.extend(pcm_tone(0.3, 2.0, SAMPLE_RATE));
+        pcm.extend(vec![0; 16_000]);
+        let wav = WhisperCompatProvider::build_wav(&pcm, SAMPLE_RATE);
+        let text = session.request(&wav).await.unwrap();
+        assert_eq!(text, b"The local speech test passed.");
+        reply.await.unwrap();
+
+        let stopped = relay
+            .set_enabled(false, String::new(), &config)
+            .await
+            .unwrap();
+        assert!(!stopped.running);
+        assert!(stopped.error.is_none());
+        assert!(stopped.connection_config.is_none());
+        assert_eq!(
+            Settings::load(&relay.settings_file).unwrap().enabled,
+            Some(false)
+        );
+        // The UDP port must actually be free after stop.
+        drop(UdpSocket::bind(bind).unwrap());
+        let restarted = relay
+            .set_enabled(true, bind.to_string(), &config)
+            .await
+            .unwrap();
+        assert!(restarted.running);
+        assert_eq!(
+            restarted.connection_config.as_deref(),
+            Some(payload.as_str())
+        );
+        let admitted = client.connect(target).await.unwrap();
+        assert_eq!(admitted.selected_path(), Some(NetworkPath::Direct));
+        drop(admitted);
+        client.close().await;
+        relay
+            .set_enabled(false, String::new(), &config)
+            .await
+            .unwrap();
+    }
+
+    fn serve_speech_stub(stub: TcpListener) {
+        stub.set_nonblocking(true).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        let mut stream = loop {
+            match stub.accept() {
+                Ok((stream, _)) => break stream,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "local Speech request never arrived"
+                    );
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => panic!("local Speech accept failed: {error}"),
+            }
+        };
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let mut reader = BufReader::new(&mut stream);
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        assert!(line.starts_with("POST /v1/audio/transcriptions "));
+        let mut length = None;
+        loop {
+            line.clear();
+            assert!(reader.read_line(&mut line).unwrap() > 0);
+            if line == "\r\n" {
+                break;
+            }
+            if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                length = Some(value.trim().parse::<usize>().unwrap());
+            }
+        }
+        let mut body = vec![0; length.unwrap()];
+        reader.read_exact(&mut body).unwrap();
+        assert!(body.windows(4).any(|bytes| bytes == b"RIFF"));
+        assert!(body.windows(9).any(|bytes| bytes == b"test-only"));
+        let answer = r#"{"text":"The local speech test passed."}"#;
+        write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len()).unwrap();
     }
 }
