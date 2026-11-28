@@ -2,6 +2,7 @@ package dev.munia.android
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -17,10 +18,12 @@ class RelayQrActivity : Activity() {
     private lateinit var scanner: DecoratedBarcodeView
     private var previewActive = false
 
+    override fun attachBaseContext(base: Context) = super.attachBaseContext(base.withVoiceAppearance())
+
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         if (!packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
-            fail("No camera available. Paste the pairing JSON instead.")
+            fail("No camera available. Paste the pairing details instead.")
             return
         }
 
@@ -49,7 +52,7 @@ class RelayQrActivity : Activity() {
                 override fun previewStopped() = Unit
                 override fun cameraClosed() = Unit
                 override fun cameraError(error: Exception) {
-                    if (previewActive && !isFinishing) fail("Could not open the camera. Try again or paste the pairing JSON.")
+                    if (previewActive && !isFinishing) fail("Could not open the camera. Try again or paste the pairing details.")
                 }
             })
             decodeSingle { result ->
@@ -84,7 +87,7 @@ class RelayQrActivity : Activity() {
         super.onRequestPermissionsResult(code, permissions, grants)
         if (code != CAMERA_PERMISSION) return
         if (cameraGranted()) resumePreview()
-        else fail("Camera permission was denied. Paste the pairing JSON instead.")
+        else fail("Camera permission was denied. Paste the pairing details instead.")
     }
 
     private fun resumePreview() {
