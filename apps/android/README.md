@@ -16,14 +16,26 @@ The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. Its package is
 `dev.munia.android`, with Android 13 (API 33) as the minimum and API 36 as the
 target. Desktop build tooling is independent of Android.
 
-On the Munia home screen, select **Enable Munia** to open Android's input
-method settings, enable **Munia Keyboard**, then select **Choose Munia Keyboard**
-to switch. Focus **Practice field** to try the keyboard. **Test microphone** in
-the app and **Dictate** on the keyboard request Android microphone permission and
-start channel-mono PCM16 capture at 16 kHz. Stop with the same control or wait for
-the 15-second limit. The capture is memory-only, encoded as a canonical WAV with a
-44-byte header, and discarded when the Activity or input view loses visibility
-during capture. Dictate is unavailable for password and non-text fields.
+## App and voice keyboard
+
+**Home → Guides** opens replayable Dictate and Translate tutorials. Each guide
+can open Android's keyboard settings, open the system picker, and practise
+recording in the app or in a text field with Munia Keyboard. The IME is
+voice-only. Pick **Dictate** or **Translate**, start capture, then stop or
+cancel. Tap the globe for Android's next input method, or hold for the system
+picker. If Android has no next choice, the globe opens the picker.
+
+**Settings** stores the System, Light or Dark appearance for both surfaces.
+**Translation languages** stores the default target and language bookmarks
+by locale tag, independently of the input method and OS locale. The
+Translate practice and keyboard show the selected target. **About** links to
+the public project and its resources.
+
+The app and keyboard request Android microphone permission when recording is
+requested. Capture is mono PCM16 at 16 kHz and stops after at most 15 seconds.
+Audio stays in memory and is discarded when the surface closes during capture.
+Password and non-text fields offer the input-method control without recording.
+Dictate and Translate currently produce no text.
 
 ## Speech setup
 
@@ -34,8 +46,9 @@ during capture. Dictate is unavailable for password and non-text fields.
   that the Android whisper.cpp runtime is available.
 - **Relay devices** accepts a pairing QR from the desktop or pasted desktop
   JSON. **Scan QR code** asks for camera access when needed and reads QR frames
-  on device with ZXing, without a Play Services dependency. Use **Paste** if the
-  camera is unavailable. Both inputs validate the same version 1 LAN format,
+  on device with ZXing, without a Play Services dependency. Use the text field if the
+  camera is unavailable. Paste into the text field using Android's edit menu,
+  then tap **Import**. Both inputs validate the same version 1 LAN format,
   private IPv4 address, UDP port and 64-digit hexadecimal Host Endpoint ID.
   The following is an example pairing object with a placeholder endpoint ID:
 
