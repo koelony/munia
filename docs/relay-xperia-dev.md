@@ -60,6 +60,10 @@ its LAN endpoint during app exit.
 - The paired physical Xperia sent a 183,724-byte WAV over the LAN to the Dev app.
   The configured PC Speech provider completed in 289 ms and returned 22 UTF-8
   transcript bytes. These measurements come from the Dev Host.
+- A second recording from the Xperia microphone captured 6.500 seconds. The
+  Android app reported `Some(Direct)` and displayed the transcript after
+  713 ms. The matching 208,044-byte WAV reached Munia Dev, where PC Speech
+  completed in 325 ms and returned 33 UTF-8 bytes.
 - A Mac client using a different Endpoint ID received `Unauthorized` before
   uploading any audio.
 - The Dev bundle build, ad-hoc signature verification, formatting check and both
