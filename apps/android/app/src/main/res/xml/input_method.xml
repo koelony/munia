@@ -1,0 +1,6 @@
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="dev.munia.android.MainActivity">
+    <subtype android:label="@string/keyboard_subtype"
+        android:imeSubtypeLocale="en_US" android:languageTag="en-US"
+        android:imeSubtypeMode="keyboard" android:isAsciiCapable="true" />
+</input-method>
