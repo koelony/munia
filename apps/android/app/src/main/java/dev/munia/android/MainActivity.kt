@@ -40,6 +40,7 @@ class MainActivity : Activity() {
     private var voicePanel: VoicePanel? = null
     private var homeMode = VoiceMode.DICTATE
     private var backRegistered = false
+    private var imeVisible = false
     private val onBack = OnBackInvokedCallback {
         display(when (screen) {
             Screen.SPEECH, Screen.LANGUAGES -> Screen.SETTINGS
@@ -80,6 +81,8 @@ class MainActivity : Activity() {
             setOnApplyWindowInsetsListener { view, insets ->
                 val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 val keyboard = insets.getInsets(WindowInsets.Type.ime())
+                imeVisible = insets.isVisible(WindowInsets.Type.ime())
+                updateBackCallback()
                 view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, keyboard.bottom))
                 insets
             }
@@ -141,13 +144,7 @@ class MainActivity : Activity() {
         relayError = null
         inputMethod.hideSoftInputFromWindow(root.windowToken, 0)
         screen = next
-        if (next == Screen.HOME && backRegistered) {
-            onBackInvokedDispatcher.unregisterOnBackInvokedCallback(onBack)
-            backRegistered = false
-        } else if (next != Screen.HOME && !backRegistered) {
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, onBack)
-            backRegistered = true
-        }
+        updateBackCallback()
         root.removeAllViews()
         root.addView(toolbar())
         scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false }
@@ -165,6 +162,17 @@ class MainActivity : Activity() {
             Screen.TRANSLATE_GUIDE -> guide(VoiceMode.TRANSLATE)
         }
         root.requestFocus()
+    }
+
+    private fun updateBackCallback() {
+        val needed = screen != Screen.HOME && !imeVisible
+        if (needed == backRegistered) return
+        if (needed) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, onBack)
+        } else {
+            onBackInvokedDispatcher.unregisterOnBackInvokedCallback(onBack)
+        }
+        backRegistered = needed
     }
 
     private fun toolbar() = column().apply {
