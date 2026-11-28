@@ -24,6 +24,10 @@ pub mod pipeline;
 pub mod platform;
 pub mod readiness;
 pub mod recording_deadline;
+#[cfg(feature = "relay-dev")]
+mod relay_host;
+#[cfg(feature = "relay-poc")]
+pub mod relay_wav;
 pub mod rename_migration;
 pub mod search_server;
 pub mod selection;
@@ -1263,8 +1267,10 @@ pub(crate) const APP_NAME: &str = "Munia Dev";
 /// writes to its own folder, so its log never mixes with the release app's.
 #[cfg(all(target_os = "macos", not(feature = "dev-build")))]
 const LOG_FOLDER: &str = "OraType";
-#[cfg(all(target_os = "macos", feature = "dev-build"))]
+#[cfg(all(target_os = "macos", feature = "dev-build", not(feature = "relay-dev")))]
 const LOG_FOLDER: &str = "OraType Dev";
+#[cfg(all(target_os = "macos", feature = "relay-dev"))]
+const LOG_FOLDER: &str = "Munia Dev Relay";
 
 /// Where the log file lives: `~/Library/Logs/OraType/oratype.log` on macOS (open it with
 /// Console.app or any editor). The log holds timings, sizes and errors only, never dictated text.
@@ -1307,6 +1313,9 @@ fn init_logging() {
     use tracing_subscriber::layer::SubscriberExt;
     use tracing_subscriber::util::SubscriberInitExt;
 
+    #[cfg(feature = "relay-dev")]
+    let filter = EnvFilter::new("off,oratype_lib::relay_host=info");
+    #[cfg(not(feature = "relay-dev"))]
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
         EnvFilter::new(
             "info,oratype_lib=debug,hyper_util=warn,reqwest=warn,tao=warn,whisper_rs=warn",
@@ -1340,7 +1349,9 @@ pub fn run() {
     init_logging();
 
     // Move Typelite's folders before anything reads them. Keep the installed bundle path.
-    rename_migration::run();
+    if !cfg!(feature = "relay-dev") {
+        rename_migration::run();
+    }
 
     #[cfg(target_os = "linux")]
     log_linux_launch_diagnostics(xinitthreads_status);
@@ -1381,6 +1392,10 @@ pub fn run() {
             restore_main_window(app);
         }))
         .setup(|app| {
+            #[cfg(feature = "relay-dev")]
+            if app.config().identifier != relay_host::BUNDLE_ID {
+                return Err(anyhow::anyhow!("Relay Dev requires its own bundle ID").into());
+            }
             // Open devtools only when the "devtools" feature is explicitly enabled
             #[cfg(feature = "devtools")]
             {
@@ -1437,7 +1452,15 @@ pub fn run() {
             // Load initial config to get hotkey
             let mut initial_config =
                 tauri::async_runtime::block_on(config_manager.load()).unwrap_or_default();
-            sync_auto_start_preference(&app_handle, &config_manager, &mut initial_config);
+            if !cfg!(feature = "relay-dev") {
+                sync_auto_start_preference(&app_handle, &config_manager, &mut initial_config);
+            }
+            #[cfg(feature = "relay-dev")]
+            tauri::async_runtime::block_on(relay_host::start(
+                &app_handle,
+                &data_dir,
+                &initial_config,
+            ))?;
             // Plan `onboarding-shortcut-gate`: until onboarding is finished no shortcut runs.
             // Set before any shortcut is registered, so nothing slips through before the
             // window loads and tells us which page it shows.
@@ -1524,16 +1547,18 @@ pub fn run() {
                     .with_handler(handler)
                     .build(),
             )?;
-            let generation = hotkey_supervisor.begin_registration_attempt();
-            if let Err(message) = record_hotkey_registration_result(
-                &app_handle,
-                &hotkey_supervisor,
-                generation,
-                commands::misc::register_configured_shortcuts(&app_handle, &initial_config),
-            ) {
-                tracing::warn!("Initial global shortcut registration failed: {message}");
+            if !cfg!(feature = "relay-dev") {
+                let generation = hotkey_supervisor.begin_registration_attempt();
+                if let Err(message) = record_hotkey_registration_result(
+                    &app_handle,
+                    &hotkey_supervisor,
+                    generation,
+                    commands::misc::register_configured_shortcuts(&app_handle, &initial_config),
+                ) {
+                    tracing::warn!("Initial global shortcut registration failed: {message}");
+                }
+                spawn_hotkey_supervisor(app_handle.clone());
             }
-            spawn_hotkey_supervisor(app_handle.clone());
 
             // System tray
             let tray_menu = tray::build_tray_menu(&app_handle, false, true)
@@ -1883,6 +1908,8 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|_app, _event| {
             if let tauri::RunEvent::Exit = _event {
+                #[cfg(feature = "relay-dev")]
+                relay_host::stop(_app);
                 // No more shortcut retries while the app quits.
                 if let Some(supervisor) = _app.try_state::<hotkey::HotkeySupervisor>() {
                     supervisor.stop();

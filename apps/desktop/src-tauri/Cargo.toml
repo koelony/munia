@@ -20,6 +20,7 @@ name = "relay_poc"
 required-features = ["relay-poc"]
 
 [features]
+relay-dev = ["dev-build", "relay-poc"]
 relay-poc = ["dep:clap", "dep:koel-connect", "tokio/rt-multi-thread", "tokio/signal"]
 devtools = ["tauri/devtools"]
 # A development build that installs next to the release app (`npm run build:dev-app`): its own
@@ -31,7 +32,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 clap = { version = "4", features = ["derive"], optional = true }
-koel-connect = { path = "../../../../koel-relay", default-features = false, optional = true }
+koel-connect = { package = "koel-relay", path = "../../../../koel-relay", default-features = false, optional = true }
 tauri = { version = "=2.11.2", features = ["tray-icon", "macos-private-api"] }
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-store = "2"

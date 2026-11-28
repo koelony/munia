@@ -3333,7 +3333,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "koel-connect"
+name = "koel-relay"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -4518,7 +4518,7 @@ dependencies = [
  "futures-util",
  "http",
  "keyring",
- "koel-connect",
+ "koel-relay",
  "libc",
  "libloading 0.8.9",
  "objc2 0.6.4",

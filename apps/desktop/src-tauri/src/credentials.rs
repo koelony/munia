@@ -8,15 +8,19 @@ use crate::storage::AppConfig;
 /// keeps its own, so testing never reads or changes the release app's keys.
 #[cfg(not(feature = "dev-build"))]
 const SERVICE_NAME: &str = "OraType";
-#[cfg(feature = "dev-build")]
+#[cfg(all(feature = "dev-build", not(feature = "relay-dev")))]
 const SERVICE_NAME: &str = "OraType Dev";
+#[cfg(feature = "relay-dev")]
+const SERVICE_NAME: &str = "Munia Dev Relay";
 /// Plan `rename-oratype`: where Typelite (before 1.2.0) kept the keys. A key missing under
 /// [`SERVICE_NAME`] is read from here once and copied across. macOS may ask once to let OraType
 /// use the old item, because a different app (Typelite) created it.
 #[cfg(not(feature = "dev-build"))]
 const LEGACY_SERVICE_NAME: &str = "Typelite";
-#[cfg(feature = "dev-build")]
+#[cfg(all(feature = "dev-build", not(feature = "relay-dev")))]
 const LEGACY_SERVICE_NAME: &str = "Typelite Dev";
+#[cfg(feature = "relay-dev")]
+const LEGACY_SERVICE_NAME: &str = SERVICE_NAME;
 const API_KEY_ACCOUNT_SUFFIX: &str = "api_key";
 const STORED_CREDENTIAL_VERSION: u8 = 1;
 
