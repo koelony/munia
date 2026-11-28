@@ -1456,6 +1456,15 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         // Plan `auto-update`: in-app updates from GitHub Releases.
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .on_page_load(|_window, _payload| {
+            #[cfg(feature = "relay-dev")]
+            if _window.label() == "main"
+                && _payload.event() == tauri::webview::PageLoadEvent::Finished
+                && std::env::args_os().any(|arg| arg == "--open-relay")
+            {
+                let _ = _window.eval("window.location.hash = '#/relay'");
+            }
+        })
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if let Some(action) = parse_cli_action(&args) {
                 dispatch_cli_action(app, action);
@@ -1539,11 +1548,11 @@ pub fn run() {
                 sync_auto_start_preference(&app_handle, &config_manager, &mut initial_config);
             }
             #[cfg(feature = "relay-dev")]
-            tauri::async_runtime::block_on(relay_host::start(
+            tauri::async_runtime::block_on(relay_host::init(
                 &app_handle,
-                &data_dir,
+                data_dir.clone(),
                 &initial_config,
-            ))?;
+            ));
             #[cfg(target_os = "windows")]
             {
                 let dark = initial_config.theme.eq_ignore_ascii_case("dark");
@@ -1872,6 +1881,12 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(feature = "relay-dev")]
+            relay_host::relay_status,
+            #[cfg(feature = "relay-dev")]
+            relay_host::set_relay_enabled,
+            #[cfg(feature = "relay-dev")]
+            relay_host::approve_relay_client,
             start_recording,
             stop_recording,
             abort_recording,

@@ -1,9 +1,36 @@
 {
+  "relay": {
+    "subtitle": "Nutze das ausgewählte Spracherkennungsprofil dieses Macs von einem anderen Gerät aus.",
+    "host": "Relay-Host",
+    "lanSocket": "WLAN-Adresse und UDP-Port des Macs",
+    "statusError": "Relay-Status konnte nicht gelesen werden.",
+    "changeError": "Relay konnte nicht aktualisiert werden.",
+    "connect": "Gerät verbinden",
+    "connectHelp": "Scanne im selben WLAN den QR-Code oder füge die Konfiguration in den Client ein. Bestätige unten seine öffentliche Endpoint-ID.",
+    "connectionConfig": "Verbindungskonfiguration",
+    "qrAlt": "Scannen, um diese Relay-Verbindung zu importieren",
+    "qrError": "QR-Code konnte nicht erstellt werden. Verwende den Konfigurationstext unten.",
+    "copy": "Konfiguration kopieren",
+    "copied": "Kopiert",
+    "copyError": "Kopieren fehlgeschlagen. Markiere und kopiere den Text unten.",
+    "approvedDevices": "Zugelassene Geräte",
+    "approveHelp": "Füge die öffentliche Endpoint-ID eines vertrauenswürdigen Geräts hinzu.",
+    "noDevices": "Noch keine Geräte zugelassen.",
+    "peerId": "Öffentliche Endpoint-ID des Geräts",
+    "approve": "Gerät zulassen",
+    "states": {
+      "working": "Wird aktualisiert…",
+      "running": "Im WLAN aktiv",
+      "off": "Aus",
+      "error": "Fehler"
+    }
+  },
   "app": {
     "name": "{{appName}}",
     "tagline": "KI-Spracheingabe"
   },
   "nav": {
+    "relay": "Relay",
     "home": "Start",
     "ask": "Fragen",
     "settings": "Einstellungen",

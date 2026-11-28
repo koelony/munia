@@ -1,11 +1,11 @@
 import { useState, useEffect, useCallback } from 'react'
 
-/** Main-window pages: the three sidebar tabs plus About, pinned at the bottom of the sidebar. */
-export type Route = 'home' | 'settings' | 'dictionary' | 'about'
+/** Main-window pages: the sidebar tabs plus About, pinned at the bottom of the sidebar. */
+export type Route = 'home' | 'settings' | 'dictionary' | 'relay' | 'about'
 
 export function parseHash(): Route {
   const hash = window.location.hash.replace('#/', '')
-  if (hash === 'dictionary' || hash === 'about') return hash
+  if (hash === 'dictionary' || hash === 'relay' || hash === 'about') return hash
   if (hash === 'settings' || hash.startsWith('settings?')) return 'settings'
   return 'home'
 }

@@ -1,9 +1,36 @@
 {
+  "relay": {
+    "subtitle": "喺另一部裝置用呢部 Mac 已選嘅語音辨識預設。",
+    "host": "Relay 主機",
+    "lanSocket": "Mac Wi-Fi 位址同 UDP 連接埠",
+    "states": {
+      "working": "更新中…",
+      "running": "正在 Wi-Fi 運行",
+      "off": "已關閉",
+      "error": "發生錯誤"
+    },
+    "statusError": "讀取 Relay 狀態失敗。",
+    "changeError": "更新 Relay 失敗。",
+    "connect": "連接裝置",
+    "connectHelp": "喺同一個 Wi-Fi 上掃描 QR code，或者將設定貼入客戶端，再喺下方批准裝置嘅公開 Endpoint ID。",
+    "connectionConfig": "連線設定",
+    "qrAlt": "掃描以匯入 Relay 連線",
+    "qrError": "未能產生 QR code，可以使用下方嘅設定文字。",
+    "copy": "複製設定",
+    "copied": "已複製",
+    "copyError": "複製失敗，請選取並複製下方嘅文字。",
+    "approvedDevices": "已批准裝置",
+    "approveHelp": "加入你信任嘅裝置所顯示嘅公開 Endpoint ID。",
+    "noDevices": "未有已批准裝置。",
+    "peerId": "裝置嘅公開 Endpoint ID",
+    "approve": "批准裝置"
+  },
   "app": {
     "name": "{{appName}}",
     "tagline": "AI 語音輸入"
   },
   "nav": {
+    "relay": "Relay",
     "home": "首頁",
     "ask": "問答",
     "settings": "設定",

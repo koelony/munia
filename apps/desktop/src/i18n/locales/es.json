@@ -1,9 +1,36 @@
 {
+  "relay": {
+    "subtitle": "Usa el perfil de reconocimiento de voz seleccionado en este Mac desde otro dispositivo.",
+    "host": "Host de Relay",
+    "lanSocket": "Dirección Wi-Fi y puerto UDP del Mac",
+    "statusError": "No se pudo leer el estado de Relay.",
+    "changeError": "No se pudo actualizar Relay.",
+    "connect": "Conectar un dispositivo",
+    "connectHelp": "En la misma red Wi-Fi, escanea el código QR o pega la configuración en el cliente. Autoriza abajo su ID público de endpoint.",
+    "connectionConfig": "Configuración de conexión",
+    "qrAlt": "Escanea para importar esta conexión de Relay",
+    "qrError": "No se pudo generar el código QR. Usa el texto de configuración de abajo.",
+    "copy": "Copiar configuración",
+    "copied": "Copiado",
+    "copyError": "No se pudo copiar. Selecciona y copia el texto de abajo.",
+    "approvedDevices": "Dispositivos autorizados",
+    "approveHelp": "Añade el ID público de endpoint que muestra un dispositivo de confianza.",
+    "noDevices": "Todavía no hay dispositivos autorizados.",
+    "peerId": "ID público de endpoint del dispositivo",
+    "approve": "Autorizar dispositivo",
+    "states": {
+      "working": "Actualizando…",
+      "running": "Activo por Wi-Fi",
+      "off": "Desactivado",
+      "error": "Error"
+    }
+  },
   "app": {
     "name": "{{appName}}",
     "tagline": "Dictado por voz con IA"
   },
   "nav": {
+    "relay": "Relay",
     "home": "Inicio",
     "ask": "Preguntar",
     "settings": "Ajustes",
