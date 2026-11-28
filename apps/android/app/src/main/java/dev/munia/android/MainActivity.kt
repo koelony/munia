@@ -44,6 +44,7 @@ class MainActivity : Activity() {
     private var practice: EditText? = null
     private var draft = ""
     private var recordingStatus = ""
+    private var relayError: TextView? = null
     private val downloadListener: () -> Unit = { refreshDownload() }
     private val inputMethod get() = getSystemService(InputMethodManager::class.java)
     private val keyboardObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
@@ -56,7 +57,7 @@ class MainActivity : Activity() {
         draft = savedInstanceState?.getString("draft").orEmpty()
         screen = if (savedInstanceState?.getBoolean("speech") == true) Screen.SPEECH else Screen.HOME
         root = column().apply {
-            setBackgroundColor(Brand.paper)
+            setBackgroundColor(brand.paper)
             isFocusableInTouchMode = true
             setOnApplyWindowInsetsListener { view, insets ->
                 val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
@@ -120,6 +121,7 @@ class MainActivity : Activity() {
         downloadButton = null
         downloadProgress = null
         downloadMessage = null
+        relayError = null
         if (capture.active) {
             capture.discard()
             recordingStatus = "Recording discarded."
@@ -146,13 +148,13 @@ class MainActivity : Activity() {
         addView(name, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(9) })
         addView(control(
             if (screen == Screen.HOME) "Speech setup" else "Home",
-            Brand.surface, Brand.slate, Brand.line,
+            brand.surface, brand.slate, brand.line,
         ) { display(if (screen == Screen.HOME) Screen.SPEECH else Screen.HOME) })
     }
 
     private fun home() {
         val hero = FrameLayout(this).apply {
-            background = rounded(Brand.surface, 24, Brand.line)
+            background = rounded(brand.surface, 24, brand.line)
             clipToOutline = true
         }
         val branches = ImageView(this).apply {
@@ -176,19 +178,19 @@ class MainActivity : Activity() {
             val title = label("Voice, in your\nown words.", 30f, strong = true).apply { isAccessibilityHeading = true }
             addView(title)
             gap(10)
-            addView(label("Set up Munia Keyboard to dictate from a text field.", 15f, Brand.soft))
+            addView(label("Set up Munia Keyboard to dictate from a text field.", 15f, brand.soft))
         }
         hero.addView(introduction, FrameLayout.LayoutParams(-1, -2))
         page.addView(hero)
         page.gap(19)
         val keyboardCard = card("Set up your keyboard")
-        keyboardState = label("", 14f, Brand.soft).also(keyboardCard::addView)
+        keyboardState = label("", 14f, brand.soft).also(keyboardCard::addView)
         keyboardCard.gap(11)
-        enableKeyboard = control("Enable Munia", Brand.slate, Brand.white) {
+        enableKeyboard = control("Enable Munia", brand.slate, brand.onSlate) {
             startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
         }.also(keyboardCard::addView)
         keyboardCard.gap(7)
-        chooseKeyboard = control("Choose Munia Keyboard", Brand.paper, Brand.slate, Brand.line) {
+        chooseKeyboard = control("Choose Munia Keyboard", brand.paper, brand.slate, brand.line) {
             inputMethod.showInputMethodPicker()
         }.also(keyboardCard::addView)
         refreshKeyboard()
@@ -196,11 +198,11 @@ class MainActivity : Activity() {
         val tryCard = card("Try dictation")
         captureMessage = label(
             recordingStatus.ifEmpty { "Test the microphone here, or use Munia in the practice field." },
-            14f, Brand.soft,
+            14f, brand.soft,
         ).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         tryCard.addView(captureMessage)
         tryCard.gap(10)
-        recordingButton = control("Test microphone", Brand.red, Brand.white, onClick = ::toggleRecording)
+        recordingButton = control("Test microphone", brand.red, brand.white, onClick = ::toggleRecording)
             .apply {
                 compoundDrawablePadding = dp(7)
                 setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_microphone, 0, 0, 0)
@@ -221,7 +223,7 @@ class MainActivity : Activity() {
             enabled -> "Munia is enabled. Choose it as your keyboard."
             else -> "Enable Munia in Android settings, then choose it below."
         }
-        keyboardState?.setTextColor(if (selected) Brand.success else Brand.soft)
+        keyboardState?.setTextColor(if (selected) brand.success else brand.soft)
         enableKeyboard?.visibility = if (enabled) View.GONE else View.VISIBLE
         chooseKeyboard?.isEnabled = enabled
         chooseKeyboard?.alpha = if (enabled) 1f else 0.50f
@@ -277,17 +279,17 @@ class MainActivity : Activity() {
     private fun speech() {
         page.addView(label("Speech setup", 30f, strong = true).apply { isAccessibilityHeading = true })
         page.gap(6)
-        page.addView(label("Choose where Munia should turn speech into text.", 15f, Brand.soft))
+        page.addView(label("Choose where Munia should turn speech into text.", 15f, brand.soft))
         page.gap(17)
         page.addView(row().apply {
             setPadding(dp(4), dp(4), dp(4), dp(4))
-            background = rounded(Brand.surface, 15)
+            background = rounded(brand.surface, 15)
             SpeechBackend.entries.forEach { backend ->
                 val selected = setup.backend == backend
                 weighted(control(
                     if (backend == SpeechBackend.LOCAL) "Model download" else "Relay devices",
-                    if (selected) Brand.slate else Brand.surface,
-                    if (selected) Brand.white else Brand.slate,
+                    if (selected) brand.slate else brand.surface,
+                    if (selected) brand.onSlate else brand.slate,
                 ) {
                     setup.backend = backend
                     display(Screen.SPEECH)
@@ -300,15 +302,15 @@ class MainActivity : Activity() {
 
     private fun showModel() {
         val panel = card(ModelDownload.MODEL_NAME)
-        panel.addView(label("Multilingual · 190 MB", 14f, Brand.soft))
+        panel.addView(label("Multilingual · 190 MB", 14f, brand.soft))
         panel.gap(9)
         panel.addView(label("Munia verifies the file before storing it. Android transcription is still in development.", 15f))
         panel.gap(14)
-        downloadButton = control("Download model", Brand.red, Brand.white) { ModelDownload.start(this) }
+        downloadButton = control("Download model", brand.red, brand.white) { ModelDownload.start(this) }
             .also(panel::addView)
         downloadProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
             .also(panel::addView)
-        downloadMessage = label("", 14f, Brand.soft).apply {
+        downloadMessage = label("", 14f, brand.soft).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }.also(panel::addView)
         refreshDownload()
@@ -338,71 +340,102 @@ class MainActivity : Activity() {
                 else -> ""
             }
             visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
-            setTextColor(if (error != null && !stored) Brand.redText else Brand.soft)
+            setTextColor(if (error != null && !stored) brand.redText else brand.soft)
         }
     }
 
     private fun showRelay() {
         val panel = card("Desktop pairing")
-        panel.addView(label("Copy pairing details in Munia Desktop. Relay transport is unavailable in this build.", 14f, Brand.soft))
+        panel.addView(label("Scan the pairing QR in Munia Desktop or paste the pairing JSON. Relay transport is unavailable in this build.", 14f, brand.soft))
         panel.gap(12)
         val saved = setup.relay
         if (saved != null) {
-            panel.addView(label("Saved · unverified", 14f, Brand.slate, strong = true))
+            panel.addView(label("Saved · unverified", 14f, brand.slate, strong = true))
             panel.gap(5)
             panel.addView(label(saved.locator, 19f, strong = true))
-            panel.addView(label(saved.hostEndpointId, 13f, Brand.soft).apply { setTextIsSelectable(true) })
+            panel.addView(label(saved.hostEndpointId, 13f, brand.soft).apply { setTextIsSelectable(true) })
             panel.gap(7)
-            panel.addView(control("Remove saved device", Brand.paper, Brand.slate, Brand.line) {
+            panel.addView(control("Remove saved device", brand.paper, brand.slate, brand.line) {
                 setup.relay = null
                 display(Screen.SPEECH)
             })
             panel.gap(12)
         }
+        panel.addView(control("Scan QR code", brand.slate, brand.onSlate, onClick = ::scanRelayQr))
+        relayError = label("", 14f, brand.redText).apply {
+            visibility = View.GONE
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            setPadding(0, dp(9), 0, 0)
+        }.also(panel::addView)
+        panel.gap(13)
         val data = entry("Desktop pairing JSON", true)
         panel.addView(data)
         panel.gap(9)
         val actions = row()
-        actions.weighted(control("Paste", Brand.paper, Brand.slate, Brand.line) {
+        actions.weighted(control("Paste", brand.paper, brand.slate, brand.line) {
             val clip = getSystemService(ClipboardManager::class.java).primaryClip
             if (clip != null && clip.itemCount > 0) data.setText(clip.getItemAt(0).coerceToText(this))
         })
         actions.addView(View(this), LinearLayout.LayoutParams(dp(7), 1))
-        val feedback = label("", 14f, Brand.redText).apply {
-            visibility = View.GONE
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        }
-        actions.weighted(control("Save device", Brand.slate, Brand.white) {
-            runCatching { RelayDevice.parse(data.text.toString()) }.fold(
-                {
-                    setup.relay = it
-                    inputMethod.hideSoftInputFromWindow(root.windowToken, 0)
-                    display(Screen.SPEECH)
-                },
-                { feedback.text = it.message; feedback.visibility = View.VISIBLE },
-            )
+        actions.weighted(control("Save device", brand.paper, brand.slate, brand.line) {
+            saveRelay(data.text.toString())
         })
         panel.addView(actions)
-        panel.addView(feedback)
         page.gap(13)
         val identity = card("Phone Endpoint ID")
-        identity.addView(label("Copy this public ID to approve the phone in Munia Desktop.", 14f, Brand.soft))
+        identity.addView(label("Copy this public ID to approve the phone in Munia Desktop.", 14f, brand.soft))
         identity.gap(9)
         runCatching { PhoneIdentity.publicId(this) }.fold(
             { id ->
                 identity.addView(label(id, 13f).apply { setTextIsSelectable(true) })
                 identity.gap(8)
-                identity.addView(control("Copy public ID", Brand.paper, Brand.slate, Brand.line) {
+                identity.addView(control("Copy public ID", brand.paper, brand.slate, brand.line) {
                     getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Munia Endpoint ID", id))
                 })
             },
-            { identity.addView(label(it.message ?: "Could not create the phone identity.", 14f, Brand.redText)) },
+            { identity.addView(label(it.message ?: "Could not create the phone identity.", 14f, brand.redText)) },
         )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun scanRelayQr() {
+        relayError?.visibility = View.GONE
+        startActivityForResult(Intent(this, RelayQrActivity::class.java), RELAY_QR)
+    }
+
+    @Deprecated("Receives the native scanner Activity result.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != RELAY_QR) return
+        if (resultCode == RESULT_OK) {
+            data?.getStringExtra(QR_TEXT)?.let(::saveRelay)
+        } else {
+            data?.getStringExtra(QR_ERROR)?.let(::showRelayError)
+        }
+    }
+
+    private fun saveRelay(text: String) {
+        val device = try {
+            RelayDevice.parse(text)
+        } catch (error: IllegalArgumentException) {
+            showRelayError(error.message ?: "Invalid desktop pairing details.")
+            return
+        }
+        setup.relay = device
+        inputMethod.hideSoftInputFromWindow(root.windowToken, 0)
+        display(Screen.SPEECH)
+    }
+
+    private fun showRelayError(message: String) {
+        relayError?.apply {
+            text = message
+            visibility = View.VISIBLE
+        }
     }
 
     private fun card(title: String) = column().apply {
         setPadding(dp(15), dp(14), dp(15), dp(14))
-        background = rounded(Brand.surface, 18, Brand.line)
+        background = rounded(brand.surface, 18, brand.line)
         addView(label(title, 19f, strong = true).apply { isAccessibilityHeading = true })
         gap(7)
         page.addView(this, LinearLayout.LayoutParams(-1, -2))
@@ -419,13 +452,14 @@ class MainActivity : Activity() {
         maxLines = if (multiline) 4 else 2
         minHeight = dp(47)
         setPadding(dp(12), dp(9), dp(12), dp(9))
-        setTextColor(Brand.ink)
-        setHintTextColor(Brand.soft)
-        background = rounded(Brand.paper, 12, Brand.line)
+        setTextColor(brand.ink)
+        setHintTextColor(brand.soft)
+        background = rounded(brand.paper, 12, brand.line)
         setText(initial)
     }
 
     private companion object {
         const val MIC = 42
+        const val RELAY_QR = 43
     }
 }

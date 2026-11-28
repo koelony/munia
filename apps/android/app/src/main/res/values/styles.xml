@@ -6,8 +6,8 @@
         <item name="android:fontFamily">sans</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="android:windowBackground">#FAF8F4</item>
-        <item name="android:colorAccent">#3B5B78</item>
+        <item name="android:windowBackground">@color/munia_paper</item>
+        <item name="android:colorAccent">@color/munia_slate</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
 </resources>

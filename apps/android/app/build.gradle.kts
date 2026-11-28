@@ -27,4 +27,6 @@ kotlin {
 
 dependencies {
     implementation("org.bouncycastle:bcprov-jdk18on:1.83")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    implementation("com.google.zxing:core:3.5.4")
 }
