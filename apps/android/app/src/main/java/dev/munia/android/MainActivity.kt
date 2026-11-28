@@ -16,7 +16,6 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
-import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.view.inputmethod.InputMethodManager
@@ -40,13 +39,14 @@ class MainActivity : Activity() {
     private var voicePanel: VoicePanel? = null
     private var backRegistered = false
     private var imeVisible = false
-    private val onBack = OnBackInvokedCallback {
-        display(when (screen) {
+    private val parentScreen: Screen
+        get() = when (screen) {
             Screen.SPEECH, Screen.LANGUAGES -> Screen.SETTINGS
             Screen.DICTATE_GUIDE, Screen.TRANSLATE_GUIDE -> Screen.GUIDES
             else -> Screen.HOME
-        })
-    }
+        }
+    private val onBack = OnBackInvokedCallback { display(parentScreen) }
+    private lateinit var scenery: MuniaScene
     private lateinit var root: LinearLayout
     private lateinit var page: LinearLayout
     private lateinit var scroll: ScrollView
@@ -73,9 +73,12 @@ class MainActivity : Activity() {
         preferences = VoicePreferences(this)
         draft = savedInstanceState?.getString("draft").orEmpty()
         screen = Screen.entries.firstOrNull { it.name == savedInstanceState?.getString("screen") } ?: Screen.HOME
-        root = column().apply {
+        root = column().apply { isFocusableInTouchMode = true }
+        scenery = MuniaScene(this).apply { elapsed = savedInstanceState?.getLong("sceneryTime") ?: 0L }
+        val stage = FrameLayout(this).apply {
             setBackgroundColor(brand.paper)
-            isFocusableInTouchMode = true
+            addView(scenery, FrameLayout.LayoutParams(-1, -1))
+            addView(root, FrameLayout.LayoutParams(-1, -1))
             setOnApplyWindowInsetsListener { view, insets ->
                 val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 val keyboard = insets.getInsets(WindowInsets.Type.ime())
@@ -85,7 +88,7 @@ class MainActivity : Activity() {
                 insets
             }
         }
-        setContentView(root)
+        setContentView(stage)
         display(screen)
     }
 
@@ -100,7 +103,13 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        scenery.foreground = true
         refreshKeyboard()
+    }
+
+    override fun onPause() {
+        scenery.foreground = false
+        super.onPause()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -122,6 +131,7 @@ class MainActivity : Activity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putLong("sceneryTime", scenery.elapsed)
         outState.putString("draft", practice?.text?.toString() ?: draft)
         outState.putString("screen", screen.name)
         super.onSaveInstanceState(outState)
@@ -174,6 +184,18 @@ class MainActivity : Activity() {
 
     private fun toolbar() = column().apply {
         setPadding(dp(20), dp(4), dp(20), dp(10))
+        val parent = when (screen) {
+            Screen.SPEECH, Screen.LANGUAGES -> "Settings"
+            Screen.GUIDES -> "Home"
+            Screen.DICTATE_GUIDE, Screen.TRANSLATE_GUIDE -> "Guides"
+            else -> null
+        }
+        if (parent != null) {
+            val back = control("‹  $parent", brand.paper, brand.slate) { display(parentScreen) }
+            back.contentDescription = "Back to $parent"
+            addView(back, LinearLayout.LayoutParams(-2, dp(48)))
+            return@apply
+        }
         addView(row().apply {
             val icon = ImageView(this@MainActivity).apply {
                 setImageResource(R.mipmap.munia)
@@ -188,55 +210,25 @@ class MainActivity : Activity() {
         addView(row().apply {
             background = rounded(brand.surface, 15)
             setPadding(dp(4), dp(4), dp(4), dp(4))
-            val selected = when (screen) {
-                Screen.SPEECH, Screen.LANGUAGES -> Screen.SETTINGS
-                Screen.GUIDES, Screen.DICTATE_GUIDE, Screen.TRANSLATE_GUIDE -> Screen.HOME
-                else -> screen
-            }
             listOf(Screen.HOME to "Home", Screen.SETTINGS to "Settings", Screen.ABOUT to "About").forEach { (tab, title) ->
                 weighted(control(
-                    title, if (tab == selected) brand.slate else brand.surface,
-                    if (tab == selected) brand.onSlate else brand.slate,
-                ) { display(tab) }.apply { isSelected = tab == selected })
+                    title, if (tab == screen) brand.slate else brand.surface,
+                    if (tab == screen) brand.onSlate else brand.slate,
+                ) { display(tab) }.apply { isSelected = tab == screen })
             }
         })
     }
 
     private fun home() {
-        val hero = FrameLayout(this).apply {
-            background = rounded(brand.surface, 24, brand.line)
-            clipToOutline = true
-        }
-        val branches = ImageView(this).apply {
-            setImageResource(R.drawable.desktop_branches)
-            alpha = 0.48f
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            inaccessibleDecoration()
-        }
-        hero.addView(branches, FrameLayout.LayoutParams(dp(126), dp(192), Gravity.END or Gravity.BOTTOM))
-        val finch = ImageView(this).apply {
-            setImageResource(R.drawable.desktop_munia)
-            scaleX = -1f
-            inaccessibleDecoration()
-        }
-        hero.addView(finch, FrameLayout.LayoutParams(dp(66), dp(56), Gravity.END or Gravity.TOP).apply {
-            topMargin = dp(20)
-            marginEnd = dp(20)
-        })
-        val introduction = column().apply {
-            setPadding(dp(18), dp(19), dp(74), dp(20))
-            val title = label("Voice, in your\nown words.", 30f, strong = true).apply { isAccessibilityHeading = true }
-            addView(title)
-            gap(10)
-            addView(label("Dictate or translate from a text field with Munia Keyboard.", 15f, brand.soft))
-        }
-        hero.addView(introduction, FrameLayout.LayoutParams(-1, -2))
-        page.addView(hero)
-        page.gap(19)
-        val tryCard = card("Try voice input")
+        page.gap(18)
+        heading("Try voice input", "Try recording a phrase. Transcription and translation are still in development.")
+        val tryCard = column().also(page::addView)
         addVoicePractice(tryCard)
-        page.gap(14)
-        page.addView(control("Keyboard guides", brand.paper, brand.slate, brand.line) { display(Screen.GUIDES) })
+        page.gap(24)
+        val guides = card("Munia Keyboard")
+        guides.addView(label("Set up the keyboard and practise in a text field.", 15f, brand.soft))
+        guides.gap(10)
+        guides.addView(control("Open keyboard guides", brand.paper, brand.slate, brand.line) { display(Screen.GUIDES) })
     }
 
     private fun keyboardSetup() {
@@ -266,8 +258,6 @@ class MainActivity : Activity() {
     }
 
     private fun guides() {
-        page.addView(control("Back to Home", brand.surface, brand.slate, brand.line) { display(Screen.HOME) })
-        page.gap(13)
         heading("Guides", "Replay either guide to set up and try Munia Keyboard.")
         val dictate = card("Dictate")
         dictate.addView(label("Practise capturing speech for a text field.", 14f, brand.soft))
@@ -281,8 +271,6 @@ class MainActivity : Activity() {
     }
 
     private fun guide(mode: VoiceMode) {
-        page.addView(control("All guides", brand.surface, brand.slate, brand.line) { display(Screen.GUIDES) })
-        page.gap(13)
         heading("${mode.title} guide", if (mode == VoiceMode.DICTATE)
             "Practise dictation locally. This build records audio without producing text."
             else "Choose a target, then practise capturing speech. Translation is unavailable in this build.")
@@ -353,8 +341,6 @@ class MainActivity : Activity() {
     }
 
     private fun translationSettings() {
-        page.addView(control("Back to Settings", brand.surface, brand.slate, brand.line) { display(Screen.SETTINGS) })
-        page.gap(13)
         heading("Translation languages", "Choose your default target and bookmark languages for quick access.")
         val active = card("Default target")
         val currentTarget = label(preferences.target.title, 18f, brand.slate, strong = true)
@@ -439,8 +425,6 @@ class MainActivity : Activity() {
     }
 
     private fun speech() {
-        page.addView(control("Back to Settings", brand.surface, brand.slate, brand.line) { display(Screen.SETTINGS) })
-        page.gap(13)
         heading("Speech setup", "Choose where Munia should turn speech into text.")
         page.addView(row().apply {
             setPadding(dp(4), dp(4), dp(4), dp(4))
@@ -587,7 +571,7 @@ class MainActivity : Activity() {
 
     private fun card(title: String) = column().apply {
         setPadding(dp(15), dp(14), dp(15), dp(14))
-        background = rounded(brand.surface, 18, brand.line)
+        background = rounded((brand.surface and 0x00ffffff) or (230 shl 24), 18, brand.line)
         addView(label(title, 19f, strong = true).apply { isAccessibilityHeading = true })
         gap(7)
         page.addView(this, LinearLayout.LayoutParams(-1, -2))

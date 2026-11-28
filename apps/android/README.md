@@ -18,7 +18,7 @@ target. Desktop build tooling is independent of Android.
 
 ## App and voice keyboard
 
-**Home → Guides** opens replayable Dictate and Translate tutorials. Each guide
+**Home → Open keyboard guides** opens replayable Dictate and Translate tutorials. Each guide
 can open Android's keyboard settings, open the system picker, and practise
 recording in the app or in a text field with Munia Keyboard. The IME is
 voice-only. Tap **Dictate** or **Translate** to start capture, then stop or
@@ -71,9 +71,13 @@ The launcher image is copied from `apps/desktop/src-tauri/icons/icon.png`,
 rendered from `apps/desktop/src/brand/munia-art.json` by
 `apps/desktop/scripts/render-brand-svgs.mjs`.
 
-The Android hero vectors reuse the branch paths in
+The native activity keeps one scene behind its pages. It reuses the branch paths in
 `apps/desktop/src/components/HomePage/HomeScenery.tsx` and the perched geometry
-in `apps/desktop/src/brand/MuniaFinch.tsx`. The Android day/night swatches
+in `apps/desktop/src/brand/MuniaFinch.tsx`. The Munia wing poses come from
+`finch.css`. The two Koel silhouettes use `koel-art.json`. The three flight
+lanes follow the 18/25/21-second passes in `scenery.css`. Navigation preserves
+their timeline. With system animation disabled, only the branches and perched
+Munia remain. The backdrop pauses when the activity is inactive. The Android day/night swatches
 follow `palette.css` and `finch.css` in the same desktop brand directory.
 Munia's eye is neutral in both themes and its beak stays Koel Red. The Koel
 mascot's separate artwork retains its own palette.
