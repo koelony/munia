@@ -1,9 +1,10 @@
 package dev.munia.android
 
 import android.content.Context
+import android.os.SystemClock
 import android.view.View
-import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 
 internal enum class VoiceMode(val title: String) {
     DICTATE("Dictate"), TRANSLATE("Translate"),
@@ -12,105 +13,148 @@ internal enum class VoiceMode(val title: String) {
 internal class VoicePanel(
     private val context: Context,
     private val capture: Capture,
-    initialMode: VoiceMode = VoiceMode.DICTATE,
-    private val chooseMode: ((VoiceMode) -> Unit)? = null,
+    private val fixedMode: VoiceMode? = null,
+    targetInHeader: Boolean = false,
     private val beforeStart: () -> Unit = {},
     private val requestPermission: () -> Unit,
 ) {
-    private var mode = initialMode
     private val preferences = VoicePreferences(context)
     private val colors = context.brand
-    private val modes = context.row()
-    private val status = context.label("", 13f, colors.soft).apply {
+    private var pending: VoiceMode? = null
+    private var deadline = 0L
+    private val status = context.label("", 15f, colors.ink, strong = true).apply {
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
-    private val target = context.label("", 14f, colors.slate, strong = true)
-    private val start = context.control("Start recording", colors.red, colors.white) { toggle() }
-    private val cancel = context.control("Cancel", colors.paper, colors.slate, colors.line) { discard() }
+    private val timer = context.label("", 14f, colors.redText, strong = true).apply {
+        setFontFeatureSettings("tnum")
+    }
+    private val narrow = context.resources.configuration.run { screenWidthDp / fontScale < 285 }
+    private val ready = if (narrow) context.column() else context.row()
+    private val recording = context.row()
+    private val stop: android.widget.Button = context.control("Stop", colors.red, colors.white, onClick = ::finishRecording)
+
+    private fun finishRecording() {
+        capture.stop()
+        endTimer()
+        status.text = "Finishing recording…"
+        stop.isEnabled = false
+    }
+    val target = context.control("", colors.surface, colors.slate) { showTargets() }
     val view = context.column().apply {
-        if (chooseMode != null) {
-            addView(modes)
-            gap(8)
-        }
-        addView(target)
         addView(status)
-        gap(8)
-        addView(context.row().apply {
-            weighted(start)
-            addView(cancel, LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(7) })
+        addView(timer)
+        addView(ready)
+        addView(recording)
+        if (fixedMode != VoiceMode.DICTATE && !targetInHeader) addView(target)
+    }
+
+    init {
+        val choices = fixedMode?.let(::listOf) ?: VoiceMode.entries
+        for (choice in choices) {
+            val primary = fixedMode != null || choice == VoiceMode.DICTATE
+            val action = context.control(choice.title,
+                if (primary) colors.slate else colors.slateSoft,
+                if (primary) colors.onSlate else colors.slate) {
+                if (context.canRecord()) startRecording(choice) else {
+                    pending = choice
+                    requestPermission()
+                }
+            }
+            action.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                if (choice == VoiceMode.DICTATE) R.drawable.ic_microphone else R.drawable.ic_translate, 0, 0, 0)
+            action.compoundDrawableTintList = android.content.res.ColorStateList.valueOf(action.currentTextColor)
+            addAction(ready, action)
+        }
+        stop.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_stop, 0, 0, 0)
+        addAction(recording, stop)
+        addAction(recording, context.control("Cancel", colors.paper, colors.slate, colors.line) { discard() })
+        refreshTarget()
+        idle("")
+    }
+
+    private fun addAction(row: LinearLayout, action: View) {
+        action.minimumHeight = context.dp(52)
+        if (row.orientation == LinearLayout.VERTICAL) {
+            if (row.childCount > 0) row.gap(4)
+            row.addView(action)
+            return
+        }
+        row.addView(action, LinearLayout.LayoutParams(0, -2, 1f).apply {
+            if (row.childCount > 0) marginStart = context.dp(8)
         })
     }
 
-    init { renderMode() }
+    private fun refreshTarget() {
+        target.text = "To ${preferences.target.title}  ▾"
+        target.contentDescription = "Translation language, ${preferences.target.title}. Change language"
+        target.minimumHeight = context.dp(48)
+    }
 
-    private fun renderMode() {
-        if (chooseMode != null) {
-            modes.removeAllViews()
-            VoiceMode.entries.forEach { choice ->
-                val selected = choice == mode
-                modes.weighted(context.control(
-                    choice.title,
-                    if (selected) colors.slate else colors.surface,
-                    if (selected) colors.onSlate else colors.slate,
-                    colors.line,
-                ) {
-                    if (mode != choice && !capture.active) {
-                        mode = choice
-                        chooseMode.invoke(choice)
-                        renderMode()
+    private fun showTargets() {
+        PopupMenu(context, target).apply {
+            preferences.orderedLanguages().forEach { language ->
+                val favorite = language.tag in preferences.favorites
+                menu.add(if (favorite) "★  ${language.title}" else language.title).apply {
+                    isCheckable = true
+                    isChecked = language == preferences.target
+                    setOnMenuItemClickListener {
+                        preferences.target = language
+                        refreshTarget()
+                        true
                     }
-                }.apply { isSelected = selected })
-                if (choice == VoiceMode.DICTATE) {
-                    modes.addView(View(context), LinearLayout.LayoutParams(context.dp(6), 1))
                 }
             }
-        }
-        refreshTarget()
-        idle(if (context.canRecord()) "Up to $MAX_RECORDING_SECONDS seconds" else "Microphone access is requested when you start.")
+        }.show()
     }
 
-    fun refreshTarget() {
-        target.visibility = if (mode == VoiceMode.TRANSLATE) View.VISIBLE else View.GONE
-        target.text = "To ${preferences.target.title}"
-        target.setPadding(0, 0, 0, context.dp(4))
+    fun permissionResult(granted: Boolean) {
+        val choice = pending ?: return
+        pending = null
+        if (granted) startRecording(choice)
+        else idle("Microphone access is off. Allow it in Android settings to record.", error = true)
     }
 
-    private fun toggle() {
-        if (capture.active) {
-            capture.stop()
-            start.isEnabled = false
-            status.text = "Finishing recording…"
-        } else if (!context.canRecord()) {
-            requestPermission()
-        } else {
-            startRecording()
-        }
-    }
-
-    fun startRecording() {
-        if (capture.active || !context.canRecord()) return
+    private fun startRecording(choice: VoiceMode) {
+        if (capture.active) return
         beforeStart()
-        val action = mode
-        val language = preferences.target
-        val backend = SpeechSetup(context).backend
-        capture.start(
-            { status.text = if (action == VoiceMode.TRANSLATE)
-                "Recording to translate into ${language.title}…" else "Recording dictation…" },
-            { result ->
-                idle(result.fold({
-                    val unavailable = if (action == VoiceMode.TRANSLATE) "Translation is not connected yet." else backend.unavailable
-                    it.status(unavailable)
-                }) { it.message ?: "Recording failed." })
-            },
-        )
+        val language = preferences.target.title
+        val unavailable = if (choice == VoiceMode.TRANSLATE) "Translation is not connected yet."
+            else SpeechSetup(context).backend.unavailable
+        ready.visibility = View.GONE
+        target.visibility = View.GONE
+        status.setTextColor(colors.ink)
+        status.visibility = View.VISIBLE
         status.text = "Opening microphone…"
-        start.text = "Stop recording"
-        start.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, 0, 0)
-        cancel.visibility = View.VISIBLE
-        enableModes(false)
+        recording.visibility = View.VISIBLE
+        stop.isEnabled = true
+        capture.start({ endsAt ->
+            status.text = if (choice == VoiceMode.TRANSLATE) "Recording for $language" else "Recording dictation"
+            deadline = endsAt
+            tick.run()
+        }) { result ->
+            result.fold(
+                { idle(it.status(unavailable)) },
+                { idle(it.message ?: "Recording failed. Try again.", error = true) },
+            )
+        }
     }
 
-    fun permissionDenied() = idle("Microphone access is off. You can allow it in Android settings.")
+    private val tick = object : Runnable {
+        override fun run() {
+            val left = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0)
+            val seconds = ((left + 999) / 1000).toInt()
+            timer.visibility = View.VISIBLE
+            timer.text = if (seconds <= 5) "Auto-stop in ${seconds}s"
+                else "0:%02d".format(java.util.Locale.getDefault(), MAX_RECORDING_SECONDS - seconds)
+            if (seconds == 5) status.text = "${status.text} · stopping soon"
+            if (left > 0) timer.postDelayed(this, (left - 1) % 1000 + 1)
+        }
+    }
+
+    private fun endTimer() {
+        timer.removeCallbacks(tick)
+        timer.visibility = View.GONE
+    }
 
     fun discard() {
         if (!capture.active) return
@@ -118,18 +162,14 @@ internal class VoicePanel(
         idle("Recording cancelled.")
     }
 
-    private fun idle(message: String) {
+    private fun idle(message: String, error: Boolean = false) {
+        endTimer()
+        status.setTextColor(if (error) colors.redText else colors.soft)
         status.text = message
-        start.text = "Start recording"
-        start.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_microphone, 0, 0, 0)
-        start.isEnabled = true
-        cancel.visibility = View.GONE
-        enableModes(true)
-    }
-
-    private fun enableModes(enabled: Boolean) {
-        for (i in 0 until modes.childCount) {
-            (modes.getChildAt(i) as? Button)?.isEnabled = enabled
-        }
+        status.visibility = if (message.isEmpty()) View.GONE else View.VISIBLE
+        status.setPadding(0, 0, 0, context.dp(6))
+        recording.visibility = View.GONE
+        ready.visibility = View.VISIBLE
+        target.visibility = if (fixedMode == VoiceMode.DICTATE) View.GONE else View.VISIBLE
     }
 }

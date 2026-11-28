@@ -21,7 +21,7 @@ target. Desktop build tooling is independent of Android.
 **Home → Guides** opens replayable Dictate and Translate tutorials. Each guide
 can open Android's keyboard settings, open the system picker, and practise
 recording in the app or in a text field with Munia Keyboard. The IME is
-voice-only. Pick **Dictate** or **Translate**, start capture, then stop or
+voice-only. Tap **Dictate** or **Translate** to start capture, then stop or
 cancel. Tap the globe for Android's next input method, or hold for the system
 picker. If Android has no next choice, the globe opens the picker.
 
