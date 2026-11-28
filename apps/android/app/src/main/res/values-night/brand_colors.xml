@@ -1,0 +1,10 @@
+<resources>
+    <color name="munia_paper">#1E1E1D</color>
+    <color name="munia_slate">#93ABC1</color>
+    <color name="finch_feet">#A19D95</color>
+    <color name="finch_plumage">#F4F1EA</color>
+    <color name="finch_wing">#9C9183</color>
+    <color name="finch_face">#706558</color>
+    <color name="finch_eye">#FAF4EA</color>
+    <color name="scenery_branch">#77756F</color>
+</resources>

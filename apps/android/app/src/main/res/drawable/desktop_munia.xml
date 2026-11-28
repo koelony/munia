@@ -1,8 +1,8 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="80dp" android:height="68dp" android:viewportWidth="80" android:viewportHeight="68">
-    <path android:strokeColor="#625F59" android:strokeWidth="1.5" android:strokeLineCap="round" android:pathData="M40 46 V51 Q40 53 37 54 M48 46 L47 51 Q47 53 44 54" />
-    <path android:fillColor="#2A2926" android:pathData="M5 44 20 36 C26 29 35 25 45 24 C49 16 55 13 62 14 C70 14 74 20 72 27 C71 31 68 34 65 36 C61 46 53 51 42 50 C33 50 27 47 23 43 L8 49Z" />
-    <path android:fillColor="#625F59" android:pathData="M51 33 C46 28 37 29 30 32 C23 35 17 40 14 43 C21 44 31 43 39 40 C45 39 50 37 51 33 Z" />
-    <path android:fillColor="#FAF8F4" android:pathData="M53 24 C56 18 64 17 69 20 C69 25 64 29 58 28 Q54 27 53 24Z" />
-    <path android:fillColor="#D0201A" android:pathData="M60.2 22 A1.8 1.8 0 1 0 63.8 22 A1.8 1.8 0 1 0 60.2 22Z" />
-    <path android:fillColor="#8C877D" android:pathData="M71 19 78 24 68 28 C68 25 69 21 71 19Z" />
+    <path android:strokeColor="@color/finch_feet" android:strokeWidth="1.5" android:strokeLineCap="round" android:pathData="M40 46 V51 Q40 53 37 54 M48 46 L47 51 Q47 53 44 54" />
+    <path android:fillColor="@color/finch_plumage" android:pathData="M5 44 20 36 C26 29 35 25 45 24 C49 16 55 13 62 14 C70 14 74 20 72 27 C71 31 68 34 65 36 C61 46 53 51 42 50 C33 50 27 47 23 43 L8 49Z" />
+    <path android:fillColor="@color/finch_wing" android:pathData="M51 33 C46 28 37 29 30 32 C23 35 17 40 14 43 C21 44 31 43 39 40 C45 39 50 37 51 33 Z" />
+    <path android:fillColor="@color/finch_face" android:pathData="M53 24 C56 18 64 17 69 20 C69 25 64 29 58 28 Q54 27 53 24Z" />
+    <path android:fillColor="@color/finch_eye" android:pathData="M60.2 22 A1.8 1.8 0 1 0 63.8 22 A1.8 1.8 0 1 0 60.2 22Z" />
+    <path android:fillColor="@color/finch_bill" android:pathData="M71 19 78 24 68 28 C68 25 69 21 71 19Z" />
 </vector>
