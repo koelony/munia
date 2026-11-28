@@ -15,12 +15,12 @@ internal enum class SpeechBackend(val title: String, val unavailable: String) {
     LOCAL("On-device Whisper", "On-device transcription is not connected yet."),
     RELAY("Relay devices", "Relay transport is not connected yet.");
 
-    // Captures stay in memory until a backend can return a real transcript.
-    fun captureStatus(recording: VoiceRecording): String {
-        val duration = String.format(java.util.Locale.ROOT, "%.2f s", recording.milliseconds / 1000.0)
-        val signal = if (recording.peak < 32) " · very low input" else ""
-        return "Recorded $duration$signal. $unavailable"
-    }
+}
+
+internal fun VoiceRecording.status(unavailable: String): String {
+    val duration = String.format(java.util.Locale.ROOT, "%.2f s", milliseconds / 1000.0)
+    val signal = if (peak < 32) " · very low input" else ""
+    return "Recorded $duration$signal. $unavailable"
 }
 
 internal class SpeechSetup(context: Context) {
@@ -52,7 +52,7 @@ internal data class RelayDevice(val locator: String, val hostEndpointId: String)
                 readPairingFields(text)
             } catch (error: Exception) {
                 if (error !is IOException && error !is IllegalStateException) throw error
-                throw IllegalArgumentException("Use a pairing code or JSON from Munia Desktop.")
+                throw IllegalArgumentException("Use pairing details copied from Munia Desktop.")
             }
             require(data["version"] == "1" && data["transport"] == "lan") {
                 "This build accepts version 1 LAN pairing data."

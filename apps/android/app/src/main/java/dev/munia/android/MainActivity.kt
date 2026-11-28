@@ -2,11 +2,15 @@ package dev.munia.android
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.database.ContentObserver
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -24,26 +28,36 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 
 class MainActivity : Activity() {
-    private enum class Screen { HOME, SPEECH }
+    private enum class Screen { HOME, SETTINGS, ABOUT, SPEECH, LANGUAGES, GUIDES, DICTATE_GUIDE, TRANSLATE_GUIDE }
     private var screen = Screen.HOME
     private lateinit var setup: SpeechSetup
     private val capture = Capture()
+    private lateinit var preferences: VoicePreferences
+    private var voicePanel: VoicePanel? = null
+    private var homeMode = VoiceMode.DICTATE
+    private var backRegistered = false
+    private val onBack = OnBackInvokedCallback {
+        display(when (screen) {
+            Screen.SPEECH, Screen.LANGUAGES -> Screen.SETTINGS
+            Screen.DICTATE_GUIDE, Screen.TRANSLATE_GUIDE -> Screen.GUIDES
+            else -> Screen.HOME
+        })
+    }
     private lateinit var root: LinearLayout
     private lateinit var page: LinearLayout
     private lateinit var scroll: ScrollView
     private var keyboardState: TextView? = null
     private var enableKeyboard: Button? = null
     private var chooseKeyboard: Button? = null
-    private var recordingButton: Button? = null
-    private var captureMessage: TextView? = null
     private var downloadButton: Button? = null
     private var downloadProgress: ProgressBar? = null
     private var downloadMessage: TextView? = null
     private var practice: EditText? = null
     private var draft = ""
-    private var recordingStatus = ""
     private var relayError: TextView? = null
     private val downloadListener: () -> Unit = { refreshDownload() }
     private val inputMethod get() = getSystemService(InputMethodManager::class.java)
@@ -51,11 +65,15 @@ class MainActivity : Activity() {
         override fun onChange(selfChange: Boolean) = refreshKeyboard()
     }
 
+    override fun attachBaseContext(base: Context) = super.attachBaseContext(base.withVoiceAppearance())
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setup = SpeechSetup(this)
+        preferences = VoicePreferences(this)
         draft = savedInstanceState?.getString("draft").orEmpty()
-        screen = if (savedInstanceState?.getBoolean("speech") == true) Screen.SPEECH else Screen.HOME
+        screen = Screen.entries.firstOrNull { it.name == savedInstanceState?.getString("screen") } ?: Screen.HOME
+        homeMode = VoiceMode.entries.firstOrNull { it.name == savedInstanceState?.getString("mode") } ?: VoiceMode.DICTATE
         root = column().apply {
             setBackgroundColor(brand.paper)
             isFocusableInTouchMode = true
@@ -91,22 +109,21 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
-        if (capture.active) {
-            capture.discard()
-            updateCapture("Recording discarded.")
-        }
+        voicePanel?.discard()
         contentResolver.unregisterContentObserver(keyboardObserver)
         ModelDownload.unlisten(downloadListener)
     }
 
     override fun onDestroy() {
+        if (backRegistered) onBackInvokedDispatcher.unregisterOnBackInvokedCallback(onBack)
         capture.close()
         super.onDestroy()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("draft", practice?.text?.toString() ?: draft)
-        outState.putBoolean("speech", screen == Screen.SPEECH)
+        outState.putString("screen", screen.name)
+        outState.putString("mode", homeMode.name)
         super.onSaveInstanceState(outState)
     }
 
@@ -116,40 +133,68 @@ class MainActivity : Activity() {
         keyboardState = null
         enableKeyboard = null
         chooseKeyboard = null
-        recordingButton = null
-        captureMessage = null
+        voicePanel?.discard()
+        voicePanel = null
         downloadButton = null
         downloadProgress = null
         downloadMessage = null
         relayError = null
-        if (capture.active) {
-            capture.discard()
-            recordingStatus = "Recording discarded."
-        }
+        inputMethod.hideSoftInputFromWindow(root.windowToken, 0)
         screen = next
+        if (next == Screen.HOME && backRegistered) {
+            onBackInvokedDispatcher.unregisterOnBackInvokedCallback(onBack)
+            backRegistered = false
+        } else if (next != Screen.HOME && !backRegistered) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, onBack)
+            backRegistered = true
+        }
         root.removeAllViews()
         root.addView(toolbar())
         scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false }
         page = column().apply { setPadding(dp(22), dp(6), dp(22), dp(26)) }
         scroll.addView(page)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        if (next == Screen.HOME) home() else speech()
+        when (next) {
+            Screen.HOME -> home()
+            Screen.SETTINGS -> settings()
+            Screen.ABOUT -> about()
+            Screen.SPEECH -> speech()
+            Screen.LANGUAGES -> translationSettings()
+            Screen.GUIDES -> guides()
+            Screen.DICTATE_GUIDE -> guide(VoiceMode.DICTATE)
+            Screen.TRANSLATE_GUIDE -> guide(VoiceMode.TRANSLATE)
+        }
         root.requestFocus()
     }
 
-    private fun toolbar() = row().apply {
-        setPadding(dp(20), dp(4), dp(20), dp(8))
-        val icon = ImageView(this@MainActivity).apply {
-            setImageResource(R.mipmap.munia)
-            inaccessibleDecoration()
-        }
-        addView(icon, LinearLayout.LayoutParams(dp(34), dp(34)))
-        val name = label("Munia", 23f, strong = true)
-        addView(name, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(9) })
-        addView(control(
-            if (screen == Screen.HOME) "Speech setup" else "Home",
-            brand.surface, brand.slate, brand.line,
-        ) { display(if (screen == Screen.HOME) Screen.SPEECH else Screen.HOME) })
+    private fun toolbar() = column().apply {
+        setPadding(dp(20), dp(4), dp(20), dp(10))
+        addView(row().apply {
+            val icon = ImageView(this@MainActivity).apply {
+                setImageResource(R.mipmap.munia)
+                inaccessibleDecoration()
+            }
+            addView(icon, LinearLayout.LayoutParams(dp(34), dp(34)))
+            addView(label("Munia", 23f, strong = true), LinearLayout.LayoutParams(0, -2, 1f).apply {
+                marginStart = dp(9)
+            })
+        })
+        gap(9)
+        addView(row().apply {
+            background = rounded(brand.surface, 15)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            val selected = when (screen) {
+                Screen.SPEECH, Screen.LANGUAGES -> Screen.SETTINGS
+                Screen.GUIDES, Screen.DICTATE_GUIDE, Screen.TRANSLATE_GUIDE -> Screen.HOME
+                else -> screen
+            }
+            listOf(Screen.HOME to "Home", Screen.SETTINGS to "Settings", Screen.ABOUT to "About").forEach { (tab, title) ->
+                weighted(control(
+                    title, if (tab == selected) brand.slate else brand.surface,
+                    if (tab == selected) brand.onSlate else brand.slate,
+                ) { display(tab) }.apply { isSelected = tab == selected })
+            }
+        })
     }
 
     private fun home() {
@@ -178,11 +223,18 @@ class MainActivity : Activity() {
             val title = label("Voice, in your\nown words.", 30f, strong = true).apply { isAccessibilityHeading = true }
             addView(title)
             gap(10)
-            addView(label("Set up Munia Keyboard to dictate from a text field.", 15f, brand.soft))
+            addView(label("Dictate or translate from a text field with Munia Keyboard.", 15f, brand.soft))
         }
         hero.addView(introduction, FrameLayout.LayoutParams(-1, -2))
         page.addView(hero)
         page.gap(19)
+        page.addView(control("Guides", brand.slate, brand.onSlate) { display(Screen.GUIDES) })
+        page.gap(13)
+        val tryCard = card("Try voice input")
+        addVoicePractice(tryCard, homeMode, allowModeChange = true)
+    }
+
+    private fun keyboardSetup() {
         val keyboardCard = card("Set up your keyboard")
         keyboardState = label("", 14f, brand.soft).also(keyboardCard::addView)
         keyboardCard.gap(11)
@@ -194,21 +246,65 @@ class MainActivity : Activity() {
             inputMethod.showInputMethodPicker()
         }.also(keyboardCard::addView)
         refreshKeyboard()
+    }
+
+    private fun addVoicePractice(card: LinearLayout, mode: VoiceMode, allowModeChange: Boolean = false) {
+        val panel = VoicePanel(
+            this, capture, mode,
+            chooseMode = if (allowModeChange) ({ homeMode = it }) else null,
+            beforeStart = {
+                inputMethod.hideSoftInputFromWindow(root.windowToken, 0)
+                root.requestFocus()
+            },
+        ) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC) }
+        voicePanel = panel
+        card.addView(panel.view)
+    }
+
+    private fun guides() {
+        page.addView(control("Back to Home", brand.surface, brand.slate, brand.line) { display(Screen.HOME) })
         page.gap(13)
-        val tryCard = card("Try dictation")
-        captureMessage = label(
-            recordingStatus.ifEmpty { "Test the microphone here, or use Munia in the practice field." },
-            14f, brand.soft,
-        ).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
-        tryCard.addView(captureMessage)
-        tryCard.gap(10)
-        recordingButton = control("Test microphone", brand.red, brand.white, onClick = ::toggleRecording)
-            .apply {
-                compoundDrawablePadding = dp(7)
-                setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_microphone, 0, 0, 0)
-            }.also(tryCard::addView)
-        tryCard.gap(10)
-        practice = entry("Practice field", false, draft).also(tryCard::addView)
+        heading("Guides", "Replay either guide to set up and try Munia Keyboard.")
+        val dictate = card("Dictate")
+        dictate.addView(label("Practise capturing speech for a text field.", 14f, brand.soft))
+        dictate.gap(9)
+        dictate.addView(control("Open Dictate guide", brand.slate, brand.onSlate) { display(Screen.DICTATE_GUIDE) })
+        page.gap(13)
+        val translate = card("Translate")
+        translate.addView(label("Choose a target language, then practise recording.", 14f, brand.soft))
+        translate.gap(9)
+        translate.addView(control("Open Translate guide", brand.slate, brand.onSlate) { display(Screen.TRANSLATE_GUIDE) })
+    }
+
+    private fun guide(mode: VoiceMode) {
+        page.addView(control("All guides", brand.surface, brand.slate, brand.line) { display(Screen.GUIDES) })
+        page.gap(13)
+        heading("${mode.title} guide", if (mode == VoiceMode.DICTATE)
+            "Practise dictation locally. This build records audio without producing text."
+            else "Choose a target, then practise capturing speech. Translation is unavailable in this build.")
+        keyboardSetup()
+        page.gap(13)
+        if (mode == VoiceMode.TRANSLATE) {
+            val target = card("Target language")
+            val current = label(preferences.target.title, 17f, brand.slate, strong = true)
+            target.addView(current)
+            target.gap(9)
+            target.addView(control("Choose target", brand.paper, brand.slate, brand.line) {
+                chooseTarget {
+                    current.text = preferences.target.title
+                    voicePanel?.refreshTarget()
+                }
+            })
+            page.gap(13)
+        }
+        val practiceCard = card(if (mode == VoiceMode.DICTATE) "Practise dictation" else "Practise translation")
+        practiceCard.addView(label(
+            "Use the controls below, or tap the practice field and choose ${mode.title} in Munia Keyboard.", 14f, brand.soft,
+        ))
+        practiceCard.gap(10)
+        addVoicePractice(practiceCard, mode)
+        practiceCard.gap(10)
+        practice = entry("Practice field", false, draft).also(practiceCard::addView)
     }
 
     private fun refreshKeyboard() {
@@ -229,58 +325,132 @@ class MainActivity : Activity() {
         chooseKeyboard?.alpha = if (enabled) 1f else 0.50f
     }
 
-    private fun toggleRecording() {
-        if (capture.active) {
-            capture.stop()
-            recordingButton?.isEnabled = false
-            updateCapture("Finishing recording…")
-            return
-        }
-        if (!canRecord()) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC)
-            return
-        }
-        beginRecording()
-    }
-
-    private fun beginRecording() {
-        if (capture.active || screen != Screen.HOME) return
-        inputMethod.hideSoftInputFromWindow(root.windowToken, 0)
-        root.requestFocus()
-        updateCapture("Opening microphone…")
-        capture.start(
-            { updateCapture("Recording · up to $MAX_RECORDING_SECONDS seconds") },
-            { result -> updateCapture(result.fold(setup.backend::captureStatus) {
-                it.message ?: "Recording failed."
-            }) },
-        )
-        recordingButton?.apply {
-            text = "Stop recording"
-            setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, 0, 0)
-        }
-    }
-
-    private fun updateCapture(message: String) {
-        recordingStatus = message
-        captureMessage?.text = message
-        recordingButton?.text = if (capture.active) "Stop recording" else "Test microphone"
-        if (!capture.active) recordingButton?.apply {
-            isEnabled = true
-            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_microphone, 0, 0, 0)
-        }
-    }
-
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, grants: IntArray) {
         super.onRequestPermissionsResult(code, permissions, grants)
-        if (code == MIC && canRecord()) beginRecording()
-        else if (code == MIC) updateCapture("Microphone permission is off. You can allow it in Android settings.")
+        if (code == MIC) {
+            if (canRecord()) voicePanel?.startRecording() else voicePanel?.permissionDenied()
+        }
+    }
+
+    private fun settings() {
+        heading("Settings", "Manage appearance, speech and translation.")
+        val appearance = card("Appearance")
+        appearance.addView(row().apply {
+            Appearance.entries.forEach { option ->
+                val selected = option == preferences.appearance
+                weighted(control(option.title, if (selected) brand.slate else brand.paper,
+                    if (selected) brand.onSlate else brand.slate, brand.line) {
+                    if (!selected) {
+                        preferences.appearance = option
+                        recreate()
+                    }
+                }.apply { isSelected = selected })
+            }
+        })
+        page.gap(13)
+        val speech = card("Speech setup")
+        speech.addView(label("Models and desktop Relay devices", 14f, brand.soft))
+        speech.gap(9)
+        speech.addView(control("Open speech setup", brand.paper, brand.slate, brand.line) { display(Screen.SPEECH) })
+        page.gap(13)
+        val translation = card("Translation")
+        translation.addView(label("Default target · ${preferences.target.title}", 14f, brand.soft))
+        translation.gap(9)
+        translation.addView(control("Translation languages", brand.paper, brand.slate, brand.line) { display(Screen.LANGUAGES) })
+        page.gap(13)
+        keyboardSetup()
+    }
+
+    private fun translationSettings() {
+        page.addView(control("Back to Settings", brand.surface, brand.slate, brand.line) { display(Screen.SETTINGS) })
+        page.gap(13)
+        heading("Translation languages", "Choose your default target and bookmark languages for quick access.")
+        val active = card("Default target")
+        val currentTarget = label(preferences.target.title, 18f, brand.slate, strong = true)
+        active.addView(currentTarget)
+        active.gap(9)
+        val list = card("Languages")
+        val languages = preferences.orderedLanguages()
+        active.addView(control("Choose default target", brand.slate, brand.onSlate) {
+            chooseTarget { currentTarget.text = preferences.target.title }
+        })
+        languages.forEach { language ->
+            list.gap(7)
+            list.addView(row().apply {
+                addView(label(language.title, 15f), LinearLayout.LayoutParams(0, -2, 1f))
+                lateinit var star: Button
+                fun describeBookmark() {
+                    val bookmarked = language.tag in preferences.favorites
+                    star.text = if (bookmarked) "★" else "☆"
+                    star.contentDescription = if (bookmarked) "Remove ${language.title} bookmark" else "Bookmark ${language.title}"
+                }
+                star = control("", brand.paper, brand.slate, brand.line) {
+                    preferences.toggleFavorite(language)
+                    describeBookmark()
+                }
+                describeBookmark()
+                addView(star, LinearLayout.LayoutParams(dp(48), -2))
+            })
+        }
+    }
+
+    private fun chooseTarget(onChosen: () -> Unit) {
+        val languages = preferences.orderedLanguages()
+        val choices = languages.map { lang ->
+            if (lang.tag in preferences.favorites) "★  ${lang.title}" else lang.title
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Translate to")
+            .setSingleChoiceItems(choices, languages.indexOf(preferences.target)) { dialog, position ->
+                preferences.target = languages[position]
+                dialog.dismiss()
+                onChosen()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun about() {
+        heading("About Munia", "Voice input for the places you write.")
+        val product = card("Munia")
+        product.addView(label("Android preview", 14f, brand.slate, strong = true))
+        product.gap(7)
+        product.addView(label("Dictate and Translate can capture audio. Inference and Relay connections are still in development.", 14f, brand.soft))
+        product.gap(10)
+        val error = label("", 14f, brand.redText).apply { visibility = View.GONE }
+        listOf(
+            "Munia product site" to "https://koelony.com/munia/",
+            "Source on GitHub" to "https://github.com/koelony/munia",
+            "Koelony" to "https://koelony.com/",
+            "Models on Hugging Face" to "https://huggingface.co/koelony",
+            "Koelony speech demo" to "https://demo.koelony.com/en/",
+            "Koelony blog · Cantonese speech recognition" to
+                "https://koelony.com/blog/building-hk-cantonese-asr-v1/",
+        ).forEach { (title, url) ->
+            product.addView(control(title, brand.paper, brand.slate, brand.line) {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                } catch (_: ActivityNotFoundException) {
+                    error.text = "No browser is available to open this link."
+                    error.visibility = View.VISIBLE
+                }
+            })
+            product.gap(7)
+        }
+        product.addView(error)
+    }
+
+    private fun heading(title: String, subtitle: String) {
+        page.addView(label(title, 30f, strong = true).apply { isAccessibilityHeading = true })
+        page.gap(6)
+        page.addView(label(subtitle, 15f, brand.soft))
+        page.gap(17)
     }
 
     private fun speech() {
-        page.addView(label("Speech setup", 30f, strong = true).apply { isAccessibilityHeading = true })
-        page.gap(6)
-        page.addView(label("Choose where Munia should turn speech into text.", 15f, brand.soft))
-        page.gap(17)
+        page.addView(control("Back to Settings", brand.surface, brand.slate, brand.line) { display(Screen.SETTINGS) })
+        page.gap(13)
+        heading("Speech setup", "Choose where Munia should turn speech into text.")
         page.addView(row().apply {
             setPadding(dp(4), dp(4), dp(4), dp(4))
             background = rounded(brand.surface, 15)
@@ -346,7 +516,7 @@ class MainActivity : Activity() {
 
     private fun showRelay() {
         val panel = card("Desktop pairing")
-        panel.addView(label("Scan the pairing QR in Munia Desktop or paste the pairing JSON. Relay transport is unavailable in this build.", 14f, brand.soft))
+        panel.addView(label("Scan a code from Munia Desktop or import copied pairing details. Connections are unavailable in this build.", 14f, brand.soft))
         panel.gap(12)
         val saved = setup.relay
         if (saved != null) {
@@ -368,19 +538,10 @@ class MainActivity : Activity() {
             setPadding(0, dp(9), 0, 0)
         }.also(panel::addView)
         panel.gap(13)
-        val data = entry("Desktop pairing JSON", true)
+        val data = entry("Desktop pairing details", true)
         panel.addView(data)
         panel.gap(9)
-        val actions = row()
-        actions.weighted(control("Paste", brand.paper, brand.slate, brand.line) {
-            val clip = getSystemService(ClipboardManager::class.java).primaryClip
-            if (clip != null && clip.itemCount > 0) data.setText(clip.getItemAt(0).coerceToText(this))
-        })
-        actions.addView(View(this), LinearLayout.LayoutParams(dp(7), 1))
-        actions.weighted(control("Save device", brand.paper, brand.slate, brand.line) {
-            saveRelay(data.text.toString())
-        })
-        panel.addView(actions)
+        panel.addView(control("Import", brand.paper, brand.slate, brand.line) { saveRelay(data.text.toString()) })
         page.gap(13)
         val identity = card("Phone Endpoint ID")
         identity.addView(label("Copy this public ID to approve the phone in Munia Desktop.", 14f, brand.soft))
