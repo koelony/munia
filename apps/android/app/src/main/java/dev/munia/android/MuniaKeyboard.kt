@@ -31,7 +31,7 @@ class MuniaKeyboard : InputMethodService() {
     }
 
     override fun onCreateInputView(): View = column().apply {
-        setBackgroundColor(Brand.surface)
+        setBackgroundColor(brand.surface)
         setPadding(dp(6), dp(7), dp(6), dp(7))
         setOnApplyWindowInsetsListener { view, insets ->
             val nav = insets.getInsets(WindowInsets.Type.navigationBars())
@@ -41,15 +41,15 @@ class MuniaKeyboard : InputMethodService() {
         val header = row().apply {
             setPadding(dp(5), 0, dp(4), 0)
             addView(label("Munia", 18f, strong = true), LinearLayout.LayoutParams(0, -2, 1f))
-            val switcher = control("Switch", Brand.paper, Brand.slate, Brand.line) {
+            val switcher = control("Switch", brand.paper, brand.slate, brand.line) {
                 getSystemService(InputMethodManager::class.java).showInputMethodPicker()
             }.apply { contentDescription = "Switch keyboard" }
             addView(switcher)
             addView(View(this@MuniaKeyboard), LinearLayout.LayoutParams(dp(6), 1))
-            mic = control("Dictate", Brand.red, Brand.white, onClick = ::toggleRecording).also(::addView)
+            mic = control("Dictate", brand.red, brand.white, onClick = ::toggleRecording).also(::addView)
         }
         addView(header)
-        status = label("", 13f, Brand.soft).apply {
+        status = label("", 13f, brand.soft).apply {
             setPadding(dp(8), dp(5), dp(8), dp(6))
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
@@ -133,7 +133,7 @@ class MuniaKeyboard : InputMethodService() {
         val rows = if (symbols) listOf("1234567890", "@#%&*()-+", ".,!?/:;") else listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
         rows.forEachIndexed { index, letters ->
             container.addView(row().apply {
-                if (index == 2) key(if (symbols) "ABC" else "⇧", "Shift", 1.24f, Brand.slateSoft) {
+                if (index == 2) key(if (symbols) "ABC" else "⇧", "Shift", 1.24f, brand.slateSoft) {
                     if (symbols) symbols = false else shifted = !shifted
                     refreshKeys()
                 }
@@ -141,7 +141,7 @@ class MuniaKeyboard : InputMethodService() {
                     val value = if (shifted) letter.uppercase() else letter.toString()
                     key(value) { type(value) }
                 }
-                if (index == 2) key("⌫", "Delete", 1.24f, Brand.slateSoft) {
+                if (index == 2) key("⌫", "Delete", 1.24f, brand.slateSoft) {
                     val input = currentInputConnection ?: return@key
                     if (!input.getSelectedText(0).isNullOrEmpty()) input.commitText("", 1)
                     else input.deleteSurroundingTextInCodePoints(1, 0)
@@ -149,7 +149,7 @@ class MuniaKeyboard : InputMethodService() {
             })
         }
         container.addView(row().apply {
-            key(if (symbols) "ABC" else "123", "Letters or symbols", 1.5f, Brand.slateSoft) {
+            key(if (symbols) "ABC" else "123", "Letters or symbols", 1.5f, brand.slateSoft) {
                 symbols = !symbols
                 shifted = false
                 refreshKeys()
@@ -157,7 +157,7 @@ class MuniaKeyboard : InputMethodService() {
             key(",", "Comma") { type(",") }
             key("Space", weight = 4f) { type(" ") }
             key(".", "Period") { type(".") }
-            key("↵", "Enter", 1.5f, Brand.slateSoft) {
+            key("↵", "Enter", 1.5f, brand.slateSoft) {
                 if (!sendDefaultEditorAction(true)) sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
             }
         })
@@ -167,10 +167,10 @@ class MuniaKeyboard : InputMethodService() {
         copy: String,
         accessible: String = copy,
         weight: Float = 1f,
-        fill: Int = Brand.paper,
+        fill: Int = brand.paper,
         action: () -> Unit,
     ) {
-        val key = control(copy, fill, Brand.ink, Brand.line, action).apply {
+        val key = control(copy, fill, brand.ink, brand.line, action).apply {
             contentDescription = accessible
             setPadding(0, 0, 0, 0)
             textSize = 15f

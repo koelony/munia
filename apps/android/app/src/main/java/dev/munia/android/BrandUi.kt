@@ -2,6 +2,7 @@ package dev.munia.android
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -13,19 +14,32 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.roundToInt
 
-internal object Brand {
-    val paper = Color.parseColor("#FAF8F4")
-    val surface = Color.parseColor("#F4F1EA")
-    val line = Color.parseColor("#D6D0C5")
-    val ink = Color.parseColor("#2A2926")
-    val soft = Color.parseColor("#625F59")
-    val slate = Color.parseColor("#3B5B78")
-    val slateSoft = Color.parseColor("#E9F0F6")
+internal class Brand private constructor(night: Boolean) {
+    val paper = shade("#FAF8F4", "#1E1E1D", night)
+    val surface = shade("#F4F1EA", "#262625", night)
+    val line = shade("#D6D0C5", "#3A3936", night)
+    val ink = shade("#2A2926", "#E6E2DA", night)
+    val soft = shade("#625F59", "#A19D95", night)
+    val slate = shade("#3B5B78", "#93ABC1", night)
+    val onSlate = shade("#FFFFFF", "#1E1E1D", night)
+    val slateSoft = shade("#E9F0F6", "#26303A", night)
     val red = Color.parseColor("#D0201A")
-    val redText = Color.parseColor("#B01F1A")
-    val success = Color.parseColor("#2B654D")
+    val redText = shade("#B01F1A", "#EC6C65", night)
+    val success = shade("#2B654D", "#84C5A2", night)
     val white = Color.WHITE
+
+    companion object {
+        val light = Brand(false)
+        val dark = Brand(true)
+
+        private fun shade(light: String, dark: String, night: Boolean) =
+            Color.parseColor(if (night) dark else light)
+    }
 }
+
+internal val Context.brand: Brand
+    get() = if (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+        Configuration.UI_MODE_NIGHT_YES) Brand.dark else Brand.light
 
 internal fun Context.dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
 
@@ -38,7 +52,7 @@ internal fun Context.rounded(color: Int, radius: Int = 16, border: Int? = null) 
 internal fun Context.column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 internal fun Context.row() = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
 
-internal fun Context.label(copy: String, size: Float, color: Int = Brand.ink, strong: Boolean = false) =
+internal fun Context.label(copy: String, size: Float, color: Int = brand.ink, strong: Boolean = false) =
     TextView(this).apply {
         text = copy
         textSize = size
@@ -64,7 +78,7 @@ internal fun Context.control(
     minWidth = 0
     minimumWidth = 0
     setPadding(dp(12), dp(4), dp(12), dp(4))
-    background = RippleDrawable(ColorStateList.valueOf(0x22000000), rounded(fill, 12, border), null)
+    background = RippleDrawable(ColorStateList.valueOf((ink and 0x00ffffff) or 0x22000000), rounded(fill, 12, border), null)
     setOnClickListener { onClick() }
 }
 
