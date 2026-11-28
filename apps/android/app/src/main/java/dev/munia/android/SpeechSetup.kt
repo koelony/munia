@@ -20,7 +20,8 @@ internal enum class SpeechBackend(val title: String, val unavailable: String) {
 internal fun VoiceRecording.status(unavailable: String): String {
     val duration = String.format(java.util.Locale.ROOT, "%.2f s", milliseconds / 1000.0)
     val signal = if (peak < 32) " · very low input" else ""
-    return "Recorded $duration$signal. $unavailable"
+    val finished = if (reachedLimit) "Auto-stopped" else "Recorded"
+    return "$finished · $duration$signal. $unavailable"
 }
 
 internal class SpeechSetup(context: Context) {

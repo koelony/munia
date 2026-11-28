@@ -18,14 +18,13 @@ import android.widget.LinearLayout
 class MuniaKeyboard : InputMethodService() {
     private val capture = Capture()
     private var panel: VoicePanel? = null
-    private var mode = VoiceMode.DICTATE
     private var voiceAllowed = false
 
     override fun onCreateInputView(): View = keyboard()
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        capture.discard()
+        panel?.discard()
         val type = info?.inputType ?: InputType.TYPE_NULL
         val variation = type and InputType.TYPE_MASK_VARIATION
         voiceAllowed = (type and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT && variation !in setOf(
@@ -37,7 +36,7 @@ class MuniaKeyboard : InputMethodService() {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
-        capture.discard()
+        panel?.discard()
         panel = null
         super.onFinishInputView(finishingInput)
     }
@@ -67,8 +66,20 @@ class MuniaKeyboard : InputMethodService() {
                     context.dp(14) + nav.right, context.dp(8) + nav.bottom)
                 insets
             }
+            val voice = if (voiceAllowed) VoicePanel(context, capture, targetInHeader = true) {
+                startActivity(Intent(this@MuniaKeyboard, MicrophonePermissionActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } else null
+            panel = voice
             addView(context.row().apply {
-                addView(context.label("Munia", 18f, strong = true), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(android.widget.ImageView(context).apply {
+                    setImageResource(R.drawable.desktop_munia)
+                    inaccessibleDecoration()
+                }, LinearLayout.LayoutParams(context.dp(28), context.dp(26)).apply { marginEnd = context.dp(5) })
+                addView(context.label("Munia", 18f, strong = true), LinearLayout.LayoutParams(-2, -2))
+                addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+                voice?.let { it.target.maxWidth = context.dp(context.resources.configuration.screenWidthDp / 2)
+                    addView(it.target, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = context.dp(4) }) }
                 addView(ImageButton(context).apply {
                     contentDescription = "Next input method"
                     tooltipText = "Tap for next input method. Hold to choose."
@@ -87,12 +98,9 @@ class MuniaKeyboard : InputMethodService() {
                     }
                 }, LinearLayout.LayoutParams(context.dp(48), context.dp(48)))
             })
-            if (voiceAllowed) {
-                panel = VoicePanel(context, capture, mode, chooseMode = { mode = it }) {
-                    startActivity(Intent(this@MuniaKeyboard, MicrophonePermissionActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
-                addView(checkNotNull(panel).view)
+            gap(4)
+            if (voice != null) {
+                addView(voice.view)
             } else {
                 addView(context.label("Voice input is unavailable in this field.", 14f, colors.soft))
             }
