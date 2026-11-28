@@ -1,8 +1,10 @@
 package dev.munia.android
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.os.SystemClock
 import android.view.View
+import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 
@@ -22,6 +24,7 @@ internal class VoicePanel(
     private val colors = context.brand
     private var pending: VoiceMode? = null
     private var deadline = 0L
+    private var warned = false
     private val status = context.label("", 15f, colors.ink, strong = true).apply {
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
@@ -31,14 +34,8 @@ internal class VoicePanel(
     private val narrow = context.resources.configuration.run { screenWidthDp / fontScale < 285 }
     private val ready = if (narrow) context.column() else context.row()
     private val recording = context.row()
-    private val stop: android.widget.Button = context.control("Stop", colors.red, colors.white, onClick = ::finishRecording)
+    private val stop: Button = context.control("Stop", colors.red, colors.white, onClick = ::finishRecording)
 
-    private fun finishRecording() {
-        capture.stop()
-        endTimer()
-        status.text = "Finishing recording…"
-        stop.isEnabled = false
-    }
     val target = context.control("", colors.surface, colors.slate) { showTargets() }
     val view = context.column().apply {
         addView(status)
@@ -62,7 +59,7 @@ internal class VoicePanel(
             }
             action.setCompoundDrawablesRelativeWithIntrinsicBounds(
                 if (choice == VoiceMode.DICTATE) R.drawable.ic_microphone else R.drawable.ic_translate, 0, 0, 0)
-            action.compoundDrawableTintList = android.content.res.ColorStateList.valueOf(action.currentTextColor)
+            action.compoundDrawableTintList = ColorStateList.valueOf(action.currentTextColor)
             addAction(ready, action)
         }
         stop.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_stop, 0, 0, 0)
@@ -70,6 +67,13 @@ internal class VoicePanel(
         addAction(recording, context.control("Cancel", colors.paper, colors.slate, colors.line) { discard() })
         refreshTarget()
         idle("")
+    }
+
+    private fun finishRecording() {
+        capture.stop()
+        endTimer()
+        status.setText(R.string.voice_finishing)
+        stop.isEnabled = false
     }
 
     private fun addAction(row: LinearLayout, action: View) {
@@ -84,9 +88,9 @@ internal class VoicePanel(
         })
     }
 
-    private fun refreshTarget() {
-        target.text = "To ${preferences.target.title}  ▾"
-        target.contentDescription = "Translation language, ${preferences.target.title}. Change language"
+    fun refreshTarget() {
+        target.text = context.getString(R.string.voice_target, preferences.target.title)
+        target.contentDescription = context.getString(R.string.voice_choose_target, preferences.target.title)
         target.minimumHeight = context.dp(48)
     }
 
@@ -124,11 +128,13 @@ internal class VoicePanel(
         target.visibility = View.GONE
         status.setTextColor(colors.ink)
         status.visibility = View.VISIBLE
-        status.text = "Opening microphone…"
+        status.setText(R.string.voice_opening)
         recording.visibility = View.VISIBLE
         stop.isEnabled = true
         capture.start({ endsAt ->
-            status.text = if (choice == VoiceMode.TRANSLATE) "Recording for $language" else "Recording dictation"
+            status.text = if (choice == VoiceMode.TRANSLATE) context.getString(R.string.voice_translating, language)
+                else context.getString(R.string.voice_dictating)
+            warned = false
             deadline = endsAt
             tick.run()
         }) { result ->
@@ -144,9 +150,12 @@ internal class VoicePanel(
             val left = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0)
             val seconds = ((left + 999) / 1000).toInt()
             timer.visibility = View.VISIBLE
-            timer.text = if (seconds <= 5) "Auto-stop in ${seconds}s"
-                else "0:%02d".format(java.util.Locale.getDefault(), MAX_RECORDING_SECONDS - seconds)
-            if (seconds == 5) status.text = "${status.text} · stopping soon"
+            timer.text = if (seconds <= 5) context.getString(R.string.voice_remaining, seconds)
+                else context.getString(R.string.voice_elapsed, MAX_RECORDING_SECONDS - seconds)
+            if (seconds <= 5 && !warned) {
+                warned = true
+                status.setText(R.string.voice_auto_stop_warning)
+            }
             if (left > 0) timer.postDelayed(this, (left - 1) % 1000 + 1)
         }
     }
