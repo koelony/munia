@@ -6,12 +6,18 @@ use crate::storage::AppConfig;
 
 /// The Keychain service the keys are stored under. The development build (`dev-build` feature)
 /// keeps its own, so testing never reads or changes the release app's keys.
-#[cfg(target_os = "windows")]
+#[cfg(all(target_os = "windows", not(feature = "relay-dev")))]
 const SERVICE_NAME: &str = crate::APP_NAME;
 #[cfg(all(not(target_os = "windows"), not(feature = "dev-build")))]
 const SERVICE_NAME: &str = "OraType";
-#[cfg(all(not(target_os = "windows"), feature = "dev-build"))]
+#[cfg(all(
+    not(target_os = "windows"),
+    feature = "dev-build",
+    not(feature = "relay-dev")
+))]
 const SERVICE_NAME: &str = "OraType Dev";
+#[cfg(feature = "relay-dev")]
+const SERVICE_NAME: &str = "Munia Dev Relay";
 /// Plan `rename-oratype`: where Typelite (before 1.2.0) kept the keys. A key missing under
 /// [`SERVICE_NAME`] is read from here once and copied across. macOS may ask once to let OraType
 /// use the old item, because a different app (Typelite) created it.
@@ -20,8 +26,14 @@ const SERVICE_NAME: &str = "OraType Dev";
     not(feature = "dev-build")
 ))]
 const LEGACY_SERVICE_NAME: &str = "Typelite";
-#[cfg(all(any(target_os = "macos", target_os = "linux"), feature = "dev-build"))]
+#[cfg(all(
+    any(target_os = "macos", target_os = "linux"),
+    feature = "dev-build",
+    not(feature = "relay-dev")
+))]
 const LEGACY_SERVICE_NAME: &str = "Typelite Dev";
+#[cfg(all(any(target_os = "macos", target_os = "linux"), feature = "relay-dev"))]
+const LEGACY_SERVICE_NAME: &str = SERVICE_NAME;
 const API_KEY_ACCOUNT_SUFFIX: &str = "api_key";
 const STORED_CREDENTIAL_VERSION: u8 = 1;
 
