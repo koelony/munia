@@ -56,6 +56,7 @@ class MainActivity : Activity() {
     private var downloadButton: Button? = null
     private var downloadProgress: ProgressBar? = null
     private var downloadMessage: TextView? = null
+    private var practiceControls: LinearLayout? = null
     private var practice: EditText? = null
     private var draft = ""
     private var relayError: TextView? = null
@@ -82,7 +83,13 @@ class MainActivity : Activity() {
             setOnApplyWindowInsetsListener { view, insets ->
                 val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 val keyboard = insets.getInsets(WindowInsets.Type.ime())
-                imeVisible = insets.isVisible(WindowInsets.Type.ime())
+                val showing = insets.isVisible(WindowInsets.Type.ime())
+                if (showing != imeVisible) {
+                    imeVisible = showing
+                    practiceControls?.visibility = if (showing) View.GONE else View.VISIBLE
+                    if (showing && practice?.hasFocus() == true) voicePanel?.discard()
+                    if (!showing) voicePanel?.refreshTarget()
+                }
                 updateBackCallback()
                 view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, keyboard.bottom))
                 insets
@@ -140,6 +147,7 @@ class MainActivity : Activity() {
     private fun display(next: Screen) {
         draft = practice?.text?.toString() ?: draft
         practice = null
+        practiceControls = null
         keyboardState = null
         enableKeyboard = null
         chooseKeyboard = null
@@ -275,6 +283,7 @@ class MainActivity : Activity() {
             "Practise dictation locally. This build records audio without producing text."
             else "Choose a target, then practise capturing speech. Translation is unavailable in this build.")
         val practiceCard = card("Try recording")
+        practiceControls = practiceCard
         addVoicePractice(practiceCard, mode)
         page.gap(18)
         keyboardSetup()

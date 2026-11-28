@@ -12,7 +12,9 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 
 class MuniaKeyboard : InputMethodService() {
@@ -72,20 +74,20 @@ class MuniaKeyboard : InputMethodService() {
             } else null
             panel = voice
             addView(context.row().apply {
-                addView(android.widget.ImageView(context).apply {
+                addView(ImageView(context).apply {
                     setImageResource(R.drawable.desktop_munia)
                     inaccessibleDecoration()
                 }, LinearLayout.LayoutParams(context.dp(28), context.dp(26)).apply { marginEnd = context.dp(5) })
                 addView(context.label("Munia", 18f, strong = true), LinearLayout.LayoutParams(-2, -2))
-                addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
-                voice?.let { it.target.maxWidth = context.dp(context.resources.configuration.screenWidthDp / 2)
-                    addView(it.target, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = context.dp(4) }) }
+                addView(FrameLayout(context).apply {
+                    voice?.let { addView(it.target, FrameLayout.LayoutParams(-1, -2)) }
+                }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.dp(4) })
                 addView(ImageButton(context).apply {
                     contentDescription = "Next input method"
                     tooltipText = "Tap for next input method. Hold to choose."
                     setImageResource(R.drawable.ic_globe)
                     setColorFilter(colors.slate)
-                    scaleType = android.widget.ImageView.ScaleType.CENTER
+                    scaleType = ImageView.ScaleType.CENTER
                     background = context.rounded(colors.paper, 12, colors.line)
                     setOnClickListener {
                         panel?.discard()
