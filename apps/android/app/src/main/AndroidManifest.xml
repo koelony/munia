@@ -1,6 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <application android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/munia"
@@ -12,6 +15,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".RelayQrActivity" android:exported="false" />
         <activity android:name=".MicrophonePermissionActivity" android:exported="false"
             android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar" />
         <service android:name=".MuniaKeyboard" android:label="@string/keyboard_name"
