@@ -13,8 +13,8 @@
 <p align="center"><i>Munia was previously released as Typelite (before 1.2.0) and OraType (1.2.x).</i></p>
 
 <p align="center">
-  <a href="https://oratype.sennettlau.me/">Website</a> ·
-  <a href="https://github.com/koelony/koeltype/releases">Download</a> ·
+  <a href="https://koelony.com/munia/">Website</a> ·
+  <a href="https://github.com/koelony/munia/releases">Download</a> ·
   <a href="docs/guides/README.md">Guides</a>
 </p>
 
@@ -34,7 +34,7 @@ text you have highlighted.
 Munia runs on Macs with Apple Silicon (M1 or later).
 
 1. Download the Apple Silicon DMG from the
-   [latest release](https://github.com/koelony/koeltype/releases/latest). Munia releases use
+   [latest release](https://github.com/koelony/munia/releases/latest). Munia releases use
    `Munia_X.Y.Z_aarch64.dmg`. Earlier releases use their original product name. To check the
    download, get `SHA256SUMS.txt` and run `shasum -a 256 -c SHA256SUMS.txt --ignore-missing`.
 2. Open the DMG and drag the app to **Applications**.
