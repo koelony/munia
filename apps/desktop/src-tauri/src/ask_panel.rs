@@ -320,14 +320,16 @@ impl AskPanelState {
     }
 
     /// The page reported where the panel is inside the window.
-    pub fn set_hit_rect(&self, rect: LogicalRect) {
+    pub fn set_hit_rect(&self, rect: LogicalRect) -> bool {
         let valid = |v: f64| v.is_finite() && v >= 0.0;
-        if [rect.x, rect.y, rect.width, rect.height]
+        if ![rect.x, rect.y, rect.width, rect.height]
             .into_iter()
             .all(valid)
         {
-            self.lock().hit_rect = Some(rect);
+            return false;
         }
+        self.lock().hit_rect = Some(rect);
+        true
     }
 
     /// The cursor in the window's own points, when the window is placed.
@@ -479,6 +481,7 @@ fn track_cursor(app: &tauri::AppHandle) {
     }
     let app = app.clone();
     std::thread::spawn(move || {
+        #[cfg(not(target_os = "windows"))]
         let mut ignoring = false;
         let mut last_pointer: Option<(f64, f64)> = None;
         loop {
@@ -498,6 +501,7 @@ fn track_cursor(app: &tauri::AppHandle) {
                 let _ = app.emit_to(ASK_WINDOW_LABEL, POINTER_EVENT, payload);
             }
             match over {
+                #[cfg(not(target_os = "windows"))]
                 Some(over) => {
                     if ignoring == over {
                         ignoring = !over;
@@ -510,6 +514,7 @@ fn track_cursor(app: &tauri::AppHandle) {
                     }
                 }
                 None if !state.is_open() => {
+                    #[cfg(not(target_os = "windows"))]
                     if ignoring {
                         let _ = window.set_ignore_cursor_events(false);
                     }
@@ -517,7 +522,7 @@ fn track_cursor(app: &tauri::AppHandle) {
                         break;
                     }
                 }
-                None => {}
+                _ => {}
             }
             std::thread::sleep(CURSOR_POLL);
         }
@@ -535,6 +540,8 @@ pub fn close(app: &tauri::AppHandle) -> bool {
         // user's app before a new run reads its highlight or pastes.
         crate::overlay_window::set_key(&window, false);
         let _ = window.hide();
+        #[cfg(target_os = "windows")]
+        crate::overlay_window::restrict_window_region(&window, None);
         if was_open {
             let _ = window.emit(PANEL_CLOSED_EVENT, ());
         }
@@ -599,12 +606,21 @@ pub fn resize_ask_panel(app: tauri::AppHandle, width: f64, height: f64) {
 /// click-through outside it.
 #[tauri::command]
 pub fn set_ask_panel_hit_rect(app: tauri::AppHandle, x: f64, y: f64, width: f64, height: f64) {
-    app.state::<AskPanelState>().set_hit_rect(LogicalRect {
+    let state = app.state::<AskPanelState>();
+    let accepted = state.set_hit_rect(LogicalRect {
         x,
         y,
         width,
         height,
     });
+    #[cfg(target_os = "windows")]
+    if accepted && state.is_open() {
+        if let Some(window) = app.get_webview_window(ASK_WINDOW_LABEL) {
+            crate::overlay_window::restrict_window_region(&window, Some([x, y, width, height]));
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = accepted;
 }
 
 /// The panel's Copy buttons and ⌘C on a highlight (plan `ask-panel-select-text`). OraType is
