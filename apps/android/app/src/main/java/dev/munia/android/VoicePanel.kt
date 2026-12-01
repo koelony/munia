@@ -28,8 +28,13 @@ internal class VoicePanel(
     private val fixedMode: VoiceMode? = null,
     private val targetInHeader: Boolean = false,
     private val beforeStart: () -> Unit = {},
+    /** Inserts a Relay transcript into the focused field; returns false when no field took it. */
+    private val insert: ((String) -> Boolean)? = null,
     private val requestPermission: () -> Unit,
 ) {
+    /** Increments whenever a take or Relay job is superseded, so stale results are ignored. */
+    private var job = 0
+    private var sending = false
     private val preferences = VoicePreferences(context)
     private val colors = context.brand
     private var pending: VoiceMode? = null
@@ -166,11 +171,15 @@ internal class VoicePanel(
     }
 
     private fun startRecording(choice: VoiceMode) {
-        if (capture.active) return
+        if (capture.active || sending) return
         beforeStart()
         val language = preferences.target.title
+        val setup = SpeechSetup(context)
+        val relay = setup.relay.takeIf { choice == VoiceMode.DICTATE && setup.backend == SpeechBackend.RELAY }
         val unavailable = if (choice == VoiceMode.TRANSLATE) "Translation is not connected yet."
-            else SpeechSetup(context).backend.unavailable
+            else setup.backend.unavailable
+        val limit = if (relay != null) RELAY_HOST_MAX_SECONDS else RECORDING_LIMIT_SECONDS
+        val token = ++job
         ready.visibility = View.GONE
         target.visibility = View.GONE
         detail.visibility = View.GONE
@@ -183,7 +192,7 @@ internal class VoicePanel(
         recording.visibility = View.VISIBLE
         stop.isEnabled = true
         view.keepScreenOn = true
-        capture.start({ startedAt, limitSeconds ->
+        capture.start(limit, { startedAt, limitSeconds ->
             headline.text = if (choice == VoiceMode.TRANSLATE) context.getString(R.string.voice_translating, language)
                 else context.getString(R.string.voice_dictating)
             this.startedAt = startedAt
@@ -192,9 +201,70 @@ internal class VoicePanel(
             tick.run()
         }, meter::push) { result ->
             result.fold(
-                { idle(it.summary, notes(it, unavailable)) },
+                { take ->
+                    if (relay != null && token == job) send(take, relay, token)
+                    else {
+                        take.file?.delete()
+                        idle(take.summary, notes(take, unavailable))
+                    }
+                },
                 { idle("Recording stopped", it.message ?: "Recording failed. Try again.", error = true) },
             )
+        }
+    }
+
+    /** Sends one finished take to the paired Mac and shows or inserts its real transcript. */
+    private fun send(take: VoiceRecording, device: RelayDevice, token: Int) {
+        val file = take.file ?: return idle("Recording stopped", "The recording file is missing.", error = true)
+        val length = clock((take.milliseconds + 500) / 1000)
+        if (relayRejection(take.milliseconds, file.length()) != null) {
+            file.delete()
+            return idle("Too long for Relay · $length",
+                "The Mac accepts up to ${clock(RELAY_HOST_MAX_SECONDS)} per request. Nothing was sent.", error = true)
+        }
+        sending = true
+        busy(context.getString(R.string.relay_connecting))
+        RelayClient.transcribe(context, device, file) { event ->
+            if (token != job) return@transcribe
+            when (event) {
+                RelayEvent.Connecting -> busy(context.getString(R.string.relay_connecting))
+                RelayEvent.Sending -> busy(context.getString(R.string.relay_transcribing))
+                is RelayEvent.Connected -> Unit
+                is RelayEvent.Transcript -> {
+                    sending = false
+                    val text = event.text.trim()
+                    when {
+                        text.isEmpty() -> idle("No speech recognised · $length", "The Mac returned no text. Nothing was inserted.")
+                        insert?.invoke(text) == true -> idle("Inserted · $length", "Transcribed on the Mac over Relay.")
+                        insert != null -> idle("Transcribed · $length", "The text field closed, so nothing was inserted.")
+                        else -> idle("Transcribed · $length", text, transcript = true)
+                    }
+                }
+                is RelayEvent.Failed -> {
+                    sending = false
+                    idle(event.failure.title(), event.failure.advice(device.locator), error = true)
+                }
+            }
+        }
+    }
+
+    /** A Relay job is in flight: the actions stay visible but disabled. */
+    private fun busy(message: String) {
+        endTimer()
+        headline.setTextColor(colors.ink)
+        headline.text = message
+        headline.visibility = View.VISIBLE
+        detail.visibility = View.GONE
+        meterRow.visibility = View.GONE
+        recording.visibility = View.GONE
+        ready.visibility = View.VISIBLE
+        setReadyEnabled(false)
+    }
+
+    private fun setReadyEnabled(enabled: Boolean) {
+        for (index in 0 until ready.childCount) ready.getChildAt(index).apply {
+            isEnabled = enabled
+            alpha = if (enabled) 1f else .5f
         }
     }
 
@@ -228,13 +298,22 @@ internal class VoicePanel(
     }
 
     fun discard() {
+        job++
+        if (sending) {
+            // The request may still finish on the Mac, but its text must not reach a later field.
+            sending = false
+            idle()
+        }
         if (!capture.active) return
         capture.discard()
         idle("Recording cancelled")
     }
 
-    private fun idle(title: String = "", note: CharSequence = "", error: Boolean = false) {
+    private fun idle(title: String = "", note: CharSequence = "", error: Boolean = false, transcript: Boolean = false) {
         endTimer()
+        setReadyEnabled(true)
+        detail.setTextColor(if (transcript) colors.ink else colors.soft)
+        detail.setTextIsSelectable(transcript)
         headline.setTextColor(if (error) colors.redText else colors.ink)
         headline.text = title
         headline.visibility = if (title.isEmpty()) View.GONE else View.VISIBLE
