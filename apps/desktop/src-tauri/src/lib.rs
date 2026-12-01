@@ -1788,6 +1788,12 @@ pub fn run() {
             relay_host::set_relay_enabled,
             #[cfg(feature = "relay-dev")]
             relay_host::approve_relay_client,
+            #[cfg(feature = "relay-dev")]
+            relay_host::refresh_relay_pairing,
+            #[cfg(feature = "relay-dev")]
+            relay_host::relay_pairing_prompt,
+            #[cfg(feature = "relay-dev")]
+            relay_host::decide_relay_pairing,
             start_recording,
             stop_recording,
             abort_recording,
