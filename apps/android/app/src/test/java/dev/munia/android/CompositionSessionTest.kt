@@ -283,6 +283,32 @@ class CompositionSessionTest {
         assertEquals("月", editor.composing)
     }
 
+    @Test fun aGenuineRangeLossBeforeUndoAcknowledgementIsNotExempt() {
+        val (session, edit) = restoreDayCandidate()
+        editor.finish()
+        session.selectionChanged(edit.selection, null)
+        assertEquals("", session.composition.raw)
+        session.insert("b")
+        assertEquals("日", editor.committed)
+        assertEquals("月", editor.composing)
+    }
+
+    @Test fun aSubmittedCommitExpiresIfTheEditorNeverAcknowledgesItPromptly() {
+        var time = 0L
+        val learned = mutableListOf<String>()
+        val undo = RevertWindow()
+        val session = CompositionSession(FakeEngine, editor, candidateCommitted = { learned += it.id },
+            revert = undo, nowMillis = { time })
+        session.insert("a")
+        editor.submitWithoutConfirmation = true
+        session.select(session.revision, "first")
+        assertEquals("甲", editor.committed)
+        time = 1_000L
+        session.selectionChanged(EditorSelection(1, 1), null)
+        assertTrue(learned.isEmpty())
+        assertNull(undo.pending)
+    }
+
     @Test fun aNewEditReturningToTheOldCaretDoesNotRearmTheUndoExemption() {
         val (session, edit) = restoreDayCandidate()
         session.insert("b")
@@ -347,6 +373,7 @@ class CompositionSessionTest {
         var committed = ""
         var writes = 0
         var rejectNextWrite = false
+        var submitWithoutConfirmation = false
         var finishes = 0
         private var anchor = 0
 
@@ -355,6 +382,9 @@ class CompositionSessionTest {
         override fun matches(range: CompositionRange, display: String, selection: EditorSelection?) =
             (selection == null || cursor == selection) && cursor?.let(range::contains) == true &&
                 (composing == display || (committed + composing).endsWith(display))
+
+        override fun hasComposingSpan(range: CompositionRange, display: String) =
+            composing == display && anchor == range.start && anchor + composing.length == range.end
 
         override fun apply(result: EngineResult, anchor: Int?, verifyCommit: Boolean): EditorWrite {
             writes++
@@ -370,7 +400,7 @@ class CompositionSessionTest {
             composing = result.composition.display
             val end = this.anchor + composing.length
             cursor = EditorSelection(end, end)
-            return if (verifyCommit) EditorWrite.CONFIRMED else EditorWrite.SUBMITTED
+            return if (verifyCommit && !submitWithoutConfirmation) EditorWrite.CONFIRMED else EditorWrite.SUBMITTED
         }
 
         override fun replace(range: CompositionRange, result: EngineResult): Boolean {

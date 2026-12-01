@@ -4,28 +4,38 @@ import android.view.inputmethod.InputConnection
 
 internal fun InputConnection.deletePreviousGrapheme() = deletePreviousUnit(::lastGraphemeLength)
 
-internal fun InputConnection.deletePreviousWord(lengthOf: (CharSequence) -> Int = ::previousWordLength) =
-    deletePreviousUnit(lengthOf, fallBackToGrapheme = true)
+internal fun InputConnection.deletePreviousWord() =
+    deletePreviousUnit(::previousWordLength, fallBackToGrapheme = true)
+
+internal fun InputConnection.deletePreviousVoiceWord() =
+    deletePreviousUnit(BackspaceRepeat::wordLength, fallBackToGrapheme = true, maxUnits = 64, allowRelative = true)
 
 private fun InputConnection.deletePreviousUnit(
     lengthOf: (CharSequence) -> Int,
     fallBackToGrapheme: Boolean = false,
+    maxUnits: Int? = null,
+    allowRelative: Boolean = false,
 ): Boolean {
     var safeFallback = 0
     for (limit in listOf(128, 1024, 4096)) {
-        val snapshot = editorSnapshot(before = limit)
+        val snapshot = deletionWindow(limit, allowRelative)
             ?: return !getSelectedText(0).isNullOrEmpty() && commitText("", 1)
         if (!snapshot.collapsed) return commitText("", 1)
         val before = snapshot.beforeCursor
-        val length = lengthOf(before)
-        if (length == 0) return false
+        val requested = lengthOf(before)
+        if (requested == 0) return false
         // A cropped grapheme or a run of regional indicators can depend on text to the left.
-        val regionalRunCropped = snapshot.offset > 0 && regionalRunReachesEdge(before)
+        val regionalRunCropped = !snapshot.atDocumentStart && regionalRunReachesEdge(before)
+        val grapheme = if (fallBackToGrapheme) lastGraphemeLength(before) else 0
+        val length = if (maxUnits == null) requested
+            else graphemeTailWithin(before, maxOf(requested, grapheme).coerceAtMost(maxUnits))
         if (fallBackToGrapheme && !regionalRunCropped) {
-            val grapheme = lastGraphemeLength(before)
-            safeFallback = if (snapshot.offset == 0 || grapheme < before.length) grapheme else 0
+            safeFallback = if ((maxUnits == null || grapheme <= maxUnits) &&
+                (snapshot.atDocumentStart || grapheme < before.length)
+            ) grapheme else 0
         } else safeFallback = 0
-        if (regionalRunCropped || snapshot.offset > 0 && length == before.length) continue
+        if (regionalRunCropped || !snapshot.atDocumentStart && length == before.length) continue
+        if (length == 0) return true // A single grapheme exceeds the voice repeat cap.
         return deleteSurroundingText(length, 0) ||
             safeFallback > 0 && safeFallback != length && deleteSurroundingText(safeFallback, 0)
     }
