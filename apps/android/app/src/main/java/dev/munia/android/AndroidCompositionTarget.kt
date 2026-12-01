@@ -9,11 +9,7 @@ internal class AndroidCompositionTarget(
 ) : CompositionTarget {
     private fun active() = bound.takeIf { current() === bound }
 
-    override fun selection(): EditorSelection? {
-        val context = active()?.getSurroundingText(0, 0, 0) ?: return null
-        if (context.offset < 0) return null
-        return EditorSelection(context.offset + context.selectionStart, context.offset + context.selectionEnd)
-    }
+    override fun selection() = active()?.editorSelection()
 
     override fun matches(range: CompositionRange, display: String): Boolean {
         val context = active()?.getSurroundingText(display.length, display.length, 0) ?: return false
@@ -38,7 +34,27 @@ internal class AndroidCompositionTarget(
         }
     }
 
+    override fun replace(range: CompositionRange, result: EngineResult): Boolean {
+        val input = active() ?: return false
+        input.beginBatchEdit()
+        try {
+            if (!input.setComposingRegion(range.start, range.end)) return false
+            if (apply(result)) return true
+            input.finishComposingText()
+            return false
+        } finally {
+            input.endBatchEdit()
+        }
+    }
+
     override fun finish() {
         active()?.finishComposingText()
     }
+}
+
+
+internal fun InputConnection.editorSelection(): EditorSelection? {
+    val context = getSurroundingText(0, 0, 0) ?: return null
+    if (context.offset < 0) return null
+    return EditorSelection(context.offset + context.selectionStart, context.offset + context.selectionEnd)
 }
