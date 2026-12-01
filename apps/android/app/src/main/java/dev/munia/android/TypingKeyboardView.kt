@@ -18,6 +18,8 @@ internal class TypingKeyboardView(
     private val isCurrent: () -> Boolean,
     private val showPage: (KeyboardPage) -> Unit,
     private val showLayouts: (View) -> Unit,
+    private val recentEmoji: () -> List<String>,
+    private val selectEmoji: (String) -> Unit,
 ) : LinearLayout(context) {
     private val popups = KeyboardKeyPopups(context)
     private data class LetterKey(val key: Button, val letter: String, val tone: Char?)
@@ -26,12 +28,13 @@ internal class TypingKeyboardView(
     private val editor = state.editor
     private val chinese = state.mode == KeyboardMode.CHINESE
     private val shape = chinese && state.chineseLayout != ChineseLayout.JYUTPING
-    private val showAccents = !chinese && state.editor?.kind == EditorKind.TEXT
+    private val showAccents = !chinese && editor?.kind == EditorKind.TEXT
 
     init {
         orientation = VERTICAL
         when {
             editor?.canEdit != true -> Unit
+            state.page == KeyboardPage.EMOJI -> addEmoji(state.pageBeforeEmoji)
             state.page == KeyboardPage.NUMBER_PAD -> addNumberPad(TypingLayouts.numberPad(editor), editor)
             state.page == KeyboardPage.NUMBERS || state.page == KeyboardPage.SYMBOLS ->
                 addSymbols(TypingLayouts.symbols(state.mode, state.page), editor)
@@ -117,14 +120,31 @@ internal class TypingKeyboardView(
     private fun addSymbols(layout: SymbolLayout, editor: KeyboardEditor) {
         for (symbols in layout.rows) addRow(literalRow(symbols))
         addView(context.row().apply {
-            addFooterKey(pageKey("ABC", "Letters", KeyboardPage.LETTERS), 5)
+            val emoji = editor.canChooseManualLayout
+            val count = if (emoji) 6 else 5
+            addFooterKey(pageKey("ABC", "Letters", KeyboardPage.LETTERS), count)
             val otherPageLabel = if (layout.otherPage == KeyboardPage.SYMBOLS) "=\\<" else "?123"
             val otherPageDescription = if (layout.otherPage == KeyboardPage.SYMBOLS) "More symbols" else "Numbers and symbols"
-            addFooterKey(pageKey(otherPageLabel, otherPageDescription, layout.otherPage), 5)
-            addFooterKey(spaceKey(literal = true).apply { fitSingleLine() }, 5, 2f)
-            addFooterKey(backspace(), 5)
-            addFooterKey(enterKey(editor), 5, 1f)
+            addFooterKey(pageKey(otherPageLabel, otherPageDescription, layout.otherPage), count)
+            if (emoji) addFooterKey(pageKey("☺", "Emoji", KeyboardPage.EMOJI), count)
+            addFooterKey(spaceKey(literal = true).apply { fitSingleLine() }, count, 2f)
+            addFooterKey(backspace(), count)
+            addFooterKey(enterKey(editor), count, 1f)
         })
+    }
+
+    private fun addEmoji(returnPage: KeyboardPage) {
+        val (label, description) = when (returnPage) {
+            KeyboardPage.NUMBERS -> "?123" to "Return to numbers and symbols"
+            KeyboardPage.SYMBOLS -> "=\\<" to "Return to more symbols"
+            else -> "ABC" to "Return to letters"
+        }
+        addView(EmojiKeyboardView(context, recentEmoji, { key, emoji ->
+            if (isCurrent()) {
+                feedback.tap(key)
+                if (input.commit(emoji)) selectEmoji(emoji)
+            }
+        }, pageKey(label, description, returnPage), spaceKey(literal = true), backspace()))
     }
 
     private fun addNumberPad(layout: NumberPadLayout, editor: KeyboardEditor) {
@@ -229,6 +249,16 @@ internal class TypingKeyboardView(
     private fun textKey(text: String) = key(text) { input.commit(text) }.apply {
         contentDescription = KeyboardDescriptions.symbol(text)
         if (text.length > 1) fitSingleLine()
+        if (editor?.canChooseManualLayout == true && text in emojiShortcuts) {
+            tooltipText = "${contentDescription}. Hold for emoji."
+            setOnLongClickListener {
+                if (isCurrent()) {
+                    feedback.tap(this)
+                    showPage(KeyboardPage.EMOJI)
+                }
+                true
+            }
+        }
     }
 
     private fun backspace(): BackspaceKey {
@@ -268,4 +298,9 @@ internal class TypingKeyboardView(
             if (childCount > 0) marginStart = context.dp(3)
         })
     }
+
+    private companion object {
+        val emojiShortcuts = setOf(",", "，", "。")
+    }
+
 }

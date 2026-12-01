@@ -10,7 +10,7 @@ internal enum class KeyboardMode(val title: String) {
 }
 
 internal enum class KeyboardPage {
-    LETTERS, NUMBERS, SYMBOLS, NUMBER_PAD,
+    LETTERS, NUMBERS, SYMBOLS, NUMBER_PAD, EMOJI,
 }
 
 internal enum class EditorKind {
@@ -105,15 +105,18 @@ internal data class KeyboardState private constructor(
     val editor: KeyboardEditor?,
     val mode: KeyboardMode,
     val page: KeyboardPage,
+    val pageBeforeEmoji: KeyboardPage = KeyboardPage.LETTERS,
 ) {
     private fun manualModeFor(editor: KeyboardEditor?) =
         if (editor?.canChooseManualLayout == true) lastManualMode else KeyboardMode.ENGLISH
 
     fun start(editor: KeyboardEditor) =
-        copy(editor = editor, mode = manualModeFor(editor), page = editor.primaryPage)
+        copy(editor = editor, mode = manualModeFor(editor), page = editor.primaryPage,
+            pageBeforeEmoji = KeyboardPage.LETTERS)
 
     fun finish() =
-        copy(editor = null, mode = KeyboardMode.ENGLISH, page = KeyboardPage.LETTERS)
+        copy(editor = null, mode = KeyboardMode.ENGLISH, page = KeyboardPage.LETTERS,
+            pageBeforeEmoji = KeyboardPage.LETTERS)
 
     fun select(mode: KeyboardMode): KeyboardState {
         val editor = editor ?: return this
@@ -126,6 +129,8 @@ internal data class KeyboardState private constructor(
         }
     }
 
+    fun select(layout: TypingLayout) = layout.chinese?.let(::selectChinese) ?: select(KeyboardMode.ENGLISH)
+
     fun selectChinese(layout: ChineseLayout): KeyboardState {
         if (editor?.canChooseManualLayout != true) return this
         if (mode == KeyboardMode.CHINESE && chineseLayout == layout) return this
@@ -135,6 +140,10 @@ internal data class KeyboardState private constructor(
     fun showPage(page: KeyboardPage): KeyboardState {
         if (this.page == page || mode == KeyboardMode.VOICE || editor?.canEdit != true ||
             editor.primaryPage != KeyboardPage.LETTERS || page == KeyboardPage.NUMBER_PAD) return this
+        if (page == KeyboardPage.EMOJI) {
+            if (!editor.canChooseManualLayout) return this
+            return copy(page = page, pageBeforeEmoji = this.page)
+        }
         return copy(page = page)
     }
 
