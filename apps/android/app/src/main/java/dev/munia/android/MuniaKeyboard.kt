@@ -24,6 +24,8 @@ class MuniaKeyboard : InputMethodService() {
     private lateinit var capture: Capture
     private var panel: VoicePanel? = null
     private var keyboardRoot: LinearLayout? = null
+    private var typing: TypingInput? = null
+    private var typingView: TypingKeyboardView? = null
     private var layoutMenu: PopupMenu? = null
     private val preferences by lazy { getSharedPreferences("typing_preferences", Context.MODE_PRIVATE) }
     private var state = KeyboardState.restore(null)
@@ -75,7 +77,11 @@ class MuniaKeyboard : InputMethodService() {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         endEditorSession()
-        state = state.start(KeyboardEditor.from(info?.inputType ?: InputType.TYPE_NULL, info?.imeOptions ?: 0))
+        val editor = KeyboardEditor.from(info?.inputType ?: InputType.TYPE_NULL, info?.imeOptions ?: 0,
+            info?.actionLabel?.toString(), info?.actionId ?: 0)
+        state = state.start(editor)
+        typing = TypingInput(editor, { currentInputConnection }, ::sendDownUpKeyEvents) { typingView?.showShift(it) }
+        if (state.mode == KeyboardMode.ENGLISH) typing?.refreshCaps()
         renderKeyboard()
     }
 
@@ -89,8 +95,16 @@ class MuniaKeyboard : InputMethodService() {
         super.onFinishInput()
     }
 
+    override fun onUpdateSelection(
+        oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int,
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        if (state.mode == KeyboardMode.ENGLISH) typing?.selectionChanged(newSelStart, newSelEnd)
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         layoutMenu?.dismiss()
+        typingView?.dismissPopups()
         panel?.discard()
         super.onConfigurationChanged(newConfig)
     }
@@ -109,6 +123,9 @@ class MuniaKeyboard : InputMethodService() {
         layoutMenu = null
         panel?.discard()
         panel = null
+        typing = null
+        typingView?.dismissPopups()
+        typingView = null
         state = state.finish()
     }
 
@@ -122,6 +139,8 @@ class MuniaKeyboard : InputMethodService() {
             preferences.edit().putString("last_manual_mode", next.lastManualMode.name).apply()
         }
         state = next
+        typing?.resetSpace()
+        if (next.mode == KeyboardMode.ENGLISH) typing?.refreshCaps()
         renderKeyboard()
     }
 
@@ -129,6 +148,7 @@ class MuniaKeyboard : InputMethodService() {
         val root = keyboardRoot ?: return
         val context = ContextThemeWrapper(withVoiceAppearance(), R.style.Theme_Munia)
         val rendered = state
+        typingView = null
         root.removeAllViews()
         (root.parent as View).setBackgroundColor(context.brand.surface)
         if (rendered.mode == KeyboardMode.VOICE) root.addVoice(context, rendered)
@@ -220,13 +240,10 @@ class MuniaKeyboard : InputMethodService() {
             }
         })
         gap(4)
-        addView(context.typingKeyboard(
-            rendered,
-            insert = { text -> if (state === rendered) currentInputConnection?.commitText(text, 1) },
-            delete = { if (state === rendered) deleteChar() },
-            deleteWord = { if (state === rendered) deleteWord() },
-            enter = { if (state === rendered) sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER) },
-        ))
+        val input = typing ?: return
+        val view = TypingKeyboardView(context, rendered, input) { state === rendered }
+        typingView = view
+        addView(view)
     }
 
     private fun showLayoutMenu(anchor: View, rendered: KeyboardState) {

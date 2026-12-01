@@ -33,15 +33,14 @@ internal object BackspaceRepeat {
 }
 
 /**
- * Backspace for Munia Keyboard. A tap deletes one character through a DEL key event, so the
- * editor handles selections and grapheme clusters. Holding repeats with acceleration and switches
- * to whole words after [BackspaceRepeat.WORDS_AFTER_MS].
+ * Backspace for Munia Keyboard. Holding repeats with acceleration. Voice can supply a separate
+ * word action after [BackspaceRepeat.WORDS_AFTER_MS].
  */
 @SuppressLint("ClickableViewAccessibility", "ViewConstructor")
 internal class BackspaceKey(
     context: Context,
     private val deleteChar: () -> Unit,
-    private val deleteWord: () -> Unit,
+    private val deleteWord: () -> Unit = deleteChar,
 ) : ImageButton(context) {
     private val handler = Handler(Looper.getMainLooper())
     private var pressedAt = 0L
