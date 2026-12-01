@@ -13,7 +13,7 @@ import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 
 internal enum class SpeechBackend(val title: String, val unavailable: String) {
     LOCAL("On-device Whisper", "On-device transcription is not connected yet."),
-    RELAY("Relay devices", "Relay transport is not connected yet.");
+    RELAY("Relay devices", "No Relay device is paired. Scan the code on the Mac's Relay page in Settings › Speech setup.");
 
 }
 
@@ -26,8 +26,22 @@ internal class SpeechSetup(context: Context) {
 
     var relay: RelayDevice?
         get() = prefs.getString("relay", null)?.let { runCatching { RelayDevice.parse(it) }.getOrNull() }
-        set(value) { prefs.edit().putString("relay", value?.toJson()).apply() }
+        set(value) { prefs.edit().putString("relay", value?.toJson()).remove("relay_check").apply() }
+
+    /** The outcome of the last connection test with the saved device, or null before one. */
+    var relayCheck: RelayCheck?
+        get() = prefs.getString("relay_check", null)?.let { saved ->
+            if (saved.startsWith("ok:")) RelayCheck(null, saved.removePrefix("ok:"))
+            else RelayCheck(RelayFailure.entries.firstOrNull { it.kind == saved } ?: RelayFailure.OTHER, "")
+        }
+        set(value) {
+            val saved = value?.let { it.failure?.kind ?: "ok:${it.path}" }
+            prefs.edit().putString("relay_check", saved).apply()
+        }
 }
+
+/** A connection test result: [failure] is null when the Host admitted this phone. */
+internal data class RelayCheck(val failure: RelayFailure?, val path: String)
 
 internal const val MAX_RELAY_JSON_LENGTH = 1024
 
@@ -90,18 +104,32 @@ internal data class RelayDevice(val locator: String, val hostEndpointId: String)
 
 internal fun ByteArray.hex(): String = joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
-/** Persist the Ed25519 seed so an eventual native Relay client can reopen the same identity. */
+/**
+ * The phone's persistent Relay identity: a 32-byte Ed25519 seed in app-private, backup-excluded
+ * storage. Only the public Endpoint ID ever leaves the phone.
+ */
 internal object PhoneIdentity {
-    @Synchronized fun publicId(context: Context): String {
+    @Synchronized fun seed(context: Context): ByteArray {
         val file = AtomicFile(File(context.noBackupFilesDir, "relay-ed25519"))
-        val key = if (file.baseFile.exists()) {
+        if (file.baseFile.exists()) {
             val seed = file.readFully()
             check(seed.size == Ed25519PrivateKeyParameters.KEY_SIZE) { "The stored phone identity is incomplete." }
-            Ed25519PrivateKeyParameters(seed)
-        } else {
-            Ed25519PrivateKeyParameters(SecureRandom()).also { writeSeed(file, it.encoded) }
+            return seed
         }
-        return key.generatePublicKey().encoded.hex()
+        return Ed25519PrivateKeyParameters(SecureRandom()).encoded.also { writeSeed(file, it) }
+    }
+
+    /**
+     * The 64-digit hex Endpoint ID. When the Relay bridge is present, KoelRelay's own derivation
+     * must agree with the BouncyCastle one, so the ID shown for approval is the one that connects.
+     */
+    fun publicId(context: Context): String {
+        val seed = seed(context)
+        val id = Ed25519PrivateKeyParameters(seed).generatePublicKey().encoded.hex()
+        if (RelayNative.available) {
+            check(RelayNative.endpointId(seed) == id) { "The phone identity does not match the Relay bridge." }
+        }
+        return id
     }
 
     private fun writeSeed(file: AtomicFile, seed: ByteArray) {
