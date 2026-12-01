@@ -211,7 +211,7 @@ class MainActivity : Activity() {
                 inaccessibleDecoration()
             }
             addView(icon, LinearLayout.LayoutParams(dp(34), dp(34)))
-            addView(label("Munia", 23f, strong = true), LinearLayout.LayoutParams(0, -2, 1f).apply {
+            addView(displayLabel("Munia", 23f), LinearLayout.LayoutParams(0, -2, 1f).apply {
                 marginStart = dp(9)
             })
         })
@@ -428,7 +428,7 @@ class MainActivity : Activity() {
     }
 
     private fun heading(title: String, subtitle: String) {
-        page.addView(label(title, 30f, strong = true).apply { isAccessibilityHeading = true })
+        page.addView(displayLabel(title, 30f).apply { isAccessibilityHeading = true })
         page.gap(6)
         page.addView(label(subtitle, 15f, brand.soft))
         page.gap(17)
