@@ -24,8 +24,8 @@ preserve explicit tones and default off.
 
 The same engine contract handles Cangjie’s full radical codes and Quick’s
 first and last radical codes. Single-radical characters retain their code.
-The 452-character lab seed uses generation 5. The importer tags generation 3
-tables for a future layout setting. Optional wildcard matching treats `*`
+The 452-character lab seed uses generation 5. The importer tags shape tables with generation 3 or 5. Typing settings select
+the generation, and a missing generation 3 table falls back to generation 5. Optional wildcard matching treats `*`
 as one radical and defaults off.
 An explicit Quick table can supply its own base ordering, independent of the
 ordering in the corresponding Cangjie table.
