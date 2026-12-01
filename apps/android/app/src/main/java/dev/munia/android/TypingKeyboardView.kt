@@ -12,11 +12,14 @@ internal class TypingKeyboardView(
     state: KeyboardState,
     private val input: TypingInput,
     private val shapeWildcard: Boolean,
+    private val toneHints: Boolean,
+    private val feedback: TypingFeedback,
     private val isCurrent: () -> Boolean,
     private val showPage: (KeyboardPage) -> Unit,
 ) : LinearLayout(context) {
     private val popups = KeyboardKeyPopups(context)
-    private val letters = mutableListOf<Pair<Button, String>>()
+    private data class LetterKey(val key: Button, val letter: String, val tone: Char?)
+    private val letters = mutableListOf<LetterKey>()
     private var shiftKey: Button? = null
     private val chinese = state.mode == KeyboardMode.CHINESE
     private val shape = chinese && state.chineseLayout != ChineseLayout.JYUTPING
@@ -36,11 +39,13 @@ internal class TypingKeyboardView(
     }
 
     fun showShift(shift: Shift) {
-        for ((key, letter) in letters) {
+        for ((key, letter, tone) in letters) {
             val latin = shift.letter(letter)
-            key.text = if (shape) android.text.SpannableString("${CangjieKeys.radical(letter.first())}\n$latin").apply {
-                setSpan(android.text.style.RelativeSizeSpan(.65f), 2, length, 0)
-            } else latin
+            key.text = when {
+                shape -> smallKeyLabel(CangjieKeys.radical(letter.first()).toString(), latin)
+                tone != null -> smallKeyLabel(latin, tone.toString())
+                else -> latin
+            }
         }
         shiftKey?.apply {
             text = if (shift == Shift.LOCKED) "⇪" else "⇧"
@@ -56,6 +61,11 @@ internal class TypingKeyboardView(
         }
     }
 
+    private fun smallKeyLabel(primary: String, secondary: String) =
+        android.text.SpannableString("$primary\n$secondary").apply {
+            setSpan(android.text.style.RelativeSizeSpan(.65f), primary.length + 1, length, 0)
+        }
+
     fun dismissPopups() = popups.dismiss()
 
     override fun onDetachedFromWindow() {
@@ -70,7 +80,10 @@ internal class TypingKeyboardView(
             val shift = key("⇧") { input.tapShift() }.apply {
                 tooltipText = "Shift. Double-tap or hold for Caps Lock."
                 setOnLongClickListener {
-                    if (isCurrent()) input.lockShift()
+                    if (isCurrent()) {
+                        feedback.tap(this)
+                        input.lockShift()
+                    }
                     true
                 }
             }
@@ -145,12 +158,13 @@ internal class TypingKeyboardView(
     private fun letterKey(letter: Char, number: Char?): Button {
         val lower = letter.toString()
         val key = key(lower) { input.code(input.shift.letter(lower), letter = true) }
-        if (shape) {
+        val tone = number?.takeIf { chinese && !shape && toneHints && it in '1'..'6' }
+        if (shape || tone != null) {
             key.isSingleLine = false
             key.maxLines = 2
-            key.contentDescription = "${CangjieKeys.radical(letter)}, $letter"
         }
-        letters.add(key to lower)
+        if (shape) key.contentDescription = "${CangjieKeys.radical(letter)}, $letter"
+        letters.add(LetterKey(key, lower, tone))
         val accents = if (showAccents) when (letter) {
             'a' -> "áàâäãå"
             'e' -> "éèêë"
@@ -168,6 +182,7 @@ internal class TypingKeyboardView(
             applySingleOnHold = chinese,
         ) { option ->
             if (isCurrent()) {
+                feedback.tap(key)
                 if (shape && option == "*" || chinese && !shape && number != null && number in '1'..'6' && input.isComposing) {
                     input.code(option, letter = false)
                 } else {
@@ -179,9 +194,14 @@ internal class TypingKeyboardView(
     }
 
     private fun key(text: String, action: () -> Unit) =
-        context.control(text, context.brand.paper, context.brand.ink, context.brand.line) {
-            if (isCurrent()) action()
-        }.apply {
+        context.control(text, context.brand.paper, context.brand.ink, context.brand.line) {}.apply {
+            isSoundEffectsEnabled = false
+            setOnClickListener {
+                if (isCurrent()) {
+                    feedback.tap(this)
+                    action()
+                }
+            }
             setPadding(context.dp(2), 0, context.dp(2), 0)
             isSingleLine = true
         }
@@ -197,7 +217,7 @@ internal class TypingKeyboardView(
             }
         }, deleteRepeated = {
             if (isCurrent() && (!compositionOnly || input.isComposing)) input.delete()
-        })
+        }, feedback = feedback::tap)
     }
 
     private fun enterKey(editor: KeyboardEditor): Button {

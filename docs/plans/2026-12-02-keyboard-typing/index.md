@@ -44,6 +44,7 @@ Status: draft (2026-12-02)
 | [Composition and candidates](composition.md) | Engine interface, composition lifecycle, candidate strip and grid |
 | [Editing and fields](editing.md) | QWERTY, mixed input, punctuation, field policies and Enter |
 | [Dictionary data](data.md) | Development seed, importer, table versions and source licences |
+| [Typing settings](settings.md) | Enabled layouts, defaults, feedback and dictionary status |
 | [Local learning](learning.md) | Opt-in frequency ranking, storage and sensitive editor boundaries |
 | [Verification](verification.md) | JVM fixtures, editor and accessibility checks, and offline coverage |
 | [Wireframes](wireframes.html) | Phone-width states and interaction annotations |

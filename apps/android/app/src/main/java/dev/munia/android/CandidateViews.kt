@@ -13,6 +13,7 @@ internal class CandidateViews(
     private val strip: LinearLayout,
     private val grid: FrameLayout,
     private val keys: View,
+    private val feedback: TypingFeedback,
     private val composingChanged: (Boolean) -> Unit,
 ) {
     fun show(session: CompositionSession?) {
@@ -86,7 +87,12 @@ internal class CandidateViews(
         }
 
     private fun control(text: String, emphasis: Emphasis, action: () -> Unit) =
-        context.button(text, emphasis, action).apply {
+        context.button(text, emphasis) {}.apply {
+            isSoundEffectsEnabled = false
+            setOnClickListener {
+                feedback.tap(this)
+                action()
+            }
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
             setPadding(context.dp(4), 0, context.dp(4), 0)

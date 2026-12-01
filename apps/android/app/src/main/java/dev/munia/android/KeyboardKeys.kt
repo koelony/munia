@@ -42,6 +42,7 @@ internal class BackspaceKey(
     private val deleteChar: () -> Unit,
     private val deleteWord: () -> Unit = deleteChar,
     private val deleteRepeated: (() -> Unit)? = null,
+    private val feedback: ((View) -> Unit)? = null,
 ) : ImageButton(context) {
     private val handler = Handler(Looper.getMainLooper())
     private var pressedAt = 0L
@@ -51,7 +52,7 @@ internal class BackspaceKey(
             if (deleteRepeated != null) deleteRepeated()
             else if (SystemClock.uptimeMillis() - pressedAt >= BackspaceRepeat.WORDS_AFTER_MS) deleteWord()
             else deleteChar()
-            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            tapFeedback()
             handler.postDelayed(this, BackspaceRepeat.interval(++repeats))
         }
     }
@@ -65,7 +66,11 @@ internal class BackspaceKey(
         scaleType = ImageView.ScaleType.CENTER
         background = context.rounded(colors.paper, 12, colors.line)
         // TalkBack and switch access activate the key with a click.
-        setOnClickListener { deleteChar() }
+        if (feedback != null) isSoundEffectsEnabled = false
+        setOnClickListener {
+            deleteChar()
+            feedback?.invoke(this)
+        }
         setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -73,7 +78,7 @@ internal class BackspaceKey(
                     pressedAt = SystemClock.uptimeMillis()
                     repeats = 0
                     deleteChar()
-                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    tapFeedback()
                     handler.postDelayed(repeat, BackspaceRepeat.FIRST_REPEAT_MS)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -83,6 +88,10 @@ internal class BackspaceKey(
             }
             true
         }
+    }
+
+    private fun tapFeedback() {
+        if (feedback == null) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) else feedback.invoke(this)
     }
 
     override fun onDetachedFromWindow() {
