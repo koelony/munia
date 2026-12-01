@@ -64,6 +64,7 @@ class MainActivity : Activity() {
     private var practice: EditText? = null
     private var draft = ""
     private var relayError: TextView? = null
+    private var relayStatus: TextView? = null
     private val downloadListener: () -> Unit = { refreshDownload() }
     private val inputMethod get() = getSystemService(InputMethodManager::class.java)
     private val keyboardObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
@@ -162,6 +163,7 @@ class MainActivity : Activity() {
         downloadProgress = null
         downloadMessage = null
         relayError = null
+        relayStatus = null
         inputMethod.hideSoftInputFromWindow(root.windowToken, 0)
         screen = next
         updateBackCallback()
@@ -237,7 +239,7 @@ class MainActivity : Activity() {
 
     private fun home() {
         page.gap(18)
-        heading("Try voice input", "Try recording a phrase. Transcription and translation are still in development.")
+        heading("Try voice input", "Try recording a phrase. With a paired Mac selected in Speech setup, Dictate transcribes over Relay.")
         val tryCard = column().also(page::addView)
         addVoicePractice(tryCard)
         page.gap(24)
@@ -288,7 +290,7 @@ class MainActivity : Activity() {
 
     private fun guide(mode: VoiceMode) {
         heading("${mode.title} guide", if (mode == VoiceMode.DICTATE)
-            "Practise dictation locally. This build records audio without producing text."
+            "Practise dictation. With a paired Mac selected in Speech setup, the transcript appears here."
             else "Choose a target, then practise capturing speech. Translation is unavailable in this build.")
         val practiceCard = card("Try recording")
         practiceControls = practiceCard
@@ -410,7 +412,7 @@ class MainActivity : Activity() {
         val product = card("Munia")
         product.addView(label("Android preview", 14f, brand.slate, strong = true))
         product.gap(7)
-        product.addView(label("Dictate and Translate can capture audio. Inference and Relay connections are still in development.", 14f, brand.soft))
+        product.addView(label("Dictate can transcribe on a paired Mac over Relay. On-device transcription and translation are still in development.", 14f, brand.soft))
         val error = label("", 14f, brand.redText).apply {
             visibility = View.GONE
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -458,7 +460,7 @@ class MainActivity : Activity() {
     }
 
     /** A 64-digit Endpoint ID in monospace, so the wrapped lines align and digits are easy to compare. */
-    private fun endpointId(id: String, color: Int) = label(id, 13f, color).apply {
+    private fun endpointId(id: String, color: Int, size: Float = 13f) = label(id, size, color).apply {
         typeface = Typeface.MONOSPACE
         setLineSpacing(0f, 1.2f)
         setTextIsSelectable(true)
@@ -537,47 +539,104 @@ class MainActivity : Activity() {
     }
 
     private fun showRelay() {
-        val panel = card("Desktop pairing")
-        panel.addView(label("Scan a code from Munia Desktop or import copied pairing details. Connections are unavailable in this build.", 14f, brand.soft))
-        panel.gap(12)
-        val saved = setup.relay
-        if (saved != null) {
-            panel.addView(label("Saved · unverified", 14f, brand.slate, strong = true))
-            panel.gap(5)
-            panel.addView(label(saved.locator, 19f, strong = true))
-            panel.addView(endpointId(saved.hostEndpointId, brand.soft))
-            panel.gap(7)
-            panel.addView(button("Remove saved device", Emphasis.SECONDARY) {
-                setup.relay = null
-                display(Screen.SPEECH)
-            })
-            panel.gap(12)
-        }
-        panel.addView(button("Scan QR code", Emphasis.PRIMARY, ::scanRelayQr))
-        relayError = label("", 14f, brand.redText).apply {
-            visibility = View.GONE
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-            setPadding(0, dp(9), 0, 0)
-        }.also(panel::addView)
-        panel.gap(13)
-        val data = entry("Desktop pairing details", true)
-        panel.addView(data)
-        panel.gap(9)
-        panel.addView(button("Import", Emphasis.SECONDARY) { saveRelay(data.text.toString()) })
-        page.gap(13)
-        val identity = card("Phone Endpoint ID")
-        identity.addView(label("Copy this public ID to approve the phone in Munia Desktop.", 14f, brand.soft))
-        identity.gap(9)
+        val identity = card("This phone")
+        identity.addView(label("Approve this Endpoint ID on the Mac's Relay page. Importing a code never approves the phone by itself.", 14f, brand.soft))
+        identity.gap(10)
         runCatching { PhoneIdentity.publicId(this) }.fold(
             { id ->
-                identity.addView(endpointId(id, brand.ink))
-                identity.gap(8)
-                identity.addView(button("Copy public ID", Emphasis.SECONDARY) {
+                identity.addView(endpointId(id, brand.ink, 15f))
+                identity.gap(10)
+                identity.addView(button("Copy Endpoint ID", Emphasis.SECONDARY) {
                     getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Munia Endpoint ID", id))
                 })
             },
             { identity.addView(label(it.message ?: "Could not create the phone identity.", 14f, brand.redText)) },
         )
+        if (!RelayNative.available) {
+            identity.gap(8)
+            identity.addView(label("Relay connections need a 64-bit ARM phone.", 14f, brand.redText))
+        }
+        page.gap(13)
+
+        val panel = card("Mac")
+        val saved = setup.relay
+        if (saved != null) {
+            panel.addView(label(saved.locator, 19f, strong = true))
+            panel.gap(3)
+            panel.addView(endpointId(saved.hostEndpointId, brand.soft))
+            panel.gap(9)
+            val status = label("", 14f, brand.soft, strong = true).apply {
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                setLineSpacing(0f, 1.15f)
+            }
+            panel.addView(status)
+            relayStatus = status
+            showCheck(status, saved, setup.relayCheck)
+            panel.gap(10)
+            lateinit var test: Button
+            test = button("Test connection", Emphasis.PRIMARY) {
+                test.isEnabled = false
+                testRelay(saved, status) { test.isEnabled = true }
+            }
+            panel.addView(test)
+            panel.gap(7)
+            panel.addView(button("Remove this Mac", Emphasis.SECONDARY) {
+                setup.relay = null
+                display(Screen.SPEECH)
+            })
+            page.gap(13)
+        } else {
+            panel.addView(label("Scan the pairing code on the Mac's Relay page, or paste the copied details.", 14f, brand.soft))
+            panel.gap(12)
+        }
+        val pairing = if (saved == null) panel else card("Pair another Mac")
+        pairing.addView(button(if (saved == null) "Scan QR code" else "Scan a new code",
+            if (saved == null) Emphasis.PRIMARY else Emphasis.SECONDARY, ::scanRelayQr))
+        relayError = label("", 14f, brand.redText).apply {
+            visibility = View.GONE
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            setPadding(0, dp(9), 0, 0)
+        }.also(pairing::addView)
+        pairing.gap(13)
+        val data = entry("Pairing details from the Mac", true)
+        pairing.addView(data)
+        pairing.gap(9)
+        pairing.addView(button("Import", Emphasis.SECONDARY) { saveRelay(data.text.toString()) })
+    }
+
+    private fun showCheck(status: TextView, device: RelayDevice, check: RelayCheck?) {
+        val failure = check?.failure
+        status.text = when {
+            check == null -> "Saved · not tested yet"
+            failure == null -> "Connected · this phone is approved (${if (check.path == "relay") "relay" else "direct LAN"})"
+            else -> "${failure.title()}\n${failure.advice(device.locator)}"
+        }
+        status.setTextColor(when {
+            check == null -> brand.soft
+            failure == null -> brand.success
+            else -> brand.redText
+        })
+    }
+
+    private fun testRelay(device: RelayDevice, status: TextView, done: () -> Unit) {
+        RelayClient.check(this, device) { event ->
+            when (event) {
+                RelayEvent.Connecting, RelayEvent.Sending -> {
+                    status.text = getString(R.string.relay_connecting)
+                    status.setTextColor(brand.ink)
+                }
+                is RelayEvent.Connected, is RelayEvent.Failed, is RelayEvent.Transcript -> {
+                    val check = when (event) {
+                        is RelayEvent.Failed -> RelayCheck(event.failure, "")
+                        is RelayEvent.Connected -> RelayCheck(null, event.path)
+                        else -> null
+                    }
+                    if (setup.relay == device) setup.relayCheck = check
+                    if (status.isAttachedToWindow) showCheck(status, device, check)
+                    done()
+                }
+            }
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -607,6 +666,8 @@ class MainActivity : Activity() {
         setup.relay = device
         inputMethod.hideSoftInputFromWindow(root.windowToken, 0)
         display(Screen.SPEECH)
+        // Importing only stores the pin; check admission straight away so the next step is clear.
+        relayStatus?.let { testRelay(device, it) {} }
     }
 
     private fun showRelayError(message: String) {
