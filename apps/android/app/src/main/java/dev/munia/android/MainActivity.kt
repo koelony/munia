@@ -46,6 +46,7 @@ class MainActivity : Activity() {
     private lateinit var capture: Capture
     private lateinit var preferences: VoicePreferences
     private val typingPreferences by lazy { TypingPreferences(this) }
+    private var typingSettingsPage: TypingSettingsPage? = null
     private val typingDictionaries get() = (application as MuniaApp).typingDictionaries
     private var voicePanel: VoicePanel? = null
     private var backRegistered = false
@@ -157,6 +158,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         scenery.foreground = true
+        typingSettingsPage?.refresh?.invoke()
         refreshKeyboard()
     }
 
@@ -193,6 +195,7 @@ class MainActivity : Activity() {
     }
 
     private fun display(next: Screen) {
+        typingSettingsPage = null
         draft = practice?.text?.toString() ?: draft
         practice = null
         updateGuide = null
@@ -225,7 +228,10 @@ class MainActivity : Activity() {
             Screen.SETTINGS -> settings()
             Screen.TYPING -> {
                 heading("Typing settings", "Choose layouts, dictionaries and key feedback.")
-                page.addView(typingSettingsView(typingPreferences, typingDictionaries))
+                typingSettingsView(typingPreferences, typingDictionaries).also {
+                    typingSettingsPage = it
+                    page.addView(it.view)
+                }
             }
             Screen.ABOUT -> about()
             Screen.SPEECH -> speech()

@@ -7,7 +7,9 @@ import android.view.View
 import android.widget.Switch
 import android.widget.Toast
 
-internal fun Context.typingSettingsView(preferences: TypingPreferences, dictionaries: TypingDictionaries): View {
+internal class TypingSettingsPage(val view: View, val refresh: () -> Unit)
+
+internal fun Context.typingSettingsView(preferences: TypingPreferences, dictionaries: TypingDictionaries): TypingSettingsPage {
     val content = column()
     var settings = preferences.read()
     val statuses = mutableMapOf<Int, DictionaryStatus>()
@@ -33,9 +35,8 @@ internal fun Context.typingSettingsView(preferences: TypingPreferences, dictiona
                 if (settings.generation == generation) render()
             }
         }
-        fun update(next: TypingSettings) {
-            settings = next
-            preferences.save(next)
+        fun update(change: (TypingSettings) -> TypingSettings) {
+            settings = preferences.update(change)
             render()
         }
 
@@ -43,7 +44,7 @@ internal fun Context.typingSettingsView(preferences: TypingPreferences, dictiona
             for (layout in TypingLayout.entries) {
                 val enabled = layout in settings.enabled
                 addView(settingSwitch(layout.title, enabled, !enabled || settings.enabled.size > 1) {
-                    update(settings.toggle(layout))
+                    update { it.toggle(layout) }
                 })
             }
             addView(label("Keep at least one typing layout enabled.", 13f, brand.soft))
@@ -53,7 +54,9 @@ internal fun Context.typingSettingsView(preferences: TypingPreferences, dictiona
                 AlertDialog.Builder(this@typingSettingsView).setTitle("Default typing layout")
                     .setSingleChoiceItems(enabled.map { it.title }.toTypedArray(), enabled.indexOf(settings.default)) { dialog, index ->
                         dialog.dismiss()
-                        update(settings.copy(default = enabled[index]))
+                        update { current ->
+                            if (enabled[index] in current.enabled) current.copy(default = enabled[index]) else current
+                        }
                     }
                     .setNegativeButton("Cancel", null).show()
             })
@@ -64,7 +67,7 @@ internal fun Context.typingSettingsView(preferences: TypingPreferences, dictiona
                 for (generation in listOf(5, 3)) {
                     weighted(button("Generation $generation",
                         if (settings.generation == generation) Emphasis.SELECTED else Emphasis.SEGMENT,
-                    ) { update(settings.copy(generation = generation)) })
+                    ) { update { it.copy(generation = generation) } })
                 }
             })
             if (status?.hasGeneration3 == false) {
@@ -74,20 +77,20 @@ internal fun Context.typingSettingsView(preferences: TypingPreferences, dictiona
         }
 
         card("Jyutping").apply {
-            addView(settingSwitch("Lazy-sound tolerance", settings.lazySounds) {
-                update(settings.copy(lazySounds = it))
+            addView(settingSwitch("Lazy-sound tolerance", settings.lazySounds) { checked ->
+                update { it.copy(lazySounds = checked) }
             })
-            addView(settingSwitch("Show tone-digit hints", settings.toneHints) {
-                update(settings.copy(toneHints = it))
+            addView(settingSwitch("Show tone-digit hints", settings.toneHints) { checked ->
+                update { it.copy(toneHints = checked) }
             })
         }
 
         card("Learning").apply {
-            addView(settingSwitch("Associated phrases", settings.associatedPhrases) {
-                update(settings.copy(associatedPhrases = it))
+            addView(settingSwitch("Associated phrases", settings.associatedPhrases) { checked ->
+                update { it.copy(associatedPhrases = checked) }
             })
-            addView(settingSwitch("Learn candidate order", settings.learning) {
-                update(settings.copy(learning = it))
+            addView(settingSwitch("Learn candidate order", settings.learning) { checked ->
+                update { it.copy(learning = checked) }
             })
             addView(label("Learned choices stay on this phone. Password, incognito and private fields are excluded.", 14f, brand.soft))
             gap(7)
@@ -103,11 +106,11 @@ internal fun Context.typingSettingsView(preferences: TypingPreferences, dictiona
         }
 
         card("Key feedback").apply {
-            addView(settingSwitch("Key press sound", settings.sound) {
-                update(settings.copy(sound = it))
+            addView(settingSwitch("Key press sound", settings.sound) { checked ->
+                update { it.copy(sound = checked) }
             })
-            addView(settingSwitch("Key press vibration", settings.vibration) {
-                update(settings.copy(vibration = it))
+            addView(settingSwitch("Key press vibration", settings.vibration) { checked ->
+                update { it.copy(vibration = checked) }
             })
         }
 
@@ -127,7 +130,13 @@ internal fun Context.typingSettingsView(preferences: TypingPreferences, dictiona
         }
     }
     render()
-    return content
+    return TypingSettingsPage(content) {
+        val current = preferences.read()
+        if (current != settings) {
+            settings = current
+            render()
+        }
+    }
 }
 
 @Suppress("DEPRECATION")

@@ -14,8 +14,8 @@ identities. Counts halve for each full week since the last eligible selection. A
 literal text as before. An incompatible table identity starts with its own
 counts.
 
-Learn only after a successful commit to the editor session that produced the
-candidate. Every learning read and update is gated by the setting and current
+Learn only after the editor session that produced the candidate confirms
+the full written text and expected cursor position. Every learning read and update is gated by the setting and current
 field policy. Passwords, numeric fields and fields carrying
 `IME_FLAG_NO_PERSONALIZED_LEARNING` use no learned state and make no learning
 writes. The same gate applies when Incognito typing is on or the editor
