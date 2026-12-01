@@ -49,6 +49,19 @@ class ImportJyutpingTest(unittest.TestCase):
             import_dictionaries([tsv], self.output)
         self.assertFalse(self.output.exists())
 
+    def test_cangjie_and_explicit_quick_tag_the_scheme_and_generation(self):
+        shape = self.folder / "shape.tsv"
+        shape.write_text("樣甲\tABCD\t45\n", encoding="utf-8")
+        self.assertEqual(1, import_dictionaries([shape], self.output, "cangjie", 5))
+        self.assertEqual(b"MCL1\x05\x00", self.output.read_bytes()[:6])
+        with self.assertRaisesRegex(ValueError, "1–2 ASCII"):
+            import_dictionaries([shape], self.output, "quick", 5)
+        shape.write_text("樣甲\tAD\t45\n", encoding="utf-8")
+        self.assertEqual(1, import_dictionaries([shape], self.output, "quick", 3))
+        self.assertEqual(b"MCL1\x03\x01", self.output.read_bytes()[:6])
+        with self.assertRaisesRegex(ValueError, "require --generation"):
+            import_dictionaries([shape], self.output, "cangjie")
+
     def test_rime_imports_must_be_provided_explicitly(self):
         wrapper = self.folder / "example.dict.yaml"
         wrapper.write_text("---\nimport_tables: [munia-example]\n...\n", encoding="utf-8")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build Munia's local Jyutping index from explicitly supplied dictionaries."""
+"""Build a local Munia typing index from explicitly supplied dictionaries."""
 
 import argparse
 from decimal import Decimal
@@ -36,7 +36,7 @@ def header_list(header, name):
     return []
 
 
-def read_dictionary(path):
+def read_dictionary(path, scheme):
     lines = path.read_text(encoding="utf-8-sig").splitlines()
     header = []
     start = 0
@@ -70,11 +70,9 @@ def read_dictionary(path):
         fields = line.split("\t")
         try:
             text = fields[text_col].strip()
-            compact = "".join(fields[code_col].lower().split())
-            syllables = SYLLABLE.findall(compact)
-            if not text or not syllables or "".join(syllables) != compact:
-                raise ValueError("expected text and tone-marked Jyutping syllables")
-            code = " ".join(syllables)
+            code = normalize_code(fields[code_col], scheme)
+            if not text:
+                raise ValueError("expected nonempty text")
             weight_text = fields[weight_col].strip() if weight_col is not None and weight_col < len(fields) else ""
             if weight_text and not WEIGHT.fullmatch(weight_text):
                 raise ValueError("expected a nonnegative numeric weight")
@@ -87,8 +85,28 @@ def read_dictionary(path):
     return name, imports, entries
 
 
-def import_dictionaries(sources, output):
-    dictionaries = [read_dictionary(path) for path in sources]
+def normalize_code(code, scheme):
+    if scheme == "jyutping":
+        compact = "".join(code.lower().split())
+        syllables = SYLLABLE.findall(compact)
+        if syllables and "".join(syllables) == compact:
+            return " ".join(syllables)
+        raise ValueError("expected tone-marked Jyutping syllables")
+    code = code.strip().lower()
+    length = 2 if scheme == "quick" else 5
+    if not re.fullmatch(rf"[a-z]{{1,{length}}}", code):
+        raise ValueError(f"expected 1–{length} ASCII radical codes")
+    return code
+
+
+def import_dictionaries(sources, output, scheme="jyutping", generation=None):
+    if scheme not in ("jyutping", "cangjie", "quick"):
+        raise ValueError("unsupported input scheme")
+    if scheme == "jyutping" and generation is not None:
+        raise ValueError("Jyutping has no table generation")
+    if scheme != "jyutping" and generation not in (3, 5):
+        raise ValueError("Cangjie and Quick require --generation 3 or 5")
+    dictionaries = [read_dictionary(path, scheme) for path in sources]
     supplied = {name for name, _, _ in dictionaries}
     merged = {}
     for source, (_, imports, entries) in zip(sources, dictionaries):
@@ -105,7 +123,11 @@ def import_dictionaries(sources, output):
     with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as stream:
         temporary = Path(stream.name)
         try:
-            stream.write(struct.pack(">4sI", b"MJL1", len(merged)))
+            if scheme == "jyutping":
+                stream.write(b"MJL1")
+            else:
+                stream.write(struct.pack(">4sBB", b"MCL1", generation, int(scheme == "quick")))
+            stream.write(struct.pack(">I", len(merged)))
             for (code, text), weight in sorted(merged.items()):
                 code_bytes, text_bytes = code.encode(), text.encode()
                 stream.write(struct.pack(">HHi", len(code_bytes), len(text_bytes), weight))
@@ -121,13 +143,20 @@ def import_dictionaries(sources, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sources", nargs="+", type=Path, help="local Rime dictionaries or TSV files")
-    parser.add_argument("-o", "--output", "--out", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--scheme", choices=("jyutping", "cangjie", "quick"), default="jyutping")
+    parser.add_argument("--generation", type=int, choices=(3, 5))
+    parser.add_argument("-o", "--output", "--out", type=Path)
     args = parser.parse_args()
     try:
-        count = import_dictionaries(args.sources, args.output)
+        output = args.output
+        if output is None:
+            output = DEFAULT_OUTPUT if args.scheme == "jyutping" else (
+                DEFAULT_OUTPUT.parent.parent / "local-shape" / f"{args.scheme}{args.generation}.mcl"
+            )
+        count = import_dictionaries(args.sources, output, args.scheme, args.generation)
     except (OSError, ValueError) as exc:
         parser.exit(1, f"{exc}\n")
-    print(f"Wrote {count} entries to {args.output}")
+    print(f"Wrote {count} entries to {output}")
 
 
 if __name__ == "__main__":

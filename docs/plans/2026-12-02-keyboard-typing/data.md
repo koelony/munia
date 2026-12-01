@@ -20,8 +20,9 @@ complete choices and initial abbreviations such as `ngd` for 我哋. Partial cho
 can consume a prefix. The optional `n/l` and `ng`/zero-initial rules rank last,
 preserve explicit tones, and default off. Use the same engine contract for Cangjie’s full radical codes
 and Quick’s first/last radical codes, with a single-root character retaining its
-single code. Keep table generations distinct. Use generation 5 for the lab seed
-and keep generation 3 selectable once a corresponding table is available.
+single code. Keep table generations distinct. Use generation 5 for the 452-character lab seed. The importer tags generation
+3 tables for a future layout setting. Optional wildcard matching treats `*`
+as one radical and defaults off.
 An explicit Quick table can supply its own base ordering, independent of the
 ordering in the corresponding Cangjie table.
 
@@ -39,7 +40,8 @@ can use the seed without provisioning downloaded data or a Rime runtime.
 Conversion and use are offline. The Android build packages the local index
 when present and falls back to the development seed otherwise. The on-disk
 `MJL1` version stores tone-marked syllables, text and base weights in a
-deterministic UTF-8 binary index. The importer tests use original synthetic
+deterministic UTF-8 binary index. Shape indices use `MCL1` with explicit
+scheme and generation bytes. The importer tests use original synthetic
 inputs.
 
 ## Candidate sources
