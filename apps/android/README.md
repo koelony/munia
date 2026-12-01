@@ -62,9 +62,13 @@ The importer reads explicitly supplied local files and writes
 `app/local-jyutping/jyutping.mjl`, a gitignored asset. Include each local
 Rime `import_tables` dependency as another argument. Run Gradle again to
 package the generated index. Remove the local asset and rebuild to use the
-seed. Integer, decimal and percent weights become integer ranking scores.
-Missing weights use 100. Use `--out /tmp/jyutping.mjl` to inspect an index
-without adding it to the Android build.
+seed. Absolute weights become integer ranking scores. Rime percentage
+weights need `--preset-vocabulary /path/to/local-vocabulary.txt`. The file
+contains tab-separated text and absolute weights. Import stops and reports the
+dictionary line if a percentage has no preset entry. Blank Rime weights use
+the corresponding preset weight or zero. Blank weights in plain TSV use 100.
+Use `--out /tmp/jyutping.mjl` to inspect an index without adding it to the
+Android build.
 
 Cangjie and Quick default to generation 5. The checked-in development seed has 452
 characters. Quick takes the first and last codes from Cangjie, with a

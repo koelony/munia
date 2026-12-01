@@ -42,7 +42,7 @@ internal class TypingSettingsBridge(context: Context) {
     fun allowsLearning(editor: KeyboardEditor) = editor.allowsLearning(learningEnabled, incognito)
 
     fun toggleLearning() {
-        store.edit().putBoolean("learn_candidate_order", !learningEnabled).apply()
+        preferences.update { it.copy(learning = !it.learning) }
     }
 
     fun toggleIncognito() { incognito = !incognito }

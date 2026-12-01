@@ -4,11 +4,15 @@ import android.app.Activity
 import android.os.Bundle
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputConnectionWrapper
+import android.view.inputmethod.SurroundingText
 import android.widget.EditText
 import android.widget.LinearLayout
 
 /** Local editor fixture for instrumented IME tests in the debug APK. */
 class ImeTestActivity : Activity() {
+    var extractedTextOnly = false
     lateinit var textField: EditText
         private set
     lateinit var passwordField: EditText
@@ -32,7 +36,19 @@ class ImeTestActivity : Activity() {
         textField.requestFocus()
     }
 
-    private fun field(label: String, kind: Int) = EditText(this).apply {
+    private fun field(label: String, kind: Int) = object : EditText(this) {
+        override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+            val input = super.onCreateInputConnection(outAttrs) ?: return null
+            return object : InputConnectionWrapper(input, false) {
+                override fun getSurroundingText(beforeLength: Int, afterLength: Int, flags: Int): SurroundingText? {
+                    val result = super.getSurroundingText(beforeLength, afterLength, flags) ?: return null
+                    if (!extractedTextOnly) return result
+                    // The default InputConnection method has this unknown offset.
+                    return SurroundingText(result.text, result.selectionStart, result.selectionEnd, -1)
+                }
+            }
+        }
+    }.apply {
         hint = label
         isSingleLine = true
         inputType = kind
