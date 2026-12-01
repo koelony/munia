@@ -12,6 +12,4 @@
     <string name="keyboard_literal">Use literal %1$s</string>
     <string name="keyboard_more_candidates">More candidates</string>
     <string name="keyboard_close_candidates">Close candidates</string>
-    <string name="keyboard_jyutping">粵拼</string>
-    <string name="keyboard_chinese_layout">中文 · 粵拼</string>
 </resources>
