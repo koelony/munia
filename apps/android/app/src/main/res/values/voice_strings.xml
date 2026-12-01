@@ -1,6 +1,9 @@
 <resources>
     <string name="voice_hint">Tap Dictate or Translate, then speak.</string>
     <string name="voice_opening">Opening microphone…</string>
+    <string name="pairing_connecting">Connecting to %1$s…</string>
+    <string name="pairing_expires">Request expires in %1$s</string>
+    <string name="pairing_answer">Waiting for the Mac to answer…</string>
     <string name="relay_connecting">Connecting to the Mac…</string>
     <string name="relay_transcribing">Transcribing on the Mac…</string>
     <string name="voice_finishing">Finishing recording…</string>

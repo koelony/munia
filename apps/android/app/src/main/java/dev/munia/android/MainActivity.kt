@@ -16,6 +16,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -35,7 +37,7 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 
 class MainActivity : Activity() {
-    private enum class Screen { HOME, SETTINGS, ABOUT, SPEECH, LANGUAGES, GUIDES, DICTATE_GUIDE, TRANSLATE_GUIDE }
+    private enum class Screen { HOME, SETTINGS, ABOUT, SPEECH, LANGUAGES, GUIDES, DICTATE_GUIDE, TRANSLATE_GUIDE, PAIR }
     private var screen = Screen.HOME
     private lateinit var setup: SpeechSetup
     private lateinit var capture: Capture
@@ -47,8 +49,24 @@ class MainActivity : Activity() {
         get() = when (screen) {
             Screen.SPEECH, Screen.LANGUAGES -> Screen.SETTINGS
             Screen.DICTATE_GUIDE, Screen.TRANSLATE_GUIDE -> Screen.GUIDES
+            Screen.PAIR -> Screen.SPEECH
             else -> Screen.HOME
         }
+    /** The request-to-connect attempt on the PAIR screen; its token lives only here, in memory. */
+    private class PairingSession(
+        val invite: RelayInvite,
+        val transport: PairingTransport,
+        val preview: Boolean,
+        val code: String,
+        val deviceName: String,
+    ) {
+        val flow = PairingFlow(invite)
+        var cancel: (() -> Unit)? = null
+        var waitingSince = 0L
+    }
+    private var pairing: PairingSession? = null
+    private val pairingTick = Handler(Looper.getMainLooper())
+    private var advancedOpen = false
     private val onBack = OnBackInvokedCallback { display(parentScreen) }
     private lateinit var scenery: MuniaScene
     private lateinit var root: LinearLayout
@@ -80,6 +98,8 @@ class MainActivity : Activity() {
         preferences = VoicePreferences(this)
         draft = savedInstanceState?.getString("draft").orEmpty()
         screen = Screen.entries.firstOrNull { it.name == savedInstanceState?.getString("screen") } ?: Screen.HOME
+        // A pairing token never survives the process, so a restored pairing screen starts over.
+        if (screen == Screen.PAIR) screen = Screen.SPEECH
         root = column().apply { isFocusableInTouchMode = true }
         scenery = MuniaScene(this).apply { elapsed = savedInstanceState?.getLong("sceneryTime") ?: 0L }
         val stage = FrameLayout(this).apply {
@@ -103,6 +123,7 @@ class MainActivity : Activity() {
         }
         setContentView(stage)
         display(screen)
+        if (savedInstanceState == null) handlePreviewLink(intent)
     }
 
     override fun onStart() {
@@ -139,6 +160,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         if (backRegistered) onBackInvokedDispatcher.unregisterOnBackInvokedCallback(onBack)
+        endPairing()
         capture.close()
         super.onDestroy()
     }
@@ -164,6 +186,8 @@ class MainActivity : Activity() {
         downloadMessage = null
         relayError = null
         relayStatus = null
+        pairingTick.removeCallbacksAndMessages(null)
+        if (screen == Screen.PAIR && next != Screen.PAIR) endPairing()
         inputMethod.hideSoftInputFromWindow(root.windowToken, 0)
         screen = next
         updateBackCallback()
@@ -182,6 +206,7 @@ class MainActivity : Activity() {
             Screen.GUIDES -> guides()
             Screen.DICTATE_GUIDE -> guide(VoiceMode.DICTATE)
             Screen.TRANSLATE_GUIDE -> guide(VoiceMode.TRANSLATE)
+            Screen.PAIR -> pairingScreen()
         }
         root.requestFocus()
     }
@@ -201,6 +226,7 @@ class MainActivity : Activity() {
         setPadding(dp(20), dp(4), dp(20), dp(10))
         val parent = when (screen) {
             Screen.SPEECH, Screen.LANGUAGES -> "Settings"
+            Screen.PAIR -> "Speech setup"
             Screen.GUIDES -> "Home"
             Screen.DICTATE_GUIDE, Screen.TRANSLATE_GUIDE -> "Guides"
             else -> null
@@ -539,31 +565,16 @@ class MainActivity : Activity() {
     }
 
     private fun showRelay() {
-        val identity = card("This phone")
-        identity.addView(label("Approve this Endpoint ID on the Mac's Relay page. Importing a code never approves the phone by itself.", 14f, brand.soft))
-        identity.gap(10)
-        runCatching { PhoneIdentity.publicId(this) }.fold(
-            { id ->
-                identity.addView(endpointId(id, brand.ink, 15f))
-                identity.gap(10)
-                identity.addView(button("Copy Endpoint ID", Emphasis.SECONDARY) {
-                    getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Munia Endpoint ID", id))
-                })
-            },
-            { identity.addView(label(it.message ?: "Could not create the phone identity.", 14f, brand.redText)) },
-        )
-        if (!RelayNative.available) {
-            identity.gap(8)
-            identity.addView(label("Relay connections need a 64-bit ARM phone.", 14f, brand.redText))
-        }
-        page.gap(13)
-
         val panel = card("Mac")
         val saved = setup.relay
+        val check = setup.relayCheck
+        if (!RelayNative.available) {
+            panel.addView(label("Relay connections need a 64-bit ARM phone.", 14f, brand.redText))
+            panel.gap(10)
+        }
         if (saved != null) {
-            panel.addView(label(saved.locator, 19f, strong = true))
-            panel.gap(3)
-            panel.addView(endpointId(saved.hostEndpointId, brand.soft))
+            panel.addView(label(saved.title, 19f, strong = true))
+            if (saved.hostName != null) panel.addView(label(saved.locator, 14f, brand.soft))
             panel.gap(9)
             val status = label("", 14f, brand.soft, strong = true).apply {
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -571,7 +582,7 @@ class MainActivity : Activity() {
             }
             panel.addView(status)
             relayStatus = status
-            showCheck(status, saved, setup.relayCheck)
+            showCheck(status, saved, check)
             panel.gap(10)
             lateinit var test: Button
             test = button("Test connection", Emphasis.PRIMARY) {
@@ -580,28 +591,70 @@ class MainActivity : Activity() {
             }
             panel.addView(test)
             panel.gap(7)
+            panel.addView(button("Scan a new code", Emphasis.SECONDARY, ::scanRelayQr))
+            panel.gap(7)
             panel.addView(button("Remove this Mac", Emphasis.SECONDARY) {
                 setup.relay = null
                 display(Screen.SPEECH)
             })
-            page.gap(13)
         } else {
-            panel.addView(label("Scan the pairing code on the Mac's Relay page, or paste the copied details.", 14f, brand.soft))
+            panel.addView(label("Open Relay on your Mac and scan its pairing code. Your Mac will ask you to approve this phone.", 14f, brand.soft))
             panel.gap(12)
+            panel.addView(button("Scan QR code", Emphasis.PRIMARY, ::scanRelayQr))
         }
-        val pairing = if (saved == null) panel else card("Pair another Mac")
-        pairing.addView(button(if (saved == null) "Scan QR code" else "Scan a new code",
-            if (saved == null) Emphasis.PRIMARY else Emphasis.SECONDARY, ::scanRelayQr))
         relayError = label("", 14f, brand.redText).apply {
             visibility = View.GONE
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             setPadding(0, dp(9), 0, 0)
-        }.also(pairing::addView)
-        pairing.gap(13)
+        }.also(panel::addView)
+        page.gap(13)
+        advancedPairing(open = advancedOpen ||
+            saved != null && saved.hostName == null && check?.failure == RelayFailure.NOT_APPROVED)
+    }
+
+    /** Manual pairing for version 1 codes and Macs without request-to-connect. */
+    private fun advancedPairing(open: Boolean) {
+        val advanced = column().apply {
+            setPadding(dp(15), dp(6), dp(15), dp(if (open) 14 else 6))
+            background = rounded((brand.surface and 0x00ffffff) or (230 shl 24), 18, brand.line)
+        }
+        page.addView(advanced, LinearLayout.LayoutParams(-1, -2))
+        advanced.addView(control(if (open) "Advanced · manual pairing  ▴" else "Advanced · manual pairing  ▾",
+            Color.TRANSPARENT, brand.slate) {
+            advancedOpen = !open
+            display(Screen.SPEECH)
+        }.apply {
+            gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, 0)
+            isAccessibilityHeading = true
+            stateDescription = if (open) "Expanded" else "Collapsed"
+        })
+        if (!open) return
+        advanced.addView(label("If your Mac shows a version 1 code, approve this phone's Endpoint ID on the Mac, then paste the copied pairing details.", 14f, brand.soft))
+        advanced.gap(10)
+        runCatching { PhoneIdentity.publicId(this) }.fold(
+            { id ->
+                advanced.addView(label("This phone", 14f, brand.ink, strong = true))
+                advanced.gap(4)
+                advanced.addView(endpointId(id, brand.ink, 15f))
+                advanced.gap(10)
+                advanced.addView(button("Copy Endpoint ID", Emphasis.SECONDARY) {
+                    getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Munia Endpoint ID", id))
+                })
+            },
+            { advanced.addView(label(it.message ?: "Could not create the phone identity.", 14f, brand.redText)) },
+        )
+        setup.relay?.let {
+            advanced.gap(12)
+            advanced.addView(label("Mac Endpoint ID", 14f, brand.ink, strong = true))
+            advanced.gap(4)
+            advanced.addView(endpointId(it.hostEndpointId, brand.soft))
+        }
+        advanced.gap(13)
         val data = entry("Pairing details from the Mac", true)
-        pairing.addView(data)
-        pairing.gap(9)
-        pairing.addView(button("Import", Emphasis.SECONDARY) { saveRelay(data.text.toString()) })
+        advanced.addView(data)
+        advanced.gap(9)
+        advanced.addView(button("Import", Emphasis.SECONDARY) { saveRelay(data.text.toString()) })
     }
 
     private fun showCheck(status: TextView, device: RelayDevice, check: RelayCheck?) {
@@ -657,14 +710,16 @@ class MainActivity : Activity() {
     }
 
     private fun saveRelay(text: String) {
-        val device = try {
-            RelayDevice.parse(text)
+        val invite = try {
+            RelayInvite.parse(text)
         } catch (error: IllegalArgumentException) {
             showRelayError(error.message ?: "Invalid desktop pairing details.")
             return
         }
-        setup.relay = device
+        val device = invite.device
         inputMethod.hideSoftInputFromWindow(root.windowToken, 0)
+        if (invite.requestsConnection) return startPairing(invite, RelayPairingTransport, preview = false)
+        setup.relay = device
         display(Screen.SPEECH)
         // Importing only stores the pin; check admission straight away so the next step is clear.
         relayStatus?.let { testRelay(device, it) {} }
@@ -675,6 +730,179 @@ class MainActivity : Activity() {
             text = message
             visibility = View.VISIBLE
         }
+    }
+
+    // Request-to-connect pairing (protocol 2).
+
+    private fun startPairing(invite: RelayInvite, transport: PairingTransport, preview: Boolean) {
+        endPairing()
+        val phoneId = try {
+            PhoneIdentity.publicId(this)
+        } catch (error: IllegalStateException) {
+            invite.forget()
+            return showRelayError(error.message ?: "Could not create the phone identity.")
+        }
+        val name = pairingDeviceName(Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME), Build.MODEL)
+        pairing = PairingSession(invite, transport, preview,
+            confirmationCode(invite.device.hostEndpointId, phoneId, invite.token), name)
+        display(Screen.PAIR)
+    }
+
+    /** Cancels any request in flight and wipes the token. */
+    private fun endPairing() {
+        pairing?.let {
+            it.cancel?.invoke()
+            it.invite.forget()
+        }
+        pairing = null
+        pairingTick.removeCallbacksAndMessages(null)
+    }
+
+    private fun requestPairing() {
+        val session = pairing ?: return
+        if (!session.flow.request()) return
+        session.cancel = session.transport.request(session.invite, PhoneIdentity.seed(this), session.deviceName,
+            onSent = {
+                if (pairing !== session) return@request
+                session.flow.sent()
+                session.waitingSince = SystemClock.elapsedRealtime()
+                renderPairing()
+            },
+            onDone = { outcome ->
+                if (pairing !== session) return@request
+                session.cancel = null
+                session.flow.finish(outcome)
+                if (session.flow.state == PairingState.Approved && !session.preview) {
+                    setup.relay = session.invite.device
+                    setup.backend = SpeechBackend.RELAY
+                    setup.relayCheck = RelayCheck(null, "direct")
+                    pairingTick.postDelayed({ if (pairing === session) display(Screen.SPEECH) }, 1500)
+                }
+                renderPairing()
+            })
+        renderPairing()
+    }
+
+    private fun cancelPairingRequest() {
+        val session = pairing ?: return
+        session.cancel?.invoke()
+        session.cancel = null
+        session.flow.cancel()
+        renderPairing()
+    }
+
+    private fun renderPairing() {
+        if (screen == Screen.PAIR) display(Screen.PAIR)
+    }
+
+    private fun pairingScreen() {
+        val session = pairing ?: return display(Screen.SPEECH)
+        val host = session.invite.device.title
+        val locator = session.invite.device.locator
+        when (val state = session.flow.state) {
+            PairingState.Confirm -> {
+                heading("Connect to $host?", "$host will ask you to approve this phone. Nothing is shared until you do.")
+                val details = card("Details")
+                detailRow(details, "Mac", host)
+                detailRow(details, "Address", locator)
+                detailRow(details, "This phone", session.deviceName)
+                page.gap(16)
+                page.addView(button("Request connection", Emphasis.PRIMARY, ::requestPairing))
+                page.gap(8)
+                page.addView(button("Cancel", Emphasis.SECONDARY) { display(Screen.SPEECH) })
+            }
+            PairingState.Sending, PairingState.Waiting -> {
+                val waiting = state == PairingState.Waiting
+                heading(if (waiting) "Waiting for approval on your Mac…" else "Sending request to $host…",
+                    "Check that $host shows the same code, then approve this phone there.")
+                val codeCard = card("Confirmation code")
+                codeCard.addView(displayLabel(groupedCode(session.code), 44f, brand.ink).apply {
+                    setFontFeatureSettings("tnum")
+                    letterSpacing = 0.06f
+                    contentDescription = "Confirmation code ${session.code.toCharArray().joinToString(" ")}"
+                })
+                codeCard.gap(12)
+                val status = label("", 14f, brand.soft).apply { setFontFeatureSettings("tnum") }
+                codeCard.addView(row().apply {
+                    addView(ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleSmall).apply {
+                        indeterminateTintList = ColorStateList.valueOf(brand.slate)
+                        inaccessibleDecoration()
+                    }, LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(10) })
+                    addView(status, LinearLayout.LayoutParams(0, -2, 1f))
+                })
+                if (waiting) countdown(status, session) else status.text = getString(R.string.pairing_connecting, locator)
+                page.gap(16)
+                page.addView(button("Cancel request", Emphasis.SECONDARY, ::cancelPairingRequest))
+            }
+            PairingState.Approved -> {
+                heading("Connected to $host", if (session.preview) "Preview only. Nothing was saved."
+                    else "Dictate now transcribes on this Mac over Relay.")
+                val done = card("Paired")
+                done.addView(label("This phone is approved on $host.", 15f, brand.success, strong = true))
+            }
+            is PairingState.Retryable -> {
+                val failure = session.flow.failure
+                val (title, advice) = when (state.reason) {
+                    PairingState.Reason.DENIED -> "Request denied on the Mac" to
+                        "$host declined this phone. If that was a mistake, try again and approve it on the Mac."
+                    PairingState.Reason.BUSY -> "Another device is waiting" to
+                        "Another device is waiting for approval on $host. Try again shortly."
+                    PairingState.Reason.NO_ANSWER -> "No answer from the Mac" to
+                        "Nobody approved the request on $host in time. Try again, then approve it on the Mac."
+                    PairingState.Reason.ERROR -> (failure?.title() ?: "Pairing didn't finish") to
+                        (failure?.advice(locator) ?: "The connection to $host closed before it answered. Try again.")
+                }
+                heading(title, advice)
+                page.addView(button("Try again", Emphasis.PRIMARY, ::requestPairing))
+                page.gap(8)
+                page.addView(button("Cancel", Emphasis.SECONDARY) { display(Screen.SPEECH) })
+            }
+            PairingState.Rescan -> {
+                heading("Rescan the QR code on your Mac",
+                    "This code has expired or was replaced. Open the Relay page on $host and scan its current code.")
+                page.addView(button("Scan again", Emphasis.PRIMARY, ::scanRelayQr))
+                page.gap(8)
+                page.addView(button("Cancel", Emphasis.SECONDARY) { display(Screen.SPEECH) })
+            }
+        }
+    }
+
+    private fun detailRow(card: LinearLayout, name: String, value: String) {
+        card.addView(row().apply {
+            minimumHeight = dp(36)
+            addView(label(name, 14f, brand.soft), LinearLayout.LayoutParams(dp(96), -2))
+            addView(label(value, 15f, brand.ink, strong = true), LinearLayout.LayoutParams(0, -2, 1f))
+        })
+    }
+
+    /** "Request expires in 0:42" while the Mac's 60 s approval window runs. */
+    private fun countdown(status: TextView, session: PairingSession) {
+        val tick = object : Runnable {
+            override fun run() {
+                if (pairing !== session || session.flow.state != PairingState.Waiting) return
+                val elapsed = ((SystemClock.elapsedRealtime() - session.waitingSince) / 1000).toInt()
+                val left = PAIRING_WINDOW_SECONDS - elapsed
+                status.text = if (left > 0) getString(R.string.pairing_expires, clock(left)) else getString(R.string.pairing_answer)
+                if (left > 0) pairingTick.postDelayed(this, 1000 - (SystemClock.elapsedRealtime() - session.waitingSince) % 1000)
+            }
+        }
+        tick.run()
+    }
+
+    /** Debug builds only: `munia-preview://pair?status=…&qr=…` replays pairing screens without a Mac. */
+    private fun handlePreviewLink(intent: Intent?) {
+        val link = intent?.data ?: return
+        if (!BuildConfig.DEBUG || link.scheme != "munia-preview" || link.host != "pair") return
+        val invite = runCatching { RelayInvite.parse(link.getQueryParameter("qr").orEmpty()) }.getOrNull() ?: return
+        if (!invite.requestsConnection) return
+        startPairing(invite, PreviewPairingTransport.of(link.getQueryParameter("status")), preview = true)
+        if (link.getQueryParameter("request") == "1") requestPairing()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handlePreviewLink(intent)
     }
 
     private fun card(title: String) = column().apply {
