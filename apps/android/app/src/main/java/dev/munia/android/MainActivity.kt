@@ -40,17 +40,19 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 
 class MainActivity : Activity() {
-    internal enum class Screen { HOME, SETTINGS, ABOUT, SPEECH, LANGUAGES, KEYBOARD_GUIDE, PAIR }
+    internal enum class Screen { HOME, SETTINGS, TYPING, ABOUT, SPEECH, LANGUAGES, KEYBOARD_GUIDE, PAIR }
     private var screen = Screen.HOME
     private lateinit var setup: SpeechSetup
     private lateinit var capture: Capture
     private lateinit var preferences: VoicePreferences
+    private val typingPreferences by lazy { TypingPreferences(this) }
+    private val typingDictionaries by lazy { TypingDictionaries(assets) }
     private var voicePanel: VoicePanel? = null
     private var backRegistered = false
     private var imeVisible = false
     private val parentScreen: Screen
         get() = when (screen) {
-            Screen.SPEECH, Screen.LANGUAGES -> Screen.SETTINGS
+            Screen.SPEECH, Screen.LANGUAGES, Screen.TYPING -> Screen.SETTINGS
             Screen.PAIR -> Screen.SPEECH
             else -> Screen.HOME
         }
@@ -224,6 +226,10 @@ class MainActivity : Activity() {
         when (next) {
             Screen.HOME -> home()
             Screen.SETTINGS -> settings()
+            Screen.TYPING -> {
+                heading("Typing settings", "Choose layouts, dictionaries and key feedback.")
+                page.addView(typingSettingsView(typingPreferences, typingDictionaries))
+            }
             Screen.ABOUT -> about()
             Screen.SPEECH -> speech()
             Screen.LANGUAGES -> translationSettings()
@@ -247,7 +253,7 @@ class MainActivity : Activity() {
     private fun toolbar() = column().apply {
         setPadding(dp(20), dp(4), dp(20), dp(10))
         val parent = when (screen) {
-            Screen.SPEECH, Screen.LANGUAGES -> "Settings"
+            Screen.SPEECH, Screen.LANGUAGES, Screen.TYPING -> "Settings"
             Screen.PAIR -> "Speech setup"
             Screen.KEYBOARD_GUIDE -> "Home"
             else -> null
@@ -307,6 +313,8 @@ class MainActivity : Activity() {
         chooseKeyboard = button("Choose Munia Keyboard", Emphasis.SECONDARY) {
             inputMethod.showInputMethodPicker()
         }.also(keyboardCard::addView)
+        keyboardCard.gap(7)
+        keyboardCard.addView(button("Typing settings", Emphasis.SECONDARY) { display(Screen.TYPING) })
         refreshKeyboard()
     }
 

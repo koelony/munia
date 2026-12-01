@@ -6,26 +6,23 @@ import java.io.IOException
 import java.io.InputStream
 
 internal object ShapeLexicon {
-    const val GENERATION = 5
-
-    fun loadCangjie(assets: AssetManager): List<LexiconEntry> =
-        loadLocal(assets, quick = false) ?: assets.open("cangjie5-dev-seed.tsv").bufferedReader().use { seed ->
-            seed.lineSequence().filter { it.isNotBlank() && !it.startsWith('#') }.map { line ->
+    fun seed(assets: AssetManager): TypingDictionary =
+        assets.open("cangjie5-dev-seed.tsv").bufferedReader().use { seed ->
+            val entries = seed.lineSequence().filter { it.isNotBlank() && !it.startsWith('#') }.map { line ->
                 val (text, code, weight) = line.split('\t')
                 LexiconEntry(text, code, weight.toInt())
             }.toList()
+            TypingDictionary(entries, imported = false, generation = 5)
         }
-
-    fun loadQuick(assets: AssetManager, cangjie: List<LexiconEntry>): List<LexiconEntry> =
-        loadLocal(assets, quick = true) ?: deriveQuick(cangjie)
 
     fun deriveQuick(cangjie: List<LexiconEntry>) =
         cangjie.map { it.copy(code = CangjieKeys.quick(it.code)) }
             .groupBy { it.code to it.text }.values.map { alternatives -> alternatives.maxBy { it.weight } }
 
-    private fun loadLocal(assets: AssetManager, quick: Boolean): List<LexiconEntry>? = try {
+    fun loadLocal(assets: AssetManager, generation: Int, quick: Boolean): TypingDictionary? = try {
         val scheme = if (quick) "quick" else "cangjie"
-        assets.open("$scheme$GENERATION.mcl").use { readIndex(it, GENERATION, quick) }
+        val entries = assets.open("$scheme$generation.mcl").use { readIndex(it, generation, quick) }
+        TypingDictionary(entries, imported = true, generation = generation)
     } catch (_: IOException) {
         null
     }
