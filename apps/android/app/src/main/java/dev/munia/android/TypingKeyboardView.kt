@@ -12,6 +12,7 @@ internal class TypingKeyboardView(
     state: KeyboardState,
     private val input: TypingInput,
     private val isCurrent: () -> Boolean,
+    private val showPage: (KeyboardPage) -> Unit,
 ) : LinearLayout(context) {
     private val popups = KeyboardKeyPopups(context)
     private val letters = mutableListOf<Pair<Button, String>>()
@@ -23,12 +24,10 @@ internal class TypingKeyboardView(
         val editor = state.editor
         when {
             editor?.canEdit != true -> Unit
-            state.mode == KeyboardMode.CHINESE -> {
-                addView(context.label(context.getString(R.string.keyboard_chinese_placeholder), 15f, context.brand.soft).apply {
-                    setPadding(context.dp(8), context.dp(12), context.dp(8), context.dp(12))
-                })
-            }
-            state.page == KeyboardPage.NUMBER_PAD -> addNumberPad(editor)
+            state.page == KeyboardPage.NUMBER_PAD -> addNumberPad(TypingLayouts.numberPad(editor), editor)
+            state.page == KeyboardPage.NUMBERS || state.page == KeyboardPage.SYMBOLS ->
+                addSymbols(TypingLayouts.symbols(state.mode, state.page), editor)
+            state.mode == KeyboardMode.CHINESE -> addChinesePlaceholder(editor)
             else -> addLetters(editor)
         }
         showShift(input.shift)
@@ -74,27 +73,70 @@ internal class TypingKeyboardView(
             addKey(backspace(), 1.4f)
         })
         addView(context.row().apply {
+            addKey(pageKey("?123", "Numbers and symbols", KeyboardPage.NUMBERS), 1.2f)
             when (editor.kind) {
                 EditorKind.URL -> addKey(textKey("/"))
                 EditorKind.EMAIL -> addKey(textKey("@"))
                 else -> addKey(textKey(","))
             }
-            addKey(key(context.getString(R.string.keyboard_space)) { input.space() }, 3f)
+            addKey(spaceKey(), 3f)
             addKey(textKey("."))
             if (editor.kind == EditorKind.URL) addKey(textKey(".com"), 1.1f)
             addKey(enterKey(editor), 1.5f)
         })
     }
 
-    private fun addNumberPad(editor: KeyboardEditor) {
-        for (digits in listOf("123", "456", "789", editor.numericExtras + "0")) {
-            addRow(context.row().apply { for (digit in digits) addKey(textKey(digit.toString())) })
-        }
+    private fun addChinesePlaceholder(editor: KeyboardEditor) {
+        addView(context.label(context.getString(R.string.keyboard_chinese_placeholder), 15f, context.brand.soft).apply {
+            setPadding(context.dp(8), context.dp(12), context.dp(8), context.dp(12))
+        })
         addView(context.row().apply {
+            addKey(pageKey("?123", "Numbers and symbols", KeyboardPage.NUMBERS), 1.2f)
+            addKey(textKey("，"))
+            addKey(spaceKey(literal = true), 2.5f)
+            addKey(textKey("。"))
+            addKey(backspace(), 1.4f)
+            addKey(enterKey(editor), 1.5f)
+        })
+    }
+
+    private fun addSymbols(layout: SymbolLayout, editor: KeyboardEditor) {
+        for (symbols in layout.rows) addRow(literalRow(symbols))
+        addView(context.row().apply {
+            addKey(pageKey("ABC", "Letters", KeyboardPage.LETTERS), 1.2f)
+            val otherPageLabel = if (layout.otherPage == KeyboardPage.SYMBOLS) "=\\<" else "?123"
+            val otherPageDescription = if (layout.otherPage == KeyboardPage.SYMBOLS) "More symbols" else "Numbers and symbols"
+            addKey(pageKey(otherPageLabel, otherPageDescription, layout.otherPage), 1.2f)
+            addKey(spaceKey(literal = true), 2.5f)
+            addKey(backspace(), 1.4f)
+            addKey(enterKey(editor), 1.5f)
+        })
+    }
+
+    private fun addNumberPad(layout: NumberPadLayout, editor: KeyboardEditor) {
+        for (digits in layout.rows) addRow(literalRow(digits))
+        addView(context.row().apply {
+            layout.extraKey?.let { addKey(textKey(it)) }
             addKey(backspace())
             addKey(enterKey(editor))
         })
     }
+
+    private fun literalRow(symbols: List<String>) = context.row().apply {
+        for (symbol in symbols) addKey(if (symbol.isEmpty()) View(context) else textKey(symbol))
+    }
+
+    private fun pageKey(label: String, description: String, page: KeyboardPage): Button =
+        key(label) { showPage(page) }.apply {
+            contentDescription = description
+            setTextColor(context.brand.slate)
+            background = context.rounded(context.brand.surface2, 12, context.brand.line)
+        }
+
+    private fun spaceKey(literal: Boolean = false): Button =
+        key(context.getString(R.string.keyboard_space)) {
+            if (literal) input.commit(" ") else input.space()
+        }
 
     private fun addRow(row: LinearLayout) {
         addView(row)
