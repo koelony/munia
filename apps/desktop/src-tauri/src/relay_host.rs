@@ -1,14 +1,16 @@
+mod pairing;
+
 use std::{
     collections::HashSet,
     fs,
     io::{self, Write},
     net::{SocketAddr, SocketAddrV4},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, RwLock},
 };
 
 use anyhow::{anyhow, ensure, Context, Result};
-use koel_connect::{EndpointId, HandlerError, Host, Node, SecretKey, Transport};
+use koel_connect::{ApprovedClients, EndpointId, HandlerError, Host, Node, SecretKey, Transport};
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
 use tokio::sync::Mutex;
@@ -69,6 +71,8 @@ pub struct Status {
     bind: Option<SocketAddr>,
     approved_clients: Vec<String>,
     connection_config: Option<String>,
+    pairing_config: Option<String>,
+    pairing_expires_in_ms: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -80,8 +84,21 @@ struct ConnectionConfig {
     host_endpoint_id: String,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PairingConfig<'a> {
+    version: u8,
+    transport: &'static str,
+    locator: SocketAddr,
+    host_endpoint_id: String,
+    pairing_token: String,
+    host_name: &'a str,
+}
+
 struct Runtime {
     settings: Settings,
+    admitted: ApprovedClients,
+    pairing: Arc<pairing::Pairing>,
     readable: bool,
     host: Option<Host>,
     error: Option<String>,
@@ -109,16 +126,40 @@ impl Runtime {
                     })
                     .ok()
                 });
+        let offer = self
+            .host
+            .as_ref()
+            .zip(self.settings.bind)
+            .and_then(|(host, locator)| {
+                let (pairing_token, remaining) = self.pairing.offer()?;
+                let config = serde_json::to_string(&PairingConfig {
+                    version: 2,
+                    transport: "lan",
+                    locator,
+                    host_endpoint_id: host.addr().id.to_string(),
+                    pairing_token,
+                    host_name: &self.pairing.host_name,
+                })
+                .ok()?;
+                Some((config, remaining))
+            });
+        let (pairing_config, pairing_expires_in_ms) = offer
+            .map_or((None, None), |(config, remaining)| {
+                (Some(config), Some(remaining))
+            });
         Status {
             running: self.host.is_some(),
             error: self.error.clone(),
             bind: self.settings.bind,
             approved_clients,
             connection_config,
+            pairing_config,
+            pairing_expires_in_ms,
         }
     }
 
     async fn stop(&mut self) -> Result<()> {
+        self.pairing.clear();
         if let Some(host) = self.host.take() {
             host.shutdown()
                 .await
@@ -128,7 +169,15 @@ impl Runtime {
     }
 
     async fn start(&mut self, data_dir: &Path, config: &AppConfig) {
-        match bind_host(data_dir, &self.settings, config).await {
+        match bind_host(
+            data_dir,
+            &self.settings,
+            config,
+            self.admitted.clone(),
+            self.pairing.clone(),
+        )
+        .await
+        {
             Ok(host) => {
                 self.host = Some(host);
                 self.error = None;
@@ -145,15 +194,19 @@ pub struct RelayHost {
 }
 
 impl RelayHost {
-    fn new(data_dir: PathBuf) -> Self {
+    fn new(data_dir: PathBuf, app: Option<tauri::AppHandle>) -> Self {
         let settings_file = data_dir.join("relay-host.json");
         let loaded = Settings::load(&settings_file);
         let readable = loaded.is_ok();
+        let settings = loaded.unwrap_or_default();
+        let admitted = Arc::new(RwLock::new(settings.allowed_clients.clone()));
         Self {
             data_dir,
             settings_file,
             runtime: Mutex::new(Runtime {
-                settings: loaded.unwrap_or_default(),
+                settings,
+                admitted,
+                pairing: Arc::new(pairing::Pairing::new(app)),
                 readable,
                 host: None,
                 error: (!readable).then(|| "Could not read the saved Relay settings".to_string()),
@@ -185,10 +238,19 @@ impl RelayHost {
             }
         }
         if enable {
-            match bind_host(&self.data_dir, &next, config).await {
+            match bind_host(
+                &self.data_dir,
+                &next,
+                config,
+                runtime.admitted.clone(),
+                runtime.pairing.clone(),
+            )
+            .await
+            {
                 Ok(host) if next.save(&self.settings_file).is_ok() => {
                     runtime.settings = next;
                     runtime.host = Some(host);
+                    runtime.pairing.refresh();
                     runtime.error = None;
                 }
                 Ok(host) => {
@@ -212,29 +274,21 @@ impl RelayHost {
         Ok(runtime.status())
     }
 
-    async fn approve(&self, client: EndpointId, config: &AppConfig) -> Result<Status> {
-        let mut runtime = self.runtime.lock().await;
+    fn approve(&self, runtime: &mut Runtime, client: EndpointId) -> Result<()> {
         ensure!(runtime.readable, "Could not read the saved Relay settings");
         let mut next = runtime.settings.clone();
-        if !next.allowed_clients.insert(client) {
-            return Ok(runtime.status());
+        if next.allowed_clients.insert(client) {
+            next.save(&self.settings_file)
+                .map_err(|_| anyhow!("Could not save the approved device"))?;
+            runtime.admitted.write().unwrap().insert(client);
+            runtime.settings = next;
         }
-        next.save(&self.settings_file)
-            .map_err(|_| anyhow!("Could not save the approved device"))?;
-        runtime.settings = next;
-        if runtime.host.is_some() {
-            if let Err(error) = runtime.stop().await {
-                runtime.error = Some(error.to_string());
-            } else {
-                runtime.start(&self.data_dir, config).await;
-            }
-        }
-        Ok(runtime.status())
+        Ok(())
     }
 }
 
 pub async fn init(app: &tauri::AppHandle, data_dir: PathBuf, config: &AppConfig) {
-    let relay = RelayHost::new(data_dir);
+    let relay = RelayHost::new(data_dir, Some(app.clone()));
     {
         let mut runtime = relay.runtime.lock().await;
         if runtime.settings.enabled == Some(true) {
@@ -277,18 +331,43 @@ pub async fn set_relay_enabled(
 #[tauri::command]
 pub async fn approve_relay_client(
     relay: tauri::State<'_, RelayHost>,
-    config: tauri::State<'_, ConfigManager>,
     endpoint_id: String,
 ) -> Result<Status, String> {
     let value = endpoint_id.trim().to_ascii_lowercase();
     let client = parse_endpoint_id(&value).map_err(|error| error.to_string())?;
-    let config = config
-        .load()
-        .await
-        .map_err(|_| "Could not read Speech settings")?;
+    let mut runtime = relay.runtime.lock().await;
     relay
-        .approve(client, &config)
-        .await
+        .approve(&mut runtime, client)
+        .map_err(|error| error.to_string())?;
+    Ok(runtime.status())
+}
+
+#[tauri::command]
+pub async fn refresh_relay_pairing(relay: tauri::State<'_, RelayHost>) -> Result<Status, String> {
+    let runtime = relay.runtime.lock().await;
+    if runtime.host.is_some() {
+        runtime.pairing.refresh();
+    }
+    Ok(runtime.status())
+}
+
+#[tauri::command]
+pub async fn relay_pairing_prompt(
+    relay: tauri::State<'_, RelayHost>,
+) -> Result<Option<pairing::Prompt>, String> {
+    Ok(relay.runtime.lock().await.pairing.prompt())
+}
+
+#[tauri::command]
+pub async fn decide_relay_pairing(
+    relay: tauri::State<'_, RelayHost>,
+    id: uuid::Uuid,
+    allow: bool,
+) -> Result<(), String> {
+    let mut runtime = relay.runtime.lock().await;
+    let pairing = runtime.pairing.clone();
+    pairing
+        .decide(id, allow, |peer| relay.approve(&mut runtime, peer))
         .map_err(|error| error.to_string())
 }
 
@@ -330,7 +409,13 @@ fn load_or_create_identity(path: &Path) -> Result<SecretKey> {
     }
 }
 
-async fn bind_host(data_dir: &Path, settings: &Settings, config: &AppConfig) -> Result<Host> {
+async fn bind_host(
+    data_dir: &Path,
+    settings: &Settings,
+    config: &AppConfig,
+    admitted: ApprovedClients,
+    pairing: Arc<pairing::Pairing>,
+) -> Result<Host> {
     let bind = settings
         .bind
         .context("Enter the Mac’s Wi-Fi IPv4 address and UDP port")?;
@@ -367,7 +452,11 @@ async fn bind_host(data_dir: &Path, settings: &Settings, config: &AppConfig) -> 
     let preset = Arc::new(preset);
     let stt_config = Arc::new(stt_config);
     let inference = Arc::new(tokio::sync::Semaphore::new(1));
-    let host = node.serve(settings.allowed_clients.clone(), move |peer, wav| {
+    let router = pairing::Router {
+        host: node.addr().id,
+        pairing,
+    };
+    let host = node.serve_with_pairing(admitted, router, move |peer, wav| {
         let preset = Arc::clone(&preset);
         let stt_config = Arc::clone(&stt_config);
         let inference = Arc::clone(&inference);
@@ -395,7 +484,7 @@ async fn bind_host(data_dir: &Path, settings: &Settings, config: &AppConfig) -> 
             }
             answer.map(|text| text.unwrap_or_default().into_bytes()).map_err(|_| HandlerError)
         }
-    });
+    })?;
     tracing::info!(host = %host.addr().id, %bind, "Relay Dev LAN ready");
     Ok(host)
 }
@@ -468,7 +557,7 @@ mod tests {
             ..AppConfig::default()
         };
 
-        let relay = RelayHost::new(dir.path().to_path_buf());
+        let relay = RelayHost::new(dir.path().to_path_buf(), None);
         assert!(!relay.runtime.lock().await.status().running);
         let blocked = relay
             .set_enabled(true, bind.to_string(), &config)
@@ -507,7 +596,11 @@ mod tests {
             client.connect(target.clone()).await,
             Err(Error::Unauthorized)
         ));
-        let approved = relay.approve(client_id, &config).await.unwrap();
+        let approved = {
+            let mut runtime = relay.runtime.lock().await;
+            relay.approve(&mut runtime, client_id).unwrap();
+            runtime.status()
+        };
         assert!(approved.running);
         assert_eq!(approved.approved_clients, [client_id.to_string()]);
         assert_eq!(
