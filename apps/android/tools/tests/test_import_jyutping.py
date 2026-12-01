@@ -28,18 +28,20 @@ class ImportJyutpingTest(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.folder = Path(self.directory.name)
         self.output = self.folder / "jyutping.mjl"
+        self.preset = self.folder / "preset.txt"
+        self.preset.write_text("樣乙\t1000\n", encoding="utf-8")
 
     def test_rime_and_tsv_merge_into_deterministic_index(self):
         tsv = self.folder / "synthetic.tsv"
         tsv.write_text("樣甲\tzaap3\t40\n樣丙\tzaap3nei5\n", encoding="utf-8")
-        self.assertEqual(3, import_dictionaries([FIXTURE, tsv], self.output))
+        self.assertEqual(3, import_dictionaries([FIXTURE, tsv], self.output, preset_vocabulary=self.preset))
         expected = self.output.read_bytes()
-        import_dictionaries([tsv, FIXTURE], self.output)
+        import_dictionaries([tsv, FIXTURE], self.output, preset_vocabulary=self.preset)
         self.assertEqual(expected, self.output.read_bytes())
         self.assertEqual((b"MJL1", [
             ("zaap3", "樣甲", 40),
             ("zaap3 nei5", "樣丙", 100),
-            ("zaap3 nei5", "樣乙", 70),
+            ("zaap3 nei5", "樣乙", 700),
         ]), read_index(self.output))
 
     def test_invalid_tone_reports_source_line_without_creating_output(self):
@@ -62,12 +64,49 @@ class ImportJyutpingTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "require --generation"):
             import_dictionaries([shape], self.output, "cangjie")
 
+    def test_relative_weight_reports_the_source_line_when_unresolved(self):
+        with self.assertRaisesRegex(ValueError, r"example\.dict\.yaml:11: unresolved percentage weight 70%"):
+            import_dictionaries([FIXTURE], self.output)
+        self.preset.write_text("樣甲\t1000\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, r"example\.dict\.yaml:11: unresolved percentage"):
+            import_dictionaries([FIXTURE], self.output, preset_vocabulary=self.preset)
+        self.assertFalse(self.output.exists())
+
+    def test_blank_rime_weight_uses_preset_weight_or_zero(self):
+        table = self.folder / "blank.dict.yaml"
+        table.write_text("---\ncolumns: [text, code]\n...\n樣乙\tjaap3\n樣丁\tding1\n", encoding="utf-8")
+        import_dictionaries([table], self.output, preset_vocabulary=self.preset)
+        self.assertEqual((b"MJL1", [("ding1", "樣丁", 0), ("jaap3", "樣乙", 1000)]),
+                         read_index(self.output))
+        import_dictionaries([table], self.output)
+        self.assertEqual(0, read_index(self.output)[1][1][2])
+
+    def test_misspelled_and_duplicate_columns_report_the_header_line(self):
+        table = self.folder / "columns.dict.yaml"
+        for columns, diagnostic in [
+            ("[text, code, weigth]", "unknown column 'weigth'"),
+            ("[text, code, weight, weight]", "duplicate column 'weight'"),
+            ("[text, , code, weight]", "unknown column ''"),
+            ("[]", "columns must include text and code"),
+        ]:
+            with self.subTest(columns=columns):
+                table.write_text(f"---\ncolumns: {columns}\n...\n樣乙\tjaap3\t1000\n", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, rf"columns\.dict\.yaml:2: invalid Rime header: {diagnostic}"):
+                    import_dictionaries([table], self.output)
+        self.assertFalse(self.output.exists())
+
+    def test_valid_stem_column_does_not_shift_the_weight(self):
+        table = self.folder / "stem.dict.yaml"
+        table.write_text("---\ncolumns: [text, code, stem, weight]\n...\n樣乙\tjaap3\tx\t18\n", encoding="utf-8")
+        import_dictionaries([table], self.output)
+        self.assertEqual((b"MJL1", [("jaap3", "樣乙", 18)]), read_index(self.output))
+
     def test_rime_imports_must_be_provided_explicitly(self):
         wrapper = self.folder / "example.dict.yaml"
         wrapper.write_text("---\nimport_tables: [munia-example]\n...\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "missing local import tables munia-example"):
             import_dictionaries([wrapper], self.output)
-        self.assertEqual(2, import_dictionaries([wrapper, FIXTURE], self.output))
+        self.assertEqual(2, import_dictionaries([wrapper, FIXTURE], self.output, preset_vocabulary=self.preset))
 
 
 if __name__ == "__main__":

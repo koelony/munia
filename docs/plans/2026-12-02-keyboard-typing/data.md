@@ -36,13 +36,16 @@ A dev/build-time importer accepts an explicitly supplied UTF-8 file such as a
 Rime `.dict.yaml` or a normalized tabular code list. It validates the expected
 columns, scheme, code alphabet, version and weights, and reports malformed rows
 with file and line. Imported dictionaries named in a source header must be
-explicitly supplied as local inputs. It normalizes lookup codes while preserving
+explicitly supplied as local inputs. Relative Rime weights require a local
+preset vocabulary. An unresolved percentage stops the import with a
+file and line diagnostic. It normalizes lookup codes while preserving
 the original Unicode output, deduplicates equivalent records and writes a
 deterministic compact index of codes, choices and base rank with a versioned
 header. Generated artifacts live in a gitignored output path. Normal builds
 can use the seed without provisioning downloaded data or a Rime runtime.
 Conversion and use are offline. The Android build packages the local index
-when present and falls back to the development seed otherwise. The on-disk
+when present and falls back to the development seed if an index is absent or
+invalid, including malformed UTF-8. The on-disk
 `MJL1` version stores tone-marked syllables, text and base weights in a
 deterministic UTF-8 binary index. Shape indices use `MCL1` with explicit
 scheme and generation bytes. The importer tests use original synthetic

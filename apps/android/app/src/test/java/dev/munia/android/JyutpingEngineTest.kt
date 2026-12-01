@@ -129,6 +129,22 @@ class JyutpingEngineTest {
         }
     }
 
+    @Test fun malformedUtf8RejectsAnOtherwiseValidEntry() {
+        val bytes = ByteArrayOutputStream()
+        DataOutputStream(bytes).use { out ->
+            out.writeBytes("MJL1")
+            out.writeInt(1)
+            out.writeShort(2)
+            out.writeShort(2)
+            out.writeInt(100)
+            out.writeBytes("a1")
+            out.write(byteArrayOf(0xc3.toByte(), 0x28.toByte()))
+        }
+        assertThrows(IOException::class.java) {
+            JyutpingLexicon.readIndex(ByteArrayInputStream(bytes.toByteArray()))
+        }
+    }
+
     private fun full(engine: JyutpingEngine, code: String) =
         compose(engine, code).candidates.filter { it.consumes == code.length }.map { it.text }
 
