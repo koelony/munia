@@ -9,17 +9,19 @@ available in Settings and is outside the Relay request path.
 
 ## Build and open
 
-Run from the local Xperia Dev branch checkout with the sibling KoelRelay checkout at
+From the repository root, build in the desktop directory with the sibling KoelRelay checkout at
 `2ac02de737c4923cbc05629ab1b30d5b3ada1a51`. The renamed crate preserves wire
 compatibility with the Android POC.
 
 ```sh
+cd apps/desktop
 npm ci
 npm exec -- tauri build --debug --bundles app --features relay-dev \
   --config src-tauri/tauri.relay-dev.conf.json --no-sign --ci
-app="src-tauri/target/debug/bundle/macos/Munia Dev Relay.app"
+app="$PWD/src-tauri/target/debug/bundle/macos/Munia Dev Relay.app"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
+cd ../..
 ```
 
 The config copy reads the installed stable bundle's settings file and accepts the
@@ -43,7 +45,8 @@ open "$app" --args --open-relay
 
 In the app sidebar, open **Relay**. Confirm the Mac’s private Wi-Fi IPv4 address
 and UDP port, then turn **Relay Host** on. New configurations start Off. The
-existing Xperia setup retains its identity and approval. To pair another device,
+existing Xperia setup retains its identity and approval. Pass `--enable` to
+`prepare-relay-dev.py` if the Host should start when the bundle opens. To pair another device,
 paste its public Endpoint ID in **Approved devices** and select **Approve device**. Adding a device while the Host runs briefly restarts its listener to
 apply the allowlist. Turning the switch off closes the listener and its sessions.
 Check for `Relay Dev LAN ready` in `~/Library/Logs/Munia Dev Relay/oratype.log`
@@ -88,6 +91,7 @@ approval, local synthetic audio, shutdown, port release, and re-enable with the
 same Host pin. It runs independently of the copied PC Speech settings.
 
 ```sh
+cd apps/desktop
 MUNIA_TEST_LAN_IP="$(ipconfig getifaddr en0)" \
   cargo test --locked --manifest-path src-tauri/Cargo.toml \
   --features relay-dev --lib relay_ -- --include-ignored
