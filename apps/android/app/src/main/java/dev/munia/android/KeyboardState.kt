@@ -10,7 +10,7 @@ internal enum class KeyboardMode(val title: String) {
 }
 
 internal enum class KeyboardPage {
-    LETTERS, NUMBER_PAD,
+    LETTERS, NUMBERS, SYMBOLS, NUMBER_PAD,
 }
 
 internal enum class EditorKind {
@@ -70,7 +70,7 @@ internal data class KeyboardEditor(
                         if (inputType and InputType.TYPE_NUMBER_FLAG_DECIMAL != 0) append('.')
                     }
                 })
-                InputType.TYPE_CLASS_PHONE -> KeyboardEditor(EditorKind.PHONE, noLearning, "+*#")
+                InputType.TYPE_CLASS_PHONE -> KeyboardEditor(EditorKind.PHONE, noLearning)
                 InputType.TYPE_CLASS_DATETIME -> KeyboardEditor(EditorKind.DATETIME, noLearning, when (variation) {
                     InputType.TYPE_DATETIME_VARIATION_DATE -> "/-"
                     InputType.TYPE_DATETIME_VARIATION_TIME -> ":"
@@ -119,6 +119,12 @@ internal data class KeyboardState private constructor(
                 copy(mode = mode, lastManualMode = mode, page = editor.primaryPage)
             else -> this
         }
+    }
+
+    fun showPage(page: KeyboardPage): KeyboardState {
+        if (this.page == page || mode == KeyboardMode.VOICE || editor?.canEdit != true ||
+            editor.primaryPage != KeyboardPage.LETTERS || page == KeyboardPage.NUMBER_PAD) return this
+        return copy(page = page)
     }
 
     fun returnToTyping() =
