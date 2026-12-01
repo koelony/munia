@@ -6,6 +6,8 @@ internal data class Candidate(
     val consumes: Int,
     val source: String,
     val commitText: String = text,
+    val rankTier: Int = 0,
+    val learningId: String? = null,
 )
 
 internal data class Composition(
@@ -19,6 +21,7 @@ internal sealed interface EngineKey {
     data object Backspace : EngineKey
     data class Select(val id: String) : EngineKey
     data class Literal(val trailing: String = "") : EngineKey
+    data class Boundary(val trailing: String) : EngineKey
 }
 
 internal data class EngineCommit(val text: String, val candidateId: String? = null)
@@ -44,6 +47,10 @@ internal fun editCode(
     is EngineKey.Insert -> EngineResult(lookup(composition.raw + key.text))
     EngineKey.Backspace -> EngineResult(lookup(composition.raw.dropLast(1)))
     is EngineKey.Literal -> EngineResult(Composition(), EngineCommit(composition.raw + key.trailing))
+    is EngineKey.Boundary -> {
+        val first = composition.candidates.firstOrNull { it.consumes == composition.raw.length }
+        EngineResult(Composition(), EngineCommit((first?.commitText ?: composition.raw) + key.trailing))
+    }
     is EngineKey.Select -> {
         val candidate = composition.candidates.firstOrNull { it.id == key.id }
         if (candidate == null) EngineResult(composition)
