@@ -17,8 +17,17 @@ internal class TypingInput(
     val isComposing get() = composition?.composition?.raw?.isNotEmpty() == true
     val shift get() = shiftState.shift
 
-    fun tapShift() = updateShift(shiftState.tap(SystemClock.uptimeMillis()))
-    fun lockShift() = updateShift(shiftState.lock())
+    fun dismissFollowUps() { composition?.dismissFollowUps() }
+
+    fun tapShift() {
+        dismissFollowUps()
+        updateShift(shiftState.tap(SystemClock.uptimeMillis()))
+    }
+
+    fun lockShift() {
+        dismissFollowUps()
+        updateShift(shiftState.lock())
+    }
 
     fun selectionChanged(start: Int, end: Int) {
         if (start != end || start != firstSpace?.cursorAfterSpace) firstSpace = null

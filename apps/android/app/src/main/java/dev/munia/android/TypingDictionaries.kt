@@ -6,6 +6,7 @@ internal data class TypingDictionary(val entries: List<LexiconEntry>, val import
 
 internal class TypingDictionaries(private val assets: AssetManager) {
     private val jyutping by lazy { JyutpingLexicon.load(assets) }
+    val associatedEntries by lazy { if (jyutping.imported) JyutpingLexicon.seed(assets) else jyutping.entries }
     private val cangjieSeed by lazy { ShapeLexicon.seed(assets) }
     private val local = mutableMapOf<Pair<Int, Boolean>, TypingDictionary?>()
     private val selected = mutableMapOf<Pair<ChineseLayout, Int>, TypingDictionary>()
