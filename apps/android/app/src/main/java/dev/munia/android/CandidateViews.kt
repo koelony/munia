@@ -28,6 +28,11 @@ internal class CandidateViews(
 
         val revision = session.revision
         val literal = control(composition.raw, Emphasis.SECONDARY) { session.selectLiteral(revision) }.apply {
+            text = android.text.SpannableString("ABC\n${composition.raw}").apply {
+                setSpan(android.text.style.RelativeSizeSpan(.68f), 0, 3, 0)
+            }
+            isSingleLine = false
+            maxLines = 2
             contentDescription = context.getString(R.string.keyboard_literal, composition.raw)
         }
         strip.addView(literal, LinearLayout.LayoutParams(context.dp(62), context.dp(MIN_TOUCH_DP)))
