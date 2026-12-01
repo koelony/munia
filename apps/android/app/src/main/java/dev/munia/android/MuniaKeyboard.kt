@@ -73,7 +73,7 @@ class MuniaKeyboard : InputMethodService() {
                     context.dp(14) + nav.right, context.dp(8) + nav.bottom)
                 insets
             }
-            val voice = if (voiceAllowed) VoicePanel(context, capture, targetInHeader = true, insert = ::commitTranscript) {
+            val voice = if (voiceAllowed) VoicePanel(context, capture, targetInHeader = true, insert = ::commitTranscript, openSetup = ::openSpeechSetup) {
                 startActivity(Intent(this@MuniaKeyboard, MicrophonePermissionActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             } else null
@@ -112,6 +112,13 @@ class MuniaKeyboard : InputMethodService() {
                 addView(context.label("Voice input is unavailable in this field.", 14f, colors.soft))
             }
         }
+    }
+
+    private fun openSpeechSetup() {
+        requestHideSelf(0)
+        startActivity(Intent(this, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_OPEN, MainActivity.OPEN_SPEECH_SETUP)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
     }
 
     /** Commits a Relay transcript at the cursor, separated by a space from preceding text. */
