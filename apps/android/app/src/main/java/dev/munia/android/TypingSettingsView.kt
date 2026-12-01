@@ -10,6 +10,8 @@ import android.widget.Toast
 internal fun Context.typingSettingsView(preferences: TypingPreferences, dictionaries: TypingDictionaries): View {
     val content = column()
     var settings = preferences.read()
+    val statuses = mutableMapOf<Int, DictionaryStatus>()
+    val pending = mutableSetOf<Int>()
 
     fun card(title: String) = column().apply {
         setPadding(dp(15), dp(14), dp(15), dp(14))
@@ -22,6 +24,15 @@ internal fun Context.typingSettingsView(preferences: TypingPreferences, dictiona
 
     fun render() {
         content.removeAllViews()
+        val generation = settings.generation
+        val status = if (!dictionaries.hasImports()) dictionaries.seedStatus() else statuses[generation]
+        if (status == null && pending.add(generation)) {
+            dictionaries.background({ dictionaries.status(generation) }) {
+                statuses[generation] = it
+                pending.remove(generation)
+                if (settings.generation == generation) render()
+            }
+        }
         fun update(next: TypingSettings) {
             settings = next
             preferences.save(next)
@@ -56,7 +67,7 @@ internal fun Context.typingSettingsView(preferences: TypingPreferences, dictiona
                     ) { update(settings.copy(generation = generation)) })
                 }
             })
-            if (!dictionaries.hasGeneration3()) {
+            if (status?.hasGeneration3 == false) {
                 gap(6)
                 addView(label("Generation 3 needs an imported table. Until then, the keyboard uses generation 5.", 14f, brand.soft))
             }
@@ -101,11 +112,11 @@ internal fun Context.typingSettingsView(preferences: TypingPreferences, dictiona
         }
 
         card("Dictionaries").apply {
-            for (layout in ChineseLayout.entries) {
-                val table = dictionaries.table(layout, settings.generation)
+            if (status == null) addView(label("Loading dictionary details…", 14f, brand.soft))
+            for ((layout, table) in status?.tables.orEmpty()) {
                 gap(5)
                 addView(label(layout.title, 16f, strong = true))
-                val count = "${table.entries.size} entries"
+                val count = "${table.count} entries"
                 val generation = table.generation?.let { ", generation $it" }.orEmpty()
                 val description = if (table.imported) "Imported table ($count$generation)" else "Development seed ($count)"
                 addView(label("Dictionary · $description", 14f, brand.soft))

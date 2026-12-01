@@ -46,7 +46,7 @@ class MainActivity : Activity() {
     private lateinit var capture: Capture
     private lateinit var preferences: VoicePreferences
     private val typingPreferences by lazy { TypingPreferences(this) }
-    private val typingDictionaries by lazy { TypingDictionaries(assets) }
+    private val typingDictionaries get() = (application as MuniaApp).typingDictionaries
     private var voicePanel: VoicePanel? = null
     private var backRegistered = false
     private var imeVisible = false

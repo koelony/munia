@@ -83,6 +83,18 @@ class JyutpingEngineTest {
         assertFalse(compose(singleCodePhrase, "ngodei").candidates.any { it.learningId == null })
     }
 
+    @Test fun denseToneBucketsStillProduceTheGlobalTopCandidatesWithoutDuplicates() {
+        val crowded = (0 until 480).map { i ->
+            val score = 1000 + i
+            entry((0x4e00 + i % 240).toChar().toString(), "ngo" + (1 + i / 240), score)
+        }
+        val engine = JyutpingEngine(crowded)
+        val highest = (0x4e00 + 239).toChar().toString()
+        assertEquals(highest, full(engine, "ngo").first())
+        assertEquals(highest, full(engine, "ngo1").first())
+        assertEquals(120, full(engine, "ngo").distinct().size)
+    }
+
     @Test fun englishLiteralPreservesOriginalCaseAndUnknownSpelling() {
         val engine = JyutpingEngine(entries)
         val unknown = compose(engine, "Figma")
