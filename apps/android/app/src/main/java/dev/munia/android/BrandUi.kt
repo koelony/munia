@@ -17,6 +17,7 @@ import kotlin.math.roundToInt
 internal class Brand private constructor(night: Boolean) {
     val paper = shade("#FAF8F4", "#1E1E1D", night)
     val surface = shade("#F4F1EA", "#262625", night)
+    val surface2 = shade("#EAE6DC", "#2E2E2C", night)
     val line = shade("#D6D0C5", "#3A3936", night)
     val ink = shade("#2A2926", "#E6E2DA", night)
     val soft = shade("#625F59", "#A19D95", night)
@@ -24,6 +25,8 @@ internal class Brand private constructor(night: Boolean) {
     val onSlate = shade("#FFFFFF", "#1E1E1D", night)
     val slateSoft = shade("#E9F0F6", "#26303A", night)
     val red = Color.parseColor("#D0201A")
+    val redDeep = Color.parseColor("#B01B16")
+    val warning = shade("#7A531B", "#E4BB7F", night)
     val redText = shade("#B01F1A", "#EC6C65", night)
     val success = shade("#2B654D", "#84C5A2", night)
     val white = Color.WHITE
@@ -92,6 +95,28 @@ internal fun Context.control(
 internal fun Context.displayLabel(copy: String, size: Float, color: Int = brand.ink) = label(copy, size, color).apply {
     typeface = resources.getFont(R.font.goround_bold)
     letterSpacing = -0.02f
+}
+
+/**
+ * The desktop button roles: Koel Red fills the one main action on a surface (`.btn-accent`), a
+ * Surface 2 tint carries the rest (`.btn-secondary`), and Harbour Slate marks the selected segment.
+ */
+internal enum class Emphasis { PRIMARY, SECONDARY, SELECTED, SEGMENT }
+
+internal fun Context.button(copy: String, emphasis: Emphasis, onClick: () -> Unit): Button {
+    val colors = brand
+    val (fill, ink) = when (emphasis) {
+        Emphasis.PRIMARY -> colors.red to colors.white
+        Emphasis.SECONDARY -> colors.surface2 to colors.ink
+        Emphasis.SELECTED -> colors.slate to colors.onSlate
+        Emphasis.SEGMENT -> Color.TRANSPARENT to colors.slate
+    }
+    return control(copy, fill, ink, onClick = onClick).apply {
+        isSelected = emphasis == Emphasis.SELECTED
+        if (emphasis == Emphasis.PRIMARY || emphasis == Emphasis.SELECTED) {
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+    }
 }
 
 internal fun LinearLayout.gap(height: Int) {
