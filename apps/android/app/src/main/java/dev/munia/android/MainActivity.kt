@@ -9,8 +9,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.database.ContentObserver
 import android.graphics.Color
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -402,8 +404,12 @@ class MainActivity : Activity() {
         product.addView(label("Android preview", 14f, brand.slate, strong = true))
         product.gap(7)
         product.addView(label("Dictate and Translate can capture audio. Inference and Relay connections are still in development.", 14f, brand.soft))
-        product.gap(10)
-        val error = label("", 14f, brand.redText).apply { visibility = View.GONE }
+        val error = label("", 14f, brand.redText).apply {
+            visibility = View.GONE
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        page.gap(13)
+        val links = card("Links")
         listOf(
             "Munia product site" to "https://koelony.com/munia/",
             "Source on GitHub" to "https://github.com/koelony/munia",
@@ -412,8 +418,10 @@ class MainActivity : Activity() {
             "Koelony speech demo" to "https://demo.koelony.com/en/",
             "Koelony blog · Cantonese speech recognition" to
                 "https://koelony.com/blog/building-hk-cantonese-asr-v1/",
-        ).forEach { (title, url) ->
-            product.addView(control(title, brand.paper, brand.slate, brand.line) {
+        ).forEachIndexed { index, (title, url) ->
+            if (index > 0) links.addView(View(this).apply { setBackgroundColor(brand.line) },
+                LinearLayout.LayoutParams(-1, 1))
+            links.addView(linkRow(title) {
                 try {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                 } catch (_: ActivityNotFoundException) {
@@ -421,9 +429,25 @@ class MainActivity : Activity() {
                     error.visibility = View.VISIBLE
                 }
             })
-            product.gap(7)
         }
-        product.addView(error)
+        links.addView(error)
+    }
+
+    /** A full-width row that opens an external page, with an ↗ affordance. */
+    private fun linkRow(title: String, onClick: () -> Unit) = row().apply {
+        minimumHeight = dp(52)
+        isClickable = true
+        isFocusable = true
+        contentDescription = "$title, opens in browser"
+        background = RippleDrawable(ColorStateList.valueOf((brand.slate and 0x00ffffff) or 0x22000000), null,
+            rounded(Color.WHITE, 8))
+        setOnClickListener { onClick() }
+        addView(label(title, 15f, brand.slate), LinearLayout.LayoutParams(0, -2, 1f))
+        addView(ImageView(this@MainActivity).apply {
+            setImageResource(R.drawable.ic_open_external)
+            setColorFilter(brand.slate)
+            inaccessibleDecoration()
+        }, LinearLayout.LayoutParams(dp(18), dp(18)))
     }
 
     private fun heading(title: String, subtitle: String) {
