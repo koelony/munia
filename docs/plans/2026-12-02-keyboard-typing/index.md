@@ -5,7 +5,7 @@ existing Dictate and Translate panel one tap away in eligible fields. Users
 can type, switch languages within a sentence, and edit dictated text in the
 same field. Manual input works offline, without microphone permission.
 
-Status: draft (2026-12-02)
+Status: building (2026-12-02)
 
 ## Goals
 
@@ -20,8 +20,8 @@ Status: draft (2026-12-02)
 
 - Handwriting and stroke input are deferred. Use Android’s keyboard picker to
   reach another enabled IME that supports them, then switch back to Munia.
-- Swipe typing, emoji browsing, English autocorrect and simultaneous Chinese
-  engines are outside the first scope.
+- Swipe typing, English autocorrect, emoji skin-tone variants and simultaneous
+  Chinese engines are outside this scope.
 - Speech inference, Dictate/Translate behavior, Relay chunking and pairing stay
   in the existing voice path. The typing path uses local data and has zero telemetry.
 
@@ -52,13 +52,23 @@ Status: draft (2026-12-02)
 | [Verification](verification.md) | JVM fixtures, editor and accessibility checks, and offline coverage |
 | [Wireframes](wireframes.html) | Phone-width states and interaction annotations |
 
+## Feature summary
+
+The local lab includes English QWERTY, numbers and symbols, emoji, and
+Jyutping, Cangjie and Quick. It supports mixed literal and Chinese input,
+candidate expansion, code lookup, associated phrases, learning controls and
+editing gestures. Dictate and Translate remain available in eligible fields.
+The app includes original development seeds, and local imports can expand
+the dictionaries after source review. Associated phrases still come from
+the seed. Connected editor tests and synthetic scale results are in
+[verification](verification.md) and [dictionary scale](dictionary-scale.md).
+
 ## Open questions for the product owner
 
-- Which exact dictionary files and revisions may we approve for development
-  import, and which for possible distribution? See the source and licence
-  options in [Dictionary data](data.md).
-- Should the mic stay on the typing control row as drawn, or sit beside Space
-  and Enter for thumb reach? In either placement it remains visible on symbol
-  pages and in the expanded candidate grid.
-- Is generation 5 the right initial Cangjie/Quick default for Hong Kong users,
-  or should generation 3 come first? The lab can start with a generation 5 seed.
+- Which dictionary files and revisions may be used locally or distributed?
+  See the source and licence options in [Dictionary data](data.md).
+- Which Android device should we use to verify spoken Cantonese TalkBack
+  output, selection announcements and one-handed reach?
+- Who should try the Hong Kong alpha, and which setup, typing and voice
+  tasks should the pilot cover? The pilot can confirm the control-row mic
+  and generation 5 default.
