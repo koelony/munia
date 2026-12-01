@@ -15,7 +15,17 @@ internal fun Context.canRecord() =
 
 internal data class VoiceRecording(val sampleCount: Int, val peak: Int, val reachedLimit: Boolean, val limitSeconds: Int) {
     val milliseconds: Int get() = (sampleCount * 1000L / SAMPLE_RATE).toInt()
+    val lowInput: Boolean get() = peak < LOW_INPUT_PEAK
+
+    /** The first line shown after a take, such as "Recorded · 0:18". */
+    val summary: String get() = if (reachedLimit) "Recording limit reached · ${clock(limitSeconds)}"
+        else "Recorded · ${clock((milliseconds + 500) / 1000)}"
 }
+
+/** Below about -60 dBFS for the whole take, which usually means a muted or missing microphone. */
+internal const val LOW_INPUT_PEAK = 32
+
+internal fun clock(seconds: Int) = String.format(java.util.Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60)
 
 /**
  * Matches the desktop Auto recording limit (`RECOMMENDED_MAX_SECONDS` in
@@ -60,12 +70,16 @@ internal class Capture(context: Context) {
      * the take's effective limit in seconds. [onResult] runs once the file is complete; the file is
      * deleted afterwards because nothing consumes it yet.
      */
-    fun start(onStarted: (startedAt: Long, limitSeconds: Int) -> Unit, onResult: (Result<VoiceRecording>) -> Unit) {
+    fun start(
+        onStarted: (startedAt: Long, limitSeconds: Int) -> Unit,
+        onLevel: (peak: Int) -> Unit,
+        onResult: (Result<VoiceRecording>) -> Unit,
+    ) {
         if (active) return
         val take = Take(WaveFile(directory))
         current = take
         worker.execute {
-            val result = runCatching { read(take, onStarted) }
+            val result = runCatching { read(take, onStarted, onLevel) }
             take.file.delete()
             main.post {
                 if (current === take) {
@@ -94,7 +108,7 @@ internal class Capture(context: Context) {
     }
 
     @Suppress("MissingPermission")
-    private fun read(take: Take, onStarted: (Long, Int) -> Unit): VoiceRecording {
+    private fun read(take: Take, onStarted: (Long, Int) -> Unit, onLevel: (Int) -> Unit): VoiceRecording {
         val limitSeconds = WaveFile.affordableSeconds(context, directory, RECORDING_LIMIT_SECONDS)
         check(limitSeconds >= MIN_RECORDING_SECONDS) { "Free up storage space to record." }
         val channel = AudioFormat.CHANNEL_IN_MONO
@@ -106,6 +120,8 @@ internal class Capture(context: Context) {
         val maxSamples = (stopAfterMillis(limitSeconds) * SAMPLE_RATE / 1000).toInt()
         var count = 0
         var peak = 0
+        var windowPeak = 0
+        var windowSamples = 0
         val reachedLimit: Boolean
         try {
             check(audio.state == AudioRecord.STATE_INITIALIZED) { "Could not open the microphone." }
@@ -122,8 +138,17 @@ internal class Capture(context: Context) {
                     SystemClock.sleep(5)
                     continue
                 }
-                peak = maxOf(peak, take.file.append(chunk, n))
+                val chunkPeak = take.file.append(chunk, n)
+                peak = maxOf(peak, chunkPeak)
+                windowPeak = maxOf(windowPeak, chunkPeak)
+                windowSamples += n
                 count += n
+                if (windowSamples >= LEVEL_WINDOW_SAMPLES) {
+                    val level = windowPeak
+                    main.post { if (current === take) onLevel(level) }
+                    windowPeak = 0
+                    windowSamples = 0
+                }
             }
             reachedLimit = !take.stopped
         } finally {
@@ -140,5 +165,7 @@ internal class Capture(context: Context) {
 
     private companion object {
         const val MIN_RECORDING_SECONDS = 5
+        /** About 12 meter updates per second. */
+        const val LEVEL_WINDOW_SAMPLES = SAMPLE_RATE / 12
     }
 }

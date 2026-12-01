@@ -17,14 +17,6 @@ internal enum class SpeechBackend(val title: String, val unavailable: String) {
 
 }
 
-internal fun VoiceRecording.status(unavailable: String): String {
-    fun clock(seconds: Int) = String.format(java.util.Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60)
-    val signal = if (peak < 32) " · very low input" else ""
-    val finished = if (reachedLimit) "Recording limit reached · ${clock(limitSeconds)}"
-        else "Recorded · ${clock((milliseconds + 500) / 1000)}"
-    return "$finished$signal. $unavailable"
-}
-
 internal class SpeechSetup(context: Context) {
     private val prefs = context.getSharedPreferences("speech_setup", Context.MODE_PRIVATE)
 
