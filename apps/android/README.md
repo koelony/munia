@@ -20,7 +20,7 @@ target. Desktop build tooling is independent of Android.
 
 **Home → Open keyboard guide** walks through enabling and selecting Munia
 Keyboard and provides a practice field. The IME opens on
-the last manual layout, with English on first use and offline Jyutping under 中文. Tap **Voice** in the keyboard control row, then tap **Dictate** or
+the last manual layout, with English on first use and three offline layouts under 中文: Jyutping, Cangjie and Quick. Tap **Voice** in the keyboard control row, then tap **Dictate** or
 **Translate** to start capture, then stop or cancel. While recording, a red dot, the elapsed time and an input meter show
 that audio is arriving. A take that stayed near silence is flagged as very low
 input. Use **Typing** to return to the last manual layout when the voice panel is idle.
@@ -47,7 +47,7 @@ Password fields and numeric fields use direct manual keys.
 Dictate inserts a transcript through the paired Mac. Translate uses AI polish on
 the paired Mac and inserts the translation in the selected language.
 
-## Local Jyutping dictionary
+## Local typing dictionaries
 
 The Android app bundles a small, hand-written development seed. For local
 development, supply your own UTF-8 Rime `.dict.yaml` or tab-separated
@@ -65,6 +65,20 @@ package the generated index. Remove the local asset and rebuild to use the
 seed. Integer, decimal and percent weights become integer ranking scores.
 Missing weights use 100. Use `--out /tmp/jyutping.mjl` to inspect an index
 without adding it to the Android build.
+
+Cangjie and Quick use generation 5. The checked-in development seed has 452
+characters. Quick takes the first and last codes from Cangjie, with a
+single-code entry kept as-is. Import an explicit shape table with:
+
+```sh
+python3 tools/import_jyutping.py --scheme cangjie --generation 5 /path/to/local.dict.yaml
+python3 tools/import_jyutping.py --scheme quick --generation 5 /path/to/local.tsv
+```
+
+Shape imports go to the gitignored `app/local-shape/` asset folder. The
+importer can tag generation 3 tables for later use. To try wildcard matching
+in a development build, enable the `cangjie_wildcard` typing preference
+and hold 難 (X) to enter one wildcard radical.
 
 ## Speech setup
 

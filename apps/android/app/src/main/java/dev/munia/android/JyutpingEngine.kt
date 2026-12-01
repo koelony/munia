@@ -1,13 +1,13 @@
 package dev.munia.android
 
-internal data class JyutpingEntry(val text: String, val code: String, val weight: Int)
+internal data class LexiconEntry(val text: String, val code: String, val weight: Int)
 
-internal class JyutpingEngine(entries: List<JyutpingEntry>, private val lazySounds: Boolean = false) : InputEngine {
+internal class JyutpingEngine(entries: List<LexiconEntry>, private val lazySounds: Boolean = false) : InputEngine {
     private val dictionary = Node()
     private val abbreviations = Node()
 
     init {
-        for (entry in entries.sortedWith(compareByDescending<JyutpingEntry> { it.weight }.thenBy { it.text })) {
+        for (entry in entries.sortedWith(compareByDescending<LexiconEntry> { it.weight }.thenBy { it.text })) {
             val syllables = entry.code.split(' ')
             dictionary.add(syllables, entry)
             if (syllables.size > 1) abbreviations.add(syllables.map(::initial), entry)
@@ -90,9 +90,9 @@ internal class JyutpingEngine(entries: List<JyutpingEntry>, private val lazySoun
 
     private class Node {
         private val children = mutableMapOf<String, MutableMap<Char, Node>>()
-        val words = mutableListOf<JyutpingEntry>()
+        val words = mutableListOf<LexiconEntry>()
 
-        fun add(syllables: List<String>, entry: JyutpingEntry) {
+        fun add(syllables: List<String>, entry: LexiconEntry) {
             var node = this
             for (syllable in syllables) {
                 node = node.children.getOrPut(syllable.dropLast(1)) { mutableMapOf() }
