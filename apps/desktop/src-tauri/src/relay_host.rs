@@ -1,7 +1,7 @@
 mod pairing;
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
     io::{self, Write},
     net::{SocketAddr, SocketAddrV4},
@@ -25,6 +25,13 @@ use crate::{
 
 pub const BUNDLE_ID: &str = "dev.oratype.mac.relay-dev";
 
+#[derive(Clone, Deserialize, Serialize)]
+struct DeviceMetadata {
+    device_name: Option<String>,
+    platform: Option<String>,
+    approved_at: i64,
+}
+
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 struct Settings {
@@ -34,6 +41,7 @@ struct Settings {
     #[serde(skip_serializing)]
     allowed_client: Option<EndpointId>,
     allowed_clients: HashSet<EndpointId>,
+    device_metadata: HashMap<EndpointId, DeviceMetadata>,
     speech_preset_id: Option<String>,
 }
 
@@ -274,10 +282,27 @@ impl RelayHost {
         Ok(runtime.status())
     }
 
-    fn approve(&self, runtime: &mut Runtime, client: EndpointId) -> Result<()> {
+    fn approve(
+        &self,
+        runtime: &mut Runtime,
+        client: EndpointId,
+        identity: Option<(String, String)>,
+    ) -> Result<()> {
         ensure!(runtime.readable, "Could not read the saved Relay settings");
         let mut next = runtime.settings.clone();
-        if next.allowed_clients.insert(client) {
+        let newly_approved = next.allowed_clients.insert(client);
+        if newly_approved || identity.is_some() {
+            let (device_name, platform) = identity.map_or((None, None), |(name, platform)| {
+                (Some(name), Some(platform))
+            });
+            next.device_metadata.insert(
+                client,
+                DeviceMetadata {
+                    device_name,
+                    platform,
+                    approved_at: chrono::Utc::now().timestamp(),
+                },
+            );
             next.save(&self.settings_file)
                 .map_err(|_| anyhow!("Could not save the approved device"))?;
             runtime.admitted.write().unwrap().insert(client);
@@ -337,7 +362,7 @@ pub async fn approve_relay_client(
     let client = parse_endpoint_id(&value).map_err(|error| error.to_string())?;
     let mut runtime = relay.runtime.lock().await;
     relay
-        .approve(&mut runtime, client)
+        .approve(&mut runtime, client, None)
         .map_err(|error| error.to_string())?;
     Ok(runtime.status())
 }
@@ -367,7 +392,9 @@ pub async fn decide_relay_pairing(
     let mut runtime = relay.runtime.lock().await;
     let pairing = runtime.pairing.clone();
     pairing
-        .decide(id, allow, |peer| relay.approve(&mut runtime, peer))
+        .decide(id, allow, |peer, name, platform| {
+            relay.approve(&mut runtime, peer, Some((name, platform)))
+        })
         .map_err(|error| error.to_string())
 }
 
@@ -526,6 +553,7 @@ mod tests {
         let old = Settings::load(&path).unwrap();
         assert_eq!(old.enabled, Some(true));
         assert!(old.allowed_clients.contains(&peer));
+        assert!(!old.device_metadata.contains_key(&peer));
         assert_eq!(old.identity.as_deref(), Some(Path::new("/test/host.key")));
         assert_eq!(old.speech_preset_id.as_deref(), Some("existing-pc"));
         for invalid in [
@@ -598,7 +626,7 @@ mod tests {
         ));
         let approved = {
             let mut runtime = relay.runtime.lock().await;
-            relay.approve(&mut runtime, client_id).unwrap();
+            relay.approve(&mut runtime, client_id, None).unwrap();
             runtime.status()
         };
         assert!(approved.running);
