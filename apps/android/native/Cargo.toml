@@ -15,7 +15,7 @@ crate-type = ["cdylib"]
 koel-relay = { git = "ssh://git@github.com/koelony/koel-relay.git", rev = "2ac02de737c4923cbc05629ab1b30d5b3ada1a51", default-features = false }
 iroh = { version = "=1.5.0", default-features = false, features = ["tls-ring"] }
 jni = "0.21"
-tokio = { version = "1", features = ["rt"] }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 
 [profile.release]
 opt-level = "s"
