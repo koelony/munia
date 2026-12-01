@@ -116,8 +116,43 @@ class EditorConnectionTest {
 
     @Test fun voiceWordDeletionKeepsItsBoundariesAndDeletesWholeEmoji() {
         val target = WindowedConnection(context, "say 👩🏽‍💻 ")
-        assertTrue(target.deletePreviousWord(BackspaceRepeat::wordLength))
+        assertTrue(target.deletePreviousVoiceWord())
         assertEquals("say ", target.buffer.toString())
+    }
+
+    @Test fun eachVoiceRepeatStopsAt64Utf16Units() {
+        val target = WindowedConnection(context, "字".repeat(200))
+        assertTrue(target.deletePreviousVoiceWord())
+        assertEquals(listOf(64), target.deletions)
+        assertEquals("字".repeat(136), target.buffer.toString())
+    }
+
+    @Test fun theVoiceRepeatCapNeverSplitsAGrapheme() {
+        val prefix = "字".repeat(136) + "𠮷"
+        val target = WindowedConnection(context, prefix + "字".repeat(63))
+        assertTrue(target.deletePreviousVoiceWord())
+        assertEquals(listOf(63), target.deletions)
+        assertEquals(prefix, target.buffer.toString())
+    }
+
+    @Test fun voiceWordDeletionUsesValidatedRelativeBoundsAndTreatsTheLeftEdgeAsClipped() {
+        val target = WindowedConnection(context, "say hello").apply { understandsSurrounding = false }
+        assertTrue(target.deletePreviousVoiceWord())
+        assertEquals("say ", target.buffer.toString())
+        assertEquals(listOf(5), target.deletions)
+
+        val clipped = WindowedConnection(context, "hello").apply { understandsSurrounding = false }
+        assertTrue(clipped.deletePreviousVoiceWord())
+        assertEquals("hell", clipped.buffer.toString())
+        assertEquals(listOf(128, 1024, 4096), clipped.lookBehind)
+    }
+
+    @Test fun voiceWordDeletionReplacesAValidatedRelativeSelection() {
+        val target = WindowedConnection(context, "say hello").apply { understandsSurrounding = false }
+        Selection.setSelection(target.buffer, 4, 9)
+        assertTrue(target.deletePreviousVoiceWord())
+        assertEquals("say ", target.buffer.toString())
+        assertTrue(target.deletions.isEmpty())
     }
 
     @Test fun ineligibleEmojiInsertionSkipsRecentsReadBack() {
@@ -218,6 +253,34 @@ class EditorConnectionTest {
         assertNull(undo.pending)
     }
 
+    @Test fun aRestoredSpanCanBeDistinguishedFromIdenticalCommittedText() {
+        val target = WindowedConnection(context, "")
+        val adapter = AndroidCompositionTarget(target) { target }
+        val range = CompositionRange(0, 1)
+        val result = EngineResult(Composition("a", "日"))
+        target.commitText("日", 1)
+        assertTrue(adapter.replace(range, result))
+        assertTrue(adapter.hasComposingSpan(range, "日"))
+        target.finishComposingText()
+        assertEquals("日", target.buffer.toString())
+        assertEquals(true, adapter.matches(range, "日"))
+        assertFalse(adapter.hasComposingSpan(range, "日"))
+    }
+
+    @Test fun aSurfaceRestartCanOnlyRetainASpanInTheBoundEditor() {
+        val bound = WindowedConnection(context, "")
+        val other = WindowedConnection(context, "日")
+        var current = bound
+        val engine = ShapeEngine(listOf(LexiconEntry("日", "a", 1)), ChineseLayout.CANGJIE)
+        val session = CompositionSession(engine, AndroidCompositionTarget(bound) { current })
+        session.insert("a")
+        assertTrue(session.hasValidSpan())
+        Selection.setSelection(bound.buffer, 0, 0)
+        assertTrue(session.hasValidSpan())
+        current = other
+        assertFalse(session.hasValidSpan())
+    }
+
     private fun editor() = KeyboardEditor.from(InputType.TYPE_CLASS_TEXT, 0)
 
     private class WindowedConnection(context: Context, initial: String) : BaseInputConnection(View(context), true) {
@@ -242,10 +305,8 @@ class EditorConnectionTest {
             val end = Selection.getSelectionEnd(buffer)
             val left = (minOf(start, end) - beforeLength).coerceAtLeast(0)
             val right = (maxOf(start, end) + afterLength).coerceAtMost(buffer.length)
-            if (!understandsSurrounding) {
-                return SurroundingText(buffer.subSequence(left, right), start - left, start - left, -1)
-            }
-            return SurroundingText(buffer.subSequence(left, right), start - left, end - left, left)
+            val offset = if (understandsSurrounding) left else -1
+            return SurroundingText(buffer.subSequence(left, right), start - left, end - left, offset)
         }
 
         override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
