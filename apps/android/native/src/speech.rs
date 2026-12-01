@@ -1,11 +1,16 @@
 //! Speech requests to the Munia Host on KoelRelay's `koel-connect/1` ALPN.
 //!
-//! This mirrors koel-relay 2ac02de's client (`Node::connect` + `Session::request`) frame for
-//! frame: a 6-byte header (version 1, kind, u32 big-endian length) on one bidirectional stream,
-//! Hello -> Ready admission, then Request -> Result or HandlerFailed. It exists because
-//! koel-relay builds its QUIC transport config internally, and Munia needs to turn off UDP
-//! segmentation offload: on the Android emulator, multi-datagram GSO batches never reach the Mac
-//! and requests larger than one packet stall until the 30 s timeout.
+//! **Mirrors koel-relay rev 2ac02de737c4923cbc05629ab1b30d5b3ada1a51** (`src/protocol.rs`,
+//! `Node::connect`, `Session::request`), wire version 1: ALPN `koel-connect/1`; one bidirectional
+//! stream; each frame is a 6-byte header `[version=1, kind, u32 big-endian length]` then the
+//! payload; Hello(1, empty) -> Ready(2, empty) admission; Request(3) -> Result(4) or
+//! HandlerFailed(5); payloads at most 1 MiB; a refused client sees application close code 1
+//! (DENIED) or 2 (BUSY). `tests::wire_contract` pins these bytes. If koel-relay changes its wire
+//! format or gains a transport-config hook, update or drop this module.
+//!
+//! It exists because koel-relay builds its QUIC transport config internally, and Munia needs to
+//! turn off UDP segmentation offload: on the Android emulator, multi-datagram GSO batches never
+//! reach the Mac and requests larger than one packet stall until the request timeout.
 
 use std::{net::SocketAddr, time::Duration};
 
@@ -72,22 +77,33 @@ impl Drop for Session {
     }
 }
 
-async fn write(send: &mut SendStream, kind: u8, data: &[u8]) -> Result<(), Failure> {
+/// The 6-byte frame header for `kind` with a `len`-byte payload.
+fn header(kind: u8, len: usize) -> [u8; 6] {
     let mut header = [VERSION, kind, 0, 0, 0, 0];
-    header[2..].copy_from_slice(&(data.len() as u32).to_be_bytes());
-    send.write_all(&header).await.map_err(|error| Failure::new("network", error))?;
-    send.write_all(data).await.map_err(|error| Failure::new("network", error))
+    header[2..].copy_from_slice(&(len as u32).to_be_bytes());
+    header
 }
 
-async fn read(recv: &mut RecvStream, expected: &[u8]) -> Result<(u8, Vec<u8>), Failure> {
-    let mut header = [0u8; 6];
-    recv.read_exact(&mut header).await.map_err(|error| Failure::new("network", error))?;
+/// Validates a received header against the kinds expected next; returns the kind and length.
+fn parse_header(header: [u8; 6], expected: &[u8]) -> Result<(u8, usize), Failure> {
     let [version, kind, a, b, c, d] = header;
     let len = u32::from_be_bytes([a, b, c, d]) as usize;
     let limit = if kind == RESULT { MAX_PAYLOAD_BYTES } else { 0 };
     if version != VERSION || !expected.contains(&kind) || len > limit {
         return Err(Failure::new("protocol", "unexpected frame"));
     }
+    Ok((kind, len))
+}
+
+async fn write(send: &mut SendStream, kind: u8, data: &[u8]) -> Result<(), Failure> {
+    send.write_all(&header(kind, data.len())).await.map_err(|error| Failure::new("network", error))?;
+    send.write_all(data).await.map_err(|error| Failure::new("network", error))
+}
+
+async fn read(recv: &mut RecvStream, expected: &[u8]) -> Result<(u8, Vec<u8>), Failure> {
+    let mut raw = [0u8; 6];
+    recv.read_exact(&mut raw).await.map_err(|error| Failure::new("network", error))?;
+    let (kind, len) = parse_header(raw, expected)?;
     let mut data = vec![0u8; len];
     recv.read_exact(&mut data).await.map_err(|error| Failure::new("network", error))?;
     Ok((kind, data))
@@ -149,5 +165,31 @@ impl Session {
         .await
         .map_err(|_| Failure::new("timeout", "request timed out"))??;
         if kind == RESULT { Ok(data) } else { Err(Failure::new("host-failed", "host could not process the request")) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Byte vectors from koel-relay 2ac02de `protocol.rs`; a change here is a wire break.
+    #[test]
+    fn wire_contract() {
+        assert_eq!(ALPN, b"koel-connect/1");
+        assert_eq!(header(HELLO, 0), [1, 1, 0, 0, 0, 0]);
+        assert_eq!(header(READY, 0), [1, 2, 0, 0, 0, 0]);
+        assert_eq!(header(REQUEST, 960_044), [1, 3, 0x00, 0x0e, 0xa6, 0x2c]);
+        assert_eq!(header(RESULT, 5), [1, 4, 0, 0, 0, 5]);
+        assert_eq!(header(HANDLER_FAILED, 0), [1, 5, 0, 0, 0, 0]);
+        assert_eq!((DENIED, BUSY), (1, 2));
+        assert_eq!(MAX_PAYLOAD_BYTES, 1024 * 1024);
+
+        assert_eq!(parse_header([1, 2, 0, 0, 0, 0], &[READY]).ok(), Some((READY, 0)));
+        assert_eq!(parse_header([1, 4, 0, 0, 0, 21], &[RESULT, HANDLER_FAILED]).ok(), Some((RESULT, 21)));
+        assert_eq!(parse_header([1, 4, 0, 0x10, 0, 0], &[RESULT]).ok(), Some((RESULT, 1024 * 1024)));
+        assert!(parse_header([1, 4, 0, 0x10, 0, 1], &[RESULT]).is_err(), "over 1 MiB");
+        assert!(parse_header([2, 2, 0, 0, 0, 0], &[READY]).is_err(), "wrong version");
+        assert!(parse_header([1, 2, 0, 0, 0, 1], &[READY]).is_err(), "Ready carries no payload");
+        assert!(parse_header([1, 4, 0, 0, 0, 0], &[READY]).is_err(), "unexpected kind");
     }
 }
