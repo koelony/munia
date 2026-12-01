@@ -19,8 +19,12 @@ harness = false
 name = "relay_poc"
 required-features = ["relay-poc"]
 
+[[example]]
+name = "relay_pair"
+required-features = ["relay-dev"]
+
 [features]
-relay-dev = ["dev-build", "relay-poc", "dep:tempfile"]
+relay-dev = ["dev-build", "relay-poc", "dep:tempfile", "dep:subtle"]
 relay-poc = ["dep:clap", "dep:koel-connect", "tokio/rt-multi-thread", "tokio/signal"]
 devtools = ["tauri/devtools"]
 # A development build that installs next to the release app (`npm run build:dev-app`): its own
@@ -50,6 +54,7 @@ enigo = "0.2"
 tokio = { version = "1", features = ["rt", "macros", "sync", "time", "test-util"] }
 reqwest = { version = "0.12", features = ["json", "stream", "multipart"] }
 anyhow = "1"
+subtle = { version = "2", optional = true }
 tempfile = { version = "3", optional = true }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
