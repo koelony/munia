@@ -186,6 +186,7 @@ internal class VoicePanel(
         if (choice == VoiceMode.DICTATE && openSetup != null) {
             // The keyboard only records when the speech can go somewhere; say why it can't.
             setupProblem(setup)?.let { (title, advice) ->
+                MuniaLog.i("Dictate blocked in keyboard: backend=${setup.backend} reason=\"$title\"")
                 idle(title, advice, error = true)
                 setupLink.visibility = View.VISIBLE
                 return
@@ -197,6 +198,8 @@ internal class VoicePanel(
         val unavailable = if (choice == VoiceMode.TRANSLATE) "Translation is not connected yet."
             else setup.backend.unavailable
         val limit = if (relay != null) RELAY_HOST_MAX_SECONDS else RECORDING_LIMIT_SECONDS
+        MuniaLog.i("$choice start: surface=${if (openSetup != null) "keyboard" else "app"} " +
+            "backend=${if (relay != null) "RELAY" else setup.backend} limit=${limit}s")
         val token = ++job
         ready.visibility = View.GONE
         target.visibility = View.GONE
@@ -220,13 +223,18 @@ internal class VoicePanel(
         }, meter::push) { result ->
             result.fold(
                 { take ->
+                    MuniaLog.i("Take finished: ${take.milliseconds} ms, ${take.file?.length() ?: 0} bytes, " +
+                        "limit=${take.reachedLimit} lowInput=${take.lowInput}")
                     if (relay != null && token == job) send(take, relay, token)
                     else {
                         take.file?.delete()
                         idle(take.summary, notes(take, unavailable))
                     }
                 },
-                { idle("Recording stopped", it.message ?: "Recording failed. Try again.", error = true) },
+                {
+                    MuniaLog.i("Take failed: ${it.javaClass.simpleName}")
+                    idle("Recording stopped", it.message ?: "Recording failed. Try again.", error = true)
+                },
             )
         }
     }
@@ -236,6 +244,7 @@ internal class VoicePanel(
         val file = take.file ?: return idle("Recording stopped", "The recording file is missing.", error = true)
         val length = clock((take.milliseconds + 500) / 1000)
         if (relayRejection(take.milliseconds, file.length()) != null) {
+            MuniaLog.i("Relay request refused locally: ${take.milliseconds} ms, ${file.length()} bytes over the Host limit")
             file.delete()
             return idle("Too long for Relay · $length",
                 "The Mac accepts up to ${clock(RELAY_HOST_MAX_SECONDS)} per request. Nothing was sent.", error = true)
@@ -252,6 +261,7 @@ internal class VoicePanel(
                     sending = false
                     remember(device, RelayCheck(null, event.path))
                     val text = event.text.trim()
+                    MuniaLog.i("Dictate result: ${text.length} chars, inserted=${insert != null && text.isNotEmpty()}")
                     when {
                         text.isEmpty() -> idle("No speech recognised · $length", "The Mac returned no text. Nothing was inserted.")
                         insert?.invoke(text) == true -> idle("Inserted · $length", "Transcribed on the Mac over Relay.")

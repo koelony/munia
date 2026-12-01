@@ -28,6 +28,8 @@ internal object RelayPairingTransport : PairingTransport {
         val body = requestBody(invite.token, deviceName)
         val lock = Any()
         var cancel = RelayNative.pairToken()
+        MuniaLog.i("Pairing request start: host=${MuniaLog.short(device.hostEndpointId)} at ${device.locator}")
+        val started = android.os.SystemClock.elapsedRealtime()
         Thread({
             var handle = 0L
             val outcome = try {
@@ -35,13 +37,15 @@ internal object RelayPairingTransport : PairingTransport {
                 main.post { if (!cancelled.get()) onSent() }
                 PairingOutcome.Replied(statusOf(RelayNative.pairAwait(handle)))
             } catch (error: RelayException) {
+                MuniaLog.i("Pairing error: kind=${error.kind}")
                 when (error.kind) {
                     "no-answer" -> PairingOutcome.NoAnswer
                     // A closed or malformed reply: the Host may simply have hung up.
                     "protocol", "closed" -> PairingOutcome.Replied(PairingStatus.ERROR)
                     else -> PairingOutcome.Failed(RelayFailure.of(error))
                 }
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                MuniaLog.i("Pairing error: ${error.javaClass.simpleName}")
                 PairingOutcome.Failed(RelayFailure.OTHER)
             } finally {
                 body.fill(0)
@@ -52,6 +56,12 @@ internal object RelayPairingTransport : PairingTransport {
                     cancel = 0L
                 }
             }
+            val took = android.os.SystemClock.elapsedRealtime() - started
+            MuniaLog.i("Pairing request ended after $took ms: " + when (outcome) {
+                is PairingOutcome.Replied -> "status=${outcome.status.wire}"
+                PairingOutcome.NoAnswer -> "no answer"
+                is PairingOutcome.Failed -> "failed kind=${outcome.failure.kind}"
+            } + if (cancelled.get()) " (cancelled)" else "")
             main.post { if (!cancelled.get()) onDone(outcome) }
         }, "munia-pairing").start()
         return {
