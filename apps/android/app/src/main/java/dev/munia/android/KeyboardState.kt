@@ -142,15 +142,18 @@ internal data class KeyboardState private constructor(
         if (mode == KeyboardMode.VOICE) copy(mode = manualModeFor(editor)) else this
 
     companion object {
-        fun restore(savedMode: String?, savedChinese: String? = null) = KeyboardState(
-            chineseLayout = ChineseLayout.entries.firstOrNull { it.name == savedChinese } ?: ChineseLayout.JYUTPING,
-            lastManualMode = when (savedMode) {
-                KeyboardMode.CHINESE.name -> KeyboardMode.CHINESE
-                else -> KeyboardMode.ENGLISH
-            },
-            editor = null,
-            mode = KeyboardMode.ENGLISH,
-            page = KeyboardPage.LETTERS,
-        )
+        fun restore(savedMode: String?, savedChinese: String? = null, settings: TypingSettings = TypingSettings()): KeyboardState {
+            val preferred = settings.preferred(savedMode, savedChinese)
+            val chinese = preferred.chinese ?: settings.ordered.firstOrNull {
+                it.chinese != null && it.name == savedChinese
+            }?.chinese ?: settings.ordered.firstNotNullOfOrNull { it.chinese } ?: ChineseLayout.JYUTPING
+            return KeyboardState(
+                chineseLayout = chinese,
+                lastManualMode = if (preferred.chinese == null) KeyboardMode.ENGLISH else KeyboardMode.CHINESE,
+                editor = null,
+                mode = KeyboardMode.ENGLISH,
+                page = KeyboardPage.LETTERS,
+            )
+        }
     }
 }

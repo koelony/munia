@@ -66,7 +66,7 @@ seed. Integer, decimal and percent weights become integer ranking scores.
 Missing weights use 100. Use `--out /tmp/jyutping.mjl` to inspect an index
 without adding it to the Android build.
 
-Cangjie and Quick use generation 5. The checked-in development seed has 452
+Cangjie and Quick default to generation 5. The checked-in development seed has 452
 characters. Quick takes the first and last codes from Cangjie, with a
 single-code entry kept as-is. Import an explicit shape table with:
 
@@ -76,7 +76,7 @@ python3 tools/import_jyutping.py --scheme quick --generation 5 /path/to/local.ts
 ```
 
 Shape imports go to the gitignored `app/local-shape/` asset folder. The
-importer can tag generation 3 tables for later use. To try wildcard matching
+importer can tag generation 3 tables, which Typing settings can select. To try wildcard matching
 in a development build, enable the `cangjie_wildcard` typing preference
 and hold 難 (X) to enter one wildcard radical.
 

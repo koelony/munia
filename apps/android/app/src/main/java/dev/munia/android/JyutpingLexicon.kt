@@ -9,18 +9,20 @@ internal object JyutpingLexicon {
     private const val MAGIC = 0x4d4a4c31  // MJL1
     private val reading = Regex("[a-z]{1,7}[1-6]( [a-z]{1,7}[1-6])*")
 
-    fun load(assets: AssetManager): List<LexiconEntry> {
+    fun load(assets: AssetManager): TypingDictionary {
         val local = try {
             assets.open("jyutping.mjl").use(::readIndex)
         } catch (_: IOException) {
             null
         }
-        return local ?: assets.open("jyutping-dev-seed.tsv").bufferedReader().use { seed ->
+        if (local != null) return TypingDictionary(local, imported = true)
+        val entries = assets.open("jyutping-dev-seed.tsv").bufferedReader().use { seed ->
             seed.lineSequence().filter { it.isNotBlank() && !it.startsWith('#') }.map { line ->
                 val (text, code, weight) = line.split('\t')
                 LexiconEntry(text, code, weight.toInt())
             }.toList()
         }
+        return TypingDictionary(entries, imported = false)
     }
 
     fun readIndex(stream: InputStream): List<LexiconEntry> {
