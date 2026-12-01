@@ -9,7 +9,7 @@
     <string name="pairing_answer">Waiting for the Mac to answer…</string>
     <string name="relay_finishing">Transcribing the last part on the Mac…</string>
     <string name="relay_part_inserted">Inserted what you said so far. Still listening.</string>
-    <string name="relay_session_hint">1 minute left in this part. Munia will insert it and keep listening.</string>
+    <string name="relay_session_hint">1 min left in this part. Munia keeps listening.</string>
     <plurals name="relay_parts_pending">
         <item quantity="one">Transcribing %1$d part on the Mac…</item>
         <item quantity="other">Transcribing %1$d parts on the Mac…</item>
