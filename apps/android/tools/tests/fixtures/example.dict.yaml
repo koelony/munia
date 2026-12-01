@@ -1,0 +1,11 @@
+# Original synthetic importer fixture.
+---
+name: munia-example
+columns:
+  - code
+  - text
+  - weight
+...
+zaap3	樣甲	12
+zaap3	樣甲	33
+zaap3 nei5	樣乙	70%

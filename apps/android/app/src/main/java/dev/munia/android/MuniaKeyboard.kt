@@ -27,6 +27,9 @@ class MuniaKeyboard : InputMethodService() {
     private var typing: TypingInput? = null
     private var typingView: TypingKeyboardView? = null
     private var composition: CompositionSession? = null
+    private val jyutping by lazy {
+        JyutpingEngine(JyutpingLexicon.load(assets), preferences.getBoolean("jyutping_lazy_sounds", false))
+    }
     private var candidates: CandidateViews? = null
     private var layoutMenu: PopupMenu? = null
     private val preferences by lazy { getSharedPreferences("typing_preferences", Context.MODE_PRIVATE) }
@@ -131,7 +134,7 @@ class MuniaKeyboard : InputMethodService() {
         if (state.mode != KeyboardMode.CHINESE || state.editor?.canChooseManualLayout != true) return
         val bound = currentInputConnection ?: return
         val target = AndroidCompositionTarget(bound) { currentInputConnection }
-        composition = CompositionSession(NoopEngine, target) { candidates?.show(composition) }
+        composition = CompositionSession(jyutping, target) { candidates?.show(composition) }
         typing?.composition = composition
     }
 
@@ -168,7 +171,7 @@ class MuniaKeyboard : InputMethodService() {
         state = next
         if (modeChanged) startComposition()
         typing?.resetSpace()
-        if (next.mode == KeyboardMode.ENGLISH) typing?.refreshCaps()
+        if (next.mode != KeyboardMode.VOICE) typing?.refreshCaps()
         renderKeyboard()
     }
 
@@ -250,6 +253,7 @@ class MuniaKeyboard : InputMethodService() {
             editor?.kind == EditorKind.PHONE -> getString(R.string.keyboard_phone_pad)
             rendered.page == KeyboardPage.NUMBER_PAD -> getString(R.string.keyboard_number_pad)
             editor?.kind == EditorKind.PASSWORD -> getString(R.string.keyboard_password)
+            rendered.mode == KeyboardMode.CHINESE -> getString(R.string.keyboard_jyutping)
             else -> rendered.mode.title
         }
         if (editor?.canChooseManualLayout == true) {
@@ -302,7 +306,8 @@ class MuniaKeyboard : InputMethodService() {
         layoutMenu?.dismiss()
         layoutMenu = PopupMenu(anchor.context, anchor).apply {
             for (mode in KeyboardMode.entries) {
-                menu.add(mode.title).apply {
+                val title = if (mode == KeyboardMode.CHINESE) getString(R.string.keyboard_chinese_layout) else mode.title
+                menu.add(title).apply {
                     isCheckable = true
                     isChecked = mode == rendered.mode
                     setOnMenuItemClickListener {
