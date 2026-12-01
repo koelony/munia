@@ -31,8 +31,12 @@ The engine has no Android view or connection dependency. The IME validates
 the active editor session before applying an outcome. It uses
 `setComposingText` for provisional text and `commitText` for confirmed output.
 It updates a remaining suffix after committing a prefix, batching the editor
-operations. A rejected editor write clears stale candidate actions and is never
-replayed against a different connection. A shared snapshot uses surrounding text with an absolute offset when available,
+operations. The IME keeps a submitted suffix editable while read-back is
+unavailable. It waits for editor confirmation before learning or allowing
+undo. If a candidate leaves the same text, the editor must also
+report the expected composing range. A rejected editor write clears stale
+candidate actions and is never replayed against a different connection.
+A shared snapshot uses surrounding text with an absolute offset when available,
 then falls back to validated extracted text. Editors that expose neither
 receive direct literal input. When the cursor moves before Android reports the
 selection update, the IME finishes its previous composing span in place and
@@ -72,5 +76,6 @@ in place. If the editor has already moved or replaced the span, drop local
 state and let the editor own the result. Never replay raw letters at the new
 cursor or in a different field. A section of Chinese already committed by a
 candidate tap stays committed. After an undo restores composition, a queued
-callback from the superseded commit is ignored if the current text and range
-still match the restored span.
+callback from the superseded commit can be ignored once if the current text
+and range still match the restored span. An acknowledgement of the restored
+span or a new edit ends that exemption.

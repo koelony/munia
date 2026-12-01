@@ -133,6 +133,26 @@ class TypingImeTest {
         assertField(activity.textField, "明")
     }
 
+    @Test fun aSameTextCandidateLearnsAndCanBeUndoneAfterTheEditorConfirmsIt() {
+        preferences.update { it.copy(learning = true) }
+        chooseLayout("倉頡")
+        tapLabel("日, A")
+        waitForNode("日")
+        tapLabel("日")
+        assertField(activity.textField, "日")
+        var learning = preferences.store.getString("candidate_counts_v1", null)
+        repeat(50) {
+            if (learning == null) {
+                SystemClock.sleep(30)
+                learning = preferences.store.getString("candidate_counts_v1", null)
+            }
+        }
+        assertNotNull(learning)
+        tapLabel("Delete")
+        waitForNode("日")
+        assertField(activity.textField, "日")
+    }
+
     @Test fun movingFromVoiceToPasswordRestoresManualKeys() {
         tapLabel("Voice")
         waitForNode("Dictate")

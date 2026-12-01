@@ -20,7 +20,8 @@ internal class TypingKeyboardView(
     private val showPage: (KeyboardPage) -> Unit,
     private val showLayouts: (View) -> Unit,
     private val recentEmoji: () -> List<String>,
-    private val selectEmoji: (String) -> Unit,
+    private val recentsEligible: () -> Boolean,
+    private val rememberEmoji: (String) -> Unit,
 ) : LinearLayout(context) {
     private val popups = KeyboardKeyPopups(context)
     private data class LetterKey(val key: Button, val letter: String, val tone: Char?)
@@ -144,7 +145,7 @@ internal class TypingKeyboardView(
         addView(EmojiKeyboardView(context, recentEmoji, size, { key, emoji ->
             if (isCurrent()) {
                 feedback.tap(key)
-                if (input.commit(emoji, verify = true)) selectEmoji(emoji)
+                input.insertEmoji(emoji, recentsEligible(), rememberEmoji)
             }
         }, pageKey(label, description, returnPage), spaceKey(literal = true), backspace()))
     }
