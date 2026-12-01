@@ -335,7 +335,8 @@ class MuniaKeyboard : InputMethodService() {
             showPage = { page -> if (state === rendered) updateKeyboard(rendered.showPage(page)) },
             showLayouts = { showLayoutMenu(it, rendered) },
             recentEmoji = { typingSettings.recentEmoji(editor) },
-            selectEmoji = { typingSettings.rememberEmoji(editor, it) },
+            recentsEligible = { typingSettings.allowsRecents(editor) },
+            rememberEmoji = { typingSettings.rememberEmoji(editor, it) },
         )
         typingView = view
         addView(view)
@@ -429,17 +430,14 @@ class MuniaKeyboard : InputMethodService() {
     }
 
     private fun deleteChar() {
-        sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+        val connection = currentInputConnection ?: return
+        if (!connection.deletePreviousGrapheme()) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
     }
 
     /** Deletes the word before the cursor, or the selection when there is one. */
     private fun deleteWord() {
         val connection = currentInputConnection ?: return
-        val selected = connection.getSelectedText(0)
-        if (!selected.isNullOrEmpty()) return deleteChar()
-        val before = connection.getTextBeforeCursor(64, 0)
-        if (before.isNullOrEmpty()) return deleteChar()
-        connection.deleteSurroundingText(BackspaceRepeat.wordLength(before), 0)
+        if (!connection.deletePreviousWord(BackspaceRepeat::wordLength)) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
     }
 
     private fun showPicker() = getSystemService(InputMethodManager::class.java).showInputMethodPicker()
