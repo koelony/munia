@@ -17,7 +17,8 @@ internal class TypingKeyboardView(
     private val popups = KeyboardKeyPopups(context)
     private val letters = mutableListOf<Pair<Button, String>>()
     private var shiftKey: Button? = null
-    private val showAccents = state.editor?.kind == EditorKind.TEXT
+    private val chinese = state.mode == KeyboardMode.CHINESE
+    private val showAccents = !chinese && state.editor?.kind == EditorKind.TEXT
 
     init {
         orientation = VERTICAL
@@ -27,7 +28,6 @@ internal class TypingKeyboardView(
             state.page == KeyboardPage.NUMBER_PAD -> addNumberPad(TypingLayouts.numberPad(editor), editor)
             state.page == KeyboardPage.NUMBERS || state.page == KeyboardPage.SYMBOLS ->
                 addSymbols(TypingLayouts.symbols(state.mode, state.page), editor)
-            state.mode == KeyboardMode.CHINESE -> addChinesePlaceholder(editor)
             else -> addLetters(editor)
         }
         showShift(input.shift)
@@ -77,25 +77,11 @@ internal class TypingKeyboardView(
             when (editor.kind) {
                 EditorKind.URL -> addKey(textKey("/"))
                 EditorKind.EMAIL -> addKey(textKey("@"))
-                else -> addKey(textKey(","))
+                else -> addKey(textKey(if (chinese) "，" else ","))
             }
-            addKey(spaceKey(), 3f)
-            addKey(textKey("."))
+            addKey(spaceKey(literal = chinese), 3f)
+            addKey(textKey(if (chinese) "。" else "."))
             if (editor.kind == EditorKind.URL) addKey(textKey(".com"), 1.1f)
-            addKey(enterKey(editor), 1.5f)
-        })
-    }
-
-    private fun addChinesePlaceholder(editor: KeyboardEditor) {
-        addView(context.label(context.getString(R.string.keyboard_chinese_placeholder), 15f, context.brand.soft).apply {
-            setPadding(context.dp(8), context.dp(12), context.dp(8), context.dp(12))
-        })
-        addView(context.row().apply {
-            addKey(pageKey("?123", "Numbers and symbols", KeyboardPage.NUMBERS), 1.2f)
-            addKey(textKey("，"))
-            addKey(spaceKey(literal = true), 2.5f)
-            addKey(textKey("。"))
-            addKey(backspace(), 1.4f)
             addKey(enterKey(editor), 1.5f)
         })
     }
@@ -151,7 +137,7 @@ internal class TypingKeyboardView(
 
     private fun letterKey(letter: Char, number: Char?): Button {
         val lower = letter.toString()
-        val key = key(lower) { input.commit(input.shift.letter(lower), letter = true) }
+        val key = key(lower) { input.code(input.shift.letter(lower), letter = true) }
         letters.add(key to lower)
         val accents = if (showAccents) when (letter) {
             'a' -> "áàâäãå"
@@ -161,10 +147,18 @@ internal class TypingKeyboardView(
             'u' -> "úùûü"
             else -> ""
         } else ""
-        popups.attach(key, {
-            listOfNotNull(number?.toString()) + accents.map { input.shift.letter(it.toString()) }
-        }) { option ->
-            if (isCurrent()) input.commit(option, letter = option.first().isLetter())
+        popups.attach(
+            key,
+            alternatives = { listOfNotNull(number?.toString()) + accents.map { input.shift.letter(it.toString()) } },
+            applySingleOnHold = chinese,
+        ) { option ->
+            if (isCurrent()) {
+                if (chinese && number != null && number in '1'..'6' && input.isComposing) {
+                    input.code(option, letter = false)
+                } else {
+                    input.commit(option, letter = option.first().isLetter())
+                }
+            }
         }
         return key
     }
