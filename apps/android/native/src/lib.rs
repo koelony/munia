@@ -1,12 +1,14 @@
 //! JNI bridge for `dev.munia.android.RelayNative`.
 //!
-//! Each `open` binds a KoelRelay node on the phone's persistent identity and authenticates the
-//! pinned Munia Host over direct LAN QUIC. `request` sends one complete WAV and returns the Host's
-//! UTF-8 transcript. Failures are thrown as `dev.munia.android.RelayException` with a stable
-//! `kind:` prefix that Kotlin maps to user-facing states. Audio, transcripts and keys are never
-//! logged.
+//! Each `open` binds a direct-LAN QUIC endpoint on the phone's persistent identity and admits the
+//! pinned Munia Host on KoelRelay's speech ALPN (see `speech`, which mirrors koel-relay 2ac02de's
+//! client with UDP segmentation offload off). `request` sends one complete WAV and returns the
+//! Host's UTF-8 transcript. Failures are thrown as `dev.munia.android.RelayException` with a
+//! stable `kind:` prefix that Kotlin maps to user-facing states. Audio, transcripts and keys are
+//! never logged.
 
 mod pair;
+mod speech;
 
 use std::{
     net::SocketAddr,
@@ -20,7 +22,7 @@ use jni::{
     sys::{jbyteArray, jlong, jstring},
 };
 use tokio::sync::Notify;
-use koel_relay::{EndpointAddr, EndpointId, Error, Node, Path, SecretKey, Session, Transport};
+use iroh::{Endpoint, EndpointId, SecretKey};
 
 const EXCEPTION: &str = "dev/munia/android/RelayException";
 
@@ -36,21 +38,6 @@ impl Failure {
     pub(crate) fn new(kind: &'static str, detail: impl ToString) -> Self {
         Self { kind, detail: detail.to_string() }
     }
-
-    fn relay(error: Error, unreachable: &'static str) -> Self {
-        let kind = match &error {
-            Error::Unauthorized => "not-approved",
-            Error::Busy => "busy",
-            Error::Timeout => "timeout",
-            Error::TooLarge => "too-large",
-            Error::HandlerFailed => "host-failed",
-            Error::InvalidTarget | Error::InvalidRelayUrl => "invalid-pairing",
-            Error::InvalidFrame => "protocol",
-            Error::SessionClosed => "closed",
-            Error::Transport(_) => unreachable,
-        };
-        Self::new(kind, error)
-    }
 }
 
 impl From<jni::errors::Error> for Failure {
@@ -59,18 +46,18 @@ impl From<jni::errors::Error> for Failure {
     }
 }
 
-/// One authenticated session to the pinned Host, driven by its own single-thread runtime.
+/// One admitted speech session to the pinned Host, driven by its own runtime.
 struct Link {
     runtime: tokio::runtime::Runtime,
-    node: Option<Node>,
-    session: Option<Session>,
+    endpoint: Option<Endpoint>,
+    session: Option<speech::Session>,
 }
 
 impl Drop for Link {
     fn drop(&mut self) {
         drop(self.session.take());
-        if let Some(node) = self.node.take() {
-            self.runtime.block_on(node.close());
+        if let Some(endpoint) = self.endpoint.take() {
+            self.runtime.block_on(endpoint.close());
         }
     }
 }
@@ -157,19 +144,10 @@ extern "system" fn Java_dev_munia_android_RelayNative_open(
             .enable_all()
             .build()
             .map_err(|error| Failure::new("internal", error))?;
-        let bind = if locator.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" };
-        let transport = Transport::Lan { bind: bind.parse().expect("static bind address") };
-        let node = runtime
-            .block_on(Node::bind(key, transport))
-            .map_err(|error| Failure::relay(error, "network"))?;
-        let mut link = Link { runtime, node: Some(node), session: None };
-        let peer = EndpointAddr::new(host).with_ip_addr(locator);
-        let node = link.node.as_ref().expect("node is bound");
-        let session = link
-            .runtime
-            .block_on(node.connect(peer))
-            .map_err(|error| Failure::relay(error, "unreachable"))?;
-        link.session = Some(session);
+        let endpoint = runtime.block_on(speech::bind(key, locator))?;
+        let mut link = Link { runtime, endpoint: Some(endpoint), session: None };
+        let endpoint = link.endpoint.as_ref().expect("endpoint is bound");
+        link.session = Some(link.runtime.block_on(speech::connect(endpoint, host, locator))?);
         Ok(Box::into_raw(Box::new(link)) as jlong)
     })
 }
@@ -188,11 +166,7 @@ extern "system" fn Java_dev_munia_android_RelayNative_path(
 ) -> jstring {
     guarded(&mut env, std::ptr::null_mut(), |env| {
         let link = link(handle)?;
-        let path = match link.session.as_ref().and_then(Session::selected_path) {
-            Some(Path::Direct) => "direct",
-            Some(Path::Relay) => "relay",
-            None => "unknown",
-        };
+        let path = link.session.as_ref().map_or("unknown", speech::Session::path);
         Ok(env.new_string(path)?.into_raw())
     })
 }
@@ -208,10 +182,7 @@ extern "system" fn Java_dev_munia_android_RelayNative_request(
         let wave = env.convert_byte_array(&wave)?;
         let link = link(handle)?;
         let session = link.session.as_mut().ok_or_else(|| Failure::new("closed", "no session"))?;
-        let reply = link
-            .runtime
-            .block_on(session.request(&wave))
-            .map_err(|error| Failure::relay(error, "network"))?;
+        let reply = link.runtime.block_on(session.request(&wave))?;
         let text = String::from_utf8(reply).map_err(|_| Failure::new("bad-response", "reply is not UTF-8"))?;
         Ok(env.new_string(text)?.into_raw())
     })

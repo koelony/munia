@@ -1,0 +1,153 @@
+//! Speech requests to the Munia Host on KoelRelay's `koel-connect/1` ALPN.
+//!
+//! This mirrors koel-relay 2ac02de's client (`Node::connect` + `Session::request`) frame for
+//! frame: a 6-byte header (version 1, kind, u32 big-endian length) on one bidirectional stream,
+//! Hello -> Ready admission, then Request -> Result or HandlerFailed. It exists because
+//! koel-relay builds its QUIC transport config internally, and Munia needs to turn off UDP
+//! segmentation offload: on the Android emulator, multi-datagram GSO batches never reach the Mac
+//! and requests larger than one packet stall until the 30 s timeout.
+
+use std::{net::SocketAddr, time::Duration};
+
+use iroh::{
+    Endpoint, EndpointAddr, EndpointId, RelayMode, SecretKey,
+    endpoint::{
+        Connection, ConnectionError, PortmapperConfig, QuicTransportConfig, RecvStream, SendStream,
+        presets,
+    },
+};
+use tokio::time::timeout;
+
+use crate::Failure;
+
+pub const ALPN: &[u8] = b"koel-connect/1";
+pub const MAX_PAYLOAD_BYTES: usize = 1024 * 1024;
+const VERSION: u8 = 1;
+const HELLO: u8 = 1;
+const READY: u8 = 2;
+const REQUEST: u8 = 3;
+const RESULT: u8 = 4;
+const HANDLER_FAILED: u8 = 5;
+const DENIED: u32 = 1;
+const BUSY: u32 = 2;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// The Mac may queue behind another request and run slow speech models: 240 s per request.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(240);
+
+/// Transport tuning shared by the speech and pairing endpoints.
+pub fn transport_config() -> QuicTransportConfig {
+    QuicTransportConfig::builder()
+        .max_concurrent_bidi_streams(1u32.into())
+        .max_concurrent_uni_streams(0u32.into())
+        .enable_segmentation_offload(false)
+        .build()
+}
+
+/// Binds a direct-LAN endpoint like koel-relay's `Transport::Lan` node, with [transport_config].
+pub async fn bind(key: SecretKey, locator: SocketAddr) -> Result<Endpoint, Failure> {
+    let bind: SocketAddr = if locator.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" }.parse().expect("static");
+    Endpoint::builder(presets::Minimal)
+        .secret_key(key)
+        .transport_config(transport_config())
+        .clear_address_lookup()
+        .portmapper_config(PortmapperConfig::Disabled)
+        .clear_ip_transports()
+        .relay_mode(RelayMode::Disabled)
+        .bind_addr(bind)
+        .map_err(|error| Failure::new("network", error))?
+        .bind()
+        .await
+        .map_err(|error| Failure::new("network", error))
+}
+
+pub struct Session {
+    conn: Connection,
+    send: SendStream,
+    recv: RecvStream,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.conn.close(0u32.into(), b"session closed");
+    }
+}
+
+async fn write(send: &mut SendStream, kind: u8, data: &[u8]) -> Result<(), Failure> {
+    let mut header = [VERSION, kind, 0, 0, 0, 0];
+    header[2..].copy_from_slice(&(data.len() as u32).to_be_bytes());
+    send.write_all(&header).await.map_err(|error| Failure::new("network", error))?;
+    send.write_all(data).await.map_err(|error| Failure::new("network", error))
+}
+
+async fn read(recv: &mut RecvStream, expected: &[u8]) -> Result<(u8, Vec<u8>), Failure> {
+    let mut header = [0u8; 6];
+    recv.read_exact(&mut header).await.map_err(|error| Failure::new("network", error))?;
+    let [version, kind, a, b, c, d] = header;
+    let len = u32::from_be_bytes([a, b, c, d]) as usize;
+    let limit = if kind == RESULT { MAX_PAYLOAD_BYTES } else { 0 };
+    if version != VERSION || !expected.contains(&kind) || len > limit {
+        return Err(Failure::new("protocol", "unexpected frame"));
+    }
+    let mut data = vec![0u8; len];
+    recv.read_exact(&mut data).await.map_err(|error| Failure::new("network", error))?;
+    Ok((kind, data))
+}
+
+/// Connects, authenticates the pinned Host by its key and waits for admission.
+pub async fn connect(endpoint: &Endpoint, host: EndpointId, locator: SocketAddr) -> Result<Session, Failure> {
+    let peer = EndpointAddr::new(host).with_ip_addr(locator);
+    let conn = timeout(CONNECT_TIMEOUT, endpoint.connect(peer, ALPN))
+        .await
+        .map_err(|_| Failure::new("timeout", "connect timed out"))?
+        .map_err(|error| Failure::new("unreachable", error))?;
+    let admitted = timeout(CONNECT_TIMEOUT, async {
+        let (mut send, mut recv) = conn.open_bi().await.map_err(|error| Failure::new("network", error))?;
+        write(&mut send, HELLO, &[]).await?;
+        read(&mut recv, &[READY]).await?;
+        Ok::<_, Failure>((send, recv))
+    })
+    .await
+    .map_err(|_| Failure::new("timeout", "admission timed out"))
+    .and_then(|result| result);
+    match admitted {
+        Ok((send, recv)) => Ok(Session { conn, send, recv }),
+        Err(failure) => {
+            let refused = match conn.close_reason() {
+                Some(ConnectionError::ApplicationClosed(close)) if close.error_code == DENIED.into() => {
+                    Some(Failure::new("not-approved", "the host has not paired with this client"))
+                }
+                Some(ConnectionError::ApplicationClosed(close)) if close.error_code == BUSY.into() => {
+                    Some(Failure::new("busy", "the host is at its session limit"))
+                }
+                _ => None,
+            };
+            conn.close(3u32.into(), b"admission failed");
+            Err(refused.unwrap_or(failure))
+        }
+    }
+}
+
+impl Session {
+    pub fn path(&self) -> &'static str {
+        let paths = self.conn.paths();
+        match paths.iter().find(|path| path.is_selected()) {
+            Some(path) if path.is_ip() => "direct",
+            Some(path) if path.is_relay() => "relay",
+            _ => "unknown",
+        }
+    }
+
+    /// One request and its result, within [REQUEST_TIMEOUT].
+    pub async fn request(&mut self, payload: &[u8]) -> Result<Vec<u8>, Failure> {
+        if payload.len() > MAX_PAYLOAD_BYTES {
+            return Err(Failure::new("too-large", "request exceeds 1 MiB"));
+        }
+        let (kind, data) = timeout(REQUEST_TIMEOUT, async {
+            write(&mut self.send, REQUEST, payload).await?;
+            read(&mut self.recv, &[RESULT, HANDLER_FAILED]).await
+        })
+        .await
+        .map_err(|_| Failure::new("timeout", "request timed out"))??;
+        if kind == RESULT { Ok(data) } else { Err(Failure::new("host-failed", "host could not process the request")) }
+    }
+}
