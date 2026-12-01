@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.database.ContentObserver
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Bundle
@@ -456,6 +457,14 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(dp(18), dp(18)))
     }
 
+    /** A 64-digit Endpoint ID in monospace, so the wrapped lines align and digits are easy to compare. */
+    private fun endpointId(id: String, color: Int) = label(id, 13f, color).apply {
+        typeface = Typeface.MONOSPACE
+        setLineSpacing(0f, 1.2f)
+        setTextIsSelectable(true)
+        contentDescription = "Endpoint ID ${id.chunked(4).joinToString(" ")}"
+    }
+
     private fun heading(title: String, subtitle: String) {
         page.addView(displayLabel(title, 30f).apply { isAccessibilityHeading = true })
         page.gap(6)
@@ -536,7 +545,7 @@ class MainActivity : Activity() {
             panel.addView(label("Saved · unverified", 14f, brand.slate, strong = true))
             panel.gap(5)
             panel.addView(label(saved.locator, 19f, strong = true))
-            panel.addView(label(saved.hostEndpointId, 13f, brand.soft).apply { setTextIsSelectable(true) })
+            panel.addView(endpointId(saved.hostEndpointId, brand.soft))
             panel.gap(7)
             panel.addView(button("Remove saved device", Emphasis.SECONDARY) {
                 setup.relay = null
@@ -561,7 +570,7 @@ class MainActivity : Activity() {
         identity.gap(9)
         runCatching { PhoneIdentity.publicId(this) }.fold(
             { id ->
-                identity.addView(label(id, 13f).apply { setTextIsSelectable(true) })
+                identity.addView(endpointId(id, brand.ink))
                 identity.gap(8)
                 identity.addView(button("Copy public ID", Emphasis.SECONDARY) {
                     getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Munia Endpoint ID", id))
