@@ -4,8 +4,10 @@ use anyhow::{ensure, Context, Result};
 use koel_connect::SecretKey;
 
 pub const SAMPLE_RATE: u32 = 16_000;
-pub const MAX_PCM_BYTES: usize = SAMPLE_RATE as usize * 2 * 15;
+pub const MAX_WAV_SECONDS: usize = 30;
+pub const MAX_PCM_BYTES: usize = SAMPLE_RATE as usize * 2 * MAX_WAV_SECONDS;
 pub const WAV_HEADER_BYTES: usize = 44;
+const _: () = assert!(WAV_HEADER_BYTES + MAX_PCM_BYTES <= koel_connect::MAX_PAYLOAD_BYTES);
 // WAVE, 16-byte fmt chunk, PCM mono, 16 kHz, 32 kB/s, 2 bytes/frame, 16 bits, data.
 const WAV_FORMAT: &[u8] = b"WAVEfmt \x10\0\0\0\x01\0\x01\0\x80\x3e\0\0\0\x7d\0\0\x02\0\x10\0data";
 
@@ -48,7 +50,7 @@ mod tests {
     use crate::stt::whisper_compat::WhisperCompatProvider;
 
     #[test]
-    fn accepts_munia_wav_up_to_exactly_fifteen_seconds() {
+    fn accepts_munia_wav_up_to_exactly_thirty_seconds() {
         let pcm = vec![17; MAX_PCM_BYTES];
         let wav = WhisperCompatProvider::build_wav(&pcm, SAMPLE_RATE);
         assert_eq!(canonical_pcm(&wav), Some(pcm.as_slice()));
