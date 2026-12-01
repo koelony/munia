@@ -1,0 +1,781 @@
+# DEV SEED — original hand-written Hong Kong Jyutping samples
+# text<TAB>tone-marked syllables<TAB>base weight
+# Characters
+阿	aa1	115
+呀	aa3	115
+啊	aa3	111
+巴	baa1	115
+把	baa2	115
+爸	baa4	115
+擺	baai2	115
+拜	baai3	115
+敗	baai6	115
+百	baak3	115
+白	baak6	115
+班	baan1	126
+八	baat3	115
+包	baau1	115
+飽	baau2	115
+爆	baau3	115
+北	bak1	140
+賓	ban1	115
+品	ban2	115
+笨	ban6	115
+彼	bei2	115
+畀	bei2	115
+秘	bei3	115
+被	bei6	115
+邊	bin1	115
+扁	bin2	115
+變	bin3	115
+便	bin6	126
+冰	bing1	115
+餅	bing2	115
+並	bing6	115
+必	bit3	115
+別	bit6	115
+波	bo1	115
+播	bo3	115
+博	bok3	115
+煲	bou1	115
+保	bou2	115
+報	bou3	115
+部	bou6	115
+杯	bui1	115
+背	bui3	115
+貝	bui6	115
+本	bun2	115
+半	bun3	115
+伴	bun6	115
+茶	caa4	126
+參	caam1	115
+餐	caan1	126
+炒	caau2	115
+齊	cai4	126
+尋	cam4	126
+七	cat1	115
+秋	cau1	115
+醜	cau2	115
+愁	cau4	115
+車	ce1	115
+扯	ce2	115
+邪	ce4	115
+請	ceng2	115
+吹	ceoi1	115
+取	ceoi2	115
+趣	ceoi3	115
+隨	ceoi4	115
+出	ceot1	115
+痴	ci1	115
+此	ci2	115
+次	ci3	115
+遲	ci4	115
+似	ci5	115
+赤	cik1	115
+千	cin1	115
+淺	cin2	115
+錢	cin2	128
+前	cin4	115
+清	cing1	115
+青	cing1	111
+請	cing2	115
+情	cing4	115
+切	cit3	115
+超	ciu1	126
+初	co1	115
+錯	co3	115
+鋤	co4	115
+窗	coeng1	115
+搶	coeng2	115
+唱	coeng3	115
+長	coeng4	115
+彩	coi2	115
+菜	coi3	115
+才	coi4	115
+充	cung1	115
+從	cung4	115
+村	cyun1	115
+喘	cyun2	115
+串	cyun3	115
+全	cyun4	115
+荃	cyun4	126
+打	daa2	115
+帶	daai3	115
+大	daai6	115
+單	daan1	126
+蛋	daan6	126
+答	daap3	115
+低	dai1	115
+底	dai2	115
+帝	dai3	115
+弟	dai6	111
+第	dai6	115
+得	dak1	115
+燈	dang1	115
+等	dang2	115
+凳	dang3	115
+鄧	dang6	115
+哋	dei6	170
+地	dei6	150
+釘	deng1	115
+對	deoi3	140
+啲	di1	115
+的	dik1	115
+敵	dik6	115
+點	dim2	115
+店	dim3	115
+掂	dim6	115
+電	din6	140
+定	ding6	126
+多	do1	115
+朵	do2	115
+都	dou1	115
+倒	dou2	115
+到	dou3	115
+度	dou6	115
+督	duk1	115
+讀	duk6	115
+東	dung1	115
+凍	dung3	115
+動	dung6	115
+花	faa1	115
+化	faa3	115
+快	faai3	115
+番	faan1	111
+返	faan1	115
+反	faan2	115
+泛	faan3	115
+凡	faan4	115
+飯	faan6	115
+發	faat3	115
+費	fai3	115
+分	fan1	115
+粉	fan2	115
+瞓	fan3	111
+訓	fan3	115
+份	fan6	115
+科	fo1	115
+火	fo2	115
+貨	fo3	115
+放	fong3	126
+夫	fu1	115
+苦	fu2	115
+富	fu3	115
+父	fu6	115
+灰	fui1	125
+福	fuk1	115
+服	fuk6	115
+歡	fun1	115
+款	fun2	115
+風	fung1	115
+逢	fung4	115
+奉	fung6	115
+家	gaa1	115
+假	gaa2	115
+㗎	gaa3	140
+價	gaa3	115
+街	gaai1	115
+解	gaai2	115
+界	gaai3	115
+隔	gaak3	115
+間	gaan1	126
+交	gaau1	115
+搞	gaau2	115
+教	gaau3	115
+校	gaau3	107
+偈	gai2	126
+今	gam1	115
+咁	gam2	111
+噉	gam2	115
+錦	gam2	115
+跟	gan1	115
+緊	gan2	123
+更	gang1	115
+更	gang3	115
+九	gau2	115
+夠	gau3	115
+舊	gau6	115
+嘅	ge3	180
+機	gei1	115
+幾	gei2	115
+記	gei3	115
+居	geoi1	115
+舉	geoi2	115
+句	geoi3	115
+兼	gim1	115
+檢	gim2	115
+劍	gim3	115
+堅	gin1	115
+見	gin3	115
+件	gin6	115
+經	ging1	126
+哥	go1	111
+歌	go1	115
+嗰	go2	115
+個	go3	175
+腳	goek3	125
+該	goi1	126
+改	goi2	115
+角	gok3	126
+港	gong2	140
+講	gong2	126
+高	gou1	126
+攰	gui6	126
+觀	gun1	126
+工	gung1	115
+攻	gung1	115
+共	gung6	115
+關	gwaan1	115
+慣	gwaan3	115
+貴	gwai3	140
+櫃	gwai6	126
+果	gwo2	115
+過	gwo3	115
+國	gwok3	115
+光	gwong1	115
+廣	gwong2	115
+蝦	haa1	115
+吓	haa5	126
+下	haa6	115
+鞋	haai4	115
+蟹	haai5	115
+鹹	haam4	140
+坑	haang1	115
+行	haang4	115
+考	haau2	115
+孝	haau3	115
+校	haau6	115
+喺	hai2	170
+係	hai6	180
+黑	hak1	115
+行	hang4	115
+幸	hang6	115
+合	hap6	115
+口	hau2	115
+喉	hau4	115
+後	hau6	115
+希	hei1	115
+起	hei2	115
+氣	hei3	115
+可	ho2	115
+河	ho4	115
+賀	ho6	115
+香	hoeng1	115
+響	hoeng2	115
+向	hoeng3	115
+開	hoi1	115
+海	hoi2	115
+害	hoi6	115
+學	hok6	150
+看	hon3	115
+寒	hon4	115
+汗	hon6	115
+渴	hot3	126
+好	hou2	170
+好	hou3	170
+毫	hou4	115
+號	hou6	115
+空	hung1	115
+恐	hung2	115
+紅	hung4	115
+音	jam1	115
+飲	jam2	140
+任	jam6	115
+因	jan1	115
+忍	jan2	115
+人	jan4	115
+印	jan6	115
+入	jap6	115
+一	jat1	115
+日	jat6	115
+休	jau1	115
+油	jau4	115
+友	jau5	128
+有	jau5	170
+又	jau6	115
+右	jau6	111
+嘢	je5	140
+夜	je6	140
+贏	jeng4	115
+依	ji1	125
+衣	ji1	115
+椅	ji2	115
+意	ji3	115
+移	ji4	115
+以	ji5	115
+二	ji6	115
+益	jik1	115
+亦	jik6	115
+染	jim2	115
+然	jin4	115
+現	jin6	115
+應	jing1	126
+英	jing1	115
+影	jing2	115
+應	jing3	115
+形	jing4	115
+認	jing6	115
+葉	jip6	115
+熱	jit6	115
+約	joek3	115
+藥	joek6	115
+羊	joeng4	115
+養	joeng5	115
+樣	joeng6	115
+於	jyu1	115
+如	jyu4	115
+語	jyu5	115
+雨	jyu5	111
+遇	jyu6	115
+院	jyun2	115
+元	jyun4	115
+遠	jyun5	115
+願	jyun6	115
+月	jyut6	115
+粵	jyut6	111
+靠	kaau3	115
+琴	kam4	126
+級	kap1	126
+企	kei2	128
+奇	kei4	115
+企	kei5	115
+區	keoi1	115
+佢	keoi5	180
+傾	king1	126
+橋	kiu4	115
+窮	kung4	115
+誇	kwaa1	115
+框	kwaan1	115
+群	kwan4	115
+啦	laa1	126
+辣	laat6	140
+嚟	lai4	140
+禮	lai5	126
+撚	lan2	115
+離	lei4	115
+理	lei5	115
+利	lei6	115
+靚	leng3	115
+雷	leoi4	115
+裡	leoi5	115
+累	leoi6	115
+哩	li1	115
+連	lin4	115
+練	lin6	115
+零	ling4	115
+領	ling5	115
+另	ling6	115
+了	liu2	115
+聊	liu4	115
+料	liu6	115
+囉	lo1	115
+攞	lo2	115
+羅	lo4	115
+兩	loeng2	115
+涼	loeng4	115
+量	loeng6	115
+來	loi4	115
+內	loi6	115
+落	lok6	115
+撈	lou1	115
+勞	lou4	115
+老	lou5	115
+路	lou6	115
+六	luk6	115
+龍	lung4	115
+籠	lung5	115
+聯	lyun4	115
+亂	lyun6	115
+唔	m4	180
+媽	maa1	140
+嗎	maa3	115
+麻	maa4	115
+馬	maa5	115
+罵	maa6	115
+埋	maai4	115
+買	maai5	115
+賣	maai6	115
+擘	maak1	115
+晚	maan5	115
+慢	maan6	115
+咪	mai6	126
+墨	mak6	115
+文	man4	115
+問	man6	115
+乜	mat1	115
+物	mat6	115
+咩	me1	115
+美	mei5	115
+未	mei6	115
+免	min5	115
+面	min6	115
+明	ming4	115
+命	ming6	115
+滅	mit6	115
+秒	miu5	115
+廟	miu6	115
+摸	mo1	115
+莫	mok6	115
+忙	mong4	115
+網	mong5	115
+望	mong6	115
+無	mou4	115
+冇	mou5	170
+務	mou6	115
+梅	mui4	115
+每	mui5	115
+妹	mui6	115
+門	mun4	115
+滿	mun5	115
+末	mut6	115
+南	naam4	111
+男	naam4	115
+難	naan4	115
+難	naan6	115
+諗	nam2	140
+能	nang4	126
+呢	ne1	115
+尼	nei4	115
+你	nei5	180
+妳	nei5	111
+女	neoi5	115
+吳	ng4	115
+五	ng5	115
+誤	ng6	115
+啱	ngaam1	115
+岩	ngaam4	115
+眼	ngaan5	115
+雁	ngaan6	115
+銀	ngan4	115
+牛	ngau4	115
+俄	ngo4	115
+鵝	ngo4	111
+我	ngo5	180
+臥	ngo6	111
+餓	ngo6	115
+愛	ngoi3	115
+外	ngoi6	115
+呢	ni1	115
+年	nin4	115
+腦	nou5	126
+哀	oi1	115
+安	on1	115
+澳	ou3	115
+派	paai3	115
+排	paai4	115
+拍	paak3	115
+盼	paan3	115
+跑	paau2	115
+朋	pang4	128
+迫	pik1	115
+篇	pin1	115
+片	pin3	115
+便	pin4	115
+平	ping4	115
+蘋	ping4	115
+普	pou2	115
+舖	pou3	115
+沙	saa1	126
+曬	saai3	115
+三	saam1	115
+山	saan1	115
+閂	saan1	140
+散	saan2	115
+散	saan3	115
+生	saang1	115
+省	saang2	115
+西	sai1	115
+使	sai2	111
+洗	sai2	115
+細	sai3	115
+心	sam1	115
+審	sam2	115
+甚	sam6	115
+新	san1	115
+身	san1	111
+晨	san4	126
+神	san4	115
+濕	sap1	115
+十	sap6	115
+失	sat1	115
+實	sat6	115
+收	sau1	115
+手	sau2	115
+受	sau6	115
+寫	se2	115
+蛇	se4	115
+社	se5	115
+射	se6	115
+四	sei3	126
+聲	seng1	115
+醒	seng2	115
+成	seng4	115
+水	seoi2	115
+歲	seoi3	115
+誰	seoi4	115
+睡	seoi6	115
+信	seon3	115
+順	seon6	115
+私	si1	111
+詩	si1	142
+使	si2	111
+史	si2	115
+試	si3	151
+時	si4	165
+市	si5	154
+事	si6	155
+是	si6	158
+識	sik1	115
+食	sik6	170
+先	sin1	126
+星	sing1	115
+勝	sing3	115
+成	sing4	115
+盛	sing6	115
+消	siu1	115
+小	siu2	115
+笑	siu3	115
+紹	siu6	115
+所	so2	115
+商	soeng1	115
+想	soeng2	150
+相	soeng2	125
+相	soeng3	115
+常	soeng4	115
+上	soeng5	115
+上	soeng6	115
+蘇	sou1	115
+數	sou2	115
+數	sou3	115
+鬆	sung1	115
+送	sung3	115
+餸	sung3	126
+書	syu1	115
+暑	syu2	115
+恕	syu3	115
+樹	syu6	115
+酸	syun1	140
+說	syut3	115
+呔	taai1	115
+太	taai3	115
+睇	tai2	170
+提	tai4	115
+唞	tau2	115
+頭	tau4	115
+聽	teng1	115
+甜	tim4	140
+天	tin1	115
+聽	ting1	115
+鐵	tit3	126
+湯	tong1	126
+肚	tou5	126
+同	tung4	115
+屋	uk1	126
+話	waa2	128
+話	waa6	125
+灣	waan1	115
+位	wai6	125
+為	wai6	125
+溫	wan1	125
+搵	wan2	115
+雲	wan4	125
+運	wan6	125
+喎	wo3	115
+黃	wong4	115
+碗	wun2	125
+換	wun6	125
+揸	zaa1	115
+咋	zaa3	140
+真	zan1	125
+執	zap1	125
+走	zau2	125
+晝	zau3	126
+就	zau6	125
+姐	ze2	115
+謝	ze6	115
+正	zeng3	125
+之	zi1	125
+知	zi1	125
+只	zi2	125
+字	zi6	125
+自	zi6	125
+跡	zik1	125
+直	zik6	125
+精	zing1	125
+整	zing2	126
+咗	zo2	115
+左	zo2	111
+章	zoeng1	125
+再	zoi3	125
+在	zoi6	125
+早	zou2	126
+做	zou6	170
+中	zung1	115
+終	zung1	125
+鐘	zung1	125
+種	zung2	125
+總	zung2	125
+仲	zung6	125
+重	zung6	125
+主	zyu2	125
+住	zyu6	125
+# Words and phrases
+我哋	ngo5 dei6	320
+佢哋	keoi5 dei6	300
+你哋	nei5 dei6	290
+唔該	m4 goi1	320
+多謝	do1 ze6	300
+而家	ji4 gaa1	310
+依家	ji1 gaa1	275
+點解	dim2 gaai2	300
+點樣	dim2 joeng6	270
+點做	dim2 zou6	250
+邊度	bin1 dou6	300
+邊個	bin1 go3	290
+乜嘢	mat1 je5	300
+咩事	me1 si6	265
+冇問題	mou5 man6 tai4	310
+冇嘢	mou5 je5	285
+冇事	mou5 si6	250
+有冇	jau5 mou5	280
+唔係	m4 hai6	310
+係咪	hai6 mai6	305
+真係	zan1 hai6	300
+即係	zik1 hai6	290
+其實	kei4 sat6	280
+唔好	m4 hou2	300
+唔得	m4 dak1	280
+得唔得	dak1 m4 dak1	285
+可唔可以	ho2 m4 ho2 ji5	290
+可以	ho2 ji5	290
+好啦	hou2 laa1	265
+算啦	syun3 laa1	255
+等陣	dang2 zan6	290
+等一陣	dang2 jat1 zan6	260
+慢慢	maan6 maan6	245
+少少	siu2 siu2	275
+好多	hou2 do1	280
+幾多	gei2 do1	285
+幾時	gei2 si4	285
+咁樣	gam2 joeng6	280
+呢個	ni1 go3	295
+嗰個	go2 go3	290
+嗰度	go2 dou6	275
+一齊	jat1 cai4	290
+一啲	jat1 di1	285
+一次	jat1 ci3	245
+記得	gei3 dak1	275
+唔記得	m4 gei3 dak1	275
+記低	gei3 dai1	250
+諗吓	nam2 haa5	260
+睇吓	tai2 haa5	270
+再講	zoi3 gong2	245
+想問	soeng2 man6	265
+聽講	teng1 gong2	250
+傾偈	king1 gai2	260
+開心	hoi1 sam1	265
+心情	sam1 cing4	245
+攰唔攰	gui6 m4 gui6	235
+辛苦	san1 fu2	245
+小心	siu2 sam1	255
+安心	on1 sam1	230
+因為	jan1 wai6	275
+所以	so2 ji5	275
+雖然	seoi1 jin4	240
+如果	jyu4 gwo2	270
+可能	ho2 nang4	265
+應該	jing1 goi1	275
+一定	jat1 ding6	265
+已經	ji5 ging1	270
+唔使	m4 sai2	280
+無啦啦	mou4 laa1 laa1	250
+啱啱	ngaam1 ngaam1	275
+啱晒	ngaam1 saai3	240
+真心	zan1 sam1	235
+明白	ming4 baak6	265
+明唔明	ming4 m4 ming4	235
+再見	zoi3 gin3	275
+早晨	zou2 san4	275
+晚安	maan5 on1	235
+下次	haa6 ci3	260
+今日	gam1 jat6	315
+聽日	ting1 jat6	300
+尋日	cam4 jat6	285
+琴日	kam4 jat6	245
+前日	cin4 jat6	255
+後日	hau6 jat6	255
+而家先	ji4 gaa1 sin1	220
+下星期	haa6 sing1 kei4	250
+星期一	sing1 kei4 jat1	245
+星期二	sing1 kei4 ji6	245
+星期三	sing1 kei4 saam1	245
+星期四	sing1 kei4 sei3	245
+星期五	sing1 kei4 ng5	245
+星期六	sing1 kei4 luk6	245
+星期日	sing1 kei4 jat6	245
+禮拜	lai5 baai3	240
+時間	si4 gaan1	275
+早上	zou2 soeng6	245
+中午	zung1 ng5	245
+下晝	haa6 zau3	260
+夜晚	je6 maan5	260
+返工	faan1 gung1	300
+放工	fong3 gung1	280
+收工	sau1 gung1	275
+返學	faan1 hok6	275
+放學	fong3 hok6	260
+學校	hok6 haau6	260
+同學	tung4 hok6	250
+同事	tung4 si6	260
+屋企	uk1 kei2	300
+返屋企	faan1 uk1 kei2	275
+屋企人	uk1 kei2 jan4	255
+食飯	sik6 faan6	310
+飲水	jam2 seoi2	270
+飲茶	jam2 caa4	275
+早餐	zou2 caan1	250
+午餐	ng5 caan1	240
+晚飯	maan5 faan6	260
+好食	hou2 sik6	270
+唔飽	m4 baau2	225
+肚餓	tou5 ngo6	265
+口渴	hau2 hot3	225
+雪櫃	syut3 gwai6	245
+買嘢	maai5 je5	265
+買餸	maai5 sung3	260
+俾錢	bei2 cin2	240
+價錢	gaa3 cin4	255
+幾錢	gei2 cin2	265
+太貴	taai3 gwai3	235
+平啲	peng4 di1	235
+便利店	bin6 lei6 dim3	250
+超級市場	ciu1 kap1 si5 coeng4	250
+電話	din6 waa2	280
+手機	sau2 gei1	270
+電腦	din6 nou5	265
+相機	soeng2 gei1	245
+影相	jing2 soeng2	255
+電郵	din6 jau4	240
+香港	hoeng1 gong2	320
+九龍	gau2 lung4	285
+新界	san1 gaai3	275
+中環	zung1 waan4	265
+金鐘	gam1 zung1	260
+旺角	wong6 gok3	265
+沙田	saa1 tin4	255
+荃灣	cyun4 waan1	255
+觀塘	gun1 tong4	255
+港鐵	gong2 tit3	280
+地鐵	dei6 tit3	270
+巴士	baa1 si2	280
+小巴	siu2 baa1	265
+的士	dik1 si2	275
+單車	daan1 ce1	250
+電車	din6 ce1	250
+行路	haang4 lou6	255
+落車	lok6 ce1	255
+上車	soeng5 ce1	250
+過馬路	gwo3 maa5 lou6	240
+落雨	lok6 jyu5	265
+打風	daa2 fung1	250
+行山	haang4 saan1	250
