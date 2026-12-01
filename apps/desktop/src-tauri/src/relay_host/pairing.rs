@@ -57,6 +57,7 @@ struct Token {
 struct Pending {
     prompt: Prompt,
     peer: EndpointId,
+    platform: String,
     expires: Instant,
     answer: oneshot::Sender<Outcome>,
 }
@@ -147,7 +148,7 @@ impl Pairing {
         &self,
         id: uuid::Uuid,
         allow: bool,
-        approve: impl FnOnce(EndpointId) -> anyhow::Result<()>,
+        approve: impl FnOnce(EndpointId, String, String) -> anyhow::Result<()>,
     ) -> anyhow::Result<()> {
         let mut state = self.state.lock().unwrap();
         if state
@@ -162,7 +163,7 @@ impl Pairing {
             let _ = pending.answer.send(Outcome::Expired);
             anyhow::bail!("This connection request expired");
         } else if allow {
-            match approve(pending.peer) {
+            match approve(pending.peer, pending.prompt.device_name, pending.platform) {
                 Ok(()) => {
                     state.token = None;
                     let _ = pending.answer.send(Outcome::Approved);
@@ -240,6 +241,7 @@ impl Pairing {
                 code,
             },
             peer,
+            platform: request.platform,
             expires,
             answer,
         });
@@ -465,15 +467,19 @@ mod tests {
         {
             let mut runtime = relay.runtime.lock().await;
             pairing
-                .decide(prompt.id, true, |peer| relay.approve(&mut runtime, peer))
+                .decide(prompt.id, true, |peer, name, platform| {
+                    relay.approve(&mut runtime, peer, Some((name, platform)))
+                })
                 .unwrap();
         }
         assert_eq!(request.await.unwrap(), Outcome::Approved);
         assert!(pairing.offer().is_none());
-        assert!(Settings::load(&relay.settings_file)
-            .unwrap()
-            .allowed_clients
-            .contains(&peer));
+        let saved = Settings::load(&relay.settings_file).unwrap();
+        assert!(saved.allowed_clients.contains(&peer));
+        let metadata = &saved.device_metadata[&peer];
+        assert_eq!(metadata.device_name.as_deref(), Some("Synthetic Phone"));
+        assert_eq!(metadata.platform.as_deref(), Some("android"));
+        assert!(metadata.approved_at > 0);
         assert_eq!(
             pair_request(&phone, target.clone(), &token).await,
             Outcome::InvalidToken
@@ -496,7 +502,7 @@ mod tests {
         let (token, _) = pairing.offer().unwrap();
         let (id, _, wait) = pairing.begin(host, peer, request(token.clone())).unwrap();
         pairing
-            .decide(id, false, |_| panic!("Deny must not approve"))
+            .decide(id, false, |_, _, _| panic!("Deny must not approve"))
             .unwrap();
         assert_eq!(wait.await.unwrap(), Outcome::Denied);
         assert!(
@@ -520,7 +526,9 @@ mod tests {
             .unwrap();
         tokio::time::advance(DECISION_TTL).await;
         assert!(pairing
-            .decide(id, true, |_| panic!("Expired requests must not approve"))
+            .decide(id, true, |_, _, _| panic!(
+                "Expired requests must not approve"
+            ))
             .is_err());
         assert_eq!(wait.await.unwrap(), Outcome::Expired);
         tokio::time::advance(TOKEN_TTL).await;
