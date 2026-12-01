@@ -29,6 +29,10 @@ const RelayPage = lazy(() =>
   import('./components/RelayPage').then(({ RelayPage }) => ({ default: RelayPage })),
 )
 
+const RelayPairing = lazy(() =>
+  import('./components/RelayPairing').then(({ RelayPairing }) => ({ default: RelayPairing })),
+)
+
 function CapsuleApp() {
   useTauriEvents('capsule')
   useTheme()
@@ -183,6 +187,11 @@ function MainApp() {
       {route === 'relay' && relayAvailable && (
         <Suspense>
           <RelayPage />
+        </Suspense>
+      )}
+      {relayAvailable && (
+        <Suspense>
+          <RelayPairing />
         </Suspense>
       )}
       {route === 'settings' && <Settings />}

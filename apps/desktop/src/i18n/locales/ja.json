@@ -6,7 +6,7 @@
     "statusError": "Relayの状態を取得できませんでした。",
     "changeError": "Relayを更新できませんでした。",
     "connect": "デバイスを接続",
-    "connectHelp": "同じWi-Fiに接続し、QRコードを読み取るか、設定をクライアントに貼り付けます。下の欄でデバイスの公開エンドポイントIDを承認してください。",
+    "connectHelp": "同じWi-FiでQRコードを読み取るか設定を貼り付け、相手のデバイスから接続をリクエストします。",
     "connectionConfig": "接続設定",
     "qrAlt": "スキャンしてRelay接続を追加",
     "qrError": "QRコードを作成できませんでした。下の設定テキストを使ってください。",
@@ -23,7 +23,15 @@
       "running": "Wi-Fiで稼働中",
       "off": "オフ",
       "error": "エラー"
-    }
+    },
+    "newQr": "新しいQRコード",
+    "advanced": "詳細設定",
+    "copyLegacy": "v1設定をコピー",
+    "promptTitle": "{{device}}の接続を許可しますか？",
+    "promptHelp": "許可する前に、相手のデバイスに表示されたコードと一致することを確認してください。",
+    "fingerprint": "エンドポイントのフィンガープリント",
+    "deny": "拒否",
+    "allow": "許可"
   },
   "app": {
     "name": "{{appName}}",

@@ -10,8 +10,8 @@ available in Settings and is outside the Relay request path.
 ## Build and open
 
 From the repository root, build in the desktop directory with the sibling KoelRelay checkout at
-`2ac02de737c4923cbc05629ab1b30d5b3ada1a51`. The renamed crate preserves wire
-compatibility with the Android POC.
+`ddbb0a2` on `local/munia-pairing-router`. The Speech protocol remains
+compatible with the original Android POC.
 
 ```sh
 cd apps/desktop
@@ -47,31 +47,68 @@ In the app sidebar, open **Relay**. Confirm the Mac’s private Wi-Fi IPv4 addre
 and UDP port, then turn **Relay Host** on. New configurations start Off. The
 existing Xperia setup retains its identity and approval. Pass `--enable` to
 `prepare-relay-dev.py` if the Host should start when the bundle opens. To pair another device,
-paste its public Endpoint ID in **Approved devices** and select **Approve device**. Adding a device while the Host runs briefly restarts its listener to
-apply the allowlist. Turning the switch off closes the listener and its sessions.
+paste its public Endpoint ID in **Approved devices** and select **Approve device**. The running Host applies approvals immediately. Turning the switch off closes the listener and its sessions.
 Check for `Relay Dev LAN ready` in `~/Library/Logs/Munia Dev Relay/oratype.log`
 when troubleshooting the bind.
 
-## Research IME connection import
+## Relay pairing and client import
 
-The QR code, visible configuration field and clipboard all carry the same UTF-8
-JSON object. For example:
+Open **Relay** and keep the Host on. On the same Wi-Fi, scan its QR or paste
+**Copy configuration** in the client. Tap **Request connection** on the client.
+The Mac brings up an approval dialog showing the device name, the first 12 hex
+characters of its public Endpoint ID, and a six-digit confirmation code. Compare
+the code to the client’s code, then choose **Allow** or **Deny**. Allow saves the
+authenticated client’s Endpoint ID and enables a new speech session immediately.
 
-```json
-{"version":1,"transport":"lan","locator":"192.168.1.20:42179","hostEndpointId":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}
-```
+The QR and copy field contain the same UTF-8 JSON object. Version 2 has these fields:
 
-- Require integer `version: 1` and `transport: "lan"`.
-- Parse `locator` as a private IPv4 address and nonzero UDP port. Construct the
-  client node in LAN mode, bound to its own Wi-Fi interface, which may use port
-  zero. Build the peer address as
-  `EndpointAddr::new(pinned_id).with_ip_addr(locator)` and require the Direct path.
-- Parse `hostEndpointId` as the pinned public 64-hex Endpoint ID. The user compares
-  or imports this directly from the Mac and keeps the phone’s own identity on
-  the phone. Show the phone’s public Endpoint ID separately so the user can
-  approve it on the Mac. Importing the QR cannot grant Host admission.
-- Send one canonical RIFF/WAVE recording, signed PCM16, mono, 16 kHz, up to 15
-  seconds. A successful response contains UTF-8 transcript bytes.
+| Field | Value |
+| --- | --- |
+| `version` | Integer `2` |
+| `transport` | String `lan` |
+| `locator` | Private IPv4 address and nonzero UDP port |
+| `hostEndpointId` | Pinned 64-hex public Endpoint ID |
+| `pairingToken` | 16 random bytes as 22 unpadded base64url characters |
+| `hostName` | Mac display name |
+
+A token lasts five minutes or until its first successful approval. Opening the
+Relay page or selecting **New QR code** rotates the token and expires any
+pending request. The Host holds one pending request and rate-limits prompts to
+one every three seconds. Denial and timeout leave an otherwise valid token usable.
+
+### Pairing wire format
+
+Connect to the pinned Host using iroh on the same LAN socket, with the
+`koel-relay/pair/1` ALPN and the client’s existing Ed25519 identity. Open a single
+bidirectional stream. Each direction carries a four-byte big-endian length
+(1–1024), that many UTF-8 JSON bytes, then QUIC FIN.
+
+- The client sends `{"token":"<pairingToken>","deviceName":"Phone","platform":"android"}`,
+  finishes its send half immediately and keeps the receive half open for up to
+  70 seconds. The trimmed display name must contain 1–64 Unicode characters,
+  excluding control and bidi-override characters. Platform is 1–32 ASCII
+  alphanumerics or hyphens.
+- The server uses the peer identity from the authenticated QUIC connection. It
+  replies with a JSON object containing one `status` field whose value is
+  `approved`, `denied`, `expired`, `invalid_token`, `busy` or `error`.
+  Pairing has up to 60 seconds for consent, bounded by the expiry of the token.
+  Malformed frames and overloaded transports may close without a JSON reply.
+- For the confirmation code, hash the raw 32-byte Host public key, raw 32-byte
+  client public key and decoded 16-byte token in that order with SHA-256. Read
+  the first four digest bytes as an unsigned big-endian integer, take modulo
+  1,000,000 and format as six zero-padded ASCII decimal digits.
+- On approval, open a new speech session on the existing `koel-connect/1`
+  protocol. Send canonical PCM16 mono 16 kHz RIFF/WAVE, up to 15 seconds.
+  The outcome contains UTF-8 transcript bytes.
+
+**Advanced** has the original manual Endpoint ID approval and **Copy v1
+configuration**. A v1 object has `version: 1`, `transport: "lan"`, `locator` and
+`hostEndpointId`. Use a previously approved identity for a v1 speech session.
+
+The local development bundle uses the KoelRelay sibling branch
+`local/munia-pairing-router` at `ddbb0a2` (based on `2ac02de`). This commit adds
+the LAN-only pairing ALPN and a live allowlist alongside the existing Speech
+ALPN. A client on the original library can use iroh directly for the bootstrap.
 
 The existing KoelRelay E2E APK can use the same locator and Host pin as separate
 manual fields. With both devices on Wi-Fi that allows peer traffic, record a new

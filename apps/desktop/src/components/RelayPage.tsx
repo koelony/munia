@@ -6,6 +6,8 @@ import {
   approveRelayClient,
   encodeRelayQr,
   getRelayStatus,
+  onRelayPairingChanged,
+  refreshRelayPairing,
   setRelayEnabled,
   type RelayStatus,
 } from '../lib/relay'
@@ -15,7 +17,15 @@ import { Toggle } from './Settings/shared/Toggle'
 const fieldClass =
   'min-w-0 rounded-md border border-hairline bg-bg-secondary px-2.5 py-1.5 font-mono text-[12px] text-text-primary focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-60'
 
-function ConnectionCard({ payload, bind }: { payload: string; bind: string | null }) {
+function ConnectionCard({
+  payload,
+  bind,
+  renew,
+}: {
+  payload: string
+  bind: string | null
+  renew: () => void
+}) {
   const { t } = useTranslation()
   const [qr, setQr] = useState<string>()
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle')
@@ -66,6 +76,9 @@ function ConnectionCard({ payload, bind }: { payload: string; bind: string | nul
               <Copy size={13} aria-hidden="true" />
             )}
             {t(copyState === 'copied' ? 'relay.copied' : 'relay.copy')}
+          </button>
+          <button type="button" className="btn-secondary ml-2" onClick={renew}>
+            {t('relay.newQr')}
           </button>
           <div className="sr-only" role="status">
             {copyState === 'copied' ? t('relay.copied') : ''}
@@ -119,18 +132,41 @@ export function RelayPage() {
 
   useEffect(() => {
     let active = true
-    getRelayStatus().then(
-      (next) => {
-        if (active) setStatus(next)
-      },
-      () => {
-        if (active) setError(t('relay.statusError'))
-      },
-    )
+    let revision = 0
+    function sync(fetch: () => Promise<RelayStatus>) {
+      const current = ++revision
+      fetch().then(
+        (next) => {
+          if (active && current === revision) setStatus(next)
+        },
+        () => {
+          if (active && current === revision) setError(t('relay.statusError'))
+        },
+      )
+    }
+    const subscription = onRelayPairingChanged(() => sync(getRelayStatus))
+    const load = () => {
+      if (active) sync(refreshRelayPairing)
+    }
+    void subscription.then(load, load)
     return () => {
       active = false
+      void subscription.then(
+        (unlisten) => unlisten(),
+        () => {},
+      )
     }
   }, [t])
+
+  const pairingConfig = status?.pairingConfig
+  const expiresIn = status?.pairingExpiresInMs
+  useEffect(() => {
+    if (!pairingConfig || expiresIn == null) return
+    const timeout = window.setTimeout(() => {
+      void getRelayStatus().then(setStatus, () => setError(t('relay.statusError')))
+    }, expiresIn + 50)
+    return () => window.clearTimeout(timeout)
+  }, [pairingConfig, expiresIn, t])
 
   const bind = bindDraft ?? status?.bind ?? ''
   const running = status?.running ?? false
@@ -232,12 +268,26 @@ export function RelayPage() {
           )}
         </section>
 
-        {status?.connectionConfig && (
+        {pairingConfig ? (
           <ConnectionCard
-            key={status.connectionConfig}
-            payload={status.connectionConfig}
-            bind={status.bind}
+            key={pairingConfig}
+            payload={pairingConfig}
+            bind={status?.bind ?? null}
+            renew={() => void apply(refreshRelayPairing)}
           />
+        ) : (
+          running && (
+            <section className="rounded-xl border border-hairline bg-bg-secondary/45 p-4">
+              <h2 className="text-[14px] font-semibold">{t('relay.connect')}</h2>
+              <button
+                type="button"
+                className="btn-secondary mt-2"
+                onClick={() => void apply(refreshRelayPairing)}
+              >
+                {t('relay.newQr')}
+              </button>
+            </section>
+          )
         )}
 
         <section aria-labelledby="relay-approved" className="border-t border-hairline pt-4">
@@ -261,29 +311,49 @@ export function RelayPage() {
           ) : (
             <p className="mt-2 text-[12px] text-text-secondary">{t('relay.noDevices')}</p>
           )}
-          <form className="mt-3" onSubmit={approve}>
-            <label htmlFor="relay-peer-id" className="block text-[12px] font-medium">
-              {t('relay.peerId')}
-            </label>
-            <div className="mt-1 flex flex-wrap gap-2">
-              <input
-                id="relay-peer-id"
-                className={`${fieldClass} min-w-[180px] flex-1`}
-                value={endpointId}
-                onChange={(event) => setEndpointId(event.target.value)}
-                autoComplete="off"
-                spellCheck={false}
-                disabled={!status || pending}
-              />
+          <details className="mt-3 rounded-md border border-hairline p-2.5">
+            <summary className="cursor-pointer text-[13px] font-medium">
+              {t('relay.advanced')}
+            </summary>
+            <p className="mt-2 text-[12px] leading-relaxed text-text-secondary">
+              {t('relay.approveHelp')}
+            </p>
+            {status?.connectionConfig && (
               <button
-                className="btn-secondary"
-                type="submit"
-                disabled={!status || pending || !endpointId.trim()}
+                type="button"
+                className="btn-secondary mt-2"
+                onClick={() => {
+                  const config = status.connectionConfig
+                  if (config) void writeText(config).catch(() => setError(t('relay.copyError')))
+                }}
               >
-                {t('relay.approve')}
+                {t('relay.copyLegacy')}
               </button>
-            </div>
-          </form>
+            )}
+            <form className="mt-3" onSubmit={approve}>
+              <label htmlFor="relay-peer-id" className="block text-[12px] font-medium">
+                {t('relay.peerId')}
+              </label>
+              <div className="mt-1 flex flex-wrap gap-2">
+                <input
+                  id="relay-peer-id"
+                  className={`${fieldClass} min-w-[180px] flex-1`}
+                  value={endpointId}
+                  onChange={(event) => setEndpointId(event.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                  disabled={!status || pending}
+                />
+                <button
+                  className="btn-secondary"
+                  type="submit"
+                  disabled={!status || pending || !endpointId.trim()}
+                >
+                  {t('relay.approve')}
+                </button>
+              </div>
+            </form>
+          </details>
         </section>
       </div>
     </PageFrame>
