@@ -59,6 +59,7 @@ class VoiceImeInsetsTest {
             screen.waitForIdle(100, 3000)
             tapEditor(host)
             runner.runOnMainSync { host.window.insetsController?.show(WindowInsets.Type.ime()) }
+            tapVoice()
             val first = waitForBounds("Dictate")
             val metrics = host.windowManager.currentWindowMetrics
             val nav = metrics.windowInsets.getInsetsIgnoringVisibility(
@@ -72,16 +73,29 @@ class VoiceImeInsetsTest {
                 first.bottom <= safeBottom)
             assertTrue("The entire Dictate button should be visible", first.height() >= host.dp(48))
 
-            setEditorType(host, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-            waitForBounds("Voice input is unavailable in this field.")
-            setEditorType(host, InputType.TYPE_CLASS_TEXT)
-            waitForBounds("Dictate")
-            // Android can animate the entire IME window when the editor changes input type.
+            // Android animates the IME window from the taller typing layout to Voice.
+            // Compare settled positions, and check safety separately on each first visible frame.
             screen.waitForIdle(500, 3000)
-            assertEquals(first.bottom, waitForBounds("Dictate").bottom)
+            val settled = waitForBounds("Dictate").bottom
+            assertTrue("Settled Dictate extends into navigation", settled <= safeBottom)
+
+            setEditorType(host, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+            waitForBounds(context.getString(R.string.keyboard_password))
+            setEditorType(host, InputType.TYPE_CLASS_TEXT)
+            tapVoice()
+            val reopened = waitForBounds("Dictate")
+            assertTrue("Reopened Dictate extends into navigation", reopened.bottom <= safeBottom)
+            assertTrue("Reopened Dictate should be fully visible", reopened.height() >= host.dp(48))
+            screen.waitForIdle(500, 3000)
+            assertEquals(settled, waitForBounds("Dictate").bottom)
         } finally {
             runner.runOnMainSync { host.finish() }
         }
+    }
+
+    private fun tapVoice() {
+        // The editor restart can still be animating the IME window. Act on the button itself.
+        assertTrue(waitForControl("Voice").performAction(AccessibilityNodeInfo.ACTION_CLICK))
     }
 
     private fun tapEditor(host: ImeTestActivity) {
@@ -110,24 +124,27 @@ class VoiceImeInsetsTest {
         }
     }
 
-    private fun waitForBounds(label: String): Rect {
+    private fun waitForBounds(label: String): Rect =
+        Rect().also(waitForControl(label)::getBoundsInScreen)
+
+    private fun waitForControl(label: String): AccessibilityNodeInfo {
         val deadline = SystemClock.uptimeMillis() + 5_000
         do {
             for (window in screen.windows) {
                 if (window.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD) continue
-                window.root?.let { findBounds(it, label) }?.let { return it }
+                window.root?.let { findControl(it, label) }?.let { return it }
             }
             SystemClock.sleep(16)
         } while (SystemClock.uptimeMillis() < deadline)
         error("No visible IME control named $label")
     }
 
-    private fun findBounds(node: AccessibilityNodeInfo, label: String): Rect? {
+    private fun findControl(node: AccessibilityNodeInfo, label: String): AccessibilityNodeInfo? {
         if (node.isVisibleToUser && node.text?.toString() == label) {
-            return Rect().also(node::getBoundsInScreen)
+            return node
         }
         for (index in 0 until node.childCount) {
-            node.getChild(index)?.let { findBounds(it, label) }?.let { return it }
+            node.getChild(index)?.let { findControl(it, label) }?.let { return it }
         }
         return null
     }
