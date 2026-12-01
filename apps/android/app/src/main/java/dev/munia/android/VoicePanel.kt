@@ -34,6 +34,7 @@ internal class VoicePanel(
     private val openSetup: (() -> Unit)? = null,
     /** Shown above the actions while idle, such as the keyboard's cursor trackpad. */
     private val accessory: View? = null,
+    private val onBusyChanged: (Boolean) -> Unit = {},
     private val requestPermission: () -> Unit,
 ) {
     /** Increments whenever a take or Relay job is superseded, so stale results are ignored. */
@@ -204,6 +205,7 @@ internal class VoicePanel(
             }
         }
         beforeStart()
+        onBusyChanged(true)
         val selected = preferences.target
         val language = selected.title
         val relay = setup.relay.takeIf { setup.backend == SpeechBackend.RELAY }
@@ -493,5 +495,6 @@ internal class VoicePanel(
         ready.visibility = View.VISIBLE
         accessory?.visibility = View.VISIBLE
         target.visibility = View.VISIBLE
+        onBusyChanged(false)
     }
 }
