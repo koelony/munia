@@ -43,10 +43,16 @@ internal class BackspaceKey(
     private val deleteWord: () -> Unit = deleteChar,
     private val deleteRepeated: (() -> Unit)? = null,
     private val feedback: ((View) -> Unit)? = null,
+    private val onSwipeWord: (() -> Unit)? = null,
+    private val onPress: (() -> Unit)? = null,
 ) : ImageButton(context) {
     private val handler = Handler(Looper.getMainLooper())
     private var pressedAt = 0L
     private var repeats = 0
+    private var startX = 0f
+    private var startY = 0f
+    private var swiped = false
+    private var cancelled = false
     private val repeat = object : Runnable {
         override fun run() {
             if (deleteRepeated != null) deleteRepeated()
@@ -60,7 +66,23 @@ internal class BackspaceKey(
     init {
         val colors = context.brand
         contentDescription = "Delete"
-        tooltipText = "Delete. Hold to keep deleting."
+        tooltipText = if (onSwipeWord == null) "Delete. Hold to keep deleting."
+            else "Delete. Swipe left to delete a word, or hold to keep deleting."
+        if (onSwipeWord != null) accessibilityDelegate = object : AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+                    R.id.delete_word, "Delete previous word",
+                ))
+            }
+
+            override fun performAccessibilityAction(host: View, action: Int, args: android.os.Bundle?): Boolean {
+                if (action != R.id.delete_word) return super.performAccessibilityAction(host, action, args)
+                onSwipeWord()
+                tapFeedback()
+                return true
+            }
+        }
         setImageResource(R.drawable.ic_backspace)
         setColorFilter(colors.slate)
         scaleType = ImageView.ScaleType.CENTER
@@ -77,13 +99,40 @@ internal class BackspaceKey(
                     isPressed = true
                     pressedAt = SystemClock.uptimeMillis()
                     repeats = 0
-                    deleteChar()
-                    tapFeedback()
+                    onPress?.invoke()
+                    if (onSwipeWord == null) {
+                        deleteChar()
+                        tapFeedback()
+                    } else {
+                        startX = event.rawX
+                        startY = event.rawY
+                        swiped = false
+                        cancelled = false
+                    }
                     handler.postDelayed(repeat, BackspaceRepeat.FIRST_REPEAT_MS)
                 }
+                MotionEvent.ACTION_MOVE -> {
+                    if (onSwipeWord != null && !swiped && !cancelled && repeats == 0) {
+                        val dx = startX - event.rawX
+                        if (dx >= context.dp(24) && dx > kotlin.math.abs(event.rawY - startY)) {
+                            swiped = true
+                            handler.removeCallbacks(repeat)
+                        }
+                    }
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> if (onSwipeWord != null) {
+                    cancelled = true
+                    handler.removeCallbacks(repeat)
+                } else Unit
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     isPressed = false
                     handler.removeCallbacks(repeat)
+                    if (event.actionMasked == MotionEvent.ACTION_UP && onSwipeWord != null && !cancelled) {
+                        if (swiped) {
+                            onSwipeWord()
+                            tapFeedback()
+                        } else if (repeats == 0) performClick()
+                    }
                 }
             }
             true
@@ -99,6 +148,8 @@ internal class BackspaceKey(
         super.onDetachedFromWindow()
     }
 }
+
+internal const val CURSOR_STEP_DP = 11f
 
 /** Turns horizontal drag distance into whole cursor steps, carrying the remainder. */
 internal class CursorDrag(private val stepPx: Float) {
@@ -119,12 +170,12 @@ internal class CursorDrag(private val stepPx: Float) {
 
 /**
  * A slim strip that moves the text cursor like Gboard's space-bar drag: one character per
- * [STEP_DP] of horizontal movement, with a light haptic tick. A tap does nothing.
+ * [CURSOR_STEP_DP] of horizontal movement, with a light haptic tick. A tap does nothing.
  */
 @SuppressLint("ClickableViewAccessibility", "ViewConstructor")
 internal class CursorPad(context: Context, private val move: (left: Boolean) -> Unit) :
     android.widget.TextView(context) {
-    private val drag = CursorDrag(context.resources.displayMetrics.density * STEP_DP)
+    private val drag = CursorDrag(context.resources.displayMetrics.density * CURSOR_STEP_DP)
     private var lastX = 0f
 
     init {
@@ -170,7 +221,6 @@ internal class CursorPad(context: Context, private val move: (left: Boolean) -> 
     }
 
     private companion object {
-        const val STEP_DP = 11f
         val LEFT = R.id.cursor_left
         val RIGHT = R.id.cursor_right
     }

@@ -91,3 +91,46 @@ internal fun lastGraphemeLength(text: CharSequence): Int {
 }
 
 private val graphemes = java.util.regex.Pattern.compile("\\X")
+
+/** UTF-16 units before the cursor. Han, Kana and Hangul form a separate run in mixed text. */
+internal fun previousWordLength(before: CharSequence): Int {
+    val matches = graphemes.matcher(before)
+    val starts = buildList { while (matches.find()) add(matches.start()) }
+    fun kind(index: Int): WordClass {
+        val start = starts[index]
+        val end = starts.getOrElse(index + 1) { before.length }
+        if (before[end - 1] == '\u20e3') return WordClass.OTHER // Emoji keycap.
+        return wordClass(Character.codePointAt(before, start))
+    }
+    var last = starts.lastIndex
+    while (last >= 0 && kind(last) == WordClass.SPACE) last--
+    if (last < 0) return before.length
+
+    var first = last
+    val runKind = kind(last)
+    if (runKind == WordClass.WORD || runKind == WordClass.CJK) {
+        while (first > 0) {
+            val point = Character.codePointAt(before, starts[first - 1])
+            if (kind(first - 1) == runKind) first--
+            else if (runKind == WordClass.WORD && first > 1 && (point == '\''.code || point == '’'.code) &&
+                kind(first - 2) == runKind
+            ) first -= 2
+            else break
+        }
+    }
+    return before.length - starts[first]
+}
+
+private enum class WordClass { SPACE, WORD, CJK, OTHER }
+
+private fun wordClass(point: Int): WordClass = when {
+    Character.isWhitespace(point) || Character.isSpaceChar(point) -> WordClass.SPACE
+    !Character.isLetterOrDigit(point) -> WordClass.OTHER
+    Character.UnicodeScript.of(point) in cjkScripts -> WordClass.CJK
+    else -> WordClass.WORD
+}
+
+private val cjkScripts = setOf(
+    Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA,
+    Character.UnicodeScript.KATAKANA, Character.UnicodeScript.HANGUL,
+)

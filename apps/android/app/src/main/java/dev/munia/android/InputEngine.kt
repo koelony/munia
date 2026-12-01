@@ -19,6 +19,7 @@ internal data class Composition(
 internal sealed interface EngineKey {
     data class Insert(val text: String) : EngineKey
     data object Backspace : EngineKey
+    data object Clear : EngineKey
     data class Select(val id: String) : EngineKey
     data class Literal(val trailing: String = "") : EngineKey
     data class Boundary(val trailing: String) : EngineKey
@@ -45,6 +46,7 @@ internal fun editCode(
     lookup: (String) -> Composition,
 ): EngineResult = when (key) {
     is EngineKey.Insert -> EngineResult(lookup(composition.raw + key.text))
+    EngineKey.Clear -> EngineResult(Composition())
     EngineKey.Backspace -> EngineResult(lookup(composition.raw.dropLast(1)))
     is EngineKey.Literal -> EngineResult(Composition(), EngineCommit(composition.raw + key.trailing))
     is EngineKey.Boundary -> {
