@@ -17,6 +17,8 @@ android {
         ndk { abiFilters += "arm64-v8a" }
     }
 
+    buildFeatures { buildConfig = true }
+
     sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("relay-jni"))
 
     lint {
