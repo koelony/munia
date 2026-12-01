@@ -1,0 +1,7 @@
+# koel-relay is a private repository; let Cargo use the system Git and SSH agent.
+[net]
+git-fetch-with-cli = true
+
+# 16 KB page alignment for Android 15+ devices.
+[target.aarch64-linux-android]
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]
