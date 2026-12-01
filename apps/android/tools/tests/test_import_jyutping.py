@@ -1,5 +1,6 @@
 import struct
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -151,6 +152,17 @@ class ImportJyutpingTest(unittest.TestCase):
         self.assertEqual((b"MJL1", [
             ("zaap3", "樣乙", 0), ("zaap3", "樣甲", 33), ("zaap3 nei5", "樣乙", 0),
         ]), read_index(self.output))
+
+    def test_existing_preset_path_with_equals_is_not_mistaken_for_a_root(self):
+        literal = self.folder / "weights=local.tsv"
+        self.preset.rename(literal)
+        importer = Path(__file__).resolve().parents[1] / "import_jyutping.py"
+        for argument in (literal.name, f"munia-example={literal}"):
+            with self.subTest(argument=argument):
+                subprocess.run([sys.executable, "-B", importer, FIXTURE.resolve(),
+                                "--out", self.output, "--preset-vocabulary", argument],
+                               check=True, cwd=self.folder, capture_output=True)
+                self.assertEqual(("zaap3 nei5", "樣乙", 700), read_index(self.output)[1][-1])
 
 
 if __name__ == "__main__":
