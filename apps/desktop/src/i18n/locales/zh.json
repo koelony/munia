@@ -15,7 +15,7 @@
     "copyError": "复制失败，请选择并复制下方的文本。",
     "approvedDevices": "已批准设备",
     "approveHelp": "添加受信任设备上显示的公开 Endpoint ID。",
-    "noDevices": "尚未批准任何设备。",
+    "noDevices": "用手机扫描二维码，然后在这里批准连接请求。",
     "peerId": "设备的公开 Endpoint ID",
     "approve": "批准设备",
     "states": {
@@ -31,7 +31,13 @@
     "promptHelp": "允许前，请比较此代码与请求设备上显示的代码。",
     "fingerprint": "Endpoint 指纹",
     "deny": "拒绝",
-    "allow": "允许"
+    "allow": "允许",
+    "unnamedDevice": "未命名设备",
+    "unknownPlatform": "未知平台",
+    "unknownApprovalDate": "无批准日期",
+    "approvedOn": "于 {{date}} 批准",
+    "removeDevice": "移除",
+    "removeNamed": "移除 {{device}}"
   },
   "app": {
     "name": "{{appName}}",

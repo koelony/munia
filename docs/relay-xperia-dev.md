@@ -58,7 +58,10 @@ Open **Relay** and keep the Host on. On the same Wi-Fi, scan its QR or paste
 The Mac brings up an approval dialog showing the device name, the first 12 hex
 characters of its public Endpoint ID, and a six-digit confirmation code. Compare
 the code to the client’s code, then choose **Allow** or **Deny**. Allow saves the
-authenticated client’s Endpoint ID and enables a new speech session immediately.
+authenticated client’s Endpoint ID, device name, platform and approval date.
+The **Approved devices** list shows those details with the device fingerprint.
+**Remove** revokes admission and blocks future speech jobs on any already-open
+session. Older ID-only approvals appear as **Unnamed device**.
 
 The QR and copy field contain the same UTF-8 JSON object. Version 2 has these fields:
 

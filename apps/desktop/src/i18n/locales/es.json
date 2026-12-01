@@ -15,7 +15,7 @@
     "copyError": "No se pudo copiar. Selecciona y copia el texto de abajo.",
     "approvedDevices": "Dispositivos autorizados",
     "approveHelp": "Añade el ID público de endpoint que muestra un dispositivo de confianza.",
-    "noDevices": "Todavía no hay dispositivos autorizados.",
+    "noDevices": "Escanea el código QR en tu teléfono y autoriza aquí la solicitud.",
     "peerId": "ID público de endpoint del dispositivo",
     "approve": "Autorizar dispositivo",
     "states": {
@@ -31,7 +31,13 @@
     "promptHelp": "Compara este código con el que muestra el dispositivo antes de permitir la conexión.",
     "fingerprint": "Huella del endpoint",
     "deny": "Rechazar",
-    "allow": "Permitir"
+    "allow": "Permitir",
+    "unnamedDevice": "Dispositivo sin nombre",
+    "unknownPlatform": "Plataforma desconocida",
+    "unknownApprovalDate": "Fecha de autorización no disponible",
+    "approvedOn": "Autorizado el {{date}}",
+    "removeDevice": "Eliminar",
+    "removeNamed": "Eliminar {{device}}"
   },
   "app": {
     "name": "{{appName}}",
