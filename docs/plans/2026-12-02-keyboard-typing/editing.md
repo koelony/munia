@@ -36,6 +36,18 @@ The pinned ABC button confirms the original input without a trailing space.
 Explicit candidate selection and the literal action are also
 reachable with TalkBack.
 
+## Emoji
+
+Open the emoji page from `?123` or by holding comma or Chinese full stop.
+Six categories show 150 hand-selected system glyphs. The return key goes
+back to the originating page. A selected emoji commits through the same
+literal path as punctuation, including pending Chinese composition.
+
+The recent row holds up to 12 glyphs in app-private preferences. Private
+or no-learning fields show the categories without reading or updating
+that row. Passwords, numeric pads and URL or email fields keep their
+field-specific keys.
+
 ## Editing gestures
 
 Drag Space on typing letter and symbol pages to move the cursor by one

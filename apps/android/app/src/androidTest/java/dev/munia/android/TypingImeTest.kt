@@ -29,6 +29,7 @@ class TypingImeTest {
     private lateinit var settings: TypingSettings
     private var lastMode: String? = null
     private var lastChinese: String? = null
+    private var previousEmoji: String? = null
 
     @Before fun startEditor() {
         assertEquals("Select Munia on the dedicated AVD before running connected tests",
@@ -38,9 +39,10 @@ class TypingImeTest {
         settings = preferences.read()
         lastMode = preferences.store.getString("last_manual_mode", null)
         lastChinese = preferences.store.getString("last_chinese_layout", null)
+        previousEmoji = preferences.store.getString(TypingSettingsBridge.EMOJI_RECENTS, null)
         preferences.save(TypingSettings(toneHints = false, vibration = false))
         preferences.store.edit().putString("last_manual_mode", "ENGLISH")
-            .putString("last_chinese_layout", "JYUTPING").apply()
+            .putString("last_chinese_layout", "JYUTPING").remove(TypingSettingsBridge.EMOJI_RECENTS).apply()
 
         screen.serviceInfo = screen.serviceInfo.apply {
             flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
@@ -61,7 +63,8 @@ class TypingImeTest {
         if (::preferences.isInitialized) {
             preferences.save(settings)
             preferences.store.edit().putString("last_manual_mode", lastMode)
-                .putString("last_chinese_layout", lastChinese).apply()
+                .putString("last_chinese_layout", lastChinese)
+                .putString(TypingSettingsBridge.EMOJI_RECENTS, previousEmoji).apply()
         }
     }
 
@@ -96,12 +99,15 @@ class TypingImeTest {
         })
         type("abc")
         assertField(activity.passwordField, "abc")
+        tapLabel("Numbers and symbols")
+        waitForNode("More symbols")
+        assertTrue("Emoji should stay unavailable in passwords", findNode("Emoji") == null)
     }
 
     @Test fun backspaceSwipeDeletesPreviousWord() {
         type("say hello")
         assertField(activity.textField, "say hello")
-        val bounds = waitForNode("Delete")
+        val bounds = boundsOf(waitForNode("Delete"))
         val start = SystemClock.uptimeMillis()
         val x = bounds.centerX()
         val y = bounds.centerY()
@@ -115,6 +121,34 @@ class TypingImeTest {
         assertField(activity.textField, "say ")
     }
 
+    @Test fun emojiPageCommitsTextAndKeepsRecents() {
+        tapLabel("Numbers and symbols")
+        tapLabel("Emoji")
+        tapLabel("😃")
+        assertField(activity.textField, "😃")
+        waitForNode("Recent 😃")
+        tapLabel("Return to numbers and symbols")
+        tapLabel("Emoji")
+        waitForNode("Recent 😃")
+        tapLabel("Food and drink")
+        tapLabel("🍎")
+        assertField(activity.textField, "😃🍎")
+    }
+
+    @Test fun privateEditorDoesNotExposeOrRecordEmojiRecents() {
+        holdLabel("Comma")
+        tapLabel("😃")
+        waitForNode("Recent 😃")
+        tapField(activity.noLearningField)
+        waitForNode("Comma")
+        holdLabel("Comma")
+        waitForNode("Faces")
+        assertTrue(findNode("Recent 😃") == null)
+        tapLabel("😉")
+        assertField(activity.noLearningField, "😉")
+        assertEquals("😃", preferences.store.getString(TypingSettingsBridge.EMOJI_RECENTS, null))
+    }
+
     private fun chooseLayout(title: String) {
         tapLabel("English ▾")
         tapLabel(title)
@@ -126,8 +160,27 @@ class TypingImeTest {
     }
 
     private fun tapLabel(label: String) {
-        val bounds = waitForNode(label)
+        val node = waitForNode(label)
+        // Use the control's click action when available. Gesture tests still inject
+        // actual touch events and wait for the keyboard window to settle.
+        var target: AccessibilityNodeInfo? = node
+        while (target != null && !target.isClickable) target = target.parent
+        if (target?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return
+        screen.waitForIdle(100, 3000)
+        val bounds = boundsOf(waitForNode(label))
         tap(bounds.centerX(), bounds.centerY())
+    }
+
+    private fun holdLabel(label: String) {
+        waitForNode(label)
+        screen.waitForIdle(100, 3000)
+        val bounds = boundsOf(waitForNode(label))
+        val x = bounds.centerX().toFloat()
+        val y = bounds.centerY().toFloat()
+        val start = SystemClock.uptimeMillis()
+        inject(start, MotionEvent.ACTION_DOWN, x, y)
+        SystemClock.sleep(650)
+        inject(start, MotionEvent.ACTION_UP, x, y)
     }
 
     private fun tapField(field: EditText) {
@@ -162,7 +215,7 @@ class TypingImeTest {
         assertEquals(expected, actual)
     }
 
-    private fun waitForNode(label: String): Rect {
+    private fun waitForNode(label: String): AccessibilityNodeInfo {
         repeat(100) {
             findNode(label)?.let { return it }
             SystemClock.sleep(50)
@@ -170,22 +223,23 @@ class TypingImeTest {
         error("No visible keyboard control with label $label")
     }
 
-    private fun findNode(label: String): Rect? =
+    private fun findNode(label: String): AccessibilityNodeInfo? =
         screen.windows.asSequence().sortedByDescending { it.layer }.mapNotNull { it.root }
             .firstNotNullOfOrNull { findNode(it, label) }
 
-    private fun findNode(node: AccessibilityNodeInfo, label: String): Rect? {
+    private fun findNode(node: AccessibilityNodeInfo, label: String): AccessibilityNodeInfo? {
         if (node.packageName?.toString() == context.packageName && node.isVisibleToUser &&
             (node.text?.toString() == label || node.contentDescription?.toString() == label)
         ) {
-            val bounds = Rect().also(node::getBoundsInScreen)
-            if (!bounds.isEmpty) return bounds
+            if (!boundsOf(node).isEmpty) return node
         }
         for (index in 0 until node.childCount) {
             node.getChild(index)?.let { findNode(it, label) }?.let { return it }
         }
         return null
     }
+
+    private fun boundsOf(node: AccessibilityNodeInfo) = Rect().also(node::getBoundsInScreen)
 
     companion object {
         private val runner get() = InstrumentationRegistry.getInstrumentation()
