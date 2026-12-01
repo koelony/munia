@@ -16,16 +16,26 @@ it('shows the exact same server payload in the text field, QR and clipboard', as
     bind: '192.168.1.20:42179',
     approvedClients: [],
     connectionConfig: null,
+    pairingConfig: null,
+    pairingExpiresInMs: null,
   }
   const payload = JSON.stringify({
-    version: 1,
+    version: 2,
     transport: 'lan',
     locator: off.bind,
     hostEndpointId: 'a'.repeat(64),
+    pairingToken: 'A'.repeat(22),
+    hostName: 'Mac',
   })
-  vi.mocked(relay.getRelayStatus).mockResolvedValue(off)
+  vi.mocked(relay.refreshRelayPairing).mockResolvedValue(off)
+  vi.mocked(relay.onRelayPairingChanged).mockResolvedValue(() => {})
   vi.mocked(relay.setRelayEnabled)
-    .mockResolvedValueOnce({ ...off, running: true, connectionConfig: payload })
+    .mockResolvedValueOnce({
+      ...off,
+      running: true,
+      pairingConfig: payload,
+      pairingExpiresInMs: 300_000,
+    })
     .mockResolvedValueOnce(off)
   vi.mocked(relay.encodeRelayQr).mockResolvedValue('data:image/png;base64,AA==')
 

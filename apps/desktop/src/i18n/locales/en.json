@@ -12,7 +12,7 @@
     "statusError": "Could not read Relay status.",
     "changeError": "Could not update Relay.",
     "connect": "Connect a device",
-    "connectHelp": "On the same Wi-Fi, scan the QR code or paste this configuration into the client. Approve its public Endpoint ID below.",
+    "connectHelp": "On the same Wi-Fi, scan this QR code or paste the configuration. Then request a connection on the other device.",
     "connectionConfig": "Connection configuration",
     "qrAlt": "Scan to import this Relay connection",
     "qrError": "Could not create the QR code. Use the configuration text below.",
@@ -23,7 +23,15 @@
     "approveHelp": "Add the public Endpoint ID shown on a device you trust.",
     "noDevices": "No devices approved yet.",
     "peerId": "Device public Endpoint ID",
-    "approve": "Approve device"
+    "approve": "Approve device",
+    "newQr": "New QR code",
+    "advanced": "Advanced",
+    "copyLegacy": "Copy v1 configuration",
+    "promptTitle": "Allow {{device}} to connect?",
+    "promptHelp": "Compare this code with the one on the requesting device before you allow it.",
+    "fingerprint": "Endpoint fingerprint",
+    "deny": "Deny",
+    "allow": "Allow"
   },
   "app": {
     "name": "{{appName}}",

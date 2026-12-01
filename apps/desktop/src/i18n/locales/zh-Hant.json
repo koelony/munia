@@ -12,7 +12,7 @@
     "statusError": "讀取 Relay 狀態失敗。",
     "changeError": "更新 Relay 失敗。",
     "connect": "連接裝置",
-    "connectHelp": "喺同一個 Wi-Fi 上掃描 QR code，或者將設定貼入客戶端，再喺下方批准裝置嘅公開 Endpoint ID。",
+    "connectHelp": "喺同一個 Wi-Fi 上掃描 QR code 或貼上設定，然後喺對方裝置提出連線要求。",
     "connectionConfig": "連線設定",
     "qrAlt": "掃描以匯入 Relay 連線",
     "qrError": "未能產生 QR code，可以使用下方嘅設定文字。",
@@ -23,7 +23,15 @@
     "approveHelp": "加入你信任嘅裝置所顯示嘅公開 Endpoint ID。",
     "noDevices": "未有已批准裝置。",
     "peerId": "裝置嘅公開 Endpoint ID",
-    "approve": "批准裝置"
+    "approve": "批准裝置",
+    "newQr": "新 QR code",
+    "advanced": "進階",
+    "copyLegacy": "複製 v1 設定",
+    "promptTitle": "允許 {{device}} 連線？",
+    "promptHelp": "批准之前，請核對呢個代碼同對方裝置顯示嘅代碼係咪一樣。",
+    "fingerprint": "Endpoint 指紋",
+    "deny": "拒絕",
+    "allow": "允許"
   },
   "app": {
     "name": "{{appName}}",

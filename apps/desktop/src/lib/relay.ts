@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import { toDataURL } from 'qrcode'
 
 export interface RelayStatus {
@@ -7,6 +8,8 @@ export interface RelayStatus {
   bind: string | null
   approvedClients: string[]
   connectionConfig: string | null
+  pairingConfig: string | null
+  pairingExpiresInMs: number | null
 }
 
 export function getRelayStatus(): Promise<RelayStatus> {
@@ -23,4 +26,27 @@ export function approveRelayClient(endpointId: string): Promise<RelayStatus> {
 
 export function encodeRelayQr(payload: string): Promise<string> {
   return toDataURL(payload, { errorCorrectionLevel: 'M', margin: 4, width: 240 })
+}
+
+export interface RelayPairingPrompt {
+  id: string
+  deviceName: string
+  fingerprint: string
+  code: string
+}
+
+export function refreshRelayPairing(): Promise<RelayStatus> {
+  return invoke('refresh_relay_pairing')
+}
+
+export function getRelayPairingPrompt(): Promise<RelayPairingPrompt | null> {
+  return invoke('relay_pairing_prompt')
+}
+
+export function decideRelayPairing(id: string, allow: boolean): Promise<void> {
+  return invoke('decide_relay_pairing', { id, allow })
+}
+
+export function onRelayPairingChanged(refresh: () => void) {
+  return listen('relay-pairing-changed', refresh)
 }

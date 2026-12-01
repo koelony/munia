@@ -6,7 +6,7 @@
     "statusError": "Impossible de lire l’état de Relay.",
     "changeError": "Impossible de mettre Relay à jour.",
     "connect": "Connecter un appareil",
-    "connectHelp": "Sur le même Wi-Fi, scannez le code QR ou collez la configuration dans le client. Autorisez son identifiant public Endpoint ci-dessous.",
+    "connectHelp": "Sur le même Wi-Fi, scannez le code QR ou collez la configuration. Demandez ensuite la connexion depuis l’autre appareil.",
     "connectionConfig": "Configuration de connexion",
     "qrAlt": "Scannez pour importer cette connexion Relay",
     "qrError": "Impossible de créer le code QR. Utilisez le texte de configuration ci-dessous.",
@@ -23,7 +23,15 @@
       "running": "Actif en Wi-Fi",
       "off": "Désactivé",
       "error": "Erreur"
-    }
+    },
+    "newQr": "Nouveau code QR",
+    "advanced": "Avancé",
+    "copyLegacy": "Copier la configuration v1",
+    "promptTitle": "Autoriser {{device}} à se connecter ?",
+    "promptHelp": "Comparez ce code avec celui affiché sur l’appareil avant d’autoriser la connexion.",
+    "fingerprint": "Empreinte Endpoint",
+    "deny": "Refuser",
+    "allow": "Autoriser"
   },
   "app": {
     "name": "{{appName}}",
