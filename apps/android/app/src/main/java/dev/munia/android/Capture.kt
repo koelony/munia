@@ -29,6 +29,9 @@ internal data class VoiceRecording(
         else "Recorded · ${clock((milliseconds + 500) / 1000)}"
 }
 
+/** One finished chunk of a chunked recording; the receiver owns and deletes [file]. */
+internal data class CapturedChunk(val index: Int, val file: java.io.File, val startMs: Long, val endMs: Long, val last: Boolean)
+
 /** Below about -60 dBFS for the whole take, which usually means a muted or missing microphone. */
 internal const val LOW_INPUT_PEAK = 32
 
@@ -56,9 +59,11 @@ private const val CHUNK = 320
 /** Owns one foreground capture. All public methods and callbacks run on the main thread. */
 internal class Capture(context: Context) {
     private val context = context.applicationContext
-    private class Take(val file: WaveFile) {
+    private class Take(var file: WaveFile, val chunker: Chunker?, val onChunk: ((CapturedChunk) -> Unit)?) {
         @Volatile var stopped = false
         @Volatile var discarded = false
+        /** Ends the current chunk at the next read, for a session rollover. */
+        @Volatile var cutRequested = false
     }
 
     private val directory = WaveFile.directory(context)
@@ -84,9 +89,23 @@ internal class Capture(context: Context) {
         onStarted: (startedAt: Long, limitSeconds: Int) -> Unit,
         onLevel: (peak: Int) -> Unit,
         onResult: (Result<VoiceRecording>) -> Unit,
+    ) = start(limitSeconds, null, null, onStarted, onLevel, onResult)
+
+    /**
+     * Chunked recording: [chunker] decides where each chunk ends and [onChunk] receives every
+     * finished chunk, the last one included, while recording continues. Each chunk's file belongs
+     * to the receiver. The final [VoiceRecording] has no file.
+     */
+    fun start(
+        limitSeconds: Int,
+        chunker: Chunker?,
+        onChunk: ((CapturedChunk) -> Unit)?,
+        onStarted: (startedAt: Long, limitSeconds: Int) -> Unit,
+        onLevel: (peak: Int) -> Unit,
+        onResult: (Result<VoiceRecording>) -> Unit,
     ) {
         if (active) return
-        val take = Take(WaveFile(directory))
+        val take = Take(WaveFile(directory), chunker, onChunk)
         current = take
         worker.execute {
             val result = runCatching { read(take, limitSeconds, onStarted, onLevel) }
@@ -106,6 +125,11 @@ internal class Capture(context: Context) {
         current?.stopped = true
     }
 
+    /** In chunked mode, ends the current chunk now; recording continues in a new one. */
+    fun cut() {
+        current?.cutRequested = true
+    }
+
     fun discard() {
         current?.let {
             it.discarded = true
@@ -121,7 +145,14 @@ internal class Capture(context: Context) {
 
     @Suppress("MissingPermission")
     private fun read(take: Take, requestedSeconds: Int, onStarted: (Long, Int) -> Unit, onLevel: (Int) -> Unit): VoiceRecording {
-        val limitSeconds = WaveFile.affordableSeconds(context, directory, requestedSeconds.coerceAtMost(RECORDING_LIMIT_SECONDS))
+        val chunked = take.chunker != null
+        val limitSeconds = if (chunked) {
+            // Chunks are deleted once sent, so storage only has to hold about one at a time.
+            check(chunkStorageOk()) { "Free up storage space to record." }
+            requestedSeconds.coerceAtMost(ChunkPolicy.MAX_RECORDING_SECONDS)
+        } else {
+            WaveFile.affordableSeconds(context, directory, requestedSeconds.coerceAtMost(RECORDING_LIMIT_SECONDS))
+        }
         check(limitSeconds >= MIN_RECORDING_SECONDS) { "Free up storage space to record." }
         val channel = AudioFormat.CHANNEL_IN_MONO
         val encoding = AudioFormat.ENCODING_PCM_16BIT
@@ -131,6 +162,9 @@ internal class Capture(context: Context) {
         val chunk = ShortArray(CHUNK)
         val maxSamples = (stopAfterMillis(limitSeconds) * SAMPLE_RATE / 1000).toInt()
         var count = 0
+        var chunkSamples = 0
+        var chunkIndex = 0
+        var storageShort = false
         var peak = 0
         var windowPeak = 0
         var windowSamples = 0
@@ -155,6 +189,19 @@ internal class Capture(context: Context) {
                 windowPeak = maxOf(windowPeak, chunkPeak)
                 windowSamples += n
                 count += n
+                chunkSamples += n
+                val chunker = take.chunker
+                if (chunker != null && (chunker.feed(chunk, n) || take.cutRequested)) {
+                    take.cutRequested = false
+                    chunker.reset()
+                    deliver(take, chunkIndex++, count - chunkSamples, chunkSamples, last = false)
+                    chunkSamples = 0
+                    if (!chunkStorageOk()) {
+                        storageShort = true
+                        break
+                    }
+                    take.file = WaveFile(directory).also(WaveFile::open)
+                }
                 if (windowSamples >= LEVEL_WINDOW_SAMPLES) {
                     val level = windowPeak
                     main.post { if (current === take) onLevel(level) }
@@ -169,9 +216,29 @@ internal class Capture(context: Context) {
         }
         if (take.discarded) throw CancellationException()
         check(count > 0) { "No audio samples were captured." }
+        if (chunked) {
+            if (chunkSamples > 0 && !storageShort) deliver(take, chunkIndex, count - chunkSamples, chunkSamples, last = true)
+            else take.file.delete()
+            return VoiceRecording(count, peak, reachedLimit, limitSeconds)
+        }
         take.file.finish(count)
         return VoiceRecording(count, peak, reachedLimit, limitSeconds, take.file.file)
     }
+
+    /** Finishes the current chunk file and hands it to the receiver, or deletes it if none. */
+    private fun deliver(take: Take, index: Int, startSample: Int, samples: Int, last: Boolean) {
+        val wave = take.file
+        wave.close()
+        wave.finish(samples)
+        val piece = CapturedChunk(index, wave.file, startSample * 1000L / SAMPLE_RATE,
+            (startSample + samples) * 1000L / SAMPLE_RATE, last)
+        main.post {
+            if (current === take && !take.discarded) take.onChunk?.invoke(piece) else piece.file.delete()
+        }
+    }
+
+    private fun chunkStorageOk() =
+        WaveFile.affordableSeconds(context, directory, ChunkPolicy.HARD_SECONDS) >= ChunkPolicy.HARD_SECONDS
 
     private class CancellationException : RuntimeException("Recording cancelled.")
 
