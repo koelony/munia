@@ -73,9 +73,12 @@ class MuniaKeyboard : InputMethodService() {
             }
             setPadding(context.dp(14), context.dp(6), context.dp(14), context.dp(8))
             setOnApplyWindowInsetsListener { view, insets ->
+                // Keep every control clear of the 3-button bar, the gesture pill and the system's
+                // keyboard navigation buttons, whichever reaches higher.
                 val nav = insets.getInsets(WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout())
+                val gestures = insets.getInsets(WindowInsets.Type.mandatorySystemGestures())
                 view.setPadding(context.dp(14) + nav.left, context.dp(6),
-                    context.dp(14) + nav.right, context.dp(8) + nav.bottom)
+                    context.dp(14) + nav.right, context.dp(8) + maxOf(nav.bottom, gestures.bottom))
                 insets
             }
             val voice = if (voiceAllowed) VoicePanel(context, capture, targetInHeader = true, insert = ::commitTranscript, openSetup = ::openSpeechSetup) {
