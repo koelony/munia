@@ -18,6 +18,7 @@ internal data class TypingSettings(
     val generation: Int = 5,
     val lazySounds: Boolean = false,
     val toneHints: Boolean = true,
+    val associatedPhrases: Boolean = true,
     val learning: Boolean = false,
     val sound: Boolean = false,
     val vibration: Boolean = true,
@@ -65,6 +66,7 @@ internal class TypingPreferences(val store: SharedPreferences) {
     ).copy(
         lazySounds = store.getBoolean("jyutping_lazy_sounds", false),
         toneHints = store.getBoolean("jyutping_tone_hints", true),
+        associatedPhrases = store.getBoolean("associated_phrases", true),
         learning = store.getBoolean("learn_candidate_order", false),
         sound = store.getBoolean("typing_sound", false),
         vibration = store.getBoolean("typing_vibration", true),
@@ -76,6 +78,7 @@ internal class TypingPreferences(val store: SharedPreferences) {
             .putInt("shape_generation", settings.generation)
             .putBoolean("jyutping_lazy_sounds", settings.lazySounds)
             .putBoolean("jyutping_tone_hints", settings.toneHints)
+            .putBoolean("associated_phrases", settings.associatedPhrases)
             .putBoolean("learn_candidate_order", settings.learning)
             .putBoolean("typing_sound", settings.sound)
             .putBoolean("typing_vibration", settings.vibration)

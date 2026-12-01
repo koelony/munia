@@ -2,6 +2,7 @@ package dev.munia.android
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
@@ -64,6 +65,11 @@ internal class TypingKeyboardView(
         android.text.SpannableString("$primary\n$secondary").apply {
             setSpan(android.text.style.RelativeSizeSpan(.65f), primary.length + 1, length, 0)
         }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && isCurrent()) input.dismissFollowUps()
+        return super.dispatchTouchEvent(event)
+    }
 
     fun dismissPopups() = popups.dismiss()
 

@@ -150,6 +150,56 @@ class CompositionSessionTest {
         assertEquals("", session.composition.raw)
     }
 
+    @Test fun followUpsChainAfterACommitAndCanBeLearnedSeparately() {
+        val index = AssociatedPhrases(listOf(
+            LexiconEntry("甲乙", "a1 b1", 3), LexiconEntry("甲乙丙", "a1 b1 c1", 2),
+        ))
+        val learned = mutableListOf<String>()
+        val session = CompositionSession(FakeEngine, editor, phrases = { index }, phraseCommitted = { learned += it.id })
+        session.insert("a")
+        session.select(session.revision, "first")
+        assertEquals(listOf("乙", "乙丙"), session.followUps.map { it.text })
+        session.select(session.revision, "甲乙")
+        assertEquals(listOf("丙"), session.followUps.map { it.text })
+        session.select(session.revision, "甲乙丙")
+        assertEquals("甲乙丙", editor.committed)
+        assertEquals(listOf("甲乙", "甲乙丙"), learned)
+        assertTrue(session.followUps.isEmpty())
+    }
+
+    @Test fun anyKeyCursorJumpAndAFieldSwitchInvalidateFollowUps() {
+        for (dismiss in listOf<(CompositionSession) -> Unit>(
+            { it.insert("b") }, { it.backspace() }, { it.dismissFollowUps() },
+            { editor.cursor = EditorSelection(0, 0); it.selectionChanged(editor.cursor!!, null) },
+            { it.close(finish = false) },
+        )) {
+            val index = AssociatedPhrases(listOf(LexiconEntry("甲乙", "a1 b1", 3)))
+            val session = CompositionSession(FakeEngine, editor, phrases = { index })
+            session.insert("a")
+            session.select(session.revision, "first")
+            val revision = session.revision
+            assertEquals(listOf("乙"), session.followUps.map { it.text })
+            val writesBefore = editor.writes
+            dismiss(session)
+            assertTrue(session.followUps.isEmpty())
+            val writesAfter = editor.writes
+            assertTrue(writesAfter in writesBefore..writesBefore + 1)
+            session.select(revision, "甲乙")
+            assertEquals(writesAfter, editor.writes)
+        }
+    }
+
+    @Test fun followUpTapChecksAnchorEvenBeforeTheCursorCallback() {
+        val index = AssociatedPhrases(listOf(LexiconEntry("甲乙", "a1 b1", 3)))
+        val session = CompositionSession(FakeEngine, editor, phrases = { index })
+        session.insert("a")
+        session.select(session.revision, "first")
+        editor.cursor = EditorSelection(0, 0)
+        session.select(session.revision, "甲乙")
+        assertEquals("甲", editor.committed)
+        assertTrue(session.followUps.isEmpty())
+    }
+
     private class Target : CompositionTarget {
         var cursor: EditorSelection? = EditorSelection(0, 0)
         var composing = ""
@@ -161,7 +211,8 @@ class CompositionSessionTest {
         override fun selection() = cursor
 
         override fun matches(range: CompositionRange, display: String) =
-            cursor?.let(range::contains) == true && composing == display
+            cursor?.let(range::contains) == true &&
+                if (composing.isNotEmpty()) composing == display else committed.endsWith(display)
 
         override fun apply(result: EngineResult): Boolean {
             writes++
