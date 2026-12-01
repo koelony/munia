@@ -56,12 +56,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "anyhow"
-version = "1.0.105"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
-
-[[package]]
 name = "arc-swap"
 version = "1.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1372,17 +1366,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "koel-relay"
-version = "0.1.0"
-source = "git+ssh://git@github.com/koelony/koel-relay.git?rev=2ac02de737c4923cbc05629ab1b30d5b3ada1a51#2ac02de737c4923cbc05629ab1b30d5b3ada1a51"
-dependencies = [
- "anyhow",
- "iroh",
- "thiserror 2.0.21",
- "tokio",
-]
-
-[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1481,7 +1464,6 @@ version = "0.1.0"
 dependencies = [
  "iroh",
  "jni 0.21.1",
- "koel-relay",
  "tokio",
 ]
 
