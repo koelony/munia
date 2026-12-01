@@ -15,15 +15,17 @@ internal object JyutpingLexicon {
         } catch (_: IOException) {
             null
         }
-        if (local != null) return TypingDictionary(local, imported = true)
-        val entries = assets.open("jyutping-dev-seed.tsv").bufferedReader().use { seed ->
+        return if (local != null) TypingDictionary(local, imported = true)
+        else TypingDictionary(seed(assets), imported = false)
+    }
+
+    fun seed(assets: AssetManager): List<LexiconEntry> =
+        assets.open("jyutping-dev-seed.tsv").bufferedReader().use { seed ->
             seed.lineSequence().filter { it.isNotBlank() && !it.startsWith('#') }.map { line ->
                 val (text, code, weight) = line.split('\t')
                 LexiconEntry(text, code, weight.toInt())
             }.toList()
         }
-        return TypingDictionary(entries, imported = false)
-    }
 
     fun readIndex(stream: InputStream): List<LexiconEntry> {
         val input = DataInputStream(stream.buffered())

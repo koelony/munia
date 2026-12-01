@@ -28,6 +28,9 @@ class MuniaKeyboard : InputMethodService() {
     private var typingView: TypingKeyboardView? = null
     private var composition: CompositionSession? = null
     private val dictionaries by lazy { TypingDictionaries(assets) }
+    private val phrases by lazy { AssociatedPhrases(dictionaries.associatedEntries) }
+    private val phraseScope by lazy { learningScope("associated", dictionaries.associatedEntries) }
+    private val lookup = CandidateLookupView()
     private var settings = TypingSettings()
     private val shapeWildcard by lazy { preferences.getBoolean("cangjie_wildcard", false) }
     private val engines = mutableMapOf<EngineConfiguration, InputEngine>()
@@ -141,6 +144,7 @@ class MuniaKeyboard : InputMethodService() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         layoutMenu?.dismiss()
+        lookup.dismiss()
         typingView?.dismissPopups()
         panel?.discard()
         super.onConfigurationChanged(newConfig)
@@ -178,13 +182,18 @@ class MuniaKeyboard : InputMethodService() {
             val ordered = learning.rank(result.composition.candidates, scope, eligible())
             result.copy(composition = result.composition.copy(candidates = ordered))
         }
-        composition = CompositionSession(ranked, target, candidateCommitted = { candidate ->
-            learning.record(candidate, scope, eligible())
-        }) { candidates?.show(composition) }
+        composition = CompositionSession(
+            ranked, target,
+            candidateCommitted = { learning.record(it, scope, eligible()) },
+            phrases = if (settings.associatedPhrases) ({ phrases }) else null,
+            rankPhrases = { learning.rank(it, { phraseScope }, eligible()) },
+            phraseCommitted = { learning.record(it, { phraseScope }, eligible()) },
+        ) { candidates?.show(composition) }
         typing?.composition = composition
     }
 
     private fun endEditorSession(finishComposition: Boolean = false) {
+        lookup.dismiss()
         composition?.close(finishComposition)
         composition = null
         candidates = null
@@ -199,6 +208,7 @@ class MuniaKeyboard : InputMethodService() {
     }
 
     private fun updateKeyboard(next: KeyboardState) {
+        composition?.dismissFollowUps()
         if (next === state) return
         val modeChanged = next.mode != state.mode || next.chineseLayout != state.chineseLayout
         if (modeChanged) {
@@ -226,6 +236,7 @@ class MuniaKeyboard : InputMethodService() {
 
     private fun renderKeyboard() {
         val root = keyboardRoot ?: return
+        lookup.dismiss()
         val context = ContextThemeWrapper(withVoiceAppearance(), R.style.Theme_Munia)
         val rendered = state
         typingView = null
@@ -354,11 +365,27 @@ class MuniaKeyboard : InputMethodService() {
         if (rendered.mode == KeyboardMode.CHINESE) {
             val grid = FrameLayout(context)
             addView(grid)
-            candidates = CandidateViews(context, strip, grid, view, feedback) { composing ->
+            candidates = CandidateViews(context, strip, grid, view, feedback, ::showCandidateCodes) { composing ->
                 picker.visibility = if (composing) View.GONE else View.VISIBLE
                 mic?.text = if (composing) "" else getString(R.string.keyboard_voice)
             }.apply { show(composition) }
         }
+    }
+
+    private fun showCandidateCodes(anchor: View, candidate: Candidate) {
+        val quick = dictionaries.table(ChineseLayout.QUICK, settings.generation)
+        val codes = CandidateCodes.lookup(
+            candidate.text,
+            dictionaries.table(ChineseLayout.JYUTPING, settings.generation).entries,
+            dictionaries.table(ChineseLayout.CANGJIE, 5).entries,
+            quick.entries,
+        )
+        lookup.show(anchor, candidate.text, codes, quick.generation ?: 5)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        composition?.dismissFollowUps()
+        return super.onKeyDown(keyCode, event)
     }
 
     private fun openTypingPicker() {
@@ -367,6 +394,7 @@ class MuniaKeyboard : InputMethodService() {
     }
 
     private fun showLayoutMenu(anchor: View, rendered: KeyboardState) {
+        composition?.dismissFollowUps()
         layoutMenu?.dismiss()
         layoutMenu = PopupMenu(anchor.context, anchor).apply {
             addLayoutChoice(KeyboardMode.VOICE.title, rendered.mode == KeyboardMode.VOICE, rendered) {

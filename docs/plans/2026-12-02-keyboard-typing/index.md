@@ -42,6 +42,7 @@ Status: draft (2026-12-02)
 | --- | --- |
 | [Modes and keyboard state](modes.md) | Voice integration, layout switching, transient state and preferences |
 | [Composition and candidates](composition.md) | Engine interface, composition lifecycle, candidate strip and grid |
+| [Associated phrases and code lookup](phrases-and-lookup.md) | Seed-based follow-ups and reverse table lookup |
 | [Editing and fields](editing.md) | QWERTY, mixed input, punctuation, field policies and Enter |
 | [Dictionary data](data.md) | Development seed, importer, table versions and source licences |
 | [Typing settings](settings.md) | Enabled layouts, defaults, feedback and dictionary status |
