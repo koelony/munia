@@ -287,10 +287,11 @@ def main():
         presets = {}
         for argument in args.preset_vocabulary:
             name, separator, path = argument.partition("=")
-            root = name if separator else None
-            if root in presets or separator and (not name or not path):
+            scoped = bool(separator) and not Path(argument).exists()
+            root = name if scoped else None
+            if root in presets or scoped and (not name or not path):
                 raise ValueError(f"invalid or duplicate --preset-vocabulary scope: {argument}")
-            presets[root] = Path(path if separator else name)
+            presets[root] = Path(path if scoped else argument)
         count = import_dictionaries(args.sources, output, args.scheme, args.generation, presets)
     except (OSError, ValueError) as exc:
         parser.exit(1, f"{exc}\n")
