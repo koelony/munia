@@ -22,8 +22,11 @@ target. Desktop build tooling is independent of Android.
 can open Android's keyboard settings, open the system picker, and practise
 recording in the app or in a text field with Munia Keyboard. The IME is
 voice-only. Tap **Dictate** or **Translate** to start capture, then stop or
-cancel. Tap the globe for Android's next input method, or hold for the system
-picker. If Android has no next choice, the globe opens the picker.
+cancel. While recording, a red dot, the elapsed time and an input meter show
+that audio is arriving. A take that stayed near silence is flagged as very low
+input. The keyboard keeps one height across idle, recording and result states.
+Tap the globe for Android's next input method, or hold for the system picker. If
+Android has no next choice, the globe opens the picker.
 
 **Settings** stores the System, Light or Dark appearance for both surfaces.
 **Translation languages** stores the default target and language bookmarks
