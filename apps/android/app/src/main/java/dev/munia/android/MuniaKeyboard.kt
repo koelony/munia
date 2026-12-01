@@ -81,7 +81,10 @@ class MuniaKeyboard : InputMethodService() {
                     context.dp(14) + nav.right, context.dp(8) + maxOf(nav.bottom, gestures.bottom))
                 insets
             }
-            val voice = if (voiceAllowed) VoicePanel(context, capture, targetInHeader = true, insert = ::commitTranscript, openSetup = ::openSpeechSetup) {
+            val voice = if (voiceAllowed) VoicePanel(context, capture, targetInHeader = true, insert = ::commitTranscript, openSetup = ::openSpeechSetup,
+                accessory = CursorPad(context) { left ->
+                    sendDownUpKeyEvents(if (left) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
+                }) {
                 startActivity(Intent(this@MuniaKeyboard, MicrophonePermissionActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             } else null
