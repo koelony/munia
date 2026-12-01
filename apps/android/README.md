@@ -1,8 +1,8 @@
 # Munia for Android
 
 A native Kotlin app with Munia Keyboard, a Dictate microphone control, and two
-speech setup options. The app currently lets you verify capture and set up a
-backend. Android speech inference and Relay LAN transport are pending.
+speech setup options. The keyboard supports offline manual input and can send voice
+recordings to a paired Mac over Relay.
 
 ## Build
 
@@ -18,15 +18,15 @@ target. Desktop build tooling is independent of Android.
 
 ## App and voice keyboard
 
-**Home → Open keyboard guides** opens replayable Dictate and Translate tutorials. Each guide
-can open Android's keyboard settings, open the system picker, and practise
-recording in the app or in a text field with Munia Keyboard. The IME is
-voice-only. Tap **Dictate** or **Translate** to start capture, then stop or
-cancel. While recording, a red dot, the elapsed time and an input meter show
+**Home → Open keyboard guide** walks through enabling and selecting Munia
+Keyboard and provides a practice field. The IME opens on
+the last manual layout, with basic English typing on first use and a placeholder
+for 中文. Tap **Voice** in the keyboard control row, then tap **Dictate** or
+**Translate** to start capture, then stop or cancel. While recording, a red dot, the elapsed time and an input meter show
 that audio is arriving. A take that stayed near silence is flagged as very low
-input. The keyboard keeps one height across idle, recording and result states.
-Tap the globe for Android's next input method, or hold for the system picker. If
-Android has no next choice, the globe opens the picker.
+input. Use **Typing** to return to the last manual layout when the voice panel is idle.
+The typing control row opens Android’s keyboard picker. In Voice, hold the wordmark
+to open the picker.
 
 **Settings** stores the System, Light or Dark appearance for both surfaces.
 **Translation languages** stores the default target and language bookmarks
@@ -44,8 +44,9 @@ when free storage, less a 64 MiB reserve, cannot hold a full take, and capture
 does not start with under 5 seconds of space. The screen stays on while
 recording. The file is deleted after each take, on cancel, when the surface
 closes during capture, and on the next launch after a crash.
-Password and non-text fields offer the input-method control without recording.
-Dictate and Translate currently produce no text.
+Password fields and numeric fields use direct manual keys.
+Dictate inserts a transcript through the paired Mac. Translate uses AI polish on
+the paired Mac and inserts the translation in the selected language.
 
 ## Speech setup
 

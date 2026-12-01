@@ -4,7 +4,7 @@ internal enum class KeyboardGuideStep(val title: String, val help: String) {
     ENABLE("Enable Munia Keyboard", "Allow Munia in Android’s keyboard settings."),
     TAP("Tap the practice field below", "Your current keyboard will open."),
     SWITCH("Switch to Munia Keyboard", "Use the keyboard switcher or hold the globe key."),
-    SPEAK("Tap Dictate and speak", "Pair a Mac over Relay to dictate. For Translate, also enable AI polish on the Mac."),
+    SPEAK("Open Voice and tap Dictate", "Pair a Mac over Relay to dictate. For Translate, also enable AI polish on the Mac."),
     FINISHED("You’re ready: use Munia Keyboard in any app", ""),
 }
 
