@@ -10,6 +10,8 @@
             </intent-filter>
         </activity>
         <activity android:name=".ImeTestActivity" android:exported="false"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
+        <activity android:name=".VoiceImeTestActivity" android:exported="false"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
     </application>
 </manifest>
