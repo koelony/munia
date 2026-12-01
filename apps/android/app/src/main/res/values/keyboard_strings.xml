@@ -10,4 +10,7 @@
     <string name="keyboard_phone_pad">Phone pad</string>
     <string name="keyboard_space">Space</string>
     <string name="keyboard_enter">Enter</string>
+    <string name="keyboard_literal">Use literal %1$s</string>
+    <string name="keyboard_more_candidates">More candidates</string>
+    <string name="keyboard_close_candidates">Close candidates</string>
 </resources>
