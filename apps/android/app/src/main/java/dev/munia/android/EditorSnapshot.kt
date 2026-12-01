@@ -14,10 +14,11 @@ internal class EditorSnapshot private constructor(
     val collapsed get() = start == end
     val beforeCursor get() = text.subSequence(0, minOf(start, end))
 
-    fun containsText(range: CompositionRange, expected: CharSequence): Boolean {
-        if (range.start < offset || range.end < range.start || range.end > offset + text.length) return false
-        return text.subSequence(range.start - offset, range.end - offset).contentEquals(expected)
-    }
+    fun covers(range: CompositionRange) =
+        range.start >= offset && range.end >= range.start && range.end <= offset + text.length
+
+    fun containsText(range: CompositionRange, expected: CharSequence) =
+        covers(range) && text.subSequence(range.start - offset, range.end - offset).contentEquals(expected)
 
     fun window(before: Int, after: Int): EditorSnapshot {
         val left = (minOf(start, end) - before).coerceAtLeast(0)

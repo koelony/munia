@@ -70,10 +70,10 @@ class CompositionSessionTest {
 
     @Test fun digitsAndPunctuationConfirmFirstFullCandidateOrPreserveRaw() {
         session.insert("ab")
-        assertEquals(true, session.boundary("。"))
+        assertEquals(EditorWrite.CONFIRMED, session.boundary("。"))
         assertEquals("甲乙。", editor.committed)
         session.insert("ax")
-        assertEquals(true, session.boundary("5"))
+        assertEquals(EditorWrite.CONFIRMED, session.boundary("5"))
         assertEquals("甲乙。ax5", editor.committed)
         assertNull(session.boundary("5"))
         session.insert("ab")
@@ -253,17 +253,66 @@ class CompositionSessionTest {
     }
 
     @Test fun delayedCommitCallbackDoesNotClearTheRestoredSpanAtTheSameCursor() {
-        val shape = ShapeEngine(listOf(LexiconEntry("日", "a", 1)), ChineseLayout.CANGJIE)
+        val (session, edit) = restoreDayCandidate()
+        session.selectionChanged(edit.selection, null)
+        assertEquals("a", session.composition.raw)
+        assertTrue(session.backspace())
+        assertEquals("", editor.composing)
+    }
+
+    @Test fun theUndoExemptionOnlyCoversOneSupersededCallback() {
+        val (session, edit) = restoreDayCandidate()
+        session.selectionChanged(edit.selection, null)
+        assertEquals("a", session.composition.raw)
+        editor.finish()
+        session.selectionChanged(edit.selection, null)
+        assertEquals("", session.composition.raw)
+        session.insert("b")
+        assertEquals("日", editor.committed)
+        assertEquals("月", editor.composing)
+    }
+
+    @Test fun acknowledgingTheRestoredSpanExpiresTheUndoExemption() {
+        val (session, edit) = restoreDayCandidate()
+        session.selectionChanged(edit.selection, edit.range)
+        editor.finish()
+        session.selectionChanged(edit.selection, null)
+        assertEquals("", session.composition.raw)
+        session.insert("b")
+        assertEquals("日", editor.committed)
+        assertEquals("月", editor.composing)
+    }
+
+    @Test fun aNewEditReturningToTheOldCaretDoesNotRearmTheUndoExemption() {
+        val (session, edit) = restoreDayCandidate()
+        session.insert("b")
+        assertTrue(session.backspace())
+        assertEquals(edit.selection, editor.cursor)
+        editor.finish()
+        session.selectionChanged(edit.selection, null)
+        assertEquals("", session.composition.raw)
+    }
+
+    @Test fun aReadBackCaretMoveExpiresTheExemptionBeforeCallbacksCatchUp() {
+        val (session, edit) = restoreDayCandidate()
+        editor.cursor = EditorSelection(0, 0)
+        session.selectionChanged(edit.selection, null)
+        assertEquals("a", session.composition.raw)
+        editor.cursor = edit.selection
+        editor.finish()
+        session.selectionChanged(edit.selection, null)
+        assertEquals("", session.composition.raw)
+    }
+
+    private fun restoreDayCandidate(): Pair<CompositionSession, RevertEdit> {
+        val shape = ShapeEngine(listOf(LexiconEntry("日", "a", 1), LexiconEntry("月", "b", 1)), ChineseLayout.CANGJIE)
         val revert = RevertWindow()
         val session = CompositionSession(shape, editor, revert = revert)
         session.insert("a")
         session.select(session.revision, session.composition.candidates.first().id)
         val edit = revert.take()!!
         assertTrue(session.restore(edit, "a"))
-        session.selectionChanged(edit.selection, null)
-        assertEquals("a", session.composition.raw)
-        assertTrue(session.backspace())
-        assertEquals("", editor.composing)
+        return session to edit
     }
 
     @Test fun aRejectedFollowUpDoesNotLearnChainOrOfferUndo() {
@@ -287,7 +336,7 @@ class CompositionSessionTest {
     @Test fun aRejectedCompositionBoundaryIsHandledAndReportsFailure() {
         session.insert("a")
         editor.rejectNextWrite = true
-        assertEquals(false, session.boundary("😉"))
+        assertEquals(EditorWrite.REJECTED, session.boundary("😉"))
         assertEquals("", session.composition.raw)
         assertEquals("a", editor.committed)
     }
@@ -303,15 +352,15 @@ class CompositionSessionTest {
 
         override fun selection() = cursor
 
-        override fun matches(range: CompositionRange, display: String) =
-            cursor?.let(range::contains) == true &&
+        override fun matches(range: CompositionRange, display: String, selection: EditorSelection?) =
+            (selection == null || cursor == selection) && cursor?.let(range::contains) == true &&
                 (composing == display || (committed + composing).endsWith(display))
 
-        override fun apply(result: EngineResult, anchor: Int?): Boolean {
+        override fun apply(result: EngineResult, anchor: Int?, verifyCommit: Boolean): EditorWrite {
             writes++
             if (rejectNextWrite) {
                 rejectNextWrite = false
-                return false
+                return EditorWrite.REJECTED
             }
             if (composing.isEmpty()) this.anchor = cursor?.start ?: 0
             result.commit?.let {
@@ -321,7 +370,7 @@ class CompositionSessionTest {
             composing = result.composition.display
             val end = this.anchor + composing.length
             cursor = EditorSelection(end, end)
-            return true
+            return if (verifyCommit) EditorWrite.CONFIRMED else EditorWrite.SUBMITTED
         }
 
         override fun replace(range: CompositionRange, result: EngineResult): Boolean {
