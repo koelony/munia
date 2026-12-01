@@ -9,8 +9,8 @@
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use iroh::{
-    Endpoint, EndpointAddr, EndpointId, RelayMode, SecretKey,
-    endpoint::{Connection, PortmapperConfig, RecvStream, presets},
+    Endpoint, EndpointAddr, EndpointId, SecretKey,
+    endpoint::{Connection, RecvStream},
 };
 use tokio::{sync::Notify, time::timeout};
 
@@ -86,21 +86,7 @@ pub fn open(
         .build()
         .map_err(|error| Failure::new("internal", error))?;
     let mut pairing = Pairing { runtime, endpoint: None, conn: None, recv: None, cancel };
-    let bind = if locator.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" };
-    let endpoint = pairing
-        .runtime
-        .block_on(
-            Endpoint::builder(presets::Minimal)
-                .secret_key(key)
-                .clear_address_lookup()
-                .portmapper_config(PortmapperConfig::Disabled)
-                .clear_ip_transports()
-                .relay_mode(RelayMode::Disabled)
-                .bind_addr(bind.parse::<SocketAddr>().expect("static bind address"))
-                .map_err(|error| Failure::new("network", error))?
-                .bind(),
-        )
-        .map_err(|error| Failure::new("network", error))?;
+    let endpoint = pairing.runtime.block_on(crate::speech::bind(key, locator))?;
     pairing.endpoint = Some(endpoint.clone());
     let cancel = pairing.cancel.clone();
     let (conn, recv) = pairing.runtime.block_on(cancellable(&cancel, async {
