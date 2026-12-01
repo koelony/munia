@@ -6,7 +6,7 @@
     "statusError": "无法读取 Relay 状态。",
     "changeError": "无法更新 Relay。",
     "connect": "连接设备",
-    "connectHelp": "连接同一 Wi-Fi 后，扫描二维码或将配置粘贴到客户端。然后在下方批准设备的公开 Endpoint ID。",
+    "connectHelp": "连接同一 Wi-Fi 后扫描二维码或粘贴配置，然后在另一台设备上请求连接。",
     "connectionConfig": "连接配置",
     "qrAlt": "扫描以导入 Relay 连接",
     "qrError": "无法生成二维码，请使用下方的配置文本。",
@@ -23,7 +23,15 @@
       "running": "正在 Wi-Fi 上运行",
       "off": "已关闭",
       "error": "错误"
-    }
+    },
+    "newQr": "新二维码",
+    "advanced": "高级",
+    "copyLegacy": "复制 v1 配置",
+    "promptTitle": "允许 {{device}} 连接？",
+    "promptHelp": "允许前，请比较此代码与请求设备上显示的代码。",
+    "fingerprint": "Endpoint 指纹",
+    "deny": "拒绝",
+    "allow": "允许"
   },
   "app": {
     "name": "{{appName}}",

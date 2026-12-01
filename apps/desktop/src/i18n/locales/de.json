@@ -6,7 +6,7 @@
     "statusError": "Relay-Status konnte nicht gelesen werden.",
     "changeError": "Relay konnte nicht aktualisiert werden.",
     "connect": "Gerät verbinden",
-    "connectHelp": "Scanne im selben WLAN den QR-Code oder füge die Konfiguration in den Client ein. Bestätige unten seine öffentliche Endpoint-ID.",
+    "connectHelp": "Scanne im selben WLAN den QR-Code oder füge die Konfiguration ein. Fordere dann auf dem anderen Gerät eine Verbindung an.",
     "connectionConfig": "Verbindungskonfiguration",
     "qrAlt": "Scannen, um diese Relay-Verbindung zu importieren",
     "qrError": "QR-Code konnte nicht erstellt werden. Verwende den Konfigurationstext unten.",
@@ -23,7 +23,15 @@
       "running": "Im WLAN aktiv",
       "off": "Aus",
       "error": "Fehler"
-    }
+    },
+    "newQr": "Neuer QR-Code",
+    "advanced": "Erweitert",
+    "copyLegacy": "v1-Konfiguration kopieren",
+    "promptTitle": "Verbindung von {{device}} zulassen?",
+    "promptHelp": "Vergleiche diesen Code mit dem Code auf dem anfragenden Gerät.",
+    "fingerprint": "Endpoint-Fingerabdruck",
+    "deny": "Ablehnen",
+    "allow": "Zulassen"
   },
   "app": {
     "name": "{{appName}}",
