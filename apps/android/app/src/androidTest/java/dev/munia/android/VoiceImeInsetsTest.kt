@@ -53,8 +53,8 @@ class VoiceImeInsetsTest {
             flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         }
         val host = runner.startActivitySync(
-            Intent(context, ImeTestActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        ) as ImeTestActivity
+            Intent(context, VoiceImeTestActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        ) as VoiceImeTestActivity
         try {
             screen.waitForIdle(100, 3000)
             tapEditor(host)
@@ -98,7 +98,7 @@ class VoiceImeInsetsTest {
         assertTrue(waitForControl("Voice").performAction(AccessibilityNodeInfo.ACTION_CLICK))
     }
 
-    private fun tapEditor(host: ImeTestActivity) {
+    private fun tapEditor(host: VoiceImeTestActivity) {
         val location = IntArray(2)
         runner.runOnMainSync {
             host.editor.getLocationOnScreen(location)
@@ -117,7 +117,7 @@ class VoiceImeInsetsTest {
         }
     }
 
-    private fun setEditorType(host: ImeTestActivity, type: Int) {
+    private fun setEditorType(host: VoiceImeTestActivity, type: Int) {
         runner.runOnMainSync {
             host.editor.inputType = type
             host.getSystemService(InputMethodManager::class.java).restartInput(host.editor)
