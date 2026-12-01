@@ -12,11 +12,13 @@ missing matches and a few alternative forms. Seed metadata labels its scope,
 scheme and, for shape input, table generation. The seed supports development
 and deterministic tests. Broad typing coverage requires a separate data decision.
 
-Jyutping matches tone-marked and toneless syllables, supports multi-syllable
-segmentation, and considers initial abbreviations after complete matches.
-Explicit tones constrain results. A small, optional set of testable lazy-sound
-rules adds lower-ranked matches (for example initial `n/l`), preserving
-the raw literal. Use the same engine contract for Cangjie’s full radical codes
+Jyutping’s bundled development seed has 600 characters and 159 words and
+phrases. Lookup preserves case for literal commits and matches tone-marked or
+toneless syllables. A bounded search combines character matches across valid
+syllable splits. Complete dictionary choices lead, followed by generated
+complete choices and initial abbreviations such as `ngd` for 我哋. Partial choices
+can consume a prefix. The optional `n/l` and `ng`/zero-initial rules rank last,
+preserve explicit tones, and default off. Use the same engine contract for Cangjie’s full radical codes
 and Quick’s first/last radical codes, with a single-root character retaining its
 single code. Keep table generations distinct. Use generation 5 for the lab seed
 and keep generation 3 selectable once a corresponding table is available.
@@ -34,7 +36,11 @@ the original Unicode output, deduplicates equivalent records and writes a
 deterministic compact index of codes, choices and base rank with a versioned
 header. Generated artifacts live in a gitignored output path. Normal builds
 can use the seed without provisioning downloaded data or a Rime runtime.
-Conversion and use are offline.
+Conversion and use are offline. The Android build packages the local index
+when present and falls back to the development seed otherwise. The on-disk
+`MJL1` version stores tone-marked syllables, text and base weights in a
+deterministic UTF-8 binary index. The importer tests use original synthetic
+inputs.
 
 ## Candidate sources
 
