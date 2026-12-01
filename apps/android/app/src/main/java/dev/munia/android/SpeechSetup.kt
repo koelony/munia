@@ -8,6 +8,7 @@ import org.json.JSONObject
 import java.io.IOException
 import java.io.StringReader
 import java.io.File
+import java.util.Base64
 import java.security.SecureRandom
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 
@@ -45,16 +46,51 @@ internal data class RelayCheck(val failure: RelayFailure?, val path: String)
 
 internal const val MAX_RELAY_JSON_LENGTH = 1024
 
-internal data class RelayDevice(val locator: String, val hostEndpointId: String) {
+/** A paired Mac. [hostName] comes from a version 2 code and is only used for display. */
+internal data class RelayDevice(val locator: String, val hostEndpointId: String, val hostName: String? = null) {
+    /** Stored as version 1 data: the pairing token is never persisted. */
     fun toJson(): String = JSONObject()
         .put("version", 1).put("transport", "lan").put("locator", locator)
-        .put("hostEndpointId", hostEndpointId).toString()
+        .put("hostEndpointId", hostEndpointId).apply { hostName?.let { put("hostName", it) } }.toString()
+
+    /** The name to show for this Mac. */
+    val title: String get() = hostName ?: locator
 
     companion object {
+        fun parse(text: String): RelayDevice = RelayInvite.parse(text).device
+    }
+}
+
+/**
+ * Parsed pairing data from the Mac's Relay page. Version 1 carries the Host pin only; version 2
+ * adds a one-time [token] for request-to-connect pairing and the Mac's display name. The token
+ * lives only in memory and is wiped by [forget]; [toString] never includes it.
+ */
+internal class RelayInvite(val device: RelayDevice, token: ByteArray?) {
+    private var secret: ByteArray? = token?.copyOf()
+
+    val requestsConnection: Boolean get() = secret != null
+    val token: ByteArray get() = checkNotNull(secret) { "The pairing code was already used." }.copyOf()
+
+    fun forget() {
+        secret?.fill(0)
+        secret = null
+    }
+
+    override fun toString() = "RelayInvite(${device.locator}, token=${if (secret != null) "present" else "none"})"
+
+    companion object {
+        const val TOKEN_BYTES = 16
+        const val TOKEN_CHARS = 22
+
+        /** Unpadded base64url, the QR `pairingToken` form sent back to the Host. */
+        fun encodeToken(token: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(token)
+        private const val MAX_HOST_NAME = 64
         private val pin = Regex("[0-9a-fA-F]{64}")
         private val address = Regex("([0-9]{1,3})\\.([0-9]{1,3})\\.([0-9]{1,3})\\.([0-9]{1,3}):([0-9]{1,5})")
+        private val base64Url = Regex("[A-Za-z0-9_-]+")
 
-        fun parse(text: String): RelayDevice {
+        fun parse(text: String): RelayInvite {
             require(text.length <= MAX_RELAY_JSON_LENGTH) { "Desktop pairing data is too long." }
             val data = try {
                 readPairingFields(text)
@@ -62,8 +98,14 @@ internal data class RelayDevice(val locator: String, val hostEndpointId: String)
                 if (error !is IOException && error !is IllegalStateException) throw error
                 throw IllegalArgumentException("Use pairing details copied from Munia Desktop.")
             }
-            require(data["version"] == "1" && data["transport"] == "lan") {
-                "This build accepts version 1 LAN pairing data."
+            return fromFields(data)
+        }
+
+        /** Validates fields already read from JSON; separate so it runs in JVM unit tests. */
+        internal fun fromFields(data: Map<String, String>): RelayInvite {
+            val version = data["version"]
+            require((version == "1" || version == "2") && data["transport"] == "lan") {
+                "This build accepts version 1 or 2 LAN pairing data."
             }
             val locator = data["locator"].orEmpty()
             val parts = address.matchEntire(locator)?.groupValues?.drop(1)?.map(String::toInt)
@@ -75,7 +117,23 @@ internal data class RelayDevice(val locator: String, val hostEndpointId: String)
             }
             val endpointId = data["hostEndpointId"].orEmpty()
             require(pin.matches(endpointId)) { "The desktop Endpoint ID must contain 64 hexadecimal characters." }
-            return RelayDevice("$first.$second.$third.$fourth:$port", endpointId.lowercase())
+            val hostName = data["hostName"]?.trim()?.also {
+                require(it.length in 1..MAX_HOST_NAME && it.none(Char::isISOControl)) { "The Mac's name is invalid." }
+            }
+            val token = if (version == "2") {
+                require(hostName != null) { "This pairing code is missing the Mac's name." }
+                val encoded = data["pairingToken"].orEmpty()
+                val bytes = encoded.takeIf { it.length == TOKEN_CHARS && base64Url.matches(it) }?.let {
+                    runCatching { Base64.getUrlDecoder().decode(it) }.getOrNull()
+                }
+                // Canonical only, so re-encoding reproduces the exact string the Host issued.
+                require(bytes != null && bytes.size == TOKEN_BYTES && encodeToken(bytes) == encoded) {
+                    "This pairing code is invalid. Show a new code on your Mac."
+                }
+                bytes
+            } else null
+            val device = RelayDevice("$first.$second.$third.$fourth:$port", endpointId.lowercase(), hostName)
+            return RelayInvite(device, token).also { token?.fill(0) }
         }
 
         private fun readPairingFields(text: String): Map<String, String> =
@@ -86,7 +144,7 @@ internal data class RelayDevice(val locator: String, val hostEndpointId: String)
                     val name = reader.nextName()
                     val type = when (name) {
                         "version" -> JsonToken.NUMBER
-                        "transport", "locator", "hostEndpointId" -> JsonToken.STRING
+                        "transport", "locator", "hostEndpointId", "hostName", "pairingToken" -> JsonToken.STRING
                         else -> {
                             reader.skipValue()
                             continue
