@@ -18,10 +18,11 @@ internal enum class SpeechBackend(val title: String, val unavailable: String) {
 }
 
 internal fun VoiceRecording.status(unavailable: String): String {
-    val duration = String.format(java.util.Locale.ROOT, "%.2f s", milliseconds / 1000.0)
+    fun clock(seconds: Int) = String.format(java.util.Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60)
     val signal = if (peak < 32) " · very low input" else ""
-    val finished = if (reachedLimit) "Auto-stopped" else "Recorded"
-    return "$finished · $duration$signal. $unavailable"
+    val finished = if (reachedLimit) "Recording limit reached · ${clock(limitSeconds)}"
+        else "Recorded · ${clock((milliseconds + 500) / 1000)}"
+    return "$finished$signal. $unavailable"
 }
 
 internal class SpeechSetup(context: Context) {

@@ -23,8 +23,9 @@ internal class VoicePanel(
     private val preferences = VoicePreferences(context)
     private val colors = context.brand
     private var pending: VoiceMode? = null
-    private var deadline = 0L
-    private var warned = false
+    private var startedAt = 0L
+    private var stopAt = 0L
+    private var warnings = mutableListOf<Int>()
     private val status = context.label("", 15f, colors.ink, strong = true).apply {
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
@@ -131,11 +132,13 @@ internal class VoicePanel(
         status.setText(R.string.voice_opening)
         recording.visibility = View.VISIBLE
         stop.isEnabled = true
-        capture.start({ endsAt ->
+        capture.start({ startedAt, limitSeconds ->
             status.text = if (choice == VoiceMode.TRANSLATE) context.getString(R.string.voice_translating, language)
                 else context.getString(R.string.voice_dictating)
-            warned = false
-            deadline = endsAt
+            this.startedAt = startedAt
+            stopAt = startedAt + stopAfterMillis(limitSeconds)
+            warnings = deadlineWarnings(limitSeconds).toMutableList()
+            view.keepScreenOn = true
             tick.run()
         }) { result ->
             result.fold(
@@ -147,22 +150,24 @@ internal class VoicePanel(
 
     private val tick = object : Runnable {
         override fun run() {
-            val left = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0)
-            val seconds = ((left + 999) / 1000).toInt()
+            val now = SystemClock.elapsedRealtime()
+            val elapsed = ((now - startedAt) / 1000).toInt()
             timer.visibility = View.VISIBLE
-            timer.text = if (seconds <= 5) context.getString(R.string.voice_remaining, seconds)
-                else context.getString(R.string.voice_elapsed, MAX_RECORDING_SECONDS - seconds)
-            if (seconds <= 5 && !warned) {
-                warned = true
-                status.setText(R.string.voice_auto_stop_warning)
+            timer.text = context.getString(R.string.voice_elapsed, elapsed / 60, elapsed % 60)
+            val remaining = ((stopAt - now + 999) / 1000).toInt()
+            val due = warnings.firstOrNull { remaining <= it }
+            if (due != null) {
+                warnings.removeAll { it >= due }
+                status.text = context.resources.getQuantityString(R.plurals.voice_deadline_warning, due, due)
             }
-            if (left > 0) timer.postDelayed(this, (left - 1) % 1000 + 1)
+            if (now < stopAt) timer.postDelayed(this, 1000 - (now - startedAt) % 1000)
         }
     }
 
     private fun endTimer() {
         timer.removeCallbacks(tick)
         timer.visibility = View.GONE
+        view.keepScreenOn = false
     }
 
     fun discard() {
