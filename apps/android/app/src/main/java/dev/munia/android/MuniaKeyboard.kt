@@ -18,9 +18,14 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 
 class MuniaKeyboard : InputMethodService() {
-    private val capture = Capture()
+    private lateinit var capture: Capture
     private var panel: VoicePanel? = null
     private var voiceAllowed = false
+
+    override fun onCreate() {
+        super.onCreate()
+        capture = Capture(this)
+    }
 
     override fun onCreateInputView(): View = keyboard()
 

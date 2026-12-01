@@ -34,7 +34,7 @@ class MainActivity : Activity() {
     private enum class Screen { HOME, SETTINGS, ABOUT, SPEECH, LANGUAGES, GUIDES, DICTATE_GUIDE, TRANSLATE_GUIDE }
     private var screen = Screen.HOME
     private lateinit var setup: SpeechSetup
-    private val capture = Capture()
+    private lateinit var capture: Capture
     private lateinit var preferences: VoicePreferences
     private var voicePanel: VoicePanel? = null
     private var backRegistered = false
@@ -70,6 +70,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        capture = Capture(this)
         setup = SpeechSetup(this)
         preferences = VoicePreferences(this)
         draft = savedInstanceState?.getString("draft").orEmpty()
