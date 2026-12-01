@@ -50,6 +50,8 @@ internal class CandidateLearning(
 
     fun reset() = update(emptyMap())
 
+    fun invalidate() { cache = null }
+
     private fun current() = cache ?: load().also { cache = it }
 
     private fun update(entries: Map<String, LearnedCount>) {
