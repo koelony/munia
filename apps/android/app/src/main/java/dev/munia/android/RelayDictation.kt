@@ -36,6 +36,10 @@ internal class RelayDictation(
 
     private val current get() = sessions.last()
 
+    init {
+        MuniaLog.i("Relay transport: $RELAY_TRANSPORT_NOTE")
+    }
+
     /** The next chunk to arrive ends the current session; later chunks start a new one. */
     fun rollover() {
         rolloverPending = true
