@@ -40,6 +40,13 @@ internal class VoicePanel(
     /** Increments whenever a take or Relay job is superseded, so stale results are ignored. */
     private var job = 0
     private var sending = false
+    private var dictation: RelayDictation? = null
+    private var sessionStartedAt = 0L
+    private var hinted = false
+    private var recordedMs = 0L
+    private var insertedAny = false
+    /** In-app Relay text across sessions; the keyboard inserts instead. */
+    private val transcript = mutableListOf<String>()
     private val preferences = VoicePreferences(context)
     private val colors = context.brand
     private var pending: VoiceMode? = null
@@ -201,9 +208,9 @@ internal class VoicePanel(
         val relay = setup.relay.takeIf { choice == VoiceMode.DICTATE && setup.backend == SpeechBackend.RELAY }
         val unavailable = if (choice == VoiceMode.TRANSLATE) "Translation is not connected yet."
             else setup.backend.unavailable
-        val limit = if (relay != null) RELAY_HOST_MAX_SECONDS else RECORDING_LIMIT_SECONDS
+        val limit = if (relay != null) ChunkPolicy.MAX_RECORDING_SECONDS else RECORDING_LIMIT_SECONDS
         MuniaLog.i("$choice start: surface=${if (openSetup != null) "keyboard" else "app"} " +
-            "backend=${if (relay != null) "RELAY" else setup.backend} limit=${limit}s")
+            "backend=${if (relay != null) "RELAY chunked" else setup.backend}")
         val token = ++job
         ready.visibility = View.GONE
         accessory?.visibility = View.GONE
@@ -218,23 +225,53 @@ internal class VoicePanel(
         recording.visibility = View.VISIBLE
         stop.isEnabled = true
         view.keepScreenOn = true
-        capture.start(limit, { startedAt, limitSeconds ->
-            headline.text = if (choice == VoiceMode.TRANSLATE) context.getString(R.string.voice_translating, language)
-                else context.getString(R.string.voice_dictating)
+        val dictating = if (choice == VoiceMode.TRANSLATE) context.getString(R.string.voice_translating, language)
+            else context.getString(R.string.voice_dictating)
+        val onStarted = { startedAt: Long, limitSeconds: Int ->
+            headline.text = dictating
             this.startedAt = startedAt
+            sessionStartedAt = startedAt
+            hinted = false
             stopAt = startedAt + stopAfterMillis(limitSeconds)
-            warnings = deadlineWarnings(limitSeconds).toMutableList()
+            // Long Relay dictation has no visible limit; only single takes get deadline notices.
+            warnings = if (relay != null) mutableListOf() else deadlineWarnings(limitSeconds).toMutableList()
             tick.run()
-        }, meter::push) { result ->
+        }
+        if (relay != null) {
+            transcript.clear()
+            insertedAny = false
+            recordedMs = 0
+            val session = RelayDictation(context, relay, dictationListener(relay, token, dictating))
+            dictation = session
+            capture.start(limit, Chunker(), { piece ->
+                recordedMs = piece.endMs
+                session.chunk(piece)
+            }, onStarted, meter::push) { result ->
+                if (token != job) return@start
+                result.fold(
+                    { take ->
+                        MuniaLog.i("Take finished: ${take.milliseconds} ms in chunks, lowInput=${take.lowInput}")
+                        sending = true
+                        session.recordingEnded()
+                        if (sending) busy(context.getString(R.string.relay_finishing))
+                    },
+                    {
+                        MuniaLog.i("Take failed: ${it.javaClass.simpleName}")
+                        session.cancel()
+                        dictation = null
+                        idle("Recording stopped", it.message ?: "Recording failed. Try again.", error = true)
+                    },
+                )
+            }
+            return
+        }
+        capture.start(limit, onStarted, meter::push) { result ->
             result.fold(
                 { take ->
                     MuniaLog.i("Take finished: ${take.milliseconds} ms, ${take.file?.length() ?: 0} bytes, " +
                         "limit=${take.reachedLimit} lowInput=${take.lowInput}")
-                    if (relay != null && token == job) send(take, relay, token)
-                    else {
-                        take.file?.delete()
-                        idle(take.summary, notes(take, unavailable))
-                    }
+                    take.file?.delete()
+                    idle(take.summary, notes(take, unavailable))
                 },
                 {
                     MuniaLog.i("Take failed: ${it.javaClass.simpleName}")
@@ -244,40 +281,67 @@ internal class VoicePanel(
         }
     }
 
-    /** Sends one finished take to the paired Mac and shows or inserts its real transcript. */
-    private fun send(take: VoiceRecording, device: RelayDevice, token: Int) {
-        val file = take.file ?: return idle("Recording stopped", "The recording file is missing.", error = true)
-        val length = clock((take.milliseconds + 500) / 1000)
-        if (relayRejection(take.milliseconds, file.length()) != null) {
-            MuniaLog.i("Relay request refused locally: ${take.milliseconds} ms, ${file.length()} bytes over the Host limit")
-            file.delete()
-            return idle("Too long for Relay · $length",
-                "The Mac accepts up to ${clock(RELAY_HOST_MAX_SECONDS)} per request. Nothing was sent.", error = true)
+    /** Shows chunk progress while recording and commits each session's text when it is ready. */
+    private fun dictationListener(device: RelayDevice, token: Int, dictating: String) = object : RelayDictation.Listener {
+        override fun progress(done: Int, pending: Int) {
+            if (token != job) return
+            val line = when {
+                pending > 0 -> context.resources.getQuantityString(R.plurals.relay_parts_pending, pending, pending)
+                done > 0 -> context.resources.getQuantityString(R.plurals.relay_parts_done, done, done)
+                else -> ""
+            }
+            if (capture.active) {
+                detail.setTextColor(colors.soft)
+                detail.text = line
+                detail.visibility = if (line.isEmpty()) View.GONE else View.VISIBLE
+            } else if (sending && pending > 0) {
+                busy(context.getString(R.string.relay_finishing))
+                detail.text = line
+                detail.visibility = View.VISIBLE
+            }
         }
-        sending = true
-        busy(context.getString(R.string.relay_connecting))
-        RelayClient.transcribe(context, device, file) { event ->
-            if (token != job) return@transcribe
-            when (event) {
-                RelayEvent.Connecting -> busy(context.getString(R.string.relay_connecting))
-                RelayEvent.Sending -> busy(context.getString(R.string.relay_transcribing))
-                is RelayEvent.Connected -> Unit
-                is RelayEvent.Transcript -> {
-                    sending = false
-                    remember(device, RelayCheck(null, event.path))
-                    val text = event.text.trim()
-                    MuniaLog.i("Dictate result: ${text.length} chars, inserted=${insert != null && text.isNotEmpty()}")
-                    when {
-                        text.isEmpty() -> idle("No speech recognised · $length", "The Mac returned no text. Nothing was inserted.")
-                        insert?.invoke(text) == true -> idle("Inserted · $length", "Transcribed on the Mac over Relay.")
-                        insert != null -> idle("Transcribed · $length", "The text field closed, so nothing was inserted.")
-                        else -> idle("Transcribed · $length", text, transcript = true)
+
+        override fun commit(text: String, gaps: List<Pair<ChunkSpan, RelayFailure>>, last: Boolean) {
+            if (token != job) return
+            val inserted = text.isNotBlank() && insert?.invoke(text) == true
+            if (inserted) insertedAny = true
+            if (text.isNotBlank() && insert == null) transcript.add(text)
+            gaps.firstOrNull { it.second == RelayFailure.NOT_APPROVED }?.let { remember(device, RelayCheck(it.second, "")) }
+            if (text.isNotBlank()) remember(device, RelayCheck(null, "direct"))
+            MuniaLog.i("Dictation commit: ${text.length} chars, gaps=${gaps.size}, last=$last, inserted=$inserted")
+            val gapNote = gaps.takeIf { it.isNotEmpty() }?.let { list ->
+                "Couldn't transcribe ${list.joinToString { it.first.label() }}: ${list.first().second.title()}."
+            }
+            if (!last) {
+                // A 15-minute session rolled over: its text is in, recording continues.
+                headline.text = dictating
+                detail.setTextColor(if (gapNote != null) colors.redText else colors.soft)
+                detail.text = gapNote ?: context.getString(R.string.relay_part_inserted)
+                detail.visibility = View.VISIBLE
+                return
+            }
+            sending = false
+            dictation = null
+            val length = clock(((recordedMs + 500) / 1000).toInt())
+            if (insert != null) {
+                when {
+                    !insertedAny && gaps.isNotEmpty() -> gaps.first().second.let {
+                        idle(it.title(), "${it.advice(device.locator)} Nothing was inserted.", error = true)
                     }
+                    gapNote != null -> idle("Inserted with a gap · $length", gapNote, error = true)
+                    insertedAny -> idle("Inserted · $length", "Transcribed on the Mac over Relay.")
+                    text.isNotBlank() -> idle("Transcribed · $length", "The text field closed, so nothing was inserted.")
+                    else -> idle("No speech recognised · $length", "The Mac returned no text. Nothing was inserted.")
                 }
-                is RelayEvent.Failed -> {
-                    sending = false
-                    if (event.failure == RelayFailure.NOT_APPROVED) remember(device, RelayCheck(event.failure, ""))
-                    idle(event.failure.title(), event.failure.advice(device.locator), error = true)
+            } else {
+                val all = stitch(transcript)
+                when {
+                    all.isBlank() && gaps.isNotEmpty() -> gaps.first().second.let {
+                        idle(it.title(), it.advice(device.locator), error = true)
+                    }
+                    gapNote != null -> idle("Transcribed with a gap · $length", "$gapNote\n$all", error = true)
+                    all.isNotBlank() -> idle("Transcribed · $length", all, transcript = true)
+                    else -> idle("No speech recognised · $length", "The Mac returned no text.")
                 }
             }
         }
@@ -330,6 +394,23 @@ internal class VoicePanel(
                 headline.text = context.resources.getQuantityString(R.plurals.voice_deadline_warning, due, due)
                 headline.setTextColor(colors.warning)
             }
+            dictation?.let { session ->
+                val inSession = now - sessionStartedAt
+                if (!hinted && inSession >= ChunkPolicy.SESSION_HINT_SECONDS * 1000L) {
+                    hinted = true
+                    headline.setText(R.string.relay_session_hint)
+                    headline.setTextColor(colors.warning)
+                }
+                if (inSession >= ChunkPolicy.SESSION_SECONDS * 1000L) {
+                    MuniaLog.i("Dictation session rollover at ${clock(((now - startedAt) / 1000).toInt())}")
+                    session.rollover()
+                    capture.cut()
+                    sessionStartedAt = now
+                    hinted = false
+                    headline.setText(R.string.voice_dictating)
+                    headline.setTextColor(colors.ink)
+                }
+            }
             if (now < stopAt) timer.postDelayed(this, 1000 - (now - startedAt) % 1000)
         }
     }
@@ -341,8 +422,10 @@ internal class VoicePanel(
 
     fun discard() {
         job++
+        dictation?.cancel()
+        dictation = null
         if (sending) {
-            // The request may still finish on the Mac, but its text must not reach a later field.
+            // Requests may still finish on the Mac, but their text must not reach a later field.
             sending = false
             idle()
         }

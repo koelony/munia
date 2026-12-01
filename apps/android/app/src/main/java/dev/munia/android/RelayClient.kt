@@ -6,11 +6,11 @@ import android.os.Looper
 import java.io.File
 import java.util.concurrent.Executors
 
-/**
- * The longest take the current Munia Relay Host accepts in one request
- * (`MAX_PCM_BYTES` in the Host's `relay_wav.rs`). Raise it only with the Host.
- */
-internal const val RELAY_HOST_MAX_SECONDS = 15
+/** The longest WAV the Munia Relay Host accepts in one request. Chunks stay at 28 s or less. */
+internal const val RELAY_HOST_MAX_SECONDS = 30
+
+/** The Host's per-request WAV cap, header included: 30 s of 16 kHz mono PCM16. */
+internal const val RELAY_HOST_MAX_WAV_BYTES = 960_044
 
 /** KoelRelay frames carry at most 1 MiB (`MAX_PAYLOAD_BYTES`). */
 internal const val RELAY_MAX_REQUEST_BYTES = 1024 * 1024
@@ -23,9 +23,10 @@ internal sealed interface RelayEvent {
     data class Failed(val failure: RelayFailure) : RelayEvent
 }
 
-/** Why a take cannot go to the Host as one request, or null when it fits. */
+/** Why a chunk cannot go to the Host as one request, or null when it fits. */
 internal fun relayRejection(milliseconds: Int, bytes: Long): RelayFailure? =
-    if (milliseconds > RELAY_HOST_MAX_SECONDS * 1000 || bytes > RELAY_MAX_REQUEST_BYTES) RelayFailure.TOO_LARGE else null
+    if (milliseconds > RELAY_HOST_MAX_SECONDS * 1000 || bytes > RELAY_HOST_MAX_WAV_BYTES ||
+        bytes > RELAY_MAX_REQUEST_BYTES) RelayFailure.TOO_LARGE else null
 
 /**
  * Runs one Relay job at a time on a background thread and reports [RelayEvent]s on the main
@@ -37,16 +38,19 @@ internal object RelayClient {
 
     /** Authenticates the Host and waits for admission without sending audio. */
     fun check(context: Context, device: RelayDevice, onEvent: (RelayEvent) -> Unit) =
-        run(context, device, null, onEvent)
+        run(context, device, null, onEvent = onEvent)
 
     /**
-     * Sends [wave] as one request and deletes it once read. The file is deleted even when the
-     * job fails or the caller has gone away.
+     * Sends [wave] as one request. Jobs run one at a time in submission order, so chunks reach the
+     * Mac in recording order. The file is deleted once read unless [keepFile] is set, in which case
+     * the caller deletes it (for example after a retry); a file deleted before its turn fails the
+     * job without sending anything.
      */
-    fun transcribe(context: Context, device: RelayDevice, wave: File, onEvent: (RelayEvent) -> Unit) =
-        run(context, device, wave, onEvent)
+    fun transcribe(context: Context, device: RelayDevice, wave: File, keepFile: Boolean = false,
+        onEvent: (RelayEvent) -> Unit) = run(context, device, wave, keepFile, onEvent)
 
-    private fun run(context: Context, device: RelayDevice, wave: File?, onEvent: (RelayEvent) -> Unit) {
+    private fun run(context: Context, device: RelayDevice, wave: File?, keepFile: Boolean = false,
+        onEvent: (RelayEvent) -> Unit) {
         val app = context.applicationContext
         worker.execute {
             val bytes = try {
@@ -54,7 +58,7 @@ internal object RelayClient {
             } catch (_: Exception) {
                 null
             } finally {
-                wave?.delete()
+                if (!keepFile) wave?.delete()
             }
             if (wave != null && bytes == null) return@execute post(onEvent, RelayEvent.Failed(RelayFailure.OTHER))
             if (!RelayNative.available) return@execute post(onEvent, RelayEvent.Failed(RelayFailure.UNAVAILABLE))
