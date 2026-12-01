@@ -13,8 +13,8 @@ import java.security.SecureRandom
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 
 internal enum class SpeechBackend(val title: String, val unavailable: String) {
-    LOCAL("On-device Whisper", "On-device transcription is not connected yet."),
-    RELAY("Relay devices", "No Relay device is paired. Scan the code on the Mac's Relay page in Settings › Speech setup.");
+    LOCAL("On-device Whisper", "Speech isn't set up. Pair your Mac in Settings › Speech setup to get text."),
+    RELAY("Relay devices", "Dictate sends speech to the paired Mac.");
 
 }
 
