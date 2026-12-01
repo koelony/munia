@@ -7,16 +7,10 @@ import java.io.InputStream
 
 internal object JyutpingLexicon {
     private const val MAGIC = 0x4d4a4c31  // MJL1
-    private val reading = Regex("[a-z]{1,7}[1-6]( [a-z]{1,7}[1-6])*")
-
-    fun load(assets: AssetManager): TypingDictionary {
-        val local = try {
-            assets.open("jyutping.mjl").use(::readIndex)
-        } catch (_: IOException) {
-            null
-        }
-        return if (local != null) TypingDictionary(local, imported = true)
-        else TypingDictionary(seed(assets), imported = false)
+    fun loadLocal(assets: AssetManager): TypingDictionary? = try {
+        TypingDictionary(assets.open("jyutping.mjl").use(::readIndex), imported = true)
+    } catch (_: IOException) {
+        null
     }
 
     fun seed(assets: AssetManager): List<LexiconEntry> =
@@ -30,13 +24,37 @@ internal object JyutpingLexicon {
     fun readIndex(stream: InputStream): List<LexiconEntry> {
         val input = DataInputStream(stream.buffered())
         if (input.readInt() != MAGIC) throw IOException("Unsupported Jyutping index")
-        return input.readLexiconEntries(reading::matches)
+        return input.readLexiconEntries(::validReading)
+    }
+
+    private fun validReading(code: String): Boolean {
+        var letters = 0
+        var needsSpace = false
+        for (char in code) {
+            when {
+                needsSpace && char == ' ' -> needsSpace = false
+                needsSpace -> return false
+                char in 'a'..'z' -> if (++letters > 7) return false
+                char in '1'..'6' && letters > 0 -> {
+                    letters = 0
+                    needsSpace = true
+                }
+                else -> return false
+            }
+        }
+        return needsSpace
     }
 }
 
 internal fun DataInputStream.readLexiconEntries(validCode: (String) -> Boolean): List<LexiconEntry> {
     val count = readInt()
     if (count !in 1..2_000_000) throw IOException("Invalid lexicon index count")
+    var buffer = ByteArray(128)
+    fun readString(length: Int): String {
+        if (length > buffer.size) buffer = ByteArray(length)
+        readFully(buffer, 0, length)
+        return String(buffer, 0, length, Charsets.UTF_8)
+    }
     return List(count) {
         val codeLength = readUnsignedShort()
         val textLength = readUnsignedShort()
@@ -49,6 +67,3 @@ internal fun DataInputStream.readLexiconEntries(validCode: (String) -> Boolean):
         if (read() != -1) throw IOException("Unexpected bytes after lexicon index")
     }
 }
-
-private fun DataInputStream.readString(length: Int): String =
-    ByteArray(length).also { readFully(it) }.toString(Charsets.UTF_8)
