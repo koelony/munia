@@ -6,17 +6,20 @@
 //! `kind:` prefix that Kotlin maps to user-facing states. Audio, transcripts and keys are never
 //! logged.
 
+mod pair;
+
 use std::{
     net::SocketAddr,
     panic::{AssertUnwindSafe, catch_unwind},
-    sync::Mutex,
+    sync::{Arc, Mutex},
 };
 
 use jni::{
     JNIEnv,
     objects::{GlobalRef, JByteArray, JClass, JObject, JString},
-    sys::{jlong, jstring},
+    sys::{jbyteArray, jlong, jstring},
 };
+use tokio::sync::Notify;
 use koel_relay::{EndpointAddr, EndpointId, Error, Node, Path, SecretKey, Session, Transport};
 
 const EXCEPTION: &str = "dev/munia/android/RelayException";
@@ -24,13 +27,13 @@ const EXCEPTION: &str = "dev/munia/android/RelayException";
 static APP_CONTEXT: Mutex<Option<GlobalRef>> = Mutex::new(None);
 
 /// A failure with a stable kind for Kotlin and a short detail for diagnostics.
-struct Failure {
+pub(crate) struct Failure {
     kind: &'static str,
     detail: String,
 }
 
 impl Failure {
-    fn new(kind: &'static str, detail: impl ToString) -> Self {
+    pub(crate) fn new(kind: &'static str, detail: impl ToString) -> Self {
         Self { kind, detail: detail.to_string() }
     }
 
@@ -224,6 +227,95 @@ extern "system" fn Java_dev_munia_android_RelayNative_close(
         if handle != 0 {
             // SAFETY: see `link`; ownership returns here exactly once.
             drop(unsafe { Box::from_raw(handle as *mut Link) });
+        }
+        Ok(())
+    })
+}
+
+// Request-to-connect pairing. A cancel token outlives its pairing so the UI thread can cancel
+// without touching the worker's handle.
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_munia_android_RelayNative_pairToken(mut env: JNIEnv, _class: JClass) -> jlong {
+    guarded(&mut env, 0, |_| Ok(Arc::into_raw(Arc::new(Notify::new())) as jlong))
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_munia_android_RelayNative_pairCancel(mut env: JNIEnv, _class: JClass, token: jlong) {
+    guarded(&mut env, (), |_| {
+        // SAFETY: Kotlin passes a live token from `pairToken` until `pairDropToken`.
+        if let Some(notify) = unsafe { (token as *const Notify).as_ref() } {
+            notify.notify_one();
+        }
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_munia_android_RelayNative_pairDropToken(mut env: JNIEnv, _class: JClass, token: jlong) {
+    guarded(&mut env, (), |_| {
+        if token != 0 {
+            // SAFETY: ownership of the `pairToken` reference returns here exactly once.
+            drop(unsafe { Arc::from_raw(token as *const Notify) });
+        }
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_munia_android_RelayNative_pairOpen(
+    mut env: JNIEnv,
+    _class: JClass,
+    token: jlong,
+    seed: JByteArray,
+    host: JString,
+    locator: JString,
+    request: JByteArray,
+) -> jlong {
+    guarded(&mut env, 0, |env| {
+        let key = secret(env, &seed)?;
+        let host: EndpointId = String::from(env.get_string(&host)?)
+            .parse()
+            .map_err(|error| Failure::new("invalid-pairing", error))?;
+        let locator: SocketAddr = String::from(env.get_string(&locator)?)
+            .parse()
+            .map_err(|error| Failure::new("invalid-pairing", error))?;
+        let request = env.convert_byte_array(&request)?;
+        let notify = token as *const Notify;
+        if notify.is_null() {
+            return Err(Failure::new("internal", "no cancel token"));
+        }
+        // SAFETY: the token is live (see `pairCancel`); take one more strong reference.
+        let cancel = unsafe {
+            Arc::increment_strong_count(notify);
+            Arc::from_raw(notify)
+        };
+        let pairing = pair::open(cancel, key, host, locator, &request)?;
+        Ok(Box::into_raw(Box::new(pairing)) as jlong)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_munia_android_RelayNative_pairAwait(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jbyteArray {
+    guarded(&mut env, std::ptr::null_mut(), |env| {
+        // SAFETY: Kotlin passes a live `pairOpen` handle from its worker thread only.
+        let pairing = unsafe { (handle as *mut pair::Pairing).as_mut() }
+            .ok_or_else(|| Failure::new("closed", "no pairing"))?;
+        let reply = pair::await_reply(pairing)?;
+        Ok(env.byte_array_from_slice(&reply)?.into_raw())
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_munia_android_RelayNative_pairClose(mut env: JNIEnv, _class: JClass, handle: jlong) {
+    guarded(&mut env, (), |_| {
+        if handle != 0 {
+            // SAFETY: ownership of the `pairOpen` handle returns here exactly once.
+            drop(unsafe { Box::from_raw(handle as *mut pair::Pairing) });
         }
         Ok(())
     })

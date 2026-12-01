@@ -27,6 +27,16 @@ internal object RelayNative {
     @JvmStatic external fun path(handle: Long): String
     @JvmStatic external fun request(handle: Long, wave: ByteArray): String
     @JvmStatic external fun close(handle: Long)
+
+    // Request-to-connect pairing (protocol 2). A cancel token may be cancelled from any thread and
+    // is dropped once with pairDropToken; a pairOpen handle is used on one worker thread and closed
+    // once with pairClose.
+    @JvmStatic external fun pairToken(): Long
+    @JvmStatic external fun pairCancel(token: Long)
+    @JvmStatic external fun pairDropToken(token: Long)
+    @JvmStatic external fun pairOpen(token: Long, seed: ByteArray, host: String, locator: String, request: ByteArray): Long
+    @JvmStatic external fun pairAwait(handle: Long): ByteArray
+    @JvmStatic external fun pairClose(handle: Long)
 }
 
 /** Thrown by the bridge as `kind: detail`; [kind] is one of the values in [RelayFailure]. */
@@ -55,7 +65,7 @@ internal enum class RelayFailure(val kind: String) {
     }
 
     fun advice(locator: String): String = when (this) {
-        NOT_APPROVED -> "Approve this phone's Endpoint ID on the Mac's Relay page, then try again."
+        NOT_APPROVED -> "Scan the Mac's current Relay code to request approval, or approve this phone's Endpoint ID under Advanced."
         UNREACHABLE -> "Check that the phone and Mac are on the same Wi-Fi and Munia Relay is running at $locator."
         TIMEOUT -> "Check that the phone and Mac are on the same Wi-Fi and Munia Relay is running at $locator, then try again."
         BUSY -> "Another device is using the Mac. Try again shortly."
