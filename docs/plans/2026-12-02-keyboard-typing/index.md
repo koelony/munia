@@ -46,6 +46,7 @@ Status: draft (2026-12-02)
 | [Dictionary data](data.md) | Development seed, importer, table versions and source licences |
 | [Typing settings](settings.md) | Enabled layouts, defaults, feedback and dictionary status |
 | [Local learning](learning.md) | Opt-in frequency ranking, storage and sensitive editor boundaries |
+| [Keyboard accessibility](accessibility.md) | Spoken key meanings, touch targets, motion and contrast |
 | [Verification](verification.md) | JVM fixtures, editor and accessibility checks, and offline coverage |
 | [Wireframes](wireframes.html) | Phone-width states and interaction annotations |
 
