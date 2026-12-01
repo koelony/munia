@@ -47,3 +47,17 @@ The settings page also exposes the Cangjie/Quick generation. A field’s forced
 layout, a symbol page and a visit to Voice leave the saved layout alone. Use the
 configured enabled default when a saved layout is unavailable, falling back to
 English. Keep English available for required manual fields.
+
+## Physical keyboards
+
+A visible hardware keyboard keeps the software input view hidden. In a Chinese
+layout the IME uses the same engine and editor rules, with a single numbered
+candidate strip while there is composition or a follow-up. Shift+Space switches
+between enabled English and the last enabled Chinese layout. Ordinary English
+keys and application shortcuts go through to the editor.
+
+In Chinese mode, Space selects the first candidate and 1–9 select by number.
+Enter confirms the raw text, Escape cancels, and Backspace edits the composition.
+In the absence of candidates, Space finishes the raw input and adds a space.
+Password and other restricted editors retain direct input, and the existing
+learning rules apply to physical selections.

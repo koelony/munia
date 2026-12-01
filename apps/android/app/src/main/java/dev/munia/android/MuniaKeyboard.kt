@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
 import android.text.InputType
 import android.view.ContextThemeWrapper
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
@@ -21,6 +22,10 @@ class MuniaKeyboard : InputMethodService() {
     private var keyboardRoot: LinearLayout? = null
     private var typing: TypingInput? = null
     private var typingView: TypingKeyboardView? = null
+    private val hardwareTyping = HardwareTyping()
+    private var hardwareStripShown = false
+    private var hardwareStrip: View? = null
+    private val hardwareStripLocation = IntArray(2)
     private val typingSettings by lazy { TypingSettingsBridge(this) }
     private val composition by lazy { TypingCompositionController(application as MuniaApp, typingSettings) }
     private val layoutMenu by lazy { KeyboardLayoutMenu(typingSettings) }
@@ -33,47 +38,86 @@ class MuniaKeyboard : InputMethodService() {
     }
 
     override fun onCreateInputView(): View = FrameLayout(this).apply {
-        fun applyInsets(insets: WindowInsets?) {
-            val bars = WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout()
-            val bottomTypes = bars or WindowInsets.Type.mandatorySystemGestures()
-            val nav = insets?.getInsets(bars)
-            val dispatchedBottom = insets?.getInsets(bottomTypes)?.bottom ?: 0
-            // Window metrics can already reflect a new navigation bar while the attached view
-            // is still receiving insets from the previous navigation mode.
-            val windowBottom = window?.window?.windowManager?.currentWindowMetrics
-                ?.windowInsets?.getInsets(bottomTypes)?.bottom ?: 0
-            setPadding(context.dp(14) + (nav?.left ?: 0), context.dp(6),
-                context.dp(14) + (nav?.right ?: 0), context.dp(8) + maxOf(dispatchedBottom, windowBottom))
+        val compact = isLandscape()
+        val top = dp(if (compact) 2 else 6)
+        val bottom = dp(if (compact) 2 else 8)
+        setPadding(dp(14), top, dp(14), bottom)
+        val content = column()
+        keyboardRoot = content
+        addView(content, FrameLayout.LayoutParams(-1, -2))
+        fun updateInsets(insets: WindowInsets) {
+            val previousPadding = paddingTop + paddingBottom
+            applyKeyboardInsets(this, insets, top, bottom)
+            if (isLandscape() && state.mode != KeyboardMode.VOICE && keyboardRoot === content &&
+                previousPadding != paddingTop + paddingBottom) renderKeyboard()
         }
-
-        // The frame owns the safe area across editor sessions. Seed it when the window already
-        // has insets and request the first dispatch even if the frame is attached after it.
         setOnApplyWindowInsetsListener { _, insets ->
-            applyInsets(insets)
+            updateInsets(insets)
             insets
         }
-        applyInsets(window?.window?.decorView?.rootWindowInsets)
+        window?.window?.decorView?.rootWindowInsets?.let(::updateInsets)
         addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: View) {
-                view.rootWindowInsets?.let(::applyInsets)
+                view.rootWindowInsets?.let(::updateInsets)
                 view.requestApplyInsets()
             }
-
             override fun onViewDetachedFromWindow(view: View) = Unit
         })
-        addView(column().also { keyboardRoot = it }, FrameLayout.LayoutParams(-1, -2))
         renderKeyboard()
+    }
+
+    override fun onCreateCandidatesView(): View? {
+        if (!hasHardwareKeyboard()) return null
+        val context = ContextThemeWrapper(withVoiceAppearance(), R.style.Theme_Munia)
+        val strip = context.row()
+        composition.bindHardware(context, strip, TypingFeedback(typingSettings.options))
+        return context.column().apply {
+            setBackgroundColor(context.brand.surface)
+            setPadding(dp(14), dp(2), dp(14), dp(2))
+            setOnApplyWindowInsetsListener { view, insets ->
+                applyKeyboardInsets(view, insets, dp(2), dp(2))
+                insets
+            }
+            addView(strip, LinearLayout.LayoutParams(-1, dp(MIN_TOUCH_DP)))
+            hardwareStrip = this
+        }
+    }
+
+    override fun onComputeInsets(outInsets: Insets) {
+        super.onComputeInsets(outInsets)
+        val strip = hardwareStrip ?: return
+        if (!hardwareStripShown || !strip.isShown) return
+        // The input frame is hidden in a candidates-only window. Expose the strip for touch.
+        strip.getLocationInWindow(hardwareStripLocation)
+        val (left, top) = hardwareStripLocation
+        outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+        outInsets.touchableRegion.set(left, top, left + strip.width, top + strip.height)
+    }
+
+    private fun applyKeyboardInsets(view: View, insets: WindowInsets, top: Int, bottom: Int) {
+        val nav = insets.getInsets(WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout())
+        val gestures = insets.getInsets(WindowInsets.Type.mandatorySystemGestures())
+        // The attached view can still report the previous navigation mode on its first layout.
+        val bottomTypes = WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout() or
+            WindowInsets.Type.mandatorySystemGestures()
+        val windowBottom = window?.window?.windowManager?.currentWindowMetrics
+            ?.windowInsets?.getInsets(bottomTypes)?.bottom ?: 0
+        view.setPadding(dp(14) + nav.left, top, dp(14) + nav.right, bottom + maxOf(nav.bottom, gestures.bottom, windowBottom))
     }
 
     override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
         super.onStartInput(info, restarting)
-        endEditorSession()
-        state = typingSettings.reload()
+        endEditorSession(finishComposition = restarting)
+        startEditorSession(info)
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        endEditorSession()
+        if (typing == null) startEditorSession(info)
+        renderKeyboard()
+    }
+
+    private fun startEditorSession(info: EditorInfo?) {
         state = typingSettings.reload()
         val editor = KeyboardEditor.from(info?.inputType ?: InputType.TYPE_NULL, info?.imeOptions ?: 0,
             info?.actionLabel?.toString(), info?.actionId ?: 0, info?.privateImeOptions)
@@ -84,7 +128,6 @@ class MuniaKeyboard : InputMethodService() {
         }
         if (state.mode == KeyboardMode.ENGLISH) typing?.refreshCaps()
         startComposition()
-        renderKeyboard()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -95,6 +138,16 @@ class MuniaKeyboard : InputMethodService() {
     override fun onFinishInput() {
         endEditorSession(finishComposition = true)
         super.onFinishInput()
+    }
+
+    override fun onFinishCandidatesView(finishingInput: Boolean) {
+        super.onFinishCandidatesView(finishingInput)
+        if (!finishingInput && hardwareStripShown) {
+            hardwareStripShown = false
+            composition.close(finish = false)
+            typing?.composition = null
+            startComposition()
+        }
     }
 
     override fun onUpdateSelection(
@@ -113,10 +166,30 @@ class MuniaKeyboard : InputMethodService() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         layoutMenu.dismiss()
+        composition.detachHardware()
+        hardwareStrip = null
+        hardwareStripShown = false
         composition.dismissLookup()
         typingView?.dismissPopups()
         panel?.discard()
         super.onConfigurationChanged(newConfig)
+    }
+
+    override fun onEvaluateInputViewShown() = super.onEvaluateInputViewShown() && !hasHardwareKeyboard()
+
+    private fun hasHardwareKeyboard(): Boolean = resources.configuration.let {
+        it.keyboard == Configuration.KEYBOARD_QWERTY &&
+            it.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
+    }
+
+    private fun isLandscape() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    private fun updateHardwareStrip() {
+        val show = hasHardwareKeyboard() && composition.hasHardwareContent
+        if (show != hardwareStripShown) {
+            hardwareStripShown = show
+            setCandidatesViewShown(show)
+        }
     }
 
     override fun onEvaluateFullscreenMode(): Boolean = false
@@ -129,11 +202,13 @@ class MuniaKeyboard : InputMethodService() {
     }
 
     private fun startComposition() {
-        typing?.let { composition.start(state, it) { currentInputConnection } }
+        typing?.let { composition.start(state, it, { currentInputConnection }, ::updateHardwareStrip) }
     }
 
     private fun endEditorSession(finishComposition: Boolean = false) {
         composition.close(finishComposition)
+        updateHardwareStrip()
+        hardwareTyping.editorChanged()
         layoutMenu.dismiss()
         panel?.discard()
         panel = null
@@ -164,6 +239,7 @@ class MuniaKeyboard : InputMethodService() {
     }
 
     private fun renderKeyboard() {
+        if (hasHardwareKeyboard()) return
         val root = keyboardRoot ?: return
         composition.detachViews()
         val context = ContextThemeWrapper(withVoiceAppearance(), R.style.Theme_Munia)
@@ -228,7 +304,10 @@ class MuniaKeyboard : InputMethodService() {
         val editor = rendered.editor
         val settings = typingSettings.options
         val canCycle = editor?.canChooseManualLayout == true && settings.ordered.size > 1
-        val toolbar = TypingToolbar(context, rendered, canCycle,
+        val frame = parent as View
+        val paddingDp = kotlin.math.ceil((frame.paddingTop + frame.paddingBottom) / resources.displayMetrics.density).toInt()
+        val size = TypingPanelSize.forScreen(isLandscape(), resources.configuration.screenHeightDp, paddingDp, rendered.page)
+        val toolbar = TypingToolbar(context, rendered, canCycle, size,
             cycle = {
                 if (state === rendered) {
                     if (canCycle) {
@@ -243,7 +322,7 @@ class MuniaKeyboard : InputMethodService() {
             voice = { if (state === rendered) updateKeyboard(rendered.select(KeyboardMode.VOICE)) },
         )
         addView(toolbar.view)
-        gap(4)
+        gap(size.gap)
         val input = typing ?: return
         val feedback = TypingFeedback(settings)
         val view = TypingKeyboardView(
@@ -251,6 +330,7 @@ class MuniaKeyboard : InputMethodService() {
             shapeWildcard = typingSettings.shapeWildcard,
             toneHints = settings.toneHints,
             feedback = feedback,
+            size = size,
             isCurrent = { state === rendered },
             showPage = { page -> if (state === rendered) updateKeyboard(rendered.showPage(page)) },
             showLayouts = { showLayoutMenu(it, rendered) },
@@ -262,14 +342,60 @@ class MuniaKeyboard : InputMethodService() {
         if (rendered.mode == KeyboardMode.CHINESE) {
             val grid = FrameLayout(context)
             addView(grid)
-            composition.bind(context, toolbar, grid, view, feedback)
+            composition.bind(context, toolbar, grid, view, feedback, size)
         }
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        typing?.endEditSequence()
+        if (event != null && hasHardwareKeyboard() && event.isFromSource(InputDevice.SOURCE_KEYBOARD) &&
+            event.flags and KeyEvent.FLAG_SOFT_KEYBOARD == 0
+        ) {
+            if (typing == null && currentInputStarted) startEditorSession(currentInputEditorInfo)
+            val input = typing
+            val session = input?.composition
+            val toggle = state.hardwareLanguageTarget(typingSettings.options)
+            val stroke = HardwareStroke(
+                event.deviceId, keyCode, event.unicodeChar, event.isShiftPressed,
+                event.isAltPressed || event.isCtrlPressed || event.isMetaPressed || event.isFunctionPressed,
+                event.repeatCount != 0,
+            )
+            val action = hardwareTyping.down(stroke, HardwareTypingState(
+                session != null, toggle != null, input?.isComposing == true,
+                session?.displayedCandidates?.size ?: 0,
+            ))
+            val consumed = when (action) {
+                HardwareAction.Pass -> false
+                HardwareAction.Consume -> true
+                HardwareAction.ToggleLanguage -> {
+                    if (toggle != null) updateKeyboard(state.select(toggle))
+                    true
+                }
+                is HardwareAction.Insert -> {
+                    input?.code(action.text, letter = true)
+                    true
+                }
+                is HardwareAction.Pick -> {
+                    session?.displayedCandidates?.getOrNull(action.index)?.let { session.select(session.revision, it.id) }
+                    true
+                }
+                HardwareAction.Cancel -> {
+                    if (session?.clear() != true) session?.dismissFollowUps()
+                    true
+                }
+                HardwareAction.Backspace -> session?.backspace() == true
+                HardwareAction.Literal -> session?.enter() == true
+                HardwareAction.LiteralWithSpace -> session?.space() == true
+            }
+            if (consumed) return true
+            hardwareTyping.up(event.deviceId, keyCode)
+            if (event.isPrintingKey) composition.confirmLiteral()
+        }
+        if (!KeyEvent.isModifierKey(keyCode)) typing?.endEditSequence()
         return super.onKeyDown(keyCode, event)
     }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean =
+        event != null && hardwareTyping.up(event.deviceId, keyCode) || super.onKeyUp(keyCode, event)
 
     private fun openTypingPicker() {
         typing?.endEditSequence()

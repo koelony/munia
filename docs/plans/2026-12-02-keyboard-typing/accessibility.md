@@ -24,3 +24,9 @@ candidates, selected candidates and the voice shortcut reached at least
 check uses a 320 dp screen and Android font scale 1.3. A physical-device
 pass is needed to measure comfort during sustained one-handed use.
 [Android accessibility guidance](https://developer.android.com/guide/topics/ui/accessibility/apps)
+
+In landscape, the touch keyboard budgets the toolbar, composition strip and
+keys together at about 45% of screen height. The expanded candidate grid
+scrolls within the allotted key area. Vertical touch targets are shorter on
+these layouts. Tone and radical hints fit on a single line, while accessibility
+labels retain their full meaning.
