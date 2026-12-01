@@ -57,7 +57,7 @@ internal enum class RelayFailure(val kind: String) {
     fun advice(locator: String): String = when (this) {
         NOT_APPROVED -> "Approve this phone's Endpoint ID on the Mac's Relay page, then try again."
         UNREACHABLE -> "Check that the phone and Mac are on the same Wi-Fi and Munia Relay is running at $locator."
-        TIMEOUT -> "Check the Wi-Fi connection, then try again."
+        TIMEOUT -> "Check that the phone and Mac are on the same Wi-Fi and Munia Relay is running at $locator, then try again."
         BUSY -> "Another device is using the Mac. Try again shortly."
         TOO_LARGE -> "Nothing was sent. Record a shorter take."
         HOST_FAILED -> "Nothing was inserted. Try again."

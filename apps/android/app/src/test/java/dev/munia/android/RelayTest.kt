@@ -36,5 +36,7 @@ class RelayTest {
             assertEquals(false, it.advice("192.168.1.20:42179").isBlank())
         }
         assertEquals(true, RelayFailure.UNREACHABLE.advice("192.168.1.20:42179").contains("192.168.1.20:42179"))
+        // A silent locator surfaces as a connect timeout, so it names the address too.
+        assertEquals(true, RelayFailure.TIMEOUT.advice("192.168.1.20:42179").contains("192.168.1.20:42179"))
     }
 }
