@@ -3,9 +3,11 @@
     <string name="voice_finishing">Finishing recording…</string>
     <string name="voice_dictating">Recording dictation</string>
     <string name="voice_translating">Recording for %1$s</string>
-    <string name="voice_elapsed">0:%1$02d</string>
-    <string name="voice_remaining">Auto-stop in %1$d s</string>
-    <string name="voice_auto_stop_warning">Recording will stop automatically</string>
+    <string name="voice_elapsed">%1$d:%2$02d</string>
+    <plurals name="voice_deadline_warning">
+        <item quantity="one">Recording will stop automatically in %1$d second.</item>
+        <item quantity="other">Recording will stop automatically in %1$d seconds.</item>
+    </plurals>
     <string name="voice_target">To %1$s  ▾</string>
     <string name="voice_choose_target">Translation language, %1$s. Change language</string>
 </resources>
