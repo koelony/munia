@@ -203,8 +203,14 @@ class MainActivity : Activity() {
             else -> null
         }
         if (parent != null) {
-            val back = control("‹  $parent", brand.paper, brand.slate) { display(parentScreen) }
-            back.contentDescription = "Back to $parent"
+            val back = control(parent, Color.TRANSPARENT, brand.slate) { display(parentScreen) }.apply {
+                setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_back, 0, 0, 0)
+                compoundDrawableTintList = ColorStateList.valueOf(brand.slate)
+                compoundDrawablePadding = dp(6)
+                setPaddingRelative(dp(6), 0, dp(14), 0)
+                textSize = 15f
+                contentDescription = "Back to $parent"
+            }
             addView(back, LinearLayout.LayoutParams(-2, dp(48)))
             return@apply
         }
