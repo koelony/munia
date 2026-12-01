@@ -12,6 +12,12 @@ internal const val RELAY_HOST_MAX_SECONDS = 30
 /** The Host's per-request WAV cap, header included: 30 s of 16 kHz mono PCM16. */
 internal const val RELAY_HOST_MAX_WAV_BYTES = 960_044
 
+/**
+ * What the bridge speaks, logged once per dictation session and connection test so field logs
+ * show the transport: koel-relay 2ac02de's wire v1 over direct LAN QUIC with UDP GSO off.
+ */
+internal const val RELAY_TRANSPORT_NOTE = "koel-connect/1 (koel-relay 2ac02de wire v1), direct LAN QUIC, gso=off"
+
 /** KoelRelay frames carry at most 1 MiB (`MAX_PAYLOAD_BYTES`). */
 internal const val RELAY_MAX_REQUEST_BYTES = 1024 * 1024
 
@@ -37,8 +43,10 @@ internal object RelayClient {
     private val main = Handler(Looper.getMainLooper())
 
     /** Authenticates the Host and waits for admission without sending audio. */
-    fun check(context: Context, device: RelayDevice, onEvent: (RelayEvent) -> Unit) =
+    fun check(context: Context, device: RelayDevice, onEvent: (RelayEvent) -> Unit) {
+        MuniaLog.i("Relay transport: $RELAY_TRANSPORT_NOTE")
         run(context, device, null, onEvent = onEvent)
+    }
 
     /**
      * Sends [wave] as one request. Jobs run one at a time in submission order, so chunks reach the
