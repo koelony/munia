@@ -41,13 +41,16 @@ internal class BackspaceKey(
     context: Context,
     private val deleteChar: () -> Unit,
     private val deleteWord: () -> Unit = deleteChar,
+    private val deleteRepeated: (() -> Unit)? = null,
 ) : ImageButton(context) {
     private val handler = Handler(Looper.getMainLooper())
     private var pressedAt = 0L
     private var repeats = 0
     private val repeat = object : Runnable {
         override fun run() {
-            if (SystemClock.uptimeMillis() - pressedAt >= BackspaceRepeat.WORDS_AFTER_MS) deleteWord() else deleteChar()
+            if (deleteRepeated != null) deleteRepeated()
+            else if (SystemClock.uptimeMillis() - pressedAt >= BackspaceRepeat.WORDS_AFTER_MS) deleteWord()
+            else deleteChar()
             performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             handler.postDelayed(this, BackspaceRepeat.interval(++repeats))
         }

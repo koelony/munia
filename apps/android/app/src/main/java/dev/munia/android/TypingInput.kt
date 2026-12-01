@@ -13,6 +13,8 @@ internal class TypingInput(
 ) {
     private var shiftState = ShiftState()
     private var firstSpace: FirstSpace? = null
+    var composition: CompositionSession? = null
+    val isComposing get() = composition?.composition?.raw?.isNotEmpty() == true
     val shift get() = shiftState.shift
 
     fun tapShift() = updateShift(shiftState.tap(SystemClock.uptimeMillis()))
@@ -29,13 +31,26 @@ internal class TypingInput(
         updateShift(shiftState.editorCaps(connection()?.wantsCaps() == true))
     }
 
+    fun code(text: String, letter: Boolean) {
+        val session = composition
+        if (session == null) commit(text, letter)
+        else {
+            resetSpace()
+            session.insert(text)
+            afterEdit(letter, capitalize = false)
+        }
+    }
+
     fun commit(text: String, letter: Boolean = false) {
+        if (composition?.literal(text) == true) return
         firstSpace = null
         val target = connection() ?: return
         if (target.commitText(text, 1)) afterEdit(target, letter)
     }
 
-    fun space() {
+    fun space(literal: Boolean = false) {
+        if (composition?.space() == true) return
+        if (literal) return commit(" ")
         val target = connection() ?: return
         val now = SystemClock.uptimeMillis()
         val context = if (editor.allowDoubleSpace) {
@@ -54,6 +69,7 @@ internal class TypingInput(
     }
 
     fun delete() {
+        if (composition?.backspace() == true) return
         firstSpace = null
         val target = connection() ?: return
         // Secure and non-text editors get the platform's normal DEL without reading their text.
@@ -62,6 +78,7 @@ internal class TypingInput(
     }
 
     fun enter() {
+        if (composition?.enter() == true) return
         firstSpace = null
         when (val command = editor.enter) {
             EnterCommand.Newline -> commit("\n")
@@ -70,8 +87,10 @@ internal class TypingInput(
         }
     }
 
-    private fun afterEdit(target: InputConnection, letter: Boolean) {
-        updateShift(shiftState.afterEdit(letter, target.wantsCaps()))
+    private fun afterEdit(target: InputConnection, letter: Boolean) = afterEdit(letter, target.wantsCaps())
+
+    private fun afterEdit(letter: Boolean, capitalize: Boolean) {
+        updateShift(shiftState.afterEdit(letter, capitalize))
     }
 
     private fun InputConnection.wantsCaps() =
