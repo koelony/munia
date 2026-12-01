@@ -26,6 +26,8 @@ class MuniaKeyboard : InputMethodService() {
     private var keyboardRoot: LinearLayout? = null
     private var typing: TypingInput? = null
     private var typingView: TypingKeyboardView? = null
+    private var composition: CompositionSession? = null
+    private var candidates: CandidateViews? = null
     private var layoutMenu: PopupMenu? = null
     private val preferences by lazy { getSharedPreferences("typing_preferences", Context.MODE_PRIVATE) }
     private var state = KeyboardState.restore(null)
@@ -82,16 +84,17 @@ class MuniaKeyboard : InputMethodService() {
         state = state.start(editor)
         typing = TypingInput(editor, { currentInputConnection }, ::sendDownUpKeyEvents) { typingView?.showShift(it) }
         if (state.mode == KeyboardMode.ENGLISH) typing?.refreshCaps()
+        startComposition()
         renderKeyboard()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
-        endEditorSession()
+        endEditorSession(finishComposition = true)
         super.onFinishInputView(finishingInput)
     }
 
     override fun onFinishInput() {
-        endEditorSession()
+        endEditorSession(finishComposition = true)
         super.onFinishInput()
     }
 
@@ -100,6 +103,12 @@ class MuniaKeyboard : InputMethodService() {
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         if (state.mode == KeyboardMode.ENGLISH) typing?.selectionChanged(newSelStart, newSelEnd)
+        composition?.selectionChanged(
+            EditorSelection(newSelStart, newSelEnd),
+            if (candidatesStart >= 0 && candidatesEnd >= candidatesStart) {
+                CompositionRange(candidatesStart, candidatesEnd)
+            } else null,
+        )
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -118,7 +127,18 @@ class MuniaKeyboard : InputMethodService() {
         super.onDestroy()
     }
 
-    private fun endEditorSession() {
+    private fun startComposition() {
+        if (state.mode != KeyboardMode.CHINESE || state.editor?.canChooseManualLayout != true) return
+        val bound = currentInputConnection ?: return
+        val target = AndroidCompositionTarget(bound) { currentInputConnection }
+        composition = CompositionSession(NoopEngine, target) { candidates?.show(composition) }
+        typing?.composition = composition
+    }
+
+    private fun endEditorSession(finishComposition: Boolean = false) {
+        composition?.close(finishComposition)
+        composition = null
+        candidates = null
         layoutMenu?.dismiss()
         layoutMenu = null
         panel?.discard()
@@ -131,6 +151,13 @@ class MuniaKeyboard : InputMethodService() {
 
     private fun updateKeyboard(next: KeyboardState) {
         if (next === state) return
+        val modeChanged = next.mode != state.mode
+        if (modeChanged) {
+            composition?.literal()
+            composition?.close(finish = true)
+            composition = null
+            typing?.composition = null
+        }
         layoutMenu?.dismiss()
         layoutMenu = null
         panel?.discard()
@@ -139,6 +166,7 @@ class MuniaKeyboard : InputMethodService() {
             preferences.edit().putString("last_manual_mode", next.lastManualMode.name).apply()
         }
         state = next
+        if (modeChanged) startComposition()
         typing?.resetSpace()
         if (next.mode == KeyboardMode.ENGLISH) typing?.refreshCaps()
         renderKeyboard()
@@ -149,6 +177,7 @@ class MuniaKeyboard : InputMethodService() {
         val context = ContextThemeWrapper(withVoiceAppearance(), R.style.Theme_Munia)
         val rendered = state
         typingView = null
+        candidates = null
         root.removeAllViews()
         (root.parent as View).setBackgroundColor(context.brand.surface)
         if (rendered.mode == KeyboardMode.VOICE) root.addVoice(context, rendered)
@@ -206,40 +235,45 @@ class MuniaKeyboard : InputMethodService() {
 
     private fun LinearLayout.addTyping(context: Context, rendered: KeyboardState) {
         val editor = rendered.editor
-        addView(context.row().apply {
-            val picker = context.button("", Emphasis.SECONDARY) { if (state === rendered) showPicker() }.apply {
-                contentDescription = getString(R.string.keyboard_system_picker)
-                tooltipText = contentDescription
-                setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_keyboard_globe, 0, 0, 0)
+        val toolbar = context.row()
+        val picker = context.button("", Emphasis.SECONDARY) {
+            if (state === rendered) openTypingPicker()
+        }.apply {
+            contentDescription = getString(R.string.keyboard_system_picker)
+            tooltipText = contentDescription
+            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_keyboard_globe, 0, 0, 0)
+            compoundDrawableTintList = ColorStateList.valueOf(currentTextColor)
+            minWidth = context.dp(MIN_TOUCH_DP)
+        }
+        toolbar.addView(picker)
+        val layout = when {
+            editor?.kind == EditorKind.PHONE -> getString(R.string.keyboard_phone_pad)
+            rendered.page == KeyboardPage.NUMBER_PAD -> getString(R.string.keyboard_number_pad)
+            editor?.kind == EditorKind.PASSWORD -> getString(R.string.keyboard_password)
+            else -> rendered.mode.title
+        }
+        if (editor?.canChooseManualLayout == true) {
+            val switch = context.button("$layout ▾", Emphasis.SEGMENT) {}
+            switch.contentDescription = getString(R.string.keyboard_choose_layout, layout)
+            switch.setOnClickListener { if (state === rendered) showLayoutMenu(switch, rendered) }
+            toolbar.addView(switch)
+        } else if (editor?.canEdit == true) {
+            toolbar.addView(context.label(layout, 14f).apply { setPadding(context.dp(8), 0, context.dp(8), 0) })
+        }
+        val strip = context.row()
+        toolbar.addView(strip, LinearLayout.LayoutParams(0, context.dp(MIN_TOUCH_DP), 1f))
+        val mic = if (editor?.canUseVoice == true) {
+            context.button(getString(R.string.keyboard_voice), Emphasis.PRIMARY) {
+                if (state === rendered) updateKeyboard(state.select(KeyboardMode.VOICE))
+            }.apply {
+                contentDescription = getString(R.string.keyboard_voice)
+                setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_microphone, 0, 0, 0)
                 compoundDrawableTintList = ColorStateList.valueOf(currentTextColor)
+                compoundDrawablePadding = context.dp(4)
                 minWidth = context.dp(MIN_TOUCH_DP)
-            }
-            addView(picker)
-            val layout = when {
-                editor?.kind == EditorKind.PHONE -> getString(R.string.keyboard_phone_pad)
-                rendered.page == KeyboardPage.NUMBER_PAD -> getString(R.string.keyboard_number_pad)
-                editor?.kind == EditorKind.PASSWORD -> getString(R.string.keyboard_password)
-                else -> rendered.mode.title
-            }
-            if (editor?.canChooseManualLayout == true) {
-                val switch = context.button("$layout ▾", Emphasis.SEGMENT) {}
-                switch.contentDescription = getString(R.string.keyboard_choose_layout, layout)
-                switch.setOnClickListener { if (state === rendered) showLayoutMenu(switch, rendered) }
-                addView(switch)
-            } else if (editor?.canEdit == true) {
-                addView(context.label(layout, 14f).apply { setPadding(context.dp(8), 0, context.dp(8), 0) })
-            }
-            addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
-            if (editor?.canUseVoice == true) {
-                addView(context.button(getString(R.string.keyboard_voice), Emphasis.PRIMARY) {
-                    if (state === rendered) updateKeyboard(state.select(KeyboardMode.VOICE))
-                }.apply {
-                    setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_microphone, 0, 0, 0)
-                    compoundDrawableTintList = ColorStateList.valueOf(currentTextColor)
-                    compoundDrawablePadding = context.dp(4)
-                })
-            }
-        })
+            }.also(toolbar::addView)
+        } else null
+        addView(toolbar)
         gap(4)
         val input = typing ?: return
         val view = TypingKeyboardView(
@@ -249,6 +283,19 @@ class MuniaKeyboard : InputMethodService() {
         )
         typingView = view
         addView(view)
+        if (rendered.mode == KeyboardMode.CHINESE) {
+            val grid = FrameLayout(context)
+            addView(grid)
+            candidates = CandidateViews(context, strip, grid, view) { composing ->
+                picker.visibility = if (composing) View.GONE else View.VISIBLE
+                mic?.text = if (composing) "" else getString(R.string.keyboard_voice)
+            }.apply { show(composition) }
+        }
+    }
+
+    private fun openTypingPicker() {
+        composition?.literal()
+        showPicker()
     }
 
     private fun showLayoutMenu(anchor: View, rendered: KeyboardState) {
@@ -265,7 +312,7 @@ class MuniaKeyboard : InputMethodService() {
                 }
             }
             menu.add(R.string.keyboard_system_picker).setOnMenuItemClickListener {
-                if (state === rendered) showPicker()
+                if (state === rendered) openTypingPicker()
                 true
             }
             setOnDismissListener { if (layoutMenu === this) layoutMenu = null }

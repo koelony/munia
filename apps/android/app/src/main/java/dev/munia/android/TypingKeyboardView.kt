@@ -135,7 +135,7 @@ internal class TypingKeyboardView(
 
     private fun spaceKey(literal: Boolean = false): Button =
         key(context.getString(R.string.keyboard_space)) {
-            if (literal) input.commit(" ") else input.space()
+            input.space(literal)
         }
 
     private fun addRow(row: LinearLayout) {
@@ -179,7 +179,17 @@ internal class TypingKeyboardView(
 
     private fun textKey(text: String) = key(text) { input.commit(text) }
 
-    private fun backspace() = BackspaceKey(context, { if (isCurrent()) input.delete() })
+    private fun backspace(): BackspaceKey {
+        var compositionOnly = false
+        return BackspaceKey(context, deleteChar = {
+            if (isCurrent()) {
+                compositionOnly = input.isComposing
+                input.delete()
+            }
+        }, deleteRepeated = {
+            if (isCurrent() && (!compositionOnly || input.isComposing)) input.delete()
+        })
+    }
 
     private fun enterKey(editor: KeyboardEditor): Button {
         val action = editor.enter as? EnterCommand.Action
