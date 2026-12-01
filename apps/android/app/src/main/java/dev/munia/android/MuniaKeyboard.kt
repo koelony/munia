@@ -1,6 +1,7 @@
 package dev.munia.android
 
 import android.Manifest
+import android.animation.LayoutTransition
 import android.app.Activity
 import android.content.Intent
 import android.content.res.Configuration
@@ -66,6 +67,10 @@ class MuniaKeyboard : InputMethodService() {
         panel = null
         return context.column().apply {
             setBackgroundColor(colors.surface)
+            layoutTransition = LayoutTransition().apply {
+                enableTransitionType(LayoutTransition.CHANGING)
+                setDuration(180)
+            }
             setPadding(context.dp(14), context.dp(6), context.dp(14), context.dp(8))
             setOnApplyWindowInsetsListener { view, insets ->
                 val nav = insets.getInsets(WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout())
