@@ -4,6 +4,8 @@ import android.content.res.AssetManager
 import java.io.DataInputStream
 import java.io.IOException
 import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.CharBuffer
 
 internal object JyutpingLexicon {
     private const val MAGIC = 0x4d4a4c31  // MJL1
@@ -49,11 +51,22 @@ internal object JyutpingLexicon {
 internal fun DataInputStream.readLexiconEntries(validCode: (String) -> Boolean): List<LexiconEntry> {
     val count = readInt()
     if (count !in 1..2_000_000) throw IOException("Invalid lexicon index count")
-    var buffer = ByteArray(128)
+    val decoder = Charsets.UTF_8.newDecoder()
+    var bytes = ByteBuffer.allocate(128)
+    var characters = CharBuffer.allocate(128)
     fun readString(length: Int): String {
-        if (length > buffer.size) buffer = ByteArray(length)
-        readFully(buffer, 0, length)
-        return String(buffer, 0, length, Charsets.UTF_8)
+        if (length > bytes.capacity()) {
+            bytes = ByteBuffer.allocate(length)
+            characters = CharBuffer.allocate(length)
+        }
+        readFully(bytes.array(), 0, length)
+        bytes.clear()
+        bytes.limit(length)
+        characters.clear()
+        decoder.reset()
+        decoder.decode(bytes, characters, true).let { if (it.isError) it.throwException() }
+        decoder.flush(characters).let { if (it.isError) it.throwException() }
+        return characters.flip().toString()
     }
     return List(count) {
         val codeLength = readUnsignedShort()
