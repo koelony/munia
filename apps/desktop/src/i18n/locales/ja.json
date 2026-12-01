@@ -15,7 +15,7 @@
     "copyError": "コピーできませんでした。下のテキストを選択してコピーしてください。",
     "approvedDevices": "承認済みのデバイス",
     "approveHelp": "信頼できるデバイスに表示されている公開エンドポイントIDを追加します。",
-    "noDevices": "承認済みのデバイスはまだありません。",
+    "noDevices": "スマートフォンでQRコードを読み取り、ここで接続リクエストを承認してください。",
     "peerId": "デバイスの公開エンドポイントID",
     "approve": "デバイスを承認",
     "states": {
@@ -31,7 +31,13 @@
     "promptHelp": "許可する前に、相手のデバイスに表示されたコードと一致することを確認してください。",
     "fingerprint": "エンドポイントのフィンガープリント",
     "deny": "拒否",
-    "allow": "許可"
+    "allow": "許可",
+    "unnamedDevice": "名前のないデバイス",
+    "unknownPlatform": "不明なプラットフォーム",
+    "unknownApprovalDate": "承認日不明",
+    "approvedOn": "{{date}}に承認",
+    "removeDevice": "削除",
+    "removeNamed": "{{device}}を削除"
   },
   "app": {
     "name": "{{appName}}",

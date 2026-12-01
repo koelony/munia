@@ -77,10 +77,19 @@ pub struct Status {
     running: bool,
     error: Option<String>,
     bind: Option<SocketAddr>,
-    approved_clients: Vec<String>,
+    approved_devices: Vec<ApprovedDevice>,
     connection_config: Option<String>,
     pairing_config: Option<String>,
     pairing_expires_in_ms: Option<u64>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ApprovedDevice {
+    endpoint_id: String,
+    device_name: Option<String>,
+    platform: Option<String>,
+    approved_at: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -114,13 +123,25 @@ struct Runtime {
 
 impl Runtime {
     fn status(&self) -> Status {
-        let mut approved_clients: Vec<_> = self
+        let mut approved_devices: Vec<_> = self
             .settings
             .allowed_clients
             .iter()
-            .map(ToString::to_string)
+            .map(|id| {
+                let metadata = self.settings.device_metadata.get(id);
+                ApprovedDevice {
+                    endpoint_id: id.to_string(),
+                    device_name: metadata.and_then(|m| m.device_name.clone()),
+                    platform: metadata.and_then(|m| m.platform.clone()),
+                    approved_at: metadata.map(|m| m.approved_at),
+                }
+            })
             .collect();
-        approved_clients.sort_unstable();
+        approved_devices.sort_unstable_by(|a, b| {
+            b.approved_at
+                .cmp(&a.approved_at)
+                .then_with(|| a.endpoint_id.cmp(&b.endpoint_id))
+        });
         let connection_config =
             self.host
                 .as_ref()
@@ -159,7 +180,7 @@ impl Runtime {
             running: self.host.is_some(),
             error: self.error.clone(),
             bind: self.settings.bind,
-            approved_clients,
+            approved_devices,
             connection_config,
             pairing_config,
             pairing_expires_in_ms,
@@ -310,6 +331,19 @@ impl RelayHost {
         }
         Ok(())
     }
+
+    fn remove(&self, runtime: &mut Runtime, client: EndpointId) -> Result<()> {
+        ensure!(runtime.readable, "Could not read the saved Relay settings");
+        let mut next = runtime.settings.clone();
+        if next.allowed_clients.remove(&client) {
+            next.device_metadata.remove(&client);
+            next.save(&self.settings_file)
+                .map_err(|_| anyhow!("Could not remove the approved device"))?;
+            runtime.admitted.write().unwrap().remove(&client);
+            runtime.settings = next;
+        }
+        Ok(())
+    }
 }
 
 pub async fn init(app: &tauri::AppHandle, data_dir: PathBuf, config: &AppConfig) {
@@ -363,6 +397,19 @@ pub async fn approve_relay_client(
     let mut runtime = relay.runtime.lock().await;
     relay
         .approve(&mut runtime, client, None)
+        .map_err(|error| error.to_string())?;
+    Ok(runtime.status())
+}
+
+#[tauri::command]
+pub async fn remove_relay_client(
+    relay: tauri::State<'_, RelayHost>,
+    endpoint_id: String,
+) -> Result<Status, String> {
+    let client = parse_endpoint_id(&endpoint_id).map_err(|error| error.to_string())?;
+    let mut runtime = relay.runtime.lock().await;
+    relay
+        .remove(&mut runtime, client)
         .map_err(|error| error.to_string())?;
     Ok(runtime.status())
 }
@@ -483,7 +530,9 @@ async fn bind_host(
         host: node.addr().id,
         pairing,
     };
+    let admission = Arc::clone(&admitted);
     let host = node.serve_with_pairing(admitted, router, move |peer, wav| {
+        let admission = Arc::clone(&admission);
         let preset = Arc::clone(&preset);
         let stt_config = Arc::clone(&stt_config);
         let inference = Arc::clone(&inference);
@@ -491,6 +540,10 @@ async fn bind_host(
         async move {
             let pcm = canonical_pcm(&wav).ok_or(HandlerError)?;
             let _permit = inference.acquire().await.map_err(|_| HandlerError)?;
+            // Check again after waiting for inference. An already-open session may have been removed.
+            if !admission.read().is_ok_and(|clients| clients.contains(&peer)) {
+                return Err(HandlerError);
+            }
             let probe = UploadProbe::default();
             let mut provider =
                 provider_for_preset(&preset, Some(client)).map_err(|_| HandlerError)?;
@@ -630,7 +683,13 @@ mod tests {
             runtime.status()
         };
         assert!(approved.running);
-        assert_eq!(approved.approved_clients, [client_id.to_string()]);
+        assert_eq!(approved.approved_devices.len(), 1);
+        assert_eq!(
+            approved.approved_devices[0].endpoint_id,
+            client_id.to_string()
+        );
+        assert!(approved.approved_devices[0].device_name.is_none());
+        assert!(approved.approved_devices[0].approved_at.is_some());
         assert_eq!(
             approved.connection_config.as_deref(),
             Some(payload.as_str())
@@ -646,6 +705,28 @@ mod tests {
         let text = session.request(&wav).await.unwrap();
         assert_eq!(text, b"The local speech test passed.");
         reply.await.unwrap();
+
+        {
+            let mut runtime = relay.runtime.lock().await;
+            relay.remove(&mut runtime, client_id).unwrap();
+            assert!(runtime.status().approved_devices.is_empty());
+        }
+        assert!(matches!(
+            session.request(&wav).await,
+            Err(Error::HandlerFailed)
+        ));
+        assert!(matches!(
+            client.connect(target.clone()).await,
+            Err(Error::Unauthorized)
+        ));
+        assert!(!Settings::load(&relay.settings_file)
+            .unwrap()
+            .device_metadata
+            .contains_key(&client_id));
+        {
+            let mut runtime = relay.runtime.lock().await;
+            relay.approve(&mut runtime, client_id, None).unwrap();
+        }
 
         let stopped = relay
             .set_enabled(false, String::new(), &config)

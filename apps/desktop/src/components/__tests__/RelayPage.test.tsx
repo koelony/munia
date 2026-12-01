@@ -14,7 +14,7 @@ it('shows the exact same server payload in the text field, QR and clipboard', as
     running: false,
     error: null,
     bind: '192.168.1.20:42179',
-    approvedClients: [],
+    approvedDevices: [],
     connectionConfig: null,
     pairingConfig: null,
     pairingExpiresInMs: null,
@@ -52,4 +52,35 @@ it('shows the exact same server payload in the text field, QR and clipboard', as
   fireEvent.click(toggle)
   await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'))
   expect(screen.queryByLabelText('Connection configuration')).not.toBeInTheDocument()
+})
+
+it('lists paired device metadata and removes an approved device', async () => {
+  const endpointId = 'b'.repeat(64)
+  const state: relay.RelayStatus = {
+    running: false,
+    error: null,
+    bind: null,
+    connectionConfig: null,
+    pairingConfig: null,
+    pairingExpiresInMs: null,
+    approvedDevices: [
+      { endpointId, deviceName: 'Test Phone', platform: 'android', approvedAt: 1_700_000_000 },
+    ],
+  }
+  vi.mocked(relay.refreshRelayPairing).mockResolvedValue(state)
+  vi.mocked(relay.onRelayPairingChanged).mockResolvedValue(() => {})
+  vi.mocked(relay.removeRelayClient).mockResolvedValue({ ...state, approvedDevices: [] })
+  render(<RelayPage />)
+  await screen.findByText('Test Phone')
+  expect(screen.getByText('Android')).toBeInTheDocument()
+  expect(screen.getByText(endpointId.slice(0, 12))).toBeInTheDocument()
+  expect(screen.getByText(/Approved on/)).toBeInTheDocument()
+  expect(screen.getByLabelText('Device public Endpoint ID').closest('details')).not.toHaveAttribute(
+    'open',
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Test Phone' }))
+  expect(relay.removeRelayClient).toHaveBeenCalledWith(endpointId)
+  expect(
+    await screen.findByText('Scan the QR code on your phone and approve the request here.'),
+  ).toBeInTheDocument()
 })

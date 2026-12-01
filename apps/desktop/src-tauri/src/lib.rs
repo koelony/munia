@@ -1888,6 +1888,8 @@ pub fn run() {
             #[cfg(feature = "relay-dev")]
             relay_host::approve_relay_client,
             #[cfg(feature = "relay-dev")]
+            relay_host::remove_relay_client,
+            #[cfg(feature = "relay-dev")]
             relay_host::refresh_relay_pairing,
             #[cfg(feature = "relay-dev")]
             relay_host::relay_pairing_prompt,

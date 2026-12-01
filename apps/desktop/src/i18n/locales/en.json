@@ -21,7 +21,7 @@
     "copyError": "Could not copy. Select and copy the text below.",
     "approvedDevices": "Approved devices",
     "approveHelp": "Add the public Endpoint ID shown on a device you trust.",
-    "noDevices": "No devices approved yet.",
+    "noDevices": "Scan the QR code on your phone and approve the request here.",
     "peerId": "Device public Endpoint ID",
     "approve": "Approve device",
     "newQr": "New QR code",
@@ -31,7 +31,13 @@
     "promptHelp": "Compare this code with the one on the requesting device before you allow it.",
     "fingerprint": "Endpoint fingerprint",
     "deny": "Deny",
-    "allow": "Allow"
+    "allow": "Allow",
+    "unnamedDevice": "Unnamed device",
+    "unknownPlatform": "Unknown platform",
+    "unknownApprovalDate": "Approval date unavailable",
+    "approvedOn": "Approved on {{date}}",
+    "removeDevice": "Remove",
+    "removeNamed": "Remove {{device}}"
   },
   "app": {
     "name": "{{appName}}",
