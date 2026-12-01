@@ -1,5 +1,6 @@
 package dev.munia.android
 
+import android.text.Spanned
 import android.view.inputmethod.InputConnection
 
 /** Every operation uses the connection captured at editor-session start. */
@@ -17,6 +18,22 @@ internal class AndroidCompositionTarget(
         if (selection != null && snapshot.selection != selection) return false
         if (!range.contains(snapshot.selection)) return false
         return if (snapshot.covers(range)) snapshot.containsText(range, display) else null
+    }
+
+    override fun hasComposingSpan(range: CompositionRange, display: String): Boolean {
+        val input = active() ?: return false
+        val styled = input.getSurroundingText(display.length, display.length, InputConnection.GET_TEXT_WITH_STYLES)
+            ?: return false
+        val snapshot = EditorSnapshot.from(styled.text, styled.offset, styled.selectionStart, styled.selectionEnd)
+            ?: return false
+        val text = snapshot.text as? Spanned ?: return false
+        if (active() !== input || !range.contains(snapshot.selection) || !snapshot.containsText(range, display)) return false
+        val start = range.start - snapshot.offset
+        val end = range.end - snapshot.offset
+        return text.getSpans(start, end, Any::class.java).any { span ->
+            text.getSpanFlags(span) and Spanned.SPAN_COMPOSING != 0 &&
+                text.getSpanStart(span) == start && text.getSpanEnd(span) == end
+        }
     }
 
     override fun apply(result: EngineResult, anchor: Int?, verifyCommit: Boolean): EditorWrite {

@@ -13,6 +13,7 @@ internal interface CompositionTarget {
     fun selection(): EditorSelection?
     /** Null means the connection is current but cannot reliably report the span. */
     fun matches(range: CompositionRange, display: String, selection: EditorSelection? = null): Boolean?
+    fun hasComposingSpan(range: CompositionRange, display: String): Boolean
     fun apply(result: EngineResult, anchor: Int?, verifyCommit: Boolean = true): EditorWrite
     fun replace(range: CompositionRange, result: EngineResult): Boolean
     fun finish()
@@ -26,6 +27,7 @@ internal class CompositionSession(
     private val rankPhrases: (List<Candidate>) -> List<Candidate> = { it },
     private val phraseCommitted: (Candidate) -> Unit = {},
     private val revert: RevertWindow = RevertWindow(),
+    private val nowMillis: () -> Long = { System.nanoTime() / 1_000_000L },
     private val changed: () -> Unit = {},
 ) {
     var composition = Composition()
@@ -36,15 +38,22 @@ internal class CompositionSession(
         private set
     private var range: CompositionRange? = null
     private var closed = false
-    private data class SelectionUpdate(val selection: EditorSelection, val range: CompositionRange?)
+    private data class SelectionUpdate(
+        val selection: EditorSelection, val range: CompositionRange?, val afterUndo: Boolean = false,
+    )
     private var replacedUpdate: SelectionUpdate? = null
-    private data class Confirmation(val edit: RevertEdit, val range: CompositionRange?, val accept: () -> Unit)
+    private data class Confirmation(
+        val edit: RevertEdit, val range: CompositionRange?, val submittedAt: Long, val accept: () -> Unit,
+    )
     private var unconfirmed: Confirmation? = null
     private data class FollowUps(val context: String, val span: CompositionRange, val text: String,
                                  val candidates: List<Candidate>)
     private var offered: FollowUps? = null
     val followUps get() = offered?.candidates.orEmpty()
     val displayedCandidates get() = if (composition.raw.isNotEmpty()) composition.candidates else followUps
+
+    fun hasValidSpan() =
+        !closed && range?.let { target.matches(it, composition.display) } == true
 
     fun dismissFollowUps() {
         if (offered == null) return
@@ -104,16 +113,19 @@ internal class CompositionSession(
         val superseded = replacedUpdate
         replacedUpdate = null
         if (reportedRange == active && active.contains(selection)) return
-        if (superseded == SelectionUpdate(selection, reportedRange) &&
-            target.matches(active, composition.display) != false
-        ) return
+        if (superseded != null && superseded.selection == selection && superseded.range == reportedRange) {
+            val stillComposing = if (superseded.afterUndo || reportedRange == null) {
+                target.hasComposingSpan(active, composition.display)
+            } else target.matches(active, composition.display) != false
+            if (stillComposing) return
+        }
         if (reportedRange == active || !active.contains(selection)) target.finish()
         publish(Composition(), null)
     }
 
     private fun confirmSubmitted(selection: EditorSelection, reportedRange: CompositionRange?) {
         val confirmation = unconfirmed ?: return
-        if (selection != confirmation.edit.selection) {
+        if (selection != confirmation.edit.selection || nowMillis() - confirmation.submittedAt >= 1_000) {
             unconfirmed = null
             return
         }
@@ -132,7 +144,7 @@ internal class CompositionSession(
         if (closed || target.matches(edit.range, edit.committed, edit.selection) != true) return false
         val result = engine.handle(Composition(), EngineKey.Insert(raw))
         if (result.commit != null || result.composition.raw != raw || !target.replace(edit.range, result)) return false
-        val superseded = SelectionUpdate(edit.selection, range)
+        val superseded = SelectionUpdate(edit.selection, range, afterUndo = true)
         val restored = CompositionRange(edit.start, edit.start + result.composition.display.length)
         publish(result.composition, restored)
         if (edit.selection == EditorSelection(restored.end, restored.end)) replacedUpdate = superseded
@@ -192,7 +204,7 @@ internal class CompositionSession(
         }
         if (candidate != null && commit != null && anchor != null) {
             val edit = RevertEdit(anchor, commit.text + result.composition.display, PreviousEdit.Code(composition.raw))
-            finishWrite(write, Confirmation(edit, nextRange) {
+            finishWrite(write, Confirmation(edit, nextRange, nowMillis()) {
                 candidateCommitted(candidate)
                 revert.remember(edit)
                 if (nextRange == null) offer("", commit.text, anchor)
@@ -212,7 +224,7 @@ internal class CompositionSession(
         offered = null
         revert.clear()
         val edit = RevertEdit(offer.span.end, candidate.commitText, PreviousEdit.Text(""))
-        finishWrite(write, Confirmation(edit, null) {
+        finishWrite(write, Confirmation(edit, null, nowMillis()) {
             phraseCommitted(candidate)
             revert.remember(edit)
             offer(offer.context, candidate.commitText, offer.span.end)

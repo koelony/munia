@@ -9,6 +9,7 @@ internal data class HardwareStroke(
     val shift: Boolean = false,
     val commandModifier: Boolean = false,
     val repeat: Boolean = false,
+    val printing: Boolean = false,
 )
 
 internal data class HardwareTypingState(
@@ -20,6 +21,7 @@ internal data class HardwareTypingState(
 
 internal sealed interface HardwareAction {
     data object Pass : HardwareAction
+    data object PassAfterLiteral : HardwareAction
     data object Consume : HardwareAction
     data object ToggleLanguage : HardwareAction
     data object Cancel : HardwareAction
@@ -50,13 +52,21 @@ internal class HardwareTyping {
         }
         held.remove(key)
         val action = map(stroke, state)
-        if (action != HardwareAction.Pass) held[key] = Held(
+        if (action != HardwareAction.Pass && action != HardwareAction.PassAfterLiteral) held[key] = Held(
             editor, action is HardwareAction.Insert || action == HardwareAction.Backspace,
         )
         return action
     }
 
     fun up(deviceId: Int, keyCode: Int) = held.remove(deviceId to keyCode) != null
+
+    fun owns(deviceId: Int, keyCode: Int) = deviceId to keyCode in held
+
+    fun finishDown(stroke: HardwareStroke, handled: Boolean): Boolean {
+        if (handled || stroke.repeat && owns(stroke.deviceId, stroke.keyCode)) return true
+        up(stroke.deviceId, stroke.keyCode)
+        return false
+    }
 
     private fun map(stroke: HardwareStroke, state: HardwareTypingState): HardwareAction {
         if (stroke.commandModifier) return HardwareAction.Pass
@@ -85,7 +95,7 @@ internal class HardwareTyping {
             KeyEvent.KEYCODE_DEL -> if (state.composing) HardwareAction.Backspace else HardwareAction.Pass
             KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER ->
                 if (state.composing) HardwareAction.Literal else HardwareAction.Pass
-            else -> HardwareAction.Pass
+            else -> if (state.composing && stroke.printing) HardwareAction.PassAfterLiteral else HardwareAction.Pass
         }
     }
 }
