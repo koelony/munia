@@ -40,24 +40,31 @@ internal class VoicePanel(
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     private val detail = context.label("", 14f, colors.soft).apply { setLineSpacing(0f, 1.15f) }
-    private val timer = context.label("", 15f, colors.ink, strong = true).apply { setFontFeatureSettings("tnum") }
+    private val timer = context.label("", 15f, colors.ink, strong = true).apply {
+        setFontFeatureSettings("tnum")
+        minWidth = context.dp(44)
+    }
     private val meter = LevelMeter(context)
     private val meterRow = context.row().apply {
         addView(View(context).apply {
             background = context.rounded(colors.red, 5)
             inaccessibleDecoration()
         }, LinearLayout.LayoutParams(context.dp(10), context.dp(10)).apply { marginEnd = context.dp(8) })
-        addView(timer, LinearLayout.LayoutParams(context.dp(48), -2))
+        addView(timer, LinearLayout.LayoutParams(-2, -2))
         addView(meter, LinearLayout.LayoutParams(0, context.dp(28), 1f).apply { marginStart = context.dp(8) })
     }
     private val narrow = context.resources.configuration.run { screenWidthDp / fontScale < 285 }
     private val ready = if (narrow) context.column() else context.row()
-    private val recording = context.row()
+    private val recording = if (narrow) context.column() else context.row()
     private val stop: Button = context.button("Stop", Emphasis.PRIMARY, ::finishRecording)
 
     val target = context.control("", Color.TRANSPARENT, colors.slate) { showTargets() }.apply {
         gravity = if (targetInHeader) Gravity.CENTER else Gravity.START or Gravity.CENTER_VERTICAL
         if (!targetInHeader) setPadding(0, paddingTop, context.dp(12), paddingBottom)
+        else {
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+        }
     }
     val view = context.column().apply {
         addView(headline, block())
@@ -79,7 +86,8 @@ internal class VoicePanel(
             view.gravity = Gravity.BOTTOM
             val recordingBody = context.dp(10 + 28)
             val resultBody = context.dp(10) + detail.lineHeight * 2
-            view.minimumHeight = headline.lineHeight + maxOf(recordingBody, resultBody) + context.dp(10 + 52)
+            val actions = if (narrow) context.dp(52 * 2 + 6) else context.dp(52)
+            view.minimumHeight = headline.lineHeight + maxOf(recordingBody, resultBody) + context.dp(10) + actions
             headline.isSingleLine = true
             headline.ellipsize = TextUtils.TruncateAt.END
             detail.maxLines = 2
