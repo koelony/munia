@@ -6,3 +6,4 @@ native/target/
 
 # Local dictionary import output
 /app/local-jyutping/
+/app/local-shape/

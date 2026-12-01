@@ -11,6 +11,7 @@ internal class TypingKeyboardView(
     context: Context,
     state: KeyboardState,
     private val input: TypingInput,
+    private val shapeWildcard: Boolean,
     private val isCurrent: () -> Boolean,
     private val showPage: (KeyboardPage) -> Unit,
 ) : LinearLayout(context) {
@@ -18,6 +19,7 @@ internal class TypingKeyboardView(
     private val letters = mutableListOf<Pair<Button, String>>()
     private var shiftKey: Button? = null
     private val chinese = state.mode == KeyboardMode.CHINESE
+    private val shape = chinese && state.chineseLayout != ChineseLayout.JYUTPING
     private val showAccents = !chinese && state.editor?.kind == EditorKind.TEXT
 
     init {
@@ -34,7 +36,12 @@ internal class TypingKeyboardView(
     }
 
     fun showShift(shift: Shift) {
-        for ((key, letter) in letters) key.text = shift.letter(letter)
+        for ((key, letter) in letters) {
+            val latin = shift.letter(letter)
+            key.text = if (shape) android.text.SpannableString("${CangjieKeys.radical(letter.first())}\n$latin").apply {
+                setSpan(android.text.style.RelativeSizeSpan(.65f), 2, length, 0)
+            } else latin
+        }
         shiftKey?.apply {
             text = if (shift == Shift.LOCKED) "⇪" else "⇧"
             isSelected = shift != Shift.LOWER
@@ -138,6 +145,11 @@ internal class TypingKeyboardView(
     private fun letterKey(letter: Char, number: Char?): Button {
         val lower = letter.toString()
         val key = key(lower) { input.code(input.shift.letter(lower), letter = true) }
+        if (shape) {
+            key.isSingleLine = false
+            key.maxLines = 2
+            key.contentDescription = "${CangjieKeys.radical(letter)}, $letter"
+        }
         letters.add(key to lower)
         val accents = if (showAccents) when (letter) {
             'a' -> "áàâäãå"
@@ -149,11 +161,14 @@ internal class TypingKeyboardView(
         } else ""
         popups.attach(
             key,
-            alternatives = { listOfNotNull(number?.toString()) + accents.map { input.shift.letter(it.toString()) } },
+            alternatives = {
+                if (shape && letter == 'x' && shapeWildcard) listOf("*")
+                else listOfNotNull(number?.toString()) + accents.map { input.shift.letter(it.toString()) }
+            },
             applySingleOnHold = chinese,
         ) { option ->
             if (isCurrent()) {
-                if (chinese && number != null && number in '1'..'6' && input.isComposing) {
+                if (shape && option == "*" || chinese && !shape && number != null && number in '1'..'6' && input.isComposing) {
                     input.code(option, letter = false)
                 } else {
                     input.commit(option, letter = option.first().isLetter())

@@ -105,5 +105,5 @@ class JyutpingEngineTest {
             engine.handle(composition, EngineKey.Insert(char.toString())).composition
         }
 
-    private fun entry(text: String, code: String, weight: Int = 100) = JyutpingEntry(text, code, weight)
+    private fun entry(text: String, code: String, weight: Int = 100) = LexiconEntry(text, code, weight)
 }
