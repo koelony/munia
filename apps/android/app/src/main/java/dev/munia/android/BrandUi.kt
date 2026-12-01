@@ -85,6 +85,15 @@ internal fun Context.control(
     setOnClickListener { onClick() }
 }
 
+/**
+ * Chiron GoRound TC 700, the desktop `--font-display` for page titles and the wordmark. The Latin
+ * subset comes from `apps/desktop/src/brand/fonts`; other scripts fall back to the system font.
+ */
+internal fun Context.displayLabel(copy: String, size: Float, color: Int = brand.ink) = label(copy, size, color).apply {
+    typeface = resources.getFont(R.font.goround_bold)
+    letterSpacing = -0.02f
+}
+
 internal fun LinearLayout.gap(height: Int) {
     addView(View(context), LinearLayout.LayoutParams(1, context.dp(height)))
 }

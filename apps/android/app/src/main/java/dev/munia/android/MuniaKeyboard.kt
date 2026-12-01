@@ -83,7 +83,7 @@ class MuniaKeyboard : InputMethodService() {
                     setImageResource(R.drawable.desktop_munia)
                     inaccessibleDecoration()
                 }, LinearLayout.LayoutParams(context.dp(28), context.dp(26)).apply { marginEnd = context.dp(5) })
-                addView(context.label("Munia", 18f, strong = true), LinearLayout.LayoutParams(-2, -2))
+                addView(context.displayLabel("Munia", 18f), LinearLayout.LayoutParams(-2, -2))
                 addView(FrameLayout(context).apply {
                     voice?.let { addView(it.target, FrameLayout.LayoutParams(-1, -2)) }
                 }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.dp(4) })
