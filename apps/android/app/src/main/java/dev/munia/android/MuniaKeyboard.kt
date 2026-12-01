@@ -27,14 +27,13 @@ class MuniaKeyboard : InputMethodService() {
     private var typing: TypingInput? = null
     private var typingView: TypingKeyboardView? = null
     private var composition: CompositionSession? = null
-    private val dictionaries by lazy { TypingDictionaries(assets) }
+    private val dictionaries get() = (application as MuniaApp).typingDictionaries
+    private val engines get() = (application as MuniaApp).typingEngines
     private val phrases by lazy { AssociatedPhrases(dictionaries.associatedEntries) }
     private val phraseScope by lazy { learningScope("associated", dictionaries.associatedEntries) }
     private val lookup = CandidateLookupView()
     private var settings = TypingSettings()
     private val shapeWildcard by lazy { preferences.getBoolean("cangjie_wildcard", false) }
-    private val engines = mutableMapOf<EngineConfiguration, InputEngine>()
-    private data class EngineConfiguration(val layout: ChineseLayout, val generation: Int?, val lazySounds: Boolean)
     private val learning by lazy {
         CandidateLearning(
             load = { CandidateLearning.read(preferences.getString("candidate_counts_v1", "").orEmpty()) },
@@ -42,7 +41,6 @@ class MuniaKeyboard : InputMethodService() {
             day = { System.currentTimeMillis() / 86_400_000L },
         )
     }
-    private val learningScopes = mutableMapOf<Pair<ChineseLayout, Int?>, String>()
     private var privateTyping = false
     private val learningOptIn get() = preferences.getBoolean("learn_candidate_order", false)
     private var candidates: CandidateViews? = null
@@ -169,20 +167,18 @@ class MuniaKeyboard : InputMethodService() {
         val bound = currentInputConnection ?: return
         val target = AndroidCompositionTarget(bound) { currentInputConnection }
         val layout = state.chineseLayout
-        val table = dictionaries.table(layout, settings.generation)
-        val config = EngineConfiguration(layout, table.generation, layout == ChineseLayout.JYUTPING && settings.lazySounds)
-        val engine = engines.getOrPut(config) {
-            if (layout == ChineseLayout.JYUTPING) JyutpingEngine(table.entries, config.lazySounds)
-            else ShapeEngine(table.entries, layout, shapeWildcard)
-        }
-        val scope = {
-            learningScopes.getOrPut(layout to table.generation) {
-                learningScope(layout.name.lowercase() + (table.generation ?: ""), table.entries)
-            }
-        }
+        val request = TypingEngineRequest(
+            layout,
+            generation = if (layout == ChineseLayout.JYUTPING) 5 else settings.generation,
+            lazySounds = layout == ChineseLayout.JYUTPING && settings.lazySounds,
+            wildcard = layout != ChineseLayout.JYUTPING && shapeWildcard,
+        )
+        var active = engines.current(request)
+        val scope = { active.scope }
         val eligible = { editor.allowsLearning(learningOptIn, privateTyping) }
         val ranked = InputEngine { current, key ->
-            val result = engine.handle(current, key)
+            if (current.raw.isEmpty() && key is EngineKey.Insert) active = engines.current(request)
+            val result = active.engine.handle(current, key)
             val ordered = learning.rank(result.composition.candidates, scope, eligible())
             result.copy(composition = result.composition.copy(candidates = ordered))
         }
@@ -380,14 +376,19 @@ class MuniaKeyboard : InputMethodService() {
     }
 
     private fun showCandidateCodes(anchor: View, candidate: Candidate) {
-        val quick = dictionaries.table(ChineseLayout.QUICK, settings.generation)
-        val codes = CandidateCodes.lookup(
-            candidate.text,
-            dictionaries.table(ChineseLayout.JYUTPING, settings.generation).entries,
-            dictionaries.table(ChineseLayout.CANGJIE, 5).entries,
-            quick.entries,
-        )
-        lookup.show(anchor, candidate.text, codes, quick.generation ?: 5)
+        val session = composition ?: return
+        val revision = session.revision
+        val generation = settings.generation
+        val show: (Pair<CandidateCodes, Int>) -> Unit = { (codes, quickGeneration) ->
+            if (composition === session && session.revision == revision && anchor.isAttachedToWindow) {
+                lookup.show(anchor, candidate.text, codes, quickGeneration)
+            }
+        }
+        if (dictionaries.hasImports()) {
+            dictionaries.background({ dictionaries.codes(candidate.text, generation, seedOnly = false) }, show)
+        } else {
+            show(dictionaries.codes(candidate.text, generation, seedOnly = true))
+        }
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
