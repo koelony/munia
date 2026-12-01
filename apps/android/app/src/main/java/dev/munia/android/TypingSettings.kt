@@ -72,17 +72,22 @@ internal class TypingPreferences(val store: SharedPreferences) {
         vibration = store.getBoolean("typing_vibration", true),
     )
 
-    fun save(settings: TypingSettings) {
-        store.edit().putStringSet("enabled_layouts", settings.enabled.map { it.name }.toSet())
-            .putString("default_layout", settings.default.name)
-            .putInt("shape_generation", settings.generation)
-            .putBoolean("jyutping_lazy_sounds", settings.lazySounds)
-            .putBoolean("jyutping_tone_hints", settings.toneHints)
-            .putBoolean("associated_phrases", settings.associatedPhrases)
-            .putBoolean("learn_candidate_order", settings.learning)
-            .putBoolean("typing_sound", settings.sound)
-            .putBoolean("typing_vibration", settings.vibration)
-            .apply()
+    fun update(change: (TypingSettings) -> TypingSettings): TypingSettings {
+        val current = read()
+        val next = change(current)
+        if (next == current) return current
+        store.edit().apply {
+            if (next.enabled != current.enabled) putStringSet("enabled_layouts", next.enabled.map { it.name }.toSet())
+            if (next.default != current.default) putString("default_layout", next.default.name)
+            if (next.generation != current.generation) putInt("shape_generation", next.generation)
+            if (next.lazySounds != current.lazySounds) putBoolean("jyutping_lazy_sounds", next.lazySounds)
+            if (next.toneHints != current.toneHints) putBoolean("jyutping_tone_hints", next.toneHints)
+            if (next.associatedPhrases != current.associatedPhrases) putBoolean("associated_phrases", next.associatedPhrases)
+            if (next.learning != current.learning) putBoolean("learn_candidate_order", next.learning)
+            if (next.sound != current.sound) putBoolean("typing_sound", next.sound)
+            if (next.vibration != current.vibration) putBoolean("typing_vibration", next.vibration)
+        }.apply()
+        return next
     }
 
     fun resetLearning() { store.edit().remove("candidate_counts_v1").apply() }
