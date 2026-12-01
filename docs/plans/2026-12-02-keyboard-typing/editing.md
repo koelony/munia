@@ -1,0 +1,57 @@
+# Editing and editor fields
+
+Specify the keys, mixed-language commits and policy derived from Android’s editor metadata.
+
+[Plan index](index.md)
+
+## Keys and mixed typing
+
+English QWERTY includes one-shot Shift, double-tap caps lock, editor-provided
+auto-cap, long-press digits on the top row and the existing Backspace repeat
+timing. In ordinary English prose, a second Space can replace the first with
+period and space when it immediately follows a word and the editor and cursor
+still match. The number and symbol pages retain the layout identity. English
+uses ASCII punctuation. Chinese shows common full-width marks such as
+`，。？！` and keeps ASCII alternatives on the symbol pages.
+
+| Action | Chinese composition pending | No composition |
+| --- | --- | --- |
+| Tap a Chinese candidate | Commit its displayed text with no automatic spaces. Keep any unconsumed suffix composing. | No candidate action. |
+| Tap the literal candidate | Commit original characters and case exactly, with no extra space. | No candidate action. |
+| Space | Commit the raw text and one ASCII space. | Insert a space. |
+| Enter | Commit raw text only on this press. | Perform the editor’s Enter action. |
+| Literal digit, symbol or punctuation | Commit raw text, then insert the chosen character. | Insert the chosen character. |
+| Backspace | Edit the raw buffer. Hold repeats within the buffer and stops at its boundary. | Delete selection or character through the existing editor path. Word repeat is available in ordinary text. |
+
+For example, select `唔好` from Jyutping, type `send`, and press Space to
+commit literal `send `. Use Space directly wherever the sentence needs a
+separator. A dedicated literal item also allows an inline `48A` via the number
+page and uppercase letter, without a trailing space. Use the number page
+for literal digits. In Jyutping, long-press digits 1–6 on the letter page
+supply tone digits when there is a syllable to qualify. The first design uses
+one Space key. Explicit candidate selection and the literal action are also
+reachable with TalkBack.
+
+## Policy
+
+| Android field | Keyboard behavior |
+| --- | --- |
+| Password | Text, visible and web password variants use direct QWERTY with ASCII symbols and manual Shift. Numeric passwords use the numeric pad. Hide the mic and Chinese layouts. No composition, surrounding-text reads, suggestions, cursor/word gestures or learning. |
+| Number | Use the manual digit pad. Include sign and decimal keys only when requested by the flags. No voice, composition, automatic transformations or learning. |
+| Phone or datetime | Use a manual pad with the separators needed by the declared field. |
+| URL or email | Open on direct ASCII typing with easy access to `/`, `.` or `@`. Disable Chinese conversion, auto-cap, double-space period and learning. The mic remains an explicit option under the existing text-field voice rule. |
+| General text | Restore the last manual layout. Honor editor caps and suggestion metadata. `IME_FLAG_NO_PERSONALIZED_LEARNING` disables personalized ranking and writes for this session. |
+| Null or unsupported editor | Keep Android’s keyboard picker reachable and leave text operations unavailable where no editable connection exists. |
+
+A field policy is derived on each editor start from the input class, variation
+and flags. Enforce restrictions at action dispatch as well as in the view, so
+a delayed press, language switch or candidate tap cannot bypass them.
+
+For Enter, dispatch the Android editor action (for example Go, Search, Send,
+Next, Previous or Done) and show its label or accessible equivalent. Honor a
+custom action label and ID when supplied. If the editor requests literal
+Enter through `IME_FLAG_NO_ENTER_ACTION`, or has no actionable Enter, use a
+newline in multiline text or the editor’s Enter key path in single-line fields.
+Send one action per press. Composition confirmation takes precedence even in a
+field with Send or Search.
+[Android EditorInfo](https://developer.android.com/reference/android/view/inputmethod/EditorInfo)

@@ -1,0 +1,60 @@
+# Android keyboard typing
+
+Munia becomes a manual keyboard for Hong Kong Cantonese and English, with the
+existing Dictate and Translate panel one tap away in eligible fields. Users
+can type, switch languages within a sentence, and edit dictated text in the
+same field. Manual input works offline, without microphone permission.
+
+Status: draft (2026-12-02)
+
+## Goals
+
+- English QWERTY with standard editing keys, numbers and symbols.
+- Traditional Chinese for Hong Kong through Jyutping (粵拼), Cangjie (倉頡)
+  and Quick (速成), with a candidate strip, expanded grid and full-width punctuation.
+- Fast movement between typing and voice, including a return to the last-used manual layout.
+- Predictable mixed Chinese and English commits, field-specific controls and local learning
+  with an explicit opt-in.
+
+## Non-goals
+
+- Handwriting and stroke input are deferred. Use Android’s keyboard picker to
+  reach another enabled IME that supports them, then switch back to Munia.
+- Swipe typing, emoji browsing, English autocorrect and simultaneous Chinese
+  engines are outside the first scope.
+- Speech inference, Dictate/Translate behavior, Relay chunking and pairing stay
+  in the existing voice path. The typing path uses local data and has zero telemetry.
+
+## Key decisions
+
+| Decision | Reason |
+| --- | --- |
+| Remember the last manual layout and its Chinese method | The next field opens ready for typing or corrections. |
+| Keep a visible mic in eligible typing layouts | Voice remains available during corrections and on symbol pages. |
+| Give Space and candidate taps distinct meanings | English stays literal and Chinese requires a deliberate selection. |
+| Let the IME own editor writes and engines own composition | Android connection lifecycle and field rules apply uniformly. |
+| Use a hand-written development seed | Engine design and testing can proceed while production data is reviewed. |
+| Store only opt-in counts for selected dictionary candidates | Ranking can improve without collecting typed text or field history. |
+
+## Parts
+
+| File | Covers |
+| --- | --- |
+| [Modes and keyboard state](modes.md) | Voice integration, layout switching, transient state and preferences |
+| [Composition and candidates](composition.md) | Engine interface, composition lifecycle, candidate strip and grid |
+| [Editing and fields](editing.md) | QWERTY, mixed input, punctuation, field policies and Enter |
+| [Dictionary data](data.md) | Development seed, importer, table versions and source licences |
+| [Local learning](learning.md) | Opt-in frequency ranking, storage and sensitive editor boundaries |
+| [Verification](verification.md) | JVM fixtures, editor and accessibility checks, and offline coverage |
+| [Wireframes](wireframes.html) | Phone-width states and interaction annotations |
+
+## Open questions for the product owner
+
+- Which exact dictionary files and revisions may we approve for development
+  import, and which for possible distribution? See the source and licence
+  options in [Dictionary data](data.md).
+- Should the mic stay on the typing control row as drawn, or sit beside Space
+  and Enter for thumb reach? In either placement it remains visible on symbol
+  pages and in the expanded candidate grid.
+- Is generation 5 the right initial Cangjie/Quick default for Hong Kong users,
+  or should generation 3 come first? The lab can start with a generation 5 seed.
