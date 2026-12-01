@@ -9,11 +9,12 @@ Specify the keys, mixed-language commits and policy derived from Android’s edi
 English QWERTY includes one-shot Shift, double-tap caps lock, editor-provided
 auto-cap, long-press digits on the top row and vowel accents in ordinary text.
 Letter presses show a key preview. Backspace keeps the existing repeat timing.
-The voice panel hosts the existing cursor pad. In ordinary English prose, a second Space can replace the first with
-period and space when it immediately follows a word and the editor and cursor
-still match. The number and symbol pages retain the layout identity. English
-uses ASCII punctuation. Chinese shows common full-width marks such as
-`，。？！` and keeps ASCII alternatives on the symbol pages.
+The voice panel hosts the existing cursor pad. In ordinary English prose, a
+second Space can replace the first with period and space when it immediately
+follows a word and the editor and cursor still match. The `?123` and secondary symbol pages retain the layout and Shift state.
+`ABC` returns to letters. English uses ASCII punctuation. 中文 offers full-width
+punctuation on `?123` and adds ASCII alternatives, `HK$`, `¥` and `°C` on the
+second page.
 
 | Action | Chinese composition pending | No composition |
 | --- | --- | --- |
@@ -39,7 +40,7 @@ reachable with TalkBack.
 | --- | --- |
 | Password | Text, visible and web password variants use direct QWERTY with ASCII symbols and manual Shift. Numeric passwords use the numeric pad. Hide the mic and Chinese layouts. No composition, surrounding-text reads, suggestions, cursor/word gestures or learning. |
 | Number | Use the manual digit pad. Include sign and decimal keys only when requested by the flags. No voice, composition, automatic transformations or learning. |
-| Phone or datetime | Use a manual pad with the separators needed by the declared field. |
+| Phone or datetime | Use a manual pad. Phone fields offer `+`, `*` and `#`. Date and time fields show their separators. |
 | URL or email | Open on direct ASCII typing with easy access to `/`, `.` or `@`. Disable Chinese conversion, auto-cap, double-space period and learning. The mic remains an explicit option under the existing text-field voice rule. |
 | General text | Restore the last manual layout. Honor editor caps and suggestion metadata. `IME_FLAG_NO_PERSONALIZED_LEARNING` disables personalized ranking and writes for this session. |
 | Null or unsupported editor | Keep Android’s keyboard picker reachable and leave text operations unavailable where no editable connection exists. |

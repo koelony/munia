@@ -129,7 +129,7 @@ class MuniaKeyboard : InputMethodService() {
         state = state.finish()
     }
 
-    private fun changeMode(next: KeyboardState) {
+    private fun updateKeyboard(next: KeyboardState) {
         if (next === state) return
         layoutMenu?.dismiss()
         layoutMenu = null
@@ -157,7 +157,7 @@ class MuniaKeyboard : InputMethodService() {
 
     private fun LinearLayout.addVoice(context: Context, rendered: KeyboardState) {
         val typing = context.button(getString(R.string.keyboard_typing), Emphasis.SECONDARY) {
-            if (state === rendered) changeMode(state.returnToTyping())
+            if (state === rendered) updateKeyboard(state.returnToTyping())
         }
         val voice = VoicePanel(
             context,
@@ -216,6 +216,7 @@ class MuniaKeyboard : InputMethodService() {
             }
             addView(picker)
             val layout = when {
+                editor?.kind == EditorKind.PHONE -> getString(R.string.keyboard_phone_pad)
                 rendered.page == KeyboardPage.NUMBER_PAD -> getString(R.string.keyboard_number_pad)
                 editor?.kind == EditorKind.PASSWORD -> getString(R.string.keyboard_password)
                 else -> rendered.mode.title
@@ -231,7 +232,7 @@ class MuniaKeyboard : InputMethodService() {
             addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
             if (editor?.canUseVoice == true) {
                 addView(context.button(getString(R.string.keyboard_voice), Emphasis.PRIMARY) {
-                    if (state === rendered) changeMode(state.select(KeyboardMode.VOICE))
+                    if (state === rendered) updateKeyboard(state.select(KeyboardMode.VOICE))
                 }.apply {
                     setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_microphone, 0, 0, 0)
                     compoundDrawableTintList = ColorStateList.valueOf(currentTextColor)
@@ -241,7 +242,11 @@ class MuniaKeyboard : InputMethodService() {
         })
         gap(4)
         val input = typing ?: return
-        val view = TypingKeyboardView(context, rendered, input) { state === rendered }
+        val view = TypingKeyboardView(
+            context, rendered, input,
+            isCurrent = { state === rendered },
+            showPage = { page -> if (state === rendered) updateKeyboard(state.showPage(page)) },
+        )
         typingView = view
         addView(view)
     }
@@ -254,7 +259,7 @@ class MuniaKeyboard : InputMethodService() {
                     isCheckable = true
                     isChecked = mode == rendered.mode
                     setOnMenuItemClickListener {
-                        if (state === rendered) changeMode(state.select(mode))
+                        if (state === rendered) updateKeyboard(state.select(mode))
                         true
                     }
                 }
