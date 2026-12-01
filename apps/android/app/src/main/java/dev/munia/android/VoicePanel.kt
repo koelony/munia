@@ -4,6 +4,10 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.SystemClock
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
@@ -13,11 +17,15 @@ internal enum class VoiceMode(val title: String) {
     DICTATE("Dictate"), TRANSLATE("Translate"),
 }
 
+/**
+ * Dictate and Translate controls shared by the app and the keyboard. Idle shows the actions and the
+ * last result; recording shows a red dot, the elapsed time, an input meter, Stop and Cancel.
+ */
 internal class VoicePanel(
     private val context: Context,
     private val capture: Capture,
     private val fixedMode: VoiceMode? = null,
-    targetInHeader: Boolean = false,
+    private val targetInHeader: Boolean = false,
     private val beforeStart: () -> Unit = {},
     private val requestPermission: () -> Unit,
 ) {
@@ -27,25 +35,41 @@ internal class VoicePanel(
     private var startedAt = 0L
     private var stopAt = 0L
     private var warnings = mutableListOf<Int>()
-    private val status = context.label("", 15f, colors.ink, strong = true).apply {
+    private val headline = context.label("", 15f, colors.ink, strong = true).apply {
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
-    private val timer = context.label("", 14f, colors.redText, strong = true).apply {
-        setFontFeatureSettings("tnum")
+    private val detail = context.label("", 14f, colors.soft).apply { setLineSpacing(0f, 1.15f) }
+    private val timer = context.label("", 15f, colors.ink, strong = true).apply { setFontFeatureSettings("tnum") }
+    private val meter = LevelMeter(context)
+    private val meterRow = context.row().apply {
+        addView(View(context).apply {
+            background = context.rounded(colors.red, 5)
+            inaccessibleDecoration()
+        }, LinearLayout.LayoutParams(context.dp(10), context.dp(10)).apply { marginEnd = context.dp(8) })
+        addView(timer, LinearLayout.LayoutParams(context.dp(48), -2))
+        addView(meter, LinearLayout.LayoutParams(0, context.dp(28), 1f).apply { marginStart = context.dp(8) })
     }
     private val narrow = context.resources.configuration.run { screenWidthDp / fontScale < 285 }
     private val ready = if (narrow) context.column() else context.row()
     private val recording = context.row()
     private val stop: Button = context.button("Stop", Emphasis.PRIMARY, ::finishRecording)
 
-    val target = context.control("", Color.TRANSPARENT, colors.slate) { showTargets() }
+    val target = context.control("", Color.TRANSPARENT, colors.slate) { showTargets() }.apply {
+        gravity = if (targetInHeader) Gravity.CENTER else Gravity.START or Gravity.CENTER_VERTICAL
+        if (!targetInHeader) setPadding(0, paddingTop, context.dp(12), paddingBottom)
+    }
     val view = context.column().apply {
-        addView(status)
-        addView(timer)
+        addView(headline, block())
+        addView(detail, block())
+        addView(meterRow, block())
+        if (fixedMode != VoiceMode.DICTATE && !targetInHeader) {
+            addView(target, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = context.dp(2) })
+        }
         addView(ready)
         addView(recording)
-        if (fixedMode != VoiceMode.DICTATE && !targetInHeader) addView(target)
     }
+
+    private fun block() = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = context.dp(10) }
 
     init {
         val choices = fixedMode?.let(::listOf) ?: VoiceMode.entries
@@ -63,23 +87,25 @@ internal class VoicePanel(
             addAction(ready, action)
         }
         stop.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_stop, 0, 0, 0)
+        stop.compoundDrawableTintList = ColorStateList.valueOf(stop.currentTextColor)
         addAction(recording, stop)
         addAction(recording, context.button("Cancel", Emphasis.SECONDARY) { discard() })
         refreshTarget()
-        idle("")
+        idle()
     }
 
     private fun finishRecording() {
         capture.stop()
         endTimer()
-        status.setText(R.string.voice_finishing)
+        headline.setText(R.string.voice_finishing)
+        headline.setTextColor(colors.ink)
         stop.isEnabled = false
     }
 
     private fun addAction(row: LinearLayout, action: View) {
         action.minimumHeight = context.dp(52)
         if (row.orientation == LinearLayout.VERTICAL) {
-            if (row.childCount > 0) row.gap(4)
+            if (row.childCount > 0) row.gap(6)
             row.addView(action)
             return
         }
@@ -89,9 +115,9 @@ internal class VoicePanel(
     }
 
     fun refreshTarget() {
-        target.text = context.getString(R.string.voice_target, preferences.target.title)
-        target.contentDescription = context.getString(R.string.voice_choose_target, preferences.target.title)
-        target.minimumHeight = context.dp(48)
+        val title = preferences.target.title
+        target.text = context.getString(if (targetInHeader) R.string.voice_target else R.string.voice_target_long, title)
+        target.contentDescription = context.getString(R.string.voice_choose_target, title)
     }
 
     private fun showTargets() {
@@ -115,7 +141,7 @@ internal class VoicePanel(
         val choice = pending ?: return
         pending = null
         if (granted) startRecording(choice)
-        else idle("Microphone access is off. Allow it in Android settings to record.", error = true)
+        else idle("Microphone access is off", "Allow it in Android settings to record.", error = true)
     }
 
     private fun startRecording(choice: VoiceMode) {
@@ -126,38 +152,50 @@ internal class VoicePanel(
             else SpeechSetup(context).backend.unavailable
         ready.visibility = View.GONE
         target.visibility = View.GONE
-        status.setTextColor(colors.ink)
-        status.visibility = View.VISIBLE
-        status.setText(R.string.voice_opening)
+        detail.visibility = View.GONE
+        headline.setTextColor(colors.ink)
+        headline.visibility = View.VISIBLE
+        headline.setText(R.string.voice_opening)
+        meter.reset()
+        timer.text = clock(0)
+        meterRow.visibility = View.VISIBLE
         recording.visibility = View.VISIBLE
         stop.isEnabled = true
+        view.keepScreenOn = true
         capture.start({ startedAt, limitSeconds ->
-            status.text = if (choice == VoiceMode.TRANSLATE) context.getString(R.string.voice_translating, language)
+            headline.text = if (choice == VoiceMode.TRANSLATE) context.getString(R.string.voice_translating, language)
                 else context.getString(R.string.voice_dictating)
             this.startedAt = startedAt
             stopAt = startedAt + stopAfterMillis(limitSeconds)
             warnings = deadlineWarnings(limitSeconds).toMutableList()
-            view.keepScreenOn = true
             tick.run()
-        }) { result ->
+        }, meter::push) { result ->
             result.fold(
-                { idle(it.status(unavailable)) },
-                { idle(it.message ?: "Recording failed. Try again.", error = true) },
+                { idle(it.summary, notes(it, unavailable)) },
+                { idle("Recording stopped", it.message ?: "Recording failed. Try again.", error = true) },
             )
         }
+    }
+
+    private fun notes(take: VoiceRecording, unavailable: String): CharSequence = SpannableStringBuilder().apply {
+        if (take.lowInput) {
+            append("Very low input. Check the microphone.")
+            setSpan(ForegroundColorSpan(colors.warning), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            append("\n")
+        }
+        append(unavailable)
     }
 
     private val tick = object : Runnable {
         override fun run() {
             val now = SystemClock.elapsedRealtime()
-            val elapsed = ((now - startedAt) / 1000).toInt()
-            timer.visibility = View.VISIBLE
-            timer.text = context.getString(R.string.voice_elapsed, elapsed / 60, elapsed % 60)
+            timer.text = clock(((now - startedAt) / 1000).toInt())
             val remaining = ((stopAt - now + 999) / 1000).toInt()
             val due = warnings.firstOrNull { remaining <= it }
             if (due != null) {
                 warnings.removeAll { it >= due }
-                status.text = context.resources.getQuantityString(R.plurals.voice_deadline_warning, due, due)
+                headline.text = context.resources.getQuantityString(R.plurals.voice_deadline_warning, due, due)
+                headline.setTextColor(colors.warning)
             }
             if (now < stopAt) timer.postDelayed(this, 1000 - (now - startedAt) % 1000)
         }
@@ -165,22 +203,23 @@ internal class VoicePanel(
 
     private fun endTimer() {
         timer.removeCallbacks(tick)
-        timer.visibility = View.GONE
         view.keepScreenOn = false
     }
 
     fun discard() {
         if (!capture.active) return
         capture.discard()
-        idle("Recording cancelled.")
+        idle("Recording cancelled")
     }
 
-    private fun idle(message: String, error: Boolean = false) {
+    private fun idle(title: String = "", note: CharSequence = "", error: Boolean = false) {
         endTimer()
-        status.setTextColor(if (error) colors.redText else colors.soft)
-        status.text = message
-        status.visibility = if (message.isEmpty()) View.GONE else View.VISIBLE
-        status.setPadding(0, 0, 0, context.dp(6))
+        headline.setTextColor(if (error) colors.redText else colors.ink)
+        headline.text = title
+        headline.visibility = if (title.isEmpty()) View.GONE else View.VISIBLE
+        detail.text = note
+        detail.visibility = if (note.isEmpty()) View.GONE else View.VISIBLE
+        meterRow.visibility = View.GONE
         recording.visibility = View.GONE
         ready.visibility = View.VISIBLE
         target.visibility = if (fixedMode == VoiceMode.DICTATE) View.GONE else View.VISIBLE
