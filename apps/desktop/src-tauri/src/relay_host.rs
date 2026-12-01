@@ -7,6 +7,7 @@ use std::{
     net::{SocketAddr, SocketAddrV4},
     path::{Path, PathBuf},
     sync::{Arc, RwLock},
+    time::Duration,
 };
 
 use anyhow::{anyhow, ensure, Context, Result};
@@ -19,11 +20,20 @@ use crate::{
     credentials::{resolve_stt_config_secret, SystemCredentialVault},
     relay_wav::{canonical_pcm, read_identity, SAMPLE_RATE},
     storage::{AppConfig, ConfigManager, SpeechProviderKind},
-    stt::{provider_for_preset, SttConfig},
+    stt::{whisper_compat::WhisperCompatProvider, SttConfig, SttProvider},
     timing::UploadProbe,
 };
 
 pub const BUNDLE_ID: &str = "dev.oratype.mac.relay-dev";
+const CHUNK_JOB_LIMIT: usize = 2;
+const SPEECH_HTTP_TIMEOUT: Duration = Duration::from_secs(90);
+const SPEECH_JOB_TIMEOUT: Duration = Duration::from_secs(100);
+const _: () = assert!(
+    SPEECH_HTTP_TIMEOUT.as_secs() < SPEECH_JOB_TIMEOUT.as_secs()
+        && CHUNK_JOB_LIMIT as u64 * SPEECH_JOB_TIMEOUT.as_secs()
+            < koel_connect::HANDLER_TIMEOUT.as_secs()
+        && koel_connect::HANDLER_TIMEOUT.as_secs() < koel_connect::REQUEST_TIMEOUT.as_secs()
+);
 
 #[derive(Clone, Deserialize, Serialize)]
 struct DeviceMetadata {
@@ -507,7 +517,7 @@ async fn bind_host(
             && preset.kind == SpeechProviderKind::OpenaiCompatible,
         "The copied PC Speech preset must be active"
     );
-    crate::stt::config::build_whisper_config(&preset)
+    let speech = crate::stt::config::build_whisper_config(&preset)
         .map_err(|_| anyhow!("Invalid PC Speech preset"))?;
     let stt_config = SttConfig {
         api_key: resolve_stt_config_secret(config, &SystemCredentialVault)
@@ -523,9 +533,10 @@ async fn bind_host(
     let node = Node::bind(secret, Transport::Lan { bind })
         .await
         .map_err(|_| anyhow!("Unable to bind the Relay Dev LAN socket"))?;
-    let preset = Arc::new(preset);
+    let speech = Arc::new(speech);
     let stt_config = Arc::new(stt_config);
     let inference = Arc::new(tokio::sync::Semaphore::new(1));
+    let jobs = Arc::new(tokio::sync::Semaphore::new(CHUNK_JOB_LIMIT));
     let router = pairing::Router {
         host: node.addr().id,
         pairing,
@@ -533,24 +544,28 @@ async fn bind_host(
     let admission = Arc::clone(&admitted);
     let host = node.serve_with_pairing(admitted, router, move |peer, wav| {
         let admission = Arc::clone(&admission);
-        let preset = Arc::clone(&preset);
+        let speech = Arc::clone(&speech);
+        let jobs = Arc::clone(&jobs);
         let stt_config = Arc::clone(&stt_config);
         let inference = Arc::clone(&inference);
         let client = client.clone();
         async move {
             let pcm = canonical_pcm(&wav).ok_or(HandlerError)?;
+            let _job = jobs.try_acquire().map_err(|_| HandlerError)?;
             let _permit = inference.acquire().await.map_err(|_| HandlerError)?;
             // Check again after waiting for inference. An already-open session may have been removed.
             if !admission.read().is_ok_and(|clients| clients.contains(&peer)) {
                 return Err(HandlerError);
             }
             let probe = UploadProbe::default();
-            let mut provider =
-                provider_for_preset(&preset, Some(client)).map_err(|_| HandlerError)?;
+            let mut provider = WhisperCompatProvider::with_client((*speech).clone(), client)
+                .with_relay_timeout(SPEECH_HTTP_TIMEOUT);
             provider.set_upload_probe(probe.clone());
             provider.connect(&stt_config).await.map_err(|_| HandlerError)?;
             provider.send_audio(pcm).await.map_err(|_| HandlerError)?;
-            let answer = provider.disconnect().await;
+            let answer = tokio::time::timeout(SPEECH_JOB_TIMEOUT, provider.disconnect())
+                .await
+                .map_err(|_| HandlerError)?;
             let marks = probe.snapshot();
             if let (Some(start), Some(end)) = (marks.started_at, marks.finished_at) {
                 tracing::info!(
@@ -622,7 +637,7 @@ mod tests {
     // This uses the Mac's own Wi-Fi IP for iroh and a separate loopback-only HTTP stub for speech.
     #[tokio::test]
     #[ignore = "requires MUNIA_TEST_LAN_IP pointing to this Mac’s private Wi-Fi interface"]
-    async fn lan_lifecycle_admission_and_local_speech() {
+    async fn lan_lifecycle_admission_and_local_speech_chunks() {
         let ip: Ipv4Addr = std::env::var("MUNIA_TEST_LAN_IP").unwrap().parse().unwrap();
         let reserved = UdpSocket::bind((ip, 0)).unwrap();
         let bind = reserved.local_addr().unwrap();
@@ -696,15 +711,44 @@ mod tests {
         );
 
         let mut session = client.connect(target.clone()).await.unwrap();
+        let mut second = client.connect(target.clone()).await.unwrap();
         assert_eq!(session.selected_path(), Some(NetworkPath::Direct));
-        let reply = tokio::task::spawn_blocking(move || serve_speech_stub(stub));
-        let mut pcm = vec![0; 16_000];
-        pcm.extend(pcm_tone(0.3, 2.0, SAMPLE_RATE));
-        pcm.extend(vec![0; 16_000]);
-        let wav = WhisperCompatProvider::build_wav(&pcm, SAMPLE_RATE);
-        let text = session.request(&wav).await.unwrap();
-        assert_eq!(text, b"The local speech test passed.");
-        reply.await.unwrap();
+        assert_eq!(second.selected_path(), Some(NetworkPath::Direct));
+
+        let slow_chunk = std::env::var("MUNIA_TEST_SLOW_CHUNK_SECONDS")
+            .ok()
+            .map(|seconds| Duration::from_secs(seconds.parse().unwrap()));
+        let reply = tokio::task::spawn_blocking(move || {
+            let received: Vec<_> = (0..4)
+                .map(|index| {
+                    let delay = if index == 2 {
+                        slow_chunk.unwrap_or(Duration::from_millis(80))
+                    } else {
+                        Duration::ZERO
+                    };
+                    serve_speech_stub(&stub, delay)
+                })
+                .collect();
+            assert_eq!(&received[..2], &[28, 30]);
+            let mut overlapping = received[2..].to_vec();
+            overlapping.sort_unstable();
+            assert_eq!(overlapping, [28, 30]);
+            stub
+        });
+        let wav_28 = synthetic_chunk(28);
+        let wav_30 = synthetic_chunk(30);
+        let transcript_28 = b"Local speech chunk of 28 seconds.";
+        let transcript_30 = b"Local speech chunk of 30 seconds.";
+        assert_eq!(session.request(&wav_28).await.unwrap(), transcript_28);
+        assert_eq!(session.request(&wav_30).await.unwrap(), transcript_30);
+
+        // Both authenticated sessions are active together. Replies are scoped to
+        // their own request futures and may arrive in either order.
+        let (first, second_reply) = tokio::join!(session.request(&wav_28), second.request(&wav_30));
+        assert_eq!(first.unwrap(), transcript_28);
+        assert_eq!(second_reply.unwrap(), transcript_30);
+        drop(second);
+        let stub = reply.await.unwrap();
 
         {
             let mut runtime = relay.runtime.lock().await;
@@ -712,9 +756,10 @@ mod tests {
             assert!(runtime.status().approved_devices.is_empty());
         }
         assert!(matches!(
-            session.request(&wav).await,
-            Err(Error::HandlerFailed)
+            tokio::time::timeout(Duration::from_secs(3), session.request(&wav_28)).await,
+            Ok(Err(Error::HandlerFailed))
         ));
+        assert!(matches!(stub.accept(), Err(error) if error.kind() == io::ErrorKind::WouldBlock));
         assert!(matches!(
             client.connect(target.clone()).await,
             Err(Error::Unauthorized)
@@ -760,7 +805,14 @@ mod tests {
             .unwrap();
     }
 
-    fn serve_speech_stub(stub: TcpListener) {
+    fn synthetic_chunk(seconds: u32) -> Vec<u8> {
+        let mut pcm = vec![0; SAMPLE_RATE as usize * 2 * 3];
+        pcm.extend(pcm_tone(0.3, f64::from(seconds - 6), SAMPLE_RATE));
+        pcm.extend(vec![0; SAMPLE_RATE as usize * 2 * 3]);
+        WhisperCompatProvider::build_wav(&pcm, SAMPLE_RATE)
+    }
+
+    fn serve_speech_stub(stub: &TcpListener, delay: Duration) -> u32 {
         stub.set_nonblocking(true).unwrap();
         let deadline = std::time::Instant::now() + Duration::from_secs(20);
         let mut stream = loop {
@@ -796,9 +848,19 @@ mod tests {
         }
         let mut body = vec![0; length.unwrap()];
         reader.read_exact(&mut body).unwrap();
-        assert!(body.windows(4).any(|bytes| bytes == b"RIFF"));
+        let wav_start = body.windows(4).position(|bytes| bytes == b"RIFF").unwrap();
         assert!(body.windows(9).any(|bytes| bytes == b"test-only"));
-        let answer = r#"{"text":"The local speech test passed."}"#;
+        let pcm_size = u32::from_le_bytes(body[wav_start + 40..wav_start + 44].try_into().unwrap());
+        let wav = &body[wav_start..wav_start + 44 + pcm_size as usize];
+        assert_eq!(canonical_pcm(wav).unwrap().len(), pcm_size as usize);
+        assert_eq!(pcm_size % (SAMPLE_RATE * 2), 0);
+        let seconds = pcm_size / (SAMPLE_RATE * 2);
+        let answer =
+            serde_json::json!({ "text": format!("Local speech chunk of {seconds} seconds.") })
+                .to_string();
+        // Keep the first overlapping request active while its peer is uploaded.
+        std::thread::sleep(delay);
         write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len()).unwrap();
+        seconds
     }
 }

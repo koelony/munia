@@ -13,7 +13,7 @@ use koel_connect::{
     Transport,
 };
 use oratype_lib::relay_wav::{
-    canonical_pcm, read_identity, MAX_PCM_BYTES, SAMPLE_RATE, WAV_HEADER_BYTES,
+    canonical_pcm, read_identity, MAX_PCM_BYTES, MAX_WAV_SECONDS, SAMPLE_RATE, WAV_HEADER_BYTES,
 };
 use oratype_lib::stt::{
     builtin::engine,
@@ -217,7 +217,7 @@ async fn request(
         .read_to_end(&mut audio)?;
     ensure!(
         canonical_pcm(&audio).is_some(),
-        "expected a canonical PCM16 mono 16 kHz WAV, up to 15 s"
+        "expected a canonical PCM16 mono 16 kHz WAV, up to {MAX_WAV_SECONDS} s"
     );
     let node = Node::bind(read_identity(identity)?, transport).await?;
     let result = async {
