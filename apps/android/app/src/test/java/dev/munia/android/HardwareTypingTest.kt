@@ -49,6 +49,14 @@ class HardwareTypingTest {
         assertEquals(HardwareAction.Pass, down(KeyEvent.KEYCODE_A, composing, 'a', command = true))
     }
 
+    @Test fun aPrintablePassThroughOnlyFinalizesWithNoModifiers() {
+        val punctuation = KeyEvent.KEYCODE_COMMA
+        assertEquals(HardwareAction.PassAfterLiteral, down(punctuation, composing, ',', printing = true))
+        assertEquals(HardwareAction.Pass, down(punctuation, composing, ',', command = true, printing = true))
+        assertEquals(HardwareAction.Pass, down(punctuation, composing, '<', shift = true, printing = true))
+        assertEquals(HardwareAction.Pass, down(punctuation, idle, ',', printing = true))
+    }
+
     @Test fun repeatsStayWithTheHandledPressAndEditor() {
         assertEquals(HardwareAction.Pick(0), down(KeyEvent.KEYCODE_SPACE, composing))
         assertEquals(HardwareAction.Consume, down(KeyEvent.KEYCODE_SPACE, idle, repeat = true))
@@ -62,6 +70,22 @@ class HardwareTypingTest {
         assertEquals(HardwareAction.Pass, down(KeyEvent.KEYCODE_A, composing, 'a', repeat = true))
         assertEquals(HardwareAction.Backspace, down(KeyEvent.KEYCODE_DEL, composing))
         assertEquals(HardwareAction.Consume, down(KeyEvent.KEYCODE_DEL, idle, repeat = true))
+    }
+
+    @Test fun aConsumedBackspaceRetainsOwnershipWhenTheEditorRejectsARepeat() {
+        val press = HardwareStroke(1, KeyEvent.KEYCODE_DEL)
+        val repeat = press.copy(repeat = true)
+        assertEquals(HardwareAction.Backspace, keys.down(press, composing))
+        assertTrue(keys.finishDown(press, handled = true))
+        assertEquals(HardwareAction.Backspace, keys.down(repeat, composing))
+        assertTrue(keys.finishDown(repeat, handled = false))
+        assertEquals(HardwareAction.Consume, keys.down(repeat, idle))
+        assertTrue(keys.up(press.deviceId, press.keyCode))
+        assertEquals(HardwareAction.Pass, keys.down(repeat, idle))
+
+        assertEquals(HardwareAction.Backspace, keys.down(press, composing))
+        assertFalse(keys.finishDown(press, handled = false))
+        assertFalse(keys.up(press.deviceId, press.keyCode))
     }
 
     @Test fun theToggleUsesTheLastEnabledChineseLayoutAndRespectsFieldGates() {
@@ -83,6 +107,6 @@ class HardwareTypingTest {
 
     private fun down(
         code: Int, state: HardwareTypingState, char: Char? = null, shift: Boolean = false,
-        command: Boolean = false, repeat: Boolean = false,
-    ) = keys.down(HardwareStroke(1, code, char?.code ?: 0, shift, command, repeat), state)
+        command: Boolean = false, repeat: Boolean = false, printing: Boolean = false,
+    ) = keys.down(HardwareStroke(1, code, char?.code ?: 0, shift, command, repeat, printing), state)
 }

@@ -23,6 +23,8 @@ class MuniaKeyboard : InputMethodService() {
     private var typing: TypingInput? = null
     private var typingView: TypingKeyboardView? = null
     private val hardwareTyping = HardwareTyping()
+    private var hardwareKeyboard = false
+    private var disconnectingHardware = false
     private var hardwareStripShown = false
     private var hardwareStrip: View? = null
     private val hardwareStripLocation = IntArray(2)
@@ -35,6 +37,7 @@ class MuniaKeyboard : InputMethodService() {
         super.onCreate()
         capture = Capture(this)
         state = typingSettings.reload()
+        hardwareKeyboard = resources.configuration.hasHardwareKeyboard()
     }
 
     override fun onCreateInputView(): View = FrameLayout(this).apply {
@@ -107,6 +110,12 @@ class MuniaKeyboard : InputMethodService() {
 
     override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
         super.onStartInput(info, restarting)
+        val input = typing
+        if (restarting && disconnectingHardware && input?.composition?.hasValidSpan() == true) {
+            // The framework restarts input on the same connection while rebuilding its views.
+            input.endEditSequence()
+            return
+        }
         endEditorSession(finishComposition = restarting)
         startEditorSession(info)
     }
@@ -141,13 +150,13 @@ class MuniaKeyboard : InputMethodService() {
     }
 
     override fun onFinishCandidatesView(finishingInput: Boolean) {
-        super.onFinishCandidatesView(finishingInput)
-        if (!finishingInput && hardwareStripShown) {
-            hardwareStripShown = false
-            composition.close(finish = false)
-            typing?.composition = null
-            startComposition()
-        }
+        // A hide requested by updateHardwareStrip only changes the UI. The superclass would
+        // finish the editor's composing span and could make an ignored commit look accepted.
+        if (finishingInput || !hardwareStripShown) return
+        hardwareStripShown = false
+        composition.close(finish = true)
+        typing?.composition = null
+        startComposition()
     }
 
     override fun onUpdateSelection(
@@ -165,6 +174,9 @@ class MuniaKeyboard : InputMethodService() {
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
+        val keyboardRemoved = hardwareKeyboard && !newConfig.hasHardwareKeyboard()
+        hardwareKeyboard = newConfig.hasHardwareKeyboard()
+        if (keyboardRemoved) hardwareTyping.editorChanged()
         layoutMenu.dismiss()
         composition.detachHardware()
         hardwareStrip = null
@@ -172,15 +184,23 @@ class MuniaKeyboard : InputMethodService() {
         composition.dismissLookup()
         typingView?.dismissPopups()
         panel?.discard()
-        super.onConfigurationChanged(newConfig)
+        disconnectingHardware = keyboardRemoved
+        try {
+            super.onConfigurationChanged(newConfig)
+        } finally {
+            disconnectingHardware = false
+        }
+        if (keyboardRemoved && currentInputStarted && state.editor?.canEdit == true) {
+            requestShowSelf(InputMethodManager.SHOW_IMPLICIT)
+        }
     }
 
     override fun onEvaluateInputViewShown() = super.onEvaluateInputViewShown() && !hasHardwareKeyboard()
 
-    private fun hasHardwareKeyboard(): Boolean = resources.configuration.let {
-        it.keyboard == Configuration.KEYBOARD_QWERTY &&
-            it.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
-    }
+    private fun hasHardwareKeyboard() = hardwareKeyboard
+
+    private fun Configuration.hasHardwareKeyboard() =
+        keyboard == Configuration.KEYBOARD_QWERTY && hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
 
     private fun isLandscape() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
@@ -348,7 +368,8 @@ class MuniaKeyboard : InputMethodService() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (event != null && hasHardwareKeyboard() && event.isFromSource(InputDevice.SOURCE_KEYBOARD) &&
+        if (event != null && event.isFromSource(InputDevice.SOURCE_KEYBOARD) &&
+            (hasHardwareKeyboard() || event.repeatCount > 0 && hardwareTyping.owns(event.deviceId, keyCode)) &&
             event.flags and KeyEvent.FLAG_SOFT_KEYBOARD == 0
         ) {
             if (typing == null && currentInputStarted) startEditorSession(currentInputEditorInfo)
@@ -359,6 +380,7 @@ class MuniaKeyboard : InputMethodService() {
                 event.deviceId, keyCode, event.unicodeChar, event.isShiftPressed,
                 event.isAltPressed || event.isCtrlPressed || event.isMetaPressed || event.isFunctionPressed,
                 event.repeatCount != 0,
+                printing = event.isPrintingKey,
             )
             val action = hardwareTyping.down(stroke, HardwareTypingState(
                 session != null, toggle != null, input?.isComposing == true,
@@ -366,6 +388,10 @@ class MuniaKeyboard : InputMethodService() {
             ))
             val consumed = when (action) {
                 HardwareAction.Pass -> false
+                HardwareAction.PassAfterLiteral -> {
+                    composition.confirmLiteral()
+                    false
+                }
                 HardwareAction.Consume -> true
                 HardwareAction.ToggleLanguage -> {
                     if (toggle != null) updateKeyboard(state.select(toggle))
@@ -387,9 +413,7 @@ class MuniaKeyboard : InputMethodService() {
                 HardwareAction.Literal -> session?.enter() == true
                 HardwareAction.LiteralWithSpace -> session?.space() == true
             }
-            if (consumed) return true
-            hardwareTyping.up(event.deviceId, keyCode)
-            if (event.isPrintingKey) composition.confirmLiteral()
+            if (hardwareTyping.finishDown(stroke, consumed)) return true
         }
         if (!KeyEvent.isModifierKey(keyCode)) typing?.endEditSequence()
         return super.onKeyDown(keyCode, event)
@@ -437,7 +461,7 @@ class MuniaKeyboard : InputMethodService() {
     /** Deletes the word before the cursor, or the selection when there is one. */
     private fun deleteWord() {
         val connection = currentInputConnection ?: return
-        if (!connection.deletePreviousWord(BackspaceRepeat::wordLength)) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+        if (!connection.deletePreviousVoiceWord()) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
     }
 
     private fun showPicker() = getSystemService(InputMethodManager::class.java).showInputMethodPicker()
