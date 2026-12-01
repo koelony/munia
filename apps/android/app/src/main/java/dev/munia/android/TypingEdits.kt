@@ -90,6 +90,15 @@ internal fun lastGraphemeLength(text: CharSequence): Int {
     return length
 }
 
+/** Largest suffix within the UTF-16 budget that starts on a grapheme boundary. */
+internal fun graphemeTailWithin(text: CharSequence, units: Int): Int {
+    val matches = graphemes.matcher(text)
+    while (matches.find()) {
+        if (matches.start() >= text.length - units) return text.length - matches.start()
+    }
+    return 0
+}
+
 private val graphemes = java.util.regex.Pattern.compile("\\X")
 
 /** UTF-16 units before the cursor. Han, Kana and Hangul form a separate run in mixed text. */
