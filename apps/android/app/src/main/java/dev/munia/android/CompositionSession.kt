@@ -11,6 +11,7 @@ internal interface CompositionTarget {
     fun selection(): EditorSelection?
     fun matches(range: CompositionRange, display: String): Boolean
     fun apply(result: EngineResult): Boolean
+    fun replace(range: CompositionRange, result: EngineResult): Boolean
     fun finish()
 }
 
@@ -21,6 +22,7 @@ internal class CompositionSession(
     private val phrases: (() -> AssociatedPhrases)? = null,
     private val rankPhrases: (List<Candidate>) -> List<Candidate> = { it },
     private val phraseCommitted: (Candidate) -> Unit = {},
+    private val revert: RevertWindow = RevertWindow(),
     private val changed: () -> Unit = {},
 ) {
     var composition = Composition()
@@ -45,6 +47,7 @@ internal class CompositionSession(
 
     fun insert(text: String) = apply(EngineKey.Insert(text))
     fun backspace() = consume(EngineKey.Backspace)
+    fun clear() = consume(EngineKey.Clear)
     fun space() = consume(EngineKey.Literal(" "))
     fun enter() = consume(EngineKey.Literal())
     fun literal(trailing: String = "") = consume(EngineKey.Literal(trailing))
@@ -77,9 +80,18 @@ internal class CompositionSession(
         publish(Composition(), null)
     }
 
+    fun restore(edit: RevertEdit, raw: String): Boolean {
+        if (closed || target.selection() != edit.selection || !target.matches(edit.range, edit.committed)) return false
+        val result = engine.handle(Composition(), EngineKey.Insert(raw))
+        if (result.commit != null || result.composition.raw != raw || !target.replace(edit.range, result)) return false
+        publish(result.composition, CompositionRange(edit.start, edit.start + result.composition.display.length))
+        return true
+    }
+
     fun close(finish: Boolean) {
         if (closed) return
         closed = true
+        revert.clear()
         if (finish) {
             range?.let { if (target.matches(it, composition.display)) target.finish() }
         }
@@ -100,6 +112,7 @@ internal class CompositionSession(
     private fun apply(key: EngineKey) {
         if (closed) return
         dismissFollowUps()
+        revert.clear()
         val active = range
         if (active != null && !target.matches(active, composition.display)) {
             publish(Composition(), null)
@@ -122,6 +135,9 @@ internal class CompositionSession(
         val commit = result.commit
         if (key is EngineKey.Select && commit != null && commit.candidateId == key.id) {
             composition.candidates.firstOrNull { it.id == key.id }?.let(candidateCommitted)
+            if (anchor != null) revert.remember(RevertEdit(
+                anchor, commit.text + result.composition.display, PreviousEdit.Code(composition.raw),
+            ))
             if (anchor != null && result.composition.raw.isEmpty()) offer("", commit.text, anchor)
         }
         val nextRange = if (anchor != null && result.composition.raw.isNotEmpty()) {
@@ -140,6 +156,7 @@ internal class CompositionSession(
             return
         }
         phraseCommitted(candidate)
+        revert.remember(RevertEdit(offer.span.end, candidate.commitText, PreviousEdit.Text("")))
         offered = null
         offer(offer.context, candidate.commitText, offer.span.end)
         publish(Composition(), null)

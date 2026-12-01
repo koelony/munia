@@ -113,7 +113,10 @@ class MuniaKeyboard : InputMethodService() {
         val editor = KeyboardEditor.from(info?.inputType ?: InputType.TYPE_NULL, info?.imeOptions ?: 0,
             info?.actionLabel?.toString(), info?.actionId ?: 0, info?.privateImeOptions)
         state = state.start(editor)
-        typing = TypingInput(editor, { currentInputConnection }, ::sendDownUpKeyEvents) { typingView?.showShift(it) }
+        val bound = currentInputConnection
+        typing = TypingInput(editor, { bound?.takeIf { it === currentInputConnection } }, ::sendDownUpKeyEvents) {
+            typingView?.showShift(it)
+        }
         if (state.mode == KeyboardMode.ENGLISH) typing?.refreshCaps()
         startComposition()
         renderKeyboard()
@@ -133,9 +136,10 @@ class MuniaKeyboard : InputMethodService() {
         oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int,
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
-        if (state.mode == KeyboardMode.ENGLISH) typing?.selectionChanged(newSelStart, newSelEnd)
+        val selection = EditorSelection(newSelStart, newSelEnd)
+        if (state.mode != KeyboardMode.VOICE) typing?.selectionChanged(selection, state.mode == KeyboardMode.ENGLISH)
         composition?.selectionChanged(
-            EditorSelection(newSelStart, newSelEnd),
+            selection,
             if (candidatesStart >= 0 && candidatesEnd >= candidatesStart) {
                 CompositionRange(candidatesStart, candidatesEnd)
             } else null,
@@ -182,14 +186,16 @@ class MuniaKeyboard : InputMethodService() {
             val ordered = learning.rank(result.composition.candidates, scope, eligible())
             result.copy(composition = result.composition.copy(candidates = ordered))
         }
+        val manuallyTyping = typing ?: return
         composition = CompositionSession(
             ranked, target,
             candidateCommitted = { learning.record(it, scope, eligible()) },
             phrases = if (settings.associatedPhrases) ({ phrases }) else null,
             rankPhrases = { learning.rank(it, { phraseScope }, eligible()) },
             phraseCommitted = { learning.record(it, { phraseScope }, eligible()) },
+            revert = manuallyTyping.revert,
         ) { candidates?.show(composition) }
-        typing?.composition = composition
+        manuallyTyping.composition = composition
     }
 
     private fun endEditorSession(finishComposition: Boolean = false) {
@@ -229,7 +235,7 @@ class MuniaKeyboard : InputMethodService() {
         }
         state = next
         if (modeChanged) startComposition()
-        typing?.resetSpace()
+        typing?.endEditSequence()
         if (next.mode != KeyboardMode.VOICE) typing?.refreshCaps()
         renderKeyboard()
     }
@@ -311,7 +317,7 @@ class MuniaKeyboard : InputMethodService() {
         }.apply {
             contentDescription = getString(if (canCycle) R.string.keyboard_next_layout else R.string.keyboard_system_picker)
             tooltipText = contentDescription
-            if (canCycle) setOnLongClickListener {
+            setOnLongClickListener {
                 if (state === rendered) openTypingPicker()
                 true
             }
@@ -359,6 +365,7 @@ class MuniaKeyboard : InputMethodService() {
             feedback = feedback,
             isCurrent = { state === rendered },
             showPage = { page -> if (state === rendered) updateKeyboard(state.showPage(page)) },
+            showLayouts = { anchor -> if (state === rendered) showLayoutMenu(anchor, rendered) },
         )
         typingView = view
         addView(view)
@@ -384,17 +391,18 @@ class MuniaKeyboard : InputMethodService() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        composition?.dismissFollowUps()
+        typing?.endEditSequence()
         return super.onKeyDown(keyCode, event)
     }
 
     private fun openTypingPicker() {
+        typing?.endEditSequence()
         composition?.literal()
         showPicker()
     }
 
     private fun showLayoutMenu(anchor: View, rendered: KeyboardState) {
-        composition?.dismissFollowUps()
+        typing?.endEditSequence()
         layoutMenu?.dismiss()
         layoutMenu = PopupMenu(anchor.context, anchor).apply {
             addLayoutChoice(KeyboardMode.VOICE.title, rendered.mode == KeyboardMode.VOICE, rendered) {
