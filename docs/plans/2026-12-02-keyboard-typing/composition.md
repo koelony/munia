@@ -32,15 +32,17 @@ the active editor session before applying an outcome. It uses
 `setComposingText` for provisional text and `commitText` for confirmed output.
 It updates a remaining suffix after committing a prefix, batching the editor
 operations. A rejected editor write clears stale candidate actions and is never
-replayed against a different connection. Candidate taps carry the composition
+replayed against a different connection. Editors without an absolute selection
+position receive direct literal input. Candidate taps carry the composition
 revision they were rendered for, so an older strip cannot commit a different
 candidate in the same position.
 [Android InputConnection](https://developer.android.com/reference/android/view/inputmethod/InputConnection)
 
 ## Strip and grid
 
-- Keep a fixed strip above Chinese letter keys. Show the composing code and
-  its results, with a pinned literal action when the buffer is nonempty.
+- The strip uses the middle of the control row while Chinese input is composing.
+  The layout switch and mic stay visible, and the system picker is in the layout
+  menu. The literal action stays pinned alongside the ranked results.
   With no match, keep the raw input and literal action visible.
 - Horizontal scrolling reveals more choices. More candidates opens a scrollable
   grid in the key area, with a close control, composing code, and the same
