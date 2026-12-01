@@ -21,6 +21,12 @@ android {
     buildFeatures { buildConfig = true }
 
     sourceSets["main"].assets.srcDirs("local-jyutping", "local-shape")
+    providers.gradleProperty("typingBenchmarkAssets").orNull?.let {
+        sourceSets["androidTest"].assets.srcDir(file(it))
+    }
+    providers.gradleProperty("typingBundleAssets").orNull?.let {
+        sourceSets["debug"].assets.srcDir(file(it))
+    }
     sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("relay-jni"))
 
     lint {
@@ -59,5 +65,6 @@ dependencies {
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("com.google.zxing:core:3.5.4")
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.7.0")
 }
