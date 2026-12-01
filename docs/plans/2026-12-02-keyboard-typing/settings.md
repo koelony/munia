@@ -6,7 +6,7 @@ Define the app controls that configure the Android keyboard.
 
 Settings → Set up your keyboard opens Typing settings. The page uses the app’s
 existing native views and BrandUi. It offers four typing layouts, a default
-layout, Cangjie generation, Jyutping tolerance and tone hints, learning and
+layout, Cangjie generation, Jyutping tolerance and tone hints, associated phrases, learning and
 its reset confirmation, and separate sound and vibration switches.
 
 At least one layout stays enabled. First use opens the configured default.

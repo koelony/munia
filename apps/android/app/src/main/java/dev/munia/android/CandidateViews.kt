@@ -14,6 +14,7 @@ internal class CandidateViews(
     private val grid: FrameLayout,
     private val keys: View,
     private val feedback: TypingFeedback,
+    private val lookup: (View, Candidate) -> Unit,
     private val composingChanged: (Boolean) -> Unit,
 ) {
     private var current: CompositionSession? = null
@@ -50,12 +51,15 @@ internal class CandidateViews(
         grid.removeAllViews()
         val composition = session?.composition
         val active = composition != null && composition.raw.isNotEmpty()
-        composingChanged(active)
-        strip.visibility = if (active) View.VISIBLE else View.INVISIBLE
+        val followUps = session?.followUps.orEmpty()
+        val showing = active || followUps.isNotEmpty()
+        composingChanged(showing)
+        strip.visibility = if (showing) View.VISIBLE else View.INVISIBLE
         val expanded = active && session?.expanded == true
         keys.visibility = if (expanded) View.GONE else View.VISIBLE
         grid.visibility = if (expanded) View.VISIBLE else View.GONE
-        if (session == null || composition == null || !active) return
+        if (session == null || composition == null || !showing) return
+        literal.visibility = if (active) View.VISIBLE else View.GONE
 
         val revision = session.revision
         literal.text = android.text.SpannableString("ABC\n${composition.raw}").apply {
@@ -63,12 +67,12 @@ internal class CandidateViews(
         }
         literal.contentDescription = context.getString(R.string.keyboard_literal, composition.raw)
         literal.stateDescription = KeyboardDescriptions.composition(composition.display)
-        val candidates = composition.candidates
+        val candidates = if (active) composition.candidates else followUps
         candidates.take(20).forEachIndexed { index, candidate ->
             stripResults.addView(candidateKey(candidate, index, candidates.size, session, revision))
         }
         results.scrollTo(0, 0)
-        expand.visibility = if (candidates.isEmpty()) View.GONE else View.VISIBLE
+        expand.visibility = if (!active || candidates.isEmpty()) View.GONE else View.VISIBLE
         expand.text = if (expanded) "⌃" else "⌄"
         expand.contentDescription = context.getString(
             if (expanded) R.string.keyboard_close_candidates else R.string.keyboard_more_candidates,
@@ -106,6 +110,13 @@ internal class CandidateViews(
             setOnClickListener {
                 feedback.tap(this)
                 session.select(revision, candidate.id)
+            }
+            setOnLongClickListener {
+                if (current === session && session.revision == revision) {
+                    feedback.tap(this)
+                    lookup(this, candidate)
+                }
+                true
             }
         }
 
