@@ -67,6 +67,8 @@ class MainActivity : Activity() {
     private var pairing: PairingSession? = null
     private val pairingTick = Handler(Looper.getMainLooper())
     private var advancedOpen = false
+    /** The Speech setup tab on screen. Relay first, because on-device transcription isn't available yet. */
+    private var speechTab = SpeechBackend.RELAY
     private val onBack = OnBackInvokedCallback { display(parentScreen) }
     private lateinit var scenery: MuniaScene
     private lateinit var root: LinearLayout
@@ -506,25 +508,26 @@ class MainActivity : Activity() {
             setPadding(dp(4), dp(4), dp(4), dp(4))
             background = rounded(brand.surface, 15)
             SpeechBackend.entries.forEach { backend ->
-                val selected = setup.backend == backend
+                val selected = speechTab == backend
                 weighted(button(
                     if (backend == SpeechBackend.LOCAL) "Model download" else "Relay devices",
                     if (selected) Emphasis.SELECTED else Emphasis.SEGMENT,
                 ) {
-                    setup.backend = backend
+                    // Tabs only change the view; a saved Mac decides what Dictate uses.
+                    speechTab = backend
                     display(Screen.SPEECH)
                 }.apply { isSelected = selected })
             }
         })
         page.gap(14)
-        if (setup.backend == SpeechBackend.LOCAL) showModel() else showRelay()
+        if (speechTab == SpeechBackend.LOCAL) showModel() else showRelay()
     }
 
     private fun showModel() {
         val panel = card(ModelDownload.MODEL_NAME)
         panel.addView(label("Multilingual · 190 MB", 14f, brand.soft))
         panel.gap(9)
-        panel.addView(label("Munia verifies the file before storing it. Android transcription is still in development.", 15f))
+        panel.addView(label("Munia verifies the file before storing it. Android transcription is still in development, so Dictate uses a paired Mac under Relay devices.", 15f))
         panel.gap(14)
         downloadButton = button("Download model", Emphasis.PRIMARY) { ModelDownload.start(this) }
             .also(panel::addView)
@@ -575,6 +578,8 @@ class MainActivity : Activity() {
         if (saved != null) {
             panel.addView(label(saved.title, 19f, strong = true))
             if (saved.hostName != null) panel.addView(label(saved.locator, 14f, brand.soft))
+            panel.gap(4)
+            panel.addView(label("Dictate uses this Mac.", 14f, brand.slate, strong = true))
             panel.gap(9)
             val status = label("", 14f, brand.soft, strong = true).apply {
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -776,8 +781,8 @@ class MainActivity : Activity() {
                 renderPairing()
                 if (session.flow.state == PairingState.Approved && !session.preview) {
                     setup.relay = session.invite.device
-                    setup.backend = SpeechBackend.RELAY
                     setup.relayCheck = RelayCheck(null, "direct")
+                    speechTab = SpeechBackend.RELAY
                     pairingTick.postDelayed({ if (pairing === session) display(Screen.SPEECH) }, 1500)
                 }
             })
