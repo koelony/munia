@@ -17,6 +17,7 @@ internal interface CompositionTarget {
 internal class CompositionSession(
     private val engine: InputEngine,
     private val target: CompositionTarget,
+    private val candidateCommitted: (Candidate) -> Unit = {},
     private val changed: () -> Unit = {},
 ) {
     var composition = Composition()
@@ -33,6 +34,7 @@ internal class CompositionSession(
     fun space() = consume(EngineKey.Literal(" "))
     fun enter() = consume(EngineKey.Literal())
     fun literal(trailing: String = "") = consume(EngineKey.Literal(trailing))
+    fun boundary(trailing: String) = consume(EngineKey.Boundary(trailing))
 
     fun select(revision: Long, candidateId: String) {
         if (revision == this.revision) consume(EngineKey.Select(candidateId))
@@ -93,6 +95,10 @@ internal class CompositionSession(
             if (active != null && target.matches(active, composition.display)) target.finish()
             publish(Composition(), null)
             return
+        }
+        if (key is EngineKey.Select && result.commit?.candidateId == key.id) {
+            // Explicit commits are also the integration point for future post-commit suggestions.
+            composition.candidates.firstOrNull { it.id == key.id }?.let(candidateCommitted)
         }
         val nextRange = if (anchor != null && result.composition.raw.isNotEmpty()) {
             val start = anchor + (result.commit?.text?.length ?: 0)

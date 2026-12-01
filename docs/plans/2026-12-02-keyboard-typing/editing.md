@@ -22,7 +22,7 @@ second page.
 | Tap the literal candidate | Commit original characters and case exactly, with no extra space. | No candidate action. |
 | Space | Commit the raw text and one ASCII space. | Insert a space. |
 | Enter | Commit raw text only on this press. | Perform the editor’s Enter action. |
-| Literal digit, symbol or punctuation | Commit raw text, then insert the chosen character. | Insert the chosen character. |
+| Literal digit, symbol or punctuation | Commit the highest-ranked candidate that covers the entire buffer, or the raw text when none does. Then insert the chosen character. | Insert the chosen character. |
 | Backspace | Edit the raw buffer. Hold repeats within the buffer and stops at its boundary. | Delete the selection or one grapheme per repeat. The voice panel retains its word-repeat control. |
 
 For example, select `唔好` from Jyutping, type `send`, and press Space to
@@ -31,7 +31,9 @@ separator. A dedicated literal item also allows an inline `48A` via the number
 page and uppercase letter, without a trailing space. Use the number page
 for literal digits. In Jyutping, long-press digits 1–6 on the letter page
 supply tone digits when there is a syllable to qualify. The first design uses
-one Space key. Explicit candidate selection and the literal action are also
+one Space key. A capitalized Jyutping run stays literal until it is committed.
+The pinned ABC button confirms the original input without a trailing space.
+Explicit candidate selection and the literal action are also
 reachable with TalkBack.
 
 ## Policy
