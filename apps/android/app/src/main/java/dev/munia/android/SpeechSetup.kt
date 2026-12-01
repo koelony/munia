@@ -21,9 +21,17 @@ internal enum class SpeechBackend(val title: String, val unavailable: String) {
 internal class SpeechSetup(context: Context) {
     private val prefs = context.getSharedPreferences("speech_setup", Context.MODE_PRIVATE)
 
-    var backend: SpeechBackend
-        get() = if (prefs.getString("backend", null) == SpeechBackend.RELAY.name) SpeechBackend.RELAY else SpeechBackend.LOCAL
-        set(value) { prefs.edit().putString("backend", value.name).apply() }
+    /**
+     * What Dictate uses. On-device transcription is not available yet, so a saved Mac is always
+     * used. This is derived, not stored: the old `backend` preference was written by browsing the
+     * Speech setup tabs, which silently turned Relay off after pairing.
+     */
+    val backend: SpeechBackend
+        get() = if (relay != null) SpeechBackend.RELAY else SpeechBackend.LOCAL
+
+    init {
+        prefs.edit().remove("backend").apply()
+    }
 
     var relay: RelayDevice?
         get() = prefs.getString("relay", null)?.let { runCatching { RelayDevice.parse(it) }.getOrNull() }
