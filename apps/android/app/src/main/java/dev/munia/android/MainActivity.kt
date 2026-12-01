@@ -783,6 +783,7 @@ class MainActivity : Activity() {
                 // Rendering clears pending ticks, so schedule the hand-off to Speech setup after it.
                 renderPairing()
                 if (session.flow.state == PairingState.Approved && !session.preview) {
+                    MuniaLog.i("Pairing approved: saved Mac ${MuniaLog.short(session.invite.device.hostEndpointId)}; Dictate uses Relay")
                     setup.relay = session.invite.device
                     setup.relayCheck = RelayCheck(null, "direct")
                     speechTab = SpeechBackend.RELAY
