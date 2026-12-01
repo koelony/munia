@@ -32,8 +32,15 @@ Translate practice and keyboard show the selected target. **About** links to
 the public project and its resources.
 
 The app and keyboard request Android microphone permission when recording is
-requested. Capture is mono PCM16 at 16 kHz and stops after at most 15 seconds.
-Audio stays in memory and is discarded when the surface closes during capture.
+requested. Capture is mono PCM16 at 16 kHz. As on desktop, a recording can run
+for up to 10 minutes (the desktop Auto limit in
+`apps/desktop/src-tauri/src/stt/capabilities.rs`). One-off notices appear at 60
+and 10 seconds remaining, and capture stops 250 ms before the limit. Samples
+stream to a WAV file in app-private cache instead of memory. The limit shrinks
+when free storage, less a 64 MiB reserve, cannot hold a full take, and capture
+does not start with under 5 seconds of space. The screen stays on while
+recording. The file is deleted after each take, on cancel, when the surface
+closes during capture, and on the next launch after a crash.
 Password and non-text fields offer the input-method control without recording.
 Dictate and Translate currently produce no text.
 
