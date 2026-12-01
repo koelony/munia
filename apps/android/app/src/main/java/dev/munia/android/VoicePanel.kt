@@ -33,6 +33,8 @@ internal class VoicePanel(
     private val insert: ((String) -> Boolean)? = null,
     /** Opens Munia's Speech setup; the keyboard offers it when Dictate has nowhere to send speech. */
     private val openSetup: (() -> Unit)? = null,
+    /** Shown above the actions while idle, such as the keyboard's cursor trackpad. */
+    private val accessory: View? = null,
     private val requestPermission: () -> Unit,
 ) {
     /** Increments whenever a take or Relay job is superseded, so stale results are ignored. */
@@ -89,6 +91,7 @@ internal class VoicePanel(
         if (fixedMode != VoiceMode.DICTATE && !targetInHeader) {
             addView(target, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = context.dp(2) })
         }
+        accessory?.let { addView(it, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = context.dp(4) }) }
         addView(ready)
         addView(recording)
     }
@@ -203,6 +206,7 @@ internal class VoicePanel(
             "backend=${if (relay != null) "RELAY" else setup.backend} limit=${limit}s")
         val token = ++job
         ready.visibility = View.GONE
+        accessory?.visibility = View.GONE
         target.visibility = View.GONE
         detail.visibility = View.GONE
         headline.setTextColor(colors.ink)
@@ -294,6 +298,7 @@ internal class VoicePanel(
         detail.visibility = View.GONE
         meterRow.visibility = View.GONE
         recording.visibility = View.GONE
+        accessory?.visibility = View.GONE
         ready.visibility = View.VISIBLE
         setReadyEnabled(false)
     }
@@ -370,6 +375,7 @@ internal class VoicePanel(
         meterRow.visibility = View.GONE
         recording.visibility = View.GONE
         ready.visibility = View.VISIBLE
+        accessory?.visibility = View.VISIBLE
         target.visibility = if (fixedMode == VoiceMode.DICTATE) View.GONE else View.VISIBLE
     }
 }

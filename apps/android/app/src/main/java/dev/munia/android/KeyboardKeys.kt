@@ -88,3 +88,79 @@ internal class BackspaceKey(
         super.onDetachedFromWindow()
     }
 }
+
+/** Turns horizontal drag distance into whole cursor steps, carrying the remainder. */
+internal class CursorDrag(private val stepPx: Float) {
+    private var carried = 0f
+
+    /** Returns signed steps for a drag of [dx] pixels: negative is left, positive is right. */
+    fun feed(dx: Float): Int {
+        carried += dx
+        val steps = (carried / stepPx).toInt()
+        carried -= steps * stepPx
+        return steps
+    }
+
+    fun reset() {
+        carried = 0f
+    }
+}
+
+/**
+ * A slim strip that moves the text cursor like Gboard's space-bar drag: one character per
+ * [STEP_DP] of horizontal movement, with a light haptic tick. A tap does nothing.
+ */
+@SuppressLint("ClickableViewAccessibility", "ViewConstructor")
+internal class CursorPad(context: Context, private val move: (left: Boolean) -> Unit) :
+    android.widget.TextView(context) {
+    private val drag = CursorDrag(context.resources.displayMetrics.density * STEP_DP)
+    private var lastX = 0f
+
+    init {
+        val colors = context.brand
+        setText(R.string.cursor_pad)
+        textSize = 13f
+        setTextColor(colors.soft)
+        gravity = android.view.Gravity.CENTER
+        minHeight = context.dp(MIN_TOUCH_DP)
+        background = android.graphics.drawable.InsetDrawable(context.rounded(colors.surface2, 12), 0, context.dp(5), 0, context.dp(5))
+        contentDescription = context.getString(R.string.cursor_pad_description)
+        setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    lastX = event.x
+                    drag.reset()
+                    isPressed = true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val steps = drag.feed(event.x - lastX)
+                    lastX = event.x
+                    repeat(kotlin.math.abs(steps)) { move(steps < 0) }
+                    if (steps != 0) performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> isPressed = false
+            }
+            true
+        }
+        accessibilityDelegate = object : AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(LEFT, "Move cursor left"))
+                info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(RIGHT, "Move cursor right"))
+            }
+
+            override fun performAccessibilityAction(host: View, action: Int, args: android.os.Bundle?): Boolean = when (action) {
+                LEFT -> { move(true); true }
+                RIGHT -> { move(false); true }
+                else -> super.performAccessibilityAction(host, action, args)
+            }
+        }
+    }
+
+    private companion object {
+        const val STEP_DP = 11f
+        val LEFT = R.id.cursor_left
+        val RIGHT = R.id.cursor_right
+    }
+}
