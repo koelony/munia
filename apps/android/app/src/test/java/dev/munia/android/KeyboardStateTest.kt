@@ -48,7 +48,7 @@ class KeyboardStateTest {
             val editor = KeyboardEditor.from(InputType.TYPE_CLASS_TEXT or variation, 0)
             assertFalse(editor.canLearn)
             assertFalse(editor.canUseVoice)
-            assertFalse(editor.canDeleteWord)
+            assertFalse(editor.canReadForDeletion)
             val password = state.start(editor)
             assertEquals(KeyboardMode.ENGLISH, password.mode)
             assertEquals(KeyboardPage.LETTERS, password.page)
@@ -63,8 +63,10 @@ class KeyboardStateTest {
             InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED or InputType.TYPE_NUMBER_FLAG_DECIMAL,
             0,
         )
-        val state = KeyboardState.restore(KeyboardMode.CHINESE.name).start(editor)
+        val voice = KeyboardState.restore(KeyboardMode.CHINESE.name).start(text).select(KeyboardMode.VOICE)
+        val state = voice.start(editor)
         assertEquals(KeyboardMode.ENGLISH, state.mode)
+        assertEquals(KeyboardMode.CHINESE, state.lastManualMode)
         assertEquals(KeyboardPage.NUMBER_PAD, state.page)
         assertEquals("-.", editor.numericExtras)
         assertFalse(editor.canLearn)
