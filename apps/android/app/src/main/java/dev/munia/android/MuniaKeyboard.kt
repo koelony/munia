@@ -9,12 +9,12 @@ import android.inputmethodservice.InputMethodService
 import android.os.Bundle
 import android.text.InputType
 import android.view.ContextThemeWrapper
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
-import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 
@@ -84,31 +84,28 @@ class MuniaKeyboard : InputMethodService() {
             } else null
             panel = voice
             addView(context.row().apply {
-                addView(ImageView(context).apply {
-                    setImageResource(R.drawable.desktop_munia)
-                    inaccessibleDecoration()
-                }, LinearLayout.LayoutParams(context.dp(28), context.dp(26)).apply { marginEnd = context.dp(5) })
-                addView(context.displayLabel("Munia", 18f), LinearLayout.LayoutParams(-2, -2))
-                addView(FrameLayout(context).apply {
-                    voice?.let { addView(it.target, FrameLayout.LayoutParams(-1, -2)) }
-                }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.dp(4) })
-                addView(ImageButton(context).apply {
-                    contentDescription = "Next input method"
-                    tooltipText = "Tap for next input method. Hold to choose."
-                    setImageResource(R.drawable.ic_globe)
-                    setColorFilter(colors.slate)
-                    scaleType = ImageView.ScaleType.CENTER
-                    background = context.rounded(colors.paper, 12, colors.line)
-                    setOnClickListener {
-                        panel?.discard()
-                        if (!switchToNextInputMethod(false)) showPicker()
-                    }
+                // Long-press the wordmark for Android's keyboard picker; the navigation bar's
+                // keyboard switcher remains the usual way to change keyboards.
+                addView(context.row().apply {
+                    addView(ImageView(context).apply {
+                        setImageResource(R.drawable.desktop_munia)
+                        inaccessibleDecoration()
+                    }, LinearLayout.LayoutParams(context.dp(28), context.dp(26)).apply { marginEnd = context.dp(5) })
+                    addView(context.displayLabel("Munia", 18f), LinearLayout.LayoutParams(-2, -2))
+                    minimumHeight = context.dp(MIN_TOUCH_DP)
+                    contentDescription = "Munia Keyboard. Hold to switch keyboard."
+                    isLongClickable = true
                     setOnLongClickListener {
                         panel?.discard()
                         showPicker()
                         true
                     }
-                }, LinearLayout.LayoutParams(context.dp(48), context.dp(48)))
+                })
+                addView(FrameLayout(context).apply {
+                    voice?.let { addView(it.target, FrameLayout.LayoutParams(-1, -2)) }
+                }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.dp(4) })
+                addView(BackspaceKey(context, ::deleteChar, ::deleteWord),
+                    LinearLayout.LayoutParams(context.dp(56), context.dp(MIN_TOUCH_DP)))
             })
             gap(4)
             if (voice != null) {
@@ -133,6 +130,20 @@ class MuniaKeyboard : InputMethodService() {
         val before = connection.getTextBeforeCursor(1, 0)
         val spaced = if (!before.isNullOrEmpty() && !before.last().isWhitespace()) " $text" else text
         return connection.commitText(spaced, 1)
+    }
+
+    private fun deleteChar() {
+        sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+    }
+
+    /** Deletes the word before the cursor, or the selection when there is one. */
+    private fun deleteWord() {
+        val connection = currentInputConnection ?: return
+        val selected = connection.getSelectedText(0)
+        if (!selected.isNullOrEmpty()) return deleteChar()
+        val before = connection.getTextBeforeCursor(64, 0)
+        if (before.isNullOrEmpty()) return deleteChar()
+        connection.deleteSurroundingText(BackspaceRepeat.wordLength(before), 0)
     }
 
     private fun showPicker() = getSystemService(InputMethodManager::class.java).showInputMethodPicker()
