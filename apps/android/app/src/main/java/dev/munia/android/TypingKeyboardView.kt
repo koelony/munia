@@ -41,21 +41,20 @@ internal class TypingKeyboardView(
     fun showShift(shift: Shift) {
         for ((key, letter, tone) in letters) {
             val latin = shift.letter(letter)
+            val radical = CangjieKeys.radical(letter.first())
             key.text = when {
-                shape -> smallKeyLabel(CangjieKeys.radical(letter.first()).toString(), latin)
+                shape -> smallKeyLabel(radical.toString(), latin)
                 tone != null -> smallKeyLabel(latin, tone.toString())
                 else -> latin
             }
+            key.contentDescription = if (shape) cantonesePrefix(KeyboardDescriptions.radical(radical, latin), 1)
+                else KeyboardDescriptions.letter(latin, tone)
         }
         shiftKey?.apply {
             text = if (shift == Shift.LOCKED) "⇪" else "⇧"
             isSelected = shift != Shift.LOWER
-            contentDescription = when (shift) {
-                Shift.LOWER -> "Shift off"
-                Shift.AUTO -> "Automatic Shift"
-                Shift.ONE_SHOT -> "Shift on for the next letter"
-                Shift.LOCKED -> "Caps Lock on"
-            }
+            contentDescription = "Shift"
+            stateDescription = KeyboardDescriptions.shift(shift)
             setTextColor(if (isSelected) context.brand.onSlate else context.brand.ink)
             background = context.rounded(if (isSelected) context.brand.slate else context.brand.surface2, 12)
         }
@@ -93,29 +92,31 @@ internal class TypingKeyboardView(
             addKey(backspace(), 1.4f)
         })
         addView(context.row().apply {
-            addKey(pageKey("?123", "Numbers and symbols", KeyboardPage.NUMBERS), 1.2f)
-            when (editor.kind) {
-                EditorKind.URL -> addKey(textKey("/"))
-                EditorKind.EMAIL -> addKey(textKey("@"))
-                else -> addKey(textKey(if (chinese) "，" else ","))
+            val count = if (editor.kind == EditorKind.URL) 6 else 5
+            addFooterKey(pageKey("?123", "Numbers and symbols", KeyboardPage.NUMBERS), count)
+            val separator = when (editor.kind) {
+                EditorKind.URL -> "/"
+                EditorKind.EMAIL -> "@"
+                else -> if (chinese) "，" else ","
             }
-            addKey(spaceKey(literal = chinese), 3f)
-            addKey(textKey(if (chinese) "。" else "."))
-            if (editor.kind == EditorKind.URL) addKey(textKey(".com"), 1.1f)
-            addKey(enterKey(editor), 1.5f)
+            addFooterKey(textKey(separator), count)
+            addFooterKey(spaceKey(literal = chinese).apply { fitSingleLine() }, count, 2f)
+            addFooterKey(textKey(if (chinese) "。" else "."), count)
+            if (editor.kind == EditorKind.URL) addFooterKey(textKey(".com"), count, .5f)
+            addFooterKey(enterKey(editor), count, 1f)
         })
     }
 
     private fun addSymbols(layout: SymbolLayout, editor: KeyboardEditor) {
         for (symbols in layout.rows) addRow(literalRow(symbols))
         addView(context.row().apply {
-            addKey(pageKey("ABC", "Letters", KeyboardPage.LETTERS), 1.2f)
+            addFooterKey(pageKey("ABC", "Letters", KeyboardPage.LETTERS), 5)
             val otherPageLabel = if (layout.otherPage == KeyboardPage.SYMBOLS) "=\\<" else "?123"
             val otherPageDescription = if (layout.otherPage == KeyboardPage.SYMBOLS) "More symbols" else "Numbers and symbols"
-            addKey(pageKey(otherPageLabel, otherPageDescription, layout.otherPage), 1.2f)
-            addKey(spaceKey(literal = true), 2.5f)
-            addKey(backspace(), 1.4f)
-            addKey(enterKey(editor), 1.5f)
+            addFooterKey(pageKey(otherPageLabel, otherPageDescription, layout.otherPage), 5)
+            addFooterKey(spaceKey(literal = true).apply { fitSingleLine() }, 5, 2f)
+            addFooterKey(backspace(), 5)
+            addFooterKey(enterKey(editor), 5, 1f)
         })
     }
 
@@ -135,6 +136,7 @@ internal class TypingKeyboardView(
     private fun pageKey(label: String, description: String, page: KeyboardPage): Button =
         key(label) { showPage(page) }.apply {
             contentDescription = description
+            fitSingleLine()
             setTextColor(context.brand.slate)
             background = context.rounded(context.brand.surface2, 12, context.brand.line)
         }
@@ -163,7 +165,6 @@ internal class TypingKeyboardView(
             key.isSingleLine = false
             key.maxLines = 2
         }
-        if (shape) key.contentDescription = "${CangjieKeys.radical(letter)}, $letter"
         letters.add(LetterKey(key, lower, tone))
         val accents = if (showAccents) when (letter) {
             'a' -> "áàâäãå"
@@ -206,7 +207,10 @@ internal class TypingKeyboardView(
             isSingleLine = true
         }
 
-    private fun textKey(text: String) = key(text) { input.commit(text) }
+    private fun textKey(text: String) = key(text) { input.commit(text) }.apply {
+        contentDescription = KeyboardDescriptions.symbol(text)
+        if (text.length > 1) fitSingleLine()
+    }
 
     private fun backspace(): BackspaceKey {
         var compositionOnly = false
@@ -225,7 +229,20 @@ internal class TypingKeyboardView(
         return key(action?.label ?: "↵", input::enter).apply {
             contentDescription = action?.label ?: context.getString(R.string.keyboard_enter)
             ellipsize = android.text.TextUtils.TruncateAt.END
+            fitSingleLine()
         }
+    }
+
+    private fun Button.fitSingleLine() = setAutoSizeTextTypeUniformWithConfiguration(
+        9, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP,
+    )
+
+    private fun LinearLayout.addFooterKey(view: View, count: Int, extra: Float = 0f) {
+        val width = context.resources.configuration.screenWidthDp
+        val minimum = footerKeyWidth(width, count)
+        addView(view, LayoutParams(context.dp(minimum), context.dp(MIN_TOUCH_DP), extra).apply {
+            if (childCount > 0) marginStart = context.dp(3)
+        })
     }
 
     private fun LinearLayout.addKey(view: View, weight: Float = 1f) {

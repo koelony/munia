@@ -1,5 +1,6 @@
 package dev.munia.android
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.Gravity
@@ -36,6 +37,7 @@ internal class KeyboardKeyPopups(private val context: Context) {
                 MotionEvent.ACTION_DOWN -> {
                     preview.dismiss()
                     glyph.text = key.text
+                    preview.animationStyle = if (ValueAnimator.areAnimatorsEnabled()) -1 else 0
                     preview.showAsDropDown(key, (key.width - preview.width) / 2,
                         -key.height - preview.height, Gravity.NO_GRAVITY)
                 }

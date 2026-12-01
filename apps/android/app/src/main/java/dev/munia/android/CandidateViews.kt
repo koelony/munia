@@ -16,46 +16,63 @@ internal class CandidateViews(
     private val feedback: TypingFeedback,
     private val composingChanged: (Boolean) -> Unit,
 ) {
+    private var current: CompositionSession? = null
+    private val literal = control("", Emphasis.SECONDARY).apply {
+        isSingleLine = false
+        maxLines = 2
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        setOnClickListener {
+            feedback.tap(this)
+            current?.let { it.selectLiteral(it.revision) }
+        }
+    }
+    private val stripResults = context.row()
+    private val results = HorizontalScrollView(context).apply {
+        isHorizontalScrollBarEnabled = false
+        addView(stripResults)
+    }
+    private val expand = control("", Emphasis.SEGMENT).apply {
+        setOnClickListener {
+            feedback.tap(this)
+            current?.let { it.toggleExpanded(it.revision) }
+        }
+    }
+
+    init {
+        strip.addView(literal, LinearLayout.LayoutParams(context.dp(62), context.dp(MIN_TOUCH_DP)))
+        strip.addView(results, LinearLayout.LayoutParams(0, context.dp(MIN_TOUCH_DP), 1f))
+        strip.addView(expand, LinearLayout.LayoutParams(context.dp(MIN_TOUCH_DP), context.dp(MIN_TOUCH_DP)))
+    }
+
     fun show(session: CompositionSession?) {
-        strip.removeAllViews()
+        current = session
+        stripResults.removeAllViews()
         grid.removeAllViews()
         val composition = session?.composition
         val active = composition != null && composition.raw.isNotEmpty()
         composingChanged(active)
+        strip.visibility = if (active) View.VISIBLE else View.INVISIBLE
         val expanded = active && session?.expanded == true
         keys.visibility = if (expanded) View.GONE else View.VISIBLE
         grid.visibility = if (expanded) View.VISIBLE else View.GONE
         if (session == null || composition == null || !active) return
 
         val revision = session.revision
-        val literal = control(composition.raw, Emphasis.SECONDARY) { session.selectLiteral(revision) }.apply {
-            text = android.text.SpannableString("ABC\n${composition.raw}").apply {
-                setSpan(android.text.style.RelativeSizeSpan(.68f), 0, 3, 0)
-            }
-            isSingleLine = false
-            maxLines = 2
-            contentDescription = context.getString(R.string.keyboard_literal, composition.raw)
+        literal.text = android.text.SpannableString("ABC\n${composition.raw}").apply {
+            setSpan(android.text.style.RelativeSizeSpan(.68f), 0, 3, 0)
         }
-        strip.addView(literal, LinearLayout.LayoutParams(context.dp(62), context.dp(MIN_TOUCH_DP)))
+        literal.contentDescription = context.getString(R.string.keyboard_literal, composition.raw)
+        literal.stateDescription = KeyboardDescriptions.composition(composition.display)
         val candidates = composition.candidates
-        strip.addView(HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(context.row().apply {
-                candidates.take(20).forEachIndexed { index, candidate ->
-                    addView(candidateKey(candidate, index, session, revision))
-                }
-            })
-        }, LinearLayout.LayoutParams(0, context.dp(MIN_TOUCH_DP), 1f))
-        if (candidates.isNotEmpty()) {
-            val action = control(if (expanded) "⌃" else "⌄", Emphasis.SEGMENT) {
-                session.toggleExpanded(revision)
-            }.apply {
-                contentDescription = context.getString(
-                    if (expanded) R.string.keyboard_close_candidates else R.string.keyboard_more_candidates,
-                )
-            }
-            strip.addView(action, LinearLayout.LayoutParams(context.dp(36), context.dp(MIN_TOUCH_DP)))
+        candidates.take(20).forEachIndexed { index, candidate ->
+            stripResults.addView(candidateKey(candidate, index, candidates.size, session, revision))
         }
+        results.scrollTo(0, 0)
+        expand.visibility = if (candidates.isEmpty()) View.GONE else View.VISIBLE
+        expand.text = if (expanded) "⌃" else "⌄"
+        expand.contentDescription = context.getString(
+            if (expanded) R.string.keyboard_close_candidates else R.string.keyboard_more_candidates,
+        )
         if (expanded) showGrid(candidates, session, revision)
     }
 
@@ -71,7 +88,7 @@ internal class CandidateViews(
                 row = context.row()
                 remaining = columns
             }
-            row.addView(candidateKey(candidate, index, session, revision),
+            row.addView(candidateKey(candidate, index, candidates.size, session, revision),
                 LinearLayout.LayoutParams(0, context.dp(MIN_TOUCH_DP), width.toFloat()))
             row.weightSum = columns.toFloat()
             remaining -= width
@@ -81,18 +98,20 @@ internal class CandidateViews(
             FrameLayout.LayoutParams(-1, context.dp(208)))
     }
 
-    private fun candidateKey(candidate: Candidate, index: Int, session: CompositionSession, revision: Long) =
-        control(candidate.text, if (index == 0) Emphasis.SELECTED else Emphasis.SEGMENT) {
-            session.select(revision, candidate.id)
-        }
-
-    private fun control(text: String, emphasis: Emphasis, action: () -> Unit) =
-        context.button(text, emphasis) {}.apply {
-            isSoundEffectsEnabled = false
+    private fun candidateKey(candidate: Candidate, index: Int, total: Int, session: CompositionSession, revision: Long) =
+        control(candidate.text, if (index == 0) Emphasis.SELECTED else Emphasis.SEGMENT).apply {
+            minWidth = context.dp(MIN_TOUCH_DP)
+            contentDescription = cantonesePrefix(KeyboardDescriptions.candidate(candidate.text, index, total),
+                candidate.text.length)
             setOnClickListener {
                 feedback.tap(this)
-                action()
+                session.select(revision, candidate.id)
             }
+        }
+
+    private fun control(text: String, emphasis: Emphasis) =
+        context.button(text, emphasis) {}.apply {
+            isSoundEffectsEnabled = false
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
             setPadding(context.dp(4), 0, context.dp(4), 0)
