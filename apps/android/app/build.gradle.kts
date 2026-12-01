@@ -13,6 +13,15 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        // The KoelRelay JNI bridge is built for 64-bit ARM phones and Apple Silicon emulators.
+        ndk { abiFilters += "arm64-v8a" }
+    }
+
+    sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("relay-jni"))
+
+    lint {
+        // The Relay bridge ships for arm64-v8a only; RelayNative reports it as unavailable elsewhere.
+        disable += "ChromeOsAbiSupport"
     }
 
     compileOptions {
@@ -20,6 +29,22 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+
+val buildRelayJni by tasks.registering(Exec::class) {
+    description = "Builds the KoelRelay JNI bridge (native/) for arm64-v8a with Cargo and the NDK."
+    val native = rootProject.file("native")
+    val output = layout.buildDirectory.dir("relay-jni")
+    inputs.dir(native.resolve("src"))
+    inputs.files(
+        native.resolve("Cargo.toml"), native.resolve("Cargo.lock"),
+        native.resolve("build.sh"), native.resolve(".cargo/config.toml"),
+    )
+    outputs.dir(output)
+    environment("ANDROID_HOME", android.sdkDirectory.absolutePath)
+    commandLine(native.resolve("build.sh").absolutePath, output.get().asFile.absolutePath)
+}
+
+tasks.named("preBuild") { dependsOn(buildRelayJni) }
 
 kotlin {
     jvmToolchain(17)
