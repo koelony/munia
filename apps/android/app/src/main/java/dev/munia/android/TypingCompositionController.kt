@@ -18,8 +18,15 @@ internal class TypingCompositionController(
     private val lookup = CandidateLookupView()
     private var session: CompositionSession? = null
     private var candidates: CandidateViews? = null
+    private var hardwareCandidates: CandidateViews? = null
 
-    fun start(state: KeyboardState, input: TypingInput, currentConnection: () -> InputConnection?) {
+    val hasHardwareContent get() = session?.let {
+        it.composition.raw.isNotEmpty() || it.followUps.isNotEmpty()
+    } == true
+
+    fun start(
+        state: KeyboardState, input: TypingInput, currentConnection: () -> InputConnection?, changed: () -> Unit,
+    ) {
         val editor = state.editor ?: return
         if (state.mode != KeyboardMode.CHINESE || !editor.canChooseManualLayout) return
         val bound = currentConnection() ?: return
@@ -48,17 +55,30 @@ internal class TypingCompositionController(
             rankPhrases = { learning.rank(it, { phraseScope }, eligible()) },
             phraseCommitted = { learning.record(it, { phraseScope }, eligible()) },
             revert = input.revert,
-        ) { candidates?.show(session) }
+        ) {
+            candidates?.show(session)
+            hardwareCandidates?.show(session)
+            changed()
+        }
         input.composition = session
     }
 
     fun bind(
-        context: Context, toolbar: TypingToolbar, grid: FrameLayout, keys: View, feedback: TypingFeedback,
+        context: Context, toolbar: TypingToolbar, grid: FrameLayout, keys: View,
+        feedback: TypingFeedback, size: TypingPanelSize,
     ) {
         candidates = CandidateViews(
-            context, toolbar.results, grid, keys, feedback, ::showCandidateCodes, toolbar::showCandidates,
+            context, toolbar.results, grid, keys, feedback, ::showCandidateCodes, toolbar::showCandidates, size,
         ).apply { show(session) }
     }
+
+    fun bindHardware(context: Context, strip: android.widget.LinearLayout, feedback: TypingFeedback) {
+        hardwareCandidates = CandidateViews(
+            context, strip, null, null, feedback, ::showCandidateCodes, {}, numbered = true,
+        ).apply { show(session) }
+    }
+
+    fun detachHardware() { hardwareCandidates = null }
 
     fun selectionChanged(selection: EditorSelection, range: CompositionRange?) {
         session?.selectionChanged(selection, range)
@@ -78,6 +98,7 @@ internal class TypingCompositionController(
         session?.close(finish)
         session = null
         candidates = null
+        hardwareCandidates?.show(null)
     }
 
     private fun showCandidateCodes(anchor: View, candidate: Candidate) {
