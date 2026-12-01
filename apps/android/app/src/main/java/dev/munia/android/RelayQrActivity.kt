@@ -37,7 +37,7 @@ class RelayQrActivity : Activity() {
         }
         root.addView(row().apply {
             addView(label("Scan desktop QR", 23f, strong = true), LinearLayout.LayoutParams(0, -2, 1f))
-            addView(control("Cancel", brand.surface, brand.slate, brand.line) { finish() })
+            addView(button("Cancel", Emphasis.SECONDARY) { finish() })
         })
         root.gap(14)
         root.addView(label("Point the camera at the pairing code in Munia Desktop.", 15f, brand.soft))
