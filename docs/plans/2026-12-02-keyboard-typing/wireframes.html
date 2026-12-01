@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Munia Android keyboard wireframes</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #24282c;
+      --muted-ink: #536068;
+      --paper: #fffdf9;
+      --surface: #ece7df;
+      --key: #fffdf9;
+      --control: #ded8cf;
+      --border: #c4bdb2;
+      --red: #9c352a;
+      --selected: #f5ded8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      max-width: 1220px;
+      margin: 32px auto;
+      padding: 0 16px;
+      color: var(--ink);
+      font: 15px/1.45 "Trebuchet MS", "Noto Sans", sans-serif;
+    }
+    h1 { margin: 0 0 22px; font: 700 clamp(1.7rem, 6vw, 2.5rem)/1.08 Georgia, serif; }
+    h2 { margin: 0 0 8px; font-size: 1rem; }
+    p { margin: 0; }
+    main {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+      align-items: start;
+      gap: 24px 16px;
+    }
+    figure { width: 100%; max-width: 390px; margin: 0 auto; }
+    figcaption { margin-top: 9px; color: var(--muted-ink); font-size: .87rem; }
+    .phone {
+      overflow: hidden;
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 15px;
+    }
+    .editor { min-height: 77px; padding: 11px 13px; }
+    .field-label { display: block; color: var(--muted-ink); font-size: .73rem; margin-bottom: 3px; }
+    .caret { display: inline-block; height: 1em; margin-left: 2px; border-right: 2px solid var(--red); vertical-align: -.12em; }
+    .pending { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--red); }
+    .keyboard { background: var(--surface); border-top: 1px solid var(--border); padding: 7px 7px 6px; }
+    .toolbar, .row, .strip, .voice-actions, .grid-heading { display: flex; align-items: stretch; gap: 4px; }
+    .toolbar { justify-content: space-between; margin-bottom: 5px; }
+    .toolbar > :nth-child(2) { margin-right: auto; align-self: center; }
+    .mode { color: var(--muted-ink); padding: 0 4px; font-size: .79rem; font-weight: bold; }
+    .wordmark { font: 700 1rem Georgia, serif; }
+    .key, .choice, .control, .action, .menu-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 0;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px;
+      background: var(--key);
+      line-height: 1.08;
+    }
+    .row { margin-top: 4px; }
+    .row .key { flex: 1; min-height: 38px; font-size: 1rem; }
+    .row.home { padding-inline: 4.5%; }
+    .row .wide { flex: 1.55; }
+    .row .space { flex: 4; }
+    .row .small, .control, .action { font-size: .76rem; }
+    .control { min-height: 31px; padding-inline: 7px; gap: 3px; }
+    .action { min-height: 39px; flex: 1; }
+    .function, .control { background: var(--control); }
+    .accent { background: var(--red); color: white; border-color: var(--red); }
+    .active { background: var(--selected); color: #792e25; border-color: #b77065; font-weight: bold; }
+    .stack { flex-direction: column; gap: 1px; }
+    .stack small, .literal small { font-size: .57rem; color: var(--muted-ink); }
+    .strip .literal small { color: inherit; }
+    svg.icon { width: 15px; height: 15px; flex: none; }
+    .code {
+      margin: 2px 0 4px;
+      color: var(--red);
+      font: 700 .76rem/1.3 ui-monospace, monospace;
+    }
+    .strip { align-items: stretch; }
+    .strip .choice { min-height: 35px; flex: 1; }
+    .strip .literal { flex: 0 0 auto; min-width: 49px; font-size: .82rem; overflow-wrap: anywhere; }
+    .strip .more { margin-left: auto; }
+    .result-grid {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 4px;
+      margin-top: 5px;
+    }
+    .result-grid span { min-height: 33px; }
+    .grid-heading { justify-content: space-between; align-items: center; }
+    .hint { padding: 3px 4px 8px; font-size: .79rem; }
+    .cursor-pad { margin-bottom: 5px; min-height: 27px; font-size: .73rem; background: var(--control); }
+    .system-bar { display: flex; justify-content: center; padding: 8px 0 3px; }
+    .system-bar::before { content: ""; width: 72px; height: 3px; background: #66645e; border-radius: 6px; }
+    .menu { background: var(--paper); border: 1px solid var(--border); border-radius: 8px; padding: 5px; }
+    .menu-group { padding: 4px 6px 2px; }
+    .menu-row { text-align: left; justify-content: space-between; border-color: transparent; min-height: 29px; padding: 3px 6px; font-size: .83rem; }
+    .menu-row.active { border-color: #b77065; }
+    .menu-row.system { border-top: 1px solid var(--border); border-radius: 0; margin-top: 4px; }
+    @media (max-width: 390px) {
+      body { margin-top: 22px; padding-inline: 10px; }
+      .keyboard { padding-inline: 5px; }
+      .row { gap: 3px; }
+    }
+    @media print { figure { break-inside: avoid; } }
+  </style>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="mic" viewBox="0 0 24 24">
+      <path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0m-7 7v4m-4 0h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="globe" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.7"/>
+      <ellipse cx="12" cy="12" rx="4" ry="9" fill="none" stroke="currentColor" stroke-width="1.7"/>
+      <path d="M3 12h18" stroke="currentColor" stroke-width="1.7"/>
+    </symbol>
+  </svg>
+  <h1>Munia Android keyboard wireframes</h1>
+  <main>
+    <figure>
+      <h2>Voice</h2>
+      <div class="phone">
+        <div class="editor"><span class="field-label">Practice field</span><p><span class="caret" aria-hidden="true"></span></p></div>
+        <div class="keyboard">
+          <div class="toolbar"><span class="mode wordmark">Munia</span><span class="control">To English ▾</span><span class="control active">Typing</span><span class="control" aria-label="Backspace" role="img">⌫</span></div>
+          <p class="hint">Tap Dictate or Translate, then speak.</p>
+          <div class="choice cursor-pad">↔&nbsp; Move cursor</div>
+          <div class="voice-actions"><span class="action">Translate</span><span class="action accent"><svg class="icon" role="img" aria-label="Microphone"><use href="#mic"/></svg>&nbsp; Dictate</span></div>
+          <div class="system-bar" aria-hidden="true"></div>
+        </div>
+      </div>
+      <figcaption>Typing returns to the last manual layout. Voice still starts with Dictate or Translate.</figcaption>
+    </figure>
+    <figure>
+      <h2>English · lowercase</h2>
+      <div class="phone">
+        <div class="editor"><span class="field-label">Message</span><p>Meet me at<span class="caret" aria-hidden="true"></span></p></div>
+        <div class="keyboard">
+          <div class="toolbar"><span class="control"><svg class="icon" role="img" aria-label="Android keyboard picker"><use href="#globe"/></svg></span><span class="control">English ▾</span><span class="control accent"><svg class="icon" role="img" aria-label="Microphone"><use href="#mic"/></svg> Voice</span></div>
+          <div class="row">
+            <span class="key stack" aria-label="q, hold for 1" role="img"><small>1</small>q</span>
+            <span class="key stack" aria-label="w, hold for 2" role="img"><small>2</small>w</span>
+            <span class="key stack" aria-label="e, hold for 3" role="img"><small>3</small>e</span>
+            <span class="key stack" aria-label="r, hold for 4" role="img"><small>4</small>r</span>
+            <span class="key stack" aria-label="t, hold for 5" role="img"><small>5</small>t</span>
+            <span class="key stack" aria-label="y, hold for 6" role="img"><small>6</small>y</span>
+            <span class="key stack" aria-label="u, hold for 7" role="img"><small>7</small>u</span>
+            <span class="key stack" aria-label="i, hold for 8" role="img"><small>8</small>i</span>
+            <span class="key stack" aria-label="o, hold for 9" role="img"><small>9</small>o</span>
+            <span class="key stack" aria-label="p, hold for 0" role="img"><small>0</small>p</span>
+          </div>
+          <div class="row home">
+            <span class="key">a</span><span class="key">s</span><span class="key">d</span><span class="key">f</span><span class="key">g</span><span class="key">h</span>
+            <span class="key">j</span><span class="key">k</span><span class="key">l</span>
+          </div>
+          <div class="row">
+            <span class="key wide function" aria-label="Shift off" role="img">⇧</span><span class="key">z</span><span class="key">x</span><span class="key">c</span>
+            <span class="key">v</span><span class="key">b</span><span class="key">n</span><span class="key">m</span>
+            <span class="key wide function" aria-label="Backspace" role="img">⌫</span>
+          </div>
+          <div class="row">
+            <span class="key wide small function">?123</span><span class="key">,</span><span class="key space small">Space</span><span class="key">.</span>
+            <span class="key wide small function" aria-label="Send" role="img">Send</span>
+          </div>
+          <div class="system-bar" aria-hidden="true"></div>
+        </div>
+      </div>
+      <figcaption>The layout and voice controls stay in view while typing. The small digits are available on a hold.</figcaption>
+    </figure>
+    <figure>
+      <h2>English · one-shot Shift</h2>
+      <div class="phone">
+        <div class="editor"><span class="field-label">Message</span><p>See you. <span class="caret" aria-hidden="true"></span></p></div>
+        <div class="keyboard">
+          <div class="toolbar"><span class="control"><svg class="icon" role="img" aria-label="Android keyboard picker"><use href="#globe"/></svg></span><span class="control">English ▾</span><span class="control accent"><svg class="icon" role="img" aria-label="Microphone"><use href="#mic"/></svg> Voice</span></div>
+          <div class="row">
+            <span class="key stack" aria-label="Q, hold for 1" role="img"><small>1</small>Q</span>
+            <span class="key stack" aria-label="W, hold for 2" role="img"><small>2</small>W</span>
+            <span class="key stack" aria-label="E, hold for 3" role="img"><small>3</small>E</span>
+            <span class="key stack" aria-label="R, hold for 4" role="img"><small>4</small>R</span>
+            <span class="key stack" aria-label="T, hold for 5" role="img"><small>5</small>T</span>
+            <span class="key stack" aria-label="Y, hold for 6" role="img"><small>6</small>Y</span>
+            <span class="key stack" aria-label="U, hold for 7" role="img"><small>7</small>U</span>
+            <span class="key stack" aria-label="I, hold for 8" role="img"><small>8</small>I</span>
+            <span class="key stack" aria-label="O, hold for 9" role="img"><small>9</small>O</span>
+            <span class="key stack" aria-label="P, hold for 0" role="img"><small>0</small>P</span>
+          </div>
+          <div class="row home">
+            <span class="key">A</span><span class="key">S</span><span class="key">D</span><span class="key">F</span><span class="key">G</span><span class="key">H</span>
+            <span class="key">J</span><span class="key">K</span><span class="key">L</span>
+          </div>
+          <div class="row">
+            <span class="key wide active" aria-label="One-shot Shift" role="img">⇧</span><span class="key">Z</span><span class="key">X</span><span class="key">C</span>
+            <span class="key">V</span><span class="key">B</span><span class="key">N</span><span class="key">M</span>
+            <span class="key wide function" aria-label="Backspace" role="img">⌫</span>
+          </div>
+          <div class="row">
+            <span class="key wide small function">?123</span><span class="key">,</span><span class="key space small">Space</span><span class="key">.</span>
+            <span class="key wide small function" aria-label="Send" role="img">Send</span>
+          </div>
+          <div class="system-bar" aria-hidden="true"></div>
+        </div>
+      </div>
+      <figcaption>The next letter is uppercase. One-shot Shift then returns to lowercase.</figcaption>
+    </figure>
+    <figure>
+      <h2>English · Caps Lock</h2>
+      <div class="phone">
+        <div class="editor"><span class="field-label">Message</span><p>MUNIA<span class="caret" aria-hidden="true"></span></p></div>
+        <div class="keyboard">
+          <div class="toolbar"><span class="control"><svg class="icon" role="img" aria-label="Android keyboard picker"><use href="#globe"/></svg></span><span class="control">English ▾</span><span class="control accent"><svg class="icon" role="img" aria-label="Microphone"><use href="#mic"/></svg> Voice</span></div>
+          <div class="row">
+            <span class="key stack" aria-label="Q, hold for 1" role="img"><small>1</small>Q</span>
+            <span class="key stack" aria-label="W, hold for 2" role="img"><small>2</small>W</span>
+            <span class="key stack" aria-label="E, hold for 3" role="img"><small>3</small>E</span>
+            <span class="key stack" aria-label="R, hold for 4" role="img"><small>4</small>R</span>
+            <span class="key stack" aria-label="T, hold for 5" role="img"><small>5</small>T</span>
+            <span class="key stack" aria-label="Y, hold for 6" role="img"><small>6</small>Y</span>
+            <span class="key stack" aria-label="U, hold for 7" role="img"><small>7</small>U</span>
+            <span class="key stack" aria-label="I, hold for 8" role="img"><small>8</small>I</span>
+            <span class="key stack" aria-label="O, hold for 9" role="img"><small>9</small>O</span>
+            <span class="key stack" aria-label="P, hold for 0" role="img"><small>0</small>P</span>
+          </div>
+          <div class="row home">
+            <span class="key">A</span><span class="key">S</span><span class="key">D</span><span class="key">F</span><span class="key">G</span><span class="key">H</span>
+            <span class="key">J</span><span class="key">K</span><span class="key">L</span>
+          </div>
+          <div class="row">
+            <span class="key wide active" aria-label="Caps Lock" role="img">⇪</span><span class="key">Z</span><span class="key">X</span><span class="key">C</span>
+            <span class="key">V</span><span class="key">B</span><span class="key">N</span><span class="key">M</span>
+            <span class="key wide function" aria-label="Backspace" role="img">⌫</span>
+          </div>
+          <div class="row">
+            <span class="key wide small function">?123</span><span class="key">,</span><span class="key space small">Space</span><span class="key">.</span>
+            <span class="key wide small function" aria-label="Send" role="img">Send</span>
+          </div>
+          <div class="system-bar" aria-hidden="true"></div>
+        </div>
+      </div>
+      <figcaption>Double-tap Shift to lock uppercase. Tap Shift again to return to lowercase.</figcaption>
+    </figure>
+    <figure>
+      <h2>?123 · numbers and punctuation</h2>
+      <div class="phone">
+        <div class="editor"><span class="field-label">Message</span><p>Meet at <span class="caret" aria-hidden="true"></span></p></div>
+        <div class="keyboard">
+          <div class="toolbar"><span class="control"><svg class="icon" role="img" aria-label="Android keyboard picker"><use href="#globe"/></svg></span><span class="control">English ▾</span><span class="control accent"><svg class="icon" role="img" aria-label="Microphone"><use href="#mic"/></svg> Voice</span></div>
+          <div class="row">
+            <span class="key">1</span><span class="key">2</span><span class="key">3</span><span class="key">4</span><span class="key">5</span><span class="key">6</span>
+            <span class="key">7</span><span class="key">8</span><span class="key">9</span><span class="key">0</span>
+          </div>
+          <div class="row">
+            <span class="key">@</span><span class="key">#</span><span class="key">$</span><span class="key">%</span><span class="key">&amp;</span><span class="key">-</span>
+            <span class="key">+</span><span class="key">(</span><span class="key">)</span><span class="key">/</span>
+          </div>
+          <div class="row">
+            <span class="key wide small function" aria-label="More symbols" role="img">#+=</span><span class="key">*</span><span class="key">"</span>
+            <span class="key">'</span><span class="key">:</span><span class="key">;</span><span class="key">!</span><span class="key">?</span>
+            <span class="key wide function" aria-label="Backspace" role="img">⌫</span>
+          </div>
+          <div class="row">
+            <span class="key wide small function">ABC</span><span class="key">,</span><span class="key space small">Space</span><span class="key">.</span>
+            <span class="key wide small function" aria-label="Send" role="img">Send</span>
+          </div>
+          <div class="system-bar" aria-hidden="true"></div>
+        </div>
+      </div>
+      <figcaption>ABC restores letters. The left key on the third row opens secondary symbols.</figcaption>
+    </figure>
+    <figure>
+      <h2>Secondary symbols · Chinese</h2>
+      <div class="phone">
+        <div class="editor"><span class="field-label">Message</span><p><span lang="zh-HK">喺屋企</span><span class="caret" aria-hidden="true"></span></p></div>
+        <div class="keyboard">
+          <div class="toolbar"><span class="control"><svg class="icon" role="img" aria-label="Android keyboard picker"><use href="#globe"/></svg></span><span class="control"><span lang="zh-HK">粵拼</span> ▾</span><span class="control accent"><svg class="icon" role="img" aria-label="Microphone"><use href="#mic"/></svg> Voice</span></div>
+          <div class="row">
+            <span class="key">~</span><span class="key">`</span><span class="key">|</span><span class="key">•</span><span class="key">√</span><span class="key">π</span>
+            <span class="key">÷</span><span class="key">×</span><span class="key">！</span><span class="key">∆</span>
+          </div>
+          <div class="row">
+            <span class="key">£</span><span class="key">€</span><span class="key">¥</span><span class="key">^</span><span class="key">°</span><span class="key">=</span>
+            <span class="key">{</span><span class="key">}</span><span class="key">[</span><span class="key">]</span>
+          </div>
+          <div class="row">
+            <span class="key wide small function">?123</span><span class="key">&lt;</span><span class="key">&gt;</span><span class="key">\</span><span class="key">_</span>
+            <span class="key">《</span><span class="key">》</span><span class="key">？</span><span class="key wide function" aria-label="Backspace" role="img">⌫</span>
+          </div>
+          <div class="row">
+            <span class="key wide small function">ABC</span><span class="key">，</span><span class="key space small">Space</span><span class="key">。</span>
+            <span class="key wide small function" aria-label="Send" role="img">Send</span>
+          </div>
+          <div class="system-bar" aria-hidden="true"></div>
+        </div>
+      </div>
+      <figcaption>The active language keeps its common punctuation. ASCII and secondary symbols stay reachable.</figcaption>
+    </figure>
+    <figure>
+      <h2>中文 · Jyutping</h2>
+      <div class="phone">
+        <div class="editor"><span class="field-label">Message</span><p><span class="pending">si</span><span class="caret" aria-hidden="true"></span></p></div>
+        <div class="keyboard">
+          <div class="toolbar"><span class="control"><svg class="icon" role="img" aria-label="Android keyboard picker"><use href="#globe"/></svg></span><span class="control"><span lang="zh-HK">粵拼</span> ▾</span><span class="control accent"><svg class="icon" role="img" aria-label="Microphone"><use href="#mic"/></svg> Voice</span></div>
+          <div class="code">si</div>
+          <div class="strip">
+            <span class="choice literal stack"><small>Literal</small>si</span><span class="choice active"><span lang="zh-HK">詩</span></span>
+            <span class="choice"><span lang="zh-HK">屍</span></span><span class="choice"><span lang="zh-HK">獅</span></span>
+            <span class="choice"><span lang="zh-HK">司</span></span><span class="control more">More ▾</span>
+          </div>
+          <div class="row">
+            <span class="key stack" aria-label="q, hold for 1" role="img"><small>1</small>q</span>
+            <span class="key stack" aria-label="w, hold for 2" role="img"><small>2</small>w</span>
+            <span class="key stack" aria-label="e, hold for 3" role="img"><small>3</small>e</span>
+            <span class="key stack" aria-label="r, hold for 4" role="img"><small>4</small>r</span>
+            <span class="key stack" aria-label="t, hold for 5" role="img"><small>5</small>t</span>
+            <span class="key stack" aria-label="y, hold for 6" role="img"><small>6</small>y</span><span class="key">u</span><span class="key">i</span>
+            <span class="key">o</span><span class="key">p</span>
+          </div>
+          <div class="row home">
+            <span class="key">a</span><span class="key">s</span><span class="key">d</span><span class="key">f</span><span class="key">g</span><span class="key">h</span>
+            <span class="key">j</span><span class="key">k</span><span class="key">l</span>
+          </div>
+          <div class="row">
+            <span class="key wide function" aria-label="Shift off" role="img">⇧</span><span class="key">z</span><span class="key">x</span><span class="key">c</span>
+            <span class="key">v</span><span class="key">b</span><span class="key">n</span><span class="key">m</span>
+            <span class="key wide function" aria-label="Backspace" role="img">⌫</span>
+          </div>
+          <div class="row">
+            <span class="key wide small function">?123</span><span class="key">，</span><span class="key space small">Space</span><span class="key">。</span>
+            <span class="key wide small function" aria-label="Send" role="img">Send</span>
+          </div>
+          <div class="system-bar" aria-hidden="true"></div>
+        </div>
+      </div>
+      <figcaption>Tap a Chinese candidate to select it. Literal keeps the typed string. Space keeps it and adds a space. Hold 1–6 to add a tone to a syllable.</figcaption>
+    </figure>
+    <figure>
+      <h2>Expanded candidates</h2>
+      <div class="phone">
+        <div class="editor"><span class="field-label">Message</span><p><span class="pending">si</span><span class="caret" aria-hidden="true"></span></p></div>
+        <div class="keyboard">
+          <div class="toolbar"><span class="control"><svg class="icon" role="img" aria-label="Android keyboard picker"><use href="#globe"/></svg></span><span class="control"><span lang="zh-HK">粵拼</span> ▾</span><span class="control accent"><svg class="icon" role="img" aria-label="Microphone"><use href="#mic"/></svg> Voice</span></div>
+          <div class="grid-heading"><div class="code">si</div><span class="control">Literal · si</span><span class="control">Close ×</span></div>
+          <div class="result-grid">
+            <span class="choice active"><span lang="zh-HK">詩</span></span><span class="choice"><span lang="zh-HK">屍</span></span>
+            <span class="choice"><span lang="zh-HK">獅</span></span><span class="choice"><span lang="zh-HK">司</span></span>
+            <span class="choice"><span lang="zh-HK">私</span></span><span class="choice"><span lang="zh-HK">思</span></span>
+            <span class="choice"><span lang="zh-HK">絲</span></span><span class="choice"><span lang="zh-HK">斯</span></span>
+            <span class="choice"><span lang="zh-HK">施</span></span><span class="choice"><span lang="zh-HK">師</span></span>
+            <span class="choice"><span lang="zh-HK">試</span></span><span class="choice"><span lang="zh-HK">事</span></span>
+            <span class="choice"><span lang="zh-HK">是</span></span><span class="choice"><span lang="zh-HK">市</span></span>
+            <span class="choice"><span lang="zh-HK">時</span></span><span class="choice"><span lang="zh-HK">士</span></span>
+            <span class="choice"><span lang="zh-HK">示</span></span><span class="choice"><span lang="zh-HK">視</span></span>
+            <span class="choice"><span lang="zh-HK">氏</span></span><span class="choice"><span lang="zh-HK">侍</span></span>
+            <span class="choice"><span lang="zh-HK">寺</span></span><span class="choice"><span lang="zh-HK">史</span></span>
+            <span class="choice"><span lang="zh-HK">使</span></span><span class="choice"><span lang="zh-HK">死</span></span>
+          </div>
+          <div class="system-bar" aria-hidden="true"></div>
+        </div>
+      </div>
+      <figcaption>More expands the same ordered results. Select one to return to the strip or close to continue editing.</figcaption>
+    </figure>
+    <figure>
+      <h2>中文 · Cangjie</h2>
+      <div class="phone">
+        <div class="editor"><span class="field-label">Message</span><p><span class="pending">vnd</span><span class="caret" aria-hidden="true"></span></p></div>
+        <div class="keyboard">
+          <div class="toolbar"><span class="control"><svg class="icon" role="img" aria-label="Android keyboard picker"><use href="#globe"/></svg></span><span class="control"><span lang="zh-HK">倉頡</span> ▾</span><span class="control accent"><svg class="icon" role="img" aria-label="Microphone"><use href="#mic"/></svg> Voice</span></div>
+          <div class="code">vnd <span lang="zh-HK" class="mode">女弓木</span></div>
+          <div class="strip">
+            <span class="choice literal stack"><small>Literal</small>vnd</span><span class="choice active"><span lang="zh-HK">好</span></span>
+          </div>
+          <div class="row">
+            <span class="key stack" aria-label="q, 手" role="img"><small>q</small><span lang="zh-HK">手</span></span>
+            <span class="key stack" aria-label="w, 田" role="img"><small>w</small><span lang="zh-HK">田</span></span>
+            <span class="key stack" aria-label="e, 水" role="img"><small>e</small><span lang="zh-HK">水</span></span>
+            <span class="key stack" aria-label="r, 口" role="img"><small>r</small><span lang="zh-HK">口</span></span>
+            <span class="key stack" aria-label="t, 廿" role="img"><small>t</small><span lang="zh-HK">廿</span></span>
+            <span class="key stack" aria-label="y, 卜" role="img"><small>y</small><span lang="zh-HK">卜</span></span>
+            <span class="key stack" aria-label="u, 山" role="img"><small>u</small><span lang="zh-HK">山</span></span>
+            <span class="key stack" aria-label="i, 戈" role="img"><small>i</small><span lang="zh-HK">戈</span></span>
+            <span class="key stack" aria-label="o, 人" role="img"><small>o</small><span lang="zh-HK">人</span></span>
+            <span class="key stack" aria-label="p, 心" role="img"><small>p</small><span lang="zh-HK">心</span></span>
+          </div>
+          <div class="row home">
+            <span class="key stack" aria-label="a, 日" role="img"><small>a</small><span lang="zh-HK">日</span></span>
+            <span class="key stack" aria-label="s, 尸" role="img"><small>s</small><span lang="zh-HK">尸</span></span>
+            <span class="key stack" aria-label="d, 木" role="img"><small>d</small><span lang="zh-HK">木</span></span>
+            <span class="key stack" aria-label="f, 火" role="img"><small>f</small><span lang="zh-HK">火</span></span>
+            <span class="key stack" aria-label="g, 土" role="img"><small>g</small><span lang="zh-HK">土</span></span>
+            <span class="key stack" aria-label="h, 竹" role="img"><small>h</small><span lang="zh-HK">竹</span></span>
+            <span class="key stack" aria-label="j, 十" role="img"><small>j</small><span lang="zh-HK">十</span></span>
+            <span class="key stack" aria-label="k, 大" role="img"><small>k</small><span lang="zh-HK">大</span></span>
+            <span class="key stack" aria-label="l, 中" role="img"><small>l</small><span lang="zh-HK">中</span></span>
+          </div>
+          <div class="row">
+            <span class="key wide function" aria-label="Shift off" role="img">⇧</span>
+            <span class="key stack" aria-label="z, 重" role="img"><small>z</small><span lang="zh-HK">重</span></span>
+            <span class="key stack" aria-label="x, 難" role="img"><small>x</small><span lang="zh-HK">難</span></span>
+            <span class="key stack" aria-label="c, 金" role="img"><small>c</small><span lang="zh-HK">金</span></span>
+            <span class="key stack" aria-label="v, 女" role="img"><small>v</small><span lang="zh-HK">女</span></span>
+            <span class="key stack" aria-label="b, 月" role="img"><small>b</small><span lang="zh-HK">月</span></span>
+            <span class="key stack" aria-label="n, 弓" role="img"><small>n</small><span lang="zh-HK">弓</span></span>
+            <span class="key stack" aria-label="m, 一" role="img"><small>m</small><span lang="zh-HK">一</span></span>
+            <span class="key wide function" aria-label="Backspace" role="img">⌫</span>
+          </div>
+          <div class="row">
+            <span class="key wide small function">?123</span><span class="key">，</span><span class="key space small">Space</span><span class="key">。</span>
+            <span class="key wide small function" aria-label="Send" role="img">Send</span>
+          </div>
+          <div class="system-bar" aria-hidden="true"></div>
+        </div>
+      </div>
+      <figcaption>Radicals are primary key labels. The full three-key code here offers 好.</figcaption>
+    </figure>
+    <figure>
+      <h2>中文 · Quick / 速成</h2>
+      <div class="phone">
+        <div class="editor"><span class="field-label">Message</span><p><span class="pending">vd</span><span class="caret" aria-hidden="true"></span></p></div>
+        <div class="keyboard">
+          <div class="toolbar"><span class="control"><svg class="icon" role="img" aria-label="Android keyboard picker"><use href="#globe"/></svg></span><span class="control"><span lang="zh-HK">速成</span> ▾</span><span class="control accent"><svg class="icon" role="img" aria-label="Microphone"><use href="#mic"/></svg> Voice</span></div>
+          <div class="code">vd <span lang="zh-HK" class="mode">女木</span></div>
+          <div class="strip">
+            <span class="choice literal stack"><small>Literal</small>vd</span><span class="choice active"><span lang="zh-HK">好</span></span>
+          </div>
+          <div class="row">
+            <span class="key stack" aria-label="q, 手" role="img"><small>q</small><span lang="zh-HK">手</span></span>
+            <span class="key stack" aria-label="w, 田" role="img"><small>w</small><span lang="zh-HK">田</span></span>
+            <span class="key stack" aria-label="e, 水" role="img"><small>e</small><span lang="zh-HK">水</span></span>
+            <span class="key stack" aria-label="r, 口" role="img"><small>r</small><span lang="zh-HK">口</span></span>
+            <span class="key stack" aria-label="t, 廿" role="img"><small>t</small><span lang="zh-HK">廿</span></span>
+            <span class="key stack" aria-label="y, 卜" role="img"><small>y</small><span lang="zh-HK">卜</span></span>
+            <span class="key stack" aria-label="u, 山" role="img"><small>u</small><span lang="zh-HK">山</span></span>
+            <span class="key stack" aria-label="i, 戈" role="img"><small>i</small><span lang="zh-HK">戈</span></span>
+            <span class="key stack" aria-label="o, 人" role="img"><small>o</small><span lang="zh-HK">人</span></span>
+            <span class="key stack" aria-label="p, 心" role="img"><small>p</small><span lang="zh-HK">心</span></span>
+          </div>
+          <div class="row home">
+            <span class="key stack" aria-label="a, 日" role="img"><small>a</small><span lang="zh-HK">日</span></span>
+            <span class="key stack" aria-label="s, 尸" role="img"><small>s</small><span lang="zh-HK">尸</span></span>
+            <span class="key stack" aria-label="d, 木" role="img"><small>d</small><span lang="zh-HK">木</span></span>
+            <span class="key stack" aria-label="f, 火" role="img"><small>f</small><span lang="zh-HK">火</span></span>
+            <span class="key stack" aria-label="g, 土" role="img"><small>g</small><span lang="zh-HK">土</span></span>
+            <span class="key stack" aria-label="h, 竹" role="img"><small>h</small><span lang="zh-HK">竹</span></span>
+            <span class="key stack" aria-label="j, 十" role="img"><small>j</small><span lang="zh-HK">十</span></span>
+            <span class="key stack" aria-label="k, 大" role="img"><small>k</small><span lang="zh-HK">大</span></span>
+            <span class="key stack" aria-label="l, 中" role="img"><small>l</small><span lang="zh-HK">中</span></span>
+          </div>
+          <div class="row">
+            <span class="key wide function" aria-label="Shift off" role="img">⇧</span>
+            <span class="key stack" aria-label="z, 重" role="img"><small>z</small><span lang="zh-HK">重</span></span>
+            <span class="key stack" aria-label="x, 難" role="img"><small>x</small><span lang="zh-HK">難</span></span>
+            <span class="key stack" aria-label="c, 金" role="img"><small>c</small><span lang="zh-HK">金</span></span>
+            <span class="key stack" aria-label="v, 女" role="img"><small>v</small><span lang="zh-HK">女</span></span>
+            <span class="key stack" aria-label="b, 月" role="img"><small>b</small><span lang="zh-HK">月</span></span>
+            <span class="key stack" aria-label="n, 弓" role="img"><small>n</small><span lang="zh-HK">弓</span></span>
+            <span class="key stack" aria-label="m, 一" role="img"><small>m</small><span lang="zh-HK">一</span></span>
+            <span class="key wide function" aria-label="Backspace" role="img">⌫</span>
+          </div>
+          <div class="row">
+            <span class="key wide small function">?123</span><span class="key">，</span><span class="key space small">Space</span><span class="key">。</span>
+            <span class="key wide small function" aria-label="Send" role="img">Send</span>
+          </div>
+          <div class="system-bar" aria-hidden="true"></div>
+        </div>
+      </div>
+      <figcaption>The first and last radicals offer 好. Other matches for a code share the same strip and grid.</figcaption>
+    </figure>
+    <figure>
+      <h2>Password field</h2>
+      <div class="phone">
+        <div class="editor"><span class="field-label">Password</span><p>••••••<span class="caret" aria-hidden="true"></span></p></div>
+        <div class="keyboard">
+          <div class="toolbar"><span class="control"><svg class="icon" role="img" aria-label="Android keyboard picker"><use href="#globe"/></svg></span><span class="mode">English · password</span></div>
+          <div class="row">
+            <span class="key">q</span><span class="key">w</span><span class="key">e</span><span class="key">r</span><span class="key">t</span><span class="key">y</span>
+            <span class="key">u</span><span class="key">i</span><span class="key">o</span><span class="key">p</span>
+          </div>
+          <div class="row home">
+            <span class="key">a</span><span class="key">s</span><span class="key">d</span><span class="key">f</span><span class="key">g</span><span class="key">h</span>
+            <span class="key">j</span><span class="key">k</span><span class="key">l</span>
+          </div>
+          <div class="row">
+            <span class="key wide function" aria-label="Shift off" role="img">⇧</span><span class="key">z</span><span class="key">x</span><span class="key">c</span>
+            <span class="key">v</span><span class="key">b</span><span class="key">n</span><span class="key">m</span>
+            <span class="key wide function" aria-label="Backspace" role="img">⌫</span>
+          </div>
+          <div class="row">
+            <span class="key wide small function">?123</span><span class="key">,</span><span class="key space small">Space</span><span class="key">.</span>
+            <span class="key wide small function" aria-label="Done" role="img">Done</span>
+          </div>
+          <div class="system-bar" aria-hidden="true"></div>
+        </div>
+      </div>
+      <figcaption>The host masks the password. The keyboard offers manual ASCII entry, Shift, symbols and Done.</figcaption>
+    </figure>
+    <figure>
+      <h2>Layout switcher</h2>
+      <div class="phone">
+        <div class="editor"><span class="field-label">Message</span><p><span lang="zh-HK">唔該</span><span class="caret" aria-hidden="true"></span></p></div>
+        <div class="keyboard">
+          <div class="toolbar"><span class="control"><svg class="icon" role="img" aria-label="Android keyboard picker"><use href="#globe"/></svg></span><span class="control"><span lang="zh-HK">粵拼</span> ▾</span><span class="control accent"><svg class="icon" role="img" aria-label="Microphone"><use href="#mic"/></svg> Voice</span></div>
+          <div class="menu">
+            <span class="menu-row">Voice</span>
+            <span class="menu-row">English</span>
+            <div class="mode menu-group" lang="zh-HK">中文</div>
+            <span class="menu-row active"><span>Jyutping <span lang="zh-HK">粵拼</span></span><span aria-label="Selected">✓</span></span>
+            <span class="menu-row">Cangjie <span lang="zh-HK">倉頡</span></span>
+            <span class="menu-row">Quick <span lang="zh-HK">速成</span></span>
+            <span class="menu-row system">Android keyboard picker <span aria-hidden="true">↗</span></span>
+          </div>
+          <div class="system-bar" aria-hidden="true"></div>
+        </div>
+      </div>
+      <figcaption>Pick a Munia layout here. Android’s picker reaches enabled handwriting and stroke keyboards.</figcaption>
+    </figure>
+  </main>
+</body>
+</html>
