@@ -65,13 +65,14 @@ internal class TypingInput(
         }
     }
 
-    fun commit(text: String, letter: Boolean = false): Boolean {
+    fun commit(text: String, letter: Boolean = false, verify: Boolean = false): Boolean {
         endEditSequence()
-        if (composition?.boundary(text) == true) return true
+        composition?.boundary(text)?.let { return it }
         val target = connection() ?: return false
-        val committed = target.commitText(text, 1)
-        if (committed) afterEdit(target, letter)
-        return committed
+        val anchor = if (verify) target.editorSelection()?.let { minOf(it.start, it.end) } else null
+        if (!target.commitText(text, 1)) return false
+        afterEdit(target, letter)
+        return !verify || anchor != null && connection() === target && target.confirmsInsert(anchor, text)
     }
 
     fun space(literal: Boolean = false) {
@@ -84,10 +85,10 @@ internal class TypingInput(
         val target = connection() ?: return
         val now = SystemClock.uptimeMillis()
         val context = if (editor.allowDoubleSpace) {
-            target.getSurroundingText(16, 0, 0)?.takeIf { it.offset >= 0 && it.selectionStart == it.selectionEnd }
+            target.editorSnapshot(before = 16)?.takeIf { it.collapsed }
         } else null
-        val cursor = context?.let { it.offset + it.selectionStart } ?: -1
-        val before = context?.let { it.text.subSequence(0, it.selectionStart) } ?: ""
+        val cursor = context?.selection?.start ?: -1
+        val before = context?.beforeCursor ?: ""
         val replace = cursor > 0 && firstSpace?.canReplace(cursor, before, now) == true
         firstSpace = null
         if (replace && target.replaceText(cursor - 1, cursor, ". ")) {
@@ -118,22 +119,16 @@ internal class TypingInput(
         endEditSequence()
         if (!editor.canReadForDeletion || composition?.clear() == true) return
         val target = connection() ?: return
-        if (!target.deletePreviousUnit(::previousWordLength)) {
-            if (!target.deletePreviousGrapheme()) sendKey(KeyEvent.KEYCODE_DEL)
-        }
+        if (!target.deletePreviousUnit(::previousWordLength)) sendKey(KeyEvent.KEYCODE_DEL)
         afterEdit(target, letter = false)
     }
 
     private fun InputConnection.revert(edit: RevertEdit) = when (val previous = edit.previous) {
         is PreviousEdit.Code -> composition?.restore(edit, previous.raw) == true
         is PreviousEdit.Text -> {
-            val context = getSurroundingText(edit.committed.length, 0, 0)
-            if (context == null || context.offset < 0) false
-            else {
-                val selection = EditorSelection(context.offset + context.selectionStart, context.offset + context.selectionEnd)
-                edit.matches(selection, context.text.subSequence(0, context.selectionStart)) &&
-                    replaceText(edit.start, edit.end, previous.text)
-            }
+            val snapshot = editorSnapshot(before = edit.committed.length)
+            snapshot != null && edit.matches(snapshot.selection, snapshot.beforeCursor) &&
+                replaceText(edit.start, edit.end, previous.text)
         }
     }
 
@@ -172,18 +167,4 @@ private fun InputConnection.replaceText(start: Int, end: Int, text: String): Boo
     } finally {
         endBatchEdit()
     }
-}
-
-private fun InputConnection.deletePreviousGrapheme() = deletePreviousUnit(::lastGraphemeLength)
-
-private fun InputConnection.deletePreviousUnit(lengthOf: (CharSequence) -> Int): Boolean {
-    if (!getSelectedText(0).isNullOrEmpty()) return commitText("", 1)
-    // A context starting mid-cluster can misidentify the boundary. Expand an ambiguous window.
-    for (limit in listOf(128, 1024, 4096)) {
-        val before = getTextBeforeCursor(limit, 0) ?: return false
-        val length = lengthOf(before)
-        if (length == 0) return false
-        if (before.length < limit || length < before.length) return deleteSurroundingText(length, 0)
-    }
-    return false
 }

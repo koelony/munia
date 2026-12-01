@@ -142,7 +142,7 @@ internal class TypingKeyboardView(
         addView(EmojiKeyboardView(context, recentEmoji, { key, emoji ->
             if (isCurrent()) {
                 feedback.tap(key)
-                if (input.commit(emoji)) selectEmoji(emoji)
+                if (input.commit(emoji, verify = true)) selectEmoji(emoji)
             }
         }, pageKey(label, description, returnPage), spaceKey(literal = true), backspace()))
     }
