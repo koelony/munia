@@ -71,7 +71,7 @@ internal class KeyboardGuideArt(context: Context) : View(context) {
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         contentDescription = "Animation: tap the practice field, switch to Munia Keyboard with the " +
-            "keyboard button, then tap Dictate and speak."
+            "keyboard button, then open Voice and tap Dictate."
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
