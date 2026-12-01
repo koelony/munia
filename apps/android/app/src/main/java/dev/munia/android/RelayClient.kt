@@ -58,6 +58,10 @@ internal object RelayClient {
             }
             if (wave != null && bytes == null) return@execute post(onEvent, RelayEvent.Failed(RelayFailure.OTHER))
             if (!RelayNative.available) return@execute post(onEvent, RelayEvent.Failed(RelayFailure.UNAVAILABLE))
+            val job = if (bytes == null) "check" else "request"
+            MuniaLog.i("Relay $job start: host=${MuniaLog.short(device.hostEndpointId)} at ${device.locator}, " +
+                "${bytes?.size ?: 0} bytes")
+            val started = android.os.SystemClock.elapsedRealtime()
             post(onEvent, RelayEvent.Connecting)
             var handle = 0L
             val event = try {
@@ -68,10 +72,18 @@ internal object RelayClient {
                     RelayEvent.Transcript(RelayNative.request(handle, bytes), path)
                 }
             } catch (error: Exception) {
+                MuniaLog.i("Relay error: ${error.javaClass.simpleName} kind=${(error as? RelayException)?.kind ?: "-"}")
                 RelayEvent.Failed(RelayFailure.of(error))
             } finally {
                 if (handle != 0L) RelayNative.close(handle)
             }
+            val took = android.os.SystemClock.elapsedRealtime() - started
+            MuniaLog.i(when (event) {
+                is RelayEvent.Transcript -> "Relay $job done: ${event.path}, $took ms, reply ${event.text.length} chars"
+                is RelayEvent.Connected -> "Relay $job done: ${event.path}, $took ms, admitted"
+                is RelayEvent.Failed -> "Relay $job failed: ${event.failure.kind} after $took ms"
+                else -> "Relay $job ended after $took ms"
+            })
             post(onEvent, event)
         }
     }
