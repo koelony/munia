@@ -30,6 +30,8 @@ internal class VoicePanel(
     private val beforeStart: () -> Unit = {},
     /** Inserts a Relay transcript into the focused field; returns false when no field took it. */
     private val insert: ((String) -> Boolean)? = null,
+    /** Opens Munia's Speech setup; the keyboard offers it when Dictate has nowhere to send speech. */
+    private val openSetup: (() -> Unit)? = null,
     private val requestPermission: () -> Unit,
 ) {
     /** Increments whenever a take or Relay job is superseded, so stale results are ignored. */
@@ -50,6 +52,13 @@ internal class VoicePanel(
         minWidth = context.dp(44)
     }
     private val meter = LevelMeter(context)
+    private val setupLink = context.control(context.getString(R.string.voice_open_setup), Color.TRANSPARENT, colors.slate) {
+        openSetup?.invoke()
+    }.apply {
+        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        setPadding(0, paddingTop, context.dp(12), paddingBottom)
+        visibility = View.GONE
+    }
     private val meterRow = context.row().apply {
         addView(View(context).apply {
             background = context.rounded(colors.red, 5)
@@ -74,6 +83,7 @@ internal class VoicePanel(
     val view = context.column().apply {
         addView(headline, block())
         addView(detail, block())
+        addView(setupLink, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = context.dp(4) })
         addView(meterRow, block())
         if (fixedMode != VoiceMode.DICTATE && !targetInHeader) {
             addView(target, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = context.dp(2) })
@@ -90,7 +100,7 @@ internal class VoicePanel(
             // never resizes the app above it. Content sits on the bottom edge beside the thumb.
             view.gravity = Gravity.BOTTOM
             val recordingBody = context.dp(10 + 28)
-            val resultBody = context.dp(10) + detail.lineHeight * 2
+            val resultBody = maxOf(context.dp(10) + detail.lineHeight * 2, context.dp(10 + MIN_TOUCH_DP + 4))
             val actions = if (narrow) context.dp(52 * 2 + 6) else context.dp(52)
             view.minimumHeight = headline.lineHeight + maxOf(recordingBody, resultBody) + context.dp(10) + actions
             headline.isSingleLine = true
@@ -172,9 +182,17 @@ internal class VoicePanel(
 
     private fun startRecording(choice: VoiceMode) {
         if (capture.active || sending) return
+        val setup = SpeechSetup(context)
+        if (choice == VoiceMode.DICTATE && openSetup != null) {
+            // The keyboard only records when the speech can go somewhere; say why it can't.
+            setupProblem(setup)?.let { (title, advice) ->
+                idle(title, advice, error = true)
+                setupLink.visibility = View.VISIBLE
+                return
+            }
+        }
         beforeStart()
         val language = preferences.target.title
-        val setup = SpeechSetup(context)
         val relay = setup.relay.takeIf { choice == VoiceMode.DICTATE && setup.backend == SpeechBackend.RELAY }
         val unavailable = if (choice == VoiceMode.TRANSLATE) "Translation is not connected yet."
             else setup.backend.unavailable
@@ -232,6 +250,7 @@ internal class VoicePanel(
                 is RelayEvent.Connected -> Unit
                 is RelayEvent.Transcript -> {
                     sending = false
+                    remember(device, RelayCheck(null, event.path))
                     val text = event.text.trim()
                     when {
                         text.isEmpty() -> idle("No speech recognised · $length", "The Mac returned no text. Nothing was inserted.")
@@ -242,10 +261,17 @@ internal class VoicePanel(
                 }
                 is RelayEvent.Failed -> {
                     sending = false
+                    if (event.failure == RelayFailure.NOT_APPROVED) remember(device, RelayCheck(event.failure, ""))
                     idle(event.failure.title(), event.failure.advice(device.locator), error = true)
                 }
             }
         }
+    }
+
+    /** Records the latest admission result for the Mac that is still saved. */
+    private fun remember(device: RelayDevice, check: RelayCheck) {
+        val setup = SpeechSetup(context)
+        if (setup.relay == device) setup.relayCheck = check
     }
 
     /** A Relay job is in flight: the actions stay visible but disabled. */
@@ -309,8 +335,19 @@ internal class VoicePanel(
         idle("Recording cancelled")
     }
 
+    /** Why Dictate can't produce text right now, as a title and what to do, or null when it can. */
+    private fun setupProblem(setup: SpeechSetup): Pair<String, String>? {
+        val mac = setup.relay ?: return "Speech isn't set up" to "Open Munia and pair your Mac to dictate."
+        if (!RelayNative.available) return RelayFailure.UNAVAILABLE.title() to RelayFailure.UNAVAILABLE.advice(mac.locator)
+        if (setup.relayCheck?.failure == RelayFailure.NOT_APPROVED) {
+            return "${mac.title} hasn't approved this phone" to "Open Munia to request approval again."
+        }
+        return null
+    }
+
     private fun idle(title: String = "", note: CharSequence = "", error: Boolean = false, transcript: Boolean = false) {
         endTimer()
+        setupLink.visibility = View.GONE
         setReadyEnabled(true)
         detail.setTextColor(if (transcript) colors.ink else colors.soft)
         detail.setTextIsSelectable(transcript)

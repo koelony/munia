@@ -125,7 +125,10 @@ class MainActivity : Activity() {
         }
         setContentView(stage)
         display(screen)
-        if (savedInstanceState == null) handlePreviewLink(intent)
+        if (savedInstanceState == null) {
+            handleOpenExtra(intent)
+            handlePreviewLink(intent)
+        }
     }
 
     override fun onStart() {
@@ -895,6 +898,12 @@ class MainActivity : Activity() {
         tick.run()
     }
 
+    private fun handleOpenExtra(intent: Intent?) {
+        if (intent?.getStringExtra(EXTRA_OPEN) != OPEN_SPEECH_SETUP) return
+        speechTab = SpeechBackend.RELAY
+        display(Screen.SPEECH)
+    }
+
     /** Debug builds only: `munia-preview://pair?status=…&qr=…` replays pairing screens without a Mac. */
     private fun handlePreviewLink(intent: Intent?) {
         val link = intent?.data ?: return
@@ -908,6 +917,7 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        handleOpenExtra(intent)
         handlePreviewLink(intent)
     }
 
@@ -936,8 +946,11 @@ class MainActivity : Activity() {
         setText(initial)
     }
 
-    private companion object {
-        const val MIC = 42
-        const val RELAY_QR = 43
+    companion object {
+        /** Intent extra naming a screen to open, from the keyboard. */
+        const val EXTRA_OPEN = "dev.munia.android.OPEN"
+        const val OPEN_SPEECH_SETUP = "speech-setup"
+        private const val MIC = 42
+        private const val RELAY_QR = 43
     }
 }

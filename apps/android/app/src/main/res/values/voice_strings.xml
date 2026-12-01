@@ -1,4 +1,5 @@
 <resources>
+    <string name="voice_open_setup">Open Munia ›</string>
     <string name="voice_hint">Tap Dictate or Translate, then speak.</string>
     <string name="voice_opening">Opening microphone…</string>
     <string name="pairing_connecting">Connecting to %1$s…</string>
