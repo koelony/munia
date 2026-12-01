@@ -15,9 +15,15 @@ internal object ShapeLexicon {
             TypingDictionary(entries, imported = false, generation = 5)
         }
 
-    fun deriveQuick(cangjie: List<LexiconEntry>) =
-        cangjie.map { it.copy(code = CangjieKeys.quick(it.code)) }
-            .groupBy { it.code to it.text }.values.map { alternatives -> alternatives.maxBy { it.weight } }
+    fun deriveQuick(cangjie: List<LexiconEntry>): List<LexiconEntry> {
+        val quick = LinkedHashMap<Pair<String, String>, LexiconEntry>()
+        for (entry in cangjie) {
+            val code = CangjieKeys.quick(entry.code)
+            val key = code to entry.text
+            if ((quick[key]?.weight ?: -1) < entry.weight) quick[key] = entry.copy(code = code)
+        }
+        return quick.values.toList()
+    }
 
     fun loadLocal(assets: AssetManager, generation: Int, quick: Boolean): TypingDictionary? = try {
         val scheme = if (quick) "quick" else "cangjie"

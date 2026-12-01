@@ -3,29 +3,34 @@ package dev.munia.android
 import android.app.Activity
 import android.os.Bundle
 import android.text.InputType
-import android.view.WindowInsets
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.LinearLayout
 
-/** A plain editor for connected IME tests in the debug APK. */
+/** Local editor fixture for instrumented IME tests in the debug APK. */
 class ImeTestActivity : Activity() {
-    lateinit var editor: EditText
+    lateinit var textField: EditText
+        private set
+    lateinit var passwordField: EditText
         private set
 
-    override fun onCreate(state: Bundle?) {
-        super.onCreate(state)
-        editor = EditText(this).apply {
-            hint = "Keyboard practice"
-            isSingleLine = true
-            inputType = InputType.TYPE_CLASS_TEXT
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val fields = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), 0)
         }
-        setContentView(column().apply {
-            addView(editor)
-            setOnApplyWindowInsetsListener { view, insets ->
-                val top = insets.getInsets(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()).top
-                view.setPadding(dp(12), top + dp(8), dp(12), 0)
-                insets
-            }
-        })
-        editor.requestFocus()
+        textField = field("Typing practice", InputType.TYPE_CLASS_TEXT).also(fields::addView)
+        passwordField = field("Password practice", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+            .also(fields::addView)
+        setContentView(fields)
+        textField.requestFocus()
+    }
+
+    private fun field(label: String, kind: Int) = EditText(this).apply {
+        hint = label
+        isSingleLine = true
+        inputType = kind
+        imeOptions = EditorInfo.IME_ACTION_DONE
     }
 }

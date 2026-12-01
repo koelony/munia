@@ -1,41 +1,41 @@
 package dev.munia.android
 
 internal class AssociatedPhrases(entries: List<LexiconEntry>) {
-    private val byPrefix: Map<String, List<Candidate>> = buildMap {
-        val grouped = mutableMapOf<String, MutableMap<String, LexiconEntry>>()
-        for (entry in entries) {
-            val text = entry.text
-            val points = text.codePoints().toArray()
-            if (points.size < 2 || !points.all(::isHan)) continue
-            for (length in 1 until points.size) {
-                val split = text.offsetByCodePoints(0, length)
-                val prefix = text.substring(0, split)
-                val suffix = text.substring(split)
-                val endings = grouped.getOrPut(prefix) { mutableMapOf() }
-                if ((endings[suffix]?.weight ?: -1) < entry.weight) endings[suffix] = entry
-            }
-        }
-        for ((prefix, endings) in grouped) {
-            put(prefix, endings.entries.sortedWith(
-                compareByDescending<Map.Entry<String, LexiconEntry>> { it.value.weight }.thenBy { it.key },
-            ).map { (suffix, entry) ->
-                Candidate(entry.text, suffix, 0, "聯想詞", learningId = entry.text)
-            })
-        }
-    }
-
-    private val longestPrefix = byPrefix.keys.maxOfOrNull(String::length) ?: 0
+    // A prefix is a contiguous range in lexicographic order. Retain the rows, not
+    // copies of every prefix and suffix. Short suggestions are constructed on demand.
+    private val table = entries.filter { entry ->
+        val text = entry.text
+        if (text.codePointCount(0, text.length) < 2) false
+        else text.codePoints().allMatch { Character.UnicodeScript.of(it) == Character.UnicodeScript.HAN }
+    }.sortedWith(compareBy<LexiconEntry> { it.text }.thenByDescending { it.weight })
+    private val longestPrefix = table.maxOfOrNull { it.text.offsetByCodePoints(it.text.length, -1) } ?: 0
 
     /** Prefer the longest known context, then try shorter Han suffixes. */
     fun after(text: String): List<Candidate> {
         val start = (text.length - longestPrefix).coerceAtLeast(0)
         for (index in start until text.length) {
-            byPrefix[text.substring(index)]?.let { return it }
+            val prefix = text.substring(index)
+            val rows = table.subList(lowerBound(prefix), table.size).asSequence()
+                .takeWhile { it.text.startsWith(prefix) }
+                .filter { it.text.length > prefix.length }
+                .distinctBy { it.text }
+                .sortedWith(compareByDescending<LexiconEntry> { it.weight }.thenBy { it.text })
+                .map { Candidate(it.text, it.text.substring(prefix.length), 0, "聯想詞", learningId = it.text) }
+                .toList()
+            if (rows.isNotEmpty()) return rows
         }
         return emptyList()
     }
 
+    private fun lowerBound(prefix: String): Int {
+        var from = 0
+        var to = table.size
+        while (from < to) {
+            val middle = (from + to) ushr 1
+            if (table[middle].text < prefix) from = middle + 1 else to = middle
+        }
+        return from
+    }
+
     fun context(previous: String, committed: String): String = (previous + committed).takeLast(longestPrefix)
 }
-
-private fun isHan(point: Int) = Character.UnicodeScript.of(point) == Character.UnicodeScript.HAN
