@@ -2,6 +2,7 @@ package dev.munia.android
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.os.SystemClock
 import android.view.View
 import android.widget.Button
@@ -35,9 +36,9 @@ internal class VoicePanel(
     private val narrow = context.resources.configuration.run { screenWidthDp / fontScale < 285 }
     private val ready = if (narrow) context.column() else context.row()
     private val recording = context.row()
-    private val stop: Button = context.control("Stop", colors.red, colors.white, onClick = ::finishRecording)
+    private val stop: Button = context.button("Stop", Emphasis.PRIMARY, ::finishRecording)
 
-    val target = context.control("", colors.surface, colors.slate) { showTargets() }
+    val target = context.control("", Color.TRANSPARENT, colors.slate) { showTargets() }
     val view = context.column().apply {
         addView(status)
         addView(timer)
@@ -50,9 +51,7 @@ internal class VoicePanel(
         val choices = fixedMode?.let(::listOf) ?: VoiceMode.entries
         for (choice in choices) {
             val primary = fixedMode != null || choice == VoiceMode.DICTATE
-            val action = context.control(choice.title,
-                if (primary) colors.slate else colors.slateSoft,
-                if (primary) colors.onSlate else colors.slate) {
+            val action = context.button(choice.title, if (primary) Emphasis.PRIMARY else Emphasis.SECONDARY) {
                 if (context.canRecord()) startRecording(choice) else {
                     pending = choice
                     requestPermission()
@@ -65,7 +64,7 @@ internal class VoicePanel(
         }
         stop.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_stop, 0, 0, 0)
         addAction(recording, stop)
-        addAction(recording, context.control("Cancel", colors.paper, colors.slate, colors.line) { discard() })
+        addAction(recording, context.button("Cancel", Emphasis.SECONDARY) { discard() })
         refreshTarget()
         idle("")
     }

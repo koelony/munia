@@ -10,6 +10,7 @@ import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.database.ContentObserver
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -220,10 +221,7 @@ class MainActivity : Activity() {
             background = rounded(brand.surface, 15)
             setPadding(dp(4), dp(4), dp(4), dp(4))
             listOf(Screen.HOME to "Home", Screen.SETTINGS to "Settings", Screen.ABOUT to "About").forEach { (tab, title) ->
-                weighted(control(
-                    title, if (tab == screen) brand.slate else brand.surface,
-                    if (tab == screen) brand.onSlate else brand.slate,
-                ) { display(tab) }.apply { isSelected = tab == screen })
+                weighted(button(title, if (tab == screen) Emphasis.SELECTED else Emphasis.SEGMENT) { display(tab) })
             }
         })
     }
@@ -237,18 +235,18 @@ class MainActivity : Activity() {
         val guides = card("Munia Keyboard")
         guides.addView(label("Set up the keyboard and practise in a text field.", 15f, brand.soft))
         guides.gap(10)
-        guides.addView(control("Open keyboard guides", brand.paper, brand.slate, brand.line) { display(Screen.GUIDES) })
+        guides.addView(button("Open keyboard guides", Emphasis.SECONDARY) { display(Screen.GUIDES) })
     }
 
     private fun keyboardSetup() {
         val keyboardCard = card("Set up your keyboard")
         keyboardState = label("", 14f, brand.soft).also(keyboardCard::addView)
         keyboardCard.gap(11)
-        enableKeyboard = control("Enable Munia", brand.slate, brand.onSlate) {
+        enableKeyboard = button("Enable Munia", Emphasis.SECONDARY) {
             startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
         }.also(keyboardCard::addView)
         keyboardCard.gap(7)
-        chooseKeyboard = control("Choose Munia Keyboard", brand.paper, brand.slate, brand.line) {
+        chooseKeyboard = button("Choose Munia Keyboard", Emphasis.SECONDARY) {
             inputMethod.showInputMethodPicker()
         }.also(keyboardCard::addView)
         refreshKeyboard()
@@ -271,12 +269,12 @@ class MainActivity : Activity() {
         val dictate = card("Dictate")
         dictate.addView(label("Practise capturing speech for a text field.", 14f, brand.soft))
         dictate.gap(9)
-        dictate.addView(control("Open Dictate guide", brand.slate, brand.onSlate) { display(Screen.DICTATE_GUIDE) })
+        dictate.addView(button("Open Dictate guide", Emphasis.SECONDARY) { display(Screen.DICTATE_GUIDE) })
         page.gap(13)
         val translate = card("Translate")
         translate.addView(label("Choose a target language, then practise recording.", 14f, brand.soft))
         translate.gap(9)
-        translate.addView(control("Open Translate guide", brand.slate, brand.onSlate) { display(Screen.TRANSLATE_GUIDE) })
+        translate.addView(button("Open Translate guide", Emphasis.SECONDARY) { display(Screen.TRANSLATE_GUIDE) })
     }
 
     private fun guide(mode: VoiceMode) {
@@ -325,27 +323,28 @@ class MainActivity : Activity() {
         heading("Settings", "Manage appearance, speech and translation.")
         val appearance = card("Appearance")
         appearance.addView(row().apply {
+            background = rounded(brand.surface2, 14)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
             Appearance.entries.forEach { option ->
                 val selected = option == preferences.appearance
-                weighted(control(option.title, if (selected) brand.slate else brand.paper,
-                    if (selected) brand.onSlate else brand.slate, brand.line) {
+                weighted(button(option.title, if (selected) Emphasis.SELECTED else Emphasis.SEGMENT) {
                     if (!selected) {
                         preferences.appearance = option
                         recreate()
                     }
-                }.apply { isSelected = selected })
+                })
             }
         })
         page.gap(13)
         val speech = card("Speech setup")
         speech.addView(label("Models and desktop Relay devices", 14f, brand.soft))
         speech.gap(9)
-        speech.addView(control("Open speech setup", brand.paper, brand.slate, brand.line) { display(Screen.SPEECH) })
+        speech.addView(button("Open speech setup", Emphasis.SECONDARY) { display(Screen.SPEECH) })
         page.gap(13)
         val translation = card("Translation")
         translation.addView(label("Default target · ${preferences.target.title}", 14f, brand.soft))
         translation.gap(9)
-        translation.addView(control("Translation languages", brand.paper, brand.slate, brand.line) { display(Screen.LANGUAGES) })
+        translation.addView(button("Translation languages", Emphasis.SECONDARY) { display(Screen.LANGUAGES) })
         page.gap(13)
         keyboardSetup()
     }
@@ -358,7 +357,7 @@ class MainActivity : Activity() {
         active.gap(9)
         val list = card("Languages")
         val languages = preferences.orderedLanguages()
-        active.addView(control("Choose default target", brand.slate, brand.onSlate) {
+        active.addView(button("Choose default target", Emphasis.PRIMARY) {
             chooseTarget { currentTarget.text = preferences.target.title }
         })
         languages.forEach { language ->
@@ -371,7 +370,7 @@ class MainActivity : Activity() {
                     star.text = if (bookmarked) "★" else "☆"
                     star.contentDescription = if (bookmarked) "Remove ${language.title} bookmark" else "Bookmark ${language.title}"
                 }
-                star = control("", brand.paper, brand.slate, brand.line) {
+                star = control("", Color.TRANSPARENT, brand.slate) {
                     preferences.toggleFavorite(language)
                     describeBookmark()
                 }
@@ -441,10 +440,9 @@ class MainActivity : Activity() {
             background = rounded(brand.surface, 15)
             SpeechBackend.entries.forEach { backend ->
                 val selected = setup.backend == backend
-                weighted(control(
+                weighted(button(
                     if (backend == SpeechBackend.LOCAL) "Model download" else "Relay devices",
-                    if (selected) brand.slate else brand.surface,
-                    if (selected) brand.onSlate else brand.slate,
+                    if (selected) Emphasis.SELECTED else Emphasis.SEGMENT,
                 ) {
                     setup.backend = backend
                     display(Screen.SPEECH)
@@ -461,7 +459,7 @@ class MainActivity : Activity() {
         panel.gap(9)
         panel.addView(label("Munia verifies the file before storing it. Android transcription is still in development.", 15f))
         panel.gap(14)
-        downloadButton = control("Download model", brand.red, brand.white) { ModelDownload.start(this) }
+        downloadButton = button("Download model", Emphasis.PRIMARY) { ModelDownload.start(this) }
             .also(panel::addView)
         downloadProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
             .also(panel::addView)
@@ -510,13 +508,13 @@ class MainActivity : Activity() {
             panel.addView(label(saved.locator, 19f, strong = true))
             panel.addView(label(saved.hostEndpointId, 13f, brand.soft).apply { setTextIsSelectable(true) })
             panel.gap(7)
-            panel.addView(control("Remove saved device", brand.paper, brand.slate, brand.line) {
+            panel.addView(button("Remove saved device", Emphasis.SECONDARY) {
                 setup.relay = null
                 display(Screen.SPEECH)
             })
             panel.gap(12)
         }
-        panel.addView(control("Scan QR code", brand.slate, brand.onSlate, onClick = ::scanRelayQr))
+        panel.addView(button("Scan QR code", Emphasis.PRIMARY, ::scanRelayQr))
         relayError = label("", 14f, brand.redText).apply {
             visibility = View.GONE
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -526,7 +524,7 @@ class MainActivity : Activity() {
         val data = entry("Desktop pairing details", true)
         panel.addView(data)
         panel.gap(9)
-        panel.addView(control("Import", brand.paper, brand.slate, brand.line) { saveRelay(data.text.toString()) })
+        panel.addView(button("Import", Emphasis.SECONDARY) { saveRelay(data.text.toString()) })
         page.gap(13)
         val identity = card("Phone Endpoint ID")
         identity.addView(label("Copy this public ID to approve the phone in Munia Desktop.", 14f, brand.soft))
@@ -535,7 +533,7 @@ class MainActivity : Activity() {
             { id ->
                 identity.addView(label(id, 13f).apply { setTextIsSelectable(true) })
                 identity.gap(8)
-                identity.addView(control("Copy public ID", brand.paper, brand.slate, brand.line) {
+                identity.addView(button("Copy public ID", Emphasis.SECONDARY) {
                     getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Munia Endpoint ID", id))
                 })
             },
