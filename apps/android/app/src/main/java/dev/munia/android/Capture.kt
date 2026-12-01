@@ -13,7 +13,14 @@ import android.os.SystemClock
 internal fun Context.canRecord() =
     checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-internal data class VoiceRecording(val sampleCount: Int, val peak: Int, val reachedLimit: Boolean, val limitSeconds: Int) {
+internal data class VoiceRecording(
+    val sampleCount: Int,
+    val peak: Int,
+    val reachedLimit: Boolean,
+    val limitSeconds: Int,
+    /** The finished WAV. Whoever receives the recording owns it and must delete it. */
+    val file: java.io.File? = null,
+) {
     val milliseconds: Int get() = (sampleCount * 1000L / SAMPLE_RATE).toInt()
     val lowInput: Boolean get() = peak < LOW_INPUT_PEAK
 
@@ -66,11 +73,14 @@ internal class Capture(context: Context) {
     }
 
     /**
-     * Starts recording into a private cache file. [onStarted] receives the elapsed-realtime start and
-     * the take's effective limit in seconds. [onResult] runs once the file is complete; the file is
-     * deleted afterwards because nothing consumes it yet.
+     * Starts recording into a private cache file for at most [limitSeconds], or less when storage is
+     * short. [onStarted] receives the elapsed-realtime start and the take's effective limit.
+     * [onResult] runs once the file is complete. The recording's [VoiceRecording.file] then belongs
+     * to the caller; Capture deletes it itself on failure, on cancel, or when the result has no
+     * receiver.
      */
     fun start(
+        limitSeconds: Int,
         onStarted: (startedAt: Long, limitSeconds: Int) -> Unit,
         onLevel: (peak: Int) -> Unit,
         onResult: (Result<VoiceRecording>) -> Unit,
@@ -79,12 +89,14 @@ internal class Capture(context: Context) {
         val take = Take(WaveFile(directory))
         current = take
         worker.execute {
-            val result = runCatching { read(take, onStarted, onLevel) }
-            take.file.delete()
+            val result = runCatching { read(take, limitSeconds, onStarted, onLevel) }
+            if (result.isFailure) take.file.delete()
             main.post {
                 if (current === take) {
                     current = null
                     onResult(result)
+                } else if (result.isSuccess) {
+                    worker.execute { take.file.delete() }
                 }
             }
         }
@@ -108,8 +120,8 @@ internal class Capture(context: Context) {
     }
 
     @Suppress("MissingPermission")
-    private fun read(take: Take, onStarted: (Long, Int) -> Unit, onLevel: (Int) -> Unit): VoiceRecording {
-        val limitSeconds = WaveFile.affordableSeconds(context, directory, RECORDING_LIMIT_SECONDS)
+    private fun read(take: Take, requestedSeconds: Int, onStarted: (Long, Int) -> Unit, onLevel: (Int) -> Unit): VoiceRecording {
+        val limitSeconds = WaveFile.affordableSeconds(context, directory, requestedSeconds.coerceAtMost(RECORDING_LIMIT_SECONDS))
         check(limitSeconds >= MIN_RECORDING_SECONDS) { "Free up storage space to record." }
         val channel = AudioFormat.CHANNEL_IN_MONO
         val encoding = AudioFormat.ENCODING_PCM_16BIT
@@ -158,7 +170,7 @@ internal class Capture(context: Context) {
         if (take.discarded) throw CancellationException()
         check(count > 0) { "No audio samples were captured." }
         take.file.finish(count)
-        return VoiceRecording(count, peak, reachedLimit, limitSeconds)
+        return VoiceRecording(count, peak, reachedLimit, limitSeconds, take.file.file)
     }
 
     private class CancellationException : RuntimeException("Recording cancelled.")
