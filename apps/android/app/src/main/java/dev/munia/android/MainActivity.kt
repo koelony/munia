@@ -596,7 +596,7 @@ class MainActivity : Activity() {
         textSize = 15f
         minLines = if (multiline) 2 else 1
         maxLines = if (multiline) 4 else 2
-        minHeight = dp(47)
+        minHeight = dp(MIN_TOUCH_DP)
         setPadding(dp(12), dp(9), dp(12), dp(9))
         setTextColor(brand.ink)
         setHintTextColor(brand.soft)
