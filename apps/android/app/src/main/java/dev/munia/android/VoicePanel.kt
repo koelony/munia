@@ -1,5 +1,6 @@
 package dev.munia.android
 
+import android.animation.LayoutTransition
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -95,14 +96,13 @@ internal class VoicePanel(
     private fun block() = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = context.dp(10) }
 
     init {
+        // Idle stays compact; the meter row appears only while recording. Height changes animate
+        // (and snap when system animations are off) instead of reserving empty space.
+        view.layoutTransition = LayoutTransition().apply {
+            enableTransitionType(LayoutTransition.CHANGING)
+            setDuration(180)
+        }
         if (targetInHeader) {
-            // The keyboard keeps the recording height in every state, so starting or stopping a take
-            // never resizes the app above it. Content sits on the bottom edge beside the thumb.
-            view.gravity = Gravity.BOTTOM
-            val recordingBody = context.dp(10 + 28)
-            val resultBody = maxOf(context.dp(10) + detail.lineHeight * 2, context.dp(10 + MIN_TOUCH_DP + 4))
-            val actions = if (narrow) context.dp(52 * 2 + 6) else context.dp(52)
-            view.minimumHeight = headline.lineHeight + maxOf(recordingBody, resultBody) + context.dp(10) + actions
             headline.isSingleLine = true
             headline.ellipsize = TextUtils.TruncateAt.END
             detail.maxLines = 2
