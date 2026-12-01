@@ -108,7 +108,8 @@ internal class VoicePanel(
             detail.maxLines = 2
             detail.ellipsize = TextUtils.TruncateAt.END
         }
-        val choices = fixedMode?.let(::listOf) ?: VoiceMode.entries
+        // Primary on the right, under the thumb: Translate, then Dictate.
+        val choices = fixedMode?.let(::listOf) ?: listOf(VoiceMode.TRANSLATE, VoiceMode.DICTATE)
         for (choice in choices) {
             val primary = fixedMode != null || choice == VoiceMode.DICTATE
             val action = context.button(choice.title, if (primary) Emphasis.PRIMARY else Emphasis.SECONDARY) {
@@ -124,8 +125,8 @@ internal class VoicePanel(
         }
         stop.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_stop, 0, 0, 0)
         stop.compoundDrawableTintList = ColorStateList.valueOf(stop.currentTextColor)
-        addAction(recording, stop)
         addAction(recording, context.button("Cancel", Emphasis.SECONDARY) { discard() })
+        addAction(recording, stop)
         refreshTarget()
         idle()
     }
