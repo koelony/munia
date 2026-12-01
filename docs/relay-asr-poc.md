@@ -8,14 +8,14 @@ to Munia's desktop app, preferences, Keychain, or cloud providers.
 ## Build and prepare identities
 
 The checkout needs the sibling `../koel-relay` at
-`bca0cce1b6264c69a7c012924eeb16b15f36bf05` with a clean working tree. Use a Rust
+`2ac02de737c4923cbc05629ab1b30d5b3ada1a51` with a clean working tree. Use a Rust
 toolchain compatible with both repositories.
 
 ```sh
-test "$(git -C ../koel-relay rev-parse HEAD)" = bca0cce1b6264c69a7c012924eeb16b15f36bf05
+test "$(git -C ../koel-relay rev-parse HEAD)" = 2ac02de737c4923cbc05629ab1b30d5b3ada1a51
 test -z "$(git -C ../koel-relay status --porcelain)"
-cargo build --locked --manifest-path src-tauri/Cargo.toml --features relay-poc --example relay_poc
-cargo test --locked --manifest-path src-tauri/Cargo.toml --features relay-poc --example relay_poc
+cargo build --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --features relay-poc --example relay_poc
+cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --features relay-poc --example relay_poc
 ```
 
 Use an existing verified Munia Whisper model file or download the checked model into the isolated
@@ -51,7 +51,7 @@ the public Endpoint ID. Reusing the key makes the stable Endpoint ID survive a r
 
 ## Strict LAN smoke test
 
-In two terminals, set `poc=src-tauri/target/debug/examples/relay_poc`. Set `host_ip`
+In two terminals, set `poc=apps/desktop/src-tauri/target/debug/examples/relay_poc`. Set `host_ip`
 and `client_ip` to the interfaces on the LAN taking part in the test (they can be the
 same IP when using two processes on one Mac). Run the commands from the isolated checkout.
 

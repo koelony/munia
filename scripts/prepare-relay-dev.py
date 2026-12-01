@@ -28,6 +28,7 @@ def main():
     parser.add_argument("--port", type=int, default=42179)
     parser.add_argument("--client-id", required=True)
     parser.add_argument("--identity", type=Path, required=True)
+    parser.add_argument("--enable", action="store_true", help="Start the Host when Relay Dev opens")
     args = parser.parse_args()
 
     private_subnets = tuple(ipaddress.IPv4Network(net) for net in
@@ -92,6 +93,8 @@ def main():
         previously_approved.add(legacy_client)
     previously_approved.add(args.client_id)
     relay.setdefault("enabled", False)
+    if args.enable:
+        relay["enabled"] = True
     relay.update(
         bind=f"{args.bind_ip}:{args.port}",
         identity=str(dev_identity),
