@@ -1,4 +1,5 @@
 <resources>
+    <string name="voice_hint">Tap Dictate or Translate, then speak.</string>
     <string name="voice_opening">Opening microphone…</string>
     <string name="voice_finishing">Finishing recording…</string>
     <string name="voice_dictating">Recording dictation</string>
