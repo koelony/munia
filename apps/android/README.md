@@ -20,8 +20,7 @@ target. Desktop build tooling is independent of Android.
 
 **Home → Open keyboard guide** walks through enabling and selecting Munia
 Keyboard and provides a practice field. The IME opens on
-the last manual layout, with basic English typing on first use and a placeholder
-for 中文. Tap **Voice** in the keyboard control row, then tap **Dictate** or
+the last manual layout, with English on first use and offline Jyutping under 中文. Tap **Voice** in the keyboard control row, then tap **Dictate** or
 **Translate** to start capture, then stop or cancel. While recording, a red dot, the elapsed time and an input meter show
 that audio is arriving. A take that stayed near silence is flagged as very low
 input. Use **Typing** to return to the last manual layout when the voice panel is idle.
@@ -47,6 +46,25 @@ closes during capture, and on the next launch after a crash.
 Password fields and numeric fields use direct manual keys.
 Dictate inserts a transcript through the paired Mac. Translate uses AI polish on
 the paired Mac and inserts the translation in the selected language.
+
+## Local Jyutping dictionary
+
+The Android app bundles a small, hand-written development seed. For local
+development, supply your own UTF-8 Rime `.dict.yaml` or tab-separated
+`text<TAB>tone-marked code<TAB>weight` file. Run from `apps/android`:
+
+```sh
+python3 tools/import_jyutping.py /path/to/local.dict.yaml
+python3 -B -m unittest discover -s tools/tests
+```
+
+The importer reads explicitly supplied local files and writes
+`app/local-jyutping/jyutping.mjl`, a gitignored asset. Include each local
+Rime `import_tables` dependency as another argument. Run Gradle again to
+package the generated index. Remove the local asset and rebuild to use the
+seed. Integer, decimal and percent weights become integer ranking scores.
+Missing weights use 100. Use `--out /tmp/jyutping.mjl` to inspect an index
+without adding it to the Android build.
 
 ## Speech setup
 

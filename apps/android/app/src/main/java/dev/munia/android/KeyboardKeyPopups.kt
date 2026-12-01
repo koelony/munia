@@ -24,7 +24,12 @@ internal class KeyboardKeyPopups(private val context: Context) {
     private var menu: PopupMenu? = null
 
     @SuppressLint("ClickableViewAccessibility")
-    fun attach(key: Button, alternatives: () -> List<String>, choose: (String) -> Unit) {
+    fun attach(
+        key: Button,
+        alternatives: () -> List<String>,
+        applySingleOnHold: Boolean = false,
+        choose: (String) -> Unit,
+    ) {
         // The Button handles clicks, long clicks and accessibility. Touch only controls the preview.
         key.setOnTouchListener { _, event ->
             when (event.actionMasked) {
@@ -41,9 +46,14 @@ internal class KeyboardKeyPopups(private val context: Context) {
         if (alternatives().isNotEmpty()) {
             key.setOnLongClickListener {
                 preview.dismiss()
+                val options = alternatives()
+                if (applySingleOnHold && options.size == 1) {
+                    choose(options.single())
+                    return@setOnLongClickListener true
+                }
                 menu?.dismiss()
                 menu = PopupMenu(context, key).apply {
-                    for (option in alternatives()) {
+                    for (option in options) {
                         menu.add(option).setOnMenuItemClickListener {
                             choose(option)
                             true

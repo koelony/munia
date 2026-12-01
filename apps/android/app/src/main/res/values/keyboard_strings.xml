@@ -4,7 +4,6 @@
     <string name="keyboard_typing">Typing</string>
     <string name="keyboard_choose_layout">Choose Munia layout. Current layout: %1$s.</string>
     <string name="keyboard_system_picker">Android keyboard picker</string>
-    <string name="keyboard_chinese_placeholder">Chinese character entry is in development.</string>
     <string name="keyboard_password">English · password</string>
     <string name="keyboard_number_pad">Number pad</string>
     <string name="keyboard_phone_pad">Phone pad</string>
@@ -13,4 +12,6 @@
     <string name="keyboard_literal">Use literal %1$s</string>
     <string name="keyboard_more_candidates">More candidates</string>
     <string name="keyboard_close_candidates">Close candidates</string>
+    <string name="keyboard_jyutping">粵拼</string>
+    <string name="keyboard_chinese_layout">中文 · 粵拼</string>
 </resources>
