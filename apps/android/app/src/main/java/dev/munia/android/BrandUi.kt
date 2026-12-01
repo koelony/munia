@@ -41,6 +41,9 @@ internal val Context.brand: Brand
     get() = if (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
         Configuration.UI_MODE_NIGHT_YES) Brand.dark else Brand.light
 
+/** Android's minimum touch target for every interactive control. */
+internal const val MIN_TOUCH_DP = 48
+
 internal fun Context.dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
 
 internal fun Context.rounded(color: Int, radius: Int = 16, border: Int? = null) = GradientDrawable().apply {
@@ -73,8 +76,8 @@ internal fun Context.control(
     isAllCaps = false
     stateListAnimator = null
     setTextColor(ink)
-    minimumHeight = dp(46)
-    minHeight = dp(46)
+    minimumHeight = dp(MIN_TOUCH_DP)
+    minHeight = dp(MIN_TOUCH_DP)
     minWidth = 0
     minimumWidth = 0
     setPadding(dp(12), dp(4), dp(12), dp(4))
