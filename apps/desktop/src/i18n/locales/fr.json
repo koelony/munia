@@ -15,7 +15,7 @@
     "copyError": "Impossible de copier. Sélectionnez et copiez le texte ci-dessous.",
     "approvedDevices": "Appareils autorisés",
     "approveHelp": "Ajoutez l’identifiant public Endpoint affiché sur un appareil de confiance.",
-    "noDevices": "Aucun appareil autorisé.",
+    "noDevices": "Scannez le code QR avec votre téléphone et autorisez la demande ici.",
     "peerId": "Identifiant public Endpoint de l’appareil",
     "approve": "Autoriser l’appareil",
     "states": {
@@ -31,7 +31,13 @@
     "promptHelp": "Comparez ce code avec celui affiché sur l’appareil avant d’autoriser la connexion.",
     "fingerprint": "Empreinte Endpoint",
     "deny": "Refuser",
-    "allow": "Autoriser"
+    "allow": "Autoriser",
+    "unnamedDevice": "Appareil sans nom",
+    "unknownPlatform": "Plateforme inconnue",
+    "unknownApprovalDate": "Date d’autorisation indisponible",
+    "approvedOn": "Autorisé le {{date}}",
+    "removeDevice": "Retirer",
+    "removeNamed": "Retirer {{device}}"
   },
   "app": {
     "name": "{{appName}}",

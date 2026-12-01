@@ -21,7 +21,7 @@
     "copyError": "複製失敗，請選取並複製下方嘅文字。",
     "approvedDevices": "已批准裝置",
     "approveHelp": "加入你信任嘅裝置所顯示嘅公開 Endpoint ID。",
-    "noDevices": "未有已批准裝置。",
+    "noDevices": "用手機掃描 QR code，再喺呢度批准連線要求。",
     "peerId": "裝置嘅公開 Endpoint ID",
     "approve": "批准裝置",
     "newQr": "新 QR code",
@@ -31,7 +31,13 @@
     "promptHelp": "批准之前，請核對呢個代碼同對方裝置顯示嘅代碼係咪一樣。",
     "fingerprint": "Endpoint 指紋",
     "deny": "拒絕",
-    "allow": "允許"
+    "allow": "允許",
+    "unnamedDevice": "未命名裝置",
+    "unknownPlatform": "未知平台",
+    "unknownApprovalDate": "未有批准日期",
+    "approvedOn": "於 {{date}} 批准",
+    "removeDevice": "移除",
+    "removeNamed": "移除 {{device}}"
   },
   "app": {
     "name": "{{appName}}",

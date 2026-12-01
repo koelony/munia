@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
-import { Check, Copy } from 'lucide-react'
+import { Check, Copy, Smartphone } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import {
   approveRelayClient,
@@ -8,6 +8,8 @@ import {
   getRelayStatus,
   onRelayPairingChanged,
   refreshRelayPairing,
+  removeRelayClient,
+  type RelayDevice,
   setRelayEnabled,
   type RelayStatus,
 } from '../lib/relay'
@@ -118,6 +120,63 @@ function ConnectionCard({
         value={payload}
       />
     </section>
+  )
+}
+
+const platformNames: ReadonlyMap<string, string> = new Map([
+  ['android', 'Android'],
+  ['ios', 'iOS'],
+  ['macos', 'macOS'],
+  ['windows', 'Windows'],
+  ['linux', 'Linux'],
+])
+
+function DeviceRow({
+  device,
+  disabled,
+  remove,
+}: {
+  device: RelayDevice
+  disabled: boolean
+  remove: () => void
+}) {
+  const { t, i18n } = useTranslation()
+  const name = device.deviceName ?? t('relay.unnamedDevice')
+  const platform = device.platform
+    ? (platformNames.get(device.platform.toLowerCase()) ?? device.platform)
+    : t('relay.unknownPlatform')
+  const approval = device.approvedAt === null ? null : new Date(device.approvedAt * 1000)
+  const date =
+    approval && Number.isFinite(approval.getTime())
+      ? new Intl.DateTimeFormat(i18n?.language, { dateStyle: 'medium' }).format(approval)
+      : null
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2.5">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <Smartphone size={17} className="shrink-0 text-text-secondary" aria-hidden="true" />
+        <div className="min-w-0">
+          <p className="break-words text-[13px] font-medium">
+            <bdi>{name}</bdi>
+          </p>
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-text-secondary">
+            <span>{platform}</span>
+            <span className="font-mono" title={device.endpointId}>
+              {device.endpointId.slice(0, 12)}
+            </span>
+            <span>{date ? t('relay.approvedOn', { date }) : t('relay.unknownApprovalDate')}</span>
+          </p>
+        </div>
+      </div>
+      <button
+        type="button"
+        className="btn-secondary"
+        aria-label={t('relay.removeNamed', { device: name })}
+        disabled={disabled}
+        onClick={remove}
+      >
+        {t('relay.removeDevice')}
+      </button>
+    </li>
   )
 }
 
@@ -294,23 +353,21 @@ export function RelayPage() {
           <h2 id="relay-approved" className="text-[14px] font-semibold">
             {t('relay.approvedDevices')}
           </h2>
-          <p className="mt-1 text-[12px] leading-relaxed text-text-secondary">
-            {t('relay.approveHelp')}
-          </p>
-          {status?.approvedClients.length ? (
-            <ul className="mt-3 divide-y divide-hairline rounded-md border border-hairline">
-              {status.approvedClients.map((client) => (
-                <li
-                  key={client}
-                  className="break-all px-2.5 py-1.5 font-mono text-[11px] text-text-secondary"
-                >
-                  {client}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-2 text-[12px] text-text-secondary">{t('relay.noDevices')}</p>
-          )}
+          {status &&
+            (status.approvedDevices.length ? (
+              <ul className="mt-3 divide-y divide-hairline rounded-md border border-hairline">
+                {status.approvedDevices.map((device) => (
+                  <DeviceRow
+                    key={device.endpointId}
+                    device={device}
+                    disabled={pending}
+                    remove={() => void apply(() => removeRelayClient(device.endpointId))}
+                  />
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-2 text-[12px] text-text-secondary">{t('relay.noDevices')}</p>
+            ))}
           <details className="mt-3 rounded-md border border-hairline p-2.5">
             <summary className="cursor-pointer text-[13px] font-medium">
               {t('relay.advanced')}

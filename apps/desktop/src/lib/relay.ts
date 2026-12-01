@@ -2,11 +2,18 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { toDataURL } from 'qrcode'
 
+export interface RelayDevice {
+  endpointId: string
+  deviceName: string | null
+  platform: string | null
+  approvedAt: number | null
+}
+
 export interface RelayStatus {
   running: boolean
   error: string | null
   bind: string | null
-  approvedClients: string[]
+  approvedDevices: RelayDevice[]
   connectionConfig: string | null
   pairingConfig: string | null
   pairingExpiresInMs: number | null
@@ -22,6 +29,10 @@ export function setRelayEnabled(enabled: boolean, bind: string): Promise<RelaySt
 
 export function approveRelayClient(endpointId: string): Promise<RelayStatus> {
   return invoke('approve_relay_client', { endpointId })
+}
+
+export function removeRelayClient(endpointId: string): Promise<RelayStatus> {
+  return invoke('remove_relay_client', { endpointId })
 }
 
 export function encodeRelayQr(payload: string): Promise<string> {
