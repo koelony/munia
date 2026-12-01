@@ -1,0 +1,4 @@
+<resources>
+    <item name="cursor_left" type="id" />
+    <item name="cursor_right" type="id" />
+</resources>
