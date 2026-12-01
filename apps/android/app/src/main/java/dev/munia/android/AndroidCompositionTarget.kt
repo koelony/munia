@@ -12,25 +12,28 @@ internal class AndroidCompositionTarget(
     override fun selection() = active()?.editorSelection()
 
     override fun matches(range: CompositionRange, display: String): Boolean {
-        val context = active()?.getSurroundingText(display.length, display.length, 0) ?: return false
-        val selection = EditorSelection(context.offset + context.selectionStart, context.offset + context.selectionEnd)
-        val start = range.start - context.offset
-        val end = range.end - context.offset
-        return context.offset >= 0 && range.contains(selection) && start >= 0 && end <= context.text.length &&
-            context.text.subSequence(start, end).toString() == display
+        val snapshot = active()?.editorSnapshot(display.length, display.length) ?: return false
+        return range.contains(snapshot.selection) && snapshot.containsText(range, display)
     }
 
-    override fun apply(result: EngineResult): Boolean {
+    override fun apply(result: EngineResult, anchor: Int?): Boolean {
         val input = active() ?: return false
+        if (!input.write(result)) return false
+        val commit = result.commit ?: return true
+        return anchor != null && active() === input &&
+            input.confirmsInsert(anchor, commit.text + result.composition.display)
+    }
+
+    private fun InputConnection.write(result: EngineResult): Boolean {
         val commit = result.commit
         val display = result.composition.display
-        input.beginBatchEdit()
+        beginBatchEdit()
         try {
-            if (commit != null && !input.commitText(commit.text, 1)) return false
-            if (display.isNotEmpty()) return input.setComposingText(display, 1)
-            return commit != null || input.commitText("", 1)
+            if (commit != null && !commitText(commit.text, 1)) return false
+            if (display.isNotEmpty()) return setComposingText(display, 1)
+            return commit != null || commitText("", 1)
         } finally {
-            input.endBatchEdit()
+            endBatchEdit()
         }
     }
 
@@ -39,7 +42,7 @@ internal class AndroidCompositionTarget(
         input.beginBatchEdit()
         try {
             if (!input.setComposingRegion(range.start, range.end)) return false
-            if (apply(result)) return true
+            if (input.write(result)) return true
             input.finishComposingText()
             return false
         } finally {
@@ -50,11 +53,4 @@ internal class AndroidCompositionTarget(
     override fun finish() {
         active()?.finishComposingText()
     }
-}
-
-
-internal fun InputConnection.editorSelection(): EditorSelection? {
-    val context = getSurroundingText(0, 0, 0) ?: return null
-    if (context.offset < 0) return null
-    return EditorSelection(context.offset + context.selectionStart, context.offset + context.selectionEnd)
 }

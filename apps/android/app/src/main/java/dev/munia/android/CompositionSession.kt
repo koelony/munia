@@ -10,7 +10,7 @@ internal data class CompositionRange(val start: Int, val end: Int) {
 internal interface CompositionTarget {
     fun selection(): EditorSelection?
     fun matches(range: CompositionRange, display: String): Boolean
-    fun apply(result: EngineResult): Boolean
+    fun apply(result: EngineResult, anchor: Int?): Boolean
     fun replace(range: CompositionRange, result: EngineResult): Boolean
     fun finish()
 }
@@ -33,6 +33,8 @@ internal class CompositionSession(
         private set
     private var range: CompositionRange? = null
     private var closed = false
+    private data class SelectionUpdate(val selection: EditorSelection, val range: CompositionRange?)
+    private var replacedUpdate: SelectionUpdate? = null
     private data class FollowUps(val context: String, val span: CompositionRange, val text: String,
                                  val candidates: List<Candidate>)
     private var offered: FollowUps? = null
@@ -51,7 +53,8 @@ internal class CompositionSession(
     fun space() = consume(EngineKey.Literal(" "))
     fun enter() = consume(EngineKey.Literal())
     fun literal(trailing: String = "") = consume(EngineKey.Literal(trailing))
-    fun boundary(trailing: String) = consume(EngineKey.Boundary(trailing))
+    /** null means the original action still belongs to the editor. */
+    fun boundary(trailing: String): Boolean? = apply(EngineKey.Boundary(trailing), composingOnly = true)
 
     fun select(revision: Long, candidateId: String) {
         if (closed || revision != this.revision) return
@@ -76,7 +79,8 @@ internal class CompositionSession(
         // Selection updates can be queued behind a newer write.
         if (target.selection() != selection) return
         if (reportedRange == active && active.contains(selection)) return
-        if (reportedRange == active) target.finish()
+        if (replacedUpdate == SelectionUpdate(selection, reportedRange) && target.matches(active, composition.display)) return
+        if (reportedRange == active || !active.contains(selection)) target.finish()
         publish(Composition(), null)
     }
 
@@ -84,7 +88,9 @@ internal class CompositionSession(
         if (closed || target.selection() != edit.selection || !target.matches(edit.range, edit.committed)) return false
         val result = engine.handle(Composition(), EngineKey.Insert(raw))
         if (result.commit != null || result.composition.raw != raw || !target.replace(edit.range, result)) return false
+        val superseded = SelectionUpdate(edit.selection, range)
         publish(result.composition, CompositionRange(edit.start, edit.start + result.composition.display.length))
+        replacedUpdate = superseded
         return true
     }
 
@@ -101,56 +107,54 @@ internal class CompositionSession(
         }
     }
 
-    private fun consume(key: EngineKey): Boolean {
-        if (closed) return true
-        dismissFollowUps()
-        if (range == null) return false
-        apply(key)
-        return true
-    }
+    private fun consume(key: EngineKey) = apply(key, composingOnly = true) != null
 
-    private fun apply(key: EngineKey) {
-        if (closed) return
+    private fun apply(key: EngineKey, composingOnly: Boolean = false): Boolean? {
+        if (closed) return false
         dismissFollowUps()
-        revert.clear()
-        val active = range
+        var active = range
         if (active != null && !target.matches(active, composition.display)) {
+            // The last composing write belonged to this connection. Finalize its visible text
+            // before another key can replace that marked span at the old cursor.
+            target.finish()
             publish(Composition(), null)
-            return
+            active = null
         }
+        if (active == null && composingOnly) return null
+        revert.clear()
         val result = engine.handle(composition, key)
-        if (result.composition == composition && result.commit == null) return
+        if (result.composition == composition && result.commit == null) return true
 
         val anchor = active?.start ?: target.selection()?.let { minOf(it.start, it.end) }
         if (anchor == null && result.composition.raw.isNotEmpty()) {
             // Some editors omit absolute cursor positions. They still receive direct literal input.
-            target.apply(EngineResult(Composition(), EngineCommit(result.composition.raw)))
-            return
+            return target.apply(EngineResult(Composition(), EngineCommit(result.composition.raw)), anchor)
         }
-        if (!target.apply(result)) {
-            if (active != null && target.matches(active, composition.display)) target.finish()
+        if (!target.apply(result, anchor)) {
+            if (active != null) target.finish()
             publish(Composition(), null)
-            return
+            return false
         }
         val commit = result.commit
-        if (key is EngineKey.Select && commit != null && commit.candidateId == key.id) {
+        if (key is EngineKey.Select && commit != null && commit.candidateId == key.id && anchor != null) {
             composition.candidates.firstOrNull { it.id == key.id }?.let(candidateCommitted)
-            if (anchor != null) revert.remember(RevertEdit(
+            revert.remember(RevertEdit(
                 anchor, commit.text + result.composition.display, PreviousEdit.Code(composition.raw),
             ))
-            if (anchor != null && result.composition.raw.isEmpty()) offer("", commit.text, anchor)
+            if (result.composition.raw.isEmpty()) offer("", commit.text, anchor)
         }
         val nextRange = if (anchor != null && result.composition.raw.isNotEmpty()) {
             val start = anchor + (result.commit?.text?.length ?: 0)
             CompositionRange(start, start + result.composition.display.length)
         } else null
         publish(result.composition, nextRange)
+        return true
     }
 
     private fun selectPhrase(offer: FollowUps, id: String) {
         val candidate = offer.candidates.firstOrNull { it.id == id } ?: return
         if (!stillAt(offer) ||
-            !target.apply(EngineResult(Composition(), EngineCommit(candidate.commitText)))
+            !target.apply(EngineResult(Composition(), EngineCommit(candidate.commitText)), offer.span.end)
         ) {
             dismissFollowUps()
             return
@@ -178,6 +182,7 @@ internal class CompositionSession(
     private fun publish(next: Composition, nextRange: CompositionRange?) {
         composition = next
         range = nextRange
+        replacedUpdate = null
         revision++
         expanded = false
         changed()
