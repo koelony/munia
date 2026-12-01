@@ -73,6 +73,10 @@ Dictate and Translate currently produce no text.
   approval on desktop. The private key is stored in app-private, backup-excluded
   storage. This build sends no Relay traffic.
 
+Page titles and the wordmark use Chiron GoRound TC 700, converted to TTF from
+`apps/desktop/src/brand/fonts/goround-latin-700.woff2`. Its SIL Open Font License
+ships in `assets/licenses`.
+
 The model catalog reference is `apps/desktop/src-tauri/src/stt/models.rs`.
 The launcher image is copied from `apps/desktop/src-tauri/icons/icon.png`,
 rendered from `apps/desktop/src/brand/munia-art.json` by
