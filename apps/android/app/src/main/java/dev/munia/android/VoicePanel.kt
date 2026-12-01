@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.os.SystemClock
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
@@ -72,6 +73,18 @@ internal class VoicePanel(
     private fun block() = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = context.dp(10) }
 
     init {
+        if (targetInHeader) {
+            // The keyboard keeps the recording height in every state, so starting or stopping a take
+            // never resizes the app above it. Content sits on the bottom edge beside the thumb.
+            view.gravity = Gravity.BOTTOM
+            val recordingBody = context.dp(10 + 28)
+            val resultBody = context.dp(10) + detail.lineHeight * 2
+            view.minimumHeight = headline.lineHeight + maxOf(recordingBody, resultBody) + context.dp(10 + 52)
+            headline.isSingleLine = true
+            headline.ellipsize = TextUtils.TruncateAt.END
+            detail.maxLines = 2
+            detail.ellipsize = TextUtils.TruncateAt.END
+        }
         val choices = fixedMode?.let(::listOf) ?: VoiceMode.entries
         for (choice in choices) {
             val primary = fixedMode != null || choice == VoiceMode.DICTATE
@@ -217,8 +230,8 @@ internal class VoicePanel(
         headline.setTextColor(if (error) colors.redText else colors.ink)
         headline.text = title
         headline.visibility = if (title.isEmpty()) View.GONE else View.VISIBLE
-        detail.text = note
-        detail.visibility = if (note.isEmpty()) View.GONE else View.VISIBLE
+        detail.text = if (note.isEmpty() && title.isEmpty() && targetInHeader) context.getString(R.string.voice_hint) else note
+        detail.visibility = if (detail.text.isEmpty()) View.GONE else View.VISIBLE
         meterRow.visibility = View.GONE
         recording.visibility = View.GONE
         ready.visibility = View.VISIBLE
