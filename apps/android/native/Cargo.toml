@@ -4,15 +4,13 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.91"
 publish = false
-description = "JNI bridge from Munia Android to a paired Munia Relay Host over KoelRelay"
+description = "JNI bridge from Munia Android to a paired Munia Relay Host over KoelRelay's wire protocol"
 
 [lib]
 name = "relay_jni"
 crate-type = ["cdylib"]
 
 [dependencies]
-# Same KoelRelay revision as the Munia Dev Relay Host on macOS.
-koel-relay = { git = "ssh://git@github.com/koelony/koel-relay.git", rev = "2ac02de737c4923cbc05629ab1b30d5b3ada1a51", default-features = false }
 iroh = { version = "=1.5.0", default-features = false, features = ["tls-ring"] }
 jni = "0.21"
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
