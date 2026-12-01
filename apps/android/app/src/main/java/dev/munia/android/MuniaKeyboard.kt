@@ -27,15 +27,11 @@ class MuniaKeyboard : InputMethodService() {
     private var typing: TypingInput? = null
     private var typingView: TypingKeyboardView? = null
     private var composition: CompositionSession? = null
-    private val jyutpingTable by lazy { JyutpingLexicon.load(assets) }
-    private val jyutping by lazy {
-        JyutpingEngine(jyutpingTable, preferences.getBoolean("jyutping_lazy_sounds", false))
-    }
-    private val cangjieTable by lazy { ShapeLexicon.loadCangjie(assets) }
+    private val dictionaries by lazy { TypingDictionaries(assets) }
+    private var settings = TypingSettings()
     private val shapeWildcard by lazy { preferences.getBoolean("cangjie_wildcard", false) }
-    private val cangjie by lazy { ShapeEngine(cangjieTable, ChineseLayout.CANGJIE, shapeWildcard) }
-    private val quickTable by lazy { ShapeLexicon.loadQuick(assets, cangjieTable) }
-    private val quick by lazy { ShapeEngine(quickTable, ChineseLayout.QUICK, shapeWildcard) }
+    private val engines = mutableMapOf<EngineConfiguration, InputEngine>()
+    private data class EngineConfiguration(val layout: ChineseLayout, val generation: Int?, val lazySounds: Boolean)
     private val learning by lazy {
         CandidateLearning(
             load = { CandidateLearning.read(preferences.getString("candidate_counts_v1", "").orEmpty()) },
@@ -43,21 +39,29 @@ class MuniaKeyboard : InputMethodService() {
             day = { System.currentTimeMillis() / 86_400_000L },
         )
     }
-    private val learningScopes = mutableMapOf<ChineseLayout, String>()
+    private val learningScopes = mutableMapOf<Pair<ChineseLayout, Int?>, String>()
     private var privateTyping = false
     private val learningOptIn get() = preferences.getBoolean("learn_candidate_order", false)
     private var candidates: CandidateViews? = null
     private var layoutMenu: PopupMenu? = null
-    private val preferences by lazy { getSharedPreferences("typing_preferences", Context.MODE_PRIVATE) }
+    private val typingPreferences by lazy { TypingPreferences(this) }
+    private val preferences get() = typingPreferences.store
     private var state = KeyboardState.restore(null)
 
     override fun onCreate() {
         super.onCreate()
         capture = Capture(this)
+        refreshTypingSettings()
+    }
+
+    private fun refreshTypingSettings() {
+        settings = typingPreferences.read()
         state = KeyboardState.restore(
             preferences.getString("last_manual_mode", null),
             preferences.getString("last_chinese_layout", null),
+            settings,
         )
+        learning.invalidate()
     }
 
     override fun onCreateInputView(): View = FrameLayout(this).apply {
@@ -96,11 +100,13 @@ class MuniaKeyboard : InputMethodService() {
     override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
         super.onStartInput(info, restarting)
         endEditorSession()
+        refreshTypingSettings()
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         endEditorSession()
+        refreshTypingSettings()
         val editor = KeyboardEditor.from(info?.inputType ?: InputType.TYPE_NULL, info?.imeOptions ?: 0,
             info?.actionLabel?.toString(), info?.actionId ?: 0, info?.privateImeOptions)
         state = state.start(editor)
@@ -155,12 +161,17 @@ class MuniaKeyboard : InputMethodService() {
         val bound = currentInputConnection ?: return
         val target = AndroidCompositionTarget(bound) { currentInputConnection }
         val layout = state.chineseLayout
-        val engine = when (layout) {
-            ChineseLayout.JYUTPING -> jyutping
-            ChineseLayout.CANGJIE -> cangjie
-            ChineseLayout.QUICK -> quick
+        val table = dictionaries.table(layout, settings.generation)
+        val config = EngineConfiguration(layout, table.generation, layout == ChineseLayout.JYUTPING && settings.lazySounds)
+        val engine = engines.getOrPut(config) {
+            if (layout == ChineseLayout.JYUTPING) JyutpingEngine(table.entries, config.lazySounds)
+            else ShapeEngine(table.entries, layout, shapeWildcard)
         }
-        val scope = { scopeFor(layout) }
+        val scope = {
+            learningScopes.getOrPut(layout to table.generation) {
+                learningScope(layout.name.lowercase() + (table.generation ?: ""), table.entries)
+            }
+        }
         val eligible = { editor.allowsLearning(learningOptIn, privateTyping) }
         val ranked = InputEngine { current, key ->
             val result = engine.handle(current, key)
@@ -171,14 +182,6 @@ class MuniaKeyboard : InputMethodService() {
             learning.record(candidate, scope, eligible())
         }) { candidates?.show(composition) }
         typing?.composition = composition
-    }
-
-    private fun scopeFor(layout: ChineseLayout) = learningScopes.getOrPut(layout) {
-        when (layout) {
-            ChineseLayout.JYUTPING -> learningScope("jyutping", jyutpingTable)
-            ChineseLayout.CANGJIE -> learningScope("cangjie${ShapeLexicon.GENERATION}", cangjieTable)
-            ChineseLayout.QUICK -> learningScope("quick${ShapeLexicon.GENERATION}", quickTable)
-        }
     }
 
     private fun endEditorSession(finishComposition: Boolean = false) {
@@ -285,11 +288,22 @@ class MuniaKeyboard : InputMethodService() {
     private fun LinearLayout.addTyping(context: Context, rendered: KeyboardState) {
         val editor = rendered.editor
         val toolbar = context.row()
+        val canCycle = editor?.canChooseManualLayout == true && settings.ordered.size > 1
         val picker = context.button("", Emphasis.SECONDARY) {
-            if (state === rendered) openTypingPicker()
+            if (state === rendered) {
+                if (canCycle) {
+                    val active = if (state.mode == KeyboardMode.CHINESE) TypingLayout.chinese(state.chineseLayout)
+                        else TypingLayout.ENGLISH
+                    updateKeyboard(selectLayout(settings.next(active)))
+                } else openTypingPicker()
+            }
         }.apply {
-            contentDescription = getString(R.string.keyboard_system_picker)
+            contentDescription = getString(if (canCycle) R.string.keyboard_next_layout else R.string.keyboard_system_picker)
             tooltipText = contentDescription
+            if (canCycle) setOnLongClickListener {
+                if (state === rendered) openTypingPicker()
+                true
+            }
             setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_keyboard_globe, 0, 0, 0)
             compoundDrawableTintList = ColorStateList.valueOf(currentTextColor)
             minWidth = context.dp(MIN_TOUCH_DP)
@@ -326,9 +340,12 @@ class MuniaKeyboard : InputMethodService() {
         addView(toolbar)
         gap(4)
         val input = typing ?: return
+        val feedback = TypingFeedback(settings)
         val view = TypingKeyboardView(
             context, rendered, input,
             shapeWildcard = shapeWildcard,
+            toneHints = settings.toneHints,
+            feedback = feedback,
             isCurrent = { state === rendered },
             showPage = { page -> if (state === rendered) updateKeyboard(state.showPage(page)) },
         )
@@ -337,7 +354,7 @@ class MuniaKeyboard : InputMethodService() {
         if (rendered.mode == KeyboardMode.CHINESE) {
             val grid = FrameLayout(context)
             addView(grid)
-            candidates = CandidateViews(context, strip, grid, view) { composing ->
+            candidates = CandidateViews(context, strip, grid, view, feedback) { composing ->
                 picker.visibility = if (composing) View.GONE else View.VISIBLE
                 mic?.text = if (composing) "" else getString(R.string.keyboard_voice)
             }.apply { show(composition) }
@@ -352,12 +369,13 @@ class MuniaKeyboard : InputMethodService() {
     private fun showLayoutMenu(anchor: View, rendered: KeyboardState) {
         layoutMenu?.dismiss()
         layoutMenu = PopupMenu(anchor.context, anchor).apply {
-            for (mode in listOf(KeyboardMode.VOICE, KeyboardMode.ENGLISH)) {
-                addLayoutChoice(mode.title, mode == rendered.mode, rendered) { state.select(mode) }
+            addLayoutChoice(KeyboardMode.VOICE.title, rendered.mode == KeyboardMode.VOICE, rendered) {
+                state.select(KeyboardMode.VOICE)
             }
-            for (layout in ChineseLayout.entries) {
-                addLayoutChoice(layout.title, rendered.mode == KeyboardMode.CHINESE && layout == rendered.chineseLayout,
-                    rendered) { state.selectChinese(layout) }
+            for (layout in settings.ordered) {
+                val active = if (layout.chinese == null) rendered.mode == KeyboardMode.ENGLISH
+                    else rendered.mode == KeyboardMode.CHINESE && layout.chinese == rendered.chineseLayout
+                addLayoutChoice(layout.title, active, rendered) { selectLayout(layout) }
             }
             menu.add(R.string.keyboard_system_picker).setOnMenuItemClickListener {
                 if (state === rendered) openTypingPicker()
@@ -368,6 +386,9 @@ class MuniaKeyboard : InputMethodService() {
             show()
         }
     }
+
+    private fun selectLayout(layout: TypingLayout) =
+        layout.chinese?.let(state::selectChinese) ?: state.select(KeyboardMode.ENGLISH)
 
     private fun PopupMenu.addLearningMenu(rendered: KeyboardState) {
         menu.add(R.string.keyboard_learn_order).apply {
