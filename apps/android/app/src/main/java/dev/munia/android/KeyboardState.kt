@@ -1,0 +1,111 @@
+package dev.munia.android
+
+import android.text.InputType
+import android.view.inputmethod.EditorInfo
+
+internal enum class KeyboardMode(val title: String) {
+    VOICE("Voice"),
+    ENGLISH("English"),
+    CHINESE("中文"),
+}
+
+internal enum class KeyboardPage {
+    LETTERS, NUMBER_PAD,
+}
+
+internal enum class EditorKind {
+    TEXT, ADDRESS, PASSWORD, NUMBER, PHONE, DATETIME, UNAVAILABLE,
+}
+
+internal data class KeyboardEditor(
+    val kind: EditorKind,
+    val noPersonalizedLearning: Boolean,
+    val numericExtras: String = "",
+) {
+    val canUseVoice get() = kind == EditorKind.TEXT || kind == EditorKind.ADDRESS
+    val canChooseManualLayout get() = kind == EditorKind.TEXT
+    val canLearn get() = kind == EditorKind.TEXT && !noPersonalizedLearning
+    val canEdit get() = kind != EditorKind.UNAVAILABLE
+    val primaryPage get() = when (kind) {
+        EditorKind.NUMBER, EditorKind.PHONE, EditorKind.DATETIME -> KeyboardPage.NUMBER_PAD
+        else -> KeyboardPage.LETTERS
+    }
+    val canDeleteWord get() = kind == EditorKind.TEXT || kind == EditorKind.ADDRESS
+
+    companion object {
+        fun from(inputType: Int, imeOptions: Int): KeyboardEditor {
+            val variation = inputType and InputType.TYPE_MASK_VARIATION
+            val noLearning = imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
+            return when (inputType and InputType.TYPE_MASK_CLASS) {
+                InputType.TYPE_CLASS_TEXT -> KeyboardEditor(
+                    when (variation) {
+                        InputType.TYPE_TEXT_VARIATION_PASSWORD,
+                        InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+                        InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD -> EditorKind.PASSWORD
+                        InputType.TYPE_TEXT_VARIATION_URI,
+                        InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+                        InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS -> EditorKind.ADDRESS
+                        else -> EditorKind.TEXT
+                    },
+                    noLearning,
+                )
+                InputType.TYPE_CLASS_NUMBER -> KeyboardEditor(EditorKind.NUMBER, noLearning, buildString {
+                    if (variation != InputType.TYPE_NUMBER_VARIATION_PASSWORD) {
+                        if (inputType and InputType.TYPE_NUMBER_FLAG_SIGNED != 0) append('-')
+                        if (inputType and InputType.TYPE_NUMBER_FLAG_DECIMAL != 0) append('.')
+                    }
+                })
+                InputType.TYPE_CLASS_PHONE -> KeyboardEditor(EditorKind.PHONE, noLearning, "+*#")
+                InputType.TYPE_CLASS_DATETIME -> KeyboardEditor(EditorKind.DATETIME, noLearning, when (variation) {
+                    InputType.TYPE_DATETIME_VARIATION_DATE -> "/-"
+                    InputType.TYPE_DATETIME_VARIATION_TIME -> ":"
+                    else -> "/-:"
+                })
+                else -> KeyboardEditor(EditorKind.UNAVAILABLE, noLearning)
+            }
+        }
+    }
+}
+
+@ConsistentCopyVisibility
+internal data class KeyboardState private constructor(
+    val lastManualMode: KeyboardMode,
+    val editor: KeyboardEditor?,
+    val mode: KeyboardMode,
+    val page: KeyboardPage,
+) {
+    private fun manualModeFor(editor: KeyboardEditor?) =
+        if (editor?.canChooseManualLayout == true) lastManualMode else KeyboardMode.ENGLISH
+
+    fun start(editor: KeyboardEditor) =
+        copy(editor = editor, mode = manualModeFor(editor), page = editor.primaryPage)
+
+    fun finish() =
+        copy(editor = null, mode = KeyboardMode.ENGLISH, page = KeyboardPage.LETTERS)
+
+    fun select(mode: KeyboardMode): KeyboardState {
+        val editor = editor ?: return this
+        if (mode == this.mode) return this
+        return when {
+            mode == KeyboardMode.VOICE && editor.canUseVoice -> copy(mode = mode)
+            mode != KeyboardMode.VOICE && editor.canChooseManualLayout ->
+                copy(mode = mode, lastManualMode = mode, page = editor.primaryPage)
+            else -> this
+        }
+    }
+
+    fun returnToTyping() =
+        if (mode == KeyboardMode.VOICE) copy(mode = manualModeFor(editor)) else this
+
+    companion object {
+        fun restore(savedMode: String?) = KeyboardState(
+            lastManualMode = when (savedMode) {
+                KeyboardMode.CHINESE.name -> KeyboardMode.CHINESE
+                else -> KeyboardMode.ENGLISH
+            },
+            editor = null,
+            mode = KeyboardMode.ENGLISH,
+            page = KeyboardPage.LETTERS,
+        )
+    }
+}
