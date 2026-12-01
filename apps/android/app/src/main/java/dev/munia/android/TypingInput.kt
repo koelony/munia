@@ -37,7 +37,7 @@ internal class TypingInput(
     }
 
     fun endEditSequence() {
-        dismissFollowUps()
+        composition?.endEditSequence()
         firstSpace = null
         revert.clear()
     }
@@ -67,12 +67,18 @@ internal class TypingInput(
 
     fun commit(text: String, letter: Boolean = false, verify: Boolean = false): Boolean {
         endEditSequence()
-        composition?.boundary(text)?.let { return it }
+        composition?.boundary(text, verifyCommit = verify)?.let {
+            return if (verify) it == EditorWrite.CONFIRMED else it != EditorWrite.REJECTED
+        }
         val target = connection() ?: return false
         val anchor = if (verify) target.editorSelection()?.let { minOf(it.start, it.end) } else null
         if (!target.commitText(text, 1)) return false
         afterEdit(target, letter)
         return !verify || anchor != null && connection() === target && target.confirmsInsert(anchor, text)
+    }
+
+    fun insertEmoji(emoji: String, recentsEligible: Boolean, remember: (String) -> Unit) {
+        if (commit(emoji, verify = recentsEligible) && recentsEligible) remember(emoji)
     }
 
     fun space(literal: Boolean = false) {
@@ -101,7 +107,7 @@ internal class TypingInput(
     }
 
     fun delete(allowRevert: Boolean = true) {
-        dismissFollowUps()
+        composition?.endEditSequence()
         firstSpace = null
         val target = connection() ?: return
         val undo = revert.take()
@@ -119,7 +125,7 @@ internal class TypingInput(
         endEditSequence()
         if (!editor.canReadForDeletion || composition?.clear() == true) return
         val target = connection() ?: return
-        if (!target.deletePreviousUnit(::previousWordLength)) sendKey(KeyEvent.KEYCODE_DEL)
+        if (!target.deletePreviousWord()) sendKey(KeyEvent.KEYCODE_DEL)
         afterEdit(target, letter = false)
     }
 

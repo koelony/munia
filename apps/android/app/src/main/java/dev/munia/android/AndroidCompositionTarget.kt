@@ -2,7 +2,7 @@ package dev.munia.android
 
 import android.view.inputmethod.InputConnection
 
-/** Every operation uses the connection captured at input-view start. */
+/** Every operation uses the connection captured at editor-session start. */
 internal class AndroidCompositionTarget(
     private val bound: InputConnection,
     private val current: () -> InputConnection?,
@@ -11,17 +11,41 @@ internal class AndroidCompositionTarget(
 
     override fun selection() = active()?.editorSelection()
 
-    override fun matches(range: CompositionRange, display: String): Boolean {
-        val snapshot = active()?.editorSnapshot(display.length, display.length) ?: return false
-        return range.contains(snapshot.selection) && snapshot.containsText(range, display)
+    override fun matches(range: CompositionRange, display: String, selection: EditorSelection?): Boolean? {
+        val input = active() ?: return false
+        val snapshot = input.editorSnapshot(display.length, display.length) ?: return null
+        if (selection != null && snapshot.selection != selection) return false
+        if (!range.contains(snapshot.selection)) return false
+        return if (snapshot.covers(range)) snapshot.containsText(range, display) else null
     }
 
-    override fun apply(result: EngineResult, anchor: Int?): Boolean {
-        val input = active() ?: return false
-        if (!input.write(result)) return false
-        val commit = result.commit ?: return true
-        return anchor != null && active() === input &&
-            input.confirmsInsert(anchor, commit.text + result.composition.display)
+    override fun apply(result: EngineResult, anchor: Int?, verifyCommit: Boolean): EditorWrite {
+        val input = active() ?: return EditorWrite.REJECTED
+        val expected = if (verifyCommit) result.commit?.let { it.text + result.composition.display } else null
+        val before = if (anchor != null && expected != null) {
+            input.editorSnapshot(expected.length, expected.length)
+        } else null
+        if (active() !== input || !input.write(result)) return EditorWrite.REJECTED
+        if (anchor == null || expected == null) return EditorWrite.SUBMITTED
+        return input.commitOutcome(anchor, expected, before)
+    }
+
+    private fun InputConnection.commitOutcome(start: Int, expected: String, before: EditorSnapshot?): EditorWrite {
+        if (start > Int.MAX_VALUE - expected.length) return EditorWrite.REJECTED
+        val end = start + expected.length
+        val range = CompositionRange(start, end)
+        val after = editorSnapshot(before = expected.length)
+        if (active() !== this) return EditorWrite.REJECTED
+        if (after == null) return EditorWrite.SUBMITTED
+        if (after.selection != EditorSelection(end, end)) return EditorWrite.REJECTED
+        if (!after.covers(range)) return EditorWrite.SUBMITTED
+        if (!after.containsText(range, expected)) return EditorWrite.REJECTED
+        // A no-op and a commit of the same displayed text can look identical here.
+        // Wait for the editor to report the new composing range in that case.
+        if (before == null || before.containsText(range, expected) ||
+            before.selection == after.selection && !before.covers(range)
+        ) return EditorWrite.SUBMITTED
+        return EditorWrite.CONFIRMED
     }
 
     private fun InputConnection.write(result: EngineResult): Boolean {
