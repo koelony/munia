@@ -14,15 +14,19 @@ internal enum class KeyboardPage {
 }
 
 internal enum class EditorKind {
-    TEXT, ADDRESS, PASSWORD, NUMBER, PHONE, DATETIME, UNAVAILABLE,
+    TEXT, URL, EMAIL, PASSWORD, NUMBER, PHONE, DATETIME, UNAVAILABLE,
 }
 
 internal data class KeyboardEditor(
     val kind: EditorKind,
     val noPersonalizedLearning: Boolean,
     val numericExtras: String = "",
+    val capsFlags: Int = 0,
+    val allowDoubleSpace: Boolean = false,
+    val enter: EnterCommand = EnterCommand.EnterKey,
 ) {
-    val canUseVoice get() = kind == EditorKind.TEXT || kind == EditorKind.ADDRESS
+    val canReadForDeletion get() = canUseVoice
+    val canUseVoice get() = kind == EditorKind.TEXT || kind == EditorKind.URL || kind == EditorKind.EMAIL
     val canChooseManualLayout get() = kind == EditorKind.TEXT
     val canLearn get() = kind == EditorKind.TEXT && !noPersonalizedLearning
     val canEdit get() = kind != EditorKind.UNAVAILABLE
@@ -30,21 +34,32 @@ internal data class KeyboardEditor(
         EditorKind.NUMBER, EditorKind.PHONE, EditorKind.DATETIME -> KeyboardPage.NUMBER_PAD
         else -> KeyboardPage.LETTERS
     }
-    val canDeleteWord get() = kind == EditorKind.TEXT || kind == EditorKind.ADDRESS
+
+    // Android reports word caps at a paragraph start even for a sentence-caps request.
+    fun shouldAutoCap(cursorCapsMode: Int) = capsFlags != 0 && cursorCapsMode != 0
 
     companion object {
-        fun from(inputType: Int, imeOptions: Int): KeyboardEditor {
+        private const val CAPS_FLAGS =
+            InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_CAP_WORDS or
+                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+
+        fun from(
+            inputType: Int,
+            imeOptions: Int,
+            actionLabel: String? = null,
+            actionId: Int = 0,
+        ): KeyboardEditor {
             val variation = inputType and InputType.TYPE_MASK_VARIATION
             val noLearning = imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
-            return when (inputType and InputType.TYPE_MASK_CLASS) {
+            val editor = when (inputType and InputType.TYPE_MASK_CLASS) {
                 InputType.TYPE_CLASS_TEXT -> KeyboardEditor(
                     when (variation) {
                         InputType.TYPE_TEXT_VARIATION_PASSWORD,
                         InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
                         InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD -> EditorKind.PASSWORD
-                        InputType.TYPE_TEXT_VARIATION_URI,
+                        InputType.TYPE_TEXT_VARIATION_URI -> EditorKind.URL
                         InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
-                        InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS -> EditorKind.ADDRESS
+                        InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS -> EditorKind.EMAIL
                         else -> EditorKind.TEXT
                     },
                     noLearning,
@@ -63,6 +78,18 @@ internal data class KeyboardEditor(
                 })
                 else -> KeyboardEditor(EditorKind.UNAVAILABLE, noLearning)
             }
+            val normalText = editor.kind == EditorKind.TEXT
+            return editor.copy(
+                capsFlags = if (normalText) inputType and CAPS_FLAGS else 0,
+                allowDoubleSpace = normalText && when (variation) {
+                    InputType.TYPE_TEXT_VARIATION_NORMAL,
+                    InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE,
+                    InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE,
+                    InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT -> true
+                    else -> false
+                },
+                enter = EnterCommand.from(inputType, imeOptions, actionLabel, actionId),
+            )
         }
     }
 }
