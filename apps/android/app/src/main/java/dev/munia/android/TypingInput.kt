@@ -94,7 +94,7 @@ internal class TypingInput(
     }
 
     private fun InputConnection.wantsCaps() =
-        editor.capsFlags != 0 && editor.shouldAutoCap(getCursorCapsMode(editor.capsFlags))
+        composition == null && editor.capsFlags != 0 && editor.shouldAutoCap(getCursorCapsMode(editor.capsFlags))
 
     private fun updateShift(next: ShiftState) {
         if (next.shift != shiftState.shift) showShift(next.shift)
