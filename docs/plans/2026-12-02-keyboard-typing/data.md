@@ -15,13 +15,17 @@ and deterministic tests. Broad typing coverage requires a separate data decision
 Jyutping’s bundled development seed has 600 characters and 159 words and
 phrases. Lookup preserves case for literal commits and matches tone-marked or
 toneless syllables. A bounded search combines character matches across valid
-syllable splits. Complete dictionary choices lead, followed by generated
-complete choices and initial abbreviations such as `ngd` for 我哋. Partial choices
-can consume a prefix. The optional `n/l` and `ng`/zero-initial rules rank last,
-preserve explicit tones, and default off. Use the same engine contract for Cangjie’s full radical codes
-and Quick’s first/last radical codes, with a single-root character retaining its
-single code. Keep table generations distinct. Use generation 5 for the 452-character lab seed. The importer tags generation
-3 tables for a future layout setting. Optional wildcard matching treats `*`
+syllable splits. Complete dictionary choices lead, followed by initial
+abbreviations such as `ngd` for 我哋 and then partial choices and optional lazy
+matches. Combinations of individual characters appear below dictionary
+entries only when a dictionary phrase does not cover the input. Partial
+choices can consume a prefix. The optional `n/l` and `ng`/zero-initial rules
+preserve explicit tones and default off.
+
+The same engine contract handles Cangjie’s full radical codes and Quick’s
+first and last radical codes. Single-radical characters retain their code.
+The 452-character lab seed uses generation 5. The importer tags generation 3
+tables for a future layout setting. Optional wildcard matching treats `*`
 as one radical and defaults off.
 An explicit Quick table can supply its own base ordering, independent of the
 ordering in the corresponding Cangjie table.

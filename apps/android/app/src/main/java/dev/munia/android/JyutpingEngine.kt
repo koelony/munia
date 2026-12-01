@@ -18,19 +18,22 @@ internal class JyutpingEngine(entries: List<LexiconEntry>, private val lazySound
 
     private fun lookup(raw: String): Composition {
         val code = raw.lowercase()
-        if (code.isEmpty() || code.length > MAX_CODE || code.any { it !in 'a'..'z' && it !in '1'..'6' }) {
+        if (raw.any(Char::isUpperCase) || code.isEmpty() || code.length > MAX_CODE || code.any { it !in 'a'..'z' && it !in '1'..'6' }) {
             return Composition(raw)
         }
         val matches = mutableListOf<Ranked>()
         lookupWords(dictionary, code, 0, false, initialsOnly = false, matches)
-        generatedWords(code, matches)
         lookupWords(abbreviations, code, 0, false, initialsOnly = true, matches)
+        if (matches.none { it.consumes == code.length && it.wordCode != null && it.text.codePointCount(0, it.text.length) > 1 }) {
+            generatedWords(code, matches)
+        }
 
         val candidates = matches.sortedWith(
             compareBy<Ranked> { it.tier }.thenByDescending { it.weight }
                 .thenByDescending { it.consumes }.thenBy { it.text },
         ).asSequence().distinctBy { it.text to it.consumes }.take(MAX_CANDIDATES).map {
-            Candidate("jyutping:${it.consumes}:${it.text}", it.text, it.consumes, "Jyutping")
+            Candidate("jyutping:${it.consumes}:${it.text}", it.text, it.consumes, "Jyutping",
+                rankTier = it.tier.ordinal, learningId = it.wordCode?.let { code -> "$code:${it.text}" })
         }.toList()
         return Composition(raw, raw, candidates)
     }
@@ -54,7 +57,7 @@ internal class JyutpingEngine(entries: List<LexiconEntry>, private val lazySound
                 else -> null
             }
             if (tier != null) {
-                for (word in edge.node.words) output.add(Ranked(word.text, edge.end, word.weight.toLong(), tier))
+                for (word in edge.node.words) output.add(Ranked(word.text, edge.end, word.weight.toLong(), tier, word.code))
             }
             if (!complete) lookupWords(edge.node, code, edge.end, lazy, initialsOnly, output)
         }
@@ -68,7 +71,7 @@ internal class JyutpingEngine(entries: List<LexiconEntry>, private val lazySound
             val choices = mutableListOf<Parse>()
             for (edge in dictionary.match(code, offset, allowLazy = false)) {
                 if (parses[edge.end].isEmpty()) continue
-                for (word in edge.node.words.take(PARSE_WIDTH)) {
+                for (word in edge.node.words.asSequence().filter { it.text.codePointCount(0, it.text.length) == 1 }.take(PARSE_WIDTH)) {
                     for (tail in parses[edge.end]) {
                         choices.add(Parse(word.text + tail.text, word.weight + tail.weight, 1 + tail.parts))
                     }
@@ -83,9 +86,11 @@ internal class JyutpingEngine(entries: List<LexiconEntry>, private val lazySound
         }
     }
 
-    private enum class Tier { EXACT, GENERATED, INITIALS, PREFIX, LAZY }
+    private enum class Tier { EXACT, INITIALS, PREFIX, LAZY, GENERATED }
     private data class Parse(val text: String, val weight: Long, val parts: Int)
-    private data class Ranked(val text: String, val consumes: Int, val weight: Long, val tier: Tier)
+    private data class Ranked(
+        val text: String, val consumes: Int, val weight: Long, val tier: Tier, val wordCode: String? = null,
+    )
     private data class Edge(val node: Node, val end: Int, val lazy: Boolean)
 
     private class Node {

@@ -26,7 +26,7 @@ class JyutpingEngineTest {
 
     @Test fun explicitTonesConstrainEachSyllable() {
         val engine = JyutpingEngine(entries)
-        assertEquals(listOf("我哋", "我地"), full(engine, "ngo5dei6"))
+        assertEquals(listOf("我哋"), full(engine, "ngo5dei6"))
         assertFalse(full(engine, "ngo6dei6").contains("我哋"))
         assertTrue(full(engine, "ngo5dei1").isEmpty())
         assertEquals(listOf("餓"), full(engine, "ngo6"))
@@ -65,12 +65,32 @@ class JyutpingEngineTest {
         assertTrue(full(engine, "lei6").isEmpty())
     }
 
+    @Test fun exactPhrasesSuppressCompositesAndCompositesFollowLexiconEntries() {
+        val phrase = JyutpingEngine(entries)
+        assertEquals(listOf("我哋"), full(phrase, "ngodei"))
+        assertFalse(compose(phrase, "ngodei").candidates.any { it.text == "我地" || it.text == "餓哋" })
+
+        val characters = entries.filter { it.text != "我哋" }
+        val withoutPhrase = JyutpingEngine(characters)
+        val candidates = compose(withoutPhrase, "ngodei").candidates
+        assertEquals("我", candidates.first().text)
+        assertTrue(candidates.any { it.text == "我哋" && it.learningId == null })
+        val firstComposite = candidates.indexOfFirst { it.learningId == null }
+        assertTrue(firstComposite > 0)
+        assertTrue(candidates.drop(firstComposite).all { it.learningId == null })
+
+        val singleCodePhrase = JyutpingEngine(characters + entry("樣甲", "ngodei1"))
+        assertFalse(compose(singleCodePhrase, "ngodei").candidates.any { it.learningId == null })
+    }
+
     @Test fun englishLiteralPreservesOriginalCaseAndUnknownSpelling() {
         val engine = JyutpingEngine(entries)
         val unknown = compose(engine, "Figma")
         assertEquals("Figma", unknown.display)
         assertEquals("Figma ", engine.handle(unknown, EngineKey.Literal(" ")).commit?.text)
-        assertEquals("我哋", full(engine, "NGODEI").first())
+        val capitalized = compose(engine, "NgoDei")
+        assertTrue(capitalized.candidates.isEmpty())
+        assertEquals("NgoDei。", engine.handle(capitalized, EngineKey.Boundary("。")).commit?.text)
     }
 
     @Test fun loadsVersionedIndexFromSyntheticBytes() {
