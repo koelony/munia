@@ -12,6 +12,7 @@ import android.widget.ScrollView
 internal class EmojiKeyboardView(
     context: Context,
     private val recentEmoji: () -> List<String>,
+    private val size: TypingPanelSize,
     private val select: (View, String) -> Unit,
     returnKey: Button,
     spaceKey: Button,
@@ -26,7 +27,7 @@ internal class EmojiKeyboardView(
     }
     private val width = context.resources.configuration.screenWidthDp
     private val columns = ((width - 28) / MIN_TOUCH_DP).coerceIn(4, 8)
-    private val bodyRows = if (context.resources.configuration.screenHeightDp < 480) 2 else 4
+    private val bodyRows = if (size.compact || context.resources.configuration.screenHeightDp < 480) 2 else 4
     private var category = EmojiCategory.FACES
 
     private val categoryButtons = EmojiCategory.entries.associateWith { choice ->
@@ -36,7 +37,8 @@ internal class EmojiKeyboardView(
         }.apply {
             contentDescription = choice.title
             tooltipText = choice.title
-            textSize = 20f
+            textSize = if (size.compact) 13f else 20f
+            includeFontPadding = !size.compact
             setPadding(0, 0, 0, 0)
         }
     }
@@ -44,18 +46,18 @@ internal class EmojiKeyboardView(
     init {
         orientation = VERTICAL
         for (button in categoryButtons.values) {
-            categories.addView(button, LayoutParams(0, context.dp(MIN_TOUCH_DP), 1f))
+            categories.addView(button, LayoutParams(0, context.dp(size.row), 1f))
         }
         addView(categories)
         addView(context.column().apply {
             addView(scroll, LayoutParams(-1, 0, 1f))
-            addView(recent, LayoutParams(-1, context.dp(MIN_TOUCH_DP)))
-        }, LayoutParams(-1, context.dp(bodyRows * MIN_TOUCH_DP)))
-        gap(4)
+            addView(recent, LayoutParams(-1, context.dp(size.row)))
+        }, LayoutParams(-1, context.dp(bodyRows * size.row)))
+        gap(size.gap)
         addView(context.row().apply {
-            weighted(returnKey)
-            weighted(spaceKey)
-            weighted(deleteKey)
+            for (key in listOf(returnKey, spaceKey, deleteKey)) {
+                addView(key, LayoutParams(0, context.dp(size.row), 1f))
+            }
         })
         showCategory()
         showRecents()
@@ -72,7 +74,7 @@ internal class EmojiKeyboardView(
         for (items in category.emojis.chunked(columns)) {
             tiles.addView(context.row().apply {
                 weightSum = columns.toFloat()
-                for (emoji in items) addView(emojiKey(emoji, recentItem = false), LayoutParams(0, context.dp(MIN_TOUCH_DP), 1f))
+                for (emoji in items) addView(emojiKey(emoji, recentItem = false), LayoutParams(0, context.dp(size.row), 1f))
             })
         }
         scroll.scrollTo(0, 0)
@@ -90,14 +92,15 @@ internal class EmojiKeyboardView(
             isHorizontalScrollBarEnabled = false
             addView(context.row().apply {
                 for (emoji in emojis) addView(emojiKey(emoji, recentItem = true),
-                    LayoutParams(context.dp(MIN_TOUCH_DP), context.dp(MIN_TOUCH_DP)))
+                    LayoutParams(context.dp(MIN_TOUCH_DP), context.dp(size.row)))
             })
-        }, LayoutParams(0, context.dp(MIN_TOUCH_DP), 1f))
+        }, LayoutParams(0, context.dp(size.row), 1f))
     }
 
     private fun emojiKey(emoji: String, recentItem: Boolean) =
         context.button(emoji, Emphasis.SEGMENT) {}.apply {
-            textSize = 24f
+            textSize = if (size.compact) 15f else 24f
+            includeFontPadding = !size.compact
             contentDescription = if (recentItem) "Recent $emoji" else emoji
             setPadding(0, 0, 0, 0)
             isSoundEffectsEnabled = false

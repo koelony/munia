@@ -11,6 +11,7 @@ internal class TypingToolbar(
     private val context: Context,
     state: KeyboardState,
     canCycle: Boolean,
+    private val size: TypingPanelSize,
     cycle: () -> Unit,
     systemPicker: () -> Unit,
     layouts: (View) -> Unit,
@@ -32,17 +33,17 @@ internal class TypingToolbar(
 
     init {
         val editor = state.editor
-        view.addView(picker)
+        view.addControl(picker)
         val layout = state.title(context)
         if (editor?.canChooseManualLayout == true) {
             val switch = context.button("$layout ▾", Emphasis.SEGMENT) {}
             switch.contentDescription = context.getString(R.string.keyboard_choose_layout, layout)
             switch.setOnClickListener { layouts(switch) }
-            view.addView(switch)
+            view.addControl(switch)
         } else if (editor?.canEdit == true) {
             view.addView(context.label(layout, 14f).apply { setPadding(context.dp(8), 0, context.dp(8), 0) })
         }
-        view.addView(results, LinearLayout.LayoutParams(0, context.dp(MIN_TOUCH_DP), 1f))
+        view.addView(results, LinearLayout.LayoutParams(0, context.dp(size.bar), 1f))
         if (editor?.canUseVoice == true) {
             mic = context.button(context.getString(R.string.keyboard_voice), Emphasis.PRIMARY, voice).apply {
                 contentDescription = context.getString(R.string.keyboard_voice)
@@ -50,8 +51,18 @@ internal class TypingToolbar(
                 compoundDrawableTintList = ColorStateList.valueOf(currentTextColor)
                 compoundDrawablePadding = context.dp(4)
                 minWidth = context.dp(MIN_TOUCH_DP)
-            }.also(view::addView)
+            }.also { view.addControl(it) }
         }
+    }
+
+    private fun LinearLayout.addControl(button: Button) {
+        if (size.compact) {
+            button.minHeight = context.dp(size.bar)
+            button.minimumHeight = button.minHeight
+            button.includeFontPadding = false
+            button.setPadding(button.paddingLeft, 0, button.paddingRight, 0)
+        }
+        addView(button, LinearLayout.LayoutParams(-2, context.dp(size.bar)))
     }
 
     fun showCandidates(visible: Boolean) {

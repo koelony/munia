@@ -15,6 +15,7 @@ internal class TypingKeyboardView(
     private val shapeWildcard: Boolean,
     private val toneHints: Boolean,
     private val feedback: TypingFeedback,
+    private val size: TypingPanelSize,
     private val isCurrent: () -> Boolean,
     private val showPage: (KeyboardPage) -> Unit,
     private val showLayouts: (View) -> Unit,
@@ -66,8 +67,9 @@ internal class TypingKeyboardView(
     }
 
     private fun smallKeyLabel(primary: String, secondary: String) =
-        android.text.SpannableString("$primary\n$secondary").apply {
-            setSpan(android.text.style.RelativeSizeSpan(.65f), primary.length + 1, length, 0)
+        android.text.SpannableString(if (size.compact) "$primary$secondary" else "$primary\n$secondary").apply {
+            val start = primary.length + if (size.compact) 0 else 1
+            setSpan(android.text.style.RelativeSizeSpan(.65f), start, length, 0)
         }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -139,7 +141,7 @@ internal class TypingKeyboardView(
             KeyboardPage.SYMBOLS -> "=\\<" to "Return to more symbols"
             else -> "ABC" to "Return to letters"
         }
-        addView(EmojiKeyboardView(context, recentEmoji, { key, emoji ->
+        addView(EmojiKeyboardView(context, recentEmoji, size, { key, emoji ->
             if (isCurrent()) {
                 feedback.tap(key)
                 if (input.commit(emoji, verify = true)) selectEmoji(emoji)
@@ -187,7 +189,7 @@ internal class TypingKeyboardView(
 
     private fun addRow(row: LinearLayout) {
         addView(row)
-        gap(4)
+        gap(size.gap)
     }
 
     private fun characterRow(characters: String, topRow: Boolean = false) = context.row().apply {
@@ -200,7 +202,7 @@ internal class TypingKeyboardView(
         val lower = letter.toString()
         val key = key(lower) { input.code(input.shift.letter(lower), letter = true) }
         val tone = number?.takeIf { chinese && !shape && toneHints && it in '1'..'6' }
-        if (shape || tone != null) {
+        if (!size.compact && (shape || tone != null)) {
             key.isSingleLine = false
             key.maxLines = 2
         }
@@ -244,6 +246,12 @@ internal class TypingKeyboardView(
             }
             setPadding(context.dp(2), 0, context.dp(2), 0)
             isSingleLine = true
+            if (size.compact) {
+                minimumHeight = context.dp(size.row)
+                minHeight = minimumHeight
+                includeFontPadding = false
+                textSize = 11f
+            }
         }
 
     private fun textKey(text: String) = key(text) { input.commit(text) }.apply {
@@ -269,7 +277,9 @@ internal class TypingKeyboardView(
             if (isCurrent() && (!compositionOnly || input.isComposing)) input.delete(allowRevert = false)
         }, feedback = feedback::tap, onSwipeWord = if (editor?.canReadForDeletion == true) {
             { if (isCurrent()) input.deleteWord() }
-        } else null, onPress = { compositionOnly = input.isComposing })
+        } else null, onPress = { compositionOnly = input.isComposing }).apply {
+            if (size.compact) scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+        }
     }
 
     private fun enterKey(editor: KeyboardEditor): Button {
@@ -282,19 +292,19 @@ internal class TypingKeyboardView(
     }
 
     private fun Button.fitSingleLine() = setAutoSizeTextTypeUniformWithConfiguration(
-        9, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP,
+        if (size.compact) 8 else 9, if (size.compact) 12 else 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP,
     )
 
     private fun LinearLayout.addFooterKey(view: View, count: Int, extra: Float = 0f) {
         val width = context.resources.configuration.screenWidthDp
         val minimum = footerKeyWidth(width, count)
-        addView(view, LayoutParams(context.dp(minimum), context.dp(MIN_TOUCH_DP), extra).apply {
+        addView(view, LayoutParams(context.dp(minimum), context.dp(size.row), extra).apply {
             if (childCount > 0) marginStart = context.dp(3)
         })
     }
 
     private fun LinearLayout.addKey(view: View, weight: Float = 1f) {
-        addView(view, LayoutParams(0, context.dp(MIN_TOUCH_DP), weight).apply {
+        addView(view, LayoutParams(0, context.dp(size.row), weight).apply {
             if (childCount > 0) marginStart = context.dp(3)
         })
     }

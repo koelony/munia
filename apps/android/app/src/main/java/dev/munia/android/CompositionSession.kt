@@ -39,6 +39,7 @@ internal class CompositionSession(
                                  val candidates: List<Candidate>)
     private var offered: FollowUps? = null
     val followUps get() = offered?.candidates.orEmpty()
+    val displayedCandidates get() = if (composition.raw.isNotEmpty()) composition.candidates else followUps
 
     fun dismissFollowUps() {
         if (offered == null) return
