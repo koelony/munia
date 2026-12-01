@@ -7,8 +7,18 @@
     <string name="pairing_connecting">Connecting to %1$s…</string>
     <string name="pairing_expires">Request expires in %1$s</string>
     <string name="pairing_answer">Waiting for the Mac to answer…</string>
+    <string name="relay_finishing">Transcribing the last part on the Mac…</string>
+    <string name="relay_part_inserted">Inserted what you said so far. Still listening.</string>
+    <string name="relay_session_hint">1 minute left in this part. Munia will insert it and keep listening.</string>
+    <plurals name="relay_parts_pending">
+        <item quantity="one">Transcribing %1$d part on the Mac…</item>
+        <item quantity="other">Transcribing %1$d parts on the Mac…</item>
+    </plurals>
+    <plurals name="relay_parts_done">
+        <item quantity="one">%1$d part transcribed</item>
+        <item quantity="other">%1$d parts transcribed</item>
+    </plurals>
     <string name="relay_connecting">Connecting to the Mac…</string>
-    <string name="relay_transcribing">Transcribing on the Mac…</string>
     <string name="voice_finishing">Finishing recording…</string>
     <string name="voice_dictating">Recording dictation</string>
     <string name="voice_translating">Recording for %1$s</string>

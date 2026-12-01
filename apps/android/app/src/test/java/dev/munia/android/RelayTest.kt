@@ -21,13 +21,13 @@ class RelayTest {
     }
 
     @Test fun relayLimitMatchesTheHostAndFrameCap() {
-        val wave = WAVE_HEADER_BYTES + stopAfterMillis(RELAY_HOST_MAX_SECONDS) * BYTES_PER_SECOND / 1000
-        // A take that auto-stops at the Relay limit always fits one request.
-        assertNull(relayRejection(stopAfterMillis(RELAY_HOST_MAX_SECONDS).toInt(), wave))
-        assertEquals(RelayFailure.TOO_LARGE, relayRejection(RELAY_HOST_MAX_SECONDS * 1000 + 1, wave))
-        assertEquals(RelayFailure.TOO_LARGE, relayRejection(1000, RELAY_MAX_REQUEST_BYTES + 1L))
-        // The Host's 15 s PCM budget (relay_wav.rs) is 480,000 bytes; ours stays under it.
-        assertEquals(true, wave - WAVE_HEADER_BYTES <= SAMPLE_RATE * 2L * 15)
+        val chunk = WAVE_HEADER_BYTES + ChunkPolicy.HARD_SECONDS.toLong() * BYTES_PER_SECOND
+        assertNull(relayRejection(ChunkPolicy.HARD_SECONDS * 1000, chunk))
+        assertEquals(RelayFailure.TOO_LARGE, relayRejection(RELAY_HOST_MAX_SECONDS * 1000 + 1, chunk))
+        assertEquals(RelayFailure.TOO_LARGE, relayRejection(1000, RELAY_HOST_MAX_WAV_BYTES + 1L))
+        // The Host's cap is exactly 30 s of PCM16 plus the 44-byte header, inside the 1 MiB frame.
+        assertEquals(RELAY_HOST_MAX_WAV_BYTES.toLong(), WAVE_HEADER_BYTES + 30L * BYTES_PER_SECOND)
+        assertEquals(true, RELAY_HOST_MAX_WAV_BYTES < RELAY_MAX_REQUEST_BYTES)
     }
 
     @Test fun failuresExplainWhatToDo() {
