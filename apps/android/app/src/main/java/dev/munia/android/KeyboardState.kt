@@ -97,6 +97,7 @@ internal data class KeyboardEditor(
 @ConsistentCopyVisibility
 internal data class KeyboardState private constructor(
     val lastManualMode: KeyboardMode,
+    val chineseLayout: ChineseLayout,
     val editor: KeyboardEditor?,
     val mode: KeyboardMode,
     val page: KeyboardPage,
@@ -121,6 +122,12 @@ internal data class KeyboardState private constructor(
         }
     }
 
+    fun selectChinese(layout: ChineseLayout): KeyboardState {
+        if (editor?.canChooseManualLayout != true) return this
+        if (mode == KeyboardMode.CHINESE && chineseLayout == layout) return this
+        return select(KeyboardMode.CHINESE).copy(chineseLayout = layout, page = KeyboardPage.LETTERS)
+    }
+
     fun showPage(page: KeyboardPage): KeyboardState {
         if (this.page == page || mode == KeyboardMode.VOICE || editor?.canEdit != true ||
             editor.primaryPage != KeyboardPage.LETTERS || page == KeyboardPage.NUMBER_PAD) return this
@@ -131,7 +138,8 @@ internal data class KeyboardState private constructor(
         if (mode == KeyboardMode.VOICE) copy(mode = manualModeFor(editor)) else this
 
     companion object {
-        fun restore(savedMode: String?) = KeyboardState(
+        fun restore(savedMode: String?, savedChinese: String? = null) = KeyboardState(
+            chineseLayout = ChineseLayout.entries.firstOrNull { it.name == savedChinese } ?: ChineseLayout.JYUTPING,
             lastManualMode = when (savedMode) {
                 KeyboardMode.CHINESE.name -> KeyboardMode.CHINESE
                 else -> KeyboardMode.ENGLISH

@@ -20,7 +20,7 @@ android {
 
     buildFeatures { buildConfig = true }
 
-    sourceSets["main"].assets.srcDir("local-jyutping")
+    sourceSets["main"].assets.srcDirs("local-jyutping", "local-shape")
     sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("relay-jni"))
 
     lint {
