@@ -65,17 +65,22 @@ internal class TypingInput(
         }
     }
 
-    fun commit(text: String, letter: Boolean = false) {
+    fun commit(text: String, letter: Boolean = false): Boolean {
         endEditSequence()
-        if (composition?.boundary(text) == true) return
-        val target = connection() ?: return
-        if (target.commitText(text, 1)) afterEdit(target, letter)
+        if (composition?.boundary(text) == true) return true
+        val target = connection() ?: return false
+        val committed = target.commitText(text, 1)
+        if (committed) afterEdit(target, letter)
+        return committed
     }
 
     fun space(literal: Boolean = false) {
         revert.clear()
         if (composition?.space() == true) return
-        if (literal) return commit(" ")
+        if (literal) {
+            commit(" ")
+            return
+        }
         val target = connection() ?: return
         val now = SystemClock.uptimeMillis()
         val context = if (editor.allowDoubleSpace) {

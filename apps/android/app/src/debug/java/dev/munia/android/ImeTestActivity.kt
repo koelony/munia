@@ -13,6 +13,8 @@ class ImeTestActivity : Activity() {
         private set
     lateinit var passwordField: EditText
         private set
+    lateinit var noLearningField: EditText
+        private set
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -23,6 +25,9 @@ class ImeTestActivity : Activity() {
         textField = field("Typing practice", InputType.TYPE_CLASS_TEXT).also(fields::addView)
         passwordField = field("Password practice", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
             .also(fields::addView)
+        noLearningField = field("Private practice", InputType.TYPE_CLASS_TEXT).apply {
+            imeOptions = imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        }.also(fields::addView)
         setContentView(fields)
         textField.requestFocus()
     }

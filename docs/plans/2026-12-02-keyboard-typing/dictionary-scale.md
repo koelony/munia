@@ -29,9 +29,10 @@ keystroke. It also measures Cangjie and derived Quick. The heap reading
 excludes native allocations and peak transient allocation. This synthetic
 test measures performance and provides no estimate of candidate quality.
 
-`assembleDebug -PtypingBundleAssets=/tmp/munia-typing-scale/bundle` produces
-a separate debug APK for a size comparison. The default APK keeps the
-development seeds. The connected run keeps imported tables in the test APK
+Save the default debug APK before running
+`assembleDebug -PtypingBundleAssets=/tmp/munia-typing-scale/bundle`.
+Compare the two files to measure the synthetic assets’ APK impact. The
+default APK keeps the development seeds. The connected run keeps imported tables in the test APK
 so the editor tests exercise the shipped seeds.
 
 ## Runtime structure
