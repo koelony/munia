@@ -772,13 +772,14 @@ class MainActivity : Activity() {
                 if (pairing !== session) return@request
                 session.cancel = null
                 session.flow.finish(outcome)
+                // Rendering clears pending ticks, so schedule the hand-off to Speech setup after it.
+                renderPairing()
                 if (session.flow.state == PairingState.Approved && !session.preview) {
                     setup.relay = session.invite.device
                     setup.backend = SpeechBackend.RELAY
                     setup.relayCheck = RelayCheck(null, "direct")
                     pairingTick.postDelayed({ if (pairing === session) display(Screen.SPEECH) }, 1500)
                 }
-                renderPairing()
             })
         renderPairing()
     }
