@@ -8,11 +8,11 @@ to Munia's desktop app, preferences, Keychain, or cloud providers.
 ## Build and prepare identities
 
 The checkout needs the sibling `../koel-relay` at
-`2ac02de737c4923cbc05629ab1b30d5b3ada1a51` with a clean working tree. Use a Rust
+`1086674` with a clean working tree. Use a Rust
 toolchain compatible with both repositories.
 
 ```sh
-test "$(git -C ../koel-relay rev-parse HEAD)" = 2ac02de737c4923cbc05629ab1b30d5b3ada1a51
+test "$(git -C ../koel-relay rev-parse HEAD)" = 1086674110fe884ad57d5e0ee63d3775bc65212c
 test -z "$(git -C ../koel-relay status --porcelain)"
 cargo build --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --features relay-poc --example relay_poc
 cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --features relay-poc --example relay_poc
@@ -90,9 +90,10 @@ said. Exercise Host admission by connecting from an ID allowed at the relay but 
 from the Host. Expect `Unauthorized` during connection.
 
 Both modes send one whole RIFF/WAVE request (44-byte canonical header, signed little-endian
-PCM16 mono, 16 kHz, 1 sample to 15 seconds) and return UTF-8 transcript bytes. Extra chunks,
+PCM16 mono, 16 kHz, 1 sample to 30 seconds) and return UTF-8 transcript bytes. Extra chunks,
 mismatched lengths and oversized clips are rejected. Silence can return an empty transcript.
-KoelRelay bounds the handler at 25 seconds and the client request at 30 seconds. The Host
+The local chunk-capable KoelRelay build bounds the handler at 210 seconds and
+the client request at 240 seconds. The Host
 loads the model before listening and admits one inference at a time. The built-in engine
 releases the model after 10 minutes of inactivity and reloads it on the next spoken clip.
 

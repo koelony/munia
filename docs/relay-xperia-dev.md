@@ -10,7 +10,7 @@ available in Settings and is outside the Relay request path.
 ## Build and open
 
 From the repository root, build in the desktop directory with the sibling KoelRelay checkout at
-`ddbb0a2` on `local/munia-pairing-router`. The Speech protocol remains
+`1086674` on `local/munia-pairing-router`. The Speech protocol remains
 compatible with the original Android POC.
 
 ```sh
@@ -101,7 +101,7 @@ bidirectional stream. Each direction carries a four-byte big-endian length
   the first four digest bytes as an unsigned big-endian integer, take modulo
   1,000,000 and format as six zero-padded ASCII decimal digits.
 - On approval, open a new speech session on the existing `koel-connect/1`
-  protocol. Send canonical PCM16 mono 16 kHz RIFF/WAVE, up to 15 seconds.
+  protocol. Send canonical PCM16 mono 16 kHz RIFF/WAVE, up to 30 seconds.
   The outcome contains UTF-8 transcript bytes.
 
 **Advanced** has the original manual Endpoint ID approval and **Copy v1
@@ -109,9 +109,40 @@ configuration**. A v1 object has `version: 1`, `transport: "lan"`, `locator` and
 `hostEndpointId`. Use a previously approved identity for a v1 speech session.
 
 The local development bundle uses the KoelRelay sibling branch
-`local/munia-pairing-router` at `ddbb0a2` (based on `2ac02de`). This commit adds
-the LAN-only pairing ALPN and a live allowlist alongside the existing Speech
-ALPN. A client on the original library can use iroh directly for the bootstrap.
+`local/munia-pairing-router` at `1086674` (based on `2ac02de`). The local branch
+adds the LAN-only pairing ALPN, live allowlist and longer request deadlines
+while keeping the existing Speech framing. A client on the original library can use iroh directly for the bootstrap.
+
+### Continuous dictation and chunk budgets
+
+Android records continuously and cuts at silence into chunks of at most 28 seconds.
+Each chunk is a complete WAV. The Mac accepts WAVs up to 30 seconds. A 30-second
+chunk is 960,044 bytes including its WAV header, with another six bytes for
+the KoelRelay framing header. The frame payload ceiling stays at 1 MiB.
+
+Keep one in-flight chunk per admitted speech session. To overlap two requests,
+the client opens two sessions with the same approved Endpoint ID. Reconnect
+a session after the Host’s idle limit closes it. The Mac
+allows two speech jobs total, one active and one queued. Extra requests fail
+through the existing handler-failure response. Match responses to the local
+chunk/request that sent them and stitch in recording order. The phone owns the
+15-minute soft session cap and recording rollover. The Mac has no absolute
+session duration.
+
+| Limit | Current budget |
+| --- | --- |
+| Connect / Hello–Ready | 10 seconds |
+| Host wait for and read one incoming request frame | 120 seconds |
+| Host handler including queue | 210 seconds |
+| Relay Speech HTTP attempt | 90 seconds |
+| Active Speech job including HTTP retries, response and decode | 100 seconds |
+| Host response frame write | 30 seconds |
+| Client upload through reply | 240 seconds |
+
+Timed-out HTTP uploads are not retried by Relay. Fast server failures and
+format compatibility fallback use the remainder of the active job budget.
+Clients should align any outer timeout with the native request limit and
+allow additional time if they include admission.
 
 The existing KoelRelay E2E APK can use the same locator and Host pin as separate
 manual fields. With both devices on Wi-Fi that allows peer traffic, record a new
@@ -127,8 +158,9 @@ exit closes the listener and preserves the last switch preference.
 
 The LAN lifecycle regression test uses temporary identities and a separate
 loopback HTTP stub. It exercises a bind collision, unapproved admission,
-approval, local synthetic audio, shutdown, port release, and re-enable with the
-same Host pin. It runs independently of the copied PC Speech settings.
+approval, 28- and 30-second synthetic chunks, two overlapping sessions,
+shutdown, port release, and re-enable with the same Host pin. Set
+`MUNIA_TEST_SLOW_CHUNK_SECONDS=31` to delay one of the overlapping replies. It runs independently of the copied PC Speech settings.
 
 ```sh
 cd apps/desktop
