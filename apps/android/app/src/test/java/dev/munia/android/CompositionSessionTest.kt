@@ -200,6 +200,44 @@ class CompositionSessionTest {
         assertTrue(session.followUps.isEmpty())
     }
 
+    @Test fun wordDeleteClearsTheRawBufferBeforeTouchingConfirmedText() {
+        editor.committed = "先前"
+        editor.cursor = EditorSelection(2, 2)
+        session.insert("ab")
+        assertTrue(session.clear())
+        assertTrue(session.composition.raw.isEmpty())
+        assertEquals("先前", editor.committed)
+        assertEquals("", editor.composing)
+        assertFalse(session.clear())
+    }
+
+    @Test fun candidateRevertReopensTheWholeOriginalCodeIncludingAnUnconsumedSuffix() {
+        val revert = RevertWindow()
+        val session = CompositionSession(FakeEngine, editor, revert = revert)
+        session.insert("ab")
+        session.select(session.revision, "first")
+        assertEquals("甲", editor.committed)
+        assertEquals("b", editor.composing)
+        val edit = revert.take()!!
+        assertEquals(RevertEdit(0, "甲b", PreviousEdit.Code("ab")), edit)
+        assertTrue(session.restore(edit, "ab"))
+        assertEquals("", editor.committed)
+        assertEquals("ab", editor.composing)
+        assertEquals(listOf("甲乙", "甲"), session.composition.candidates.map { it.text })
+        assertNull(revert.take())
+    }
+
+    @Test fun candidateRevertDoesNotWriteAfterTheAnchorChanges() {
+        val revert = RevertWindow()
+        val session = CompositionSession(FakeEngine, editor, revert = revert)
+        session.insert("a")
+        session.select(session.revision, "first")
+        val edit = revert.take()!!
+        editor.cursor = EditorSelection(0, 0)
+        assertFalse(session.restore(edit, "a"))
+        assertEquals("甲", editor.committed)
+    }
+
     private class Target : CompositionTarget {
         var cursor: EditorSelection? = EditorSelection(0, 0)
         var composing = ""
@@ -212,7 +250,7 @@ class CompositionSessionTest {
 
         override fun matches(range: CompositionRange, display: String) =
             cursor?.let(range::contains) == true &&
-                if (composing.isNotEmpty()) composing == display else committed.endsWith(display)
+                (composing == display || (committed + composing).endsWith(display))
 
         override fun apply(result: EngineResult): Boolean {
             writes++
@@ -224,6 +262,14 @@ class CompositionSessionTest {
             composing = result.composition.display
             val end = anchor + composing.length
             cursor = EditorSelection(end, end)
+            return true
+        }
+
+        override fun replace(range: CompositionRange, result: EngineResult): Boolean {
+            committed = committed.take(range.start)
+            composing = result.composition.display
+            anchor = range.start
+            cursor = EditorSelection(anchor + composing.length, anchor + composing.length)
             return true
         }
 

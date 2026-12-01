@@ -17,18 +17,19 @@ internal class TypingKeyboardView(
     private val feedback: TypingFeedback,
     private val isCurrent: () -> Boolean,
     private val showPage: (KeyboardPage) -> Unit,
+    private val showLayouts: (View) -> Unit,
 ) : LinearLayout(context) {
     private val popups = KeyboardKeyPopups(context)
     private data class LetterKey(val key: Button, val letter: String, val tone: Char?)
     private val letters = mutableListOf<LetterKey>()
     private var shiftKey: Button? = null
+    private val editor = state.editor
     private val chinese = state.mode == KeyboardMode.CHINESE
     private val shape = chinese && state.chineseLayout != ChineseLayout.JYUTPING
     private val showAccents = !chinese && state.editor?.kind == EditorKind.TEXT
 
     init {
         orientation = VERTICAL
-        val editor = state.editor
         when {
             editor?.canEdit != true -> Unit
             state.page == KeyboardPage.NUMBER_PAD -> addNumberPad(TypingLayouts.numberPad(editor), editor)
@@ -148,8 +149,20 @@ internal class TypingKeyboardView(
         }
 
     private fun spaceKey(literal: Boolean = false): Button =
-        key(context.getString(R.string.keyboard_space)) {
-            input.space(literal)
+        key(context.getString(R.string.keyboard_space)) { input.space(literal) }.apply {
+            if (editor?.canReadForDeletion == true) {
+                val openLayouts: (() -> Unit)? = if (editor.canChooseManualLayout) {
+                    { if (isCurrent()) showLayouts(this) }
+                } else null
+                tooltipText = if (openLayouts != null) "Space. Drag to move the cursor or hold to choose a layout."
+                    else "Space. Drag to move the cursor."
+                attachSpaceBarGestures(move = { steps ->
+                    if (isCurrent() && input.moveCursor(steps)) {
+                        feedback.tap(this)
+                        true
+                    } else false
+                }, openLayouts = openLayouts)
+            }
         }
 
     private fun addRow(row: LinearLayout) {
@@ -221,13 +234,12 @@ internal class TypingKeyboardView(
     private fun backspace(): BackspaceKey {
         var compositionOnly = false
         return BackspaceKey(context, deleteChar = {
-            if (isCurrent()) {
-                compositionOnly = input.isComposing
-                input.delete()
-            }
+            if (isCurrent()) input.delete()
         }, deleteRepeated = {
-            if (isCurrent() && (!compositionOnly || input.isComposing)) input.delete()
-        }, feedback = feedback::tap)
+            if (isCurrent() && (!compositionOnly || input.isComposing)) input.delete(allowRevert = false)
+        }, feedback = feedback::tap, onSwipeWord = if (editor?.canReadForDeletion == true) {
+            { if (isCurrent()) input.deleteWord() }
+        } else null, onPress = { compositionOnly = input.isComposing })
     }
 
     private fun enterKey(editor: KeyboardEditor): Button {

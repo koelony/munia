@@ -36,6 +36,31 @@ The pinned ABC button confirms the original input without a trailing space.
 Explicit candidate selection and the literal action are also
 reachable with TalkBack.
 
+## Editing gestures
+
+Drag Space on typing letter and symbol pages to move the cursor by one
+editor step per 11dp of horizontal travel. A drag while composing consumes
+the gesture without moving the cursor or confirming text. Hold Space to
+open Munia’s layout chooser in fields that allow layout changes. Hold the
+globe to open Android’s own keyboard picker. The voice panel keeps its
+existing cursor pad.
+
+Swipe left from Backspace to delete the selection or one unit to its left.
+The unit includes trailing whitespace and the preceding word. In mixed
+text, a run of Han, Kana or Hangul stops at punctuation, whitespace or a
+different script group. For example, swiping after `send個file` deletes
+`file`, then `個`. Punctuation and emoji count as one grapheme. During
+composition one swipe clears the raw buffer and leaves committed text in place. Protected manual fields
+keep ordinary key presses without surrounding-text reads or cursor gestures.
+
+The next Backspace tap can undo an explicit candidate commit by restoring
+the original raw code, including any unconsumed suffix. For an associated
+phrase it removes the appended suffix, and for a double-space period it
+restores the original single space. The undo is used once. A new key,
+cursor or selection change, layout change, or editor switch ends its
+window. Before reverting, the IME checks the original selection and the
+committed text at that position.
+
 ## Policy
 
 | Android field | Keyboard behavior |
