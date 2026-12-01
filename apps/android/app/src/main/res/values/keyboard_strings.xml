@@ -12,4 +12,7 @@
     <string name="keyboard_literal">Use literal %1$s</string>
     <string name="keyboard_more_candidates">More candidates</string>
     <string name="keyboard_close_candidates">Close candidates</string>
+    <string name="keyboard_learn_order">Learn candidate order</string>
+    <string name="keyboard_private_typing">Incognito typing</string>
+    <string name="keyboard_reset_learning">Reset learned order</string>
 </resources>

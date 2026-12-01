@@ -24,11 +24,13 @@ internal data class KeyboardEditor(
     val capsFlags: Int = 0,
     val allowDoubleSpace: Boolean = false,
     val enter: EnterCommand = EnterCommand.EnterKey,
+    val incognito: Boolean = false,
 ) {
     val canReadForDeletion get() = canUseVoice
     val canUseVoice get() = kind == EditorKind.TEXT || kind == EditorKind.URL || kind == EditorKind.EMAIL
     val canChooseManualLayout get() = kind == EditorKind.TEXT
-    val canLearn get() = kind == EditorKind.TEXT && !noPersonalizedLearning
+    val canLearn get() = kind == EditorKind.TEXT && !noPersonalizedLearning && !incognito
+    fun allowsLearning(optIn: Boolean, privateTyping: Boolean) = optIn && !privateTyping && canLearn
     val canEdit get() = kind != EditorKind.UNAVAILABLE
     val primaryPage get() = when (kind) {
         EditorKind.NUMBER, EditorKind.PHONE, EditorKind.DATETIME -> KeyboardPage.NUMBER_PAD
@@ -48,6 +50,7 @@ internal data class KeyboardEditor(
             imeOptions: Int,
             actionLabel: String? = null,
             actionId: Int = 0,
+            privateImeOptions: String? = null,
         ): KeyboardEditor {
             val variation = inputType and InputType.TYPE_MASK_VARIATION
             val noLearning = imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
@@ -89,6 +92,7 @@ internal data class KeyboardEditor(
                     else -> false
                 },
                 enter = EnterCommand.from(inputType, imeOptions, actionLabel, actionId),
+                incognito = privateImeOptions?.split(',')?.any { it.trim() == "dev.munia.android.incognito" } == true,
             )
         }
     }

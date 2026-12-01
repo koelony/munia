@@ -68,6 +68,31 @@ class CompositionSessionTest {
         assertEquals("ABab。", editor.committed)
     }
 
+    @Test fun digitsAndPunctuationConfirmFirstFullCandidateOrPreserveRaw() {
+        session.insert("ab")
+        assertTrue(session.boundary("。"))
+        assertEquals("甲乙。", editor.committed)
+        session.insert("ax")
+        assertTrue(session.boundary("5"))
+        assertEquals("甲乙。ax5", editor.committed)
+        assertFalse(session.boundary("5"))
+        session.insert("ab")
+        assertTrue(session.space())
+        assertEquals("甲乙。ax5ab ", editor.committed)
+    }
+
+    @Test fun onlySuccessfulExplicitSelectionsEmitTheLearningHook() {
+        val selected = mutableListOf<String>()
+        val session = CompositionSession(FakeEngine, editor, candidateCommitted = { selected.add(it.id) })
+        session.insert("ab")
+        session.boundary("。")
+        session.insert("ab")
+        session.select(session.revision - 1, "word")
+        assertTrue(selected.isEmpty())
+        session.select(session.revision, "word")
+        assertEquals(listOf("word"), selected)
+    }
+
     @Test fun fieldSwitchDropsStateAndIgnoresLateCandidateTaps() {
         session.insert("ab")
         val revision = session.revision

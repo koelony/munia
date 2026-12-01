@@ -42,7 +42,7 @@ internal class TypingInput(
     }
 
     fun commit(text: String, letter: Boolean = false) {
-        if (composition?.literal(text) == true) return
+        if (composition?.boundary(text) == true) return
         firstSpace = null
         val target = connection() ?: return
         if (target.commitText(text, 1)) afterEdit(target, letter)

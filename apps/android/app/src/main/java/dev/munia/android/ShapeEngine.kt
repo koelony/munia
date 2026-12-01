@@ -42,7 +42,9 @@ internal class ShapeEngine(
         }.sortedWith(compareBy<LexiconEntry> { it.code.length != code.length }
             .thenByDescending { it.weight }.thenBy { it.text }.thenBy { it.code })
             .distinctBy { it.text }.take(120).map { entry ->
-                Candidate("${layout.name}:${entry.code}:${entry.text}", entry.text, raw.length, layout.title)
+                Candidate("${layout.name}:${entry.code}:${entry.text}", entry.text, raw.length, layout.title,
+                    rankTier = if (entry.code.length == code.length) 0 else 1,
+                    learningId = "${entry.code}:${entry.text}")
             }.toList()
         return Composition(raw, CangjieKeys.display(raw), matches)
     }
