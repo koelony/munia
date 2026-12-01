@@ -72,6 +72,9 @@ internal fun Context.typingSettingsView(preferences: TypingPreferences, dictiona
         }
 
         card("Learning").apply {
+            addView(settingSwitch("Associated phrases", settings.associatedPhrases) {
+                update(settings.copy(associatedPhrases = it))
+            })
             addView(settingSwitch("Learn candidate order", settings.learning) {
                 update(settings.copy(learning = it))
             })
@@ -126,10 +129,16 @@ private fun Context.settingSwitch(title: String, checked: Boolean, enabled: Bool
     switchPadding = dp(8)
     isChecked = checked
     isEnabled = enabled
-    thumbTintList = ColorStateList.valueOf(brand.paper)
-    trackTintList = ColorStateList(
-        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-        intArrayOf(brand.slate, brand.soft),
-    )
+    thumbDrawable = rounded(brand.paper, 12, brand.soft).apply { setSize(dp(22), dp(22)) }
+    trackDrawable = rounded(brand.soft, 12).apply { setSize(dp(44), dp(22)) }
+    splitTrack = false
+    val night = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
+        android.content.res.Configuration.UI_MODE_NIGHT_YES
+    val checkedTrack = if (night) brand.redText else brand.red
+    val checkedThumb = if (night) brand.paper else brand.white
+    val on = intArrayOf(android.R.attr.state_checked)
+    val off = intArrayOf()
+    trackTintList = ColorStateList(arrayOf(on, off), intArrayOf(checkedTrack, brand.soft))
+    thumbTintList = ColorStateList(arrayOf(on, off), intArrayOf(checkedThumb, brand.paper))
     setOnCheckedChangeListener { _, new -> toggle(new) }
 }

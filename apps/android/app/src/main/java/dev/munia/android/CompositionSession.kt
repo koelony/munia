@@ -18,6 +18,9 @@ internal class CompositionSession(
     private val engine: InputEngine,
     private val target: CompositionTarget,
     private val candidateCommitted: (Candidate) -> Unit = {},
+    private val phrases: (() -> AssociatedPhrases)? = null,
+    private val rankPhrases: (List<Candidate>) -> List<Candidate> = { it },
+    private val phraseCommitted: (Candidate) -> Unit = {},
     private val changed: () -> Unit = {},
 ) {
     var composition = Composition()
@@ -28,6 +31,17 @@ internal class CompositionSession(
         private set
     private var range: CompositionRange? = null
     private var closed = false
+    private data class FollowUps(val context: String, val span: CompositionRange, val text: String,
+                                 val candidates: List<Candidate>)
+    private var offered: FollowUps? = null
+    val followUps get() = offered?.candidates.orEmpty()
+
+    fun dismissFollowUps() {
+        if (offered == null) return
+        offered = null
+        revision++
+        changed()
+    }
 
     fun insert(text: String) = apply(EngineKey.Insert(text))
     fun backspace() = consume(EngineKey.Backspace)
@@ -37,7 +51,10 @@ internal class CompositionSession(
     fun boundary(trailing: String) = consume(EngineKey.Boundary(trailing))
 
     fun select(revision: Long, candidateId: String) {
-        if (revision == this.revision) consume(EngineKey.Select(candidateId))
+        if (closed || revision != this.revision) return
+        val followUp = offered
+        if (followUp != null) selectPhrase(followUp, candidateId)
+        else consume(EngineKey.Select(candidateId))
     }
 
     fun selectLiteral(revision: Long) {
@@ -51,6 +68,7 @@ internal class CompositionSession(
     }
 
     fun selectionChanged(selection: EditorSelection, reportedRange: CompositionRange?) {
+        offered?.let { if (target.selection() == selection && !stillAt(it)) dismissFollowUps() }
         val active = range ?: return
         // Selection updates can be queued behind a newer write.
         if (target.selection() != selection) return
@@ -65,11 +83,15 @@ internal class CompositionSession(
         if (finish) {
             range?.let { if (target.matches(it, composition.display)) target.finish() }
         }
-        if (range != null) publish(Composition(), null)
+        if (range != null || offered != null) {
+            offered = null
+            publish(Composition(), null)
+        }
     }
 
     private fun consume(key: EngineKey): Boolean {
         if (closed) return true
+        dismissFollowUps()
         if (range == null) return false
         apply(key)
         return true
@@ -77,6 +99,7 @@ internal class CompositionSession(
 
     private fun apply(key: EngineKey) {
         if (closed) return
+        dismissFollowUps()
         val active = range
         if (active != null && !target.matches(active, composition.display)) {
             publish(Composition(), null)
@@ -96,15 +119,43 @@ internal class CompositionSession(
             publish(Composition(), null)
             return
         }
-        if (key is EngineKey.Select && result.commit?.candidateId == key.id) {
-            // Explicit commits are also the integration point for future post-commit suggestions.
+        val commit = result.commit
+        if (key is EngineKey.Select && commit != null && commit.candidateId == key.id) {
             composition.candidates.firstOrNull { it.id == key.id }?.let(candidateCommitted)
+            if (anchor != null && result.composition.raw.isEmpty()) offer("", commit.text, anchor)
         }
         val nextRange = if (anchor != null && result.composition.raw.isNotEmpty()) {
             val start = anchor + (result.commit?.text?.length ?: 0)
             CompositionRange(start, start + result.composition.display.length)
         } else null
         publish(result.composition, nextRange)
+    }
+
+    private fun selectPhrase(offer: FollowUps, id: String) {
+        val candidate = offer.candidates.firstOrNull { it.id == id } ?: return
+        if (!stillAt(offer) ||
+            !target.apply(EngineResult(Composition(), EngineCommit(candidate.commitText)))
+        ) {
+            dismissFollowUps()
+            return
+        }
+        phraseCommitted(candidate)
+        offered = null
+        offer(offer.context, candidate.commitText, offer.span.end)
+        publish(Composition(), null)
+    }
+
+    private fun stillAt(offer: FollowUps) =
+        target.selection() == EditorSelection(offer.span.end, offer.span.end) &&
+            target.matches(offer.span, offer.text)
+
+    private fun offer(previous: String, text: String, start: Int) {
+        val index = phrases?.invoke() ?: return
+        val context = index.context(previous, text)
+        val candidates = rankPhrases(index.after(context))
+        if (candidates.isNotEmpty()) offered = FollowUps(
+            context, CompositionRange(start, start + text.length), text, candidates,
+        )
     }
 
     private fun publish(next: Composition, nextRange: CompositionRange?) {
