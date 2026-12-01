@@ -17,4 +17,5 @@ Implementation milestones verify `assembleDebug`, `lintDebug` and
 zero lint errors (six warnings). Run keyboard smoke checks with the dedicated
 `Munia_Kbd_API36` AVD, using network-disabled, local fixtures and no physical
 device, Relay host or PC Speech endpoint. Keep screenshots outside the repo.
-See [Dictionary scale](dictionary-scale.md) for the optional large synthetic test assets.
+Close screenshot automation before the connected test run. Android permits
+only one UiAutomation connection at a time. See [Dictionary scale](dictionary-scale.md) for the optional large synthetic test assets.
