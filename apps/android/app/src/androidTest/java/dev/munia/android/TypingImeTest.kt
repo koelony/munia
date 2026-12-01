@@ -5,6 +5,7 @@ import android.graphics.Rect
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.InputFilter
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -15,6 +16,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.BeforeClass
@@ -30,6 +33,7 @@ class TypingImeTest {
     private var lastMode: String? = null
     private var lastChinese: String? = null
     private var previousEmoji: String? = null
+    private var previousLearning: String? = null
 
     @Before fun startEditor() {
         assertEquals("Select Munia on the dedicated AVD before running connected tests",
@@ -40,9 +44,11 @@ class TypingImeTest {
         lastMode = preferences.store.getString("last_manual_mode", null)
         lastChinese = preferences.store.getString("last_chinese_layout", null)
         previousEmoji = preferences.store.getString(TypingSettingsBridge.EMOJI_RECENTS, null)
-        preferences.save(TypingSettings(toneHints = false, vibration = false))
+        previousLearning = preferences.store.getString("candidate_counts_v1", null)
+        preferences.update { TypingSettings(toneHints = false, vibration = false) }
         preferences.store.edit().putString("last_manual_mode", "ENGLISH")
-            .putString("last_chinese_layout", "JYUTPING").remove(TypingSettingsBridge.EMOJI_RECENTS).apply()
+            .putString("last_chinese_layout", "JYUTPING").remove(TypingSettingsBridge.EMOJI_RECENTS)
+            .remove("candidate_counts_v1").apply()
 
         screen.serviceInfo = screen.serviceInfo.apply {
             flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
@@ -61,10 +67,11 @@ class TypingImeTest {
             instrumentation.waitForIdleSync()
         }
         if (::preferences.isInitialized) {
-            preferences.save(settings)
+            preferences.update { settings }
             preferences.store.edit().putString("last_manual_mode", lastMode)
                 .putString("last_chinese_layout", lastChinese)
-                .putString(TypingSettingsBridge.EMOJI_RECENTS, previousEmoji).apply()
+                .putString(TypingSettingsBridge.EMOJI_RECENTS, previousEmoji)
+                .putString("candidate_counts_v1", previousLearning).apply()
         }
     }
 
@@ -78,6 +85,44 @@ class TypingImeTest {
         type("ngodei")
         tapLabel("我哋")
         assertField(activity.textField, "我哋")
+    }
+
+    @Test fun jyutpingUsesExtractedTextWhenSurroundingOffsetIsUnknown() {
+        instrumentation.runOnMainSync {
+            activity.extractedTextOnly = true
+            activity.textField.setText("x ")
+            activity.textField.setSelection(2)
+        }
+        chooseLayout("粵拼")
+        type("ngodei")
+        tapLabel("我哋")
+        assertField(activity.textField, "x 我哋")
+    }
+
+    @Test fun aTruncatedChineseCandidateDoesNotUpdateLearning() {
+        preferences.update { it.copy(learning = true) }
+        val original = preferences.store.getString("candidate_counts_v1", null)
+        chooseLayout("粵拼")
+        type("ngodei")
+        limitEditorToOneCharacter()
+        tapLabel("我哋")
+        assertField(activity.textField, "我")
+        assertEquals(original, preferences.store.getString("candidate_counts_v1", null))
+    }
+
+    @Test fun aRejectedFollowUpDoesNotUpdateLearning() {
+        preferences.update { it.copy(learning = true) }
+        chooseLayout("倉頡")
+        for (key in listOf("口, R", "一, M", "一, M", "口, R")) tapLabel(key)
+        tapLabel("唔")
+        assertField(activity.textField, "唔")
+        waitForNode("該")
+        val afterFirstCommit = preferences.store.getString("candidate_counts_v1", null)
+        assertNotNull(afterFirstCommit)
+        limitEditorToOneCharacter()
+        tapLabel("該")
+        assertField(activity.textField, "唔")
+        assertEquals(afterFirstCommit, preferences.store.getString("candidate_counts_v1", null))
     }
 
     @Test fun cangjieAbCommitsMing() {
@@ -135,6 +180,18 @@ class TypingImeTest {
         assertField(activity.textField, "😃🍎")
     }
 
+    @Test fun anEmojiRejectedByTheEditorDoesNotBecomeRecent() {
+        type("a")
+        assertField(activity.textField, "a")
+        limitEditorToOneCharacter()
+        tapLabel("Numbers and symbols")
+        tapLabel("Emoji")
+        tapLabel("😃")
+        assertField(activity.textField, "a")
+        assertNull(preferences.store.getString(TypingSettingsBridge.EMOJI_RECENTS, null))
+        assertNull(findNode("Recent 😃"))
+    }
+
     @Test fun privateEditorDoesNotExposeOrRecordEmojiRecents() {
         holdLabel("Comma")
         tapLabel("😃")
@@ -147,6 +204,10 @@ class TypingImeTest {
         tapLabel("😉")
         assertField(activity.noLearningField, "😉")
         assertEquals("😃", preferences.store.getString(TypingSettingsBridge.EMOJI_RECENTS, null))
+    }
+
+    private fun limitEditorToOneCharacter() {
+        instrumentation.runOnMainSync { activity.textField.filters = arrayOf(InputFilter.LengthFilter(1)) }
     }
 
     private fun chooseLayout(title: String) {

@@ -70,12 +70,12 @@ class CompositionSessionTest {
 
     @Test fun digitsAndPunctuationConfirmFirstFullCandidateOrPreserveRaw() {
         session.insert("ab")
-        assertTrue(session.boundary("。"))
+        assertEquals(true, session.boundary("。"))
         assertEquals("甲乙。", editor.committed)
         session.insert("ax")
-        assertTrue(session.boundary("5"))
+        assertEquals(true, session.boundary("5"))
         assertEquals("甲乙。ax5", editor.committed)
-        assertFalse(session.boundary("5"))
+        assertNull(session.boundary("5"))
         session.insert("ab")
         assertTrue(session.space())
         assertEquals("甲乙。ax5ab ", editor.committed)
@@ -135,7 +135,7 @@ class CompositionSessionTest {
         editor.composing = "changed"
         session.select(session.revision, "word")
         assertEquals("", session.composition.raw)
-        assertEquals("", editor.committed)
+        assertEquals("changed", editor.committed)
         assertEquals(1, editor.writes)
     }
 
@@ -238,11 +238,66 @@ class CompositionSessionTest {
         assertEquals("甲", editor.committed)
     }
 
+    @Test fun nextLetterFinishesTheOldSpanBeforeTheCursorCallback() {
+        val shape = ShapeEngine(listOf(LexiconEntry("日", "a", 1), LexiconEntry("月", "b", 1)), ChineseLayout.CANGJIE)
+        val session = CompositionSession(shape, editor)
+        editor.committed = "xyz"
+        editor.cursor = EditorSelection(3, 3)
+        session.insert("a")
+        editor.cursor = EditorSelection(0, 0)
+        session.insert("b")
+        assertEquals("xyz日", editor.committed)
+        assertEquals("b", session.composition.raw)
+        assertEquals("月", editor.composing)
+        assertEquals(EditorSelection(1, 1), editor.cursor)
+    }
+
+    @Test fun delayedCommitCallbackDoesNotClearTheRestoredSpanAtTheSameCursor() {
+        val shape = ShapeEngine(listOf(LexiconEntry("日", "a", 1)), ChineseLayout.CANGJIE)
+        val revert = RevertWindow()
+        val session = CompositionSession(shape, editor, revert = revert)
+        session.insert("a")
+        session.select(session.revision, session.composition.candidates.first().id)
+        val edit = revert.take()!!
+        assertTrue(session.restore(edit, "a"))
+        session.selectionChanged(edit.selection, null)
+        assertEquals("a", session.composition.raw)
+        assertTrue(session.backspace())
+        assertEquals("", editor.composing)
+    }
+
+    @Test fun aRejectedFollowUpDoesNotLearnChainOrOfferUndo() {
+        val index = AssociatedPhrases(listOf(LexiconEntry("甲乙", "a1 b1", 3)))
+        val learned = mutableListOf<String>()
+        val undo = RevertWindow()
+        val session = CompositionSession(FakeEngine, editor, phrases = { index }, revert = undo,
+            phraseCommitted = { learned += it.id })
+        session.insert("a")
+        session.select(session.revision, "first")
+        assertEquals(listOf("乙"), session.followUps.map { it.text })
+        val originalUndo = undo.pending
+        editor.rejectNextWrite = true
+        session.select(session.revision, "甲乙")
+        assertTrue(learned.isEmpty())
+        assertTrue(session.followUps.isEmpty())
+        assertEquals("甲", editor.committed)
+        assertEquals(originalUndo, undo.pending)
+    }
+
+    @Test fun aRejectedCompositionBoundaryIsHandledAndReportsFailure() {
+        session.insert("a")
+        editor.rejectNextWrite = true
+        assertEquals(false, session.boundary("😉"))
+        assertEquals("", session.composition.raw)
+        assertEquals("a", editor.committed)
+    }
+
     private class Target : CompositionTarget {
         var cursor: EditorSelection? = EditorSelection(0, 0)
         var composing = ""
         var committed = ""
         var writes = 0
+        var rejectNextWrite = false
         var finishes = 0
         private var anchor = 0
 
@@ -252,15 +307,19 @@ class CompositionSessionTest {
             cursor?.let(range::contains) == true &&
                 (composing == display || (committed + composing).endsWith(display))
 
-        override fun apply(result: EngineResult): Boolean {
+        override fun apply(result: EngineResult, anchor: Int?): Boolean {
             writes++
-            if (composing.isEmpty()) anchor = cursor?.start ?: 0
+            if (rejectNextWrite) {
+                rejectNextWrite = false
+                return false
+            }
+            if (composing.isEmpty()) this.anchor = cursor?.start ?: 0
             result.commit?.let {
                 committed += it.text
-                anchor += it.text.length
+                this.anchor += it.text.length
             }
             composing = result.composition.display
-            val end = anchor + composing.length
+            val end = this.anchor + composing.length
             cursor = EditorSelection(end, end)
             return true
         }
