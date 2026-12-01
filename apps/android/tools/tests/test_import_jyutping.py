@@ -101,12 +101,56 @@ class ImportJyutpingTest(unittest.TestCase):
         import_dictionaries([table], self.output)
         self.assertEqual((b"MJL1", [("jaap3", "樣乙", 18)]), read_index(self.output))
 
+    def test_quoted_columns_are_validated_like_bare_columns(self):
+        table = self.folder / "quoted.dict.yaml"
+        for key in ('"columns"', "'columns'"):
+            with self.subTest(key=key):
+                table.write_text(f"---\nname: test\n{key}: [text, code, weigth]\n...\n樣乙\tjaap3\t20\n",
+                                 encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, r"quoted\.dict\.yaml:3:.*unknown column 'weigth'"):
+                    import_dictionaries([table], self.output)
+                table.write_text(f"---\n{key}: [code, text, weight]\n...\njaap3\t樣乙\t20\n",
+                                 encoding="utf-8")
+                import_dictionaries([table], self.output)
+                self.assertEqual((b"MJL1", [("jaap3", "樣乙", 20)]), read_index(self.output))
+        table.write_text('---\ncolumns: [text, code]\n"columns": [text, code]\n...\n', encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "duplicate columns declaration"):
+            import_dictionaries([table], self.output)
+
     def test_rime_imports_must_be_provided_explicitly(self):
         wrapper = self.folder / "example.dict.yaml"
         wrapper.write_text("---\nimport_tables: [munia-example]\n...\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "missing local import tables munia-example"):
             import_dictionaries([wrapper], self.output)
         self.assertEqual(2, import_dictionaries([wrapper, FIXTURE], self.output, preset_vocabulary=self.preset))
+
+    def test_each_root_uses_its_own_preset_for_the_entire_import_tree(self):
+        readings = self.folder / "readings.dict.yaml"
+        readings.write_text("---\nname: readings\n...\n樣乙\tjaap3\t25%\n", encoding="utf-8")
+        part = self.folder / "part.dict.yaml"
+        part.write_text("---\nimport_tables: [readings]\n...\n", encoding="utf-8")
+        main = self.folder / "main.dict.yaml"
+        main.write_text("---\nimport_tables: [part]\nuse_preset_vocabulary: true\n...\n樣乙\tzaap3\n", encoding="utf-8")
+        other = self.folder / "other.dict.yaml"
+        other.write_text("---\nuse_preset_vocabulary: true\n...\n樣乙\tding1\t25%\n", encoding="utf-8")
+        other_preset = self.folder / "other.txt"
+        other_preset.write_text("樣乙\t80\n", encoding="utf-8")
+        sources = [part, other, readings, main]
+        import_dictionaries(sources, self.output, preset_vocabulary={"main": self.preset, "other": other_preset})
+        self.assertEqual((b"MJL1", [
+            ("ding1", "樣乙", 20), ("jaap3", "樣乙", 250), ("zaap3", "樣乙", 1000),
+        ]), read_index(self.output))
+        with self.assertRaisesRegex(ValueError, r"other\.dict\.yaml:4: unresolved percentage"):
+            import_dictionaries(sources, self.output, preset_vocabulary={"main": self.preset})
+
+    def test_disabled_root_does_not_apply_even_an_explicit_preset_to_imported_rows(self):
+        root = self.folder / "disabled.dict.yaml"
+        root.write_text("---\nimport_tables: [munia-example]\nuse_preset_vocabulary: false\n...\n樣乙\tzaap3\n",
+                        encoding="utf-8")
+        import_dictionaries([root, FIXTURE], self.output, preset_vocabulary=self.preset)
+        self.assertEqual((b"MJL1", [
+            ("zaap3", "樣乙", 0), ("zaap3", "樣甲", 33), ("zaap3 nei5", "樣乙", 0),
+        ]), read_index(self.output))
 
 
 if __name__ == "__main__":

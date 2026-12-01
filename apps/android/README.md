@@ -64,9 +64,15 @@ Rime `import_tables` dependency as another argument. Run Gradle again to
 package the generated index. Remove the local asset and rebuild to use the
 seed. Absolute weights become integer ranking scores. Rime percentage
 weights need `--preset-vocabulary /path/to/local-vocabulary.txt`. The file
-contains tab-separated text and absolute weights. Import stops and reports the
-dictionary line if a percentage has no preset entry. Blank Rime weights use
-the corresponding preset weight or zero. Blank weights in plain TSV use 100.
+contains tab-separated text and absolute weights. Use
+`--preset-vocabulary ROOT=/path/to/vocabulary.txt` for each dictionary root
+with its own preset, where `ROOT` is the dictionary name. A root's preset
+applies to its supplied import tables too. An explicit
+`use_preset_vocabulary: false` disables the preset throughout that root's
+import tree, so blank and percentage weights have a zero base. Otherwise,
+import stops and reports the dictionary line if a percentage has no preset
+entry. Blank Rime weights use the corresponding preset weight or zero.
+Blank weights in plain TSV use 100.
 Use `--out /tmp/jyutping.mjl` to inspect an index without adding it to the
 Android build.
 

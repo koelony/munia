@@ -55,7 +55,7 @@ internal class TypingSettingsBridge(context: Context) {
         store.edit().putString(EMOJI_RECENTS, recent.joinToString("\n")).apply()
     }
 
-    private fun allowsRecents(editor: KeyboardEditor?) = editor?.canLearn == true && !incognito
+    fun allowsRecents(editor: KeyboardEditor?) = editor?.canLearn == true && !incognito
 
     private fun readRecents() = EmojiRecents.read(store.getString(EMOJI_RECENTS, null))
 

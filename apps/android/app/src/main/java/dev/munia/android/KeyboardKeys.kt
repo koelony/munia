@@ -26,7 +26,9 @@ internal object BackspaceRepeat {
     fun wordLength(before: CharSequence): Int {
         var index = before.length
         while (index > 0 && before[index - 1].isWhitespace()) index--
-        if (index > 0 && !before[index - 1].isLetterOrDigit()) return before.length - index + 1
+        if (index > 0 && !before[index - 1].isLetterOrDigit()) {
+            return before.length - index + lastGraphemeLength(before.subSequence(0, index))
+        }
         while (index > 0 && before[index - 1].isLetterOrDigit()) index--
         return before.length - index
     }
