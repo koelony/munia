@@ -1,6 +1,7 @@
 package dev.munia.android
 
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Rect
 import android.os.ParcelFileDescriptor
@@ -24,15 +25,23 @@ class VoiceImeInsetsTest {
     private val screen by lazy { runner.uiAutomation }
 
     private val context get() = runner.targetContext
-    private val component get() = "${context.packageName}/.MuniaKeyboard"
+    private val component get() = ComponentName(context, MuniaKeyboard::class.java).flattenToShortString()
     private var previousIme: String? = null
     private var previouslyEnabled = false
+
+    private val animationScales = mutableMapOf<String, String>()
 
     @Before fun selectIme() {
         val resolver = context.contentResolver
         previousIme = Settings.Secure.getString(resolver, Settings.Secure.DEFAULT_INPUT_METHOD)
         previouslyEnabled = context.getSystemService(InputMethodManager::class.java)
             .enabledInputMethodList.any { it.id == component }
+        // Accessibility reports the translated window bounds even before the IME slides on screen.
+        // Disable only the system transition for this layout measurement.
+        for (key in listOf("window_animation_scale", "transition_animation_scale", "animator_duration_scale")) {
+            animationScales[key] = shell("settings get global $key").trim()
+            shell("settings put global $key 0")
+        }
         shell("ime enable $component")
         shell("ime set $component")
         assertEquals(component, Settings.Secure.getString(resolver, Settings.Secure.DEFAULT_INPUT_METHOD))
@@ -42,6 +51,10 @@ class VoiceImeInsetsTest {
         previousIme?.takeIf { it != component && it.matches(Regex("[a-zA-Z0-9_./]+")) }
             ?.let { shell("ime set $it") }
         if (!previouslyEnabled) shell("ime disable $component")
+        for ((key, value) in animationScales) {
+            if (value.toFloatOrNull() != null) shell("settings put global $key $value")
+            else shell("settings delete global $key")
+        }
     }
 
     private fun shell(command: String) =

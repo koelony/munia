@@ -66,6 +66,7 @@ internal enum class RelayFailure(val kind: String) {
     }
 
     fun advice(context: android.content.Context, device: RelayDevice): String {
+        if (BuildConfig.DEBUG && device.locator.startsWith("https://")) return "Check Account for a revoked device or expired sign-in, then request pairing with the Mac again."
         if (this != UNREACHABLE && this != TIMEOUT && this != NETWORK) return advice(device.locator)
         val state = TailnetState.detect(context)
         return listOfNotNull(state.hint, RESCAN_TAILNET.takeUnless { device.hasTailnet },
