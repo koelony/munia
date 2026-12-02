@@ -25,6 +25,8 @@ export CC_aarch64_linux_android="$CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"
 export AR_aarch64_linux_android="$bin/llvm-ar"
 
 cd "$here"
-cargo build --locked --release --target "$target"
+features=()
+if [[ "${MUNIA_CLOUD_DEBUG:-0}" == 1 ]]; then features+=(--features cloud-dev); fi
+cargo build "${features[@]}" --locked --release --target "$target"
 mkdir -p "$out/arm64-v8a"
 cp "$CARGO_TARGET_DIR/$target/release/librelay_jni.so" "$out/arm64-v8a/librelay_jni.so"

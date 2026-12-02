@@ -84,11 +84,12 @@ internal object RelayClient {
             post(onEvent, RelayEvent.Connecting)
             var handle = 0L
             val event = try {
-                handle = RelayNative.open(PhoneIdentity.seed(app), device.hostEndpointId, device.nativeLocators)
+                handle = if(BuildConfig.DEBUG && device.locator.startsWith("https://")) RelayNative.openCloud(PhoneIdentity.seed(app),device.hostEndpointId,device.locator,File(app.noBackupFilesDir,"relay-ca.der").readBytes())
+                    else RelayNative.open(PhoneIdentity.seed(app), device.hostEndpointId, device.nativeLocators)
                 val path = RelayNative.path(handle)
                 if (bytes == null) {
                     // Older hosts reject this optional request after successful admission.
-                    val updated = try {
+                    val updated = if (device.locator.startsWith("https://")) null else try {
                         val request = """{"v":1,"kind":"locators"}""".toByteArray()
                         val reply = RelayDevice.parse(RelayNative.request(handle, request))
                         reply.takeIf { it.hostEndpointId == device.hostEndpointId }?.copy(hostName = device.hostName)
