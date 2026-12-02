@@ -366,7 +366,7 @@ class MainActivity : Activity() {
         val speak = guideStep(steps, "Tap Dictate and speak",
             "Dictate types what you say. Translate types it in another language. Both need a " +
                 "paired Mac selected in Speech setup.")
-        speak.details += label("Translate needs Munia for Mac with translation turned on (coming soon).",
+        speak.details += label("To translate, pair your Mac over Relay and enable AI polish on the Mac.",
             14f, brand.soft).apply { setLineSpacing(0f, 1.15f) }
             .also { speak.body.addView(it, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) }) }
         if (setup.relay == null) {

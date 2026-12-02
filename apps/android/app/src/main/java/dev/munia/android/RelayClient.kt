@@ -55,14 +55,21 @@ internal object RelayClient {
      * job without sending anything.
      */
     fun transcribe(context: Context, device: RelayDevice, wave: File, keepFile: Boolean = false,
-        onEvent: (RelayEvent) -> Unit) = run(context, device, wave, keepFile, onEvent)
+        onEvent: (RelayEvent) -> Unit) = run(context, device, wave, keepFile, onEvent = onEvent)
 
-    private fun run(context: Context, device: RelayDevice, wave: File?, keepFile: Boolean = false,
+    fun translate(context: Context, device: RelayDevice, text: String, target: TranslationLanguage,
+        onEvent: (RelayEvent) -> Unit) {
+        val bytes = translationPayload(text, target)
+        if (bytes.size > RELAY_MAX_REQUEST_BYTES) return post(onEvent, RelayEvent.Failed(RelayFailure.TOO_LARGE))
+        run(context, device, null, payload = bytes, onEvent = onEvent)
+    }
+
+    private fun run(context: Context, device: RelayDevice, wave: File?, keepFile: Boolean = false, payload: ByteArray? = null,
         onEvent: (RelayEvent) -> Unit) {
         val app = context.applicationContext
         worker.execute {
             val bytes = try {
-                wave?.readBytes()
+                payload ?: wave?.readBytes()
             } catch (_: Exception) {
                 null
             } finally {

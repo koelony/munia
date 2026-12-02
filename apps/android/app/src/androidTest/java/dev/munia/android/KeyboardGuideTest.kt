@@ -60,7 +60,7 @@ class KeyboardGuideTest {
             assertEquals("Step 1", step(guide, "Enable Munia Keyboard").stateDescription)
             assertEquals("Step 2", step(guide, "Tap the practice field below").stateDescription)
             assertTrue(text(guide, "Enable Munia")!!.isShown)
-            assertNotNull(text(guide, "Translate needs Munia for Mac with translation turned on (coming soon)."))
+            assertNotNull(text(guide, "To translate, pair your Mac over Relay and enable AI polish on the Mac."))
             // The guide teaches the keyboard only: no in-app recording or per-mode guides.
             assertNull(text(guide, "Dictate"))
             assertNull(text(guide, "Open Dictate guide"))
