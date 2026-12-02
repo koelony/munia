@@ -533,14 +533,37 @@ class MainActivity : Activity() {
         val currentTarget = label(preferences.target.title, 18f, brand.slate, strong = true)
         active.addView(currentTarget)
         active.gap(9)
-        val list = card("Languages")
         val languages = preferences.orderedLanguages()
         active.addView(button("Choose default target", Emphasis.PRIMARY) {
             chooseTarget { currentTarget.text = preferences.target.title }
         })
-        languages.forEach { language ->
-            list.gap(7)
-            list.addView(row().apply {
+        page.gap(13)
+        val list = card("Languages")
+        val search = entry("Search languages", false).apply {
+            setSingleLine()
+            inputType = InputType.TYPE_CLASS_TEXT
+            val icon = getDrawable(android.R.drawable.ic_menu_search)?.mutate()?.apply {
+                setTint(brand.soft)
+                setBounds(0, 0, dp(20), dp(20))
+            }
+            setCompoundDrawablesRelative(icon, null, null, null)
+            compoundDrawablePadding = dp(8)
+        }
+        val clear = control("×", Color.TRANSPARENT, brand.slate) { search.text.clear() }.apply {
+            contentDescription = "Clear language search"
+            visibility = View.GONE
+        }
+        list.addView(row().apply {
+            addView(search, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(clear, LinearLayout.LayoutParams(dp(48), dp(48)))
+        })
+        list.gap(7)
+        val status = label("", 14f, brand.soft).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        list.addView(status)
+        val rows = languages.associateWith { language ->
+            row().apply {
                 addView(label(language.title, 15f), LinearLayout.LayoutParams(0, -2, 1f))
                 lateinit var star: Button
                 fun describeBookmark() {
@@ -554,8 +577,24 @@ class MainActivity : Activity() {
                 }
                 describeBookmark()
                 addView(star, LinearLayout.LayoutParams(dp(48), -2))
-            })
+            }.also { list.addView(it, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) }) }
         }
+        fun filter(query: String) {
+            val matches = filterLanguages(languages, query)
+            rows.forEach { (language, row) -> row.visibility = if (language in matches) View.VISIBLE else View.GONE }
+            clear.visibility = if (query.isEmpty()) View.GONE else View.VISIBLE
+            status.text = when (matches.size) {
+                0 -> "No languages match"
+                1 -> "1 language"
+                else -> "${matches.size} languages"
+            }
+        }
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = filter(s.toString())
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+        filter("")
     }
 
     private fun chooseTarget(onChosen: () -> Unit) {
