@@ -2,4 +2,6 @@
     <item name="cursor_left" type="id" />
     <item name="cursor_right" type="id" />
     <item name="delete_word" type="id" />
+    <item name="insert_secondary" type="id" />
+    <item name="enter_tone" type="id" />
 </resources>

@@ -21,7 +21,7 @@ class LetterGesturesTest {
     }
 
     @Test fun aVerticalFlickMayContinueAcrossARow() {
-        assertEquals(LetterGesture.FLICK_DOWN, LetterGesturePath(31f).sample(0f, 25f, 120, outsideRow = true))
+        assertEquals(LetterGesture.FLICK_DOWN, LetterGesturePath(31f).sample(0f, 25f, 120, enteredOtherKey = true))
     }
 
     @Test fun leavingTheCellSidewaysReservesGlideEvenIfTheFingerReturns() {
@@ -29,7 +29,13 @@ class LetterGesturesTest {
         assertEquals(LetterGesture.GLIDE_RESERVED, path.sample(8f, 18f, 70, outsideColumn = true))
         assertEquals(LetterGesture.GLIDE_RESERVED, path.sample(0f, 20f, 120))
         assertEquals(LetterGesture.GLIDE_RESERVED, LetterGesturePath(32f).sample(20f, 27f, 100))
-        assertEquals(LetterGesture.GLIDE_RESERVED, LetterGesturePath(32f).sample(8f, -14f, 100, outsideRow = true))
+        assertEquals(LetterGesture.GLIDE_RESERVED, LetterGesturePath(32f).sample(8f, -14f, 100, enteredOtherKey = true))
+    }
+
+    @Test fun enteringTheRowAboveReservesThePathEvenAfterAValidDownstroke() {
+        val path = LetterGesturePath(32f)
+        assertEquals(LetterGesture.GLIDE_RESERVED, path.sample(0f, -4f, 60, enteredOtherKey = true))
+        assertEquals(LetterGesture.GLIDE_RESERVED, path.sample(0f, 20f, 120))
     }
 
     @Test fun returningAfterSignificantMotionCannotBecomeATapOrAHold() {

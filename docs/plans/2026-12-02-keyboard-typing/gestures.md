@@ -15,13 +15,18 @@ Releasing within the corridor commits that character. A vertical stroke can
 continue across a row boundary in the same column. Moving sideways off the
 starting key, travelling sideways more than 0.6 key widths, or entering a
 different key outside the downward corridor reserves the path for glide.
-Flicking up, rejected diagonals and reserved paths produce no text.
+The reservation lasts until release, even if the finger returns to the
+starting column. Flicking up, rejected diagonals and reserved paths produce
+no text. Overlapping taps are tracked independently. The latest finger owns
+the shared preview.
 
 A 300 ms hold within the jitter tolerance opens the options above the key.
-The secondary character appears first and is selected. Slide left or right
-across the options and release to commit the selection. TalkBack exposes
-the secondary in the key description and opens a selectable list on long
-click. The keyboard keeps the existing Space and Backspace gestures.
+The secondary character appears first and is selected. Selection moves
+relative to the finger position when the popup opens. Release to commit
+the selected option. TalkBack names the secondary and offers a direct
+insertion action as well as the long-click menu. A composing Jyutping key
+offers a separate tone action when its secondary doubles as a tone digit.
+Space and Backspace keep their own gestures.
 
 The classifier receives samples in dp and tracks the starting cell. A future
 glide decoder can take the path when it enters the reserved state and render

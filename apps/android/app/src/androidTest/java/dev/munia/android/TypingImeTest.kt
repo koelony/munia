@@ -1,6 +1,8 @@
 package dev.munia.android
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Rect
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -91,9 +93,100 @@ class TypingImeTest {
 
     @Test fun flickingDownOnWTypesItsDigit() {
         val key = waitForNode("w")
-        assertEquals("w, swipe down for 2", key.contentDescription.toString())
+        assertEquals("w, secondary 2", key.contentDescription.toString())
         flickDown("w")
         assertField(activity.textField, "2")
+    }
+
+    @Test fun overlappingTouchesKeepBothTapsOnDifferentKeysAndOnTheSameKey() {
+        screen.waitForIdle(100, 3000)
+        val a = boundsOf(waitForNode("a"))
+        val s = boundsOf(waitForNode("s"))
+        overlapTaps(a, s)
+        assertField(activity.textField, "as")
+        overlapTaps(a, a)
+        assertField(activity.textField, "asaa")
+    }
+
+    @Test fun cancellingAfterFlickPreviewDoesNotTypeAndReleasesTheKey() {
+        flickDown("w", finish = MotionEvent.ACTION_CANCEL)
+        assertField(activity.textField, "")
+        flickDown("w")
+        assertField(activity.textField, "2")
+    }
+
+    @Test fun flickFromTheVisualGapWorksAtShortHeightInPortraitAndLandscape() {
+        preferences.update { it.copy(height = KeyboardHeight.SHORT) }
+        restartInput()
+        flickDown("w", startAtEdge = true)
+        assertField(activity.textField, "2")
+
+        try {
+            rotate(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
+            flickDown("w", startAtEdge = true)
+            assertField(activity.textField, "22")
+        } finally {
+            rotate(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
+        }
+    }
+
+    @Test fun aTouchCrossingIntoTheRowAboveCannotTurnIntoAFlickDown() {
+        screen.waitForIdle(100, 3000)
+        val bounds = boundsOf(waitForNode("a"))
+        val x = bounds.centerX().toFloat()
+        val y = bounds.top + 2f
+        val dp = context.resources.displayMetrics.density
+        val start = SystemClock.uptimeMillis()
+        inject(start, MotionEvent.ACTION_DOWN, x, y)
+        inject(start, MotionEvent.ACTION_MOVE, x, y - 8 * dp)
+        inject(start, MotionEvent.ACTION_MOVE, x, y + 21 * dp)
+        inject(start, MotionEvent.ACTION_UP, x, y + 21 * dp)
+        tapLabel("a")
+        assertField(activity.textField, "a")
+    }
+
+    @Test fun numberRowTapsCommitACompleteCandidateOrRawCodeFirst() {
+        preferences.update { it.copy(numberRow = true) }
+        restartInput()
+        chooseLayout("粵拼")
+        type("ngodei")
+        val digit = boundsOf(waitForNode("2"))
+        tap(digit.centerX(), digit.centerY())
+        assertField(activity.textField, "我哋2")
+        type("zq")
+        screen.waitForIdle(100, 3000)
+        val rawDigit = boundsOf(waitForNode("2"))
+        tap(rawDigit.centerX(), rawDigit.centerY())
+        assertField(activity.textField, "我哋2zq2")
+    }
+
+    @Test fun accessibilityExposesAnInsertionActionAndSeparateJyutpingTone() {
+        val a = waitForNode("a")
+        val atSign = a.actionList.single { it.label?.toString() == "Insert At sign" }
+        assertEquals("a, secondary At sign", a.contentDescription.toString())
+        assertTrue(a.performAction(atSign.id))
+        assertField(activity.textField, "@")
+        chooseLayout("粵拼")
+        assertTrue(waitForNode("t").actionList.none { it.id == R.id.enter_tone })
+        type("ngo")
+        val t = waitForNode("t")
+        assertTrue(t.actionList.any { it.id == R.id.enter_tone && it.label?.toString() == "Enter tone 5" })
+        assertTrue(t.performAction(R.id.enter_tone))
+        assertTrue(waitForNode("t").performAction(R.id.insert_secondary))
+        assertField(activity.textField, "@我5")
+    }
+
+    @Test fun zeroRemainsCentredInADecimalField() {
+        instrumentation.runOnMainSync {
+            assertTrue(activity.decimalField.requestFocus())
+            activity.window.insetsController?.show(WindowInsets.Type.ime())
+        }
+        waitForNode(context.getString(R.string.keyboard_number_pad))
+        val zero = boundsOf(waitForNode("0"))
+        assertEquals(boundsOf(waitForNode("2")).centerX(), zero.centerX())
+        tap(zero.centerX() - zero.width(), zero.centerY())
+        tap(zero.centerX(), zero.centerY())
+        assertField(activity.decimalField, "0")
     }
 
     @Test fun jyutpingFlickCommitsTheCandidateThenFullWidthPunctuation() {
@@ -108,16 +201,21 @@ class TypingImeTest {
         assertField(activity.textField, "2")
     }
 
+    @Test fun aSmallMovementAfterTheHoldKeepsTheFirstOption() {
+        holdLabel("e", slideDp = 7)
+        assertField(activity.textField, "3")
+        holdLabel("e", slideDp = 25)
+        assertField(activity.textField, "3é")
+    }
+
     @Test fun theSwipeTipSkipsPrivateFieldsAndHidesWhenIncognitoStarts() {
         waitForNode("Dismiss swipe tip")
-        tapLabel("English ▾")
-        tapLabel("Incognito typing")
+        toggleIncognito()
         try {
             screen.waitForIdle(100, 3000)
             assertNull(findNode("Dismiss swipe tip"))
         } finally {
-            tapLabel("English ▾")
-            tapLabel("Incognito typing")
+            toggleIncognito()
         }
         waitForNode("Dismiss swipe tip")
         tapField(activity.noLearningField)
@@ -287,6 +385,24 @@ class TypingImeTest {
         for (letter in text) tapLabel(if (letter == ' ') "Space" else letter.toString())
     }
 
+    private fun toggleIncognito() {
+        tapVisibleKey("English ▾")
+        val picker = waitForNode("Android keyboard picker")
+        if (findNode("Incognito typing") == null) {
+            var menu = picker.parent
+            while (menu != null && !menu.isScrollable) menu = menu.parent
+            assertTrue("The layout menu must scroll to its privacy controls",
+                menu?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == true)
+        }
+        tapLabel("Incognito typing")
+    }
+
+    private fun tapVisibleKey(label: String) {
+        screen.waitForIdle(100, 3000)
+        val bounds = boundsOf(waitForNode(label))
+        tap(bounds.centerX(), bounds.centerY())
+    }
+
     private fun tapLabel(label: String) {
         val node = waitForNode(label)
         // Use the control's click action when available. Gesture tests still inject
@@ -299,11 +415,31 @@ class TypingImeTest {
         tap(bounds.centerX(), bounds.centerY())
     }
 
-    private fun flickDown(label: String) {
+    private fun restartInput() {
+        instrumentation.runOnMainSync {
+            activity.getSystemService(InputMethodManager::class.java).restartInput(activity.textField)
+        }
+        screen.waitForIdle(100, 3000)
+    }
+
+    private fun rotate(request: Int, orientation: Int) {
+        instrumentation.runOnMainSync { activity.requestedOrientation = request }
+        repeat(60) {
+            if (activity.resources.configuration.orientation == orientation) {
+                instrumentation.runOnMainSync { activity.window.insetsController?.show(WindowInsets.Type.ime()) }
+                screen.waitForIdle(100, 3000)
+                return
+            }
+            SystemClock.sleep(50)
+        }
+        error("Editor did not rotate to orientation $orientation")
+    }
+
+    private fun flickDown(label: String, startAtEdge: Boolean = false, finish: Int = MotionEvent.ACTION_UP) {
         waitForNode(label)
         screen.waitForIdle(100, 3000)
         val bounds = boundsOf(waitForNode(label))
-        val x = bounds.centerX().toFloat()
+        val x = if (startAtEdge) bounds.left + 1f else bounds.centerX().toFloat()
         val y = bounds.centerY().toFloat()
         val distance = 23 * context.resources.displayMetrics.density
         val start = SystemClock.uptimeMillis()
@@ -312,10 +448,10 @@ class TypingImeTest {
             SystemClock.sleep(12)
             inject(start, MotionEvent.ACTION_MOVE, x, y + distance * step / 5)
         }
-        inject(start, MotionEvent.ACTION_UP, x, y + distance)
+        inject(start, finish, x, y + distance)
     }
 
-    private fun holdLabel(label: String) {
+    private fun holdLabel(label: String, slideDp: Int = 0) {
         waitForNode(label)
         screen.waitForIdle(100, 3000)
         val bounds = boundsOf(waitForNode(label))
@@ -323,8 +459,10 @@ class TypingImeTest {
         val y = bounds.centerY().toFloat()
         val start = SystemClock.uptimeMillis()
         inject(start, MotionEvent.ACTION_DOWN, x, y)
-        SystemClock.sleep(650)
-        inject(start, MotionEvent.ACTION_UP, x, y)
+        SystemClock.sleep(440)
+        val endX = x + slideDp * context.resources.displayMetrics.density
+        if (slideDp != 0) inject(start, MotionEvent.ACTION_MOVE, endX, y)
+        inject(start, MotionEvent.ACTION_UP, endX, y)
     }
 
     private fun tapField(field: EditText) {
@@ -337,6 +475,44 @@ class TypingImeTest {
         val start = SystemClock.uptimeMillis()
         inject(start, MotionEvent.ACTION_DOWN, x.toFloat(), y.toFloat())
         inject(start, MotionEvent.ACTION_UP, x.toFloat(), y.toFloat())
+    }
+
+    private fun overlapTaps(first: Rect, second: Rect) {
+        val start = SystemClock.uptimeMillis()
+        val a = Finger(0, first.centerX().toFloat(), first.centerY().toFloat())
+        val b = Finger(1, second.centerX().toFloat(), second.centerY().toFloat())
+        injectPointers(start, MotionEvent.ACTION_DOWN, a)
+        injectPointers(start, MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), a, b)
+        injectPointers(start, MotionEvent.ACTION_POINTER_UP, a, b)
+        injectPointers(start, MotionEvent.ACTION_UP, b)
+    }
+
+    private data class Finger(val id: Int, val x: Float, val y: Float)
+
+    private fun injectPointers(start: Long, action: Int, vararg fingers: Finger) {
+        val properties = fingers.map { finger ->
+            MotionEvent.PointerProperties().apply {
+                id = finger.id
+                toolType = MotionEvent.TOOL_TYPE_FINGER
+            }
+        }.toTypedArray()
+        val coordinates = fingers.map { finger ->
+            MotionEvent.PointerCoords().apply {
+                x = finger.x
+                y = finger.y
+                pressure = 1f
+                size = 1f
+            }
+        }.toTypedArray()
+        val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, fingers.size, properties,
+            coordinates, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+        try {
+            // Queue a short tap sequence without waiting for each preview window to draw.
+            val waitForCompletion = action == MotionEvent.ACTION_UP
+            assertTrue("Android rejected the multi-touch event", screen.injectInputEvent(event, waitForCompletion))
+        } finally {
+            event.recycle()
+        }
     }
 
     private fun inject(start: Long, action: Int, x: Float, y: Float) {
@@ -374,7 +550,7 @@ class TypingImeTest {
     private fun findNode(node: AccessibilityNodeInfo, label: String): AccessibilityNodeInfo? {
         if (node.packageName?.toString() == context.packageName && node.isVisibleToUser &&
             (node.text?.toString() == label || node.contentDescription?.toString() == label ||
-                node.contentDescription?.toString()?.startsWith("$label, swipe down for ") == true)
+                node.contentDescription?.toString()?.startsWith("$label, secondary ") == true)
         ) {
             if (!boundsOf(node).isEmpty) return node
         }
