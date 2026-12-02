@@ -64,6 +64,13 @@ internal enum class RelayFailure(val kind: String) {
         OTHER -> "Relay failed"
     }
 
+    fun advice(context: android.content.Context, device: RelayDevice): String {
+        if (this != UNREACHABLE && this != TIMEOUT && this != NETWORK) return advice(device.locator)
+        val state = TailnetState.detect(context)
+        return listOfNotNull(state.hint, RESCAN_TAILNET.takeUnless { device.hasTailnet },
+            "Check that Munia Relay is running on the Mac.").joinToString(" ")
+    }
+
     fun advice(locator: String): String = when (this) {
         NOT_APPROVED -> "Scan the Mac's current Relay code to request approval, or approve this phone's Endpoint ID under Advanced."
         UNREACHABLE -> "Check that the phone and Mac are on the same Wi-Fi or both on Tailscale, and that Munia Relay is running at $locator."
