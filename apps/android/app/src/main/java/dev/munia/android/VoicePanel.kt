@@ -194,7 +194,7 @@ internal class VoicePanel(
     private fun startRecording(choice: VoiceMode) {
         if (capture.active || sending) return
         val setup = SpeechSetup(context)
-        if (choice == VoiceMode.DICTATE && openSetup != null) {
+        if ((choice == VoiceMode.DICTATE || setup.backend == SpeechBackend.RELAY) && openSetup != null) {
             // The keyboard only records when the speech can go somewhere; say why it can't.
             setupProblem(setup)?.let { (title, advice) ->
                 MuniaLog.i("Dictate blocked in keyboard: backend=${setup.backend} reason=\"$title\"")
@@ -204,8 +204,9 @@ internal class VoicePanel(
             }
         }
         beforeStart()
-        val language = preferences.target.title
-        val relay = setup.relay.takeIf { choice == VoiceMode.DICTATE && setup.backend == SpeechBackend.RELAY }
+        val selected = preferences.target
+        val language = selected.title
+        val relay = setup.relay.takeIf { setup.backend == SpeechBackend.RELAY }
         val unavailable = if (choice == VoiceMode.TRANSLATE) "Translation is not connected yet."
             else setup.backend.unavailable
         val limit = if (relay != null) ChunkPolicy.MAX_RECORDING_SECONDS else RECORDING_LIMIT_SECONDS
@@ -241,7 +242,8 @@ internal class VoicePanel(
             transcript.clear()
             insertedAny = false
             recordedMs = 0
-            val session = RelayDictation(context, relay, dictationListener(relay, token, dictating))
+            val translation = if (choice == VoiceMode.TRANSLATE) TranslationTake(selected) else null
+            val session = RelayDictation(context, relay, dictationListener(relay, token, dictating, translation))
             dictation = session
             capture.start(limit, Chunker(), { piece ->
                 recordedMs = piece.endMs
@@ -252,8 +254,8 @@ internal class VoicePanel(
                     { take ->
                         MuniaLog.i("Take finished: ${take.milliseconds} ms in chunks, lowInput=${take.lowInput}")
                         sending = true
+                        busy(context.getString(R.string.relay_finishing))
                         session.recordingEnded()
-                        if (sending) busy(context.getString(R.string.relay_finishing))
                     },
                     {
                         MuniaLog.i("Take failed: ${it.javaClass.simpleName}")
@@ -282,7 +284,7 @@ internal class VoicePanel(
     }
 
     /** Shows chunk progress while recording and commits each session's text when it is ready. */
-    private fun dictationListener(device: RelayDevice, token: Int, dictating: String) = object : RelayDictation.Listener {
+    private fun dictationListener(device: RelayDevice, token: Int, dictating: String, translation: TranslationTake?) = object : RelayDictation.Listener {
         override fun progress(done: Int, pending: Int) {
             if (token != job) return
             val line = when {
@@ -303,6 +305,38 @@ internal class VoicePanel(
 
         override fun commit(text: String, gaps: List<Pair<ChunkSpan, RelayFailure>>, last: Boolean) {
             if (token != job) return
+            if (translation != null) {
+                val source = translation.accept(text, gaps.firstOrNull()?.second, last) ?: return
+                dictation = null
+                val failure = translation.failure
+                if (failure != null || source.isBlank()) {
+                    sending = false
+                    idle(failure?.title() ?: "No speech recognised", failure?.advice(device.locator)
+                        ?: "The Mac returned no text.", error = failure != null)
+                    return
+                }
+                busy("Translating to ${translation.target.title}…")
+                RelayClient.translate(context, device, source, translation.target) { event ->
+                    if (token != job) return@translate
+                    when (event) {
+                        is RelayEvent.Transcript -> {
+                            sending = false
+                            if (event.text.isBlank()) idle("Translation failed", "The Mac returned no text.", error = true)
+                            else if (insert == null) idle("Translated", event.text, transcript = true)
+                            else if (insert.invoke(event.text)) idle("Inserted", "Translated to ${translation.target.title}.")
+                            else idle("Translated", "The text field closed, so nothing was inserted.")
+                        }
+                        is RelayEvent.Failed -> {
+                            sending = false
+                            if (event.failure == RelayFailure.HOST_FAILED) idle("Translation failed",
+                                "Check the Mac's AI preset and that its Relay Host supports translation.", error = true)
+                            else idle(event.failure.title(), event.failure.advice(device.locator), error = true)
+                        }
+                        else -> Unit
+                    }
+                }
+                return
+            }
             val inserted = text.isNotBlank() && insert?.invoke(text) == true
             if (inserted) insertedAny = true
             if (text.isNotBlank() && insert == null) transcript.add(text)
