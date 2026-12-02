@@ -493,6 +493,44 @@ fn load_or_create_identity(path: &Path) -> Result<SecretKey> {
     }
 }
 
+enum Request<'a> {
+    Speech(&'a [u8]),
+    Translate { text: String, target: String },
+}
+
+fn parse_request(payload: &[u8]) -> Result<Request<'_>, HandlerError> {
+    if payload.starts_with(b"RIFF") {
+        return canonical_pcm(payload)
+            .map(Request::Speech)
+            .ok_or(HandlerError);
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Translation {
+        v: u8,
+        kind: String,
+        text: String,
+        target: String,
+    }
+    if payload.len() > 1024 * 1024 {
+        return Err(HandlerError);
+    }
+    let req: Translation = serde_json::from_slice(payload).map_err(|_| HandlerError)?;
+    if req.v != 1 || req.kind != "translate" || req.text.trim().is_empty() {
+        return Err(HandlerError);
+    }
+    let target = crate::storage::normalize_translation_code(match req.target.as_str() {
+        "yue-Hant-HK" => "zh-Hant-HK",
+        "zh-Hant" => "zh-Hant-TW",
+        code => code,
+    })
+    .ok_or(HandlerError)?;
+    Ok(Request::Translate {
+        text: req.text,
+        target,
+    })
+}
+
 async fn bind_host(
     data_dir: &Path,
     settings: &Settings,
@@ -541,22 +579,33 @@ async fn bind_host(
         host: node.addr().id,
         pairing,
     };
+    let config = Arc::new(config.clone());
+    let store = Arc::new(crate::llm::language_library::store::LibraryStore::in_app_data(data_dir));
     let admission = Arc::clone(&admitted);
     let host = node.serve_with_pairing(admitted, router, move |peer, wav| {
         let admission = Arc::clone(&admission);
+        let config = config.clone();
+        let store = store.clone();
         let speech = Arc::clone(&speech);
         let jobs = Arc::clone(&jobs);
         let stt_config = Arc::clone(&stt_config);
         let inference = Arc::clone(&inference);
         let client = client.clone();
         async move {
-            let pcm = canonical_pcm(&wav).ok_or(HandlerError)?;
+            let request = parse_request(&wav)?;
             let _job = jobs.try_acquire().map_err(|_| HandlerError)?;
             let _permit = inference.acquire().await.map_err(|_| HandlerError)?;
             // Check again after waiting for inference. An already-open session may have been removed.
             if !admission.read().is_ok_and(|clients| clients.contains(&peer)) {
                 return Err(HandlerError);
             }
+            let pcm = match request {
+                Request::Speech(pcm) => pcm,
+                Request::Translate { text, target } => {
+                    return tokio::time::timeout(SPEECH_JOB_TIMEOUT, crate::pipeline::relay_translate(&config, &store, client, &text, target))
+                        .await.map_err(|_| HandlerError)?.map(String::into_bytes).ok_or(HandlerError);
+                }
+            };
             let probe = UploadProbe::default();
             let mut provider = WhisperCompatProvider::with_client((*speech).clone(), client)
                 .with_relay_timeout(SPEECH_HTTP_TIMEOUT);
@@ -634,6 +683,26 @@ mod tests {
         }
     }
 
+    #[test]
+    fn route_audio_and_translation() {
+        assert!(matches!(
+            parse_request(&synthetic_chunk(8)),
+            Ok(Request::Speech(_))
+        ));
+        let valid = br#"{"v":1,"kind":"translate","text":"hello","target":"yue-Hant-HK"}"#;
+        assert!(
+            matches!(parse_request(valid), Ok(Request::Translate {target, ..}) if target == "zh-Hant-HK")
+        );
+        for invalid in [b"RIFF".as_slice(), b"{}", &[0xff], &vec![0; 1048577]] {
+            assert!(parse_request(invalid).is_err());
+        }
+        for (field, value) in [("kind", "other"), ("text", " "), ("target", "unknown")] {
+            let mut req: serde_json::Value = serde_json::from_slice(valid).unwrap();
+            req[field] = value.into();
+            assert!(parse_request(&serde_json::to_vec(&req).unwrap()).is_err());
+        }
+    }
+
     // This uses the Mac's own Wi-Fi IP for iroh and a separate loopback-only HTTP stub for speech.
     #[tokio::test]
     #[ignore = "requires MUNIA_TEST_LAN_IP pointing to this Mac’s private Wi-Fi interface"]
@@ -647,7 +716,12 @@ mod tests {
         let mut preset =
             SpeechPreset::server("relay-local-test", "Local stub", &stub_url, "test-only");
         preset.language = "en".to_string();
+        let ai =
+            crate::storage::AiPreset::server("relay-ai-test", "AI stub", &stub_url, "test-chat");
         let config = AppConfig {
+            polish_enabled: true,
+            active_ai_preset_id: ai.id.clone(),
+            ai_presets: vec![ai],
             active_speech_preset_id: preset.id.clone(),
             speech_presets: vec![preset],
             ..AppConfig::default()
@@ -733,6 +807,48 @@ mod tests {
             let mut overlapping = received[2..].to_vec();
             overlapping.sort_unstable();
             assert_eq!(overlapping, [28, 30]);
+            let deadline = std::time::Instant::now() + Duration::from_secs(15);
+            let (mut stream, _) = loop {
+                assert!(std::time::Instant::now() < deadline);
+                match stub.accept() {
+                    Ok(pair) => break pair,
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(5))
+                    }
+                    Err(e) => panic!("{e}"),
+                }
+            };
+            stream.set_nonblocking(false).unwrap();
+            let mut reader = BufReader::new(&mut stream);
+            let mut headers = String::new();
+            while !headers.ends_with("\r\n\r\n") {
+                assert!(reader.read_line(&mut headers).unwrap() > 0);
+            }
+            assert!(headers.starts_with("POST /v1/chat/completions "));
+            let length = headers
+                .to_lowercase()
+                .lines()
+                .find_map(|l| {
+                    l.strip_prefix("content-length: ")
+                        .map(|n| n.parse::<usize>().unwrap())
+                })
+                .unwrap();
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            let req: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(req["model"], "test-chat");
+            assert!(req["messages"][1]["content"]
+                .as_str()
+                .unwrap()
+                .contains("Good morning"));
+            let reply = r#"{"choices":[{"message":{"content":"Bonjour"}}]}"#;
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                reply.len(),
+                reply
+            )
+            .unwrap();
             stub
         });
         let wav_28 = synthetic_chunk(28);
@@ -748,6 +864,13 @@ mod tests {
         assert_eq!(first.unwrap(), transcript_28);
         assert_eq!(second_reply.unwrap(), transcript_30);
         drop(second);
+        assert_eq!(
+            session
+                .request(br#"{"v":1,"kind":"translate","text":"Good morning","target":"fr"}"#)
+                .await
+                .unwrap(),
+            b"Bonjour"
+        );
         let stub = reply.await.unwrap();
 
         {

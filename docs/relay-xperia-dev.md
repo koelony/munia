@@ -4,8 +4,15 @@ The isolated **Munia Dev Relay.app** uses bundle ID `dev.oratype.mac.relay-dev`,
 own app data directory, and the `Munia Dev Relay` Keychain service. It accepts
 explicitly approved device Endpoint IDs over direct LAN QUIC. The Host uses the
 copied active OpenAI-compatible PC **Speech** preset, language hint and existing
-Munia speech provider. The response is the Speech transcript. The copied AI Polish preset remains
-available in Settings and is outside the Relay request path.
+Munia speech provider. The response is the Speech transcript. For Translate the phone collects all chunk transcripts in recording order, then sends one
+UTF-8 JSON request, for example `{"v":1,"kind":"translate","text":"Good morning","target":"fr"}`.
+The host returns raw translated UTF-8 text. Source language is inferred. Version 1 accepts
+only these four fields and a nonblank transcript. The frame limit is 1 MiB. Android's
+`yue-Hant-HK` and `zh-Hant` select desktop profiles `zh-Hant-HK` and `zh-Hant-TW`.
+RIFF requests continue to use the existing Speech handler. Both operations share admission
+and inference limits. An invalid request, disabled AI polish or failed provider returns a
+Relay handler failure. The host uses the AI preset and translation settings loaded when the
+listener starts. Restart the listener after changing them.
 
 ## Build and open
 
