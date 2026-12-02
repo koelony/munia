@@ -20,6 +20,9 @@ class ImeTestActivity : Activity() {
     lateinit var noLearningField: EditText
         private set
 
+    lateinit var decimalField: EditText
+        private set
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val fields = LinearLayout(this).apply {
@@ -32,6 +35,8 @@ class ImeTestActivity : Activity() {
         noLearningField = field("Private practice", InputType.TYPE_CLASS_TEXT).apply {
             imeOptions = imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         }.also(fields::addView)
+        decimalField = field("Decimal practice", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+            .also(fields::addView)
         setContentView(fields)
         textField.requestFocus()
     }

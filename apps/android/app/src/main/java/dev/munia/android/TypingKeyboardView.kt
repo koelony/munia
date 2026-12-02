@@ -2,8 +2,11 @@ package dev.munia.android
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.Bundle
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.LinearLayout
 
@@ -25,16 +28,16 @@ internal class TypingKeyboardView(
     private val rememberEmoji: (String) -> Unit,
 ) : LinearLayout(context) {
     private val popups = KeyboardKeyPopups(context)
-    private data class LetterKey(val key: Button, val letter: String, val secondary: String?, val tone: Char?)
+    private data class LetterKey(val key: Button, val letter: String, val secondary: String?)
     private val letters = mutableListOf<LetterKey>()
     private var shiftKey: Button? = null
     private val editor = state.editor
     private val chinese = state.mode == KeyboardMode.CHINESE
     private val shape = chinese && state.chineseLayout != ChineseLayout.JYUTPING
     private val showAccents = !chinese && editor?.kind == EditorKind.TEXT
-
     init {
         orientation = VERTICAL
+        isMotionEventSplittingEnabled = true
         when {
             editor?.canEdit != true -> Unit
             state.page == KeyboardPage.EMOJI -> addEmoji(state.pageBeforeEmoji)
@@ -47,12 +50,12 @@ internal class TypingKeyboardView(
     }
 
     fun showShift(shift: Shift) {
-        for ((key, letter, secondary, tone) in letters) {
+        for ((key, letter, secondary) in letters) {
             val latin = shift.letter(letter)
             val radical = CangjieKeys.radical(letter.first())
             key.text = if (shape) smallKeyLabel(radical.toString(), latin) else latin
-            val label = if (shape) KeyboardDescriptions.radical(radical, latin) else KeyboardDescriptions.letter(latin, tone)
-            val description = if (secondary == null) label else "$label, swipe down for $secondary"
+            val label = if (shape) KeyboardDescriptions.radical(radical, latin) else latin
+            val description = KeyboardDescriptions.letter(label, secondary)
             key.contentDescription = if (shape) cantonesePrefix(description, 1) else description
         }
         shiftKey?.apply {
@@ -164,7 +167,9 @@ internal class TypingKeyboardView(
     }
 
     private fun literalRow(symbols: List<String>) = TouchKeyRow(context, size.row).apply {
-        for (symbol in symbols.filter(String::isNotEmpty)) addKey(textKey(symbol))
+        for (symbol in symbols) {
+            addKey(if (symbol.isEmpty()) View(context).apply { inaccessibleDecoration() } else textKey(symbol))
+        }
     }
 
     private fun pageKey(label: String, description: String, page: KeyboardPage): Button =
@@ -211,7 +216,8 @@ internal class TypingKeyboardView(
             key.isSingleLine = false
             key.maxLines = 2
         }
-        letters.add(LetterKey(key, lower, secondary, tone.takeIf { toneHints }))
+        letters.add(LetterKey(key, lower, secondary))
+        if (secondary != null) addSecondaryActions(key, secondary, tone)
         val accents = if (showAccents) when (letter) {
             'a' -> "áàâäãå"
             'e' -> "éèêë"
@@ -226,7 +232,7 @@ internal class TypingKeyboardView(
                 if (shape && letter == 'x' && shapeWildcard) add("*")
                 for (accent in accents) add(input.shift.letter(accent.toString()))
             }
-        }) { option, flick ->
+        }, isOnAnotherKey = { x, y -> isOnAnotherKey(key, x, y) }) { option, flick ->
             if (isCurrent()) {
                 feedback.tap(key)
                 if (!flick && (shape && option == "*" || tone?.toString() == option && input.isComposing)) {
@@ -237,6 +243,52 @@ internal class TypingKeyboardView(
             }
         }
         return key
+    }
+
+    private fun isOnAnotherKey(key: Button, localX: Float, localY: Float): Boolean {
+        val startRow = key.parent as? ViewGroup ?: return false
+        val x = startRow.left + key.left + localX
+        val y = startRow.top + key.top + localY
+        for (index in 0 until childCount) {
+            val row = getChildAt(index) as? ViewGroup ?: continue
+            if (y < row.top || y >= row.bottom || x < row.left || x >= row.right) continue
+            for (column in 0 until row.childCount) {
+                val cell = row.getChildAt(column)
+                if (cell.isClickable && x >= row.left + cell.left && x < row.left + cell.right) {
+                    return cell !== key
+                }
+            }
+        }
+        return false
+    }
+
+    private fun addSecondaryActions(key: Button, secondary: String, tone: Char?) {
+        val literal = AccessibilityNodeInfo.AccessibilityAction(
+            R.id.insert_secondary,
+            context.getString(R.string.keyboard_insert_secondary, KeyboardDescriptions.symbol(secondary)),
+        )
+        val enterTone = tone?.let {
+            AccessibilityNodeInfo.AccessibilityAction(R.id.enter_tone,
+                context.getString(R.string.keyboard_enter_tone, it.toString()))
+        }
+        key.accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.addAction(literal)
+                if (enterTone != null && input.isComposing) info.addAction(enterTone)
+            }
+
+            override fun performAccessibilityAction(host: View, action: Int, args: Bundle?): Boolean {
+                if (isCurrent() && (action == literal.id ||
+                        enterTone != null && action == enterTone.id && input.isComposing)
+                ) {
+                    feedback.tap(key)
+                    if (action == literal.id) input.commit(secondary) else input.code(secondary, letter = false)
+                    return true
+                }
+                return super.performAccessibilityAction(host, action, args)
+            }
+        }
     }
 
     private fun key(text: String, button: Button = Button(context), action: () -> Unit) =
