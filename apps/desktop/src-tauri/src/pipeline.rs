@@ -475,6 +475,56 @@ fn polish_request(
     }
 }
 
+/// Translate an admitted phone's transcript with the desktop language profile and AI preset.
+#[cfg(feature = "relay-dev")]
+pub(crate) async fn relay_translate(
+    config: &storage::AppConfig,
+    store: &llm::language_library::store::LibraryStore,
+    client: reqwest::Client,
+    text: &str,
+    target: String,
+) -> Option<String> {
+    use crate::voice_intent::{VoiceIntent, VoiceIntentKind, VoiceOutputPlacement};
+    if !config.polish_enabled {
+        return None;
+    }
+    let intent = VoiceIntent::from_parts(
+        VoiceIntentKind::TranslateInsert,
+        VoiceOutputPlacement::InsertAtCursor,
+        1.0,
+        None,
+        None,
+        None,
+        None,
+    )
+    .ok()?;
+    let language = language_parts(config, Some(store), true, &target, false, text, None);
+    let context = app_detector::types::ContextProfile::general_native();
+    let scene = storage::automatic_scene_prompt(config, context.family, None).unwrap_or_default();
+    let preset = request_ai_preset(config, true, &target);
+    let secret = resolve_llm_preset_secret(&preset.id, &SystemCredentialVault).ok()?;
+    let settings = llm::builtin::llm_config(preset, secret).await.ok()?;
+    let req = polish_request(
+        config,
+        context.summary(),
+        scene,
+        vec![],
+        vec![],
+        text,
+        language,
+        true,
+        target,
+        None,
+        &intent,
+        None,
+    );
+    let response = llm::create_provider(Some(client))
+        .polish(&settings, &req, None)
+        .await
+        .ok()?;
+    (!response.polished_text.trim().is_empty()).then_some(response.polished_text)
+}
+
 /// Plan `cursor-context`: the read started at recording start, or `None` when there was none, it
 /// failed, or it is still waiting on a hung app after the recording (polish does not wait more
 /// than half a second for it).
