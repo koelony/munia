@@ -84,7 +84,7 @@ internal object RelayClient {
             post(onEvent, RelayEvent.Connecting)
             var handle = 0L
             val event = try {
-                handle = RelayNative.open(PhoneIdentity.seed(app), device.hostEndpointId, device.locator)
+                handle = RelayNative.open(PhoneIdentity.seed(app), device.hostEndpointId, device.nativeLocators)
                 val path = RelayNative.path(handle)
                 if (bytes == null) RelayEvent.Connected(path) else {
                     post(onEvent, RelayEvent.Sending)

@@ -341,7 +341,7 @@ internal class VoicePanel(
             if (inserted) insertedAny = true
             if (text.isNotBlank() && insert == null) transcript.add(text)
             gaps.firstOrNull { it.second == RelayFailure.NOT_APPROVED }?.let { remember(device, RelayCheck(it.second, "")) }
-            if (text.isNotBlank()) remember(device, RelayCheck(null, "direct"))
+            if (text.isNotBlank()) remember(device, RelayCheck(null, "unknown"))
             MuniaLog.i("Dictation commit: ${text.length} chars, gaps=${gaps.size}, last=$last, inserted=$inserted")
             val gapNote = gaps.takeIf { it.isNotEmpty() }?.let { list ->
                 "Couldn't transcribe ${list.joinToString { it.first.label() }}: ${list.first().second.title()}."

@@ -33,7 +33,7 @@ internal object RelayPairingTransport : PairingTransport {
         Thread({
             var handle = 0L
             val outcome = try {
-                handle = RelayNative.pairOpen(cancel, phoneSeed, device.hostEndpointId, device.locator, body)
+                handle = RelayNative.pairOpen(cancel, phoneSeed, device.hostEndpointId, device.nativeLocators, body)
                 main.post { if (!cancelled.get()) onSent() }
                 PairingOutcome.Replied(statusOf(RelayNative.pairAwait(handle)))
             } catch (error: RelayException) {

@@ -6,10 +6,10 @@
 //! (1..=1024) followed by that many bytes of UTF-8 JSON. Kotlin builds the request and parses the
 //! reply, so this module only moves bytes. The token is never logged.
 
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use iroh::{
-    Endpoint, EndpointAddr, EndpointId, SecretKey,
+    Endpoint, EndpointAddr, SecretKey,
     endpoint::{Connection, RecvStream},
 };
 use tokio::{sync::Notify, time::timeout};
@@ -76,8 +76,7 @@ async fn cancellable<T>(
 pub fn open(
     cancel: Arc<Notify>,
     key: SecretKey,
-    host: EndpointId,
-    locator: SocketAddr,
+    peer: EndpointAddr,
     request: &[u8],
 ) -> Result<Pairing, Failure> {
     let request = frame(request)?;
@@ -86,11 +85,10 @@ pub fn open(
         .build()
         .map_err(|error| Failure::new("internal", error))?;
     let mut pairing = Pairing { runtime, endpoint: None, conn: None, recv: None, cancel };
-    let endpoint = pairing.runtime.block_on(crate::speech::bind(key, locator))?;
+    let endpoint = pairing.runtime.block_on(crate::speech::bind(key))?;
     pairing.endpoint = Some(endpoint.clone());
     let cancel = pairing.cancel.clone();
     let (conn, recv) = pairing.runtime.block_on(cancellable(&cancel, async {
-        let peer = EndpointAddr::new(host).with_ip_addr(locator);
         let conn = timeout(CONNECT_TIMEOUT, endpoint.connect(peer, ALPN))
             .await
             .map_err(|_| Failure::new("timeout", "pairing connect timed out"))?
