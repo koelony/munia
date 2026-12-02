@@ -100,6 +100,7 @@ internal object RelayClient {
                     )
                 } else RelayNative.open(PhoneIdentity.seed(app), device.hostEndpointId, device.nativeLocators)
                 val path = RelayNative.path(handle)
+                if (BuildConfig.DEBUG) AccountPresence.observed(app, path)
                 if (bytes == null) {
                     // Older hosts reject this optional request after successful admission.
                     val updated = if (device.locator.startsWith("https://")) null else try {

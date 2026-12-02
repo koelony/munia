@@ -2,388 +2,556 @@ package dev.munia.android
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Context
+import android.graphics.Color
 import android.os.Bundle
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import android.text.InputType
+import android.text.format.DateUtils
 import android.util.Base64
+import android.view.Gravity
+import android.view.View
+import android.view.WindowInsets
 import android.widget.*
-import java.net.HttpURLConnection
 import java.net.URI
-import java.security.KeyStore
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
 import org.json.JSONObject
 
 internal class AccountActivity : Activity() {
-    private val prefs by lazy { getSharedPreferences("account-dev", MODE_PRIVATE) }
-    private val api
-        get() = prefs.getString("api", "http://10.0.2.2:8787")!!
-
-    private val relay
-        get() = prefs.getString("relay", "https://10.0.2.2:8443")!!
+    private val service by lazy { AccountService(this) }
+    private val prefs
+        get() = service.prefs
 
     private lateinit var page: LinearLayout
+    private lateinit var body: LinearLayout
+    private lateinit var scroll: ScrollView
     private var advanced = false
+    private var showInactive = false
     private var busy = false
-
-    private fun encode(bytes: ByteArray) = Base64.encodeToString(bytes, Base64.NO_WRAP)
-
-    private fun decode(text: String) = Base64.decode(text, Base64.DEFAULT)
-
-    private fun cipher(): Pair<Cipher, SecretKey> {
-        val alias = "munia-account-dev"
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        val key =
-            store.getKey(alias, null) as? SecretKey
-                ?: KeyGenerator.getInstance("AES", "AndroidKeyStore").run {
-                    init(
-                        KeyGenParameterSpec.Builder(
-                                alias,
-                                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-                            )
-                            .setBlockModes("GCM")
-                            .setEncryptionPaddings("NoPadding")
-                            .build()
-                    )
-                    generateKey()
-                }
-        return Cipher.getInstance("AES/GCM/NoPadding") to key
-    }
-
-    private fun rpc(
-        method: String,
-        body: JSONObject = JSONObject(),
-        auth: Boolean = true,
-    ): JSONObject {
-        val conn = URI("$api/koel.cloud.v1.$method").toURL().openConnection() as HttpURLConnection
-        try {
-            conn.instanceFollowRedirects = false
-            conn.requestMethod = "POST"
-            conn.connectTimeout = 5000
-            conn.readTimeout = 5000
-            conn.doOutput = true
-            conn.setRequestProperty("Content-Type", "application/json")
-            if (auth) {
-                val (c, key) = cipher()
-                c.init(
-                    Cipher.DECRYPT_MODE,
-                    key,
-                    GCMParameterSpec(128, decode(prefs.getString("iv", "")!!)),
-                )
-                conn.setRequestProperty(
-                    "Authorization",
-                    "Bearer " +
-                        String(c.doFinal(decode(prefs.getString("token", "")!!)), Charsets.UTF_8),
-                )
-            }
-            conn.outputStream.use { it.write(body.toString().toByteArray()) }
-            if (auth && conn.responseCode == 401) {
-                clearSession()
-                error("Your session ended. Sign in again to check this phone’s registration.")
-            }
-            check(conn.responseCode == 200) { "Account service returned HTTP ${conn.responseCode}" }
-            return JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-        } finally {
-            conn.disconnect()
-        }
-    }
+    private var offline = false
+    private var notice = ""
+    private val inputs = mutableMapOf<String, EditText>()
+    private val drafts = mutableMapOf<String, String>()
 
     private fun data(vararg pairs: Pair<String, String>) =
         JSONObject().apply { pairs.forEach { put(it.first, it.second) } }
 
+    override fun attachBaseContext(base: Context) =
+        super.attachBaseContext(base.withVoiceAppearance())
+
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         render()
+        if (prefs.contains("token")) task("Refreshing…") { refresh() }
     }
 
-    private fun label(text: String) {
-        page.addView(
-            TextView(this).apply {
-                this.text = text
-                textSize = 18f
-            }
-        )
+    private fun relative(millis: Long) =
+        if (System.currentTimeMillis() - millis < DateUtils.MINUTE_IN_MILLIS) "just now"
+        else
+            DateUtils.getRelativeTimeSpanString(
+                    millis,
+                    System.currentTimeMillis(),
+                    DateUtils.MINUTE_IN_MILLIS,
+                    DateUtils.FORMAT_ABBREV_RELATIVE,
+                )
+                .toString()
+
+    private fun section(title: String? = null): LinearLayout {
+        body.gap(13)
+        page = brandCard(title).also(body::addView)
+        return page
     }
 
-    private fun field(hint: String, value: String = ""): EditText =
-        EditText(this).also {
-            it.hint = hint
-            it.setText(value)
-            page.addView(it)
+    private fun caption(copy: String) = page.addView(label(copy, 14f, brand.soft))
+
+    private fun field(title: String, initial: String = ""): EditText {
+        val value = drafts[title] ?: initial
+        page.gap(7)
+        return brandEntry(title, initial = value).apply {
+            isSingleLine = true
+            if (title == "Password")
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            page.addView(this)
+            inputs[title] = this
         }
+    }
 
-    private fun button(title: String, action: () -> Unit) {
-        page.addView(
-            Button(this).apply {
-                text = title
-                setOnClickListener { if (!busy) action() }
-            }
-        )
+    private fun action(
+        title: String,
+        primary: Boolean = false,
+        enabled: Boolean = true,
+        onClick: () -> Unit,
+    ) {
+        page.gap(7)
+        val control =
+            if (primary) button(title, Emphasis.PRIMARY, onClick)
+            else control(title, Color.TRANSPARENT, brand.slate, onClick = onClick)
+        control.isEnabled = enabled && !busy
+        if (!control.isEnabled) control.alpha = 0.5f
+        page.addView(control, LinearLayout.LayoutParams(if (primary) -1 else -2, -2))
     }
 
     private fun task(title: String, work: () -> Unit) {
+        if (busy) return
         busy = true
-        page.addView(TextView(this).apply {
-            text = title
-            accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
-        }, 1)
+        notice = title
+        render()
         Thread {
-                val result = runCatching(work)
+                val error = runCatching(work).exceptionOrNull()
                 runOnUiThread {
-                    if (!isDestroyed && !isFinishing) {
-                        busy = false
-                        render()
-                        result.exceptionOrNull()?.let { error ->
-                            val message = if (error is java.io.IOException) {
-                                val refreshed = prefs.getLong("devices-refreshed", 0L)
-                                if (refreshed > 0) "Account service offline. Showing devices from ${java.util.Date(refreshed)}. Refresh to retry."
-                                else "Account service unavailable. Check the API URL and retry."
-                            } else error.message ?: "Account unavailable"
-                            page.addView(TextView(this).apply { text = message }, 1)
+                    if (isDestroyed || isFinishing) return@runOnUiThread
+                    busy = false
+                    offline = error is java.io.IOException
+                    notice =
+                        when {
+                            offline && prefs.contains("devices-refreshed") ->
+                                "Account service offline. Devices last refreshed " +
+                                    relative(prefs.getLong("devices-refreshed", 0)) +
+                                    "."
+                            offline -> "Account service unavailable. Check the API URL and retry."
+                            error?.message?.startsWith("Your session ended.") == true -> ""
+                            else -> error?.message.orEmpty()
                         }
-                    }
+                    render()
                 }
             }
             .start()
     }
 
     private fun render() {
-        page =
-            LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(32, 32, 32, 32)
-            }
-        setContentView(ScrollView(this).apply { addView(page) })
-        label("Koelony account (dev)")
-        if (!prefs.contains("token")) {
-            val name = field("Username")
-            val password =
-                field("Password").apply {
-                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        inputs.forEach { (title, field) -> drafts[title] = field.text.toString() }
+        inputs.clear()
+        val offset = if (::scroll.isInitialized) scroll.scrollY else 0
+        val root =
+            column().apply {
+                isFocusableInTouchMode = true
+                setBackgroundColor(brand.paper)
+                setOnApplyWindowInsetsListener { view, insets ->
+                    val bars =
+                        insets.getInsets(
+                            WindowInsets.Type.systemBars() or
+                                WindowInsets.Type.displayCutout() or
+                                WindowInsets.Type.ime()
+                        )
+                    view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                    insets
                 }
-            button("Sign in to Koelony") {
-                val username = name.text.toString()
-                val pass = password.text.toString()
+            }
+        val pairing = intent.getBooleanExtra("pairing", false)
+        root.addView(
+            column().apply {
+                setPadding(dp(20), dp(4), dp(20), dp(10))
+                addView(
+                    brandBack(
+                        if (intent.getBooleanExtra("fromRelay", pairing)) "Relay devices"
+                        else "Settings"
+                    ) {
+                        finish()
+                    },
+                    LinearLayout.LayoutParams(-2, dp(48)),
+                )
+            }
+        )
+        body = column().apply { setPadding(dp(22), dp(6), dp(22), dp(26)) }
+        scroll = ScrollView(this).apply { addView(body) }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        body.addView(
+            displayLabel("Koelony account (dev)", 28f).apply { isAccessibilityHeading = true }
+        )
+        val signedIn = prefs.contains("token")
+        val expired = prefs.getBoolean("expired", false)
+        if (signedIn) {
+            body.gap(7)
+            body.addView(label("Signed in as " + prefs.getString("username", ""), 15f, brand.soft))
+        }
+        val message =
+            notice.ifEmpty {
+                if (expired) "Your session ended. Sign in again to check this phone’s registration."
+                else ""
+            }
+        if (message.isNotEmpty()) {
+            section()
+            page.addView(
+                label(message, 14f, if (busy) brand.soft else brand.warning, true).apply {
+                    accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                }
+            )
+        }
+        if (signedIn) signedIn(pairing)
+        else {
+            section("Sign in")
+            val username = field("Username")
+            val password = field("Password")
+            action(if (expired) "Sign in again" else "Sign in to Koelony", primary = true) {
+                val user = username.text.toString().trim()
+                val secret = password.text.toString()
                 task("Signing in…") {
                     val token =
-                        rpc(
+                        service
+                            .rpc(
                                 "AuthService/SignInWithPassword",
-                                data("username" to username, "password" to pass),
+                                data("username" to user, "password" to secret),
                                 false,
                             )
                             .getString("token")
-                    val (c, key) = cipher()
-                    c.init(Cipher.ENCRYPT_MODE, key)
-                    prefs
-                        .edit()
-                        .putString("iv", encode(c.iv))
-                        .putString("token", encode(c.doFinal(token.toByteArray())))
-                        .putString("username", username)
-                        .apply()
+                    service.saveSession(user, token)
                     refresh()
-                }
-            }
-        } else {
-            label("Signed in as " + prefs.getString("username", ""))
-            val devices = JSONObject(prefs.getString("devices", "{}")!!).optJSONArray("devices")
-            val revoked = (0 until (devices?.length() ?: 0)).any { i ->
-                val device = devices!!.getJSONObject(i)
-                device.optBoolean("revoked") && device.optString("endpoint") == PhoneIdentity.accountId(this)
-            }
-            label(
-                "This device · Android client · " +
-                    if (revoked) "Revoked" else if (prefs.getBoolean("registered", false)) "Registered" else "Unregistered"
-            )
-            val name = field("Device name", prefs.getString("name", "Android phone")!!)
-            if (revoked) {
-                label("This phone’s account key was revoked. To reconnect, create a new account key, register it, and ask the Mac to approve it.")
-                button("Create new account key") {
-                    AlertDialog.Builder(this).setMessage("Create a new identity for account pairing? Your Wi-Fi and Tailscale pairings are kept.")
-                        .setNegativeButton("Cancel", null).setPositiveButton("Create") { _, _ ->
-                            PhoneIdentity.replaceAccountKey(this)
-                            prefs.edit().remove("registered").remove("pending").remove("decision").remove("approved-host").remove("force").apply()
-                            render()
-                        }.show()
-                }
-            } else button("Register this phone") {
-                val deviceName = name.text.toString()
-                task("Registering…") {
-                    val endpoint = PhoneIdentity.accountId(this)
-                    val challenge =
-                        rpc("DeviceService/Challenge", data("endpoint" to endpoint))
-                            .getString("challenge")
-                    val bytes = challenge.toByteArray()
-                    val signature =
-                        Ed25519Signer().run {
-                            init(
-                                true,
-                                Ed25519PrivateKeyParameters(
-                                    PhoneIdentity.accountSeed(this@AccountActivity),
-                                    0,
-                                ),
-                            )
-                            update(bytes, 0, bytes.size)
-                            generateSignature()
+                    devices()
+                        .find {
+                            it.optString("endpoint") == PhoneIdentity.accountId(this) &&
+                                !it.optBoolean("revoked")
                         }
-                    rpc(
-                        "DeviceService/Register",
-                        data(
-                            "endpoint" to endpoint,
-                            "challenge" to challenge,
-                            "signature" to encode(signature),
-                            "name" to deviceName,
-                            "role" to "client",
-                            "platform" to "android",
-                        ),
-                    )
-                    prefs
-                        .edit()
-                        .putBoolean("registered", true)
-                        .putString("name", deviceName)
-                        .apply()
-                    rpc("DeviceService/Heartbeat", data("path" to "unknown"))
-                    refresh()
-                }
-            }
-            label("My devices")
-            button("Refresh devices") { task("Refreshing…") { refresh() } }
-            for (i in 0 until (devices?.length() ?: 0)) {
-                val d = devices!!.getJSONObject(i)
-                val endpoint = d.getString("endpoint")
-                val seen = d.optLong("seen")
-                val status =
-                    when {
-                        d.optBoolean("revoked") -> "Revoked"
-                        seen == 0L -> "Last seen unknown"
-                        System.currentTimeMillis() / 1000 - seen < 60 -> "Online"
-                        else -> "Last seen " + java.util.Date(seen * 1000)
-                    }
-                label(d.getString("name") + " · " + status + " · " + d.optString("path", "unknown"))
-                if (!d.optBoolean("revoked")) {
-                    if (!revoked && prefs.getBoolean("registered",false) && intent.getBooleanExtra("pairing", false) && d.getString("role") == "host")
-                        button("Request pairing") {
-                            task("Requesting…") {
-                                val id =
-                                    rpc("PairingService/Request", data("host" to endpoint))
-                                        .getString("id")
-                                prefs.edit().putString("pending", id).remove("decision").apply()
-                            }
-                        }
-                    button("Revoke") {
-                        AlertDialog.Builder(this)
-                            .setMessage("Revoke " + d.getString("name") + "?")
-                            .setNegativeButton("Cancel", null)
-                            .setPositiveButton("Revoke") { _, _ ->
-                                task("Revoking…") {
-                                    rpc("DeviceService/Revoke", data("endpoint" to endpoint))
-                                    if (endpoint == PhoneIdentity.accountId(this@AccountActivity)) {
-                                        clearSession()
-                                        error("This phone was revoked. Sign in again to set up a new account key.")
-                                    }
-                                    refresh()
-                                }
-                            }
-                            .show()
-                    }
-                }
-            }
-            if (prefs.contains("approved-host"))
-                page.addView(
-                    Switch(this).apply {
-                        text = "Force relay"
-                        isChecked = prefs.getBoolean("force", false)
-                        setOnCheckedChangeListener { _, checked ->
-                            prefs.edit().putBoolean("force", checked).apply()
-                        }
-                    }
-                )
-            prefs.getString("decision", null)?.let(::label)
-            prefs.getString("pending", null)?.let { id ->
-                label("Waiting for host approval")
-                fun checkApproval() {
-                    task("Checking…") {
-                        val result =
-                            rpc("PairingService/Get", data("id" to id)).getJSONObject("request")
-                        val status = result.getString("status")
-                        val edit = prefs.edit().putString("decision", status)
-                        if (status != "pending") edit.remove("pending")
-                        if (status == "approved")
-                            edit.putString("approved-host", result.getString("host"))
-                        edit.apply()
-                    }
-                }
-                val screen = page
-                page.postDelayed(
-                    {
-                        if (
-                            !busy &&
-                                page === screen &&
-                                hasWindowFocus() &&
-                                !isDestroyed &&
-                                !isFinishing
-                        )
-                            checkApproval()
-                    },
-                    3000,
-                )
-                button("Check approval", ::checkApproval)
-            }
-            button("Sign out") {
-                task("Signing out…") {
-                    try {
-                        rpc("AuthService/SignOut")
-                    } finally {
-                        clearSession()
-                    }
+                        ?.let { register(it.getString("name")) }
                 }
             }
         }
-        button("Advanced") {
-            advanced = !advanced
-            render()
-        }
-        if (advanced) {
-            button("Import relay CA certificate") {
-                startActivityForResult(
-                    android.content
-                        .Intent(android.content.Intent.ACTION_OPEN_DOCUMENT)
-                        .setType("*/*"),
-                    41,
-                )
-            }
-            val origin = field("API URL", api)
-            val relayUrl = field("Relay URL", relay)
-            button("Save URLs") {
-                val url = origin.text.toString().trimEnd('/')
-                val r = relayUrl.text.toString()
-                val valid =
-                    runCatching {
-                            fun validOrigin(uri: URI) =
-                                uri.host != null &&
-                                    uri.rawUserInfo == null &&
-                                    uri.rawQuery == null &&
-                                    uri.rawFragment == null &&
-                                    uri.path.orEmpty() in listOf("", "/")
-                            val a = URI(url)
-                            val b = URI(r)
-                            validOrigin(a) &&
-                                (a.scheme == "https" ||
-                                    (a.scheme == "http" &&
-                                        a.host in listOf("10.0.2.2", "127.0.0.1"))) &&
-                                validOrigin(b) &&
-                                b.scheme == "https"
-                        }
-                        .getOrDefault(false)
-                if (valid) {
-                    if (url != api) clearSession()
-                    prefs.edit().putString("api", url).putString("relay", r).apply()
+        if (signedIn) drafts.remove("Password")
+        body.gap(13)
+        page = body
+        body.addView(
+            control(
+                    if (advanced) "Advanced  ▴" else "Advanced  ▾",
+                    Color.TRANSPARENT,
+                    brand.slate,
+                ) {
+                    advanced = !advanced
                     render()
-                } else label("Enter valid service URLs")
+                }
+                .apply {
+                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                    setPadding(0, 0, 0, 0)
+                    stateDescription = if (advanced) "Expanded" else "Collapsed"
+                }
+        )
+        if (advanced) {
+            section()
+            advancedFields()
+        }
+        if (signedIn)
+            body.addView(
+                control("Sign out", Color.TRANSPARENT, brand.redText) {
+                        task("Signing out…") {
+                            try {
+                                service.rpc("AuthService/SignOut")
+                            } finally {
+                                service.clearSession()
+                            }
+                        }
+                    }
+                    .apply { setPadding(0, 0, 0, 0) },
+                LinearLayout.LayoutParams(-2, -2),
+            )
+        setContentView(root)
+        root.requestFocus()
+        scroll.post { scroll.scrollTo(0, offset) }
+    }
+
+    private fun devices(): List<JSONObject> {
+        val rows =
+            JSONObject(prefs.getString("devices", "{}")!!).optJSONArray("devices")
+                ?: return emptyList()
+        return List(rows.length(), rows::getJSONObject)
+    }
+
+    private fun detail(device: JSONObject, own: Boolean = false): String {
+        val seen = device.optLong("seen") * 1000
+        return listOfNotNull(
+                if (device.optString("role") == "host") "Mac" else "Phone",
+                if (own && !device.optBoolean("revoked")) "Registered" else null,
+                when {
+                    device.optBoolean("revoked") -> "Revoked"
+                    seen == 0L -> null
+                    !offline && System.currentTimeMillis() - seen < 60_000 -> "Online"
+                    else -> "Last seen " + relative(seen)
+                },
+                when (device.optString("path")) {
+                    "relay" -> "Koelony relay"
+                    "tailscale" -> "Tailscale"
+                    "lan" -> "Same Wi-Fi"
+                    else -> null
+                },
+            )
+            .joinToString(" · ")
+    }
+
+    private fun signedIn(pairing: Boolean) {
+        val rows = devices()
+        val id = PhoneIdentity.accountId(this)
+        val own = rows.find { it.optString("endpoint") == id }
+        val revoked = own?.optBoolean("revoked") == true
+        section("This device")
+        if (own != null) {
+            page.addView(label(own.getString("name"), 17f, strong = true))
+            page.gap(4)
+            caption(detail(own, true))
+        }
+        if (revoked) {
+            page.gap(7)
+            caption("Create a new account key, register it, and ask your Mac to approve it.")
+            action("Create new account key", primary = true, enabled = !offline) {
+                AlertDialog.Builder(this)
+                    .setMessage(
+                        "Create a new identity for account pairing? Your Wi-Fi and Tailscale pairings are kept."
+                    )
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Create") { _, _ ->
+                        PhoneIdentity.replaceAccountKey(this)
+                        prefs
+                            .edit()
+                            .remove("registered")
+                            .remove("pending")
+                            .remove("decision")
+                            .remove("approved-host")
+                            .remove("force")
+                            .remove("presence-path")
+                            .apply()
+                        render()
+                    }
+                    .show()
+            }
+        } else if (own == null) {
+            caption("Phone · Unregistered")
+            val name = field("Device name", prefs.getString("name", "Android phone")!!)
+            action("Register this phone", primary = true, enabled = !offline) {
+                val value = name.text.toString().trim()
+                task("Registering…") {
+                    register(value)
+                    refresh()
+                }
+            }
+        } else if (!prefs.getBoolean("registered", false)) {
+            action("Verify this phone", primary = true, enabled = !offline) {
+                task("Verifying…") {
+                    register(own.getString("name"))
+                    refresh()
+                }
+            }
+        }
+        body.gap(13)
+        body.addView(
+            row().apply {
+                weighted(
+                    label("Other devices", 19f, strong = true).apply {
+                        isAccessibilityHeading = true
+                    }
+                )
+                addView(
+                    control("Refresh", Color.TRANSPARENT, brand.slate) {
+                            task("Refreshing…") { refresh() }
+                        }
+                        .apply { contentDescription = "Refresh devices" }
+                )
+            }
+        )
+        val (hidden, active) =
+            rows
+                .filterNot { it.optString("endpoint") == id }
+                .partition {
+                    it.optBoolean("revoked") ||
+                        System.currentTimeMillis() / 1000 - it.optLong("seen") >= 30 * 86_400
+                }
+        if (active.isEmpty()) body.addView(label("No other active devices", 14f, brand.soft))
+        fun deviceRow(d: JSONObject) {
+            val endpoint = d.getString("endpoint")
+            section()
+            page.addView(
+                row().apply {
+                    weighted(
+                        column().apply {
+                            addView(label(d.getString("name"), 17f, strong = true))
+                            gap(4)
+                            addView(label(detail(d), 14f, brand.soft))
+                        }
+                    )
+                    if (!d.optBoolean("revoked"))
+                        addView(
+                            control("Revoke", Color.TRANSPARENT, brand.redText) {
+                                    AlertDialog.Builder(this@AccountActivity)
+                                        .setMessage("Revoke " + d.getString("name") + "?")
+                                        .setNegativeButton("Cancel", null)
+                                        .setPositiveButton("Revoke") { _, _ ->
+                                            task("Revoking…") {
+                                                service.rpc(
+                                                    "DeviceService/Revoke",
+                                                    data("endpoint" to endpoint),
+                                                )
+                                                refresh()
+                                            }
+                                        }
+                                        .show()
+                                }
+                                .apply {
+                                    isEnabled = !offline && !busy
+                                    if (!isEnabled) alpha = 0.5f
+                                }
+                        )
+                }
+            )
+            if (
+                pairing &&
+                    !revoked &&
+                    prefs.getBoolean("registered", false) &&
+                    d.getString("role") == "host" &&
+                    !d.optBoolean("revoked")
+            ) {
+                action("Request pairing", enabled = !offline) {
+                    task("Requesting…") {
+                        val request =
+                            service
+                                .rpc("PairingService/Request", data("host" to endpoint))
+                                .getString("id")
+                        prefs.edit().putString("pending", request).remove("decision").apply()
+                    }
+                }
+            }
+        }
+        active.forEach(::deviceRow)
+        if (hidden.isNotEmpty()) {
+            body.addView(
+                control(
+                        "Inactive or revoked (" +
+                            hidden.size +
+                            ") " +
+                            if (showInactive) "▴" else "▾",
+                        Color.TRANSPARENT,
+                        brand.slate,
+                    ) {
+                        showInactive = !showInactive
+                        render()
+                    }
+                    .apply {
+                        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                        setPadding(0, 0, 0, 0)
+                    }
+            )
+            if (showInactive) hidden.forEach(::deviceRow)
+        }
+        if (
+            !revoked &&
+                (prefs.contains("pending") ||
+                    prefs.contains("approved-host") ||
+                    prefs.contains("decision"))
+        ) {
+            section("Pairing")
+            pairingStatus()
+        }
+    }
+
+    private fun register(deviceName: String) {
+        require(deviceName.isNotBlank()) { "Enter a device name." }
+        val endpoint = PhoneIdentity.accountId(this)
+        val challenge =
+            service
+                .rpc("DeviceService/Challenge", data("endpoint" to endpoint))
+                .getString("challenge")
+        val bytes = challenge.toByteArray()
+        val signature =
+            Ed25519Signer().run {
+                init(
+                    true,
+                    Ed25519PrivateKeyParameters(PhoneIdentity.accountSeed(this@AccountActivity), 0),
+                )
+                update(bytes, 0, bytes.size)
+                generateSignature()
+            }
+        service.rpc(
+            "DeviceService/Register",
+            data(
+                "endpoint" to endpoint,
+                "challenge" to challenge,
+                "signature" to Base64.encodeToString(signature, Base64.NO_WRAP),
+                "name" to deviceName,
+                "role" to "client",
+                "platform" to "android",
+            ),
+        )
+        prefs.edit().putBoolean("registered", true).putString("name", deviceName).apply()
+    }
+
+    private fun pairingStatus() {
+        if (prefs.contains("approved-host"))
+            page.addView(
+                Switch(this).apply {
+                    text = "Force relay"
+                    isChecked = prefs.getBoolean("force", false)
+                    setOnCheckedChangeListener { _, checked ->
+                        prefs.edit().putBoolean("force", checked).apply()
+                    }
+                }
+            )
+        prefs
+            .getString("decision", null)
+            ?.takeIf { it != "pending" }
+            ?.let { caption(it.replaceFirstChar(Char::uppercase)) }
+        prefs.getString("pending", null)?.let { id ->
+            caption("Waiting for host approval")
+            fun checkApproval() {
+                task("Checking…") {
+                    val result =
+                        service.rpc("PairingService/Get", data("id" to id)).getJSONObject("request")
+                    val status = result.getString("status")
+                    val edit = prefs.edit().putString("decision", status)
+                    if (status != "pending") edit.remove("pending")
+                    if (status == "approved")
+                        edit.putString("approved-host", result.getString("host"))
+                    edit.apply()
+                }
+            }
+            val screen = scroll
+            page.postDelayed(
+                {
+                    if (
+                        !busy &&
+                            scroll === screen &&
+                            hasWindowFocus() &&
+                            !isDestroyed &&
+                            !isFinishing
+                    )
+                        checkApproval()
+                },
+                3000,
+            )
+            action("Check approval", onClick = ::checkApproval)
+        }
+    }
+
+    private fun advancedFields() {
+        action("Import relay CA certificate") {
+            startActivityForResult(
+                android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).setType("*/*"),
+                41,
+            )
+        }
+        val origin = field("API URL", service.api)
+        val relayUrl = field("Relay URL", service.relay)
+        action("Save URLs") {
+            val url = origin.text.toString().trimEnd('/')
+            val r = relayUrl.text.toString()
+            val valid =
+                runCatching {
+                        fun validOrigin(uri: URI) =
+                            uri.host != null &&
+                                uri.rawUserInfo == null &&
+                                uri.rawQuery == null &&
+                                uri.rawFragment == null &&
+                                uri.path.orEmpty() in listOf("", "/")
+                        val a = URI(url)
+                        val b = URI(r)
+                        validOrigin(a) &&
+                            (a.scheme == "https" ||
+                                (a.scheme == "http" &&
+                                    a.host in listOf("10.0.2.2", "127.0.0.1"))) &&
+                            validOrigin(b) &&
+                            b.scheme == "https"
+                    }
+                    .getOrDefault(false)
+            if (valid) {
+                if (url != service.api) service.clearSession()
+                prefs.edit().putString("api", url).putString("relay", r).apply()
+                render()
+            } else {
+                notice = "Enter valid service URLs"
+                render()
             }
         }
     }
@@ -417,13 +585,22 @@ internal class AccountActivity : Activity() {
     }
 
     private fun refresh() {
-        val devices = rpc("DeviceService/List")
-        prefs.edit().putString("devices", devices.toString()).putLong("devices-refreshed", System.currentTimeMillis()).apply()
-    }
-
-    private fun clearSession() {
-        val a = api
-        val r = relay
-        prefs.edit().clear().putString("api", a).putString("relay", r).apply()
+        val devices = service.rpc("DeviceService/List")
+        val rows = devices.optJSONArray("devices")
+        val endpoint = PhoneIdentity.accountId(this)
+        val own =
+            (0 until (rows?.length() ?: 0))
+                .map { rows!!.getJSONObject(it) }
+                .find { it.optString("endpoint") == endpoint }
+        if (own != null && !own.optBoolean("revoked") && prefs.getBoolean("registered", false)) {
+            val path = own.optString("path").ifEmpty { "unknown" }
+            val sent = AccountPresence.refresh(service, path)
+            own.put("path", sent).put("seen", System.currentTimeMillis() / 1000)
+        }
+        prefs
+            .edit()
+            .putString("devices", devices.toString())
+            .putLong("devices-refreshed", System.currentTimeMillis())
+            .apply()
     }
 }
