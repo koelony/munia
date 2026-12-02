@@ -26,7 +26,6 @@ internal enum class VoiceMode(val title: String) {
 internal class VoicePanel(
     private val context: Context,
     private val capture: Capture,
-    private val fixedMode: VoiceMode? = null,
     private val targetInHeader: Boolean = false,
     private val beforeStart: () -> Unit = {},
     /** Inserts a Relay transcript into the focused field; returns false when no field took it. */
@@ -95,7 +94,7 @@ internal class VoicePanel(
         addView(detail, block())
         addView(setupLink, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = context.dp(4) })
         addView(meterRow, block())
-        if (fixedMode != VoiceMode.DICTATE && !targetInHeader) {
+        if (!targetInHeader) {
             addView(target, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = context.dp(2) })
         }
         accessory?.let { addView(it, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = context.dp(4) }) }
@@ -121,9 +120,8 @@ internal class VoicePanel(
             detail.ellipsize = TextUtils.TruncateAt.END
         }
         // Primary on the right, under the thumb: Translate, then Dictate.
-        val choices = fixedMode?.let(::listOf) ?: listOf(VoiceMode.TRANSLATE, VoiceMode.DICTATE)
-        for (choice in choices) {
-            val primary = fixedMode != null || choice == VoiceMode.DICTATE
+        for (choice in listOf(VoiceMode.TRANSLATE, VoiceMode.DICTATE)) {
+            val primary = choice == VoiceMode.DICTATE
             val action = context.button(choice.title, if (primary) Emphasis.PRIMARY else Emphasis.SECONDARY) {
                 if (context.canRecord()) startRecording(choice) else {
                     pending = choice
@@ -461,6 +459,6 @@ internal class VoicePanel(
         recording.visibility = View.GONE
         ready.visibility = View.VISIBLE
         accessory?.visibility = View.VISIBLE
-        target.visibility = if (fixedMode == VoiceMode.DICTATE) View.GONE else View.VISIBLE
+        target.visibility = View.VISIBLE
     }
 }
