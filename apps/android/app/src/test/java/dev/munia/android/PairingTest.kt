@@ -55,6 +55,19 @@ class PairingTest {
         assertEquals("192.168.1.20:42179", invite.device.title)
     }
 
+    @Test fun buildsBothDirectLocatorsForEitherPayloadVersion() {
+        val primary = "192.168.1.20:42179"
+        val tail = "100.64.0.10:42179"
+        for (version in listOf("1", "2")) {
+            val fields = v2(mapOf("version" to version))
+            assertEquals(primary, RelayInvite.fromFields(fields).device.nativeLocators)
+            assertEquals("$primary,$tail", RelayInvite.fromFields(fields, listOf(tail, primary, tail)).device.nativeLocators)
+            for (bad in listOf("100.63.0.10:9", "100.128.0.10:9", "127.0.0.1:9", "100.64.0.10:0")) {
+                assertTrue(runCatching { RelayInvite.fromFields(fields, listOf(bad)) }.isFailure)
+            }
+        }
+    }
+
     @Test fun rejectsBadVersion2Tokens() {
         assertTrue(rejects(v2(mapOf("pairingToken" to null))))
         assertTrue(rejects(v2(mapOf("pairingToken" to "$tokenText=="))))          // padded
