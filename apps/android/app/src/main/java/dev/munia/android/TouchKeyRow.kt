@@ -34,6 +34,8 @@ internal class TouchKeyRow(context: Context, private val pitch: Int, private val
     private val weights = mutableListOf<Int>()
     private var cells = emptyList<KeyCell>()
 
+    init { isMotionEventSplittingEnabled = true }
+
     fun addKey(view: View, weight: Int = 2) {
         weights += weight
         addView(view)

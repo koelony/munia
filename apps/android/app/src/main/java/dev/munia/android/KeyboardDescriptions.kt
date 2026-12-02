@@ -3,8 +3,8 @@ package dev.munia.android
 internal object KeyboardDescriptions {
     fun radical(radical: Char, letter: String) = "$radical, ${letter.uppercase()}"
 
-    fun letter(letter: String, tone: Char?) =
-        if (tone == null) letter else "$letter. Hold for tone $tone."
+    fun letter(letter: String, secondary: String?) =
+        if (secondary == null) letter else "$letter, secondary ${symbol(secondary)}"
 
     fun candidate(text: String, index: Int, total: Int) = "$text, candidate ${index + 1} of $total"
 
@@ -43,7 +43,8 @@ internal object KeyboardDescriptions {
         "《" -> "Open book title mark"
         "》" -> "Close book title mark"
         "、" -> "Enumeration comma"
-        "……" -> "Chinese ellipsis"
+        "…", "……" -> "Chinese ellipsis"
+        "—" -> "Em dash"
         "——" -> "Double em dash"
         ".com" -> "Dot com"
         "/" -> "Slash"
@@ -62,6 +63,7 @@ internal object KeyboardDescriptions {
         "\"" -> "Double quote"
         "'" -> "Apostrophe"
         "~" -> "Tilde"
+        "～" -> "Full-width tilde"
         "`" -> "Backtick"
         "|" -> "Vertical bar"
         "^" -> "Caret"

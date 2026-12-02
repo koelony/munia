@@ -27,9 +27,11 @@ check uses a 320 dp screen and Android font scale 1.3. A physical-device
 pass is needed to measure comfort during sustained one-handed use.
 [Android accessibility guidance](https://developer.android.com/guide/topics/ui/accessibility/apps)
 
-In landscape, the keyboard surface spans the window. Insets are applied once
-for the actual cutout and navigation areas. The remaining band below the keys
-houses Android's IME navigation controls. The toolbar uses 32 dp so letter rows
-can reach about 39–42 dp on the reference emulator. Five-row pads can use
-shorter rows. The expanded candidate grid scrolls within the height of the key
-area. Radical labels fit on a single line in landscape.
+In landscape, the keyboard surface spans the window. The key grid adds a
+common inset on an obstructed side only when that cutout intersects the grid.
+Navigation and waterfall insets apply independently. The remaining band below
+the keys houses Android's IME navigation controls. The toolbar uses 32 dp so
+letter rows can reach about 39–42 dp on the reference emulator. The height
+budget includes the optional number row and swipe tip when shown. Five-row
+pads can use shorter rows. The expanded candidate grid scrolls within the
+height of the key area. Radical labels fit on a single line in landscape.

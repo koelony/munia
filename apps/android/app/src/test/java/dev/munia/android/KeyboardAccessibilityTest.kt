@@ -10,8 +10,9 @@ class KeyboardAccessibilityTest {
         assertEquals(26, CangjieKeys.RADICALS.toSet().size)
     }
 
-    @Test fun toneModifierAndShiftStatesAreDescribed() {
-        assertEquals("q. Hold for tone 1.", KeyboardDescriptions.letter("q", '1'))
+    @Test fun secondariesAndShiftStatesAreDescribed() {
+        assertEquals("q, secondary 1", KeyboardDescriptions.letter("q", "1"))
+        assertEquals("a, secondary At sign", KeyboardDescriptions.letter("a", "@"))
         assertEquals("Q", KeyboardDescriptions.letter("Q", null))
         assertEquals("Caps Lock on", KeyboardDescriptions.shift(Shift.LOCKED))
         assertEquals(4, Shift.entries.map(KeyboardDescriptions::shift).toSet().size)

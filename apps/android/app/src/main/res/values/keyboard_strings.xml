@@ -18,4 +18,6 @@
     <string name="keyboard_next_layout">Next enabled layout. Hold for Android keyboard picker.</string>
     <string name="keyboard_gesture_tip">向下掃出數字同符號 · Swipe down for numbers &amp; symbols</string>
     <string name="keyboard_dismiss_gesture_tip">Dismiss swipe tip</string>
+    <string name="keyboard_insert_secondary">Insert %1$s</string>
+    <string name="keyboard_enter_tone">Enter tone %1$s</string>
 </resources>
