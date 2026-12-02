@@ -105,6 +105,16 @@ internal fun Context.typingSettingsView(preferences: TypingPreferences, dictiona
             })
         }
 
+        card("Keyboard height").apply {
+            addView(row().apply {
+                for (height in KeyboardHeight.entries) {
+                    weighted(button(height.title,
+                        if (settings.height == height) Emphasis.SELECTED else Emphasis.SEGMENT,
+                    ) { update { it.copy(height = height) } })
+                }
+            })
+        }
+
         card("Key feedback").apply {
             addView(settingSwitch("Key press sound", settings.sound) { checked ->
                 update { it.copy(sound = checked) }

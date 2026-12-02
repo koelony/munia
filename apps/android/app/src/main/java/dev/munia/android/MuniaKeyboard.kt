@@ -10,6 +10,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
@@ -38,21 +39,23 @@ class MuniaKeyboard : InputMethodService() {
         capture = Capture(this)
         state = typingSettings.reload()
         hardwareKeyboard = resources.configuration.hasHardwareKeyboard()
+        // The IME owns the safe padding. Let its background reach the display edges.
+        window.window?.let { surface ->
+            surface.attributes = surface.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+        }
     }
 
     override fun onCreateInputView(): View = FrameLayout(this).apply {
-        val compact = isLandscape()
-        val top = dp(if (compact) 2 else 6)
-        val bottom = dp(if (compact) 2 else 8)
-        setPadding(dp(14), top, dp(14), bottom)
         val content = column()
         keyboardRoot = content
         addView(content, FrameLayout.LayoutParams(-1, -2))
         fun updateInsets(insets: WindowInsets) {
             val previousPadding = paddingTop + paddingBottom
-            applyKeyboardInsets(this, insets, top, bottom)
+            applyInputInsets(this, insets)
             if (isLandscape() && state.mode != KeyboardMode.VOICE && keyboardRoot === content &&
-                previousPadding != paddingTop + paddingBottom) renderKeyboard()
+                previousPadding != paddingTop + paddingBottom) renderKeyboard(insets)
         }
         setOnApplyWindowInsetsListener { _, insets ->
             updateInsets(insets)
@@ -78,7 +81,7 @@ class MuniaKeyboard : InputMethodService() {
             setBackgroundColor(context.brand.surface)
             setPadding(dp(14), dp(2), dp(14), dp(2))
             setOnApplyWindowInsetsListener { view, insets ->
-                applyKeyboardInsets(view, insets, dp(2), dp(2))
+                applyKeyboardInsets(view, insets, dp(14), dp(2), dp(2))
                 insets
             }
             addView(strip, LinearLayout.LayoutParams(-1, dp(MIN_TOUCH_DP)))
@@ -97,15 +100,26 @@ class MuniaKeyboard : InputMethodService() {
         outInsets.touchableRegion.set(left, top, left + strip.width, top + strip.height)
     }
 
-    private fun applyKeyboardInsets(view: View, insets: WindowInsets, top: Int, bottom: Int) {
-        val nav = insets.getInsets(WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout())
-        val gestures = insets.getInsets(WindowInsets.Type.mandatorySystemGestures())
+    private fun applyInputInsets(view: View, insets: WindowInsets?) {
+        val voice = state.mode == KeyboardMode.VOICE
+        val landscape = isLandscape()
+        applyKeyboardInsets(view, insets,
+            horizontal = dp(if (voice) 14 else 3),
+            top = dp(if (voice && !landscape) 6 else 2),
+            bottom = dp(if (voice && !landscape) 8 else 0))
+    }
+
+    private fun applyKeyboardInsets(view: View, insets: WindowInsets?, horizontal: Int, top: Int, bottom: Int) {
+        val safe = insets?.getInsets(WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout())
+            ?: android.graphics.Insets.NONE
+        val mandatory = insets?.getInsets(WindowInsets.Type.mandatorySystemGestures()) ?: android.graphics.Insets.NONE
         // The attached view can still report the previous navigation mode on its first layout.
         val bottomTypes = WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout() or
             WindowInsets.Type.mandatorySystemGestures()
         val windowBottom = window?.window?.windowManager?.currentWindowMetrics
             ?.windowInsets?.getInsets(bottomTypes)?.bottom ?: 0
-        view.setPadding(dp(14) + nav.left, top, dp(14) + nav.right, bottom + maxOf(nav.bottom, gestures.bottom, windowBottom))
+        view.setPadding(maxOf(horizontal, safe.left), top, maxOf(horizontal, safe.right),
+            bottom + maxOf(safe.bottom, mandatory.bottom, windowBottom))
     }
 
     override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
@@ -258,15 +272,17 @@ class MuniaKeyboard : InputMethodService() {
         renderKeyboard()
     }
 
-    private fun renderKeyboard() {
+    private fun renderKeyboard(insets: WindowInsets? = null) {
         if (hasHardwareKeyboard()) return
         val root = keyboardRoot ?: return
         composition.detachViews()
         val context = ContextThemeWrapper(withVoiceAppearance(), R.style.Theme_Munia)
         val rendered = state
+        val frame = root.parent as View
+        applyInputInsets(frame, insets ?: frame.rootWindowInsets ?: window?.window?.decorView?.rootWindowInsets)
         typingView = null
         root.removeAllViews()
-        (root.parent as View).setBackgroundColor(context.brand.surface)
+        frame.setBackgroundColor(context.brand.surface)
         if (rendered.mode == KeyboardMode.VOICE) root.addVoice(context, rendered)
         else root.addTyping(context, rendered)
     }
@@ -326,7 +342,7 @@ class MuniaKeyboard : InputMethodService() {
         val canCycle = editor?.canChooseManualLayout == true && settings.ordered.size > 1
         val frame = parent as View
         val paddingDp = kotlin.math.ceil((frame.paddingTop + frame.paddingBottom) / resources.displayMetrics.density).toInt()
-        val size = TypingPanelSize.forScreen(isLandscape(), resources.configuration.screenHeightDp, paddingDp, rendered.page)
+        val size = TypingPanelSize.forScreen(isLandscape(), resources.configuration.screenHeightDp, paddingDp, rendered.page, settings.height)
         val toolbar = TypingToolbar(context, rendered, canCycle, size,
             cycle = {
                 if (state === rendered) {
@@ -342,7 +358,6 @@ class MuniaKeyboard : InputMethodService() {
             voice = { if (state === rendered) updateKeyboard(rendered.select(KeyboardMode.VOICE)) },
         )
         addView(toolbar.view)
-        gap(size.gap)
         val input = typing ?: return
         val feedback = TypingFeedback(settings)
         val view = TypingKeyboardView(
