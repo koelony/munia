@@ -1,3 +1,5 @@
+import { invoke } from '@tauri-apps/api/core'
+import { useState, useEffect } from 'react'
 import { Home, Settings, BookOpen, Radio, Info } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useRoute, type Route } from '../../lib/router'
@@ -126,6 +128,34 @@ function ConnectionStatus() {
 
 export function MainLayout({ children }: Props) {
   const { route, navigate } = useRoute()
+  const accountDev = useAppStore((s) => s.platformCapabilities?.accountDev)
+  const [pendingCount, setPendingCount] = useState(0)
+  useEffect(() => {
+    if (!accountDev) return
+    let active = true
+    async function poll() {
+      if (!localStorage.getItem('account-host')) {
+        if (active) setPendingCount(0)
+        return
+      }
+      try {
+        const result = await invoke<{ requests?: unknown[] }>('cloud_account', {
+          api: localStorage.getItem('account-api') || 'http://127.0.0.1:8787',
+          action: 'pending',
+          fields: {},
+        })
+        if (active) setPendingCount(result.requests?.length ?? 0)
+      } catch {
+        if (active) setPendingCount(0)
+      }
+    }
+    void poll()
+    const timer = setInterval(poll, 5000)
+    return () => {
+      active = false
+      clearInterval(timer)
+    }
+  }, [accountDev])
   const relayAvailable = useAppStore((s) => s.platformCapabilities?.relayDev)
   const { t } = useTranslation()
 
@@ -148,7 +178,15 @@ export function MainLayout({ children }: Props) {
             <NavButton key={item.id} item={item} active={route === item.id} onSelect={navigate} />
           ))}
           {relayAvailable && (
-            <NavButton item={relayNavItem} active={route === 'relay'} onSelect={navigate} />
+            <NavButton
+              item={
+                pendingCount
+                  ? { ...relayNavItem, labelKey: `Relay (${pendingCount})` }
+                  : relayNavItem
+              }
+              active={route === 'relay'}
+              onSelect={navigate}
+            />
           )}
         </nav>
 
