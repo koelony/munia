@@ -19,7 +19,7 @@ internal class TypingToolbar(
 ) {
     val view = context.row()
     val results = context.row()
-    private val picker = context.button("", Emphasis.SECONDARY, cycle).apply {
+    private val picker = context.typingButton("", Emphasis.SECONDARY, cycle).apply {
         contentDescription = context.getString(
             if (canCycle) R.string.keyboard_next_layout else R.string.keyboard_system_picker,
         )
@@ -36,7 +36,7 @@ internal class TypingToolbar(
         view.addControl(picker)
         val layout = state.title(context)
         if (editor?.canChooseManualLayout == true) {
-            val switch = context.button("$layout ▾", Emphasis.SEGMENT) {}
+            val switch = context.typingButton("$layout ▾", Emphasis.SEGMENT) {}
             switch.contentDescription = context.getString(R.string.keyboard_choose_layout, layout)
             switch.setOnClickListener { layouts(switch) }
             view.addControl(switch)
@@ -45,7 +45,7 @@ internal class TypingToolbar(
         }
         view.addView(results, LinearLayout.LayoutParams(0, context.dp(size.bar), 1f))
         if (editor?.canUseVoice == true) {
-            mic = context.button(context.getString(R.string.keyboard_voice), Emphasis.PRIMARY, voice).apply {
+            mic = context.typingButton(context.getString(R.string.keyboard_voice), Emphasis.PRIMARY, voice).apply {
                 contentDescription = context.getString(R.string.keyboard_voice)
                 setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_microphone, 0, 0, 0)
                 compoundDrawableTintList = ColorStateList.valueOf(currentTextColor)

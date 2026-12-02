@@ -63,7 +63,7 @@ internal class TypingKeyboardView(
             contentDescription = "Shift"
             stateDescription = KeyboardDescriptions.shift(shift)
             setTextColor(if (isSelected) context.brand.onSlate else context.brand.ink)
-            background = context.rounded(if (isSelected) context.brand.slate else context.brand.surface2, 12)
+            typingFace(if (isSelected) context.brand.slate else context.brand.surface2, currentTextColor)
         }
     }
 
@@ -87,8 +87,8 @@ internal class TypingKeyboardView(
 
     private fun addLetters(editor: KeyboardEditor) {
         addRow(characterRow("qwertyuiop", topRow = true))
-        addRow(characterRow("asdfghjkl"))
-        addRow(context.row().apply {
+        addRow(characterRow("asdfghjkl", stagger = true))
+        addRow(TouchKeyRow(context, size.row).apply {
             val shift = key("⇧") { input.tapShift() }.apply {
                 tooltipText = "Shift. Double-tap or hold for Caps Lock."
                 setOnLongClickListener {
@@ -100,9 +100,9 @@ internal class TypingKeyboardView(
                 }
             }
             shiftKey = shift
-            addKey(shift, 1.4f)
+            addKey(shift, 3)
             for (letter in "zxcvbnm") addKey(letterKey(letter, null))
-            addKey(backspace(), 1.4f)
+            addKey(backspace(), 3)
         })
         addView(context.row().apply {
             val count = if (editor.kind == EditorKind.URL) 6 else 5
@@ -152,15 +152,15 @@ internal class TypingKeyboardView(
 
     private fun addNumberPad(layout: NumberPadLayout, editor: KeyboardEditor) {
         for (digits in layout.rows) addRow(literalRow(digits))
-        addView(context.row().apply {
+        addView(TouchKeyRow(context, size.row).apply {
             layout.extraKey?.let { addKey(textKey(it)) }
             addKey(backspace())
             addKey(enterKey(editor))
         })
     }
 
-    private fun literalRow(symbols: List<String>) = context.row().apply {
-        for (symbol in symbols) addKey(if (symbol.isEmpty()) View(context) else textKey(symbol))
+    private fun literalRow(symbols: List<String>) = TouchKeyRow(context, size.row).apply {
+        for (symbol in symbols.filter(String::isNotEmpty)) addKey(textKey(symbol))
     }
 
     private fun pageKey(label: String, description: String, page: KeyboardPage): Button =
@@ -168,7 +168,7 @@ internal class TypingKeyboardView(
             contentDescription = description
             fitSingleLine()
             setTextColor(context.brand.slate)
-            background = context.rounded(context.brand.surface2, 12, context.brand.line)
+            typingFace(context.brand.surface2, currentTextColor, context.brand.line)
         }
 
     private fun spaceKey(literal: Boolean = false): Button =
@@ -188,12 +188,12 @@ internal class TypingKeyboardView(
             }
         }
 
-    private fun addRow(row: LinearLayout) {
-        addView(row)
-        gap(size.gap)
+    private fun addRow(row: TouchKeyRow) {
+        addView(row, LayoutParams(-1, context.dp(size.row)))
     }
 
-    private fun characterRow(characters: String, topRow: Boolean = false) = context.row().apply {
+    private fun characterRow(characters: String, topRow: Boolean = false, stagger: Boolean = false) =
+        TouchKeyRow(context, size.row, stagger).apply {
         for ((index, letter) in characters.withIndex()) {
             addKey(letterKey(letter, if (topRow) "1234567890"[index] else null))
         }
@@ -245,13 +245,13 @@ internal class TypingKeyboardView(
                     action()
                 }
             }
-            setPadding(context.dp(2), 0, context.dp(2), 0)
+            typingFace(context.brand.paper, context.brand.ink, context.brand.line)
             isSingleLine = true
             if (size.compact) {
                 minimumHeight = context.dp(size.row)
                 minHeight = minimumHeight
                 includeFontPadding = false
-                textSize = 11f
+                textSize = 14f
             }
         }
 
@@ -279,6 +279,7 @@ internal class TypingKeyboardView(
         }, feedback = feedback::tap, onSwipeWord = if (editor?.canReadForDeletion == true) {
             { if (isCurrent()) input.deleteWord() }
         } else null, onPress = { compositionOnly = input.isComposing }).apply {
+            typingFace(context.brand.paper, context.brand.slate, context.brand.line)
             if (size.compact) scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
         }
     }
@@ -299,15 +300,7 @@ internal class TypingKeyboardView(
     private fun LinearLayout.addFooterKey(view: View, count: Int, extra: Float = 0f) {
         val width = context.resources.configuration.screenWidthDp
         val minimum = footerKeyWidth(width, count)
-        addView(view, LayoutParams(context.dp(minimum), context.dp(size.row), extra).apply {
-            if (childCount > 0) marginStart = context.dp(3)
-        })
-    }
-
-    private fun LinearLayout.addKey(view: View, weight: Float = 1f) {
-        addView(view, LayoutParams(0, context.dp(size.row), weight).apply {
-            if (childCount > 0) marginStart = context.dp(3)
-        })
+        addView(view, LayoutParams(context.dp(minimum), context.dp(size.row), extra))
     }
 
     private companion object {

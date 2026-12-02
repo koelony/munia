@@ -8,6 +8,7 @@ import android.provider.Settings
 import android.text.InputFilter
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.WindowInsets
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.InputMethodManager
 import android.accessibilityservice.AccessibilityServiceInfo
@@ -57,7 +58,9 @@ class TypingImeTest {
             Intent(context, ImeTestActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         ) as ImeTestActivity
         instrumentation.waitForIdleSync()
+        screen.waitForIdle(100, 3000)
         tapField(activity.textField)
+        instrumentation.runOnMainSync { activity.window.insetsController?.show(WindowInsets.Type.ime()) }
         waitForNode("English ▾")
     }
 
