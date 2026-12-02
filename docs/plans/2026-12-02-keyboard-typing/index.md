@@ -20,8 +20,8 @@ Status: building (2026-12-02)
 
 - Handwriting and stroke input are deferred. Use Android’s keyboard picker to
   reach another enabled IME that supports them, then switch back to Munia.
-- Swipe typing, English autocorrect, emoji skin-tone variants and simultaneous
-  Chinese engines are outside this scope.
+- Glide and LLM prediction are deferred. English autocorrect, emoji
+  skin-tone variants and simultaneous Chinese engines are outside this scope.
 - Speech inference, Dictate/Translate behavior, Relay chunking and pairing stay
   in the existing voice path. The typing path uses local data and has zero telemetry.
 
@@ -63,6 +63,17 @@ The app includes original development seeds, and local imports can expand
 the dictionaries after source review. Associated phrases still come from
 the seed. Connected editor tests and synthetic scale results are in
 [verification](verification.md) and [dictionary scale](dictionary-scale.md).
+
+## Deferred / to-do
+
+- [English glide typing](glide.md#recognition) is designed. Shipping depends on
+  approving an English word list and meeting the accuracy and latency gates.
+  The standalone demo is on the local `demo/m20-glide` branch at `glide-demo.html`.
+- [Jyutping glide](glide.md#jyutping) is designed. It needs an approved lexicon
+  and a separate test of syllable and Han candidate accuracy.
+- [LLM prediction](llm-prediction.md) is designed. The
+  [interactive mock](llm-prediction-demo.html) demonstrates the interactions
+  with canned output and timing.
 
 ## Open questions for the product owner
 
