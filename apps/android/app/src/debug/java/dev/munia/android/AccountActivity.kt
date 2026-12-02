@@ -128,14 +128,24 @@ internal class AccountActivity : Activity() {
 
     private fun task(title: String, work: () -> Unit) {
         busy = true
-        label(title)
+        page.addView(TextView(this).apply {
+            text = title
+            accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }, 1)
         Thread {
                 val result = runCatching(work)
                 runOnUiThread {
                     if (!isDestroyed && !isFinishing) {
                         busy = false
                         render()
-                        result.exceptionOrNull()?.let { label(it.message ?: "Account unavailable") }
+                        result.exceptionOrNull()?.let { error ->
+                            val message = if (error is java.io.IOException) {
+                                val refreshed = prefs.getLong("devices-refreshed", 0L)
+                                if (refreshed > 0) "Account service offline. Showing devices from ${java.util.Date(refreshed)}. Refresh to retry."
+                                else "Account service unavailable. Check the API URL and retry."
+                            } else error.message ?: "Account unavailable"
+                            page.addView(TextView(this).apply { text = message }, 1)
+                        }
                     }
                 }
             }
@@ -407,7 +417,8 @@ internal class AccountActivity : Activity() {
     }
 
     private fun refresh() {
-        prefs.edit().putString("devices", rpc("DeviceService/List").toString()).apply()
+        val devices = rpc("DeviceService/List")
+        prefs.edit().putString("devices", devices.toString()).putLong("devices-refreshed", System.currentTimeMillis()).apply()
     }
 
     private fun clearSession() {
