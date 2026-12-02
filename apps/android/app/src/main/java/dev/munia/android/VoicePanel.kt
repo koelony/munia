@@ -285,6 +285,12 @@ internal class VoicePanel(
 
     /** Shows chunk progress while recording and commits each session's text when it is ready. */
     private fun dictationListener(device: RelayDevice, token: Int, dictating: String, translation: TranslationTake?) = object : RelayDictation.Listener {
+        override fun reconnecting() {
+            if (token != job) return
+            detail.text = "Reconnecting…"
+            detail.visibility = View.VISIBLE
+        }
+
         override fun progress(done: Int, pending: Int) {
             if (token != job) return
             val line = when {
@@ -319,6 +325,7 @@ internal class VoicePanel(
                 RelayClient.translate(context, device, source, translation.target) { event ->
                     if (token != job) return@translate
                     when (event) {
+                        RelayEvent.Reconnecting -> busy("Reconnecting…")
                         is RelayEvent.Transcript -> {
                             sending = false
                             if (event.text.isBlank()) idle("Translation failed", "The Mac returned no text.", error = true)

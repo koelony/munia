@@ -33,6 +33,14 @@ Fingerprint …  [Approve] [Deny]   Waiting for host approval…
 
 Both signed-out cards read “Connect from anywhere with a Koelony account” and open Account. On desktop, a pending count on the Relay settings entry leads to the requesting phone and its fingerprint. Approval is a host action. Android shows pending, denied, expired or approved status. Only approval saves the host locator. After a successful relay connection the status reads “Connected via Koelony relay”. The development Force relay switch allows path verification.
 
+## Restart and recovery
+
+The Mac saves each host-approved client key and pairing ID alongside its local Relay settings. On launch it reads its account session from Keychain, checks the registered host and its same-account pairings, and resumes its relay listener. Revoking a device closes the listener’s existing sessions and removes that grant. Other approved phones can reconnect. After an expired session, Settings shows a badge and Account offers **Sign in again**. Signing in with the same account proves possession of the saved host key again.
+
+If the directory is unreachable, Account and Relay warn that cached approvals expire seven days after their last successful check. An expired lease suspends account Relay until the Mac can revalidate. Same Wi-Fi and Tailscale keep their own approvals.
+
+On Android the visible Relay devices card checks the selected account host automatically. During a host restart it shows **Reconnecting…**, then **Connected via Koelony relay** on admission. A pending voice job retries connection for up to two minutes before offering an error. The phone keeps its saved host pin and sends each account-relayed inference request once.
+
 ## Android local build
 
 Use the debug variant. Pass `-PisolatedCloudApp` to Gradle to install an independent development package alongside the keyboard. Under Account → Advanced, import the public development CA certificate (PEM or DER). The emulator defaults to API port 8787 and HTTPS relay port 8443 on 10.0.2.2. Request pairing under Speech setup after registering the phone. Once the Mac approves, enable Force relay for Dictate, Translate and the connection check. Disabling Force relay restores the previously selected direct pairing.
