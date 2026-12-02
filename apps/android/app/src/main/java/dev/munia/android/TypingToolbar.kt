@@ -2,6 +2,7 @@ package dev.munia.android
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.text.TextUtils
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
@@ -25,6 +26,9 @@ internal class TypingToolbar(
     private val tip = if (showGestureTip) context.row().apply {
         val text = context.label(context.getString(R.string.keyboard_gesture_tip), 12f, context.brand.ink).apply {
             setPadding(context.dp(4), 0, 0, 0)
+            includeFontPadding = false
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
         }
         addView(text, LinearLayout.LayoutParams(0, -2, 1f))
         addView(context.typingButton("×", Emphasis.SEGMENT) {
@@ -34,7 +38,7 @@ internal class TypingToolbar(
         }.apply {
             minWidth = context.dp(MIN_TOUCH_DP)
             contentDescription = context.getString(R.string.keyboard_dismiss_gesture_tip)
-        }, LinearLayout.LayoutParams(context.dp(MIN_TOUCH_DP), context.dp(if (size.compact) 34 else MIN_TOUCH_DP)))
+        }, LinearLayout.LayoutParams(context.dp(MIN_TOUCH_DP), context.dp(size.tip)))
         setBackgroundColor(context.brand.surface2)
     } else null
     val results = context.row()
@@ -51,7 +55,11 @@ internal class TypingToolbar(
     private var mic: Button? = null
 
     init {
-        tip?.let(view::addView)
+        if (size.compact) {
+            tip?.fitSideCutouts()
+            controls.fitSideCutouts()
+        }
+        tip?.let { view.addView(it, LinearLayout.LayoutParams(-1, context.dp(size.tip))) }
         view.addView(controls)
         val editor = state.editor
         controls.addControl(picker)

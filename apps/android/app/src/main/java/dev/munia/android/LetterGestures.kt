@@ -9,13 +9,13 @@ internal class LetterGesturePath(private val keyWidth: Float) {
     private var moved = false
     private var reserved = false
 
-    fun sample(dx: Float, dy: Float, elapsed: Long, outsideRow: Boolean = false,
+    fun sample(dx: Float, dy: Float, elapsed: Long, enteredOtherKey: Boolean = false,
                outsideColumn: Boolean = false): LetterGesture {
         val sideways = abs(dx)
         moved = moved || dx * dx + dy * dy > JITTER_DP * JITTER_DP
         val downward = dy > 0 && sideways < .6f * dy && sideways < keyWidth / 2
         reserved = reserved || sideways > .6f * keyWidth ||
-            moved && (outsideColumn || outsideRow && !downward && sideways > JITTER_DP)
+            enteredOtherKey && !downward || moved && outsideColumn
         return when {
             reserved -> LetterGesture.GLIDE_RESERVED
             downward && dy >= FLICK_DP -> LetterGesture.FLICK_DOWN
