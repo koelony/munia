@@ -9,6 +9,8 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.View
+import android.text.InputType
+import android.widget.EditText
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -128,3 +130,38 @@ internal fun LinearLayout.weighted(view: View) {
 }
 
 internal fun View.inaccessibleDecoration() { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+
+internal fun Context.brandCard(title: String? = null) = column().apply {
+    setPadding(dp(15), dp(14), dp(15), dp(14))
+    background = rounded((brand.surface and 0x00ffffff) or (230 shl 24), 18, brand.line)
+    if (title != null) {
+        addView(label(title, 19f, strong = true).apply { isAccessibilityHeading = true })
+        gap(7)
+    }
+}
+
+internal fun Context.brandEntry(placeholder: String, multiline: Boolean = false, initial: String = "") = EditText(this).apply {
+    inputType = InputType.TYPE_CLASS_TEXT or
+        if (multiline) InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        else InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+    hint = placeholder
+    contentDescription = placeholder
+    textSize = 15f
+    minLines = if (multiline) 2 else 1
+    maxLines = if (multiline) 4 else 2
+    minHeight = dp(MIN_TOUCH_DP)
+    setPadding(dp(12), dp(9), dp(12), dp(9))
+    setTextColor(brand.ink)
+    setHintTextColor(brand.soft)
+    background = rounded(brand.paper, 12, brand.line)
+    setText(initial)
+}
+
+internal fun Context.brandBack(parent: String, action: () -> Unit) = control(parent, Color.TRANSPARENT, brand.slate, onClick = action).apply {
+    setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_back, 0, 0, 0)
+    compoundDrawableTintList = ColorStateList.valueOf(brand.slate)
+    compoundDrawablePadding = dp(6)
+    setPaddingRelative(dp(6), 0, dp(14), 0)
+    textSize = 15f
+    contentDescription = "Back to $parent"
+}

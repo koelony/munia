@@ -255,14 +255,7 @@ class MainActivity : Activity() {
             else -> null
         }
         if (parent != null) {
-            val back = control(parent, Color.TRANSPARENT, brand.slate) { display(parentScreen) }.apply {
-                setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_back, 0, 0, 0)
-                compoundDrawableTintList = ColorStateList.valueOf(brand.slate)
-                compoundDrawablePadding = dp(6)
-                setPaddingRelative(dp(6), 0, dp(14), 0)
-                textSize = 15f
-                contentDescription = "Back to $parent"
-            }
+            val back = brandBack(parent) { display(parentScreen) }
             addView(back, LinearLayout.LayoutParams(-2, dp(48)))
             return@apply
         }
@@ -507,13 +500,20 @@ class MainActivity : Activity() {
     }
 
     private fun accountLink(relay: Boolean) {
-        val account = card("Koelony account (dev)")
+        if (relay) page.gap(13)
+        val account = card(null)
         val username = getSharedPreferences("account-dev", MODE_PRIVATE).getString("username", null)
+        fun open(pairing: Boolean) = startActivity(Intent().setClassName(packageName, "dev.munia.android.AccountActivity").putExtra("pairing", pairing).putExtra("fromRelay", relay))
+        account.addView(row().apply {
+            weighted(label("Koelony account (dev)", 19f, strong = true).apply { isAccessibilityHeading = true })
+            addView(control("Manage", Color.TRANSPARENT, brand.slate) { open(false) }.apply { contentDescription = "Manage account" })
+        })
         account.addView(label(username?.let { "Signed in as $it" } ?: "Connect from anywhere with a Koelony account", 14f, brand.soft))
-        fun open(pairing: Boolean) = startActivity(Intent().setClassName(packageName, "dev.munia.android.AccountActivity").putExtra("pairing", pairing))
-        account.addView(button("Manage account", Emphasis.SECONDARY) { open(false) })
-        if (relay && username != null) account.addView(button("Request pairing", Emphasis.SECONDARY) { open(true) })
-        page.gap(13)
+        if (relay && username != null) {
+            account.gap(9)
+            account.addView(button("Request pairing", Emphasis.SECONDARY) { open(true) })
+        }
+        if (!relay) page.gap(13)
     }
 
     private fun translationSettings() {
@@ -1155,32 +1155,10 @@ class MainActivity : Activity() {
         handlePreviewLink(intent)
     }
 
-    private fun card(title: String?) = column().apply {
-        setPadding(dp(15), dp(14), dp(15), dp(14))
-        background = rounded((brand.surface and 0x00ffffff) or (230 shl 24), 18, brand.line)
-        if (title != null) {
-            addView(label(title, 19f, strong = true).apply { isAccessibilityHeading = true })
-            gap(7)
-        }
-        page.addView(this, LinearLayout.LayoutParams(-1, -2))
-    }
+    private fun card(title: String?) = brandCard(title).also { page.addView(it) }
 
-    private fun entry(placeholder: String, multiline: Boolean, initial: String = "") = EditText(this).apply {
-        inputType = InputType.TYPE_CLASS_TEXT or
-            if (multiline) InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            else InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-        hint = placeholder
-        contentDescription = placeholder
-        textSize = 15f
-        minLines = if (multiline) 2 else 1
-        maxLines = if (multiline) 4 else 2
-        minHeight = dp(MIN_TOUCH_DP)
-        setPadding(dp(12), dp(9), dp(12), dp(9))
-        setTextColor(brand.ink)
-        setHintTextColor(brand.soft)
-        background = rounded(brand.paper, 12, brand.line)
-        setText(initial)
-    }
+    private fun entry(placeholder: String, multiline: Boolean, initial: String = "") =
+        brandEntry(placeholder, multiline, initial)
 
     companion object {
         /** Intent extra naming a screen to open, from the keyboard. */
