@@ -663,6 +663,7 @@ interface AppState {
   // macOS Accessibility permission
   accessibilityTrusted: boolean
   setAccessibilityTrusted: (trusted: boolean) => void
+  accountWarning: string | null
   platformCapabilities: PlatformCapabilities | null
   setPlatformCapabilities: (capabilities: PlatformCapabilities | null) => void
   hotkeyRegistrationError: string | null
@@ -1509,6 +1510,7 @@ export const useAppStore = create<AppState>((set) => ({
 
   accessibilityTrusted: true,
   setAccessibilityTrusted: (accessibilityTrusted) => set({ accessibilityTrusted }),
+  accountWarning: null,
   platformCapabilities: null,
   setPlatformCapabilities: (platformCapabilities) => set({ platformCapabilities }),
   hotkeyRegistrationError: null,
