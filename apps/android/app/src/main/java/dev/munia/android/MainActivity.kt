@@ -784,6 +784,27 @@ class MainActivity : Activity() {
                 test.isEnabled = false
                 testRelay(saved, status) { test.isEnabled = true }
             }
+            if (BuildConfig.DEBUG && saved.locator.startsWith("https://")) {
+                // Each check opens a short-lived session. Continue while this Relay card is visible.
+                val observe = object : Runnable {
+                    override fun run() {
+                        if (!status.isShown || !hasWindowFocus() || setup.relay != saved) {
+                            if (status.isAttachedToWindow) status.postDelayed(this, 5_000)
+                            return
+                        }
+                        if (!test.isEnabled) {
+                            status.postDelayed(this, 5_000)
+                            return
+                        }
+                        test.isEnabled = false
+                        testRelay(saved, status, observing = true) {
+                            test.isEnabled = true
+                            if (status.isAttachedToWindow) status.postDelayed(this, 5_000)
+                        }
+                    }
+                }
+                status.postDelayed(observe, 1_000)
+            }
             panel.addView(test)
             panel.gap(7)
             panel.addView(button("Scan a new code", Emphasis.SECONDARY, ::scanRelayQr))
@@ -875,10 +896,12 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun testRelay(device: RelayDevice, status: TextView, done: () -> Unit) {
-        RelayClient.check(this, device) { event ->
+    private fun testRelay(device: RelayDevice, status: TextView, observing: Boolean = false, done: () -> Unit) {
+        RelayClient.check(this, device, retry = !observing) { event ->
             when (event) {
+                RelayEvent.Reconnecting -> status.text = "Reconnecting…"
                 RelayEvent.Connecting, RelayEvent.Sending -> {
+                    if (observing) return@check
                     status.text = getString(R.string.relay_connecting)
                     status.setTextColor(brand.ink)
                 }
@@ -896,7 +919,13 @@ class MainActivity : Activity() {
                             if (status.isAttachedToWindow) display(Screen.SPEECH)
                         } else setup.relayCheck = check
                     }
-                    if (status.isAttachedToWindow) showCheck(status, device, check)
+                    if (status.isAttachedToWindow) {
+                        if (observing && check?.failure?.hostMayReturn == true) {
+                            status.text = "Reconnecting…\n" + check.failure.advice(this, device)
+                            status.setTextColor(brand.ink)
+                        }
+                        else showCheck(status, device, check)
+                    }
                     done()
                 }
             }
