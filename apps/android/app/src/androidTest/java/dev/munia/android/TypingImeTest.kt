@@ -35,6 +35,7 @@ class TypingImeTest {
     private var lastChinese: String? = null
     private var previousEmoji: String? = null
     private var previousLearning: String? = null
+    private var previousGestureTipViews = -1
 
     @Before fun startEditor() {
         assertEquals("Select Munia on the dedicated AVD before running connected tests",
@@ -46,10 +47,11 @@ class TypingImeTest {
         lastChinese = preferences.store.getString("last_chinese_layout", null)
         previousEmoji = preferences.store.getString(TypingSettingsBridge.EMOJI_RECENTS, null)
         previousLearning = preferences.store.getString("candidate_counts_v1", null)
+        previousGestureTipViews = preferences.store.getInt(TypingSettingsBridge.GESTURE_TIP_VIEWS, -1)
         preferences.update { TypingSettings(toneHints = false, vibration = false) }
         preferences.store.edit().putString("last_manual_mode", "ENGLISH")
             .putString("last_chinese_layout", "JYUTPING").remove(TypingSettingsBridge.EMOJI_RECENTS)
-            .remove("candidate_counts_v1").apply()
+            .remove("candidate_counts_v1").putInt(TypingSettingsBridge.GESTURE_TIP_VIEWS, 0).apply()
 
         screen.serviceInfo = screen.serviceInfo.apply {
             flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
@@ -74,13 +76,55 @@ class TypingImeTest {
             preferences.store.edit().putString("last_manual_mode", lastMode)
                 .putString("last_chinese_layout", lastChinese)
                 .putString(TypingSettingsBridge.EMOJI_RECENTS, previousEmoji)
-                .putString("candidate_counts_v1", previousLearning).apply()
+                .putString("candidate_counts_v1", previousLearning)
+                .apply {
+                    if (previousGestureTipViews < 0) remove(TypingSettingsBridge.GESTURE_TIP_VIEWS)
+                    else putInt(TypingSettingsBridge.GESTURE_TIP_VIEWS, previousGestureTipViews)
+                }.apply()
         }
     }
 
     @Test fun englishTypingWritesToEditor() {
         type("hello")
         assertField(activity.textField, "hello")
+    }
+
+    @Test fun flickingDownOnWTypesItsDigit() {
+        val key = waitForNode("w")
+        assertEquals("w, swipe down for 2", key.contentDescription.toString())
+        flickDown("w")
+        assertField(activity.textField, "2")
+    }
+
+    @Test fun jyutpingFlickCommitsTheCandidateThenFullWidthPunctuation() {
+        chooseLayout("粵拼")
+        type("ngodei")
+        flickDown("l")
+        assertField(activity.textField, "我哋。")
+    }
+
+    @Test fun stationaryHoldPicksTheSecondaryOnRelease() {
+        holdLabel("w")
+        assertField(activity.textField, "2")
+    }
+
+    @Test fun theSwipeTipSkipsPrivateFieldsAndHidesWhenIncognitoStarts() {
+        waitForNode("Dismiss swipe tip")
+        tapLabel("English ▾")
+        tapLabel("Incognito typing")
+        try {
+            screen.waitForIdle(100, 3000)
+            assertNull(findNode("Dismiss swipe tip"))
+        } finally {
+            tapLabel("English ▾")
+            tapLabel("Incognito typing")
+        }
+        waitForNode("Dismiss swipe tip")
+        tapField(activity.noLearningField)
+        screen.waitForIdle(100, 3000)
+        tapLabel("a")
+        assertField(activity.noLearningField, "a")
+        assertNull(findNode("Dismiss swipe tip"))
     }
 
     @Test fun jyutpingNgodeiCommitsTraditionalChinese() {
@@ -255,6 +299,22 @@ class TypingImeTest {
         tap(bounds.centerX(), bounds.centerY())
     }
 
+    private fun flickDown(label: String) {
+        waitForNode(label)
+        screen.waitForIdle(100, 3000)
+        val bounds = boundsOf(waitForNode(label))
+        val x = bounds.centerX().toFloat()
+        val y = bounds.centerY().toFloat()
+        val distance = 23 * context.resources.displayMetrics.density
+        val start = SystemClock.uptimeMillis()
+        inject(start, MotionEvent.ACTION_DOWN, x, y)
+        for (step in 1..5) {
+            SystemClock.sleep(12)
+            inject(start, MotionEvent.ACTION_MOVE, x, y + distance * step / 5)
+        }
+        inject(start, MotionEvent.ACTION_UP, x, y + distance)
+    }
+
     private fun holdLabel(label: String) {
         waitForNode(label)
         screen.waitForIdle(100, 3000)
@@ -313,7 +373,8 @@ class TypingImeTest {
 
     private fun findNode(node: AccessibilityNodeInfo, label: String): AccessibilityNodeInfo? {
         if (node.packageName?.toString() == context.packageName && node.isVisibleToUser &&
-            (node.text?.toString() == label || node.contentDescription?.toString() == label)
+            (node.text?.toString() == label || node.contentDescription?.toString() == label ||
+                node.contentDescription?.toString()?.startsWith("$label, swipe down for ") == true)
         ) {
             if (!boundsOf(node).isEmpty) return node
         }

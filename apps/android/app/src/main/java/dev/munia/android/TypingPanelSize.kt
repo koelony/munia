@@ -15,21 +15,27 @@ internal data class TypingPanelSize(
     val bar: Int = MIN_TOUCH_DP,
     val gap: Int = 0,
     val grid: Int = 208,
+    val number: Int = 0,
 ) {
     companion object {
         fun forScreen(
             landscape: Boolean, heightDp: Int, verticalPaddingDp: Int, page: KeyboardPage,
-            height: KeyboardHeight = KeyboardHeight.NORMAL,
+            height: KeyboardHeight = KeyboardHeight.NORMAL, showNumberRow: Boolean = false,
         ): TypingPanelSize {
             val rows = if (page == KeyboardPage.NUMBER_PAD) 5 else 4
             val portraitPitch = ((52 * height.percent + 50) / 100).coerceAtLeast(MIN_TOUCH_DP)
-            if (!landscape || heightDp <= 0) return TypingPanelSize(row = portraitPitch, grid = rows * portraitPitch)
+            if (!landscape || heightDp <= 0) {
+                val number = if (showNumberRow) MIN_TOUCH_DP else 0
+                return TypingPanelSize(row = portraitPitch, grid = rows * portraitPitch + number, number = number)
+            }
 
             val toolbar = 32
             val desiredPitch = ((42 * height.percent + 50) / 100).coerceAtLeast(38)
-            val rowBudget = (heightDp * 75 / 100 - verticalPaddingDp - toolbar).coerceAtLeast(0)
+            val number = if (showNumberRow) 30 else 0
+            val budgetPercent = if (showNumberRow) 85 else 75
+            val rowBudget = (heightDp * budgetPercent / 100 - verticalPaddingDp - toolbar - number).coerceAtLeast(0)
             val pitch = minOf(desiredPitch, rowBudget / rows).coerceAtLeast(20)
-            return TypingPanelSize(true, pitch, toolbar, grid = rows * pitch)
+            return TypingPanelSize(true, pitch, toolbar, grid = rows * pitch + number, number = number)
         }
     }
 }

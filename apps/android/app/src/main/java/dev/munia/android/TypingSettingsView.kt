@@ -105,13 +105,20 @@ internal fun Context.typingSettingsView(preferences: TypingPreferences, dictiona
             })
         }
 
-        card("Keyboard height").apply {
+        card("Keyboard appearance").apply {
+            addView(label("Keyboard height", 15f, strong = true))
             addView(row().apply {
                 for (height in KeyboardHeight.entries) {
                     weighted(button(height.title,
                         if (settings.height == height) Emphasis.SELECTED else Emphasis.SEGMENT,
                     ) { update { it.copy(height = height) } })
                 }
+            })
+            addView(settingSwitch("Show key hints", settings.keyHints) { checked ->
+                update { it.copy(keyHints = checked) }
+            })
+            addView(settingSwitch("Number row", settings.numberRow) { checked ->
+                update { it.copy(numberRow = checked) }
             })
         }
 
