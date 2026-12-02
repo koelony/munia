@@ -231,6 +231,18 @@ internal object PhoneIdentity {
         return id
     }
 
+    /** Existing account registrations use the LAN identity until the user replaces a revoked account key. */
+    @Synchronized fun accountSeed(context: Context): ByteArray {
+        val file = AtomicFile(File(context.noBackupFilesDir, "account-ed25519"))
+        return if (file.baseFile.exists()) file.readFully().also { check(it.size == 32) } else seed(context)
+    }
+
+    @Synchronized fun replaceAccountKey(context: Context) {
+        writeSeed(AtomicFile(File(context.noBackupFilesDir, "account-ed25519")), Ed25519PrivateKeyParameters(SecureRandom()).encoded)
+    }
+
+    fun accountId(context: Context) = Ed25519PrivateKeyParameters(accountSeed(context)).generatePublicKey().encoded.hex()
+
     private fun writeSeed(file: AtomicFile, seed: ByteArray) {
         val output = file.startWrite()
         try {

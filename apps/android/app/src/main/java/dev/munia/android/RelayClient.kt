@@ -84,7 +84,7 @@ internal object RelayClient {
             post(onEvent, RelayEvent.Connecting)
             var handle = 0L
             val event = try {
-                handle = if(BuildConfig.DEBUG && device.locator.startsWith("https://")) RelayNative.openCloud(PhoneIdentity.seed(app),device.hostEndpointId,device.locator,File(app.noBackupFilesDir,"relay-ca.der").readBytes())
+                handle = if(BuildConfig.DEBUG && device.locator.startsWith("https://")) RelayNative.openCloud(PhoneIdentity.accountSeed(app),device.hostEndpointId,device.locator,File(app.noBackupFilesDir,"relay-ca.der").readBytes())
                     else RelayNative.open(PhoneIdentity.seed(app), device.hostEndpointId, device.nativeLocators)
                 val path = RelayNative.path(handle)
                 if (bytes == null) {
