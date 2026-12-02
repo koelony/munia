@@ -32,3 +32,7 @@ Fingerprint …  [Approve] [Deny]   Waiting for host approval…
 ```
 
 Both signed-out cards read “Connect from anywhere with a Koelony account” and open Account. On desktop, a pending count on the Relay settings entry leads to the requesting phone and its fingerprint. Approval is a host action. Android shows pending, denied, expired or approved status. Only approval saves the host locator. After a successful relay connection the status reads “Connected via Koelony relay”. The development Force relay switch allows path verification.
+
+## Desktop local build
+
+Use the debug Tauri build with the relay-dev feature and the dedicated Relay development app identifier. The local HTTPS relay defaults to port 8443. Place the public development CA, in DER format, in the development app data directory as `relay-ca.der`. Start the LAN host with the intended development Speech and AI presets first. Each approval starts or refreshes a separate relay-only host with the same identity. The local relay approval set is scoped to that running host. Its five-second directory check shuts down the relay router if membership is revoked or the service becomes unavailable. Approve a new request to reopen it.

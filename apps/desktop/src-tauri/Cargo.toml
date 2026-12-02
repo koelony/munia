@@ -24,7 +24,7 @@ name = "relay_pair"
 required-features = ["relay-dev"]
 
 [features]
-relay-dev = ["dev-build", "relay-poc", "dep:tempfile", "dep:subtle"]
+relay-dev = ["koel-connect/dev-relay-ca", "dev-build", "relay-poc", "dep:tempfile", "dep:subtle"]
 relay-poc = ["dep:clap", "dep:koel-connect", "tokio/process", "tokio/rt-multi-thread", "tokio/signal"]
 devtools = ["tauri/devtools"]
 # A development build that installs next to the release app (`npm run build:dev-app`): its own
