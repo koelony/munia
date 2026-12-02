@@ -3,6 +3,7 @@ package dev.munia.android
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Insets as EdgeInsets
 import android.inputmethodservice.InputMethodService
 import android.text.InputType
 import android.view.ContextThemeWrapper
@@ -107,20 +108,25 @@ class MuniaKeyboard : InputMethodService() {
         applyKeyboardInsets(view, insets,
             horizontal = dp(if (voice) 14 else 3),
             top = dp(if (voice && !landscape) 6 else 2),
-            bottom = dp(if (voice && !landscape) 8 else 0))
+            bottom = dp(if (voice && !landscape) 8 else 0),
+            fitSideCutout = voice || !landscape)
     }
 
-    private fun applyKeyboardInsets(view: View, insets: WindowInsets?, horizontal: Int, top: Int, bottom: Int) {
-        val safe = insets?.getInsets(WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout())
-            ?: android.graphics.Insets.NONE
-        val mandatory = insets?.getInsets(WindowInsets.Type.mandatorySystemGestures()) ?: android.graphics.Insets.NONE
+    private fun applyKeyboardInsets(
+        view: View, insets: WindowInsets?, horizontal: Int, top: Int, bottom: Int, fitSideCutout: Boolean = true,
+    ) {
+        val nav = insets?.getInsets(WindowInsets.Type.navigationBars()) ?: EdgeInsets.NONE
+        val waterfall = insets?.displayCutout?.waterfallInsets ?: EdgeInsets.NONE
+        val cutout = insets?.getInsets(WindowInsets.Type.displayCutout()) ?: EdgeInsets.NONE
+        val sides = EdgeInsets.max(nav, if (fitSideCutout) cutout else waterfall)
+        val mandatory = insets?.getInsets(WindowInsets.Type.mandatorySystemGestures()) ?: EdgeInsets.NONE
         // The attached view can still report the previous navigation mode on its first layout.
         val bottomTypes = WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout() or
             WindowInsets.Type.mandatorySystemGestures()
         val windowBottom = window?.window?.windowManager?.currentWindowMetrics
             ?.windowInsets?.getInsets(bottomTypes)?.bottom ?: 0
-        view.setPadding(maxOf(horizontal, safe.left), top, maxOf(horizontal, safe.right),
-            bottom + maxOf(safe.bottom, mandatory.bottom, windowBottom))
+        view.setPadding(maxOf(horizontal, sides.left), top, maxOf(horizontal, sides.right),
+            bottom + maxOf(nav.bottom, cutout.bottom, waterfall.bottom, mandatory.bottom, windowBottom))
     }
 
     override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
@@ -350,7 +356,7 @@ class MuniaKeyboard : InputMethodService() {
         val showGestureTip = letters && typingSettings.canShowGestureTip(editor) &&
             (editorGestureTip ?: typingSettings.beginGestureTip(editor).also { editorGestureTip = it })
         val size = TypingPanelSize.forScreen(isLandscape(), resources.configuration.screenHeightDp, paddingDp,
-            rendered.page, settings.height, showNumberRow = numberRow)
+            rendered.page, settings.height, showNumberRow = numberRow, showGestureTip = showGestureTip)
         val toolbar = TypingToolbar(context, rendered, canCycle, size,
             cycle = {
                 if (state === rendered) {
@@ -387,10 +393,12 @@ class MuniaKeyboard : InputMethodService() {
             recentsEligible = { typingSettings.allowsRecents(editor) },
             rememberEmoji = { typingSettings.rememberEmoji(editor, it) },
         )
+        if (size.compact) view.fitSideCutouts()
         typingView = view
         addView(view)
         if (rendered.mode == KeyboardMode.CHINESE) {
             val grid = FrameLayout(context)
+            if (size.compact) grid.fitSideCutouts()
             addView(grid)
             composition.bind(context, toolbar, grid, view, feedback, size)
         }
