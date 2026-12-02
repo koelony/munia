@@ -311,7 +311,7 @@ internal class VoicePanel(
                 val failure = translation.failure
                 if (failure != null || source.isBlank()) {
                     sending = false
-                    idle(failure?.title() ?: "No speech recognised", failure?.advice(device.locator)
+                    idle(failure?.title() ?: "No speech recognised", failure?.advice(context, device)
                         ?: "The Mac returned no text.", error = failure != null)
                     return
                 }
@@ -330,7 +330,7 @@ internal class VoicePanel(
                             sending = false
                             if (event.failure == RelayFailure.HOST_FAILED) idle("Translation failed",
                                 "Check the Mac's AI preset and that its Relay Host supports translation.", error = true)
-                            else idle(event.failure.title(), event.failure.advice(device.locator), error = true)
+                            else idle(event.failure.title(), event.failure.advice(context, device), error = true)
                         }
                         else -> Unit
                     }
@@ -360,7 +360,7 @@ internal class VoicePanel(
             if (insert != null) {
                 when {
                     !insertedAny && gaps.isNotEmpty() -> gaps.first().second.let {
-                        idle(it.title(), "${it.advice(device.locator)} Nothing was inserted.", error = true)
+                        idle(it.title(), "${it.advice(context, device)} Nothing was inserted.", error = true)
                     }
                     gapNote != null -> idle("Inserted with a gap · $length", gapNote, error = true)
                     insertedAny -> idle("Inserted · $length", "Transcribed on the Mac over Relay.")
@@ -371,7 +371,7 @@ internal class VoicePanel(
                 val all = stitch(transcript)
                 when {
                     all.isBlank() && gaps.isNotEmpty() -> gaps.first().second.let {
-                        idle(it.title(), it.advice(device.locator), error = true)
+                        idle(it.title(), it.advice(context, device), error = true)
                     }
                     gapNote != null -> idle("Transcribed with a gap · $length", "$gapNote\n$all", error = true)
                     all.isNotBlank() -> idle("Transcribed · $length", all, transcript = true)
@@ -471,7 +471,7 @@ internal class VoicePanel(
     /** Why Dictate can't produce text right now, as a title and what to do, or null when it can. */
     private fun setupProblem(setup: SpeechSetup): Pair<String, String>? {
         val mac = setup.relay ?: return "Speech isn't set up" to "Open Munia and pair your Mac to dictate."
-        if (!RelayNative.available) return RelayFailure.UNAVAILABLE.title() to RelayFailure.UNAVAILABLE.advice(mac.locator)
+        if (!RelayNative.available) return RelayFailure.UNAVAILABLE.title() to RelayFailure.UNAVAILABLE.advice(context, mac)
         if (setup.relayCheck?.failure == RelayFailure.NOT_APPROVED) {
             return "${mac.title} hasn't approved this phone" to "Open Munia to request approval again."
         }
