@@ -111,7 +111,13 @@ internal object RelayClient {
                 is RelayEvent.Failed -> "Relay $job failed: ${event.failure.kind} after $took ms"
                 else -> "Relay $job ended after $took ms"
             })
-            post(onEvent, event)
+            main.post {
+                if (event is RelayEvent.Transcript) {
+                    val setup = SpeechSetup(app)
+                    if (setup.relay == device) setup.relayCheck = RelayCheck(null, event.path)
+                }
+                onEvent(event)
+            }
         }
     }
 
