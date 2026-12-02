@@ -16,8 +16,27 @@ internal class TypingToolbar(
     systemPicker: () -> Unit,
     layouts: (View) -> Unit,
     voice: () -> Unit,
+    showGestureTip: Boolean = false,
+    dismissGestureTip: () -> Unit = {},
 ) {
-    val view = context.row()
+    val view = context.column()
+    private val controls = context.row()
+    private var showTip = showGestureTip
+    private val tip = if (showGestureTip) context.row().apply {
+        val text = context.label(context.getString(R.string.keyboard_gesture_tip), 12f, context.brand.ink).apply {
+            setPadding(context.dp(4), 0, 0, 0)
+        }
+        addView(text, LinearLayout.LayoutParams(0, -2, 1f))
+        addView(context.typingButton("×", Emphasis.SEGMENT) {
+            showTip = false
+            visibility = View.GONE
+            dismissGestureTip()
+        }.apply {
+            minWidth = context.dp(MIN_TOUCH_DP)
+            contentDescription = context.getString(R.string.keyboard_dismiss_gesture_tip)
+        }, LinearLayout.LayoutParams(context.dp(MIN_TOUCH_DP), context.dp(if (size.compact) 34 else MIN_TOUCH_DP)))
+        setBackgroundColor(context.brand.surface2)
+    } else null
     val results = context.row()
     private val picker = context.typingButton("", Emphasis.SECONDARY, cycle).apply {
         contentDescription = context.getString(
@@ -32,18 +51,20 @@ internal class TypingToolbar(
     private var mic: Button? = null
 
     init {
+        tip?.let(view::addView)
+        view.addView(controls)
         val editor = state.editor
-        view.addControl(picker)
+        controls.addControl(picker)
         val layout = state.title(context)
         if (editor?.canChooseManualLayout == true) {
             val switch = context.typingButton("$layout ▾", Emphasis.SEGMENT) {}
             switch.contentDescription = context.getString(R.string.keyboard_choose_layout, layout)
             switch.setOnClickListener { layouts(switch) }
-            view.addControl(switch)
+            controls.addControl(switch)
         } else if (editor?.canEdit == true) {
-            view.addView(context.label(layout, 14f).apply { setPadding(context.dp(8), 0, context.dp(8), 0) })
+            controls.addView(context.label(layout, 14f).apply { setPadding(context.dp(8), 0, context.dp(8), 0) })
         }
-        view.addView(results, LinearLayout.LayoutParams(0, context.dp(size.bar), 1f))
+        controls.addView(results, LinearLayout.LayoutParams(0, context.dp(size.bar), 1f))
         if (editor?.canUseVoice == true) {
             mic = context.typingButton(context.getString(R.string.keyboard_voice), Emphasis.PRIMARY, voice).apply {
                 contentDescription = context.getString(R.string.keyboard_voice)
@@ -51,7 +72,7 @@ internal class TypingToolbar(
                 compoundDrawableTintList = ColorStateList.valueOf(currentTextColor)
                 compoundDrawablePadding = context.dp(4)
                 minWidth = context.dp(MIN_TOUCH_DP)
-            }.also { view.addControl(it) }
+            }.also { controls.addControl(it) }
         }
     }
 
@@ -66,6 +87,7 @@ internal class TypingToolbar(
     }
 
     fun showCandidates(visible: Boolean) {
+        tip?.visibility = if (showTip && !visible) View.VISIBLE else View.GONE
         picker.visibility = if (visible) View.GONE else View.VISIBLE
         mic?.text = if (visible) "" else context.getString(R.string.keyboard_voice)
     }

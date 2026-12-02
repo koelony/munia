@@ -47,6 +47,19 @@ internal class TypingSettingsBridge(context: Context) {
 
     fun toggleIncognito() { incognito = !incognito }
 
+    fun canShowGestureTip(editor: KeyboardEditor?) =
+        editor?.canUseVoice == true && !editor.noPersonalizedLearning && !editor.incognito && !incognito
+
+    fun beginGestureTip(editor: KeyboardEditor?): Boolean {
+        if (!canShowGestureTip(editor)) return false
+        val seen = store.getInt(GESTURE_TIP_VIEWS, 0)
+        if (seen >= 3) return false
+        store.edit().putInt(GESTURE_TIP_VIEWS, seen + 1).apply()
+        return true
+    }
+
+    fun dismissGestureTip() { store.edit().putInt(GESTURE_TIP_VIEWS, 3).apply() }
+
     fun recentEmoji(editor: KeyboardEditor?) = if (allowsRecents(editor)) readRecents() else emptyList()
 
     fun rememberEmoji(editor: KeyboardEditor?, emoji: String) {
@@ -60,6 +73,7 @@ internal class TypingSettingsBridge(context: Context) {
     private fun readRecents() = EmojiRecents.read(store.getString(EMOJI_RECENTS, null))
 
     companion object {
+        const val GESTURE_TIP_VIEWS = "gesture_tip_views"
         const val EMOJI_RECENTS = "emoji_recents_v1"
     }
 }

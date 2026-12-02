@@ -73,8 +73,9 @@ internal fun Context.control(
     ink: Int,
     border: Int? = null,
     radius: Int = 12,
+    button: Button = Button(this),
     onClick: () -> Unit,
-) = Button(this).apply {
+) = button.apply {
     text = copy
     textSize = 14f
     isAllCaps = false

@@ -22,6 +22,7 @@ class MuniaKeyboard : InputMethodService() {
     private var panel: VoicePanel? = null
     private var keyboardRoot: LinearLayout? = null
     private var typing: TypingInput? = null
+    private var editorGestureTip: Boolean? = null
     private var typingView: TypingKeyboardView? = null
     private val hardwareTyping = HardwareTyping()
     private var hardwareKeyboard = false
@@ -124,6 +125,7 @@ class MuniaKeyboard : InputMethodService() {
 
     override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
         super.onStartInput(info, restarting)
+        if (!restarting) editorGestureTip = null
         val input = typing
         if (restarting && disconnectingHardware && input?.composition?.hasValidSpan() == true) {
             // The framework restarts input on the same connection while rebuilding its views.
@@ -154,6 +156,7 @@ class MuniaKeyboard : InputMethodService() {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        editorGestureTip = null
         endEditorSession(finishComposition = true)
         super.onFinishInputView(finishingInput)
     }
@@ -342,7 +345,12 @@ class MuniaKeyboard : InputMethodService() {
         val canCycle = editor?.canChooseManualLayout == true && settings.ordered.size > 1
         val frame = parent as View
         val paddingDp = kotlin.math.ceil((frame.paddingTop + frame.paddingBottom) / resources.displayMetrics.density).toInt()
-        val size = TypingPanelSize.forScreen(isLandscape(), resources.configuration.screenHeightDp, paddingDp, rendered.page, settings.height)
+        val letters = rendered.page == KeyboardPage.LETTERS
+        val numberRow = letters && settings.numberRow && editor?.canEdit == true
+        val showGestureTip = letters && typingSettings.canShowGestureTip(editor) &&
+            (editorGestureTip ?: typingSettings.beginGestureTip(editor).also { editorGestureTip = it })
+        val size = TypingPanelSize.forScreen(isLandscape(), resources.configuration.screenHeightDp, paddingDp,
+            rendered.page, settings.height, showNumberRow = numberRow)
         val toolbar = TypingToolbar(context, rendered, canCycle, size,
             cycle = {
                 if (state === rendered) {
@@ -356,6 +364,11 @@ class MuniaKeyboard : InputMethodService() {
             systemPicker = { if (state === rendered) openTypingPicker() },
             layouts = { showLayoutMenu(it, rendered) },
             voice = { if (state === rendered) updateKeyboard(rendered.select(KeyboardMode.VOICE)) },
+            showGestureTip = showGestureTip,
+            dismissGestureTip = {
+                editorGestureTip = false
+                typingSettings.dismissGestureTip()
+            },
         )
         addView(toolbar.view)
         val input = typing ?: return
@@ -364,6 +377,7 @@ class MuniaKeyboard : InputMethodService() {
             context, rendered, input,
             shapeWildcard = typingSettings.shapeWildcard,
             toneHints = settings.toneHints,
+            keyHints = settings.keyHints,
             feedback = feedback,
             size = size,
             isCurrent = { state === rendered },
@@ -448,7 +462,9 @@ class MuniaKeyboard : InputMethodService() {
         typing?.endEditSequence()
         layoutMenu.show(anchor, rendered, { state === rendered }, ::updateKeyboard,
             ::openTypingPicker, composition::confirmLiteral) {
-            if (rendered.page == KeyboardPage.EMOJI) renderKeyboard()
+            if (rendered.page == KeyboardPage.EMOJI ||
+                rendered.page == KeyboardPage.LETTERS && editorGestureTip == true
+            ) renderKeyboard()
         }
     }
 

@@ -27,4 +27,11 @@ class TypingPanelSizeTest {
         assertEquals(size.row * 5, size.grid)
         assertTrue(size.bar + size.grid + 50 <= 240)
     }
+    @Test fun anOptionalNumberRowAddsAShortPitchToTheLetterGrid() {
+        for (landscape in listOf(false, true)) {
+            val size = TypingPanelSize.forScreen(landscape, 320, 50, KeyboardPage.LETTERS, showNumberRow = true)
+            assertTrue(size.number in 1 until size.row)
+            assertEquals(size.row * 4 + size.number, size.grid)
+        }
+    }
 }
