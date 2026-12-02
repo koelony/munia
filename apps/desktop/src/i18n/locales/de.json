@@ -1,7 +1,10 @@
 {
   "relay": {
     "tailnet": "Verbindungen über Tailscale erlauben",
-    "noTailnet": "Tailscale nicht erkannt. Verbinde diesen Mac mit deinem Tailnet.",
+    "noTailnet": "Tailscale nicht erkannt. Ohne Tailscale müssen Telefon und Mac im selben WLAN sein.",
+    "tailnetOff": "Aktivieren, um Verbindungen aus anderen Netzwerken zu erlauben.",
+    "tailnetOn": "Auf dem Telefon muss Tailscale mit demselben Tailnet verbunden sein.",
+    "getTailnet": "Tailscale herunterladen",
     "subtitle": "Nutze das ausgewählte Spracherkennungsprofil dieses Macs von einem anderen Gerät aus.",
     "host": "Relay-Host",
     "lanSocket": "WLAN-Adresse und UDP-Port des Macs",

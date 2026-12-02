@@ -1,3 +1,4 @@
+import { openUrl } from '@tauri-apps/plugin-opener'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import { Check, Copy, Smartphone } from 'lucide-react'
@@ -313,9 +314,27 @@ export function RelayPage() {
               <p className="text-[13px] font-medium">{t('relay.tailnet')}</p>
               <p className="mt-1 text-[12px] text-text-secondary">
                 {status?.tailscale
-                  ? [status.tailscale.ip, status.tailscale.dns].filter(Boolean).join(' · ')
+                  ? t(status.allowTailscale ? 'relay.tailnetOn' : 'relay.tailnetOff')
                   : t('relay.noTailnet')}
               </p>
+              {status?.tailscale && (
+                <p className="text-[12px] text-text-secondary">
+                  {[status.tailscale.ip, status.tailscale.dns].filter(Boolean).join(' · ')}
+                </p>
+              )}
+              {status && !status.tailscale && (
+                <button
+                  type="button"
+                  className="text-[12px] underline"
+                  onClick={() =>
+                    void openUrl('https://tailscale.com/download').catch(() =>
+                      setError(t('relay.changeError')),
+                    )
+                  }
+                >
+                  {t('relay.getTailnet')}
+                </button>
+              )}
             </div>
             <Toggle
               checked={!!status?.allowTailscale}

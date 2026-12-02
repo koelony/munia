@@ -1,7 +1,10 @@
 {
   "relay": {
     "tailnet": "允许通过 Tailscale 连接",
-    "noTailnet": "未检测到 Tailscale。请将此 Mac 连接到你的 Tailscale 网络。",
+    "noTailnet": "未检测到 Tailscale。不使用 Tailscale 时，手机和 Mac 必须连接同一 Wi-Fi。",
+    "tailnetOff": "开启后即可从其他网络连接。",
+    "tailnetOn": "手机也需要安装 Tailscale，并登录同一个 Tailscale 网络。",
+    "getTailnet": "下载 Tailscale",
     "subtitle": "从其他设备使用这台 Mac 选定的语音识别预设。",
     "host": "Relay 主机",
     "lanSocket": "Mac 的 Wi-Fi 地址和 UDP 端口",
