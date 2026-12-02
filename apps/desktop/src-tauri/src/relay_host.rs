@@ -59,6 +59,8 @@ struct Settings {
     allowed_client: Option<EndpointId>,
     allowed_clients: HashSet<EndpointId>,
     device_metadata: HashMap<EndpointId, DeviceMetadata>,
+    #[cfg(debug_assertions)]
+    account: Option<account::Registration>,
     speech_preset_id: Option<String>,
 }
 
@@ -145,7 +147,9 @@ struct Runtime {
     #[cfg(debug_assertions)]
     cloud: Option<account::CloudHost>,
     #[cfg(debug_assertions)]
-    cloud_generation: Option<String>,
+    cloud_warning: Option<String>,
+    #[cfg(debug_assertions)]
+    account_save_pending: bool,
     error: Option<String>,
 }
 
@@ -272,6 +276,8 @@ impl Runtime {
 pub struct RelayHost {
     data_dir: PathBuf,
     settings_file: PathBuf,
+    #[cfg(debug_assertions)]
+    account_lock: Mutex<()>,
     runtime: Mutex<Runtime>,
 }
 
@@ -285,6 +291,8 @@ impl RelayHost {
         Self {
             data_dir,
             settings_file,
+            #[cfg(debug_assertions)]
+            account_lock: Mutex::new(()),
             runtime: Mutex::new(Runtime {
                 settings,
                 tailscale: tokio::sync::watch::channel(None).0,
@@ -295,7 +303,9 @@ impl RelayHost {
                 #[cfg(debug_assertions)]
                 cloud: None,
                 #[cfg(debug_assertions)]
-                cloud_generation: None,
+                cloud_warning: None,
+                #[cfg(debug_assertions)]
+                account_save_pending: false,
                 error: (!readable).then(|| "Could not read the saved Relay settings".to_string()),
             }),
         }
@@ -417,6 +427,8 @@ pub async fn init(app: &tauri::AppHandle, data_dir: PathBuf, config: &AppConfig)
         }
     }
     app.manage(relay);
+    #[cfg(debug_assertions)]
+    account::start_monitor(app.clone());
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         loop {

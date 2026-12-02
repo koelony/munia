@@ -18,8 +18,10 @@ type Device = {
 type Pending = { id: string; client: string }
 const username = () => localStorage.getItem('account-user') || ''
 export function AccountPane() {
+  const warning = useAppStore((s) => s.accountWarning)
+  const expired = warning === 'Sign in again'
   const [user, setUser] = useState(username)
-  const [login, setLogin] = useState('')
+  const [login, setLogin] = useState(username)
   const [password, setPassword] = useState('')
   const [name, setName] = useState('My Mac')
   const [api, setApi] = useState(origin)
@@ -42,6 +44,7 @@ export function AccountPane() {
     localStorage.removeItem('account-seen')
     localStorage.removeItem('account-user')
     localStorage.removeItem('account-host')
+    useAppStore.setState({ accountWarning: null })
     setUser('')
     setDevices([])
   }, [])
@@ -58,11 +61,12 @@ export function AccountPane() {
       if (!rows.some((d) => d.endpoint === localStorage.getItem('account-host') && !d.revoked))
         localStorage.removeItem('account-host')
     } catch (e) {
-      if (String(e).includes('401')) forget()
+      if (/401|Sign in again/.test(String(e)))
+        useAppStore.setState({ accountWarning: 'Sign in again' })
       else setOffline(true)
       throw e
     }
-  }, [forget])
+  }, [])
   useEffect(() => {
     if (user) void refresh().catch((e) => setMessage(String(e)))
   }, [user, refresh])
@@ -81,7 +85,8 @@ export function AccountPane() {
   return (
     <fieldset disabled={busy} className="max-w-xl space-y-3 text-[13px]">
       <h2 className="page-title">Koelony account (dev)</h2>
-      {user ? (
+      {warning && <p role="status">{warning}</p>}
+      {user && !expired ? (
         <>
           <p>Signed in as {user}</p>
           {offline && (
@@ -105,7 +110,7 @@ export function AccountPane() {
             className="btn-secondary"
             onClick={() =>
               void run('Registering…', async () => {
-                const host = await rpc<{ endpoint: string }>('register', { name })
+                const host = await rpc<{ endpoint: string }>('register', { name, relay })
                 localStorage.setItem('account-host', host.endpoint)
                 await refresh()
               })
@@ -170,9 +175,12 @@ export function AccountPane() {
             e.preventDefault()
             void run('Signing in…', async () => {
               await rpc('signin', { username: login, password })
+              useAppStore.setState({ accountWarning: null })
               setPassword('')
+              if (user && login !== user) forget()
               localStorage.setItem('account-user', login)
               setUser(login)
+              await refresh()
             })
           }}
         >
@@ -195,7 +203,7 @@ export function AccountPane() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
-          <button className="btn-accent">Sign in to Koelony</button>
+          <button className="btn-accent">{expired ? 'Sign in again' : 'Sign in to Koelony'}</button>
         </form>
       )}
       <details className="rounded-lg border border-hairline p-3 [&_label]:my-3 [&_label]:grid [&_label]:gap-1">
@@ -229,7 +237,7 @@ export function AccountPane() {
                   forget()
                 }
                 localStorage.setItem('account-api', api)
-              }
+              } else if (user) await rpc('relayUrl', { relay })
               localStorage.setItem('account-relay', relay)
             })
           }
@@ -245,6 +253,7 @@ export function AccountRelay() {
   const available = useAppStore((s) => s.platformCapabilities?.accountDev)
   const [requests, setRequests] = useState<Pending[]>([])
   const [error, setError] = useState('')
+  const warning = useAppStore((s) => s.accountWarning)
   const user = username()
   useEffect(() => {
     if (!available || !user || !localStorage.getItem('account-host')) return
@@ -288,6 +297,7 @@ export function AccountRelay() {
           {user ? 'Manage' : 'Open Account'}
         </button>
       </p>
+      {warning && <p role="status">{warning}</p>}
       {requests.map((r) => (
         <div key={r.id}>
           <code>{r.client}</code>{' '}

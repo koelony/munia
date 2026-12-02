@@ -48,6 +48,7 @@ export function Settings() {
   const config = useAppStore((s) => s.config)
   const setSavedConfig = useAppStore((s) => s.setSavedConfig)
   const accountDev = useAppStore((s) => s.platformCapabilities?.accountDev)
+  const accountWarning = useAppStore((s) => s.accountWarning)
   const isDirty = useDirtyConfig()
   const { t } = useTranslation()
 
@@ -86,6 +87,7 @@ export function Settings() {
             >
               <Icon size={20} strokeWidth={1.8} aria-hidden="true" />
               {t(labelKey)}
+              {id === 'account' && accountWarning && <span aria-label={accountWarning}>!</span>}
             </button>
           ))}
         </div>

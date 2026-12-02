@@ -129,24 +129,48 @@ function ConnectionStatus() {
 export function MainLayout({ children }: Props) {
   const { route, navigate } = useRoute()
   const accountDev = useAppStore((s) => s.platformCapabilities?.accountDev)
+  const accountWarning = useAppStore((s) => s.accountWarning)
   const [pendingCount, setPendingCount] = useState(0)
   useEffect(() => {
     if (!accountDev) return
     let active = true
     async function poll() {
-      if (!localStorage.getItem('account-host')) {
-        if (active) setPendingCount(0)
+      const api = localStorage.getItem('account-api') || 'http://127.0.0.1:8787'
+      if (!localStorage.getItem('account-user')) {
+        if (active) {
+          setPendingCount(0)
+          useAppStore.setState({ accountWarning: null })
+        }
         return
       }
       try {
-        const result = await invoke<{ requests?: unknown[] }>('cloud_account', {
-          api: localStorage.getItem('account-api') || 'http://127.0.0.1:8787',
-          action: 'pending',
+        const status = await invoke<{ warning: string | null }>('cloud_account', {
+          api,
+          action: 'status',
           fields: {},
         })
-        if (active) setPendingCount(result.requests?.length ?? 0)
-      } catch {
-        if (active) setPendingCount(0)
+        if (!active) return
+        if (status.warning) {
+          useAppStore.setState({ accountWarning: status.warning })
+          setPendingCount(0)
+          return
+        }
+        const host = !!localStorage.getItem('account-host')
+        const result = await invoke<{ requests?: unknown[] }>('cloud_account', {
+          api,
+          action: host ? 'pending' : 'session',
+          fields: {},
+        })
+        if (active) {
+          setPendingCount(result.requests?.length ?? 0)
+          useAppStore.setState({ accountWarning: null })
+        }
+      } catch (error) {
+        if (active) {
+          setPendingCount(0)
+          if (/401|Sign in again/.test(String(error)))
+            useAppStore.setState({ accountWarning: 'Sign in again' })
+        }
       }
     }
     void poll()
@@ -192,7 +216,15 @@ export function MainLayout({ children }: Props) {
 
         <div className="flex-1" />
         <ConnectionStatus />
-        <NavButton item={bottomNavItem} active={route === bottomNavItem.id} onSelect={navigate} />
+        <NavButton
+          item={
+            accountWarning === 'Sign in again'
+              ? { ...bottomNavItem, labelKey: t(bottomNavItem.labelKey) + ' · Sign in again' }
+              : bottomNavItem
+          }
+          active={route === bottomNavItem.id}
+          onSelect={navigate}
+        />
       </aside>
 
       <main className="content-surface flex min-w-0 flex-1 flex-col">

@@ -54,12 +54,33 @@ async fn local_cloud_speech_and_translation() -> Result<()> {
         pending["requests"][0]["client"] == client_id.to_string(),
         "Expected phone"
     );
-    rpc(
-        "PairingService/Approve",
-        json!({"id":req["id"]}),
-        &host_token,
-    )
-    .await?;
+    let stub = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    let config = stub_config(stub.local_addr()?)?;
+    let ca = fs::read(std::env::var("MUNIA_TEST_CA_DER")?)?;
+    fs::write(dir.path().join("relay-ca.der"), &ca)?;
+    let url: koel_connect::RelayUrl = "https://127.0.0.1:8443/".parse()?;
+    let mut client = account::Client::new("http://127.0.0.1:8787")?;
+    client.token = Some(host_token.clone());
+    {
+        let relay = RelayHost::new(dir.path().into(), None);
+        let mut rt = relay.runtime.lock().await;
+        rt.settings.account = Some(test_registration(host_id));
+        rt.settings.enabled = Some(true);
+        rt.settings.bind = Some("10.0.2.2:40123".parse()?);
+        rt.settings.speech_preset_id = Some(config.active_speech_preset_id.clone());
+        drop(rt);
+        account::approve(
+            &relay,
+            &client,
+            host_id,
+            client_id,
+            req["id"].as_str().context("Missing pairing ID")?,
+        )
+        .await?;
+        account::reconcile(&relay, &config, &client).await?;
+        ensure!(relay.runtime.lock().await.cloud.is_some());
+        relay.runtime.lock().await.stop().await?;
+    }
     ensure!(
         rpc("PairingService/Get", json!({"id":req["id"]}), &client_token).await?["request"]
             ["status"]
@@ -67,20 +88,8 @@ async fn local_cloud_speech_and_translation() -> Result<()> {
         "Expected approval"
     );
     eprintln!("registration and pairing {:?}", start.elapsed());
-    let ca = fs::read(std::env::var("MUNIA_TEST_CA_DER")?)?;
-    let url: koel_connect::RelayUrl = "https://127.0.0.1:8443/".parse()?;
-    let stub = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-    let host = stub_host(
-        dir.path(),
-        key,
-        url.clone(),
-        ca.clone(),
-        client_id,
-        stub.local_addr()?,
-    )
-    .await?;
     let relay = RelayHost::new(dir.path().into(), None);
-    let mut rt = relay.runtime.lock().await;
+    account::reconcile(&relay, &config, &client).await?;
     let node = Node::bind_dev_relay(client_key.clone(), url.clone(), ca.clone()).await?;
     let mut session = node
         .connect(EndpointAddr::new(host_id).with_relay_url(url.clone()))
@@ -135,13 +144,8 @@ async fn local_cloud_speech_and_translation() -> Result<()> {
     )
     .await?;
     let start = Instant::now();
-    rt.cloud = Some(account::CloudHost {
-        host,
-        clients: HashSet::from([client_id]),
-        origin: "http://127.0.0.1:8787".into(),
-    });
-    let directory = rpc("DeviceService/List", json!({}), &host_token).await;
-    ensure!(!account::renew(&mut rt, directory).await);
+    account::reconcile(&relay, &config, &client).await?;
+    ensure!(relay.runtime.lock().await.cloud.is_none());
     eprintln!("close after revocation observed {:?}", start.elapsed());
     ensure!(session
         .request(br#"{"v":1,"kind":"locators"}"#)
@@ -157,103 +161,115 @@ async fn local_cloud_speech_and_translation() -> Result<()> {
         .is_err());
     Ok(())
 }
-async fn stub_host(
-    dir: &std::path::Path,
-    key: SecretKey,
-    url: koel_connect::RelayUrl,
-    ca: Vec<u8>,
-    client_id: EndpointId,
-    stub_addr: std::net::SocketAddr,
-) -> Result<Host> {
+fn stub_config(stub_addr: SocketAddr) -> Result<AppConfig> {
     ensure!(stub_addr.ip().is_loopback(), "Loopback stub required");
     let stub_url = format!("http://{stub_addr}/v1");
     let preset = SpeechPreset::server("relay-local-test", "Local stub", &stub_url, "test-only");
     let ai = AiPreset::server("relay-ai-test", "AI stub", &stub_url, "test-chat");
-    let config = AppConfig {
+    Ok(AppConfig {
         polish_enabled: true,
         active_ai_preset_id: ai.id.clone(),
         ai_presets: vec![ai],
         active_speech_preset_id: preset.id.clone(),
         speech_presets: vec![preset.clone()],
         ..AppConfig::default()
-    };
-    let relay = RelayHost::new(dir.into(), None);
-    let mut rt = relay.runtime.lock().await;
-    rt.settings.bind = Some("10.0.0.1:40123".parse()?);
-    rt.settings.speech_preset_id = Some(preset.id);
-    let node = Node::bind_dev_relay(key, url.clone(), ca.clone()).await?;
-    let host = bind_host(
-        dir,
-        &rt.settings,
-        false,
-        rt.tailscale.subscribe(),
-        &config,
-        Arc::new(RwLock::new(HashSet::from([client_id]))),
-        rt.pairing.clone(),
-        Some(node),
-    )
-    .await?;
-    Ok(host)
+    })
 }
 
-/// The fixture operator copies the chosen pending request ID into the approval file.
+fn test_registration(host: EndpointId) -> account::Registration {
+    account::Registration {
+        host,
+        name: "host".into(),
+        origin: "http://127.0.0.1:8787".into(),
+        username: std::env::var("MUNIA_TEST_USER").expect("fixture user"),
+        relay_url: "https://127.0.0.1:8443".into(),
+        grants: HashMap::new(),
+        awaiting_validation: HashSet::new(),
+        checked_at: None,
+        suspended: false,
+    }
+}
+
+/// Restart with the same private fixture directory to exercise disk and Keychain restoration.
+/// Create a file named stop to terminate the current host. The operator approves a specific request ID.
 #[tokio::test]
 #[ignore = "interactive Android walkthrough against disposable local services"]
 async fn interactive_cloud_host() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let key = load_or_create_identity(&dir.path().join("relay-host.key"))?;
-    let token = enroll(&key, "host").await?;
-    let decision = std::path::PathBuf::from(std::env::var("MUNIA_TEST_APPROVAL_FILE")?);
-    let ca = fs::read(std::env::var("MUNIA_TEST_CA_DER")?)?;
-    let stub = std::env::var("MUNIA_TEST_STUB_ADDR")?.parse()?;
-    let relay = RelayHost::new(dir.path().into(), None);
+    use crate::credentials::{CredentialSecretReader, CredentialVault};
+    let dir = PathBuf::from(std::env::var("MUNIA_TEST_HOST_DIR")?);
+    let vault_id = dir
+        .file_name()
+        .and_then(|s| s.to_str())
+        .context("Missing fixture directory")?;
+    let relay = RelayHost::new(dir.clone(), None);
+    let key = load_or_create_identity(&dir.join("relay-host.key"))?;
+    let config = stub_config(std::env::var("MUNIA_TEST_STUB_ADDR")?.parse()?)?;
+    const NS: &str = "account-dev-restart-fixture";
+    if std::env::var_os("MUNIA_TEST_REMOVE_SESSION").is_some() {
+        SystemCredentialVault.remove_secret(NS, vault_id)?;
+        return Ok(());
+    }
+    let mut client = account::Client::new("http://127.0.0.1:8787")?;
     let mut rt = relay.runtime.lock().await;
+    if rt.settings.account.is_none() {
+        fs::copy(
+            std::env::var("MUNIA_TEST_CA_DER")?,
+            dir.join("relay-ca.der"),
+        )?;
+        let token = enroll(&key, "host").await?;
+        SystemCredentialVault.set_secret(NS, vault_id, &token)?;
+        rt.settings.enabled = Some(true);
+        rt.settings.bind = Some("10.0.2.2:40123".parse()?);
+        rt.settings.speech_preset_id = Some(config.active_speech_preset_id.clone());
+        rt.settings.account = Some(test_registration(key.public()));
+        rt.settings.save(&relay.settings_file)?;
+    }
+    drop(rt);
+    client.token = SystemCredentialVault.get_secret(NS, vault_id)?;
+    let token = client
+        .token
+        .as_deref()
+        .context("Expected stored fixture session")?;
     let deadline = Instant::now() + Duration::from_secs(1800);
+    let mut previous = None;
     while Instant::now() < deadline {
-        if rt.cloud.is_none() {
-            let pending = rpc("PairingService/ListPending", json!({}), &token).await?;
-            if let Some(request) = pending["requests"].as_array().and_then(|r| r.first()) {
-                eprintln!(
-                    "pending request {} client {}",
-                    request["id"], request["client"]
-                );
-                if fs::read_to_string(&decision).ok().as_deref().map(str::trim)
-                    == request["id"].as_str()
-                {
-                    let client = parse_endpoint_id(
-                        request["client"].as_str().context("Expected endpoint")?,
-                    )?;
-                    let host = stub_host(
-                        dir.path(),
-                        key.clone(),
-                        "https://127.0.0.1:8443/".parse()?,
-                        ca.clone(),
-                        client,
-                        stub,
-                    )
-                    .await?;
-                    rpc(
-                        "PairingService/Approve",
-                        json!({"id":request["id"]}),
-                        &token,
-                    )
-                    .await?;
-                    rt.cloud = Some(account::CloudHost {
-                        host,
-                        clients: HashSet::from([client]),
-                        origin: "http://127.0.0.1:8787".into(),
-                    });
-                    eprintln!("approved and serving");
-                }
-            }
-        } else {
-            let directory = rpc("DeviceService/List", json!({}), &token).await;
-            if !account::renew(&mut rt, directory).await {
-                eprintln!("revoked; host closed");
-                return Ok(());
+        if dir.join("stop").exists() {
+            relay.runtime.lock().await.stop().await?;
+            fs::remove_file(dir.join("stop"))?;
+            return Ok(());
+        }
+        account::reconcile(&relay, &config, &client).await?;
+        let granted = relay.runtime.lock().await.cloud.is_some();
+        if previous != Some(granted) {
+            eprintln!("saved host serving relay = {granted}");
+            previous = Some(granted);
+        }
+        let pending = rpc("PairingService/ListPending", json!({}), token)
+            .await
+            .ok();
+        if let Some(request) = pending
+            .as_ref()
+            .and_then(|p| p["requests"].as_array())
+            .and_then(|r| r.first())
+        {
+            let decision = dir.join("approve");
+            if fs::read_to_string(&decision).ok().as_deref().map(str::trim)
+                == request["id"].as_str()
+            {
+                account::approve(
+                    &relay,
+                    &client,
+                    key.public(),
+                    parse_endpoint_id(request["client"].as_str().context("Missing client")?)?,
+                    request["id"].as_str().context("Missing request")?,
+                )
+                .await?;
+                fs::remove_file(decision)?;
+            } else {
+                eprintln!("pending request {}", request["id"]);
             }
         }
-        tokio::time::sleep(Duration::from_secs(2)).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
     }
     anyhow::bail!("Walkthrough expired")
 }

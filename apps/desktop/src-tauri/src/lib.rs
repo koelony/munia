@@ -1547,12 +1547,6 @@ pub fn run() {
             if !cfg!(feature = "relay-dev") {
                 sync_auto_start_preference(&app_handle, &config_manager, &mut initial_config);
             }
-            #[cfg(feature = "relay-dev")]
-            tauri::async_runtime::block_on(relay_host::init(
-                &app_handle,
-                data_dir.clone(),
-                &initial_config,
-            ));
             #[cfg(target_os = "windows")]
             {
                 let dark = initial_config.theme.eq_ignore_ascii_case("dark");
@@ -1574,6 +1568,12 @@ pub fn run() {
             #[cfg(target_os = "windows")]
             apply_overlay_windows(&app_handle);
             app.manage(config_manager);
+            #[cfg(feature = "relay-dev")]
+            tauri::async_runtime::block_on(relay_host::init(
+                &app_handle,
+                data_dir.clone(),
+                &initial_config,
+            ));
             app.manage(dictionary_store);
             app.manage(app_mapping_store);
             app.manage(shared_client);
