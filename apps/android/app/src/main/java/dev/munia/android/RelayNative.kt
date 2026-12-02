@@ -23,7 +23,7 @@ internal object RelayNative {
 
     @JvmStatic private external fun init(context: Context)
     @JvmStatic external fun endpointId(seed: ByteArray): String
-    @JvmStatic external fun open(seed: ByteArray, host: String, locator: String): Long
+    @JvmStatic external fun open(seed: ByteArray, host: String, locators: String): Long
     @JvmStatic external fun path(handle: Long): String
     @JvmStatic external fun request(handle: Long, wave: ByteArray): String
     @JvmStatic external fun close(handle: Long)
@@ -34,7 +34,7 @@ internal object RelayNative {
     @JvmStatic external fun pairToken(): Long
     @JvmStatic external fun pairCancel(token: Long)
     @JvmStatic external fun pairDropToken(token: Long)
-    @JvmStatic external fun pairOpen(token: Long, seed: ByteArray, host: String, locator: String, request: ByteArray): Long
+    @JvmStatic external fun pairOpen(token: Long, seed: ByteArray, host: String, locators: String, request: ByteArray): Long
     @JvmStatic external fun pairAwait(handle: Long): ByteArray
     @JvmStatic external fun pairClose(handle: Long)
 }
@@ -66,8 +66,8 @@ internal enum class RelayFailure(val kind: String) {
 
     fun advice(locator: String): String = when (this) {
         NOT_APPROVED -> "Scan the Mac's current Relay code to request approval, or approve this phone's Endpoint ID under Advanced."
-        UNREACHABLE -> "Check that the phone and Mac are on the same Wi-Fi and Munia Relay is running at $locator."
-        TIMEOUT -> "Check that the phone and Mac are on the same Wi-Fi and Munia Relay is running at $locator, then try again."
+        UNREACHABLE -> "Check that the phone and Mac are on the same Wi-Fi or both on Tailscale, and that Munia Relay is running at $locator."
+        TIMEOUT -> "Check that the phone and Mac are on the same Wi-Fi or both on Tailscale, and that Munia Relay is running at $locator, then try again."
         BUSY -> "Another device is using the Mac. Try again shortly."
         TOO_LARGE -> "Nothing was sent. Record a shorter take."
         HOST_FAILED -> "Nothing was inserted. Try again."
