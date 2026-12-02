@@ -70,33 +70,17 @@ async fn local_cloud_speech_and_translation() -> Result<()> {
     let ca = fs::read(std::env::var("MUNIA_TEST_CA_DER")?)?;
     let url: koel_connect::RelayUrl = "https://127.0.0.1:8443/".parse()?;
     let stub = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-    let stub_url = format!("http://{}/v1", stub.local_addr()?);
-    let preset = SpeechPreset::server("relay-local-test", "Local stub", &stub_url, "test-only");
-    let ai = AiPreset::server("relay-ai-test", "AI stub", &stub_url, "test-chat");
-    let config = AppConfig {
-        polish_enabled: true,
-        active_ai_preset_id: ai.id.clone(),
-        ai_presets: vec![ai],
-        active_speech_preset_id: preset.id.clone(),
-        speech_presets: vec![preset.clone()],
-        ..AppConfig::default()
-    };
-    let relay = RelayHost::new(dir.path().into(), None);
-    let mut rt = relay.runtime.lock().await;
-    rt.settings.bind = Some("10.0.0.1:40123".parse()?);
-    rt.settings.speech_preset_id = Some(preset.id);
-    let node = Node::bind_dev_relay(key, url.clone(), ca.clone()).await?;
-    let host = bind_host(
+    let host = stub_host(
         dir.path(),
-        &rt.settings,
-        false,
-        rt.tailscale.subscribe(),
-        &config,
-        Arc::new(RwLock::new(HashSet::from([client_id]))),
-        rt.pairing.clone(),
-        Some(node),
+        key,
+        url.clone(),
+        ca.clone(),
+        client_id,
+        stub.local_addr()?,
     )
     .await?;
+    let relay = RelayHost::new(dir.path().into(), None);
+    let mut rt = relay.runtime.lock().await;
     let node = Node::bind_dev_relay(client_key.clone(), url.clone(), ca.clone()).await?;
     let mut session = node
         .connect(EndpointAddr::new(host_id).with_relay_url(url.clone()))
@@ -172,4 +156,104 @@ async fn local_cloud_speech_and_translation() -> Result<()> {
         .await
         .is_err());
     Ok(())
+}
+async fn stub_host(
+    dir: &std::path::Path,
+    key: SecretKey,
+    url: koel_connect::RelayUrl,
+    ca: Vec<u8>,
+    client_id: EndpointId,
+    stub_addr: std::net::SocketAddr,
+) -> Result<Host> {
+    ensure!(stub_addr.ip().is_loopback(), "Loopback stub required");
+    let stub_url = format!("http://{stub_addr}/v1");
+    let preset = SpeechPreset::server("relay-local-test", "Local stub", &stub_url, "test-only");
+    let ai = AiPreset::server("relay-ai-test", "AI stub", &stub_url, "test-chat");
+    let config = AppConfig {
+        polish_enabled: true,
+        active_ai_preset_id: ai.id.clone(),
+        ai_presets: vec![ai],
+        active_speech_preset_id: preset.id.clone(),
+        speech_presets: vec![preset.clone()],
+        ..AppConfig::default()
+    };
+    let relay = RelayHost::new(dir.into(), None);
+    let mut rt = relay.runtime.lock().await;
+    rt.settings.bind = Some("10.0.0.1:40123".parse()?);
+    rt.settings.speech_preset_id = Some(preset.id);
+    let node = Node::bind_dev_relay(key, url.clone(), ca.clone()).await?;
+    let host = bind_host(
+        dir,
+        &rt.settings,
+        false,
+        rt.tailscale.subscribe(),
+        &config,
+        Arc::new(RwLock::new(HashSet::from([client_id]))),
+        rt.pairing.clone(),
+        Some(node),
+    )
+    .await?;
+    Ok(host)
+}
+
+/// The fixture operator copies the chosen pending request ID into the approval file.
+#[tokio::test]
+#[ignore = "interactive Android walkthrough against disposable local services"]
+async fn interactive_cloud_host() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let key = load_or_create_identity(&dir.path().join("relay-host.key"))?;
+    let token = enroll(&key, "host").await?;
+    let decision = std::path::PathBuf::from(std::env::var("MUNIA_TEST_APPROVAL_FILE")?);
+    let ca = fs::read(std::env::var("MUNIA_TEST_CA_DER")?)?;
+    let stub = std::env::var("MUNIA_TEST_STUB_ADDR")?.parse()?;
+    let relay = RelayHost::new(dir.path().into(), None);
+    let mut rt = relay.runtime.lock().await;
+    let deadline = Instant::now() + Duration::from_secs(1800);
+    while Instant::now() < deadline {
+        if rt.cloud.is_none() {
+            let pending = rpc("PairingService/ListPending", json!({}), &token).await?;
+            if let Some(request) = pending["requests"].as_array().and_then(|r| r.first()) {
+                eprintln!(
+                    "pending request {} client {}",
+                    request["id"], request["client"]
+                );
+                if fs::read_to_string(&decision).ok().as_deref().map(str::trim)
+                    == request["id"].as_str()
+                {
+                    let client = parse_endpoint_id(
+                        request["client"].as_str().context("Expected endpoint")?,
+                    )?;
+                    let host = stub_host(
+                        dir.path(),
+                        key.clone(),
+                        "https://127.0.0.1:8443/".parse()?,
+                        ca.clone(),
+                        client,
+                        stub,
+                    )
+                    .await?;
+                    rpc(
+                        "PairingService/Approve",
+                        json!({"id":request["id"]}),
+                        &token,
+                    )
+                    .await?;
+                    rt.cloud = Some(account::CloudHost {
+                        host,
+                        clients: HashSet::from([client]),
+                        origin: "http://127.0.0.1:8787".into(),
+                    });
+                    eprintln!("approved and serving");
+                }
+            }
+        } else {
+            let directory = rpc("DeviceService/List", json!({}), &token).await;
+            if !account::renew(&mut rt, directory).await {
+                eprintln!("revoked; host closed");
+                return Ok(());
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+    anyhow::bail!("Walkthrough expired")
 }
