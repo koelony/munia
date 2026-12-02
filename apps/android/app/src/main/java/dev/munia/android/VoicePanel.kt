@@ -106,11 +106,13 @@ internal class VoicePanel(
     private fun block() = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = context.dp(10) }
 
     init {
-        // Idle stays compact; the meter row appears only while recording. Height changes animate
-        // (and snap when system animations are off) instead of reserving empty space.
-        view.layoutTransition = LayoutTransition().apply {
-            enableTransitionType(LayoutTransition.CHANGING)
-            setDuration(180)
+        // The app can animate its height changes. In the IME, lay out each action row directly
+        // against the frame's safe bottom edge when the recording UI changes.
+        if (!targetInHeader) {
+            view.layoutTransition = LayoutTransition().apply {
+                enableTransitionType(LayoutTransition.CHANGING)
+                setDuration(180)
+            }
         }
         if (targetInHeader) {
             headline.isSingleLine = true
