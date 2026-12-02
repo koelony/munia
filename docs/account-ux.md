@@ -32,3 +32,7 @@ Fingerprint …  [Approve] [Deny]   Waiting for host approval…
 ```
 
 Both signed-out cards read “Connect from anywhere with a Koelony account” and open Account. On desktop, a pending count on the Relay settings entry leads to the requesting phone and its fingerprint. Approval is a host action. Android shows pending, denied, expired or approved status. Only approval saves the host locator. After a successful relay connection the status reads “Connected via Koelony relay”. The development Force relay switch allows path verification.
+
+## Android local build
+
+Use the debug variant. Pass `-PisolatedCloudApp` to Gradle to install an independent development package alongside the keyboard. Under Account → Advanced, import the public development CA certificate (PEM or DER). The emulator defaults to API port 8787 and HTTPS relay port 8443 on 10.0.2.2. Request pairing under Speech setup after registering the phone. Once the Mac approves, enable Force relay for Dictate, Translate and the connection check. Disabling Force relay restores the previously selected direct pairing.
