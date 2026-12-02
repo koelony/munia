@@ -20,10 +20,6 @@ interface Props {
   onSkip: () => void
 }
 
-/**
- * Step 1: welcome, plus one row per macOS permission with its own Grant button and a live
- * status. Next unlocks when all three are granted; "Skip for now" continues anyway.
- */
 export function WelcomeStep({ permissions, onSkip }: Props) {
   const { t } = useTranslation()
 
@@ -44,7 +40,7 @@ export function WelcomeStep({ permissions, onSkip }: Props) {
           />
         ))}
       </div>
-      {!permissions.allGranted && <SkipLink onSkip={onSkip} />}
+      {!permissions.canContinue && <SkipLink onSkip={onSkip} />}
     </div>
   )
 }
