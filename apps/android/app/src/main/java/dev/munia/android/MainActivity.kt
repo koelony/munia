@@ -154,6 +154,9 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (screen == Screen.SPEECH || screen == Screen.PAIR) {
+            if (renderedTailnet != TailnetState.detect(this)) display(screen)
+        }
         scenery.foreground = true
         refreshKeyboard()
     }
@@ -718,6 +721,29 @@ class MainActivity : Activity() {
         }
     }
 
+    private var renderedTailnet: TailnetState? = null
+
+    private fun tailnetHint(panel: LinearLayout, device: RelayDevice?) {
+        val state = TailnetState.detect(this)
+        renderedTailnet = state
+        panel.addView(label(state.hint, 14f, brand.soft))
+        if (device != null && !device.hasTailnet) panel.addView(label(RESCAN_TAILNET, 14f, brand.soft))
+        if (state != TailnetState.ACTIVE) {
+            val installed = state == TailnetState.INSTALLED
+            panel.addView(button(if (installed) "Open Tailscale" else "Get Tailscale", Emphasis.SECONDARY) {
+                val uri = "market://details?id=$TAILSCALE_PACKAGE"
+                val intent = if (installed) packageManager.getLaunchIntentForPackage(TAILSCALE_PACKAGE) else null
+                try {
+                    startActivity(intent ?: Intent(Intent.ACTION_VIEW, android.net.Uri.parse(uri)))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    val web = android.net.Uri.parse("https://play.google.com/store/apps/details?id=$TAILSCALE_PACKAGE")
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, web)) }
+                        .onFailure { showRelayError("Open Google Play and search for Tailscale.") }
+                }
+            })
+        }
+    }
+
     private fun showRelay() {
         val panel = card("Mac")
         val saved = setup.relay
@@ -763,6 +789,8 @@ class MainActivity : Activity() {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             setPadding(0, dp(9), 0, 0)
         }.also(panel::addView)
+        page.gap(13)
+        tailnetHint(card("Tailscale"), saved)
         page.gap(13)
         advancedPairing(open = advancedOpen ||
             saved != null && saved.hostName == null && check?.failure == RelayFailure.NOT_APPROVED)
@@ -823,7 +851,7 @@ class MainActivity : Activity() {
                 "direct" -> " (direct LAN)"
                 else -> ""
             }
-            else -> "${failure.title()}\n${failure.advice(device.locator)}"
+            else -> "${failure.title()}\n${failure.advice(this, device)}"
         }
         status.setTextColor(when {
             check == null -> brand.soft
@@ -845,7 +873,14 @@ class MainActivity : Activity() {
                         is RelayEvent.Connected -> RelayCheck(null, event.path)
                         else -> null
                     }
-                    if (setup.relay == device) setup.relayCheck = check
+                    if (setup.relay == device) {
+                        val learned = (event as? RelayEvent.Connected)?.updated
+                        if (learned != null && device != learned) {
+                            setup.relay = learned
+                            setup.relayCheck = check
+                            if (status.isAttachedToWindow) display(Screen.SPEECH)
+                        } else setup.relayCheck = check
+                    }
                     if (status.isAttachedToWindow) showCheck(status, device, check)
                     done()
                 }
@@ -969,6 +1004,7 @@ class MainActivity : Activity() {
                 detailRow(details, "Mac", host)
                 detailRow(details, "Address", locator)
                 detailRow(details, "This phone", session.deviceName)
+                tailnetHint(details, session.invite.device)
                 page.gap(16)
                 page.addView(button("Request connection", Emphasis.PRIMARY, ::requestPairing))
                 page.gap(8)
@@ -1013,7 +1049,7 @@ class MainActivity : Activity() {
                     PairingState.Reason.NO_ANSWER -> "No answer from the Mac" to
                         "Nobody approved the request on $host in time. Try again, then approve it on the Mac."
                     PairingState.Reason.ERROR -> (failure?.title() ?: "Pairing didn't finish") to
-                        (failure?.advice(locator) ?: "The connection to $host closed before it answered. Try again.")
+                        (failure?.advice(this, session.invite.device) ?: "The connection to $host closed before it answered. Try again.")
                 }
                 heading(title, advice)
                 page.addView(button("Try again", Emphasis.PRIMARY, ::requestPairing))
