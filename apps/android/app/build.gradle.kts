@@ -18,9 +18,15 @@ android {
         ndk { abiFilters += "arm64-v8a" }
     }
 
+    if (providers.gradleProperty("isolatedCloudApp").isPresent) {
+        buildTypes.getByName("debug") { applicationIdSuffix = ".clouddev" }
+    }
+
     buildFeatures { buildConfig = true }
 
-    sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("relay-jni"))
+    listOf("debug", "release").forEach { variant ->
+        sourceSets[variant].jniLibs.srcDir(layout.buildDirectory.dir("relay-jni/$variant"))
+    }
 
     lint {
         // The Relay bridge ships for arm64-v8a only; RelayNative reports it as unavailable elsewhere.
@@ -33,21 +39,25 @@ android {
     }
 }
 
-val buildRelayJni by tasks.registering(Exec::class) {
+for (variant in listOf("debug", "release")) {
+val suffix=variant.replaceFirstChar { it.uppercase() }
+val nativeTask = tasks.register<Exec>("buildRelayJni$suffix") {
     description = "Builds the KoelRelay JNI bridge (native/) for arm64-v8a with Cargo and the NDK."
     val native = rootProject.file("native")
-    val output = layout.buildDirectory.dir("relay-jni")
+    val output = layout.buildDirectory.dir("relay-jni/$variant")
     inputs.dir(native.resolve("src"))
     inputs.files(
         native.resolve("Cargo.toml"), native.resolve("Cargo.lock"),
         native.resolve("build.sh"), native.resolve(".cargo/config.toml"),
     )
     outputs.dir(output)
+    environment("MUNIA_CLOUD_DEBUG", if (variant == "debug") "1" else "0")
     environment("ANDROID_HOME", android.sdkDirectory.absolutePath)
     commandLine(native.resolve("build.sh").absolutePath, output.get().asFile.absolutePath)
 }
 
-tasks.named("preBuild") { dependsOn(buildRelayJni) }
+tasks.matching { it.name == "pre${suffix}Build" }.configureEach { dependsOn(nativeTask) }
+}
 
 kotlin {
     jvmToolchain(17)

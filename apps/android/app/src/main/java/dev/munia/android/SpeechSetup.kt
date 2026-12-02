@@ -18,7 +18,7 @@ internal enum class SpeechBackend(val title: String, val unavailable: String) {
 
 }
 
-internal class SpeechSetup(context: Context) {
+internal class SpeechSetup(private val context: Context) {
     private val prefs = context.getSharedPreferences("speech_setup", Context.MODE_PRIVATE)
 
     /**
@@ -34,7 +34,14 @@ internal class SpeechSetup(context: Context) {
     }
 
     var relay: RelayDevice?
-        get() = prefs.getString("relay", null)?.let { runCatching { RelayDevice.parse(it) }.getOrNull() }
+        get() {
+            if(BuildConfig.DEBUG){
+                val account=context.getSharedPreferences("account-dev",Context.MODE_PRIVATE)
+                val host=account.getString("approved-host",null)
+                if(account.getBoolean("force",false) && host!=null && account.contains("token")) return RelayDevice(account.getString("relay","https://10.0.2.2:8443")!!,host,"Koelony relay")
+            }
+            return prefs.getString("relay", null)?.let { runCatching { RelayDevice.parse(it) }.getOrNull() }
+        }
         set(value) { prefs.edit().putString("relay", value?.toJson()).remove("relay_check").apply() }
 
     /** The outcome of the last connection test with the saved device, or null before one. */
