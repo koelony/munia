@@ -1037,6 +1037,8 @@ pub struct DesktopCapabilities {
     platform: platform::PlatformCapabilities,
     #[cfg(feature = "relay-dev")]
     relay_dev: bool,
+    #[cfg(all(feature = "relay-dev",debug_assertions))]
+    account_dev: bool,
 }
 
 #[tauri::command]
@@ -1045,6 +1047,8 @@ pub fn get_platform_capabilities() -> DesktopCapabilities {
         platform: platform::capabilities(),
         #[cfg(feature = "relay-dev")]
         relay_dev: true,
+        #[cfg(all(feature = "relay-dev",debug_assertions))]
+        account_dev: true,
     }
 }
 

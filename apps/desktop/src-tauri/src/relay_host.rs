@@ -1,3 +1,7 @@
+#[cfg(debug_assertions)]
+pub mod account;
+#[cfg(all(test, debug_assertions))]
+mod cloud_test;
 mod pairing;
 mod tailscale;
 use tailscale::Tailnet;
@@ -138,6 +142,10 @@ struct Runtime {
     pairing: Arc<pairing::Pairing>,
     readable: bool,
     host: Option<Host>,
+    #[cfg(debug_assertions)]
+    cloud: Option<account::CloudHost>,
+    #[cfg(debug_assertions)]
+    cloud_generation: Option<String>,
     error: Option<String>,
 }
 
@@ -227,6 +235,10 @@ impl Runtime {
 
     async fn stop(&mut self) -> Result<()> {
         self.pairing.clear();
+        #[cfg(debug_assertions)]
+        if let Some(cloud) = self.cloud.take() {
+            cloud.host.shutdown().await?;
+        }
         if let Some(host) = self.host.take() {
             host.shutdown()
                 .await
@@ -244,6 +256,7 @@ impl Runtime {
             config,
             self.admitted.clone(),
             self.pairing.clone(),
+            None,
         )
         .await
         {
@@ -279,6 +292,10 @@ impl RelayHost {
                 pairing: Arc::new(pairing::Pairing::new(app)),
                 readable,
                 host: None,
+                #[cfg(debug_assertions)]
+                cloud: None,
+                #[cfg(debug_assertions)]
+                cloud_generation: None,
                 error: (!readable).then(|| "Could not read the saved Relay settings".to_string()),
             }),
         }
@@ -316,6 +333,7 @@ impl RelayHost {
                 config,
                 runtime.admitted.clone(),
                 runtime.pairing.clone(),
+                None,
             )
             .await
             {
@@ -656,6 +674,7 @@ async fn bind_host(
     config: &AppConfig,
     admitted: ApprovedClients,
     pairing: Arc<pairing::Pairing>,
+    relay_node: Option<Node>,
 ) -> Result<Host> {
     let bind = settings
         .bind
@@ -688,9 +707,13 @@ async fn bind_host(
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|_| anyhow!("Unable to prepare PC Speech HTTP client"))?;
-    let node = Node::bind(secret, Transport::Lan { bind })
-        .await
-        .map_err(|_| anyhow!("Unable to bind the Relay Dev LAN socket"))?;
+    let cloud = relay_node.is_some();
+    let node = match relay_node {
+        Some(node) => node,
+        None => Node::bind(secret, Transport::Lan { bind })
+            .await
+            .map_err(|_| anyhow!("Unable to bind the Relay Dev LAN socket"))?,
+    };
     let speech = Arc::new(speech);
     let stt_config = Arc::new(stt_config);
     let inference = Arc::new(tokio::sync::Semaphore::new(1));
@@ -703,7 +726,7 @@ async fn bind_host(
     let config = Arc::new(config.clone());
     let store = Arc::new(crate::llm::language_library::store::LibraryStore::in_app_data(data_dir));
     let admission = Arc::clone(&admitted);
-    let host = node.serve_with_pairing(admitted, router, move |peer, wav| {
+    let handler = move |peer, wav: Vec<u8>| {
         let tailnet = tailnet.clone();
         let admission = Arc::clone(&admission);
         let config = config.clone();
@@ -718,27 +741,50 @@ async fn bind_host(
             let _job = jobs.try_acquire().map_err(|_| HandlerError)?;
             let _permit = inference.acquire().await.map_err(|_| HandlerError)?;
             // Check again after waiting for inference. An already-open session may have been removed.
-            if !admission.read().is_ok_and(|clients| clients.contains(&peer)) {
+            if !admission
+                .read()
+                .is_ok_and(|clients| clients.contains(&peer))
+            {
                 return Err(HandlerError);
             }
             let pcm = match request {
                 Request::Locators => {
-                    let extra_locators = tailnet.borrow().as_ref().filter(|_| wildcard)
-                        .map(|net| SocketAddr::new(net.ip.into(), primary.port())).into_iter().collect();
-                    return serde_json::to_vec(&ConnectionConfig { version: 1, transport: "lan", locator: primary,
-                        extra_locators, host_endpoint_id: host_id.to_string() }).map_err(|_| HandlerError);
+                    let extra_locators = tailnet
+                        .borrow()
+                        .as_ref()
+                        .filter(|_| wildcard)
+                        .map(|net| SocketAddr::new(net.ip.into(), primary.port()))
+                        .into_iter()
+                        .collect();
+                    return serde_json::to_vec(&ConnectionConfig {
+                        version: 1,
+                        transport: "lan",
+                        locator: primary,
+                        extra_locators,
+                        host_endpoint_id: host_id.to_string(),
+                    })
+                    .map_err(|_| HandlerError);
                 }
                 Request::Speech(pcm) => pcm,
                 Request::Translate { text, target } => {
-                    return tokio::time::timeout(SPEECH_JOB_TIMEOUT, crate::pipeline::relay_translate(&config, &store, client, &text, target))
-                        .await.map_err(|_| HandlerError)?.map(String::into_bytes).ok_or(HandlerError);
+                    return tokio::time::timeout(
+                        SPEECH_JOB_TIMEOUT,
+                        crate::pipeline::relay_translate(&config, &store, client, &text, target),
+                    )
+                    .await
+                    .map_err(|_| HandlerError)?
+                    .map(String::into_bytes)
+                    .ok_or(HandlerError);
                 }
             };
             let probe = UploadProbe::default();
             let mut provider = WhisperCompatProvider::with_client((*speech).clone(), client)
                 .with_relay_timeout(SPEECH_HTTP_TIMEOUT);
             provider.set_upload_probe(probe.clone());
-            provider.connect(&stt_config).await.map_err(|_| HandlerError)?;
+            provider
+                .connect(&stt_config)
+                .await
+                .map_err(|_| HandlerError)?;
             provider.send_audio(pcm).await.map_err(|_| HandlerError)?;
             let answer = tokio::time::timeout(SPEECH_JOB_TIMEOUT, provider.disconnect())
                 .await
@@ -754,9 +800,22 @@ async fn bind_host(
                     "PC Speech response"
                 );
             }
-            answer.map(|text| text.unwrap_or_default().into_bytes()).map_err(|_| HandlerError)
+            answer
+                .map(|text| text.unwrap_or_default().into_bytes())
+                .map_err(|_| HandlerError)
         }
-    })?;
+    };
+    let host = if cloud {
+        node.serve(
+            admitted
+                .read()
+                .map_err(|_| anyhow!("Admission unavailable"))?
+                .clone(),
+            handler,
+        )
+    } else {
+        node.serve_with_pairing(admitted, router, handler)?
+    };
     tracing::info!(host = %host.addr().id, %bind, "Relay Dev LAN ready");
     Ok(host)
 }
@@ -1172,14 +1231,14 @@ mod tests {
             .unwrap();
     }
 
-    fn synthetic_chunk(seconds: u32) -> Vec<u8> {
+    pub(super) fn synthetic_chunk(seconds: u32) -> Vec<u8> {
         let mut pcm = vec![0; SAMPLE_RATE as usize * 2 * 3];
         pcm.extend(pcm_tone(0.3, f64::from(seconds - 6), SAMPLE_RATE));
         pcm.extend(vec![0; SAMPLE_RATE as usize * 2 * 3]);
         WhisperCompatProvider::build_wav(&pcm, SAMPLE_RATE)
     }
 
-    fn serve_speech_stub(stub: &TcpListener, delay: Duration) -> u32 {
+    pub(super) fn serve_speech_stub(stub: &TcpListener, delay: Duration) -> u32 {
         stub.set_nonblocking(true).unwrap();
         let deadline = std::time::Instant::now() + Duration::from_secs(20);
         let mut stream = loop {

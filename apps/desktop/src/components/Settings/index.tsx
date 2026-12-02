@@ -1,3 +1,4 @@
+import { AccountPane } from './AccountPane'
 import { useState, useEffect, useRef } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useTranslation } from 'react-i18next'
@@ -28,6 +29,7 @@ const PANES = [
   { id: 'search', labelKey: 'settings.search', Icon: Globe },
   { id: 'stt', labelKey: 'settings.speechRecognition', Icon: Mic },
   { id: 'llm', labelKey: 'settings.aiPolish', Icon: Sparkles },
+  { id: 'account', labelKey: 'Account (dev)', Icon: Globe },
   { id: 'system', labelKey: 'settings.system', Icon: Monitor },
 ] as const
 
@@ -45,6 +47,7 @@ export function Settings() {
   const contentRef = useRef<HTMLDivElement | null>(null)
   const config = useAppStore((s) => s.config)
   const setSavedConfig = useAppStore((s) => s.setSavedConfig)
+  const accountDev = useAppStore((s) => s.platformCapabilities?.accountDev)
   const isDirty = useDirtyConfig()
   const { t } = useTranslation()
 
@@ -72,7 +75,7 @@ export function Settings() {
       title={t('settings.title')}
       toolbar={
         <div role="tablist" aria-label={t('settings.sections')} className="toolbar-tabs">
-          {PANES.map(({ id, labelKey, Icon }) => (
+          {PANES.filter((p) => p.id !== 'account' || accountDev).map(({ id, labelKey, Icon }) => (
             <button
               key={id}
               type="button"
@@ -98,6 +101,7 @@ export function Settings() {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.1, ease: 'easeOut' }}
       >
+        {activePane === 'account' && accountDev && <AccountPane />}
         {activePane === 'general' && <GeneralPane />}
         {activePane === 'scenes' && <ScenesPane />}
         {activePane === 'translate' && <TranslatePane />}

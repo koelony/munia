@@ -260,6 +260,7 @@ export interface PlatformCapabilities {
   globalHotkeyReliable: boolean
   keyboardOutputReliable: boolean
   clipboardAutoPasteReliable: boolean
+  accountDev?: boolean
   relayDev?: boolean
 }
 

@@ -1791,6 +1791,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             #[cfg(feature = "relay-dev")]
             relay_host::refresh_relay_network,
+            #[cfg(all(feature = "relay-dev", debug_assertions))]
+            relay_host::account::cloud_account,
             #[cfg(feature = "relay-dev")]
             relay_host::relay_status,
             #[cfg(feature = "relay-dev")]
