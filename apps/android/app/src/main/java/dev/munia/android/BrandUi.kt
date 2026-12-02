@@ -72,6 +72,7 @@ internal fun Context.control(
     fill: Int,
     ink: Int,
     border: Int? = null,
+    radius: Int = 12,
     onClick: () -> Unit,
 ) = Button(this).apply {
     text = copy
@@ -84,7 +85,7 @@ internal fun Context.control(
     minWidth = 0
     minimumWidth = 0
     setPadding(dp(12), dp(4), dp(12), dp(4))
-    background = RippleDrawable(ColorStateList.valueOf((ink and 0x00ffffff) or 0x22000000), rounded(fill, 12, border), null)
+    background = RippleDrawable(ColorStateList.valueOf((ink and 0x00ffffff) or 0x22000000), rounded(fill, radius, border), null)
     setOnClickListener { onClick() }
 }
 
@@ -103,7 +104,13 @@ internal fun Context.displayLabel(copy: String, size: Float, color: Int = brand.
  */
 internal enum class Emphasis { PRIMARY, SECONDARY, SELECTED, SEGMENT }
 
-internal fun Context.button(copy: String, emphasis: Emphasis, onClick: () -> Unit): Button {
+internal fun Context.button(copy: String, emphasis: Emphasis, onClick: () -> Unit) =
+    brandButton(copy, emphasis, 12, onClick)
+
+internal fun Context.typingButton(copy: String, emphasis: Emphasis, onClick: () -> Unit) =
+    brandButton(copy, emphasis, KEY_RADIUS, onClick)
+
+private fun Context.brandButton(copy: String, emphasis: Emphasis, radius: Int, onClick: () -> Unit): Button {
     val colors = brand
     val (fill, ink) = when (emphasis) {
         Emphasis.PRIMARY -> colors.red to colors.white
@@ -111,7 +118,7 @@ internal fun Context.button(copy: String, emphasis: Emphasis, onClick: () -> Uni
         Emphasis.SELECTED -> colors.slate to colors.onSlate
         Emphasis.SEGMENT -> Color.TRANSPARENT to colors.slate
     }
-    return control(copy, fill, ink, onClick = onClick).apply {
+    return control(copy, fill, ink, radius = radius, onClick = onClick).apply {
         isSelected = emphasis == Emphasis.SELECTED
         if (emphasis == Emphasis.PRIMARY || emphasis == Emphasis.SELECTED) {
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)

@@ -123,7 +123,7 @@ internal class CandidateViews(
         }
 
     private fun control(text: String, emphasis: Emphasis) =
-        context.button(text, emphasis) {}.apply {
+        context.typingButton(text, emphasis) {}.apply {
             isSoundEffectsEnabled = false
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
