@@ -1683,6 +1683,13 @@ pub fn run() {
             if let Some(main_window) = app.get_webview_window("main") {
                 let handle = app.handle().clone();
                 main_window.on_window_event(move |event| {
+                    #[cfg(feature = "relay-dev")]
+                    if matches!(event, tauri::WindowEvent::Focused(true)) {
+                        let app = handle.clone();
+                        tauri::async_runtime::spawn(async move {
+                            relay_host::refresh_network(&app).await;
+                        });
+                    }
                     if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                         let close_to_tray = *handle
                             .state::<CloseToTrayCache>()
