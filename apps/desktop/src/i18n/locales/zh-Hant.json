@@ -180,6 +180,7 @@
   "onboarding": {
     "welcome": {
       "intro": "歡迎使用 {{appName}}。按下快捷鍵、說話，潤色後的文字就會出現在你正在輸入的地方。先允許 {{appName}} 需要的三項許可權。",
+      "introWindows": "歡迎使用 {{appName}}。按快捷鍵講嘢，潤飾後嘅文字就會出現喺輸入位置。請先檢查咪高峰權限。",
       "skipForNow": "暫時跳過"
     },
     "permissions": {
@@ -193,6 +194,7 @@
       "retry": "重試",
       "openSettings": "開啟設定",
       "status": {
+        "notYetRequested": "尚未要求",
         "granted": "已允許",
         "denied": "已拒絕"
       }
@@ -543,6 +545,8 @@
     "system": "系統",
     "showInDock": "在程式塢中顯示",
     "showInDockHint": "關閉後 {{appName}} 不在程式塢中顯示圖示，請從選單欄圖示開啟。",
+    "windowsTray": "系統匣",
+    "windowsTrayHint": "可喺工作列通知區域嘅系統匣重新開啟 {{appName}}。",
     "siMode": "超級智慧模式",
     "siModeHint": "把介面裡每一處「人工」智慧都升級為「超級」智慧。只改介面文字，純屬娛樂。",
     "audio": "音訊",
@@ -826,6 +830,9 @@
     "missing": "「{{name}}」未連線。在它重新連線前，錄音將使用系統預設麥克風。",
     "listFailed": "無法獲取麥克風列表。",
     "monitorFailed": "無法開啟麥克風。請在「系統設定 → 隱私與安全性」中檢查麥克風許可權。",
+    "monitorFailedWindows": "無法開啟咪高峰。",
+    "windowsPrivacyHint": "請喺「設定 → 隱私權與安全性 → 麥克風」開啟「讓桌面應用程式存取您的麥克風」。",
+    "openPrivacyFailed": "無法開啟 Windows 麥克風設定。",
     "meterPaused": "錄音期間暫停音量顯示。",
     "bluetoothHint": "藍牙耳機在使用麥克風時可能切換到音質較低的通話模式。內建或 USB 麥克風通常效果更好。",
     "notConnected": "{{name}}（未連線）"

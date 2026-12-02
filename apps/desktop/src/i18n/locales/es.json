@@ -180,6 +180,7 @@
   "onboarding": {
     "welcome": {
       "intro": "Te damos la bienvenida a {{appName}}. Pulsa un atajo, habla y el texto pulido aparece donde escribas. Primero, permite las tres cosas que {{appName}} necesita.",
+      "introWindows": "Te damos la bienvenida a {{appName}}. Pulsa un atajo y habla. El texto revisado aparecerá donde estés escribiendo. Comprueba primero el acceso al micrófono.",
       "skipForNow": "Omitir por ahora"
     },
     "permissions": {
@@ -193,6 +194,7 @@
       "retry": "Reintentar",
       "openSettings": "Abrir Ajustes",
       "status": {
+        "notYetRequested": "Aún no solicitado",
         "granted": "Permitido",
         "denied": "Denegado"
       }
@@ -543,6 +545,8 @@
     "system": "Sistema",
     "showInDock": "Mostrar en el Dock",
     "showInDockHint": "Si está desactivado, {{appName}} no tiene icono en el Dock. Ábrelo desde el icono de la barra de menús.",
+    "windowsTray": "Área de notificación",
+    "windowsTrayHint": "Vuelve a abrir {{appName}} desde el área de notificación de la barra de tareas.",
     "siMode": "Modo superinteligencia",
     "siModeHint": "Asciende toda inteligencia de tipo artificial de {{appName}} al tipo súper. Solo cambia el texto de la interfaz; es una broma.",
     "audio": "Audio",
@@ -826,6 +830,9 @@
     "missing": "\"{{name}}\" no está conectado. Se graba con el predeterminado del sistema hasta que vuelva.",
     "listFailed": "No se pudieron listar los micrófonos.",
     "monitorFailed": "No se pudo abrir el micrófono. Revisa el acceso al Micrófono en Ajustes del Sistema → Privacidad y seguridad.",
+    "monitorFailedWindows": "No se pudo abrir el micrófono.",
+    "windowsPrivacyHint": "Ve a Configuración → Privacidad y seguridad → Micrófono y activa «Permitir que las aplicaciones de escritorio accedan al micrófono».",
+    "openPrivacyFailed": "No se pudo abrir la configuración del micrófono de Windows.",
     "meterPaused": "Medidor de nivel en pausa durante la grabación.",
     "bluetoothHint": "Los auriculares Bluetooth pueden pasar a un modo de llamada de menor calidad mientras se usa su micrófono. El micrófono integrado o uno USB suele sonar mejor.",
     "notConnected": "{{name}} (no conectado)"

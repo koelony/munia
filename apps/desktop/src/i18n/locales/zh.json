@@ -180,6 +180,7 @@
   "onboarding": {
     "welcome": {
       "intro": "欢迎使用 {{appName}}。按下快捷键、说话，润色后的文字就会出现在你正在输入的地方。先允许 {{appName}} 需要的三项权限。",
+      "introWindows": "欢迎使用 {{appName}}。按下快捷键后说话，润色后的文字会出现在输入位置。请先检查麦克风权限。",
       "skipForNow": "暂时跳过"
     },
     "permissions": {
@@ -193,6 +194,7 @@
       "retry": "重试",
       "openSettings": "打开设置",
       "status": {
+        "notYetRequested": "尚未请求",
         "granted": "已允许",
         "denied": "已拒绝"
       }
@@ -543,6 +545,8 @@
     "system": "系统",
     "showInDock": "在程序坞中显示",
     "showInDockHint": "关闭后 {{appName}} 不在程序坞中显示图标，请从菜单栏图标打开。",
+    "windowsTray": "系统托盘",
+    "windowsTrayHint": "可从任务栏通知区域的系统托盘重新打开 {{appName}}。",
     "siMode": "超级智能模式",
     "siModeHint": "把界面里每一处“人工”智能都升级为“超级”智能。只改界面文字，纯属娱乐。",
     "audio": "音频",
@@ -826,6 +830,9 @@
     "missing": "「{{name}}」未连接。在它重新连接前，录音将使用系统默认麦克风。",
     "listFailed": "无法获取麦克风列表。",
     "monitorFailed": "无法打开麦克风。请在“系统设置 → 隐私与安全性”中检查麦克风权限。",
+    "monitorFailedWindows": "无法打开麦克风。",
+    "windowsPrivacyHint": "请在“设置 → 隐私和安全性 → 麦克风”中开启“允许桌面应用访问你的麦克风”。",
+    "openPrivacyFailed": "无法打开 Windows 麦克风设置。",
     "meterPaused": "录音期间暂停音量显示。",
     "bluetoothHint": "蓝牙耳机在使用麦克风时可能切换到音质较低的通话模式。内置或 USB 麦克风通常效果更好。",
     "notConnected": "{{name}}（未连接）"

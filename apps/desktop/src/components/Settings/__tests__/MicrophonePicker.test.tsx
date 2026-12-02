@@ -8,6 +8,7 @@ vi.mock('../../../lib/tauri', () => ({
   listInputDevices: vi.fn(),
   startMicLevelMonitor: vi.fn(),
   stopMicLevelMonitor: vi.fn(),
+  openPrivacySettings: vi.fn(),
 }))
 
 type LevelHandler = (event: { payload: number }) => void
@@ -74,6 +75,19 @@ describe('MicrophonePicker', () => {
 
   afterEach(() => {
     cleanup()
+  })
+
+  it('shows the Windows privacy instructions and opens Settings even before the meter responds', async () => {
+    const platform = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('Win32')
+    vi.mocked(tauri.openPrivacySettings).mockResolvedValue(undefined)
+    vi.mocked(tauri.startMicLevelMonitor).mockRejectedValue('access denied')
+    render(<MicrophonePicker value="" onChange={() => {}} showPrivacyHelp />)
+    expect(screen.getByText('mic.windowsPrivacyHint')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'onboarding.permissions.openSettings' }))
+    expect(tauri.openPrivacySettings).toHaveBeenCalledWith('microphone')
+    expect(await screen.findByText('mic.monitorFailedWindows')).toBeInTheDocument()
+    expect(screen.queryByText('Could not open the microphone.')).not.toBeInTheDocument()
+    platform.mockRestore()
   })
 
   it('lists System default first, then every input device', async () => {

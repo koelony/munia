@@ -48,6 +48,15 @@ fn refresh_navigation_prefixes(
     let state = context.state.lock().unwrap_or_else(|e| e.into_inner());
     let mut wanted = BTreeSet::new();
     if let HookMode::Hotkeys { matcher, .. } = &state.mode {
+        // The hook can consume Escape directly. Reserve it as well when a card is
+        // up, since Raw Input alone cannot stop Escape reaching the foreground app.
+        if matcher
+            .escape_card_gate
+            .as_ref()
+            .is_some_and(|visible| visible())
+        {
+            wanted.insert(native_keys::WIN_VK_ESCAPE);
+        }
         for binding in &matcher.bindings {
             if !binding.release_on_key_up
                 || super::is_recording_only(binding)

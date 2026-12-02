@@ -26,7 +26,7 @@ export function MicrophoneStep() {
         {t('onboarding.microphone.intro')}
       </p>
       <div className="row-group">
-        <MicrophonePicker value={inputDevice ?? ''} onChange={handleChange} />
+        <MicrophonePicker value={inputDevice ?? ''} onChange={handleChange} showPrivacyHelp />
       </div>
       {error && <p className="text-[12px] text-error">{t('onboarding.saveFailed', { error })}</p>}
     </div>

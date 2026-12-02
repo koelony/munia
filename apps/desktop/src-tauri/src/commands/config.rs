@@ -240,6 +240,10 @@ pub async fn update_config(
 ) -> Result<(), String> {
     let previous = state.load().await.map_err(|e| e.to_string())?;
     let mut config = prepare_config_for_save(config)?;
+    #[cfg(target_os = "windows")]
+    {
+        config.show_in_dock = previous.show_in_dock;
+    }
     // An edited URL, model, language or extra field makes the old Test result void.
     storage::invalidate_changed_presets(&previous, &mut config);
     let patch = config_patch_between(&previous, &config);

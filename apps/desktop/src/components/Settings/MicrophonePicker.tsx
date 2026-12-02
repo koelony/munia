@@ -2,8 +2,13 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { listen } from '@tauri-apps/api/event'
 import { RefreshCw } from 'lucide-react'
-import { useAppStore } from '../../stores/appStore'
-import { listInputDevices, startMicLevelMonitor, stopMicLevelMonitor } from '../../lib/tauri'
+import { isWindowsPlatform, useAppStore } from '../../stores/appStore'
+import {
+  listInputDevices,
+  openPrivacySettings,
+  startMicLevelMonitor,
+  stopMicLevelMonitor,
+} from '../../lib/tauri'
 import type { InputDeviceInfo, MicMonitorInfo } from '../../lib/tauri'
 import { rmsToLevel } from '../../lib/waveform'
 import { Row } from '../ui/Group'
@@ -17,6 +22,7 @@ interface MicrophonePickerProps {
   onChange: (value: string) => void
   /** Row label; defaults to "Input device". */
   label?: string
+  showPrivacyHelp?: boolean
 }
 
 /**
@@ -26,7 +32,12 @@ interface MicrophonePickerProps {
  * triggers the macOS Microphone permission prompt. It runs only while this picker is mounted, the
  * window is visible and no recording is in progress.
  */
-export function MicrophonePicker({ value, onChange, label }: MicrophonePickerProps) {
+export function MicrophonePicker({
+  value,
+  onChange,
+  label,
+  showPrivacyHelp,
+}: MicrophonePickerProps) {
   const { t } = useTranslation()
   const selectId = useId()
   const pipelineIdle = useAppStore((s) => s.pipelineState === 'idle')
@@ -36,6 +47,8 @@ export function MicrophonePicker({ value, onChange, label }: MicrophonePickerPro
   const [level, setLevel] = useState(0)
   const [monitorInfo, setMonitorInfo] = useState<MicMonitorInfo | null>(null)
   const [monitorFailed, setMonitorFailed] = useState(false)
+  const [privacySettingsFailed, setPrivacySettingsFailed] = useState(false)
+  const showWindowsPrivacyHelp = isWindowsPlatform() && (showPrivacyHelp || monitorFailed)
   const [pageVisible, setPageVisible] = useState(
     () => typeof document === 'undefined' || document.visibilityState !== 'hidden',
   )
@@ -178,14 +191,38 @@ export function MicrophonePicker({ value, onChange, label }: MicrophonePickerPro
         </div>
       </Row>
 
-      {(savedDeviceMissing || listFailed || monitorFailed) && (
+      {(savedDeviceMissing || listFailed || monitorFailed || showWindowsPrivacyHelp) && (
         <Row>
           <div className="space-y-1 text-[12px] leading-relaxed">
             {savedDeviceMissing && (
               <p className="text-warning">{t('mic.missing', { name: value })}</p>
             )}
             {listFailed && <p className="text-error">{t('mic.listFailed')}</p>}
-            {monitorFailed && <p className="text-error">{t('mic.monitorFailed')}</p>}
+            {monitorFailed && (
+              <p className="text-error">
+                {t(isWindowsPlatform() ? 'mic.monitorFailedWindows' : 'mic.monitorFailed')}
+              </p>
+            )}
+            {showWindowsPrivacyHelp && (
+              <>
+                <p className="text-text-secondary">{t('mic.windowsPrivacyHint')}</p>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => {
+                    setPrivacySettingsFailed(false)
+                    openPrivacySettings('microphone').catch(() => setPrivacySettingsFailed(true))
+                  }}
+                >
+                  {t('onboarding.permissions.openSettings')}
+                </button>
+                {privacySettingsFailed && (
+                  <p role="alert" className="text-error">
+                    {t('mic.openPrivacyFailed')}
+                  </p>
+                )}
+              </>
+            )}
           </div>
         </Row>
       )}

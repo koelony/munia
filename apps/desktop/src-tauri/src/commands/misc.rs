@@ -228,6 +228,12 @@ fn register_configured_shortcuts_guarded(
             .with_recording_gate(Arc::new(move |role| {
                 crate::hotkey::role_is_recording(&recording_handle, role)
             }));
+        #[cfg(target_os = "windows")]
+        let matcher = {
+            let cards = app.clone();
+            matcher
+                .with_escape_card_gate(Arc::new(move || crate::hotkey::escape_card_visible(&cards)))
+        };
         let installed = native_runtime.install(
             matcher,
             // Switch language and the Translate stop keys only listen while a Translate

@@ -282,6 +282,8 @@ pub struct ChordMatcher {
     ordered_start: Option<usize>,
     pending_stop: Option<(usize, u16)>,
     cancel_key: Option<(u16, CancelGate)>,
+    #[cfg(target_os = "windows")]
+    escape_card_gate: Option<CancelGate>,
     /// The cancel key's press was swallowed, so its repeats and release are swallowed too.
     cancel_key_down: bool,
     /// Plan `typing-speed-and-nudge`: counts typed keystrokes (macOS listener only).
@@ -316,6 +318,8 @@ impl ChordMatcher {
             ordered_start: None,
             pending_stop: None,
             cancel_key: None,
+            #[cfg(target_os = "windows")]
+            escape_card_gate: None,
             cancel_key_down: false,
             keystroke_observer: None,
         }
@@ -343,6 +347,12 @@ impl ChordMatcher {
 
     pub fn with_recording_gate(mut self, gate: RoleGate) -> Self {
         self.recording_gate = Some(gate);
+        self
+    }
+
+    #[cfg(target_os = "windows")]
+    pub fn with_escape_card_gate(mut self, gate: CancelGate) -> Self {
+        self.escape_card_gate = Some(gate);
         self
     }
 

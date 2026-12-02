@@ -1064,7 +1064,7 @@ export async function waitForAccessibilityPermission({
   }
 }
 
-/** Status of a macOS privacy permission ("TCC"). Other platforms always report 'granted'. */
+/** Status reported by the platform privacy check. */
 export type PermissionStatus = 'granted' | 'denied' | 'not_determined'
 
 /** Microphone permission, without showing a prompt. */
@@ -1230,6 +1230,10 @@ export async function setCapsuleFrame(
 /** The visible part of the review overlay, in logical pixels inside its window. */
 export function setCopyPillHitRect(rect: [number, number, number, number] | null): Promise<void> {
   return invoke('set_copy_pill_hit_rect', { rect })
+}
+
+export async function setCapsuleErrorVisible(visible: boolean): Promise<void> {
+  return invoke('set_capsule_error_visible', { visible })
 }
 
 export async function setOverlayVisible(label: 'capsule' | 'ask', visible: boolean): Promise<void> {

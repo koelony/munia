@@ -183,6 +183,9 @@ export function useTauriEvents(windowLabel: 'main' | 'capsule' = 'main') {
     addListener<ContextProfileSummary>('pipeline:context', setLastContext)
     // Plan `copy-when-no-field`: the Copy pill opens with a result, or closes (null, for example on
     // Escape).
+    if (windowLabel === 'capsule') {
+      addListener<void>('capsule:dismiss_error', () => setPipelineError(null), 'capsule')
+    }
     addListener<CopyOffer | null>('pipeline:copy_offer', setCopyOffer)
     if (windowLabel === 'capsule')
       addListener<CopyOffer>('translation:selection_preview', setCopyOffer, windowLabel)

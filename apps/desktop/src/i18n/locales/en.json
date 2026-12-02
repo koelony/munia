@@ -180,6 +180,7 @@
   "onboarding": {
     "welcome": {
       "intro": "Welcome to {{appName}}. Press a shortcut, speak, and polished text lands wherever you type. First, allow the three things {{appName}} needs.",
+      "introWindows": "Welcome to {{appName}}. Press a shortcut, speak, and polished text lands wherever you type. Start by checking microphone access.",
       "skipForNow": "Skip for now"
     },
     "permissions": {
@@ -193,6 +194,7 @@
       "retry": "Retry",
       "openSettings": "Open Settings",
       "status": {
+        "notYetRequested": "Not yet requested",
         "granted": "Granted",
         "denied": "Denied"
       }
@@ -543,6 +545,8 @@
     "system": "System",
     "showInDock": "Show in Dock",
     "showInDockHint": "When off, {{appName}} has no Dock icon. Open it from the menu-bar icon.",
+    "windowsTray": "System tray",
+    "windowsTrayHint": "Reopen {{appName}} from the system tray in the taskbar notification area.",
     "siMode": "Super intelligence mode",
     "siModeHint": "Promotes every artificial kind of intelligence in {{appName}} to the super kind. Interface text only; just for fun.",
     "audio": "Audio",
@@ -826,6 +830,9 @@
     "missing": "\"{{name}}\" is not connected. Recording uses the system default until it is back.",
     "listFailed": "Could not list microphones.",
     "monitorFailed": "Could not open the microphone. Check Microphone access in System Settings → Privacy & Security.",
+    "monitorFailedWindows": "Could not open the microphone.",
+    "windowsPrivacyHint": "In Settings → Privacy & security → Microphone, turn on “Let desktop apps access your microphone”.",
+    "openPrivacyFailed": "Could not open Windows microphone settings.",
     "meterPaused": "Level meter paused while recording.",
     "bluetoothHint": "Bluetooth headsets may switch to a lower-quality call mode while their mic is in use. The built-in or a USB mic usually sounds better.",
     "notConnected": "{{name}} (not connected)"
