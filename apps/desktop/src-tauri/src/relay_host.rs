@@ -147,6 +147,8 @@ struct Runtime {
     #[cfg(debug_assertions)]
     cloud: Option<account::CloudHost>,
     #[cfg(debug_assertions)]
+    last_path: tokio::sync::watch::Sender<Option<account::PresencePath>>,
+    #[cfg(debug_assertions)]
     cloud_warning: Option<String>,
     #[cfg(debug_assertions)]
     account_save_pending: bool,
@@ -260,6 +262,8 @@ impl Runtime {
             config,
             self.admitted.clone(),
             self.pairing.clone(),
+            #[cfg(debug_assertions)]
+            self.last_path.clone(),
             None,
         )
         .await
@@ -303,6 +307,8 @@ impl RelayHost {
                 #[cfg(debug_assertions)]
                 cloud: None,
                 #[cfg(debug_assertions)]
+                last_path: tokio::sync::watch::channel(None).0,
+                #[cfg(debug_assertions)]
                 cloud_warning: None,
                 #[cfg(debug_assertions)]
                 account_save_pending: false,
@@ -343,6 +349,8 @@ impl RelayHost {
                 config,
                 runtime.admitted.clone(),
                 runtime.pairing.clone(),
+                #[cfg(debug_assertions)]
+                runtime.last_path.clone(),
                 None,
             )
             .await
@@ -686,6 +694,7 @@ async fn bind_host(
     config: &AppConfig,
     admitted: ApprovedClients,
     pairing: Arc<pairing::Pairing>,
+    #[cfg(debug_assertions)] last_path: tokio::sync::watch::Sender<Option<account::PresencePath>>,
     relay_node: Option<Node>,
 ) -> Result<Host> {
     let bind = settings
@@ -738,7 +747,20 @@ async fn bind_host(
     let config = Arc::new(config.clone());
     let store = Arc::new(crate::llm::language_library::store::LibraryStore::in_app_data(data_dir));
     let admission = Arc::clone(&admitted);
+    #[cfg(debug_assertions)]
+    let observed = if cloud {
+        account::PresencePath::Relay
+    } else if wildcard {
+        // A wildcard socket accepts both Wi-Fi and tailnet traffic. The handler has no peer address.
+        account::PresencePath::Unknown
+    } else if matches!(primary.ip(), std::net::IpAddr::V4(ip) if tailscale::cgnat(ip)) {
+        account::PresencePath::Tailscale
+    } else {
+        account::PresencePath::Lan
+    };
     let handler = move |peer, wav: Vec<u8>| {
+        #[cfg(debug_assertions)]
+        let last_path = last_path.clone();
         let tailnet = tailnet.clone();
         let admission = Arc::clone(&admission);
         let config = config.clone();
@@ -759,6 +781,8 @@ async fn bind_host(
             {
                 return Err(HandlerError);
             }
+            #[cfg(debug_assertions)]
+            last_path.send_replace(Some(observed));
             let pcm = match request {
                 Request::Locators => {
                     let extra_locators = tailnet

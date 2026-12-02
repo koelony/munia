@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { useState, useEffect } from 'react'
 import { Home, Settings, BookOpen, Radio, Info } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { useRoute, type Route } from '../../lib/router'
+import { openSettingsPane, useRoute, type Route } from '../../lib/router'
 import { useAppStore } from '../../stores/appStore'
 import {
   activeAiPreset,
@@ -41,14 +41,16 @@ function NavButton({
   item,
   active,
   onSelect,
+  notice,
 }: {
   item: NavItem
+  notice?: string
   active: boolean
   onSelect: (id: Route) => void
 }) {
   const { t } = useTranslation()
   const { id, labelKey, icon: Icon } = item
-  const label = t(labelKey)
+  const label = [t(labelKey), notice].filter(Boolean).join(' · ')
   return (
     <button
       type="button"
@@ -199,7 +201,21 @@ export function MainLayout({ children }: Props) {
 
         <nav className="flex flex-col gap-0.5" aria-label={t('nav.mainNavigation')}>
           {baseNavItems.map((item) => (
-            <NavButton key={item.id} item={item} active={route === item.id} onSelect={navigate} />
+            <NavButton
+              key={item.id}
+              item={item}
+              active={route === item.id}
+              notice={
+                item.id === 'settings' && accountDev && accountWarning === 'Sign in again'
+                  ? accountWarning
+                  : undefined
+              }
+              onSelect={(id) =>
+                id === 'settings' && accountDev && accountWarning === 'Sign in again'
+                  ? openSettingsPane('account')
+                  : navigate(id)
+              }
+            />
           ))}
           {relayAvailable && (
             <NavButton
@@ -216,15 +232,7 @@ export function MainLayout({ children }: Props) {
 
         <div className="flex-1" />
         <ConnectionStatus />
-        <NavButton
-          item={
-            accountWarning === 'Sign in again'
-              ? { ...bottomNavItem, labelKey: t(bottomNavItem.labelKey) + ' · Sign in again' }
-              : bottomNavItem
-          }
-          active={route === bottomNavItem.id}
-          onSelect={navigate}
-        />
+        <NavButton item={bottomNavItem} active={route === bottomNavItem.id} onSelect={navigate} />
       </aside>
 
       <main className="content-surface flex min-w-0 flex-1 flex-col">

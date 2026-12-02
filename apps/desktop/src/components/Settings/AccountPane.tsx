@@ -1,7 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { openSettingsPane } from '../../lib/router'
 import { useAppStore } from '../../stores/appStore'
+import { Group, Row } from '../ui/Group'
 
 const origin = () => localStorage.getItem('account-api') || 'http://127.0.0.1:8787'
 function rpc<T>(action: string, fields: Record<string, string> = {}) {
@@ -17,6 +18,47 @@ type Device = {
 }
 type Pending = { id: string; client: string }
 const username = () => localStorage.getItem('account-user') || ''
+const DAY = 86400
+function relative(seconds: number) {
+  const age = Math.max(0, Date.now() / 1000 - seconds)
+  const [unit, scale] =
+    age < 60
+      ? (['second', 1] as const)
+      : age < 3600
+        ? (['minute', 60] as const)
+        : age < DAY
+          ? (['hour', 3600] as const)
+          : (['day', DAY] as const)
+  return new Intl.RelativeTimeFormat(navigator.language, { style: 'short' }).format(
+    -Math.floor(age / scale),
+    unit,
+  )
+}
+function inactive(d: Device) {
+  return d.revoked || !d.seen || Date.now() / 1000 - d.seen >= 30 * DAY
+}
+function description(d: Device, own: boolean, offline: boolean) {
+  const path: Record<string, string> = {
+    lan: 'Same Wi-Fi',
+    tailscale: 'Tailscale',
+    relay: 'Koelony relay',
+  }
+  const status = d.revoked
+    ? 'Revoked'
+    : !d.seen
+      ? ''
+      : !offline && Date.now() / 1000 - d.seen < 60
+        ? 'Online'
+        : 'Last seen ' + relative(d.seen)
+  return [
+    d.role === 'host' ? 'Mac' : 'Phone',
+    own && !d.revoked && 'Registered',
+    status,
+    path[d.path || ''],
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
 export function AccountPane() {
   const warning = useAppStore((s) => s.accountWarning)
   const expired = warning === 'Sign in again'
@@ -24,6 +66,7 @@ export function AccountPane() {
   const [login, setLogin] = useState(username)
   const [password, setPassword] = useState('')
   const [name, setName] = useState('My Mac')
+  const [rename, setRename] = useState<string | null>(null)
   const [api, setApi] = useState(origin)
   const [relay, setRelay] = useState(
     () => localStorage.getItem('account-relay') || 'https://127.0.0.1:8443',
@@ -35,23 +78,43 @@ export function AccountPane() {
       return []
     }
   })
+  const [endpoint, setEndpoint] = useState(
+    () => localStorage.getItem('account-endpoint') || localStorage.getItem('account-host'),
+  )
+  const [showInactive, setShowInactive] = useState(false)
   const [offline, setOffline] = useState(false)
   const [seenAt, setSeenAt] = useState(() => Number(localStorage.getItem('account-seen') || 0))
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const directoryRequest = useRef(0)
+  const cancelRefresh = useCallback(() => {
+    directoryRequest.current++
+  }, [])
   const forget = useCallback(() => {
+    cancelRefresh()
     localStorage.removeItem('account-devices')
     localStorage.removeItem('account-seen')
     localStorage.removeItem('account-user')
     localStorage.removeItem('account-host')
     useAppStore.setState({ accountWarning: null })
+    localStorage.removeItem('account-endpoint')
+    setRename(null)
+    setEndpoint(null)
+    setSeenAt(0)
+    setOffline(false)
+    setShowInactive(false)
     setUser('')
     setDevices([])
-  }, [])
+  }, [cancelRefresh])
   const refresh = useCallback(async () => {
+    const request = ++directoryRequest.current
     try {
-      const r = await rpc<{ devices?: Device[] }>('list')
+      const r = await rpc<{ devices?: Device[]; localEndpoint?: string }>('list')
+      if (request !== directoryRequest.current) return
       const rows = r.devices ?? []
+      const local = r.localEndpoint || localStorage.getItem('account-host')
+      if (local) localStorage.setItem('account-endpoint', local)
+      setEndpoint(local || localStorage.getItem('account-endpoint'))
       const seen = Date.now()
       setDevices(rows)
       setOffline(false)
@@ -61,6 +124,7 @@ export function AccountPane() {
       if (!rows.some((d) => d.endpoint === localStorage.getItem('account-host') && !d.revoked))
         localStorage.removeItem('account-host')
     } catch (e) {
+      if (request !== directoryRequest.current) return
       if (/401|Sign in again/.test(String(e)))
         useAppStore.setState({ accountWarning: 'Sign in again' })
       else setOffline(true)
@@ -68,8 +132,9 @@ export function AccountPane() {
     }
   }, [])
   useEffect(() => {
-    if (user) void refresh().catch((e) => setMessage(String(e)))
-  }, [user, refresh])
+    if (user) void refresh().catch(() => {})
+    return cancelRefresh
+  }, [user, refresh, cancelRefresh])
   async function run(label: string, action: () => Promise<void>) {
     setBusy(true)
     setMessage(label)
@@ -82,95 +147,165 @@ export function AccountPane() {
       setBusy(false)
     }
   }
+  const own = devices.find((d) => d.endpoint === endpoint)
+  const others = devices.filter((d) => d.endpoint !== endpoint)
+  const hidden = others.filter(inactive)
+  const visible = others.filter((d) => !inactive(d))
+  const register = (deviceName: string) =>
+    void run('Registering…', async () => {
+      const host = await rpc<{ endpoint: string }>('register', { name: deviceName, relay })
+      localStorage.setItem('account-host', host.endpoint)
+      setEndpoint(host.endpoint)
+      await refresh()
+    })
+  function deviceRow(d: Device) {
+    return (
+      <Row key={d.endpoint} label={d.name} help={description(d, false, offline)}>
+        {!d.revoked && (
+          <button
+            className="btn-secondary"
+            disabled={offline}
+            onClick={() => {
+              if (window.confirm('Revoke ' + d.name + '?'))
+                void run('Revoking…', async () => {
+                  await rpc('revoke', { endpoint: d.endpoint })
+                  await refresh()
+                })
+            }}
+          >
+            Revoke
+          </button>
+        )}
+      </Row>
+    )
+  }
   return (
-    <fieldset disabled={busy} className="max-w-xl space-y-3 text-[13px]">
+    <fieldset disabled={busy} className="account-pane min-w-0 text-[13px] [&_.group-label]:mx-0">
       <h2 className="page-title">Koelony account (dev)</h2>
-      {warning && <p role="status">{warning}</p>}
-      {user && !expired ? (
-        <>
-          <p>Signed in as {user}</p>
-          {offline && (
+      {user && !expired && <p className="page-subtitle">Signed in as {user}</p>}
+      {(warning || offline || message) && (
+        <div className="mt-3 rounded-md bg-bg-elevated px-3 py-2" role="status">
+          {warning && (
+            <p>{expired ? 'Your session ended. Sign in again to manage this Mac.' : warning}</p>
+          )}
+          {offline && !expired && (
             <p>
-              Account service unavailable
-              {seenAt ? ' · Last refreshed ' + new Date(seenAt).toLocaleString() : ''}
+              {!warning && 'Account service unavailable. '}
+              {seenAt ? 'Devices last refreshed ' + relative(seenAt / 1000) + '.' : ''}
             </p>
           )}
-          <h3 className="group-label">
-            This device · Host ·{' '}
-            {localStorage.getItem('account-host') ? 'Registered' : 'Unregistered'}
-          </h3>
-          <input
-            className="rounded-md border border-hairline bg-bg-elevated px-3 py-2"
-            aria-label="Device name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-          <button
-            disabled={offline}
-            className="btn-secondary"
-            onClick={() =>
-              void run('Registering…', async () => {
-                const host = await rpc<{ endpoint: string }>('register', { name, relay })
-                localStorage.setItem('account-host', host.endpoint)
-                await refresh()
-              })
-            }
-          >
-            Register this Mac
-          </button>
-          <h3 className="group-label">My devices</h3>
-          {devices.map((d) => (
-            <div
-              className="flex items-center justify-between gap-2 rounded-lg border border-hairline bg-bg-elevated p-3"
-              key={d.endpoint}
-            >
-              {d.name} · {d.role} ·{' '}
-              {d.revoked
-                ? 'Revoked'
-                : d.seen && Date.now() / 1000 - d.seen < 60
-                  ? 'Online'
-                  : d.seen
-                    ? 'Last seen ' + new Date(d.seen * 1000).toLocaleString()
-                    : 'Last seen unknown'}{' '}
-              · {d.path || 'Unknown path'}{' '}
-              {!d.revoked && (
-                <button
-                  className="btn-secondary"
-                  disabled={offline}
-                  onClick={() => {
-                    if (window.confirm('Revoke ' + d.name + '?'))
-                      void run('Revoking…', async () => {
-                        await rpc('revoke', { endpoint: d.endpoint })
-                        await refresh()
-                      })
+          {message && !offline && message !== warning && (
+            <p>{/401/.test(message) ? 'Check your username and password.' : message}</p>
+          )}
+        </div>
+      )}
+      {user && !expired ? (
+        <>
+          <Group label="This device">
+            {own ? (
+              <Row label={own.name} help={description(own, true, offline)}>
+                {!own.revoked && rename === null && (
+                  <button
+                    className="btn-secondary"
+                    disabled={offline}
+                    onClick={() => setRename(own.name)}
+                  >
+                    Rename
+                  </button>
+                )}
+                {!own.revoked && !localStorage.getItem('account-host') && (
+                  <button
+                    className="btn-secondary"
+                    disabled={offline}
+                    onClick={() => register(own.name)}
+                  >
+                    Verify this Mac
+                  </button>
+                )}
+              </Row>
+            ) : (
+              <Row label="Mac" help="Unregistered" layout="stacked">
+                <form
+                  className="flex flex-wrap items-stretch gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    register(name.trim())
                   }}
                 >
-                  Revoke
-                </button>
-              )}
-            </div>
-          ))}
-          <button className="btn-secondary" onClick={() => void run('Refreshing…', refresh)}>
-            Refresh devices
-          </button>
-          <button
-            className="btn-secondary"
-            onClick={() =>
-              void run('Signing out…', async () => {
-                try {
-                  await rpc('signout')
-                } finally {
-                  forget()
-                }
-              })
+                  <input
+                    className="field min-w-0 flex-1"
+                    aria-label="Device name"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                  <button className="btn-accent" disabled={offline || !name.trim()}>
+                    Register this Mac
+                  </button>
+                </form>
+              </Row>
+            )}
+            {own && !own.revoked && rename !== null && (
+              <Row>
+                <form
+                  className="flex flex-wrap items-stretch gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    void run('Renaming…', async () => {
+                      await rpc('rename', { endpoint: own.endpoint, name: rename.trim() })
+                      setRename(null)
+                      await refresh()
+                    })
+                  }}
+                >
+                  <input
+                    className="field min-w-0 flex-1"
+                    aria-label="New device name"
+                    required
+                    maxLength={80}
+                    value={rename}
+                    onChange={(e) => setRename(e.target.value)}
+                  />
+                  <button className="btn-accent" disabled={offline || !rename.trim()}>
+                    Save name
+                  </button>
+                  <button className="btn-secondary" type="button" onClick={() => setRename(null)}>
+                    Cancel
+                  </button>
+                </form>
+              </Row>
+            )}
+          </Group>
+          <Group
+            label="Other devices"
+            actions={
+              <button
+                className="btn-secondary tracking-normal"
+                onClick={() => void run('Refreshing…', refresh)}
+              >
+                Refresh devices
+              </button>
             }
           >
-            Sign out
-          </button>
+            {visible.map(deviceRow)}
+            {!visible.length && <Row help="No other active devices" />}
+            {hidden.length > 0 && (
+              <Row>
+                <button
+                  className="text-text-secondary"
+                  aria-expanded={showInactive}
+                  onClick={() => setShowInactive(!showInactive)}
+                >
+                  {showInactive ? '▾' : '▸'} Inactive or revoked ({hidden.length})
+                </button>
+              </Row>
+            )}
+            {showInactive && hidden.map(deviceRow)}
+          </Group>
         </>
       ) : (
         <form
-          className="grid max-w-sm gap-3"
+          className="mt-[22px]"
           onSubmit={(e) => {
             e.preventDefault()
             void run('Signing in…', async () => {
@@ -180,72 +315,99 @@ export function AccountPane() {
               if (user && login !== user) forget()
               localStorage.setItem('account-user', login)
               setUser(login)
-              await refresh()
+              if (user === login) await refresh()
             })
           }}
         >
-          <input
-            className="rounded-md border border-hairline bg-bg-elevated px-3 py-2"
-            aria-label="Username"
-            placeholder="Username"
-            autoComplete="username"
-            required
-            value={login}
-            onChange={(e) => setLogin(e.target.value)}
-          />
-          <input
-            className="rounded-md border border-hairline bg-bg-elevated px-3 py-2"
-            aria-label="Password"
-            placeholder="Password"
-            type="password"
-            autoComplete="current-password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-          <button className="btn-accent">{expired ? 'Sign in again' : 'Sign in to Koelony'}</button>
+          <Group label="Sign in">
+            <Row label="Username" htmlFor="account-username" layout="wide">
+              <input
+                id="account-username"
+                className="field w-full"
+                autoComplete="username"
+                required
+                value={login}
+                onChange={(e) => setLogin(e.target.value)}
+              />
+            </Row>
+            <Row label="Password" htmlFor="account-password" layout="wide">
+              <input
+                id="account-password"
+                className="field w-full"
+                type="password"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </Row>
+            <Row>
+              <button className="btn-accent">
+                {expired ? 'Sign in again' : 'Sign in to Koelony'}
+              </button>
+            </Row>
+          </Group>
         </form>
       )}
-      <details className="rounded-lg border border-hairline p-3 [&_label]:my-3 [&_label]:grid [&_label]:gap-1">
-        <summary>Advanced</summary>
-        <label>
-          API URL{' '}
-          <input
-            className="rounded-md border border-hairline bg-bg-elevated px-3 py-2"
-            value={api}
-            onChange={(e) => setApi(e.target.value)}
-          />
-        </label>
-        <label>
-          Relay URL{' '}
-          <input
-            className="rounded-md border border-hairline bg-bg-elevated px-3 py-2"
-            value={relay}
-            onChange={(e) => setRelay(e.target.value)}
-          />
-        </label>
+      <details className="mt-[22px]">
+        <summary className="cursor-pointer text-text-secondary">Advanced</summary>
+        <Group>
+          <Row label="API URL" htmlFor="account-api" layout="wide">
+            <input
+              className="field w-full"
+              id="account-api"
+              value={api}
+              onChange={(e) => setApi(e.target.value)}
+            />
+          </Row>
+          <Row label="Relay URL" htmlFor="account-relay" layout="wide">
+            <input
+              className="field w-full"
+              id="account-relay"
+              value={relay}
+              onChange={(e) => setRelay(e.target.value)}
+            />
+          </Row>
+          <Row>
+            <button
+              className="btn-secondary"
+              onClick={() =>
+                void run('Saving…', async () => {
+                  const r = new URL(relay)
+                  if (r.protocol !== 'https:' || r.username || r.password || r.search || r.hash)
+                    throw Error('Enter an HTTPS relay URL')
+                  if (api !== origin()) {
+                    if (user) {
+                      await rpc('signout')
+                      forget()
+                    }
+                    localStorage.setItem('account-api', api)
+                  } else if (user) await rpc('relayUrl', { relay })
+                  localStorage.setItem('account-relay', relay)
+                })
+              }
+            >
+              Save URLs
+            </button>
+          </Row>
+        </Group>
+      </details>
+      {user && !expired && (
         <button
-          className="btn-secondary"
+          className="btn-secondary mt-[22px]"
           onClick={() =>
-            void run('Saving…', async () => {
-              const r = new URL(relay)
-              if (r.protocol !== 'https:' || r.username || r.password || r.search || r.hash)
-                throw Error('Enter an HTTPS relay URL')
-              if (api !== origin()) {
-                if (user) {
-                  await rpc('signout')
-                  forget()
-                }
-                localStorage.setItem('account-api', api)
-              } else if (user) await rpc('relayUrl', { relay })
-              localStorage.setItem('account-relay', relay)
+            void run('Signing out…', async () => {
+              try {
+                await rpc('signout')
+              } finally {
+                forget()
+              }
             })
           }
         >
-          Save URLs
+          Sign out
         </button>
-      </details>
-      <p role="status">{message}</p>
+      )}
     </fieldset>
   )
 }
@@ -289,27 +451,34 @@ export function AccountRelay() {
     }
   }
   return (
-    <section>
-      <h3 className="group-label">Koelony account (dev)</h3>
-      <p>
-        {user ? 'Signed in as ' + user : 'Connect from anywhere with a Koelony account'} ·{' '}
+    <Group label="Koelony account (dev)" className="account-relay [&_.group-label]:mx-0">
+      <Row
+        label={user ? 'Signed in as ' + user : 'Connect from anywhere with a Koelony account'}
+        help={warning || undefined}
+      >
         <button className="btn-secondary" onClick={() => openSettingsPane('account')}>
           {user ? 'Manage' : 'Open Account'}
         </button>
-      </p>
-      {warning && <p role="status">{warning}</p>}
+      </Row>
       {requests.map((r) => (
-        <div key={r.id}>
-          <code>{r.client}</code>{' '}
-          <button className="btn-secondary" onClick={() => void decide('approve', r.id)}>
+        <Row
+          key={r.id}
+          label="Pairing request"
+          help={<code className="break-all">{r.client}</code>}
+        >
+          <button className="btn-accent" onClick={() => void decide('approve', r.id)}>
             Approve
-          </button>{' '}
+          </button>
           <button className="btn-secondary" onClick={() => void decide('deny', r.id)}>
             Deny
           </button>
-        </div>
+        </Row>
       ))}
-      <p role="status">{error}</p>
-    </section>
+      {error && (
+        <Row>
+          <p role="status">{error}</p>
+        </Row>
+      )}
+    </Group>
   )
 }
