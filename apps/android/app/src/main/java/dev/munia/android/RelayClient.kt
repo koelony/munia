@@ -24,7 +24,7 @@ internal const val RELAY_MAX_REQUEST_BYTES = 1024 * 1024
 internal sealed interface RelayEvent {
     data object Connecting : RelayEvent
     data object Sending : RelayEvent
-    data class Connected(val path: String) : RelayEvent
+    data class Connected(val path: String, val updated: RelayDevice? = null) : RelayEvent
     data class Transcript(val text: String, val path: String) : RelayEvent
     data class Failed(val failure: RelayFailure) : RelayEvent
 }
@@ -86,7 +86,15 @@ internal object RelayClient {
             val event = try {
                 handle = RelayNative.open(PhoneIdentity.seed(app), device.hostEndpointId, device.nativeLocators)
                 val path = RelayNative.path(handle)
-                if (bytes == null) RelayEvent.Connected(path) else {
+                if (bytes == null) {
+                    // Older hosts reject this optional request after successful admission.
+                    val updated = try {
+                        val request = """{"v":1,"kind":"locators"}""".toByteArray()
+                        val reply = RelayDevice.parse(RelayNative.request(handle, request))
+                        reply.takeIf { it.hostEndpointId == device.hostEndpointId }?.copy(hostName = device.hostName)
+                    } catch (_: RelayException) { null } catch (_: IllegalArgumentException) { null }
+                    RelayEvent.Connected(path, updated)
+                } else {
                     post(onEvent, RelayEvent.Sending)
                     RelayEvent.Transcript(RelayNative.request(handle, bytes), path)
                 }
