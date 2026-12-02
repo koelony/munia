@@ -22,25 +22,28 @@ internal class KeyboardGuideArt(context: Context) : View(context) {
     private val colors = context.brand
     private val ease = AccelerateDecelerateInterpolator()
     private var progress = STATIC_FRAME
-    private var phase = -1
-    /** Called with 0 (tap the field), 1 (switch keyboard) or 2 (tap Dictate), or -1 for the static frame. */
-    var onPhase: ((Int) -> Unit)? = null
+    var step = KeyboardGuideStep.ENABLE
         set(value) {
+            if (field == value) return
             field = value
-            value?.invoke(phase)
+            animator.cancel()
+            syncAnimation()
         }
+
+    private fun frame(fraction: Float): Float = when (step) {
+        KeyboardGuideStep.TAP -> fraction * SWITCH_AT
+        KeyboardGuideStep.SWITCH -> SWITCH_AT + fraction * (DICTATE_AT - SWITCH_AT)
+        KeyboardGuideStep.SPEAK -> DICTATE_AT + fraction * (0.93f - DICTATE_AT)
+        KeyboardGuideStep.FINISHED -> STATIC_FRAME
+        KeyboardGuideStep.ENABLE -> fraction
+    }
 
     private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
         duration = CYCLE_MS
         repeatCount = ValueAnimator.INFINITE
         interpolator = LinearInterpolator()
         addUpdateListener {
-            progress = it.animatedValue as Float
-            reportPhase(when {
-                progress < SWITCH_AT -> 0
-                progress < DICTATE_AT -> 1
-                else -> 2
-            })
+            progress = frame(it.animatedValue as Float)
             invalidate()
         }
     }
@@ -96,25 +99,23 @@ internal class KeyboardGuideArt(context: Context) : View(context) {
 
     private fun syncAnimation() {
         val run = shown && isAttachedToWindow && ValueAnimator.areAnimatorsEnabled()
-        if (run) {
+        if (run && step != KeyboardGuideStep.FINISHED) {
+            animator.duration = if (step == KeyboardGuideStep.ENABLE) CYCLE_MS else 2400L
             if (!animator.isStarted) animator.start()
             return
         }
         animator.cancel()
-        progress = STATIC_FRAME
-        reportPhase(-1)
+        progress = frame(STATIC_FRAME)
         invalidate()
-    }
-
-    private fun reportPhase(next: Int) {
-        if (next == phase) return
-        phase = next
-        onPhase?.invoke(next)
     }
 
     override fun onDraw(canvas: Canvas) {
         val t = progress
-        layoutPhone()
+        val scale = min(1f, height / dp(196f))
+        if (scale <= 0f) return
+        canvas.save()
+        canvas.scale(scale, scale, width / 2f, 0f)
+        layoutPhone(height / scale)
         // The whole picture fades out at the end of each loop, so the restart isn't a jump.
         val fade = 1f - span(t, 0.93f, 1f)
         val layer = if (fade < 1f) canvas.saveLayerAlpha(null, (fade * 255).toInt()) else -1
@@ -136,10 +137,11 @@ internal class KeyboardGuideArt(context: Context) : View(context) {
         canvas.drawRoundRect(scratch, dp(2f), dp(2f), fill)
         drawFinger(canvas, t)
         if (layer >= 0) canvas.restoreToCount(layer)
+        canvas.restore()
     }
 
-    private fun layoutPhone() {
-        val height = height - dp(8f)
+    private fun layoutPhone(canvasHeight: Float) {
+        val height = canvasHeight - dp(8f)
         val width = min(height * 0.62f, this.width - dp(8f))
         val left = (this.width - width) / 2f
         phone.set(left, dp(4f), left + width, dp(4f) + height)
