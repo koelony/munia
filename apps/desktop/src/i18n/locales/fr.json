@@ -1,5 +1,7 @@
 {
   "relay": {
+    "tailnet": "Autoriser les connexions via Tailscale",
+    "noTailnet": "Tailscale non détecté. Connectez ce Mac à votre réseau Tailscale.",
     "subtitle": "Utilisez depuis un autre appareil le profil de reconnaissance vocale sélectionné sur ce Mac.",
     "host": "Hôte Relay",
     "lanSocket": "Adresse Wi-Fi et port UDP du Mac",

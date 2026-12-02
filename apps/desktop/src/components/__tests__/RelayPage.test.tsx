@@ -11,6 +11,8 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: translate }) }))
 
 it('shows the exact same server payload in the text field, QR and clipboard', async () => {
   const off: relay.RelayStatus = {
+    tailscale: null,
+    allowTailscale: false,
     running: false,
     error: null,
     bind: '192.168.1.20:42179',
@@ -57,6 +59,8 @@ it('shows the exact same server payload in the text field, QR and clipboard', as
 it('lists paired device metadata and removes an approved device', async () => {
   const endpointId = 'b'.repeat(64)
   const state: relay.RelayStatus = {
+    tailscale: null,
+    allowTailscale: false,
     running: false,
     error: null,
     bind: null,

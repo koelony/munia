@@ -1,5 +1,7 @@
 {
   "relay": {
+    "tailnet": "允許透過 Tailscale 連線",
+    "noTailnet": "未偵測到 Tailscale。請將此 Mac 連上你的 Tailscale 網路。",
     "subtitle": "喺另一部裝置用呢部 Mac 已選嘅語音辨識預設。",
     "host": "Relay 主機",
     "lanSocket": "Mac Wi-Fi 位址同 UDP 連接埠",

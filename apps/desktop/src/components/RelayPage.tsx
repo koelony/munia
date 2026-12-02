@@ -8,6 +8,7 @@ import {
   getRelayStatus,
   onRelayPairingChanged,
   refreshRelayPairing,
+  refreshRelayNetwork,
   removeRelayClient,
   type RelayDevice,
   setRelayEnabled,
@@ -205,11 +206,20 @@ export function RelayPage() {
     }
     const subscription = onRelayPairingChanged(() => sync(getRelayStatus))
     const load = () => {
-      if (active) sync(refreshRelayPairing)
+      if (active)
+        sync(async () => {
+          await refreshRelayNetwork()
+          return refreshRelayPairing()
+        })
     }
+    const focus = () => sync(() => refreshRelayNetwork())
+    window.addEventListener('focus', focus)
+    const timer = window.setInterval(() => sync(getRelayStatus), 30_000)
     void subscription.then(load, load)
     return () => {
       active = false
+      window.removeEventListener('focus', focus)
+      window.clearInterval(timer)
       void subscription.then(
         (unlisten) => unlisten(),
         () => {},
@@ -301,6 +311,23 @@ export function RelayPage() {
                   },
                 )
               }
+            />
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-[13px] font-medium">{t('relay.tailnet')}</p>
+              <p className="mt-1 text-[12px] text-text-secondary">
+                {status?.tailscale
+                  ? [status.tailscale.ip, status.tailscale.dns].filter(Boolean).join(' · ')
+                  : t('relay.noTailnet')}
+              </p>
+            </div>
+            <Toggle
+              checked={!!status?.allowTailscale}
+              disabled={!status?.tailscale || pending}
+              label={t('relay.tailnet')}
+              hideLabel
+              onChange={(choice) => void apply(() => refreshRelayNetwork(choice))}
             />
           </div>
           {!running && (

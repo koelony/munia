@@ -10,6 +10,8 @@ export interface RelayDevice {
 }
 
 export interface RelayStatus {
+  tailscale: { ip: string; dns: string | null } | null
+  allowTailscale: boolean
   running: boolean
   error: string | null
   bind: string | null
@@ -60,4 +62,8 @@ export function decideRelayPairing(id: string, allow: boolean): Promise<void> {
 
 export function onRelayPairingChanged(refresh: () => void) {
   return listen('relay-pairing-changed', refresh)
+}
+
+export function refreshRelayNetwork(choice: boolean | null = null): Promise<RelayStatus> {
+  return invoke('refresh_relay_network', { choice })
 }
