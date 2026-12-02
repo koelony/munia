@@ -13,7 +13,7 @@ import android.content.res.ColorStateList
 import android.database.ContentObserver
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
+import android.animation.ValueAnimator
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Bundle
@@ -83,8 +83,8 @@ class MainActivity : Activity() {
     private var downloadProgress: ProgressBar? = null
     private var downloadMessage: TextView? = null
     private var practice: EditText? = null
-    /** The keyboard guide's steps, in order: enable, tap the field, switch keyboard, speak. */
-    private var guideSteps: List<GuideStep> = emptyList()
+    private var updateGuide: ((Boolean, Boolean) -> Unit)? = null
+    private val guideTimer = Handler(Looper.getMainLooper())
     private var guideArt: View? = null
     /** Text reached the practice field while Munia Keyboard was the input method. */
     private var practiceArrived = false
@@ -145,6 +145,9 @@ class MainActivity : Activity() {
         contentResolver.registerContentObserver(
             Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD), false, keyboardObserver,
         )
+        contentResolver.registerContentObserver(
+            Settings.Secure.getUriFor(Settings.Secure.ENABLED_INPUT_METHODS), false, keyboardObserver,
+        )
         ModelDownload.listen(downloadListener)
         refreshDownload()
     }
@@ -173,6 +176,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        guideTimer.removeCallbacksAndMessages(null)
         if (backRegistered) onBackInvokedDispatcher.unregisterOnBackInvokedCallback(onBack)
         endPairing()
         capture.close()
@@ -189,7 +193,8 @@ class MainActivity : Activity() {
     private fun display(next: Screen) {
         draft = practice?.text?.toString() ?: draft
         practice = null
-        guideSteps = emptyList()
+        updateGuide = null
+        guideTimer.removeCallbacksAndMessages(null)
         guideArt = null
         practiceArrived = false
         keyboardState = null
@@ -314,70 +319,24 @@ class MainActivity : Activity() {
         card.addView(panel.view)
     }
 
-    /**
-     * One numbered guide step: [badge] shows its number, or ✓ once it's done; [body] takes extra views.
-     * [details] fold away while a keyboard is up, so the steps fit above it as a checklist.
-     */
-    private class GuideStep(val row: LinearLayout, val badge: TextView, val body: LinearLayout) {
-        val details = mutableListOf<View>()
-    }
-
-    /**
-     * The keyboard guide: an illustration of the flow, the numbered steps with a live ✓ each, and a
-     * practice field. It teaches Munia Keyboard itself, so it has no in-app recording controls.
-     */
     private fun keyboardGuide() {
-        heading("Keyboard guide", "Practise using Munia Keyboard here, then use it in any app.")
-        val art = card(null)
-        val caption = label("", 14f, brand.slate, strong = true).apply {
-            gravity = android.view.Gravity.CENTER
-            // The illustration's content description already tells the whole flow.
+        page.addView(label("Keyboard guide", 22f, strong = true).apply { isAccessibilityHeading = true })
+        val art = KeyboardGuideArt(this)
+        guideArt = art
+        art.visibility = if (imeVisible) View.GONE else View.VISIBLE
+        page.addView(art, LinearLayout.LayoutParams(-1, dp(144)))
+        val steps = card(null)
+        val status = label("", 14f, brand.slate, strong = true).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        steps.addView(status)
+        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            progressTintList = ColorStateList.valueOf(brand.slate)
             inaccessibleDecoration()
         }
-        art.addView(KeyboardGuideArt(this).apply {
-            onPhase = { phase ->
-                caption.text = when (phase) {
-                    0 -> "1 · Tap the field"
-                    1 -> "2 · Switch to Munia Keyboard"
-                    2 -> "3 · Tap Dictate and speak"
-                    else -> "Tap the field, switch to Munia Keyboard, then tap Dictate."
-                }
-            }
-        }, LinearLayout.LayoutParams(-1, -2))
-        art.gap(6)
-        art.addView(caption, LinearLayout.LayoutParams(-1, -2))
-        guideArt = art
-        page.gap(14)
-
-        val steps = card("Try it")
-        val enable = guideStep(steps, "Enable Munia Keyboard")
-        keyboardState = label("", 14f, brand.soft).also(enable.body::addView)
-        enableKeyboard = button("Enable Munia", Emphasis.SECONDARY) {
-            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
-        }.also { enable.body.addView(it, stepButton()) }
-        val tap = guideStep(steps, "Tap the practice field below",
-            "Your current keyboard opens.")
-        val switch = guideStep(steps, "Switch to Munia Keyboard",
-            "Tap the keyboard button at the bottom right of the screen, or hold the globe key, " +
-                "then pick Munia Keyboard.")
-        chooseKeyboard = button("Choose Munia Keyboard", Emphasis.SECONDARY) {
-            inputMethod.showInputMethodPicker()
-        }.also { switch.body.addView(it, stepButton()) }
-        val speak = guideStep(steps, "Tap Dictate and speak",
-            "Dictate types what you say. Translate types it in another language. Both need a " +
-                "paired Mac selected in Speech setup.")
-        speak.details += label("To translate, pair your Mac over Relay and enable AI polish on the Mac.",
-            14f, brand.soft).apply { setLineSpacing(0f, 1.15f) }
-            .also { speak.body.addView(it, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) }) }
-        if (setup.relay == null) {
-            speak.details += button("Open Speech setup", Emphasis.SECONDARY) {
-                speechTab = SpeechBackend.RELAY
-                display(Screen.SPEECH)
-            }.also { speak.body.addView(it, stepButton()) }
-        }
-        guideSteps = listOf(enable, tap, switch, speak)
-        page.gap(14)
-
+        steps.addView(progress)
+        val body = column().also(steps::addView)
+        page.gap(8)
         val field = card(null)
         field.addView(row().apply {
             addView(label("Practice field", 19f, strong = true).apply { isAccessibilityHeading = true },
@@ -393,7 +352,7 @@ class MainActivity : Activity() {
             // Sentences, with suggestions: this field stands in for an ordinary message box.
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            minLines = 3
+            minLines = 2
             hint = "Tap here to type"
             setOnFocusChangeListener { _, _ -> refreshKeyboard() }
             addTextChangedListener(object : TextWatcher {
@@ -407,69 +366,83 @@ class MainActivity : Activity() {
                 }
             })
         }.also(field::addView)
+        var flow = KeyboardGuideFlow(muniaEnabled())
+        var rendered: KeyboardGuideStep? = null
+        var completing = false
+        fun move(action: () -> Unit) {
+            guideTimer.removeCallbacksAndMessages(null)
+            completing = false
+            action()
+            refreshKeyboard()
+        }
+
+        updateGuide = { enabled, selected ->
+            val step = flow.step
+            val finished = step == KeyboardGuideStep.FINISHED
+            if (rendered != step) {
+                val animate = rendered != null && ValueAnimator.areAnimatorsEnabled()
+                rendered = step
+                art.step = step
+                status.text = if (finished) "Practice complete" else "Step ${flow.number} of ${flow.total}"
+                status.contentDescription = "${status.text}. ${step.title}"
+                progress.max = flow.total
+                progress.progress = if (finished) flow.total else flow.number
+                body.removeAllViews()
+                body.addView(label(step.title, 18f, strong = true).apply { isAccessibilityHeading = true })
+                if (!finished) body.addView(label(step.help, 14f, brand.soft))
+                practice?.background = rounded(brand.paper, 12, if (step == KeyboardGuideStep.TAP) brand.slate else brand.line)
+                fun action(title: String, click: () -> Unit) {
+                    body.addView(button(title, Emphasis.SECONDARY, click))
+                }
+                when (step) {
+                    KeyboardGuideStep.ENABLE -> action("Enable Munia") {
+                        startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                    }
+                    KeyboardGuideStep.SWITCH -> action("Choose Munia Keyboard") { inputMethod.showInputMethodPicker() }
+                    KeyboardGuideStep.SPEAK -> if (setup.relay == null) action("Open Speech setup") {
+                        speechTab = SpeechBackend.RELAY
+                        display(Screen.SPEECH)
+                    }
+                    KeyboardGuideStep.FINISHED -> action("Practise again") {
+                        root.requestFocus()
+                        inputMethod.hideSoftInputFromWindow(root.windowToken, 0)
+                        practiceArrived = false
+                        move { flow = KeyboardGuideFlow(muniaEnabled()) }
+                    }
+                    KeyboardGuideStep.TAP -> Unit
+                }
+                if (!finished) body.addView(row().apply {
+                    if (flow.canGoBack) addView(control("Back", Color.TRANSPARENT, brand.slate) {
+                        move { flow.back() }
+                    })
+                    addView(control("Skip", Color.TRANSPARENT, brand.slate) {
+                        move { flow.next(muniaEnabled()) }
+                    })
+                })
+                if (animate) {
+                    body.alpha = 0f
+                    body.animate().alpha(1f).setDuration(140).start()
+                }
+            }
+            val focused = practice?.hasFocus() == true
+            if (!completing && flow.detected(enabled, focused, focused && imeVisible && selected, practiceArrived)) {
+                completing = true
+                status.text = getString(R.string.guide_step_complete, flow.number, flow.total)
+                status.contentDescription = "Step ${flow.number} complete"
+                val advance = Runnable { move { flow.next(muniaEnabled()) } }
+                if (ValueAnimator.areAnimatorsEnabled()) guideTimer.postDelayed(advance, 600) else advance.run()
+            }
+        }
         refreshKeyboard()
     }
 
-    /** A button inside a step's text, spaced only while it shows. */
-    private fun stepButton() = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
-
-    private fun guideStep(parent: LinearLayout, title: String, detail: String? = null): GuideStep {
-        val badge = label("", 14f, strong = true).apply {
-            gravity = android.view.Gravity.CENTER
-            inaccessibleDecoration()
-        }
-        // The title's first line sits level with the 28 dp badge.
-        val body = column().apply {
-            addView(label(title, 16f, brand.ink, strong = true), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
-        }
-        val text = detail?.let {
-            label(it, 14f, brand.soft).apply { setLineSpacing(0f, 1.15f) }
-                .also { view -> body.addView(view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) }) }
-        }
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(badge, LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(12) })
-            addView(body, LinearLayout.LayoutParams(0, -2, 1f))
-            setPadding(0, dp(7), 0, dp(7))
-            // TalkBack reads the step and its state together; buttons inside stay separately focusable.
-            isScreenReaderFocusable = true
-        }
-        parent.addView(row, LinearLayout.LayoutParams(-1, -2))
-        return GuideStep(row, badge, body).apply { text?.let(details::add) }
-    }
-
-    /**
-     * Numbers the visible steps and ticks each one Munia can detect: the keyboard is enabled, the
-     * practice field has focus, Munia Keyboard is up for it, and text arrived while it was.
-     */
-    private fun refreshGuide(enabled: Boolean, selected: Boolean) {
-        if (guideSteps.isEmpty()) return
-        val focused = practice?.hasFocus() == true
-        // Best effort: Android doesn't say which keyboard is on screen, only which one is current.
-        val muniaUp = focused && imeVisible && selected
-        val done = listOf(enabled, focused, muniaUp, practiceArrived)
-        guideSteps[0].row.visibility = if (enabled && selected) View.GONE else View.VISIBLE
-        var number = 0
-        guideSteps.forEachIndexed { index, step ->
-            if (step.row.visibility != View.VISIBLE) return@forEachIndexed
-            number++
-            val complete = done[index]
-            step.badge.text = if (complete) "✓" else number.toString()
-            step.badge.setTextColor(if (complete) brand.paper else brand.slate)
-            step.badge.background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(if (complete) brand.success else brand.slateSoft)
-            }
-            step.row.stateDescription = if (complete) "Step $number, done" else "Step $number"
-            step.details.forEach { it.visibility = if (imeVisible) View.GONE else View.VISIBLE }
-        }
+    private fun muniaEnabled(): Boolean {
+        val expected = ComponentName(this, MuniaKeyboard::class.java)
+        return inputMethod.enabledInputMethodList.any { ComponentName(it.packageName, it.serviceName) == expected }
     }
 
     private fun refreshKeyboard() {
-        val expected = ComponentName(this, MuniaKeyboard::class.java)
-        val enabled = inputMethod.enabledInputMethodList.any {
-            ComponentName(it.packageName, it.serviceName) == expected
-        }
+        val enabled = muniaEnabled()
         val selected = muniaSelected()
         keyboardState?.text = when {
             selected -> "Munia Keyboard is selected."
@@ -481,7 +454,7 @@ class MainActivity : Activity() {
         chooseKeyboard?.visibility = if (enabled && !selected) View.VISIBLE else View.GONE
         chooseKeyboard?.isEnabled = enabled
         chooseKeyboard?.alpha = if (enabled) 1f else 0.50f
-        refreshGuide(enabled, selected)
+        updateGuide?.invoke(enabled, selected)
     }
 
     /** Whether Munia Keyboard is the current input method, from `DEFAULT_INPUT_METHOD`. */

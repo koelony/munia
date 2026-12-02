@@ -29,4 +29,5 @@
     <string name="voice_target">To %1$s  ▾</string>
     <string name="voice_target_long">Translate to %1$s  ▾</string>
     <string name="voice_choose_target">Translation language, %1$s. Change language</string>
+    <string name="guide_step_complete">✓  Step %1$d of %2$d</string>
 </resources>

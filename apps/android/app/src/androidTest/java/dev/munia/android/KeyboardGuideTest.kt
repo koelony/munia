@@ -1,7 +1,6 @@
 package dev.munia.android
 
 import android.content.Intent
-import android.graphics.Rect
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.Settings
@@ -49,42 +48,52 @@ class KeyboardGuideTest {
         if (!previouslyEnabled) shell("ime disable $component")
     }
 
-    @Test fun stepsRenderAndTickAsTheUserGoes() {
+    @Test fun advancesOneStepAtATimeAndCanRestart() {
         shell("ime disable $component")
         val guide = openGuide()
-        onMain {
-            for (title in listOf("Enable Munia Keyboard", "Tap the practice field below",
-                    "Switch to Munia Keyboard", "Tap Dictate and speak")) {
-                assertNotNull("Missing step $title", text(guide, title))
+        fun expect(current: KeyboardGuideStep, number: String) {
+            waitFor(current.title) { text(guide, current.title) != null && text(guide, number) != null }
+            onMain {
+                KeyboardGuideStep.entries.filter { it != current }.forEach { assertNull(text(guide, it.title)) }
             }
-            assertEquals("Step 1", step(guide, "Enable Munia Keyboard").stateDescription)
-            assertEquals("Step 2", step(guide, "Tap the practice field below").stateDescription)
-            assertTrue(text(guide, "Enable Munia")!!.isShown)
-            assertNotNull(text(guide, "To translate, pair your Mac over Relay and enable AI polish on the Mac."))
-            // The guide teaches the keyboard only: no in-app recording or per-mode guides.
-            assertNull(text(guide, "Dictate"))
-            assertNull(text(guide, "Open Dictate guide"))
-            assertNull(text(guide, "Open Translate guide"))
         }
-
+        expect(KeyboardGuideStep.ENABLE, "Step 1 of 4")
         shell("ime enable $component")
-        shell("ime set $component")
-        // Once Munia is enabled and selected, the enable step goes and the rest renumber.
-        waitFor("enable step hidden") { !step(guide, "Enable Munia Keyboard").isShown }
-        waitFor("tap step renumbered") { step(guide, "Tap the practice field below").stateDescription == "Step 1" }
-
-        onMain { field(guide).let { it.requestRectangleOnScreen(Rect(0, 0, it.width, it.height), true) } }
-        runner.waitForIdleSync()
-        tap(field(guide))
-        waitFor("field focused") { step(guide, "Tap the practice field below").stateDescription == "Step 1, done" }
-        waitFor("Munia Keyboard up") { step(guide, "Switch to Munia Keyboard").stateDescription == "Step 2, done" }
-        onMain { field(guide).text.append("Hello from Munia") }
-        waitFor("text arrived") { step(guide, "Tap Dictate and speak").stateDescription == "Step 3, done" }
-
-        onMain { text(guide, "Clear")!!.performClick() }
+        expect(KeyboardGuideStep.TAP, "Step 1 of 3")
         onMain {
+            val bounds = android.graphics.Rect()
+            assertTrue(field(guide).getGlobalVisibleRect(bounds))
+            assertEquals(field(guide).height, bounds.height())
+        }
+        tap(field(guide))
+        expect(KeyboardGuideStep.SWITCH, "Step 2 of 3")
+        shell("ime set $component")
+        expect(KeyboardGuideStep.SPEAK, "Step 3 of 3")
+        onMain {
+            assertFalse(art(guide).isShown)
+            field(guide).text.append("Hello from Munia")
+        }
+        expect(KeyboardGuideStep.FINISHED, "Practice complete")
+        onMain { text(guide, "Practise again")!!.performClick() }
+        expect(KeyboardGuideStep.TAP, "Step 1 of 3")
+        onMain {
+            assertEquals("Hello from Munia", field(guide).text.toString())
+            text(guide, "Clear")!!.performClick()
             assertEquals("", field(guide).text.toString())
-            assertEquals("Step 3", step(guide, "Tap Dictate and speak").stateDescription)
+        }
+    }
+
+    @Test fun alreadyEnabledStartsAtFieldAndAllowsManualNavigation() {
+        shell("ime enable $component")
+        val guide = openGuide()
+        onMain {
+            assertNotNull(text(guide, "Step 1 of 3"))
+            text(guide, "Skip")!!.performClick()
+            assertNotNull(text(guide, KeyboardGuideStep.SWITCH.title))
+            text(guide, "Back")!!.performClick()
+            assertNotNull(text(guide, KeyboardGuideStep.TAP.title))
+            repeat(3) { text(guide, "Skip")!!.performClick() }
+            assertNotNull(text(guide, KeyboardGuideStep.FINISHED.title))
         }
     }
 
@@ -95,7 +104,7 @@ class KeyboardGuideTest {
         waitFor("static illustration") { !art(guide).animating }
         onMain {
             assertFalse(art(guide).contentDescription.isNullOrBlank())
-            assertNotNull(text(guide, "Tap the field, switch to Munia Keyboard, then tap Dictate."))
+            assertTrue(art(guide).isShown)
         }
 
         shell("settings put global animator_duration_scale 1")
@@ -136,9 +145,6 @@ class KeyboardGuideTest {
 
     private fun text(activity: MainActivity, copy: String) =
         views(activity).firstOrNull { it is TextView && it !is EditText && it.text.toString() == copy } as TextView?
-
-    /** A step's row: the title sits in the body column, beside the number badge. */
-    private fun step(activity: MainActivity, title: String) = text(activity, title)!!.parent.parent as View
 
     private fun field(activity: MainActivity) =
         views(activity).first { it is EditText && it.contentDescription == "Practice field" } as EditText
