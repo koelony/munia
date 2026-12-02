@@ -10,6 +10,9 @@ description = "JNI bridge from Munia Android to a paired Munia Relay Host over K
 name = "relay_jni"
 crate-type = ["cdylib"]
 
+[features]
+cloud-dev = []
+
 [dependencies]
 iroh = { version = "=1.5.0", default-features = false, features = ["tls-ring"] }
 jni = "0.21"

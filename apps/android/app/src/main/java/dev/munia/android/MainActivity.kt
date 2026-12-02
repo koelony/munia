@@ -154,7 +154,9 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (screen == Screen.SPEECH || screen == Screen.PAIR) {
+        if (BuildConfig.DEBUG && (screen == Screen.SETTINGS || screen == Screen.SPEECH)) {
+            display(screen)
+        } else if (screen == Screen.SPEECH || screen == Screen.PAIR) {
             if (renderedTailnet != TailnetState.detect(this)) display(screen)
         }
         scenery.foreground = true
@@ -475,6 +477,7 @@ class MainActivity : Activity() {
 
     private fun settings() {
         heading("Settings", "Manage appearance, speech and translation.")
+        if (BuildConfig.DEBUG) accountLink(false)
         val appearance = card("Appearance")
         appearance.addView(row().apply {
             background = rounded(brand.surface2, 14)
@@ -501,6 +504,16 @@ class MainActivity : Activity() {
         translation.addView(button("Translation languages", Emphasis.SECONDARY) { display(Screen.LANGUAGES) })
         page.gap(13)
         keyboardSetup()
+    }
+
+    private fun accountLink(relay: Boolean) {
+        val account = card("Koelony account (dev)")
+        val username = getSharedPreferences("account-dev", MODE_PRIVATE).getString("username", null)
+        account.addView(label(username?.let { "Signed in as $it" } ?: "Connect from anywhere with a Koelony account", 14f, brand.soft))
+        fun open(pairing: Boolean) = startActivity(Intent().setClassName(packageName, "dev.munia.android.AccountActivity").putExtra("pairing", pairing))
+        account.addView(button("Manage account", Emphasis.SECONDARY) { open(false) })
+        if (relay && username != null) account.addView(button("Request pairing", Emphasis.SECONDARY) { open(true) })
+        page.gap(13)
     }
 
     private fun translationSettings() {
@@ -791,6 +804,7 @@ class MainActivity : Activity() {
         }.also(panel::addView)
         page.gap(13)
         tailnetHint(card("Tailscale"), saved)
+        if (BuildConfig.DEBUG) accountLink(true)
         page.gap(13)
         advancedPairing(open = advancedOpen ||
             saved != null && saved.hostName == null && check?.failure == RelayFailure.NOT_APPROVED)
@@ -845,6 +859,7 @@ class MainActivity : Activity() {
         val failure = check?.failure
         status.text = when {
             check == null -> "Saved · not tested yet"
+            failure == null && check.path == "relay" -> "Connected via Koelony relay"
             failure == null && check.path == "tailscale" -> "Connected via Tailscale · this phone is approved"
             failure == null -> "Connected · this phone is approved" + when (check.path) {
                 "relay" -> " (relay)"
