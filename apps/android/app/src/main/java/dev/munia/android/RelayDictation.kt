@@ -67,7 +67,7 @@ internal class RelayDictation(
             session.closed = true
             session.last = true
         }
-        settle(session)
+        settle()
     }
 
     /** Stops listening: unsent chunks are deleted and late results are ignored. */
@@ -107,13 +107,17 @@ internal class RelayDictation(
         piece.file.delete()
         if (text != null) session.ledger.done(piece.index, text) else session.ledger.failed(piece.index, failure ?: RelayFailure.OTHER)
         report()
-        settle(session)
+        settle()
     }
 
-    private fun settle(session: Session) {
-        if (!session.closed || session.committed || !session.ledger.complete) return
-        session.committed = true
-        listener.commit(session.ledger.text(), session.ledger.gaps(), session.last)
+    private fun settle() {
+        // Retries may finish after later sessions. Deliver closed sessions in recording order.
+        for (session in sessions) {
+            if (session.committed) continue
+            if (!session.closed || !session.ledger.complete) return
+            session.committed = true
+            listener.commit(session.ledger.text(), session.ledger.gaps(), session.last)
+        }
     }
 
     private fun report() {
