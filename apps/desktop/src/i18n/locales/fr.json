@@ -180,6 +180,7 @@
   "onboarding": {
     "welcome": {
       "intro": "Bienvenue dans {{appName}}. Appuyez sur un raccourci, parlez, et un texte soigné arrive là où vous écrivez. D’abord, autorisez les trois éléments dont {{appName}} a besoin.",
+      "introWindows": "Bienvenue dans {{appName}}. Utilisez un raccourci, parlez et le texte révisé s’insère là où vous écrivez. Vérifiez d’abord l’accès au microphone.",
       "skipForNow": "Passer pour l’instant"
     },
     "permissions": {
@@ -193,6 +194,7 @@
       "retry": "Réessayer",
       "openSettings": "Ouvrir les Réglages",
       "status": {
+        "notYetRequested": "Pas encore demandé",
         "granted": "Autorisé",
         "denied": "Refusé"
       }
@@ -303,6 +305,7 @@
     "steps": {
       "welcome": "Bienvenue dans {{appName}}",
       "welcomeSub": "Autoriser le micro, les raccourcis et le collage",
+      "welcomeSubWindows": "Vérifiez l’accès au microphone",
       "microphone": "Entrée vocale",
       "microphoneSub": "Choisissez votre micro",
       "speechRecognition": "Reconnaissance vocale",
@@ -543,6 +546,8 @@
     "system": "Système",
     "showInDock": "Afficher dans le Dock",
     "showInDockHint": "Désactivé, {{appName}} n’a pas d’icône dans le Dock. Ouvrez-le depuis l’icône de la barre des menus.",
+    "windowsTray": "Zone de notification",
+    "windowsTrayHint": "Rouvrez {{appName}} depuis la zone de notification de la barre des tâches.",
     "siMode": "Mode superintelligence",
     "siModeHint": "Promeut toute intelligence de type artificiel de {{appName}} au rang de super. Seul le texte de l’interface change ; c’est pour rire.",
     "audio": "Audio",
@@ -826,6 +831,9 @@
     "missing": "« {{name}} » n’est pas connecté. L’enregistrement utilise le micro par défaut du système jusqu’à son retour.",
     "listFailed": "Impossible de lister les micros.",
     "monitorFailed": "Impossible d’ouvrir le micro. Vérifiez l’accès au micro dans Réglages Système → Confidentialité et sécurité.",
+    "monitorFailedWindows": "Impossible d’ouvrir le microphone.",
+    "windowsPrivacyHint": "Dans Paramètres → Confidentialité et sécurité → Microphone, activez « Autoriser les applications de bureau à accéder à votre microphone ».",
+    "openPrivacyFailed": "Impossible d’ouvrir les paramètres du microphone de Windows.",
     "meterPaused": "Indicateur de niveau en pause pendant l’enregistrement.",
     "bluetoothHint": "Les casques Bluetooth peuvent passer en mode appel de moindre qualité quand leur micro est utilisé. Le micro intégré ou un micro USB sonne généralement mieux.",
     "notConnected": "{{name}} (non connecté)"

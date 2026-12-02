@@ -190,13 +190,25 @@ mod mac {
 #[cfg(any(target_os = "windows", test))]
 fn microphone_status_from_consent_values(
     machine: Option<&str>,
-    user_nonpackaged: Option<&str>,
+    user: Option<&str>,
+    desktop: Option<&str>,
+    application: Option<&str>,
+    application_used_microphone: bool,
 ) -> PermissionStatus {
-    let denied = |v: Option<&str>| v.is_some_and(|s| s.eq_ignore_ascii_case("Deny"));
-    if denied(machine) || denied(user_nonpackaged) {
+    let matches = |value: Option<&str>, expected: &str| {
+        value.is_some_and(|value| value.eq_ignore_ascii_case(expected))
+    };
+    if [machine, user, desktop, application]
+        .iter()
+        .any(|value| matches(*value, "Deny"))
+    {
         PermissionStatus::Denied
-    } else {
+    } else if matches(desktop, "Allow")
+        && (matches(application, "Allow") || application_used_microphone)
+    {
         PermissionStatus::Granted
+    } else {
+        PermissionStatus::NotDetermined
     }
 }
 
@@ -206,19 +218,62 @@ mod win {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use std::ptr;
-    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{
+        RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_QWORD,
+    };
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
     const CONSENT_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
     const NONPACKAGED_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged";
 
-    // TODO(windows): verify WASAPI `IMMDeviceEnumerator` capture-client open error (`E_ACCESSDENIED`) alongside ConsentStore registry checks on Windows 10/11.
+    static OPENED_MICROPHONE: AtomicBool = AtomicBool::new(false);
+
+    pub(super) fn note_microphone_opened() {
+        OPENED_MICROPHONE.store(true, Ordering::Relaxed);
+    }
+
     pub(super) fn microphone_status() -> PermissionStatus {
         let machine = crate::platform::read_reg_sz(HKEY_LOCAL_MACHINE, CONSENT_KEY, "Value");
-        let user = crate::platform::read_reg_sz(HKEY_CURRENT_USER, NONPACKAGED_KEY, "Value")
-            .or_else(|| crate::platform::read_reg_sz(HKEY_CURRENT_USER, CONSENT_KEY, "Value"));
-        super::microphone_status_from_consent_values(machine.as_deref(), user.as_deref())
+        let user = crate::platform::read_reg_sz(HKEY_CURRENT_USER, CONSENT_KEY, "Value");
+        let desktop = crate::platform::read_reg_sz(HKEY_CURRENT_USER, NONPACKAGED_KEY, "Value");
+        // Windows tracks classic desktop access by executable path in ConsentStore.
+        // Global Allow values alone don't show that this copy of Munia has accessed the mic.
+        let app_key = std::env::current_exe().ok().and_then(|exe| {
+            let exe = exe.to_str()?.trim_start_matches(r"\\?\");
+            Some(format!(r"{NONPACKAGED_KEY}\{}", exe.replace('\\', "#")))
+        });
+        let application = app_key
+            .as_deref()
+            .and_then(|key| crate::platform::read_reg_sz(HKEY_CURRENT_USER, key, "Value"));
+        super::microphone_status_from_consent_values(
+            machine.as_deref(),
+            user.as_deref(),
+            desktop.as_deref(),
+            application.as_deref(),
+            OPENED_MICROPHONE.load(Ordering::Relaxed)
+                || app_key.as_deref().is_some_and(has_microphone_activity),
+        )
+    }
+
+    fn has_microphone_activity(key: &str) -> bool {
+        let key: Vec<u16> = key.encode_utf16().chain(std::iter::once(0)).collect();
+        let mut started = 0_u64;
+        let mut size = std::mem::size_of_val(&started) as u32;
+        let result = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                windows_sys::w!("LastUsedTimeStart"),
+                RRF_RT_REG_QWORD,
+                ptr::null_mut(),
+                (&mut started as *mut u64).cast(),
+                &mut size,
+            )
+        };
+        result == ERROR_SUCCESS && started != 0
     }
 
     pub(super) fn open_privacy_settings(pane: &str) -> Result<(), String> {
@@ -253,6 +308,11 @@ mod win {
             ))
         }
     }
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn note_microphone_opened() {
+    win::note_microphone_opened();
 }
 
 /// Current Microphone permission, without prompting.
@@ -440,22 +500,45 @@ mod tests {
     }
 
     #[test]
-    fn windows_consent_store_maps_allow_and_deny() {
-        assert_eq!(
-            microphone_status_from_consent_values(Some("Allow"), Some("Allow")),
-            PermissionStatus::Granted
-        );
-        assert_eq!(
-            microphone_status_from_consent_values(Some("Deny"), Some("Allow")),
-            PermissionStatus::Denied
-        );
-        assert_eq!(
-            microphone_status_from_consent_values(None, Some("deny")),
-            PermissionStatus::Denied
-        );
-        assert_eq!(
-            microphone_status_from_consent_values(None, None),
-            PermissionStatus::Granted
-        );
+    fn windows_consent_store_requires_evidence_for_this_desktop_app() {
+        let allow = Some("Allow");
+        let deny = Some("deny");
+        for (machine, user, desktop, app, used, expected) in [
+            (
+                None,
+                None,
+                None,
+                None,
+                false,
+                PermissionStatus::NotDetermined,
+            ),
+            (
+                allow,
+                allow,
+                allow,
+                None,
+                false,
+                PermissionStatus::NotDetermined,
+            ),
+            (
+                allow,
+                allow,
+                None,
+                allow,
+                true,
+                PermissionStatus::NotDetermined,
+            ),
+            (allow, allow, allow, allow, false, PermissionStatus::Granted),
+            (None, None, allow, None, true, PermissionStatus::Granted),
+            (deny, allow, allow, None, true, PermissionStatus::Denied),
+            (allow, deny, allow, None, true, PermissionStatus::Denied),
+            (allow, allow, deny, allow, true, PermissionStatus::Denied),
+            (allow, allow, allow, deny, true, PermissionStatus::Denied),
+        ] {
+            assert_eq!(
+                microphone_status_from_consent_values(machine, user, desktop, app, used),
+                expected
+            );
+        }
     }
 }

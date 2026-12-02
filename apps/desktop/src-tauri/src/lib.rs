@@ -223,12 +223,7 @@ pub(crate) fn apply_dock_visibility(app: &tauri::AppHandle, show_in_dock: bool) 
             });
         }
     }
-    #[cfg(target_os = "windows")]
-    {
-        let _ = show_in_dock;
-        apply_overlay_windows(app);
-    }
-    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    #[cfg(not(target_os = "macos"))]
     let _ = (app, show_in_dock);
 }
 
@@ -327,9 +322,7 @@ fn attach_ask_window_close_handler(handle: &tauri::AppHandle, ask_window: &tauri
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
             if should_preserve_auxiliary_window_on_close("ask") {
                 api.prevent_close();
-                if let Some(w) = handle.get_webview_window("ask") {
-                    let _ = w.hide();
-                }
+                ask_panel::close(&handle);
             }
         }
     });
@@ -1483,6 +1476,8 @@ pub fn run() {
             // Windows start hidden, so the Dock choice applies before any window shows. It
             // also sets up the pill and the Ask panel for full-screen Spaces.
             apply_dock_visibility(&app_handle, initial_config.show_in_dock);
+            #[cfg(target_os = "windows")]
+            apply_overlay_windows(&app_handle);
             app.manage(config_manager);
             app.manage(dictionary_store);
             app.manage(app_mapping_store);
@@ -1528,6 +1523,8 @@ pub fn run() {
             app.manage(hands_free::runtime::HandsFreeState::default());
             app.manage(commands::hands_free::HandsFreeSetupState::default());
             app.manage(ask_panel::AskPanelState::default());
+            #[cfg(target_os = "windows")]
+            app.manage(overlay_window::CapsuleErrorVisibility::default());
             #[cfg(not(target_os = "windows"))]
             app.manage(copy_pill_hit_test::CopyPillHitTest::default());
             app.manage(commands::audio::MicMonitorState::default());
@@ -1821,6 +1818,7 @@ pub fn run() {
             set_capsule_frame,
             copy_pill_hit_test::set_copy_pill_hit_rect,
             overlay_window::set_overlay_visible,
+            overlay_window::set_capsule_error_visible,
             ask_panel::copy_ask_text,
             ask_panel::insert_ask_text,
             commands::audio::list_input_devices,

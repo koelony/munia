@@ -212,6 +212,73 @@ pub fn is_own_overlay_hwnd(hwnd: isize) -> bool {
     }
 }
 
+/// The capsule's transient error is rendered by the webview, so its visibility is
+/// published separately from the backend-owned Ask and result cards.
+#[cfg(target_os = "windows")]
+#[derive(Default)]
+pub(crate) struct CapsuleErrorVisibility(std::sync::atomic::AtomicBool);
+
+pub(crate) fn capsule_error_visible(app: &tauri::AppHandle) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        use std::sync::atomic::Ordering;
+        use tauri::Manager;
+        app.try_state::<CapsuleErrorVisibility>()
+            .is_some_and(|error| error.0.load(Ordering::Acquire))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = app;
+        false
+    }
+}
+
+#[tauri::command]
+pub fn set_capsule_error_visible(window: tauri::WebviewWindow, visible: bool) {
+    #[cfg(target_os = "windows")]
+    {
+        use std::sync::atomic::Ordering;
+        use tauri::Manager;
+        if window.label() == "capsule" {
+            window
+                .state::<CapsuleErrorVisibility>()
+                .0
+                .store(visible, Ordering::Release);
+            refresh_escape_reservation(&window);
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = (window, visible);
+}
+
+pub(crate) fn dismiss_capsule_error(app: &tauri::AppHandle) {
+    #[cfg(target_os = "windows")]
+    {
+        use std::sync::atomic::Ordering;
+        use tauri::{Emitter, Manager};
+        if let Some(window) = app.get_webview_window("capsule") {
+            if window
+                .state::<CapsuleErrorVisibility>()
+                .0
+                .swap(false, Ordering::AcqRel)
+            {
+                refresh_escape_reservation(&window);
+                let _ = app.emit_to("capsule", "capsule:dismiss_error", ());
+            }
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = app;
+}
+
+#[cfg(target_os = "windows")]
+fn refresh_escape_reservation(window: &tauri::WebviewWindow) {
+    use tauri::Manager;
+    if let Some(runtime) = window.try_state::<crate::hotkey::NativeHotkeyRuntime>() {
+        runtime.refresh_navigation_prefixes();
+    }
+}
+
 /// Shows or hides an overlay window (`capsule` / `ask`) without ever activating it on Windows
 /// (`SW_SHOWNOACTIVATE` + `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`), avoiding `tao::Window::show()`'s
 /// `SW_SHOW` activation that steals foreground from the user's target text field.
@@ -223,6 +290,7 @@ pub fn set_visible_no_activate(window: &tauri::WebviewWindow, visible: bool) {
         let job = move || {
             if let Ok(hwnd) = target.hwnd() {
                 unsafe { win::set_visible_no_activate(hwnd.0, &label, visible) };
+                refresh_escape_reservation(&target);
             }
         };
         let already_on_window_thread = window

@@ -180,6 +180,7 @@
   "onboarding": {
     "welcome": {
       "intro": "Willkommen bei {{appName}}. Drück einen Kurzbefehl, sprich, und überarbeiteter Text landet dort, wo du tippst. Erlaube zuerst die drei Dinge, die {{appName}} braucht.",
+      "introWindows": "Willkommen bei {{appName}}. Drücke ein Tastenkürzel und sprich. Dein überarbeiteter Text erscheint dort, wo du gerade tippst. Prüfe zuerst den Mikrofonzugriff.",
       "skipForNow": "Vorerst überspringen"
     },
     "permissions": {
@@ -193,6 +194,7 @@
       "retry": "Erneut versuchen",
       "openSettings": "Einstellungen öffnen",
       "status": {
+        "notYetRequested": "Noch nicht angefragt",
         "granted": "Erlaubt",
         "denied": "Abgelehnt"
       }
@@ -303,6 +305,7 @@
     "steps": {
       "welcome": "Willkommen bei {{appName}}",
       "welcomeSub": "Mikrofon, Kurzbefehle und Einfügen erlauben",
+      "welcomeSubWindows": "Mikrofonzugriff prüfen",
       "microphone": "Spracheingabe",
       "microphoneSub": "Wähle dein Mikrofon",
       "speechRecognition": "Spracherkennung",
@@ -543,6 +546,8 @@
     "system": "System",
     "showInDock": "Im Dock anzeigen",
     "showInDockHint": "Wenn aus, hat {{appName}} kein Dock-Symbol. Öffne es über das Symbol in der Menüleiste.",
+    "windowsTray": "Infobereich",
+    "windowsTrayHint": "Öffne {{appName}} erneut über den Infobereich der Taskleiste.",
     "siMode": "Superintelligenz-Modus",
     "siModeHint": "Befördert jede Intelligenz der künstlichen Art in {{appName}} zur Super-Art. Ändert nur Oberflächentexte – nur zum Spaß.",
     "audio": "Audio",
@@ -826,6 +831,9 @@
     "missing": "„{{name}}“ ist nicht verbunden. Die Aufnahme nutzt den Systemstandard, bis es wieder da ist.",
     "listFailed": "Mikrofone konnten nicht aufgelistet werden.",
     "monitorFailed": "Das Mikrofon konnte nicht geöffnet werden. Prüfe den Mikrofonzugriff unter Systemeinstellungen → Datenschutz & Sicherheit.",
+    "monitorFailedWindows": "Das Mikrofon konnte nicht geöffnet werden.",
+    "windowsPrivacyHint": "Aktiviere unter Einstellungen → Datenschutz und Sicherheit → Mikrofon die Option „Desktop-Apps den Zugriff auf Ihr Mikrofon erlauben“.",
+    "openPrivacyFailed": "Die Windows-Mikrofoneinstellungen konnten nicht geöffnet werden.",
     "meterPaused": "Pegelanzeige während der Aufnahme pausiert.",
     "bluetoothHint": "Bluetooth-Headsets wechseln bei aktivem Mikrofon eventuell in einen Anrufmodus mit geringerer Qualität. Das integrierte oder ein USB-Mikrofon klingt meist besser.",
     "notConnected": "{{name}} (nicht verbunden)"

@@ -1,6 +1,11 @@
 import { useRef, useCallback, useEffect, useLayoutEffect, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { useAppStore, type CopyOffer, type PipelineState } from '../../stores/appStore'
+import {
+  isWindowsPlatform,
+  useAppStore,
+  type CopyOffer,
+  type PipelineState,
+} from '../../stores/appStore'
 import { useRecording } from '../../hooks/useRecording'
 import {
   CAPSULE_WINDOW_PADDING,
@@ -11,7 +16,12 @@ import {
   type CapsuleSize,
 } from '../../hooks/useCapsuleResize'
 import { SelectionTranslation } from '../SelectionTranslation'
-import { dismissCopyOffer, setCopyPillHitRect, stopAskFlow } from '../../lib/tauri'
+import {
+  dismissCopyOffer,
+  setCapsuleErrorVisible,
+  setCopyPillHitRect,
+  stopAskFlow,
+} from '../../lib/tauri'
 import { CapsulePreparing } from './CapsulePreparing'
 import { CapsuleRecording } from './CapsuleRecording'
 import { CapsuleProcessing } from './CapsuleProcessing'
@@ -272,6 +282,11 @@ export function Capsule() {
 
   // While visible the pill shows the live state. While it hides it keeps what it last showed,
   // so it slides away as it was instead of shrinking to the idle dot.
+  const errorVisible = visible && liveState === 'error'
+  useEffect(() => {
+    if (isWindowsPlatform()) void setCapsuleErrorVisible(errorVisible).catch(console.error)
+  }, [errorVisible])
+
   const shown = useRef<ShownPill>({
     state: liveState,
     size: liveSize,

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useAppStore } from '../../stores/appStore'
+import { isWindowsPlatform, useAppStore } from '../../stores/appStore'
 import {
   checkAccessibilityPermission,
   getAutomationPermission,
@@ -12,7 +12,12 @@ import {
 import type { PermissionStatus, PrivacyPane } from '../../lib/tauri'
 
 export type PermissionId = PrivacyPane
-export const PERMISSION_IDS: PermissionId[] = ['microphone', 'accessibility', 'automation']
+const PERMISSION_IDS: PermissionId[] = ['microphone', 'accessibility', 'automation']
+const WINDOWS_PERMISSION_IDS: PermissionId[] = ['microphone']
+
+export function onboardingPermissionIds(): PermissionId[] {
+  return isWindowsPlatform() ? WINDOWS_PERMISSION_IDS : PERMISSION_IDS
+}
 
 /** `null` while the first check is still running. */
 export type PermissionStatuses = Record<PermissionId, PermissionStatus | null>
@@ -66,6 +71,7 @@ async function readStatus(id: PermissionId): Promise<PermissionStatus> {
  * `PERMISSION_POLL_MS`. The checks never show a prompt; only `grant` does.
  */
 export function usePermissions(active: boolean): PermissionsState {
+  const ids = onboardingPermissionIds()
   const setAccessibilityTrusted = useAppStore((s) => s.setAccessibilityTrusted)
   const [statuses, setStatuses] = useState<PermissionStatuses>(emptyStatuses)
   const [errors, setErrors] = useState(emptyErrors)
@@ -74,7 +80,7 @@ export function usePermissions(active: boolean): PermissionsState {
 
   const refresh = useCallback(async () => {
     const results = await Promise.all(
-      PERMISSION_IDS.map((id) =>
+      ids.map((id) =>
         readStatus(id).then(
           (status) => ({ id, status, error: null as string | null }),
           (error) => ({ id, status: null, error: errorText(error) }),
@@ -97,7 +103,7 @@ export function usePermissions(active: boolean): PermissionsState {
       }
       return next
     })
-  }, [])
+  }, [ids])
 
   // The event tap behind the global shortcuts fails while Accessibility is missing, so
   // register the shortcuts again the moment it flips to granted (no restart needed).
@@ -157,7 +163,7 @@ export function usePermissions(active: boolean): PermissionsState {
     [refresh],
   )
 
-  const allGranted = PERMISSION_IDS.every((id) => statuses[id] === 'granted')
+  const allGranted = ids.every((id) => statuses[id] === 'granted')
 
   return { statuses, errors, busy, allGranted, grant, refresh }
 }

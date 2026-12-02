@@ -456,6 +456,8 @@ fn run_capture(
     )?;
 
     stream.play()?;
+    #[cfg(target_os = "windows")]
+    crate::commands::permissions::note_microphone_opened();
     let capture_ready_at = crate::recording_deadline::CaptureReadyAt::now();
     *state.lock().unwrap_or_else(|e| e.into_inner()) = CaptureState::Recording;
     startup_notifier.ready(CaptureReady {

@@ -180,6 +180,7 @@
   "onboarding": {
     "welcome": {
       "intro": "{{appName}} へようこそ。ショートカットを押して話すと、整ったテキストが入力中の場所に入ります。まず、{{appName}} に必要な 3 つを許可してください。",
+      "introWindows": "{{appName}} へようこそ。ショートカットで話すと、整えた文章が入力中の場所に入ります。まずマイクへのアクセスを確認してください。",
       "skipForNow": "今はスキップ"
     },
     "permissions": {
@@ -193,6 +194,7 @@
       "retry": "再試行",
       "openSettings": "設定を開く",
       "status": {
+        "notYetRequested": "未リクエスト",
         "granted": "許可済み",
         "denied": "拒否"
       }
@@ -303,6 +305,7 @@
     "steps": {
       "welcome": "{{appName}} へようこそ",
       "welcomeSub": "マイク・ショートカット・ペーストを許可",
+      "welcomeSubWindows": "マイクへのアクセスを確認",
       "microphone": "音声入力",
       "microphoneSub": "マイクを選択",
       "speechRecognition": "音声認識",
@@ -543,6 +546,8 @@
     "system": "システム",
     "showInDock": "Dock に表示",
     "showInDockHint": "オフにすると Dock にアイコンが表示されません。メニューバーのアイコンから開いてください。",
+    "windowsTray": "通知領域",
+    "windowsTrayHint": "タスクバーの通知領域から{{appName}}を開き直せます。",
     "siMode": "超知能モード",
     "siModeHint": "{{appName}} の中の「人工」の知能をすべて「超」の知能に格上げします。画面の文字だけが変わる、ちょっとした遊びです。",
     "audio": "オーディオ",
@@ -826,6 +831,9 @@
     "missing": "「{{name}}」が接続されていません。再接続されるまでシステムのデフォルトで録音します。",
     "listFailed": "マイクの一覧を取得できませんでした。",
     "monitorFailed": "マイクを開けませんでした。システム設定 → プライバシーとセキュリティ でマイクへのアクセスを確認してください。",
+    "monitorFailedWindows": "マイクを開けませんでした。",
+    "windowsPrivacyHint": "設定 → プライバシーとセキュリティ → マイクで「デスクトップ アプリにマイクへのアクセスを許可する」をオンにしてください。",
+    "openPrivacyFailed": "Windows のマイク設定を開けませんでした。",
     "meterPaused": "録音中はレベルメーターを一時停止しています。",
     "bluetoothHint": "Bluetooth ヘッドセットは、マイクの使用中に音質の低い通話モードに切り替わることがあります。内蔵マイクや USB マイクの方が通常は音質が良くなります。",
     "notConnected": "{{name}}（未接続）"

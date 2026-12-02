@@ -1241,6 +1241,7 @@ pub enum EscapeAction {
     CloseCopyPill,
     /// The Ask answer panel is open above the pill: close it.
     CloseAskPanel,
+    CloseCapsuleError,
 }
 
 /// Decides what Escape does. A run wins over the Copy pill and the Ask panel (a new run closes
@@ -1251,6 +1252,7 @@ pub fn escape_action(
     ask_busy: bool,
     copy_pill_up: bool,
     ask_panel_open: bool,
+    capsule_error_visible: bool,
 ) -> EscapeAction {
     if ask_busy {
         EscapeAction::CancelAsk
@@ -1260,9 +1262,20 @@ pub fn escape_action(
         EscapeAction::CloseCopyPill
     } else if ask_panel_open {
         EscapeAction::CloseAskPanel
+    } else if capsule_error_visible {
+        EscapeAction::CloseCapsuleError
     } else {
         EscapeAction::PassThrough
     }
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn escape_card_visible(handle: &tauri::AppHandle) -> bool {
+    crate::ask_panel::is_open(handle)
+        || crate::overlay_window::capsule_error_visible(handle)
+        || handle
+            .try_state::<pipeline::PipelineHandle>()
+            .is_some_and(|run| run.has_copy_offer())
 }
 
 fn current_escape_action(handle: &tauri::AppHandle) -> EscapeAction {
@@ -1283,6 +1296,7 @@ fn current_escape_action(handle: &tauri::AppHandle) -> EscapeAction {
         ask_busy,
         copy_pill_up,
         crate::ask_panel::is_open(handle),
+        crate::overlay_window::capsule_error_visible(handle),
     )
 }
 
@@ -1316,6 +1330,7 @@ fn cancel_active_run(handle: tauri::AppHandle) {
             tracing::info!("Escape: closing the Ask panel");
             crate::ask_panel::close(&handle);
         }
+        EscapeAction::CloseCapsuleError => crate::overlay_window::dismiss_capsule_error(&handle),
         EscapeAction::PassThrough => {}
     });
 }
@@ -2578,7 +2593,7 @@ mod tests {
     fn escape_cancels_only_while_a_run_is_active() {
         use pipeline::PipelineState::*;
         assert_eq!(
-            escape_action(Idle, false, false, false),
+            escape_action(Idle, false, false, false, false),
             EscapeAction::PassThrough,
             "idle Escape passes through"
         );
@@ -2592,13 +2607,13 @@ mod tests {
             AskThinking,
         ] {
             assert_eq!(
-                escape_action(state, false, false, false),
+                escape_action(state, false, false, false, false),
                 EscapeAction::AbortRun,
                 "{state:?}"
             );
         }
         assert_eq!(
-            escape_action(Idle, true, false, false),
+            escape_action(Idle, true, false, false, false),
             EscapeAction::CancelAsk,
             "Ask starting, recording or thinking"
         );
@@ -2608,15 +2623,15 @@ mod tests {
     fn escape_closes_the_copy_pill_only_when_no_run_is_active() {
         use pipeline::PipelineState::*;
         assert_eq!(
-            escape_action(Idle, false, true, false),
+            escape_action(Idle, false, true, false, false),
             EscapeAction::CloseCopyPill
         );
         assert_eq!(
-            escape_action(Recording, false, true, false),
+            escape_action(Recording, false, true, false, false),
             EscapeAction::AbortRun
         );
         assert_eq!(
-            escape_action(Idle, true, true, false),
+            escape_action(Idle, true, true, false, false),
             EscapeAction::CancelAsk
         );
     }
@@ -2626,25 +2641,54 @@ mod tests {
         use pipeline::PipelineState::*;
         // Plan `ask-panel-above-pill`: swallowed only while the panel is open.
         assert_eq!(
-            escape_action(Idle, false, false, true),
+            escape_action(Idle, false, false, true, false),
             EscapeAction::CloseAskPanel
         );
         assert_eq!(
-            escape_action(Idle, false, false, false),
+            escape_action(Idle, false, false, false, false),
             EscapeAction::PassThrough
         );
         // A run or the Copy pill comes first.
         assert_eq!(
-            escape_action(Recording, false, false, true),
+            escape_action(Recording, false, false, true, false),
             EscapeAction::AbortRun
         );
         assert_eq!(
-            escape_action(Idle, true, false, true),
+            escape_action(Idle, true, false, true, false),
             EscapeAction::CancelAsk
         );
         assert_eq!(
-            escape_action(Idle, false, true, true),
+            escape_action(Idle, false, true, true, false),
             EscapeAction::CloseCopyPill
+        );
+    }
+
+    #[test]
+    fn escape_closes_visible_error_without_preempting_recording_or_other_cards() {
+        use pipeline::PipelineState::*;
+        assert_eq!(
+            escape_action(Idle, false, false, false, true),
+            EscapeAction::CloseCapsuleError
+        );
+        assert_eq!(
+            escape_action(Idle, false, false, true, true),
+            EscapeAction::CloseAskPanel
+        );
+        assert_eq!(
+            escape_action(Idle, false, true, false, true),
+            EscapeAction::CloseCopyPill
+        );
+        assert_eq!(
+            escape_action(Recording, false, false, false, true),
+            EscapeAction::AbortRun
+        );
+        assert_eq!(
+            escape_action(Idle, true, false, false, true),
+            EscapeAction::CancelAsk
+        );
+        assert_eq!(
+            escape_action(Idle, false, false, false, false),
+            EscapeAction::PassThrough
         );
     }
 
@@ -2663,12 +2707,12 @@ mod tests {
 
         // Escape closes the open panel; the next Escape reaches the app.
         assert_eq!(
-            escape_action(Idle, false, false, panel.is_open()),
+            escape_action(Idle, false, false, panel.is_open(), false),
             EscapeAction::CloseAskPanel
         );
         assert!(panel.close());
         assert_eq!(
-            escape_action(Idle, false, false, panel.is_open()),
+            escape_action(Idle, false, false, panel.is_open(), false),
             EscapeAction::PassThrough
         );
 
@@ -2677,11 +2721,11 @@ mod tests {
         panel.open(Some(anchor_on_screen(screen, 36.0)));
         assert!(panel.close(), "a new run closes the open panel");
         assert_eq!(
-            escape_action(Recording, false, false, panel.is_open()),
+            escape_action(Recording, false, false, panel.is_open(), false),
             EscapeAction::AbortRun
         );
         assert_eq!(
-            escape_action(Idle, false, false, panel.is_open()),
+            escape_action(Idle, false, false, panel.is_open(), false),
             EscapeAction::PassThrough
         );
     }

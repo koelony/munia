@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { AlertCircle, Check, Keyboard, Loader2, Mic, Workflow } from 'lucide-react'
 import { openPrivacySettings } from '../../lib/tauri'
 import type { PermissionStatus } from '../../lib/tauri'
-import { PERMISSION_IDS } from './usePermissions'
+import { isWindowsPlatform } from '../../stores/appStore'
+import { onboardingPermissionIds } from './usePermissions'
 import type { PermissionId, PermissionsState } from './usePermissions'
 import { SkipLink } from './SkipLink'
 
@@ -29,10 +30,10 @@ export function WelcomeStep({ permissions, onSkip }: Props) {
   return (
     <div className="space-y-4">
       <p className="text-center text-[13px] leading-relaxed text-text-secondary">
-        {t('onboarding.welcome.intro')}
+        {t(isWindowsPlatform() ? 'onboarding.welcome.introWindows' : 'onboarding.welcome.intro')}
       </p>
       <div className="row-group">
-        {PERMISSION_IDS.map((id) => (
+        {onboardingPermissionIds().map((id) => (
           <PermissionRow
             key={id}
             id={id}
@@ -66,8 +67,10 @@ function PermissionRow({
   // shortcut to that page. A denied permission can only be turned on there as well.
   const [triedGrant, setTriedGrant] = useState(false)
   const Icon = ICONS[id]
+  const windowsMicrophone = isWindowsPlatform() && id === 'microphone'
   const granted = status === 'granted'
-  const needsSettings = status === 'denied' || (id === 'accessibility' && triedGrant)
+  const needsSettings =
+    windowsMicrophone || status === 'denied' || (id === 'accessibility' && triedGrant)
   const [settingsError, setSettingsError] = useState<string | null>(null)
 
   const handleGrant = () => {
@@ -104,12 +107,17 @@ function PermissionRow({
                 {t('onboarding.permissions.status.denied')}
               </span>
             )}
+            {windowsMicrophone && status === 'not_determined' && (
+              <span className="text-[11px] text-text-secondary">
+                {t('onboarding.permissions.status.notYetRequested')}
+              </span>
+            )}
             {needsSettings ? (
               <button type="button" onClick={handleOpenSettings} className="btn-secondary">
                 {t('onboarding.permissions.openSettings')}
               </button>
             ) : null}
-            {status !== 'denied' && (
+            {!windowsMicrophone && status !== 'denied' && (
               <button
                 type="button"
                 onClick={handleGrant}
