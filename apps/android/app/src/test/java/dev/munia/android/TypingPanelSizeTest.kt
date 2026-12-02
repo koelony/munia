@@ -34,4 +34,12 @@ class TypingPanelSizeTest {
             assertEquals(size.row * 4 + size.number, size.grid)
         }
     }
+
+    @Test fun landscapeBudgetIncludesTheTipAndNumberRowTogether() {
+        val size = TypingPanelSize.forScreen(true, 320, 50, KeyboardPage.LETTERS,
+            showNumberRow = true, showGestureTip = true)
+        assertTrue(size.tip > 0)
+        assertTrue(size.bar + size.grid + size.tip + 50 <= 272)
+        assertEquals(size.row * 4 + size.number, size.grid)
+    }
 }

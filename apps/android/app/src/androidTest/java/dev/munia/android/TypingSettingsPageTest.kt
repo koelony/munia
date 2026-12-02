@@ -3,8 +3,10 @@ package dev.munia.android
 import android.content.Context
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Button
 import android.widget.Switch
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,6 +40,39 @@ class TypingSettingsPageTest {
         } finally {
             store.edit().clear().apply()
         }
+    }
+
+    @Test fun appearanceChangesPersistWhenTheSettingsPageIsReopened() {
+        val runner = InstrumentationRegistry.getInstrumentation()
+        val app = runner.targetContext.applicationContext as MuniaApp
+        val name = "typing_appearance_reopen"
+        val store = app.getSharedPreferences(name, Context.MODE_PRIVATE)
+        try {
+            runner.runOnMainSync {
+                val page = app.typingSettingsView(TypingPreferences(store), app.typingDictionaries)
+                checkNotNull(page.view.findButton("Short")).performClick()
+                checkNotNull(page.view.findSwitch("Show key hints")).performClick()
+                checkNotNull(page.view.findSwitch("Number row")).performClick()
+            }
+            assertTrue(store.edit().commit())
+            val reopened = TypingPreferences(app.getSharedPreferences(name, Context.MODE_PRIVATE))
+            assertEquals(KeyboardHeight.SHORT, reopened.read().height)
+            runner.runOnMainSync {
+                val page = app.typingSettingsView(reopened, app.typingDictionaries)
+                assertFalse(checkNotNull(page.view.findSwitch("Show key hints")).isChecked)
+                assertTrue(checkNotNull(page.view.findSwitch("Number row")).isChecked)
+            }
+        } finally {
+            store.edit().clear().apply()
+        }
+    }
+
+    private fun View.findButton(title: String): Button? {
+        if (this is Button && text.toString() == title) return this
+        if (this is ViewGroup) {
+            for (index in 0 until childCount) getChildAt(index).findButton(title)?.let { return it }
+        }
+        return null
     }
 
     private fun View.findSwitch(title: String): Switch? {

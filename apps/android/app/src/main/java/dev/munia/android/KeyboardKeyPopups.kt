@@ -12,7 +12,6 @@ import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.PopupWindow
 import android.widget.TextView
-import kotlin.math.abs
 import kotlin.math.floor
 
 /** Owns the preview, physical hold choices and accessible long-click menu. */
@@ -27,112 +26,121 @@ internal class KeyboardKeyPopups(private val context: Context) {
         inaccessibleDecoration()
     }
     private val choices = popup(options, 0, context.dp(48))
-    private var selected = 0
+    private class Press(
+        val key: Button, val startedAt: Long, val startX: Float, val startY: Float,
+        val path: LetterGesturePath,
+    ) {
+        var lastX = startX
+        var decision = LetterGesture.TAP
+        var holdX = startX
+        var heldOptions = emptyList<String>()
+        var selected = 0
+        var holdAfterDelay: Runnable? = null
+    }
+
+    private val presses = mutableMapOf<Int, Press>()
+    private var popupOwner: Press? = null
     private var menu: PopupMenu? = null
-    private var cancelPress: (() -> Unit)? = null
 
     @SuppressLint("ClickableViewAccessibility")
     fun attach(
         key: Button, secondary: String?, alternatives: () -> List<String>,
+        isOnAnotherKey: (Float, Float) -> Boolean,
         choose: (String, Boolean) -> Unit,
     ) {
         val accessibility = context.getSystemService(AccessibilityManager::class.java)
         val density = context.resources.displayMetrics.density
-        var path: LetterGesturePath? = null
-        var holdOptions = emptyList<String>()
-        var startX = 0f
-        var startY = 0f
-        var decision = LetterGesture.TAP
 
-        fun hold() {
-            if (path == null || decision != LetterGesture.TAP) return
-            holdOptions = alternatives()
-            if (holdOptions.isNotEmpty()) {
+        fun hold(press: Press) {
+            if (popupOwner !== press || press.decision != LetterGesture.TAP ||
+                press.heldOptions.isNotEmpty()
+            ) return
+            press.heldOptions = alternatives()
+            if (press.heldOptions.isNotEmpty()) {
+                press.holdX = press.lastX
                 preview.dismiss()
-                showChoices(key, holdOptions)
+                showChoices(key, press.heldOptions)
             }
         }
-        val holdAfterDelay = Runnable { hold() }
-        fun clear() {
-            key.removeCallbacks(holdAfterDelay)
-            key.isPressed = false
-            path = null
-            holdOptions = emptyList()
-            preview.dismiss()
-            choices.dismiss()
-        }
 
-        fun track(x: Float, y: Float, elapsed: Long) {
-            val dx = (x - startX) / density
-            val dy = (y - startY) / density
-            if (holdOptions.isNotEmpty()) {
-                if (abs(dx) > LetterGesturePath.JITTER_DP) {
-                    val location = IntArray(2)
-                    key.getLocationOnScreen(location)
-                    val screenX = location[0] + x
-                    options.getLocationOnScreen(location)
-                    select(floor((screenX - location[0]) / optionWidth(holdOptions.size)).toInt()
-                        .coerceIn(0, holdOptions.lastIndex))
+        fun track(press: Press, x: Float, y: Float, time: Long) {
+            press.lastX = x
+            if (press.heldOptions.isNotEmpty()) {
+                if (popupOwner === press) {
+                    val offset = (x - press.holdX) / optionWidth(press.heldOptions.size)
+                    val index = floor(offset + .5f).toInt().coerceIn(0, press.heldOptions.lastIndex)
+                    if (index != press.selected) {
+                        press.selected = index
+                        select(index)
+                    }
                 }
                 return
             }
-            val next = path?.sample(dx, dy, elapsed, y < 0 || y >= key.height, x < 0 || x >= key.width)
-                ?: return
+            val dx = (x - press.startX) / density
+            val dy = (y - press.startY) / density
+            val next = press.path.sample(dx, dy, time - press.startedAt,
+                isOnAnotherKey(x, y), x < 0 || x >= key.width)
             if (next == LetterGesture.HOLD) {
-                hold()
+                hold(press)
                 return
             }
-            if (next != LetterGesture.TAP) key.removeCallbacks(holdAfterDelay)
-            if (decision == next) return
-            decision = next
-            if (next == LetterGesture.FLICK_DOWN && secondary != null) showPreview(key, secondary, flick = true)
-            else if (next != LetterGesture.TAP) preview.dismiss()
+            if (next != LetterGesture.TAP) press.holdAfterDelay?.let(key::removeCallbacks)
+            if (press.decision == next) return
+            press.decision = next
+            if (popupOwner === press) {
+                if (next == LetterGesture.FLICK_DOWN && secondary != null) showPreview(key, secondary, flick = true)
+                else if (next != LetterGesture.TAP) preview.dismiss()
+            }
         }
 
         key.setOnTouchListener { _, event ->
             if (accessibility?.isTouchExplorationEnabled == true) return@setOnTouchListener false
-            val elapsed = event.eventTime - event.downTime
+            val index = event.actionIndex
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    cancelPress?.invoke()
-                    cancelPress = ::clear
-                    startX = event.x
-                    startY = event.y
-                    decision = LetterGesture.TAP
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                     val edgeInsets = (key.paddingLeft + key.paddingRight - context.dp(4)).coerceAtLeast(0)
-                    path = LetterGesturePath((key.width - edgeInsets) / density)
+                    val press = Press(key, event.eventTime, event.getX(index), event.getY(index),
+                        LetterGesturePath((key.width - edgeInsets) / density))
+                    presses[event.getPointerId(index)] = press
+                    clearPopups()
+                    popupOwner = press
                     key.isPressed = true
                     showPreview(key, key.text, flick = false)
-                    if (alternatives().isNotEmpty()) key.postDelayed(holdAfterDelay, LetterGesturePath.HOLD_MS)
+                    if (alternatives().isNotEmpty()) {
+                        press.holdAfterDelay = Runnable { hold(press) }.also {
+                            key.postDelayed(it, LetterGesturePath.HOLD_MS)
+                        }
+                    }
                 }
-                MotionEvent.ACTION_MOVE -> {
+                MotionEvent.ACTION_MOVE -> for (pointer in 0 until event.pointerCount) {
+                    val press = presses[event.getPointerId(pointer)]?.takeIf { it.key === key } ?: continue
                     for (i in 0 until event.historySize) {
-                        track(event.getHistoricalX(i), event.getHistoricalY(i), event.getHistoricalEventTime(i) - event.downTime)
+                        track(press, event.getHistoricalX(pointer, i), event.getHistoricalY(pointer, i),
+                            event.getHistoricalEventTime(i))
                     }
-                    track(event.x, event.y, elapsed)
+                    track(press, event.getX(pointer), event.getY(pointer), event.eventTime)
                 }
-                MotionEvent.ACTION_UP -> if (path != null) {
-                    track(event.x, event.y, elapsed)
-                    val held = holdOptions.getOrNull(selected)
-                    val action = decision
-                    clear()
-                    cancelPress = null
-                    when {
-                        held != null -> choose(held, false)
-                        action == LetterGesture.FLICK_DOWN && secondary != null -> choose(secondary, true)
-                        action == LetterGesture.TAP -> key.performClick()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                    val id = event.getPointerId(index)
+                    val press = presses[id]
+                    if (press?.key === key) {
+                        track(press, event.getX(index), event.getY(index), event.eventTime)
+                        release(id)
+                        val held = press.heldOptions.getOrNull(press.selected)
+                        when {
+                            held != null -> choose(held, false)
+                            press.decision == LetterGesture.FLICK_DOWN && secondary != null -> choose(secondary, true)
+                            press.decision == LetterGesture.TAP -> key.performClick()
+                        }
                     }
                 }
-                MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
-                    clear()
-                    cancelPress = null
-                }
+                MotionEvent.ACTION_CANCEL -> presses.filterValues { it.key === key }.keys.forEach(::release)
             }
             true
         }
         if (alternatives().isNotEmpty()) {
             key.setOnLongClickListener {
-                preview.dismiss()
+                clearPopups()
                 menu?.dismiss()
                 menu = PopupMenu(context, key).apply {
                     for (option in alternatives()) {
@@ -146,6 +154,19 @@ internal class KeyboardKeyPopups(private val context: Context) {
                 true
             }
         }
+    }
+
+    private fun release(id: Int) {
+        val press = presses.remove(id) ?: return
+        press.holdAfterDelay?.let(press.key::removeCallbacks)
+        press.key.isPressed = presses.values.any { it.key === press.key }
+        if (popupOwner === press) clearPopups()
+    }
+
+    private fun clearPopups() {
+        popupOwner = null
+        preview.dismiss()
+        choices.dismiss()
     }
 
     private fun popup(content: View, width: Int, height: Int) = PopupWindow(content, width, height).apply {
@@ -177,7 +198,6 @@ internal class KeyboardKeyPopups(private val context: Context) {
     }
 
     private fun select(index: Int) {
-        selected = index
         for (i in 0 until options.childCount) {
             val choice = options.getChildAt(i) as TextView
             choice.setTextColor(if (i == index) context.brand.onSlate else context.brand.ink)
@@ -192,10 +212,8 @@ internal class KeyboardKeyPopups(private val context: Context) {
     }
 
     fun dismiss() {
-        cancelPress?.invoke()
-        cancelPress = null
-        preview.dismiss()
-        choices.dismiss()
+        presses.keys.toList().forEach(::release)
+        clearPopups()
         menu?.dismiss()
         menu = null
     }
