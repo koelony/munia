@@ -25,7 +25,7 @@ required-features = ["relay-dev"]
 
 [features]
 relay-dev = ["dev-build", "relay-poc", "dep:tempfile", "dep:subtle"]
-relay-poc = ["dep:clap", "dep:koel-connect", "tokio/rt-multi-thread", "tokio/signal"]
+relay-poc = ["dep:clap", "dep:koel-connect", "tokio/process", "tokio/rt-multi-thread", "tokio/signal"]
 devtools = ["tauri/devtools"]
 # A development build that installs next to the release app (`npm run build:dev-app`): its own
 # log folder and Keychain entries. The bundle id and name come from tauri.dev-build.conf.json.

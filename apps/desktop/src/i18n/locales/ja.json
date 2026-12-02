@@ -1,5 +1,7 @@
 {
   "relay": {
+    "tailnet": "Tailscale 経由の接続を許可",
+    "noTailnet": "Tailscale が検出されませんでした。この Mac を Tailscale ネットワークに接続してください。",
     "subtitle": "別のデバイスから、このMacで選択した音声認識設定を使います。",
     "host": "Relayホスト",
     "lanSocket": "MacのWi-FiアドレスとUDPポート",

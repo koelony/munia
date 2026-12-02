@@ -1,4 +1,6 @@
 mod pairing;
+mod tailscale;
+use tailscale::Tailnet;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -46,6 +48,7 @@ struct DeviceMetadata {
 #[serde(default, deny_unknown_fields)]
 struct Settings {
     enabled: Option<bool>,
+    allow_tailscale: Option<bool>,
     bind: Option<SocketAddr>,
     identity: Option<PathBuf>,
     #[serde(skip_serializing)]
@@ -85,6 +88,8 @@ impl Settings {
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     running: bool,
+    tailscale: Option<Tailnet>,
+    allow_tailscale: bool,
     error: Option<String>,
     bind: Option<SocketAddr>,
     approved_devices: Vec<ApprovedDevice>,
@@ -108,6 +113,8 @@ struct ConnectionConfig {
     version: u8,
     transport: &'static str,
     locator: SocketAddr,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    extra_locators: Vec<SocketAddr>,
     host_endpoint_id: String,
 }
 
@@ -117,6 +124,8 @@ struct PairingConfig<'a> {
     version: u8,
     transport: &'static str,
     locator: SocketAddr,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    extra_locators: Vec<SocketAddr>,
     host_endpoint_id: String,
     pairing_token: String,
     host_name: &'a str,
@@ -124,6 +133,7 @@ struct PairingConfig<'a> {
 
 struct Runtime {
     settings: Settings,
+    tailscale: Option<Tailnet>,
     admitted: ApprovedClients,
     pairing: Arc<pairing::Pairing>,
     readable: bool,
@@ -132,6 +142,19 @@ struct Runtime {
 }
 
 impl Runtime {
+    fn tailnet(&self) -> Option<&Tailnet> {
+        self.tailscale
+            .as_ref()
+            .filter(|_| self.settings.allow_tailscale.unwrap_or(true))
+    }
+
+    fn extra_locators(&self, primary: SocketAddr) -> Vec<SocketAddr> {
+        self.tailnet()
+            .map(|net| SocketAddr::new(net.ip.into(), primary.port()))
+            .into_iter()
+            .collect()
+    }
+
     fn status(&self) -> Status {
         let mut approved_devices: Vec<_> = self
             .settings
@@ -161,6 +184,7 @@ impl Runtime {
                         version: 1,
                         transport: "lan",
                         locator,
+                        extra_locators: self.extra_locators(locator),
                         host_endpoint_id: host.addr().id.to_string(),
                     })
                     .ok()
@@ -175,6 +199,7 @@ impl Runtime {
                     version: 2,
                     transport: "lan",
                     locator,
+                    extra_locators: self.extra_locators(locator),
                     host_endpoint_id: host.addr().id.to_string(),
                     pairing_token,
                     host_name: &self.pairing.host_name,
@@ -188,6 +213,8 @@ impl Runtime {
             });
         Status {
             running: self.host.is_some(),
+            tailscale: self.tailscale.clone(),
+            allow_tailscale: self.tailnet().is_some(),
             error: self.error.clone(),
             bind: self.settings.bind,
             approved_devices,
@@ -211,6 +238,7 @@ impl Runtime {
         match bind_host(
             data_dir,
             &self.settings,
+            self.tailnet().is_some(),
             config,
             self.admitted.clone(),
             self.pairing.clone(),
@@ -244,6 +272,7 @@ impl RelayHost {
             settings_file,
             runtime: Mutex::new(Runtime {
                 settings,
+                tailscale: None,
                 admitted,
                 pairing: Arc::new(pairing::Pairing::new(app)),
                 readable,
@@ -280,6 +309,7 @@ impl RelayHost {
             match bind_host(
                 &self.data_dir,
                 &next,
+                runtime.tailnet().is_some(),
                 config,
                 runtime.admitted.clone(),
                 runtime.pairing.clone(),
@@ -360,11 +390,22 @@ pub async fn init(app: &tauri::AppHandle, data_dir: PathBuf, config: &AppConfig)
     let relay = RelayHost::new(data_dir, Some(app.clone()));
     {
         let mut runtime = relay.runtime.lock().await;
+        runtime.tailscale = tailscale::detect().await;
         if runtime.settings.enabled == Some(true) {
             runtime.start(&relay.data_dir, config).await;
         }
     }
     app.manage(relay);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            let relay = app.state::<RelayHost>();
+            if relay.runtime.lock().await.settings.enabled == Some(true) {
+                let _ = update_tailnet(&relay, &app.state::<ConfigManager>(), None).await;
+            }
+        }
+    });
 }
 
 pub fn stop(app: &tauri::AppHandle) {
@@ -373,6 +414,51 @@ pub fn stop(app: &tauri::AppHandle) {
             let _ = relay.runtime.lock().await.stop().await;
         });
     }
+}
+
+async fn update_tailnet(
+    relay: &RelayHost,
+    manager: &ConfigManager,
+    choice: Option<bool>,
+) -> Result<Status, String> {
+    let mut rt = relay.runtime.lock().await;
+    let previous = rt.tailnet().is_some();
+    let detected = tailscale::detect().await;
+    let next_active = detected.is_some() && choice.or(rt.settings.allow_tailscale).unwrap_or(true);
+    let restart =
+        rt.settings.enabled == Some(true) && (previous != next_active || rt.host.is_none());
+    let config = if restart {
+        Some(manager.load().await.map_err(|e| e.to_string())?)
+    } else {
+        None
+    };
+    if let Some(choice) = choice {
+        if !rt.readable {
+            return Err("Could not read the saved Relay settings".into());
+        }
+        let mut next = rt.settings.clone();
+        next.allow_tailscale = Some(choice);
+        next.save(&relay.settings_file).map_err(|e| e.to_string())?;
+        rt.settings = next;
+    }
+    rt.tailscale = detected;
+    if let Some(config) = config {
+        rt.stop().await.map_err(|e| e.to_string())?;
+        rt.start(&relay.data_dir, &config).await;
+        if rt.host.is_some() {
+            rt.pairing.refresh();
+        }
+    }
+    Ok(rt.status())
+}
+
+#[tauri::command]
+pub async fn refresh_relay_network(
+    relay: tauri::State<'_, RelayHost>,
+    config: tauri::State<'_, ConfigManager>,
+    choice: Option<bool>,
+) -> Result<Status, String> {
+    update_tailnet(&relay, &config, choice).await
 }
 
 #[tauri::command]
@@ -476,6 +562,15 @@ fn parse_lan_socket(value: &str) -> Result<SocketAddr> {
     Ok(SocketAddr::V4(socket))
 }
 
+fn listener_address(primary: SocketAddr, wildcard: bool) -> Result<SocketAddr> {
+    let primary = parse_lan_socket(&primary.to_string())?;
+    Ok(if wildcard {
+        SocketAddr::from(([0, 0, 0, 0], primary.port()))
+    } else {
+        primary
+    })
+}
+
 fn load_or_create_identity(path: &Path) -> Result<SecretKey> {
     match fs::symlink_metadata(path) {
         Ok(_) => return read_identity(path),
@@ -534,6 +629,7 @@ fn parse_request(payload: &[u8]) -> Result<Request<'_>, HandlerError> {
 async fn bind_host(
     data_dir: &Path,
     settings: &Settings,
+    wildcard: bool,
     config: &AppConfig,
     admitted: ApprovedClients,
     pairing: Arc<pairing::Pairing>,
@@ -541,7 +637,7 @@ async fn bind_host(
     let bind = settings
         .bind
         .context("Enter the Mac’s Wi-Fi IPv4 address and UDP port")?;
-    let bind = parse_lan_socket(&bind.to_string())?;
+    let bind = listener_address(bind, wildcard)?;
     let identity = settings
         .identity
         .clone()
@@ -683,6 +779,46 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn tailnet_preference_and_locator_compatibility() {
+        let dir = tempfile::tempdir().unwrap();
+        let relay = RelayHost::new(dir.path().into(), None);
+        let primary = "192.168.1.20:42179".parse().unwrap();
+        let mut rt = relay.runtime.lock().await;
+        assert!(rt.tailnet().is_none());
+        rt.tailscale = Some(Tailnet {
+            ip: "100.64.0.10".parse().unwrap(),
+            dns: None,
+        });
+        assert!(rt.status().allow_tailscale);
+        assert_eq!(
+            listener_address(primary, true).unwrap().to_string(),
+            "0.0.0.0:42179"
+        );
+        assert_eq!(listener_address(primary, false).unwrap(), primary);
+        let config = ConnectionConfig {
+            version: 1,
+            transport: "lan",
+            locator: primary,
+            extra_locators: rt.extra_locators(primary),
+            host_endpoint_id: "a".repeat(64),
+        };
+        #[derive(Deserialize)]
+        struct Legacy {
+            locator: SocketAddr,
+        }
+        let json = serde_json::to_value(config).unwrap();
+        assert_eq!(json["extraLocators"][0], "100.64.0.10:42179");
+        assert_eq!(
+            serde_json::from_value::<Legacy>(json).unwrap().locator,
+            primary
+        );
+        rt.settings.allow_tailscale = Some(false);
+        rt.settings.save(&relay.settings_file).unwrap();
+        rt.settings = Settings::load(&relay.settings_file).unwrap();
+        assert!(rt.extra_locators(primary).is_empty());
+    }
+
     #[test]
     fn route_audio_and_translation() {
         assert!(matches!(
@@ -738,6 +874,13 @@ mod tests {
         assert!(blocked.connection_config.is_none());
         drop(reserved);
 
+        let tailnet = std::env::var("MUNIA_TEST_TAILNET_IP")
+            .ok()
+            .map(|ip| Tailnet {
+                ip: ip.parse().unwrap(),
+                dns: None,
+            });
+        relay.runtime.lock().await.tailscale = tailnet.clone();
         let first = relay
             .set_enabled(true, bind.to_string(), &config)
             .await
@@ -745,19 +888,34 @@ mod tests {
         assert!(first.running, "{:?}", first.error);
         let payload = first.connection_config.unwrap();
         let json: serde_json::Value = serde_json::from_str(&payload).unwrap();
-        assert_eq!(json.as_object().unwrap().len(), 4);
+        assert_eq!(
+            json.as_object().unwrap().len(),
+            if tailnet.is_some() { 5 } else { 4 }
+        );
         assert_eq!(json["version"], 1);
         assert_eq!(json["transport"], "lan");
         assert_eq!(json["locator"], bind.to_string());
         let host = parse_endpoint_id(json["hostEndpointId"].as_str().unwrap()).unwrap();
-        let target = EndpointAddr::new(host).with_ip_addr(bind);
+        let target_addr = if tailnet.is_some() {
+            json["extraLocators"][0].as_str().unwrap().parse().unwrap()
+        } else {
+            bind
+        };
+        let target = EndpointAddr::new(host).with_ip_addr(target_addr);
 
         let key = SecretKey::generate();
         let client_id = key.public();
         let client = Node::bind(
             key,
             Transport::Lan {
-                bind: SocketAddr::from((ip, 0)),
+                bind: SocketAddr::from((
+                    if tailnet.is_some() {
+                        Ipv4Addr::UNSPECIFIED
+                    } else {
+                        ip
+                    },
+                    0,
+                )),
             },
         )
         .await
