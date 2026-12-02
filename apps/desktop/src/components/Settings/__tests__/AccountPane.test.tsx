@@ -32,7 +32,9 @@ it('shows the offline approval warning alongside the cached directory', async ()
   localStorage.setItem('account-user', 'demo')
   localStorage.setItem(
     'account-devices',
-    JSON.stringify([{ name: 'Phone', endpoint: 'phone-key', role: 'client' }]),
+    JSON.stringify([
+      { name: 'Phone', endpoint: 'phone-key', role: 'client', seen: Date.now() / 1000 },
+    ]),
   )
   useAppStore.setState({
     accountWarning:
@@ -42,4 +44,50 @@ it('shows the offline approval warning alongside the cached directory', async ()
   render(<AccountPane />)
   expect(screen.getByText(/Cached approvals expire seven days/)).toBeVisible()
   await waitFor(() => expect(screen.getByRole('button', { name: 'Revoke' })).toBeDisabled())
+})
+
+it('keeps the local Mac and inactive devices out of the active peer list', async () => {
+  localStorage.setItem('account-user', 'demo')
+  localStorage.setItem('account-host', 'self')
+  vi.mocked(invoke).mockResolvedValue({
+    localEndpoint: 'self',
+    devices: [
+      { endpoint: 'self', name: 'Studio', role: 'host', path: 'unknown' },
+      {
+        endpoint: 'other',
+        name: 'Travel phone',
+        role: 'client',
+        path: 'relay',
+        seen: Date.now() / 1000 - 120,
+      },
+      { endpoint: 'old', name: 'Old phone', role: 'client', revoked: true },
+    ],
+  })
+  render(<AccountPane />)
+  await screen.findByText('Studio')
+  expect(screen.queryByRole('button', { name: 'Register this Mac' })).toBeNull()
+  expect(screen.getAllByRole('button', { name: 'Revoke' })).toHaveLength(1)
+  expect(screen.getByText(/Phone · Last seen.*Koelony relay/)).toBeVisible()
+  expect(screen.queryByText(/unknown/i)).toBeNull()
+  expect(screen.queryByText('Old phone')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /Inactive or revoked/ }))
+  expect(screen.getByText('Old phone')).toBeVisible()
+})
+
+it('renames the local Mac without registering it again', async () => {
+  localStorage.setItem('account-user', 'demo')
+  localStorage.setItem('account-host', 'self')
+  const invokeMock = vi.mocked(invoke)
+  let name = 'Studio'
+  invokeMock.mockImplementation(async (_cmd, args) => {
+    const { action, fields } = args as { action: string; fields: Record<string, string> }
+    if (action === 'rename') name = fields.name
+    return { localEndpoint: 'self', devices: [{ endpoint: 'self', name, role: 'host' }] }
+  })
+  render(<AccountPane />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Rename' }))
+  fireEvent.change(screen.getByLabelText('New device name'), { target: { value: 'Kitchen' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save name' }))
+  expect(await screen.findByText('Kitchen')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Revoke' })).toBeNull()
 })

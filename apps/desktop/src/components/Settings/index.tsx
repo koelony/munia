@@ -83,11 +83,19 @@ export function Settings() {
               role="tab"
               aria-selected={activePane === id}
               onClick={() => setActivePane(id)}
-              className="toolbar-tab"
+              className="toolbar-tab relative"
             >
               <Icon size={20} strokeWidth={1.8} aria-hidden="true" />
               {t(labelKey)}
-              {id === 'account' && accountWarning && <span aria-label={accountWarning}>!</span>}
+              {id === 'account' && accountWarning && (
+                <span
+                  className="status-dot absolute end-2 top-2"
+                  data-state="error"
+                  role="img"
+                  aria-label={accountWarning}
+                  title={accountWarning}
+                />
+              )}
             </button>
           ))}
         </div>

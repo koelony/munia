@@ -8,6 +8,16 @@ const SIGN_IN: &str = "Sign in again";
 const OFFLINE: &str =
     "Account service offline. Cached approvals expire seven days after their last check.";
 
+#[derive(Clone, Copy, Default, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum PresencePath {
+    #[default]
+    Unknown,
+    Lan,
+    Tailscale,
+    Relay,
+}
+
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
 pub(super) struct Registration {
     pub(super) origin: String,
@@ -18,6 +28,8 @@ pub(super) struct Registration {
     pub(super) grants: HashMap<EndpointId, String>,
     #[serde(default, skip_serializing_if = "HashSet::is_empty")]
     pub(super) awaiting_validation: HashSet<EndpointId>,
+    #[serde(default)]
+    pub(super) last_path: PresencePath,
     pub(super) checked_at: Option<i64>,
     pub(super) suspended: bool,
 }
@@ -114,10 +126,13 @@ impl Client {
         Ok(())
     }
 
-    async fn validate(&self, registration: &Registration, serving: bool) -> Result<Approved> {
-        let path = if serving { "relay" } else { "unknown" };
-        self.rpc("DeviceService/Heartbeat", json!({"path":path}), true)
-            .await?;
+    async fn validate(&self, registration: &Registration) -> Result<Approved> {
+        self.rpc(
+            "DeviceService/Heartbeat",
+            json!({"path":registration.last_path}),
+            true,
+        )
+        .await?;
         let directory = self
             .rpc(
                 "PairingService/ListApproved",
@@ -287,6 +302,7 @@ async fn update_host(
         config,
         Arc::new(RwLock::new(clients.clone())),
         rt.pairing.clone(),
+        rt.last_path.clone(),
         Some(node),
     )
     .await?;
@@ -300,15 +316,18 @@ pub(super) async fn reconcile(
     config: &AppConfig,
     client: &Client,
 ) -> Result<()> {
-    let (mut registration, serving) = {
+    let mut registration = {
         let rt = relay.runtime.lock().await;
-        let Some(account) = rt.settings.account.clone() else {
+        let Some(mut account) = rt.settings.account.clone() else {
             return Ok(());
         };
         ensure!(account.origin == client.origin, "Account origin changed");
-        (account, rt.cloud.is_some())
+        if let Some(path) = *rt.last_path.borrow() {
+            account.last_path = path;
+        }
+        account
     };
-    let result = Validation::from_result(client.validate(&registration, serving).await);
+    let result = Validation::from_result(client.validate(&registration).await);
     let (clients, warning) = registration.validate(result, chrono::Utc::now().timestamp());
     let mut rt = relay.runtime.lock().await;
     rt.cloud_warning = warning.map(str::to_owned);
@@ -394,7 +413,19 @@ async fn run(
         _ => None,
     } {
         client.load_session()?;
-        return client.rpc(method, fields, true).await;
+        let mut result = client.rpc(method, fields, true).await?;
+        if action == "list" {
+            let rt = relay.runtime.lock().await;
+            let path = rt
+                .settings
+                .identity
+                .clone()
+                .unwrap_or_else(|| relay.data_dir.join("relay-host.key"));
+            if path.try_exists()? {
+                result["localEndpoint"] = json!(read_identity(&path)?.public());
+            }
+        }
+        return Ok(result);
     }
     let _operation = relay.account_lock.lock().await;
     ensure!(
@@ -485,6 +516,7 @@ async fn run(
                     relay_url: relay_url.into(),
                     grants: HashMap::new(),
                     awaiting_validation: HashSet::new(),
+                    last_path: PresencePath::Unknown,
                     checked_at: None,
                     suspended: false,
                 });
@@ -493,6 +525,26 @@ async fn run(
             drop(rt);
             reconcile(relay, &manager.load().await?, &client).await?;
             return Ok(json!({"endpoint":key.public()}));
+        }
+        "rename" => {
+            let name = fields["name"]
+                .as_str()
+                .context("Missing device name")?
+                .trim()
+                .to_owned();
+            let endpoint =
+                parse_endpoint_id(fields["endpoint"].as_str().context("Missing endpoint")?)?;
+            client.rpc("DeviceService/Rename", fields, true).await?;
+            let mut rt = relay.runtime.lock().await;
+            if let Some(account) = rt
+                .settings
+                .account
+                .as_mut()
+                .filter(|a| a.host == endpoint && a.origin == client.origin)
+            {
+                account.name = name;
+                rt.settings.save(&relay.settings_file)?;
+            }
         }
         "approve" => {
             let id = fields["id"].as_str().context("Missing request ID")?;
@@ -610,6 +662,7 @@ mod tests {
                 host,
                 grants: HashMap::from([(phone, "pair-1".into())]),
                 awaiting_validation: HashSet::new(),
+                last_path: PresencePath::Unknown,
                 checked_at: Some(600),
                 suspended: false,
             };

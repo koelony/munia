@@ -185,6 +185,7 @@ fn test_registration(host: EndpointId) -> account::Registration {
         relay_url: "https://127.0.0.1:8443".into(),
         grants: HashMap::new(),
         awaiting_validation: HashSet::new(),
+        last_path: account::PresencePath::Unknown,
         checked_at: None,
         suspended: false,
     }
