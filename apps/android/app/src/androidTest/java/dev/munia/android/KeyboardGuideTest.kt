@@ -1,5 +1,6 @@
 package dev.munia.android
 
+import android.content.ComponentName
 import android.content.Intent
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -24,7 +25,7 @@ import org.junit.Test
 class KeyboardGuideTest {
     private val runner = InstrumentationRegistry.getInstrumentation()
     private val context get() = runner.targetContext
-    private val component get() = "${context.packageName}/.MuniaKeyboard"
+    private val component get() = ComponentName(context, MuniaKeyboard::class.java).flattenToShortString()
     private var previousIme: String? = null
     private var previouslyEnabled = false
     private var previousScale: String? = null

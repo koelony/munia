@@ -82,7 +82,10 @@ internal class AccountActivity : Activity() {
                 )
             }
             conn.outputStream.use { it.write(body.toString().toByteArray()) }
-            if (auth && conn.responseCode == 401) clearSession()
+            if (auth && conn.responseCode == 401) {
+                clearSession()
+                error("Your session ended. Sign in again to check this phone’s registration.")
+            }
             check(conn.responseCode == 200) { "Account service returned HTTP ${conn.responseCode}" }
             return JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
         } finally {
@@ -177,15 +180,30 @@ internal class AccountActivity : Activity() {
             }
         } else {
             label("Signed in as " + prefs.getString("username", ""))
+            val devices = JSONObject(prefs.getString("devices", "{}")!!).optJSONArray("devices")
+            val revoked = (0 until (devices?.length() ?: 0)).any { i ->
+                val device = devices!!.getJSONObject(i)
+                device.optBoolean("revoked") && device.optString("endpoint") == PhoneIdentity.accountId(this)
+            }
             label(
                 "This device · Android client · " +
-                    if (prefs.getBoolean("registered", false)) "Registered" else "Unregistered"
+                    if (revoked) "Revoked" else if (prefs.getBoolean("registered", false)) "Registered" else "Unregistered"
             )
             val name = field("Device name", prefs.getString("name", "Android phone")!!)
-            button("Register this phone") {
+            if (revoked) {
+                label("This phone’s account key was revoked. To reconnect, create a new account key, register it, and ask the Mac to approve it.")
+                button("Create new account key") {
+                    AlertDialog.Builder(this).setMessage("Create a new identity for account pairing? Your Wi-Fi and Tailscale pairings are kept.")
+                        .setNegativeButton("Cancel", null).setPositiveButton("Create") { _, _ ->
+                            PhoneIdentity.replaceAccountKey(this)
+                            prefs.edit().remove("registered").remove("pending").remove("decision").remove("approved-host").remove("force").apply()
+                            render()
+                        }.show()
+                }
+            } else button("Register this phone") {
                 val deviceName = name.text.toString()
                 task("Registering…") {
-                    val endpoint = PhoneIdentity.publicId(this)
+                    val endpoint = PhoneIdentity.accountId(this)
                     val challenge =
                         rpc("DeviceService/Challenge", data("endpoint" to endpoint))
                             .getString("challenge")
@@ -195,7 +213,7 @@ internal class AccountActivity : Activity() {
                             init(
                                 true,
                                 Ed25519PrivateKeyParameters(
-                                    PhoneIdentity.seed(this@AccountActivity),
+                                    PhoneIdentity.accountSeed(this@AccountActivity),
                                     0,
                                 ),
                             )
@@ -224,7 +242,6 @@ internal class AccountActivity : Activity() {
             }
             label("My devices")
             button("Refresh devices") { task("Refreshing…") { refresh() } }
-            val devices = JSONObject(prefs.getString("devices", "{}")!!).optJSONArray("devices")
             for (i in 0 until (devices?.length() ?: 0)) {
                 val d = devices!!.getJSONObject(i)
                 val endpoint = d.getString("endpoint")
@@ -238,7 +255,7 @@ internal class AccountActivity : Activity() {
                     }
                 label(d.getString("name") + " · " + status + " · " + d.optString("path", "unknown"))
                 if (!d.optBoolean("revoked")) {
-                    if (intent.getBooleanExtra("pairing", false) && d.getString("role") == "host")
+                    if (!revoked && prefs.getBoolean("registered",false) && intent.getBooleanExtra("pairing", false) && d.getString("role") == "host")
                         button("Request pairing") {
                             task("Requesting…") {
                                 val id =
@@ -254,6 +271,10 @@ internal class AccountActivity : Activity() {
                             .setPositiveButton("Revoke") { _, _ ->
                                 task("Revoking…") {
                                     rpc("DeviceService/Revoke", data("endpoint" to endpoint))
+                                    if (endpoint == PhoneIdentity.accountId(this@AccountActivity)) {
+                                        clearSession()
+                                        error("This phone was revoked. Sign in again to set up a new account key.")
+                                    }
                                     refresh()
                                 }
                             }
