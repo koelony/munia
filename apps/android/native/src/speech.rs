@@ -15,7 +15,7 @@
 use std::{net::SocketAddr, time::Duration};
 
 use iroh::{
-    Endpoint, EndpointAddr, EndpointId, RelayMode, SecretKey,
+    Endpoint, EndpointAddr, RelayMode, SecretKey,
     endpoint::{
         Connection, ConnectionError, PortmapperConfig, QuicTransportConfig, RecvStream, SendStream,
         presets,
@@ -49,8 +49,8 @@ pub fn transport_config() -> QuicTransportConfig {
 }
 
 /// Binds a direct-LAN endpoint like koel-relay's `Transport::Lan` node, with [transport_config].
-pub async fn bind(key: SecretKey, locator: SocketAddr) -> Result<Endpoint, Failure> {
-    let bind: SocketAddr = if locator.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" }.parse().expect("static");
+pub async fn bind(key: SecretKey) -> Result<Endpoint, Failure> {
+    let bind: SocketAddr = SocketAddr::from(([0, 0, 0, 0], 0));
     Endpoint::builder(presets::Minimal)
         .secret_key(key)
         .transport_config(transport_config())
@@ -110,8 +110,7 @@ async fn read(recv: &mut RecvStream, expected: &[u8]) -> Result<(u8, Vec<u8>), F
 }
 
 /// Connects, authenticates the pinned Host by its key and waits for admission.
-pub async fn connect(endpoint: &Endpoint, host: EndpointId, locator: SocketAddr) -> Result<Session, Failure> {
-    let peer = EndpointAddr::new(host).with_ip_addr(locator);
+pub async fn connect(endpoint: &Endpoint, peer: EndpointAddr) -> Result<Session, Failure> {
     let conn = timeout(CONNECT_TIMEOUT, endpoint.connect(peer, ALPN))
         .await
         .map_err(|_| Failure::new("timeout", "connect timed out"))?
@@ -146,9 +145,11 @@ pub async fn connect(endpoint: &Endpoint, host: EndpointId, locator: SocketAddr)
 impl Session {
     pub fn path(&self) -> &'static str {
         let paths = self.conn.paths();
-        match paths.iter().find(|path| path.is_selected()) {
-            Some(path) if path.is_ip() => "direct",
-            Some(path) if path.is_relay() => "relay",
+        match paths.iter().find(|path| path.is_selected()).map(|path| path.remote_addr().clone()) {
+            Some(iroh::TransportAddr::Ip(SocketAddr::V4(addr)))
+                if matches!(addr.ip().octets(), [100, 64..=127, _, _]) => "tailscale",
+            Some(iroh::TransportAddr::Ip(_)) => "direct",
+            Some(iroh::TransportAddr::Relay(_)) => "relay",
             _ => "unknown",
         }
     }
