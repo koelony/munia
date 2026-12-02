@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useTranslation } from 'react-i18next'
-import { SHORTCUT_TOUR_FIRST_STEP, useAppStore } from '../../stores/appStore'
+import { isWindowsPlatform, SHORTCUT_TOUR_FIRST_STEP, useAppStore } from '../../stores/appStore'
 import {
   getConfig,
   saveOnboardingCompleted,
@@ -130,7 +130,12 @@ export function Onboarding() {
   })()
 
   const titles = [
-    { title: t('onboarding.steps.welcome'), subtitle: t('onboarding.steps.welcomeSub') },
+    {
+      title: t('onboarding.steps.welcome'),
+      subtitle: t(
+        isWindowsPlatform() ? 'onboarding.steps.welcomeSubWindows' : 'onboarding.steps.welcomeSub',
+      ),
+    },
     { title: t('onboarding.steps.microphone'), subtitle: t('onboarding.steps.microphoneSub') },
     { title: t('onboarding.steps.languages'), subtitle: t('onboarding.steps.languagesSub') },
     {

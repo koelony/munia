@@ -305,6 +305,7 @@
     "steps": {
       "welcome": "Willkommen bei {{appName}}",
       "welcomeSub": "Mikrofon, Kurzbefehle und Einfügen erlauben",
+      "welcomeSubWindows": "Mikrofonzugriff prüfen",
       "microphone": "Spracheingabe",
       "microphoneSub": "Wähle dein Mikrofon",
       "speechRecognition": "Spracherkennung",

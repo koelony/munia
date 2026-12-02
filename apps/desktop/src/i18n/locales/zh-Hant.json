@@ -305,6 +305,7 @@
     "steps": {
       "welcome": "歡迎使用 {{appName}}",
       "welcomeSub": "允許麥克風、快捷鍵和貼上",
+      "welcomeSubWindows": "檢查咪高峰權限",
       "microphone": "語音輸入",
       "microphoneSub": "選擇你的麥克風",
       "speechRecognition": "語音識別",

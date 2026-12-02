@@ -305,6 +305,7 @@
     "steps": {
       "welcome": "欢迎使用 {{appName}}",
       "welcomeSub": "允许麦克风、快捷键和粘贴",
+      "welcomeSubWindows": "检查麦克风权限",
       "microphone": "语音输入",
       "microphoneSub": "选择你的麦克风",
       "speechRecognition": "语音识别",

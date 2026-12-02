@@ -305,6 +305,7 @@
     "steps": {
       "welcome": "{{appName}} へようこそ",
       "welcomeSub": "マイク・ショートカット・ペーストを許可",
+      "welcomeSubWindows": "マイクへのアクセスを確認",
       "microphone": "音声入力",
       "microphoneSub": "マイクを選択",
       "speechRecognition": "音声認識",

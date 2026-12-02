@@ -305,6 +305,7 @@
     "steps": {
       "welcome": "Te damos la bienvenida a {{appName}}",
       "welcomeSub": "Permite micrófono, atajos y pegado",
+      "welcomeSubWindows": "Comprueba el acceso al micrófono",
       "microphone": "Entrada de voz",
       "microphoneSub": "Elige tu micrófono",
       "speechRecognition": "Reconocimiento de voz",
