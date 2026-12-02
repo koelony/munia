@@ -16,6 +16,8 @@ internal class RelayDictation(
 ) {
     interface Listener {
         /** Chunks resolved and still pending across all sessions, for a progress line. */
+        fun reconnecting()
+
         fun progress(done: Int, pending: Int)
 
         /** A session's text is ready. [last] is true for the session that ends the recording. */
@@ -88,13 +90,14 @@ internal class RelayDictation(
             if (cancelled) return@transcribe
             val took = SystemClock.elapsedRealtime() - started
             when (event) {
+                RelayEvent.Reconnecting -> listener.reconnecting()
                 is RelayEvent.Transcript -> {
                     MuniaLog.i("Chunk ${piece.index} done: $took ms, ${event.text.length} chars")
                     resolve(piece, session, event.text, null)
                 }
                 is RelayEvent.Failed -> {
                     MuniaLog.i("Chunk ${piece.index} failed: ${event.failure.kind} after $took ms, attempt $attempt")
-                    if (attempt == 1 && event.failure.retryable) send(piece, session, attempt = 2)
+                    if (attempt == 1 && event.failure.retryable && !device.locator.startsWith("https://")) send(piece, session, attempt = 2)
                     else resolve(piece, session, null, event.failure)
                 }
                 else -> Unit

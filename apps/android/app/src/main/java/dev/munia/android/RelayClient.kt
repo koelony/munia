@@ -23,6 +23,7 @@ internal const val RELAY_MAX_REQUEST_BYTES = 1024 * 1024
 
 internal sealed interface RelayEvent {
     data object Connecting : RelayEvent
+    data object Reconnecting : RelayEvent
     data object Sending : RelayEvent
     data class Connected(val path: String, val updated: RelayDevice? = null) : RelayEvent
     data class Transcript(val text: String, val path: String) : RelayEvent
@@ -43,9 +44,9 @@ internal object RelayClient {
     private val main = Handler(Looper.getMainLooper())
 
     /** Authenticates the Host and waits for admission without sending audio. */
-    fun check(context: Context, device: RelayDevice, onEvent: (RelayEvent) -> Unit) {
+    fun check(context: Context, device: RelayDevice, retry: Boolean = true, onEvent: (RelayEvent) -> Unit) {
         MuniaLog.i("Relay transport: $RELAY_TRANSPORT_NOTE")
-        run(context, device, null, onEvent = onEvent)
+        run(context, device, null, retry = retry, onEvent = onEvent)
     }
 
     /**
@@ -64,7 +65,7 @@ internal object RelayClient {
         run(context, device, null, payload = bytes, onEvent = onEvent)
     }
 
-    private fun run(context: Context, device: RelayDevice, wave: File?, keepFile: Boolean = false, payload: ByteArray? = null,
+    private fun run(context: Context, device: RelayDevice, wave: File?, keepFile: Boolean = false, payload: ByteArray? = null, retry: Boolean = true,
         onEvent: (RelayEvent) -> Unit) {
         val app = context.applicationContext
         worker.execute {
@@ -84,8 +85,20 @@ internal object RelayClient {
             post(onEvent, RelayEvent.Connecting)
             var handle = 0L
             val event = try {
-                handle = if(BuildConfig.DEBUG && device.locator.startsWith("https://")) RelayNative.openCloud(PhoneIdentity.accountSeed(app),device.hostEndpointId,device.locator,File(app.noBackupFilesDir,"relay-ca.der").readBytes())
-                    else RelayNative.open(PhoneIdentity.seed(app), device.hostEndpointId, device.nativeLocators)
+                handle = if (BuildConfig.DEBUG && device.locator.startsWith("https://")) {
+                    val seed = PhoneIdentity.accountSeed(app)
+                    val ca = File(app.noBackupFilesDir, "relay-ca.der").readBytes()
+                    val setup = SpeechSetup(app)
+                    openAccountHost(
+                        retry = retry,
+                        reconnecting = { post(onEvent, RelayEvent.Reconnecting) },
+                        open = {
+                            if (setup.relay != device || (keepFile && wave?.exists() == false))
+                                throw RelayException("invalid-pairing: job or host changed")
+                            RelayNative.openCloud(seed, device.hostEndpointId, device.locator, ca)
+                        },
+                    )
+                } else RelayNative.open(PhoneIdentity.seed(app), device.hostEndpointId, device.nativeLocators)
                 val path = RelayNative.path(handle)
                 if (bytes == null) {
                     // Older hosts reject this optional request after successful admission.
@@ -96,6 +109,10 @@ internal object RelayClient {
                     } catch (_: RelayException) { null } catch (_: IllegalArgumentException) { null }
                     RelayEvent.Connected(path, updated)
                 } else {
+                    if (BuildConfig.DEBUG && device.locator.startsWith("https://") &&
+                        (SpeechSetup(app).relay != device || (keepFile && wave?.exists() == false))) {
+                        throw RelayException("invalid-pairing: job or host changed")
+                    }
                     post(onEvent, RelayEvent.Sending)
                     RelayEvent.Transcript(RelayNative.request(handle, bytes), path)
                 }
@@ -124,5 +141,30 @@ internal object RelayClient {
 
     private fun post(onEvent: (RelayEvent) -> Unit, event: RelayEvent) {
         main.post { onEvent(event) }
+    }
+}
+
+internal val RelayFailure.hostMayReturn: Boolean
+    get() = this == RelayFailure.UNREACHABLE || this == RelayFailure.NETWORK || this == RelayFailure.TIMEOUT
+
+/** Retry admission only. Once admitted, a request is sent exactly once. */
+internal fun openAccountHost(
+    retry: Boolean,
+    reconnecting: () -> Unit,
+    open: () -> Long,
+    wait: (Long) -> Unit = Thread::sleep,
+    now: () -> Long = android.os.SystemClock::elapsedRealtime,
+): Long {
+    val deadline = now() + 120_000
+    var delay = 1_000L
+    while (true) {
+        try {
+            return open()
+        } catch (e: RelayException) {
+            if (!retry || !RelayFailure.of(e).hostMayReturn || now() + delay >= deadline) throw e
+            if (delay == 1_000L) reconnecting()
+            wait(delay)
+            delay = minOf(delay * 2, 5_000L)
+        }
     }
 }
