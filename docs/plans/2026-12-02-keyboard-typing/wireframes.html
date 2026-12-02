@@ -65,6 +65,12 @@
     }
     .row { margin-top: 4px; }
     .row .key { flex: 1; min-height: 38px; font-size: 1rem; }
+    .gesture-key { position: relative; }
+    .gesture-key small { position: absolute; top: 3px; right: 4px; font-size: .57rem; color: var(--muted-ink); }
+    .gesture-demo { position: relative; }
+    .preview-chip { position: absolute; z-index: 1; top: -19px; left: 12%; padding: 6px 10px;
+      border-radius: 6px; color: white; background: var(--red); }
+    .gesture-trail { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
     .row.home { padding-inline: 4.5%; }
     .row .wide { flex: 1.55; }
     .row .space { flex: 4; }
@@ -520,6 +526,159 @@
         </div>
       </div>
       <figcaption>Pick a Munia layout here. Android’s picker reaches enabled handwriting and stroke keyboards.</figcaption>
+    </figure>
+
+    <figure>
+      <h2>Key hints</h2>
+      <div class="phone">
+        <div class="editor"><span class="field-label">Message</span><span class="caret"></span></div>
+        <div class="keyboard">
+          <div class="toolbar"><span class="control">English ▾</span><span class="control accent">Voice</span></div>
+          <div class="gesture-demo">
+            <div class="row"><span class="key gesture-key">q<small>1</small></span>
+              <span class="key gesture-key">w<small>2</small></span>
+              <span class="key gesture-key">e<small>3</small></span>
+              <span class="key gesture-key">r<small>4</small></span>
+              <span class="key gesture-key">t<small>5</small></span>
+              <span class="key gesture-key">y<small>6</small></span>
+              <span class="key gesture-key">u<small>7</small></span>
+              <span class="key gesture-key">i<small>8</small></span>
+              <span class="key gesture-key">o<small>9</small></span>
+              <span class="key gesture-key">p<small>0</small></span></div>
+            <div class="row home"><span class="key gesture-key">a<small>@</small></span>
+              <span class="key gesture-key">s<small>#</small></span>
+              <span class="key gesture-key">d<small>$</small></span>
+              <span class="key gesture-key">f<small>_</small></span>
+              <span class="key gesture-key">g<small>&</small></span>
+              <span class="key gesture-key">h<small>-</small></span>
+              <span class="key gesture-key">j<small>+</small></span>
+              <span class="key gesture-key">k<small>(</small></span>
+              <span class="key gesture-key">l<small>)</small></span></div>
+            <div class="row"><span class="key gesture-key">z<small>*</small></span>
+              <span class="key gesture-key">x<small>&quot;</small></span>
+              <span class="key gesture-key">c<small>&#x27;</small></span>
+              <span class="key gesture-key">v<small>:</small></span>
+              <span class="key gesture-key">b<small>;</small></span>
+              <span class="key gesture-key">n<small>!</small></span>
+              <span class="key gesture-key">m<small>?</small></span></div></div>
+        </div>
+      </div>
+      <figcaption>The upper-right glyph shows the number or symbol available from each key.</figcaption>
+    </figure>
+
+    <figure>
+      <h2>Flick preview</h2>
+      <div class="phone">
+        <div class="editor"><span class="field-label">Message</span><span class="caret"></span></div>
+        <div class="keyboard">
+          <div class="toolbar"><span class="control">English ▾</span><span class="control accent">Voice</span></div>
+          <div class="gesture-demo">
+            <span class="preview-chip">↓ 2</span><div class="row"><span class="key gesture-key">q<small>1</small></span>
+              <span class="key gesture-key">w<small>2</small></span>
+              <span class="key gesture-key">e<small>3</small></span>
+              <span class="key gesture-key">r<small>4</small></span>
+              <span class="key gesture-key">t<small>5</small></span>
+              <span class="key gesture-key">y<small>6</small></span>
+              <span class="key gesture-key">u<small>7</small></span>
+              <span class="key gesture-key">i<small>8</small></span>
+              <span class="key gesture-key">o<small>9</small></span>
+              <span class="key gesture-key">p<small>0</small></span></div>
+            <div class="row home"><span class="key gesture-key">a<small>@</small></span>
+              <span class="key gesture-key">s<small>#</small></span>
+              <span class="key gesture-key">d<small>$</small></span>
+              <span class="key gesture-key">f<small>_</small></span>
+              <span class="key gesture-key">g<small>&</small></span>
+              <span class="key gesture-key">h<small>-</small></span>
+              <span class="key gesture-key">j<small>+</small></span>
+              <span class="key gesture-key">k<small>(</small></span>
+              <span class="key gesture-key">l<small>)</small></span></div>
+            <div class="row"><span class="key gesture-key">z<small>*</small></span>
+              <span class="key gesture-key">x<small>&quot;</small></span>
+              <span class="key gesture-key">c<small>&#x27;</small></span>
+              <span class="key gesture-key">v<small>:</small></span>
+              <span class="key gesture-key">b<small>;</small></span>
+              <span class="key gesture-key">n<small>!</small></span>
+              <span class="key gesture-key">m<small>?</small></span></div></div>
+        </div>
+      </div>
+      <figcaption>Pull w down in its column. The preview changes to 2 before release.</figcaption>
+    </figure>
+
+    <figure>
+      <h2>Hold options</h2>
+      <div class="phone">
+        <div class="editor"><span class="field-label">Message</span><span class="caret"></span></div>
+        <div class="keyboard">
+          <div class="toolbar"><span class="control">English ▾</span><span class="control accent">Voice</span></div>
+          <div class="gesture-demo">
+            <div class="strip" aria-label="Long-press options"><span class="choice active">@</span><span class="choice">á</span><span class="choice">à</span><span class="choice">â</span><span class="choice">ä</span></div>
+            <div class="row"><span class="key gesture-key">q<small>1</small></span>
+              <span class="key gesture-key">w<small>2</small></span>
+              <span class="key gesture-key">e<small>3</small></span>
+              <span class="key gesture-key">r<small>4</small></span>
+              <span class="key gesture-key">t<small>5</small></span>
+              <span class="key gesture-key">y<small>6</small></span>
+              <span class="key gesture-key">u<small>7</small></span>
+              <span class="key gesture-key">i<small>8</small></span>
+              <span class="key gesture-key">o<small>9</small></span>
+              <span class="key gesture-key">p<small>0</small></span></div>
+            <div class="row home"><span class="key gesture-key">a<small>@</small></span>
+              <span class="key gesture-key">s<small>#</small></span>
+              <span class="key gesture-key">d<small>$</small></span>
+              <span class="key gesture-key">f<small>_</small></span>
+              <span class="key gesture-key">g<small>&</small></span>
+              <span class="key gesture-key">h<small>-</small></span>
+              <span class="key gesture-key">j<small>+</small></span>
+              <span class="key gesture-key">k<small>(</small></span>
+              <span class="key gesture-key">l<small>)</small></span></div>
+            <div class="row"><span class="key gesture-key">z<small>*</small></span>
+              <span class="key gesture-key">x<small>&quot;</small></span>
+              <span class="key gesture-key">c<small>&#x27;</small></span>
+              <span class="key gesture-key">v<small>:</small></span>
+              <span class="key gesture-key">b<small>;</small></span>
+              <span class="key gesture-key">n<small>!</small></span>
+              <span class="key gesture-key">m<small>?</small></span></div></div>
+        </div>
+      </div>
+      <figcaption>Hold a to open its options, then slide to highlight an alternative.</figcaption>
+    </figure>
+
+    <figure>
+      <h2>Reserved glide path</h2>
+      <div class="phone">
+        <div class="editor"><span class="field-label">Message</span><span class="caret"></span></div>
+        <div class="keyboard">
+          <div class="toolbar"><span class="control">English ▾</span><span class="control accent">Voice</span></div>
+          <div class="gesture-demo">
+            <svg class="gesture-trail" viewBox="0 0 350 126" preserveAspectRatio="none" role="img" aria-label="Future trace from a through b, o, u, and t"><path d="M34 63 Q82 97 224 107 Q285 88 297 21 L227 21 L155 21" fill="none" stroke="var(--red)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" opacity=".82"/></svg><div class="row"><span class="key gesture-key">q<small>1</small></span>
+              <span class="key gesture-key">w<small>2</small></span>
+              <span class="key gesture-key">e<small>3</small></span>
+              <span class="key gesture-key">r<small>4</small></span>
+              <span class="key gesture-key">t<small>5</small></span>
+              <span class="key gesture-key">y<small>6</small></span>
+              <span class="key gesture-key">u<small>7</small></span>
+              <span class="key gesture-key">i<small>8</small></span>
+              <span class="key gesture-key">o<small>9</small></span>
+              <span class="key gesture-key">p<small>0</small></span></div>
+            <div class="row home"><span class="key gesture-key">a<small>@</small></span>
+              <span class="key gesture-key">s<small>#</small></span>
+              <span class="key gesture-key">d<small>$</small></span>
+              <span class="key gesture-key">f<small>_</small></span>
+              <span class="key gesture-key">g<small>&</small></span>
+              <span class="key gesture-key">h<small>-</small></span>
+              <span class="key gesture-key">j<small>+</small></span>
+              <span class="key gesture-key">k<small>(</small></span>
+              <span class="key gesture-key">l<small>)</small></span></div>
+            <div class="row"><span class="key gesture-key">z<small>*</small></span>
+              <span class="key gesture-key">x<small>&quot;</small></span>
+              <span class="key gesture-key">c<small>&#x27;</small></span>
+              <span class="key gesture-key">v<small>:</small></span>
+              <span class="key gesture-key">b<small>;</small></span>
+              <span class="key gesture-key">n<small>!</small></span>
+              <span class="key gesture-key">m<small>?</small></span></div></div>
+        </div>
+      </div>
+      <figcaption>A later decoder can interpret this a–b–o–u–t trail. The current gesture reserves the path.</figcaption>
     </figure>
   </main>
 </body>

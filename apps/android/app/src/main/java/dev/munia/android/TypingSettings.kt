@@ -23,6 +23,8 @@ internal data class TypingSettings(
     val sound: Boolean = false,
     val vibration: Boolean = true,
     val height: KeyboardHeight = KeyboardHeight.NORMAL,
+    val keyHints: Boolean = true,
+    val numberRow: Boolean = false,
 ) {
     val ordered get() = TypingLayout.entries.filter { it in enabled }
 
@@ -72,6 +74,8 @@ internal class TypingPreferences(val store: SharedPreferences) {
         sound = store.getBoolean("typing_sound", false),
         vibration = store.getBoolean("typing_vibration", true),
         height = KeyboardHeight.restore(store.getString("typing_height", null)),
+        keyHints = store.getBoolean("typing_key_hints", true),
+        numberRow = store.getBoolean("typing_number_row", false),
     )
 
     fun update(change: (TypingSettings) -> TypingSettings): TypingSettings {
@@ -87,6 +91,8 @@ internal class TypingPreferences(val store: SharedPreferences) {
             if (next.associatedPhrases != current.associatedPhrases) putBoolean("associated_phrases", next.associatedPhrases)
             if (next.learning != current.learning) putBoolean("learn_candidate_order", next.learning)
             if (next.sound != current.sound) putBoolean("typing_sound", next.sound)
+            if (next.keyHints != current.keyHints) putBoolean("typing_key_hints", next.keyHints)
+            if (next.numberRow != current.numberRow) putBoolean("typing_number_row", next.numberRow)
             if (next.height != current.height) putString("typing_height", next.height.name)
             if (next.vibration != current.vibration) putBoolean("typing_vibration", next.vibration)
         }.apply()
