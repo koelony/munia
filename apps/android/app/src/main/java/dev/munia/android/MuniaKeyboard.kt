@@ -1,8 +1,8 @@
 package dev.munia.android
 
 import android.Manifest
-import android.animation.LayoutTransition
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
@@ -20,6 +20,7 @@ import android.widget.LinearLayout
 
 class MuniaKeyboard : InputMethodService() {
     private lateinit var capture: Capture
+    private lateinit var keyboardFrame: FrameLayout
     private var panel: VoicePanel? = null
     private var voiceAllowed = false
 
@@ -28,7 +29,37 @@ class MuniaKeyboard : InputMethodService() {
         capture = Capture(this)
     }
 
-    override fun onCreateInputView(): View = keyboard()
+    override fun onCreateInputView(): View = FrameLayout(this).apply {
+        keyboardFrame = this
+        fun applyInsets(insets: WindowInsets?) {
+            val bars = WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout()
+            val bottomTypes = bars or WindowInsets.Type.mandatorySystemGestures()
+            val nav = insets?.getInsets(bars)
+            val dispatchedBottom = insets?.getInsets(bottomTypes)?.bottom ?: 0
+            // Window metrics can already reflect a new navigation bar while the attached view
+            // is still receiving insets from the previous navigation mode.
+            val windowBottom = window?.window?.windowManager?.currentWindowMetrics
+                ?.windowInsets?.getInsets(bottomTypes)?.bottom ?: 0
+            setPadding(context.dp(14) + (nav?.left ?: 0), context.dp(6),
+                context.dp(14) + (nav?.right ?: 0), context.dp(8) + maxOf(dispatchedBottom, windowBottom))
+        }
+
+        // The frame owns the safe area across editor sessions. Seed it when the window already
+        // has insets and request the first dispatch even if the frame is attached after it.
+        setOnApplyWindowInsetsListener { _, insets ->
+            applyInsets(insets)
+            insets
+        }
+        applyInsets(window?.window?.decorView?.rootWindowInsets)
+        addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) {
+                view.rootWindowInsets?.let(::applyInsets)
+                view.requestApplyInsets()
+            }
+
+            override fun onViewDetachedFromWindow(view: View) = Unit
+        })
+    }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
@@ -40,7 +71,10 @@ class MuniaKeyboard : InputMethodService() {
             InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
             InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
         )
-        setInputView(keyboard())
+        val context = ContextThemeWrapper(withVoiceAppearance(), R.style.Theme_Munia)
+        keyboardFrame.setBackgroundColor(context.brand.surface)
+        keyboardFrame.removeAllViews()
+        keyboardFrame.addView(keyboard(context), FrameLayout.LayoutParams(-1, -2))
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -61,26 +95,9 @@ class MuniaKeyboard : InputMethodService() {
         super.onDestroy()
     }
 
-    private fun keyboard(): View {
-        val context = ContextThemeWrapper(withVoiceAppearance(), R.style.Theme_Munia)
+    private fun keyboard(context: Context): View {
         val colors = context.brand
-        panel = null
         return context.column().apply {
-            setBackgroundColor(colors.surface)
-            layoutTransition = LayoutTransition().apply {
-                enableTransitionType(LayoutTransition.CHANGING)
-                setDuration(180)
-            }
-            setPadding(context.dp(14), context.dp(6), context.dp(14), context.dp(8))
-            setOnApplyWindowInsetsListener { view, insets ->
-                // Keep every control clear of the 3-button bar, the gesture pill and the system's
-                // keyboard navigation buttons, whichever reaches higher.
-                val nav = insets.getInsets(WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout())
-                val gestures = insets.getInsets(WindowInsets.Type.mandatorySystemGestures())
-                view.setPadding(context.dp(14) + nav.left, context.dp(6),
-                    context.dp(14) + nav.right, context.dp(8) + maxOf(nav.bottom, gestures.bottom))
-                insets
-            }
             val voice = if (voiceAllowed) VoicePanel(context, capture, targetInHeader = true, insert = ::commitTranscript, openSetup = ::openSpeechSetup,
                 accessory = CursorPad(context) { left ->
                     sendDownUpKeyEvents(if (left) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
