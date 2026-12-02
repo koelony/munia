@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Munia · Prediction mock</title>
+<style>
+:root{color-scheme:light;background:#e8e3d8;color:#21312d;font:16px/1.5 Georgia,serif;--ink:#21312d;--quiet:#536760;--line:#bdc6b9;--paper:#faf7ed;--red:#ac3827;--green:#225d4e;--pale:#dbe9dd}
+*{box-sizing:border-box}body{margin:0}main{max-width:1060px;margin:auto;padding:clamp(12px,5vw,54px)}
+header{border-top:3px solid var(--red);padding-top:13px;margin-bottom:22px}
+h1{font-size:clamp(2.5rem,7.5vw,4.5rem);font-weight:normal;line-height:1;margin:.2em 0}
+header p{max-width:57ch;margin:.4em 0;color:var(--quiet)}
+.tag,.scenarios,.phone h2,.stage,.meta,.timeline,.choices,footer,.keys,.field-label{font-family:ui-monospace,Menlo,monospace}
+.tag{color:var(--red);font-size:.8rem}.workspace{display:grid;grid-template-columns:minmax(190px,290px) minmax(0,430px);gap:clamp(14px,3vw,40px);align-items:start}
+.scenarios{display:grid;gap:6px}.scenarios button{text-align:left;padding:9px 12px;min-height:45px;font-size:.86rem}
+button{background:var(--paper);border:1px solid var(--line);color:var(--ink);border-radius:6px;font:inherit;cursor:pointer}
+button:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.scenarios [aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.phone{overflow:hidden;border:2px solid #26332e;border-radius:26px;background:var(--paper);box-shadow:0 18px 45px #26332e25}
+.phone h2{font-size:.85rem;font-weight:normal;padding:12px 16px;margin:0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px}
+.phone h2 span{color:var(--quiet)}
+.field{min-height:137px;padding:13px 16px 17px}.field p{margin:5px 0 0}.field-label{color:var(--quiet);font-size:.71rem}
+#editor{font:1.2rem/1.6 sans-serif;overflow-wrap:anywhere;white-space:pre-wrap}
+.caret{display:inline-block;width:2px;height:1.05em;background:var(--red);vertical-align:-.15em;margin:0 2px}
+.raw{font: .91rem/1.45 ui-monospace,Menlo,monospace;text-decoration:underline;text-decoration-color:var(--red);text-underline-offset:4px}
+.ghost{color:#516a62;background:#e8ede4;border-bottom:1px dashed #718c82}
+.repair{background:#f5e8df;border-color:#d29e88;font:inherit;padding:0 2px}
+.control-panel{padding:10px;background:#edece1;border-top:1px solid var(--line)}
+.stage{min-height:23px;font-size:.74rem;color:var(--quiet);font-weight:600}
+.stage[data-phase=model],.stage[data-phase=accepted]{color:var(--green)}
+.choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:3px 0 9px}
+.choices button{height:43px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6px;font-size:.82rem}
+.choices button:first-child:not(:disabled){background:var(--green);border-color:var(--green);color:white}
+.choices button:disabled{cursor:default;color:var(--quiet)}
+.keys{display:grid;gap:4px}.keyrow{display:flex;gap:4px;justify-content:center}.keyrow span{background:var(--paper);border:1px solid var(--line);border-radius:5px;min-width:0;width:9.3%;height:31px;text-align:center;line-height:29px;font-size:.74rem}.keyrow:last-child span{width:11%}
+#space{display:block;width:67%;height:38px;touch-action:pan-y;margin:4px auto 1px;font-size:.78rem}
+#space[data-available]{border-color:var(--green);background:var(--pale)}
+.meta{padding:10px 13px;color:var(--quiet);font-size:.72rem;min-height:45px}
+.timeline{margin-top:16px;padding:10px 11px 7px;border:1px solid var(--line);background:#f1eee4;font-size:.76rem}
+.timeline-head,.ticks{display:flex;justify-content:space-between;gap:4px}
+.track{position:relative;height:8px;background:#d6dfd3;border-radius:9px;margin:8px 0 4px}
+.track span{display:block;height:100%;width:0;background:var(--green);border-radius:9px}
+.ticks{color:var(--quiet);font-size:.66rem}
+footer{margin-top:16px}.replay{padding:7px 12px;font-size:.78rem}
+@media(max-width:650px){.workspace{grid-template-columns:minmax(0,1fr)}.scenarios{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}.scenarios button{font-size:.75rem}.phone{border-radius:17px}}
+</style>
+<main>
+<header>
+  <span class="tag">Mock – no model</span>
+  <h1>Prediction with context</h1>
+  <p>Choose an example. Local candidates appear immediately. The canned model response follows within the simulated deadline.</p>
+</header>
+<div class="workspace">
+  <nav class="scenarios" aria-label="Prediction examples">
+    <button data-scenario="homophone" aria-pressed="true">Homophone ranking</button>
+    <button data-scenario="sentence" aria-pressed="false">Sentence conversion</button>
+    <button data-scenario="ghost" aria-pressed="false">Middle continuation</button>
+    <button data-scenario="mixed" aria-pressed="false">中英 code-switching</button>
+    <button data-scenario="repair" aria-pressed="false">Repair a committed word</button>
+  </nav>
+  <div>
+    <article class="phone" aria-label="Munia keyboard mock">
+      <h2>Munia <span>粵拼 Jyutping</span></h2>
+      <section class="field" aria-label="Message">
+        <span class="field-label">Message</span>
+        <p id="editor" lang="zh-HK"></p>
+      </section>
+      <div class="control-panel">
+        <div class="stage" id="status" role="status" data-phase="local">0 ms · local candidates</div>
+        <div class="choices" id="choices" aria-label="Candidate strip"></div>
+        <div class="keys" id="keys" aria-hidden="true"></div>
+        <button id="space" aria-label="Space. Swipe right to accept the continuation">
+          Space
+        </button>
+      </div>
+      <div class="meta" id="hint"></div>
+    </article>
+    <div class="timeline" aria-label="Simulated latency budget">
+      <div class="timeline-head"><span>Latency budget</span><output id="elapsed">0 ms / 300 ms</output></div>
+      <div class="track" aria-hidden="true"><span id="fill"></span></div>
+      <div class="ticks"><span>0 · Local</span><span>150 ms</span><span>300 ms</span></div>
+    </div>
+    <footer><button class="replay" id="replay">Replay example</button></footer>
+  </div>
+</div>
+</main>
+<script>
+"use strict";
+const cases={
+  homophone:{before:"我估佢真",raw:"hai6",after:"識呢條路。",delay:185,
+    local:["系","係","繫"],model:["係","系","繫"],
+    hint:"The suffix 識呢條路 helps rank the Cantonese copula 係 first."},
+  sentence:{before:"",raw:"ngodeigammaanheoisikfaan",after:"，你嚟唔嚟？",delay:240,
+    local:["我地今晚去食飯","我哋今晚去食飯","我哋今晚去食番"],model:["我哋今晚去食飯","我地今晚去食飯","我哋今晚去食番"],
+    hint:"Hear the full toneless run as one sentence and compare whole segmentation paths."},
+  ghost:{before:"今晚我哋",raw:"",after:"，記得帶遮。",delay:215,
+    local:["去","食飯","出街"],model:["去油麻地食飯","出去食飯","早啲返屋企"],ghost:true,
+    hint:"The phrase goes at the caret. Swipe right on Space or choose a candidate. The text after the caret stays in place."},
+  mixed:{before:"聽日個 ",raw:"meeting",after:"咗，唔使去。",delay:250,
+    local:["meeting ","會議 ","meeting 改期 "],model:["meeting cancel ","meeting 改期 ","會議取消 "],
+    hint:"The placement before 咗 makes meeting cancel a plausible mixed-language continuation."},
+  repair:{before:"我見到",raw:"渠",after:"喺樓下等緊。",delay:195,
+    local:["渠","佢","拒"],model:["佢","渠","拒"],repair:true,
+    hint:"Tap 渠 to request alternatives for that exact committed word."}
+};
+const el=id=>document.getElementById(id);
+const tabs=[...document.querySelectorAll("[data-scenario]")];
+const editor=el("editor"), choices=el("choices");
+const buttons=Array.from({length:3},()=>{
+  const button=document.createElement("button");
+  choices.append(button);
+  return button;
+});
+for(const letters of ["qwertyuiop","asdfghjkl","zxcvbnm"]){
+  const row=document.createElement("div");
+  row.className="keyrow";
+  for(const letter of letters){
+    const key=document.createElement("span");
+    key.textContent=letter;
+    row.append(key);
+  }
+  el("keys").append(row);
+}
+const budget=300;
+let selected="homophone", generation=0, timer=0, frame=0;
+let pointerSlot=null,deferred=null,phase="local",middle="",spaceX=null;
+
+function setStatus(state,text){
+  phase=state;
+  el("status").textContent=text;
+  el("status").dataset.phase=state;
+}
+function timeAt(ms){
+  const elapsed=Math.round(Math.min(budget,ms));
+  el("elapsed").textContent=elapsed+" ms / "+budget+" ms";
+  el("fill").style.width=elapsed*100/budget+"%";
+}
+function cancel(){
+  generation++;
+  clearTimeout(timer);
+  cancelAnimationFrame(frame);
+  deferred=null;
+  pointerSlot=null;
+  spaceX=null;
+}
+function renderEditor(){
+  const scenario=cases[selected];
+  editor.replaceChildren(document.createTextNode(scenario.before));
+  if(phase==="accepted") editor.append(document.createTextNode(middle));
+  else if(scenario.repair){
+    const word=document.createElement("button");
+    word.className="repair";
+    word.textContent=scenario.raw;
+    word.setAttribute("aria-label","Edit "+scenario.raw);
+    word.onclick=()=>begin(selected);
+    editor.append(word);
+  } else if(scenario.raw){
+    const raw=document.createElement("span");
+    raw.className="raw";
+    raw.textContent=scenario.raw;
+    editor.append(raw);
+  }
+  const caret=document.createElement("span");
+  caret.className="caret";
+  caret.setAttribute("aria-hidden","true");
+  editor.append(caret);
+  if(scenario.ghost && phase==="model"){
+    const ghost=document.createElement("span");
+    ghost.className="ghost";
+    ghost.textContent=scenario.model[0];
+    editor.append(ghost);
+  }
+  editor.append(document.createTextNode(scenario.after));
+  el("space").toggleAttribute("data-available",scenario.ghost && phase==="model");
+}
+function offer(words){
+  buttons.forEach((button,i)=>{
+    const text=words[i];
+    button.textContent=text || "—";
+    button.disabled=!text;
+    button.dataset.choice=text || "";
+    if(text) button.title=text;
+    else button.removeAttribute("title");
+  });
+}
+function accept(text){
+  if(!text || phase==="accepted") return;
+  cancel();
+  middle=text;
+  setStatus("accepted","Candidate applied");
+  offer([]);
+  renderEditor();
+}
+function showModel(id){
+  if(id!==generation || phase!=="local") return;
+  if(pointerSlot!==null){
+    deferred=id;
+    return;
+  }
+  const scenario=cases[selected];
+  setStatus("model",scenario.delay+" ms · canned model result");
+  timeAt(scenario.delay);
+  offer(scenario.model);
+  renderEditor();
+}
+function begin(key){
+  cancel();
+  selected=key;
+  const scenario=cases[key], id=generation;
+  for(const button of tabs) button.setAttribute("aria-pressed",String(button.dataset.scenario===key));
+  setStatus("local","0 ms · local candidates");
+  el("hint").textContent=scenario.hint;
+  offer(scenario.local);
+  renderEditor();
+  timeAt(0);
+  const started=performance.now();
+  function tick(now){
+    if(id!==generation || phase!=="local") return;
+    timeAt(Math.min(scenario.delay,now-started));
+    frame=requestAnimationFrame(tick);
+  }
+  frame=requestAnimationFrame(tick);
+  timer=setTimeout(()=>showModel(id),scenario.delay);
+}
+buttons.forEach((button,i)=>{
+  button.onpointerdown=()=>{pointerSlot={index:i,text:button.dataset.choice};};
+  button.onclick=()=>accept(pointerSlot?.index===i ? pointerSlot.text : button.dataset.choice);
+});
+function release(){
+  const id=generation;
+  setTimeout(()=>{
+    if(id!==generation) return;
+    pointerSlot=null;
+    if(deferred!==null){
+      const next=deferred;
+      deferred=null;
+      showModel(next);
+    }
+  },0);
+}
+window.addEventListener("pointerup",release);
+window.addEventListener("pointercancel",release);
+const space=el("space");
+space.onpointerdown=event=>{
+  spaceX=event.clientX;
+  space.setPointerCapture(event.pointerId);
+};
+space.onpointerup=event=>{
+  if(spaceX!==null && event.clientX-spaceX>28 && cases[selected].ghost && phase==="model"){
+    accept(cases[selected].model[0]);
+  }
+  spaceX=null;
+};
+space.onpointercancel=()=>{spaceX=null;};
+space.onkeydown=event=>{
+  if(event.key==="ArrowRight" && cases[selected].ghost && phase==="model"){
+    event.preventDefault();
+    accept(cases[selected].model[0]);
+  }
+};
+tabs.forEach(button=>{button.onclick=()=>begin(button.dataset.scenario);});
+el("replay").onclick=()=>begin(selected);
+begin(selected);
+</script>
+</html>
