@@ -10,10 +10,11 @@ import android.widget.LinearLayout
 @SuppressLint("ViewConstructor")
 internal class TypingKeyboardView(
     context: Context,
-    state: KeyboardState,
+    private val state: KeyboardState,
     private val input: TypingInput,
     private val shapeWildcard: Boolean,
     private val toneHints: Boolean,
+    private val keyHints: Boolean,
     private val feedback: TypingFeedback,
     private val size: TypingPanelSize,
     private val isCurrent: () -> Boolean,
@@ -24,7 +25,7 @@ internal class TypingKeyboardView(
     private val rememberEmoji: (String) -> Unit,
 ) : LinearLayout(context) {
     private val popups = KeyboardKeyPopups(context)
-    private data class LetterKey(val key: Button, val letter: String, val tone: Char?)
+    private data class LetterKey(val key: Button, val letter: String, val secondary: String?, val tone: Char?)
     private val letters = mutableListOf<LetterKey>()
     private var shiftKey: Button? = null
     private val editor = state.editor
@@ -46,16 +47,13 @@ internal class TypingKeyboardView(
     }
 
     fun showShift(shift: Shift) {
-        for ((key, letter, tone) in letters) {
+        for ((key, letter, secondary, tone) in letters) {
             val latin = shift.letter(letter)
             val radical = CangjieKeys.radical(letter.first())
-            key.text = when {
-                shape -> smallKeyLabel(radical.toString(), latin)
-                tone != null -> smallKeyLabel(latin, tone.toString())
-                else -> latin
-            }
-            key.contentDescription = if (shape) cantonesePrefix(KeyboardDescriptions.radical(radical, latin), 1)
-                else KeyboardDescriptions.letter(latin, tone)
+            key.text = if (shape) smallKeyLabel(radical.toString(), latin) else latin
+            val label = if (shape) KeyboardDescriptions.radical(radical, latin) else KeyboardDescriptions.letter(latin, tone)
+            val description = if (secondary == null) label else "$label, swipe down for $secondary"
+            key.contentDescription = if (shape) cantonesePrefix(description, 1) else description
         }
         shiftKey?.apply {
             text = if (shift == Shift.LOCKED) "⇪" else "⇧"
@@ -86,6 +84,12 @@ internal class TypingKeyboardView(
     }
 
     private fun addLetters(editor: KeyboardEditor) {
+        if (size.number > 0) {
+            val digits = TouchKeyRow(context, size.number).apply {
+                for (digit in "1234567890") addKey(textKey(digit.toString()))
+            }
+            addView(digits, LayoutParams(-1, context.dp(size.number)))
+        }
         addRow(characterRow("qwertyuiop", topRow = true))
         addRow(characterRow("asdfghjkl", stagger = true))
         addRow(TouchKeyRow(context, size.row).apply {
@@ -101,7 +105,7 @@ internal class TypingKeyboardView(
             }
             shiftKey = shift
             addKey(shift, 3)
-            for (letter in "zxcvbnm") addKey(letterKey(letter, null))
+            for (letter in "zxcvbnm") addKey(letterKey(letter))
             addKey(backspace(), 3)
         })
         addView(context.row().apply {
@@ -194,20 +198,20 @@ internal class TypingKeyboardView(
 
     private fun characterRow(characters: String, topRow: Boolean = false, stagger: Boolean = false) =
         TouchKeyRow(context, size.row, stagger).apply {
-        for ((index, letter) in characters.withIndex()) {
-            addKey(letterKey(letter, if (topRow) "1234567890"[index] else null))
+            for (letter in characters) addKey(letterKey(letter, topRow))
         }
-    }
 
-    private fun letterKey(letter: Char, number: Char?): Button {
+    private fun letterKey(letter: Char, topRow: Boolean = false): Button {
         val lower = letter.toString()
-        val key = key(lower) { input.code(input.shift.letter(lower), letter = true) }
-        val tone = number?.takeIf { chinese && !shape && toneHints && it in '1'..'6' }
-        if (!size.compact && (shape || tone != null)) {
+        val secondary = editor?.let { SecondaryKeys.forLetter(letter, state.mode, it.kind) }
+        val tone = SecondaryKeys.toneDigit(secondary, state.chineseLayout.takeIf { chinese }, topRow)
+        val button = HintedLetterButton(context, secondary.takeIf { keyHints }, tone != null && toneHints)
+        val key = key(lower, button) { input.code(input.shift.letter(lower), letter = true) }
+        if (!size.compact && shape) {
             key.isSingleLine = false
             key.maxLines = 2
         }
-        letters.add(LetterKey(key, lower, tone))
+        letters.add(LetterKey(key, lower, secondary, tone.takeIf { toneHints }))
         val accents = if (showAccents) when (letter) {
             'a' -> "áàâäãå"
             'e' -> "éèêë"
@@ -216,17 +220,16 @@ internal class TypingKeyboardView(
             'u' -> "úùûü"
             else -> ""
         } else ""
-        popups.attach(
-            key,
-            alternatives = {
-                if (shape && letter == 'x' && shapeWildcard) listOf("*")
-                else listOfNotNull(number?.toString()) + accents.map { input.shift.letter(it.toString()) }
-            },
-            applySingleOnHold = chinese,
-        ) { option ->
+        popups.attach(key, secondary, alternatives = {
+            buildList {
+                secondary?.let(::add)
+                if (shape && letter == 'x' && shapeWildcard) add("*")
+                for (accent in accents) add(input.shift.letter(accent.toString()))
+            }
+        }) { option, flick ->
             if (isCurrent()) {
                 feedback.tap(key)
-                if (shape && option == "*" || chinese && !shape && number != null && number in '1'..'6' && input.isComposing) {
+                if (!flick && (shape && option == "*" || tone?.toString() == option && input.isComposing)) {
                     input.code(option, letter = false)
                 } else {
                     input.commit(option, letter = option.first().isLetter())
@@ -236,8 +239,8 @@ internal class TypingKeyboardView(
         return key
     }
 
-    private fun key(text: String, action: () -> Unit) =
-        context.control(text, context.brand.paper, context.brand.ink, context.brand.line) {}.apply {
+    private fun key(text: String, button: Button = Button(context), action: () -> Unit) =
+        context.control(text, context.brand.paper, context.brand.ink, context.brand.line, button = button) {}.apply {
             isSoundEffectsEnabled = false
             setOnClickListener {
                 if (isCurrent()) {
@@ -286,7 +289,7 @@ internal class TypingKeyboardView(
 
     private fun enterKey(editor: KeyboardEditor): Button {
         val action = editor.enter as? EnterCommand.Action
-        return key(action?.label ?: "↵", input::enter).apply {
+        return key(action?.label ?: "↵", action = input::enter).apply {
             contentDescription = action?.label ?: context.getString(R.string.keyboard_enter)
             ellipsize = android.text.TextUtils.TruncateAt.END
             fitSingleLine()

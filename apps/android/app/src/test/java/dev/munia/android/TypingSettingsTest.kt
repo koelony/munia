@@ -16,6 +16,8 @@ class TypingSettingsTest {
         assertFalse(settings.learning)
         assertFalse(settings.sound)
         assertTrue(settings.toneHints)
+        assertTrue(settings.keyHints)
+        assertFalse(settings.numberRow)
         assertTrue(settings.vibration)
     }
 
@@ -66,6 +68,12 @@ class TypingSettingsTest {
         assertEquals(setOf(TypingLayout.ENGLISH), invalid.enabled)
         assertEquals(5, invalid.generation)
         assertEquals(3, TypingSettings.restore(null, "QUICK", 3).generation)
+    }
+
+    @Test fun storedGestureDisplayPreferencesOverrideTheDefaults() {
+        val settings = fromPrefs(mapOf("typing_key_hints" to false, "typing_number_row" to true)).read()
+        assertFalse(settings.keyHints)
+        assertTrue(settings.numberRow)
     }
 
     private fun fromPrefs(values: Map<String, Any>): TypingPreferences {
