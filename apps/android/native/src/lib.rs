@@ -22,7 +22,7 @@ use jni::{
     sys::{jbyteArray, jlong, jstring},
 };
 use tokio::sync::Notify;
-use iroh::{Endpoint, EndpointId, SecretKey};
+use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey};
 
 const EXCEPTION: &str = "dev/munia/android/RelayException";
 
@@ -84,6 +84,18 @@ fn secret(env: &JNIEnv, seed: &JByteArray) -> Result<SecretKey, Failure> {
     Ok(SecretKey::from_bytes(&bytes))
 }
 
+/// The Kotlin parser provides canonical IPv4 sockets separated by commas.
+fn peer_addr(env: &mut JNIEnv, host: &JString, locators: &JString) -> Result<EndpointAddr, Failure> {
+    let host: EndpointId = String::from(env.get_string(host)?).parse()
+        .map_err(|error| Failure::new("invalid-pairing", error))?;
+    let mut peer = EndpointAddr::new(host);
+    for locator in String::from(env.get_string(locators)?).split(',') {
+        let addr: SocketAddr = locator.parse().map_err(|error| Failure::new("invalid-pairing", error))?;
+        peer = peer.with_ip_addr(addr);
+    }
+    Ok(peer)
+}
+
 #[unsafe(no_mangle)]
 extern "system" fn Java_dev_munia_android_RelayNative_init(
     mut env: JNIEnv,
@@ -134,20 +146,15 @@ extern "system" fn Java_dev_munia_android_RelayNative_open(
 ) -> jlong {
     guarded(&mut env, 0, |env| {
         let key = secret(env, &seed)?;
-        let host: EndpointId = String::from(env.get_string(&host)?)
-            .parse()
-            .map_err(|error| Failure::new("invalid-pairing", error))?;
-        let locator: SocketAddr = String::from(env.get_string(&locator)?)
-            .parse()
-            .map_err(|error| Failure::new("invalid-pairing", error))?;
+        let peer = peer_addr(env, &host, &locator)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(|error| Failure::new("internal", error))?;
-        let endpoint = runtime.block_on(speech::bind(key, locator))?;
+        let endpoint = runtime.block_on(speech::bind(key))?;
         let mut link = Link { runtime, endpoint: Some(endpoint), session: None };
         let endpoint = link.endpoint.as_ref().expect("endpoint is bound");
-        link.session = Some(link.runtime.block_on(speech::connect(endpoint, host, locator))?);
+        link.session = Some(link.runtime.block_on(speech::connect(endpoint, peer))?);
         Ok(Box::into_raw(Box::new(link)) as jlong)
     })
 }
@@ -245,12 +252,7 @@ extern "system" fn Java_dev_munia_android_RelayNative_pairOpen(
 ) -> jlong {
     guarded(&mut env, 0, |env| {
         let key = secret(env, &seed)?;
-        let host: EndpointId = String::from(env.get_string(&host)?)
-            .parse()
-            .map_err(|error| Failure::new("invalid-pairing", error))?;
-        let locator: SocketAddr = String::from(env.get_string(&locator)?)
-            .parse()
-            .map_err(|error| Failure::new("invalid-pairing", error))?;
+        let peer = peer_addr(env, &host, &locator)?;
         let request = env.convert_byte_array(&request)?;
         let notify = token as *const Notify;
         if notify.is_null() {
@@ -261,7 +263,7 @@ extern "system" fn Java_dev_munia_android_RelayNative_pairOpen(
             Arc::increment_strong_count(notify);
             Arc::from_raw(notify)
         };
-        let pairing = pair::open(cancel, key, host, locator, &request)?;
+        let pairing = pair::open(cancel, key, peer, &request)?;
         Ok(Box::into_raw(Box::new(pairing)) as jlong)
     })
 }

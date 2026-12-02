@@ -55,10 +55,18 @@ internal data class RelayCheck(val failure: RelayFailure?, val path: String)
 internal const val MAX_RELAY_JSON_LENGTH = 1024
 
 /** A paired Mac. [hostName] comes from a version 2 code and is only used for display. */
-internal data class RelayDevice(val locator: String, val hostEndpointId: String, val hostName: String? = null) {
+internal data class RelayDevice(
+    val locator: String,
+    val hostEndpointId: String,
+    val hostName: String? = null,
+    val extraLocators: List<String> = emptyList(),
+) {
+    val nativeLocators: String get() = (listOf(locator) + extraLocators).joinToString(",")
+
     /** Stored as version 1 data: the pairing token is never persisted. */
     fun toJson(): String = JSONObject()
         .put("version", 1).put("transport", "lan").put("locator", locator)
+        .apply { if (extraLocators.isNotEmpty()) put("extraLocators", org.json.JSONArray(extraLocators)) }
         .put("hostEndpointId", hostEndpointId).apply { hostName?.let { put("hostName", it) } }.toString()
 
     /** The name to show for this Mac. */
@@ -100,29 +108,24 @@ internal class RelayInvite(val device: RelayDevice, token: ByteArray?) {
 
         fun parse(text: String): RelayInvite {
             require(text.length <= MAX_RELAY_JSON_LENGTH) { "Desktop pairing data is too long." }
+            val extraLocators = mutableListOf<String>()
             val data = try {
-                readPairingFields(text)
+                readPairingFields(text, extraLocators)
             } catch (error: Exception) {
                 if (error !is IOException && error !is IllegalStateException) throw error
                 throw IllegalArgumentException("Use pairing details copied from Munia Desktop.")
             }
-            return fromFields(data)
+            return fromFields(data, extraLocators)
         }
 
         /** Validates fields already read from JSON; separate so it runs in JVM unit tests. */
-        internal fun fromFields(data: Map<String, String>): RelayInvite {
+        internal fun fromFields(data: Map<String, String>, extraLocators: List<String> = emptyList()): RelayInvite {
             val version = data["version"]
             require((version == "1" || version == "2") && data["transport"] == "lan") {
                 "This build accepts version 1 or 2 LAN pairing data."
             }
-            val locator = data["locator"].orEmpty()
-            val parts = address.matchEntire(locator)?.groupValues?.drop(1)?.map(String::toInt)
-                ?: throw IllegalArgumentException("Enter a private IPv4 address and UDP port.")
-            val (first, second, third, fourth, port) = parts
-            require(parts.take(4).all { it <= 255 } && port in 1..65535 &&
-                (first == 10 || first == 172 && second in 16..31 || first == 192 && second == 168)) {
-                "Enter a private IPv4 address and UDP port."
-            }
+            val locator = canonicalLocator(data["locator"].orEmpty())
+            val extras = extraLocators.map(::canonicalLocator).distinct().filter { it != locator }
             val endpointId = data["hostEndpointId"].orEmpty()
             require(pin.matches(endpointId)) { "The desktop Endpoint ID must contain 64 hexadecimal characters." }
             val hostName = data["hostName"]?.trim()?.also {
@@ -140,16 +143,39 @@ internal class RelayInvite(val device: RelayDevice, token: ByteArray?) {
                 }
                 bytes
             } else null
-            val device = RelayDevice("$first.$second.$third.$fourth:$port", endpointId.lowercase(), hostName)
+            val device = RelayDevice(locator, endpointId.lowercase(), hostName, extras)
             return RelayInvite(device, token).also { token?.fill(0) }
         }
 
-        private fun readPairingFields(text: String): Map<String, String> =
+        private fun canonicalLocator(locator: String): String {
+            val parts = address.matchEntire(locator)?.groupValues?.drop(1)?.map(String::toInt)
+                ?: throw IllegalArgumentException("Enter a private IPv4 address and UDP port.")
+            val (first, second, third, fourth, port) = parts
+            require(parts.take(4).all { it <= 255 } && port in 1..65535 &&
+                (first == 100 && second in 64..127 || first == 10 || first == 172 && second in 16..31 || first == 192 && second == 168)) {
+                "Enter a private IPv4 address and UDP port."
+            }
+            return "$first.$second.$third.$fourth:$port"
+        }
+
+        private fun readPairingFields(text: String, extras: MutableList<String>): Map<String, String> =
             JsonReader(StringReader(text)).use { reader ->
                 val fields = mutableMapOf<String, String>()
+                var sawExtras = false
                 reader.beginObject()
                 while (reader.hasNext()) {
                     val name = reader.nextName()
+                    if (name == "extraLocators") {
+                        check(!sawExtras)
+                        sawExtras = true
+                        reader.beginArray()
+                        while (reader.hasNext()) {
+                            check(reader.peek() == JsonToken.STRING)
+                            extras.add(reader.nextString())
+                        }
+                        reader.endArray()
+                        continue
+                    }
                     val type = when (name) {
                         "version" -> JsonToken.NUMBER
                         "transport", "locator", "hostEndpointId", "hostName", "pairingToken" -> JsonToken.STRING

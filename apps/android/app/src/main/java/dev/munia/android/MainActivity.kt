@@ -817,7 +817,12 @@ class MainActivity : Activity() {
         val failure = check?.failure
         status.text = when {
             check == null -> "Saved · not tested yet"
-            failure == null -> "Connected · this phone is approved (${if (check.path == "relay") "relay" else "direct LAN"})"
+            failure == null && check.path == "tailscale" -> "Connected via Tailscale · this phone is approved"
+            failure == null -> "Connected · this phone is approved" + when (check.path) {
+                "relay" -> " (relay)"
+                "direct" -> " (direct LAN)"
+                else -> ""
+            }
             else -> "${failure.title()}\n${failure.advice(device.locator)}"
         }
         status.setTextColor(when {
@@ -933,7 +938,7 @@ class MainActivity : Activity() {
                 if (session.flow.state == PairingState.Approved && !session.preview) {
                     MuniaLog.i("Pairing approved: saved Mac ${MuniaLog.short(session.invite.device.hostEndpointId)}; Dictate uses Relay")
                     setup.relay = session.invite.device
-                    setup.relayCheck = RelayCheck(null, "direct")
+                    setup.relayCheck = RelayCheck(null, "unknown")
                     speechTab = SpeechBackend.RELAY
                     pairingTick.postDelayed({ if (pairing === session) display(Screen.SPEECH) }, 1500)
                 }
