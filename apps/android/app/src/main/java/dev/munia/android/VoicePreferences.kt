@@ -2,6 +2,8 @@ package dev.munia.android
 
 import android.content.Context
 import android.content.res.Configuration
+import java.text.Normalizer
+import java.util.Locale
 
 internal enum class Appearance(val title: String, val night: Int) {
     SYSTEM("System", Configuration.UI_MODE_NIGHT_UNDEFINED),
@@ -16,6 +18,15 @@ internal enum class TranslationLanguage(val tag: String, val title: String) {
     THAI("th", "Thai"), INDONESIAN("id", "Indonesian"), SPANISH("es", "Spanish"),
     FRENCH("fr", "French"), GERMAN("de", "German"), ITALIAN("it", "Italian"),
     PORTUGUESE("pt", "Portuguese"), ARABIC("ar", "Arabic"), HINDI("hi", "Hindi"),
+}
+
+private val accents = Regex("\\p{M}+")
+private fun searchKey(value: String) = Normalizer.normalize(value, Normalizer.Form.NFKD)
+    .replace(accents, "").lowercase(Locale.ROOT).trim()
+
+internal fun filterLanguages(languages: List<TranslationLanguage>, query: String): List<TranslationLanguage> {
+    val key = searchKey(query)
+    return languages.filter { key in searchKey(it.title) || key in searchKey(it.tag) }
 }
 
 internal class VoicePreferences(context: Context) {
