@@ -15,7 +15,7 @@ use std::{
 use anyhow::{anyhow, ensure, Context, Result};
 use koel_connect::{ApprovedClients, EndpointId, HandlerError, Host, Node, SecretKey, Transport};
 use serde::{Deserialize, Serialize};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use tokio::sync::Mutex;
 
 use crate::{
@@ -402,7 +402,7 @@ pub async fn init(app: &tauri::AppHandle, data_dir: PathBuf, config: &AppConfig)
             tokio::time::sleep(Duration::from_secs(30)).await;
             let relay = app.state::<RelayHost>();
             if relay.runtime.lock().await.settings.enabled == Some(true) {
-                let _ = update_tailnet(&relay, &app.state::<ConfigManager>(), None).await;
+                refresh_network(&app).await;
             }
         }
     });
@@ -413,6 +413,16 @@ pub fn stop(app: &tauri::AppHandle) {
         tauri::async_runtime::block_on(async {
             let _ = relay.runtime.lock().await.stop().await;
         });
+    }
+}
+
+pub async fn refresh_network(app: &tauri::AppHandle) {
+    let relay = app.state::<RelayHost>();
+    if update_tailnet(&relay, &app.state::<ConfigManager>(), None)
+        .await
+        .is_ok()
+    {
+        let _ = app.emit("relay-pairing-changed", ());
     }
 }
 

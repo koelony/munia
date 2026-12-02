@@ -212,14 +212,9 @@ export function RelayPage() {
           return refreshRelayPairing()
         })
     }
-    const focus = () => sync(() => refreshRelayNetwork())
-    window.addEventListener('focus', focus)
-    const timer = window.setInterval(() => sync(getRelayStatus), 30_000)
     void subscription.then(load, load)
     return () => {
       active = false
-      window.removeEventListener('focus', focus)
-      window.clearInterval(timer)
       void subscription.then(
         (unlisten) => unlisten(),
         () => {},
