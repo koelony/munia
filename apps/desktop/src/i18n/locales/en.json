@@ -1,5 +1,7 @@
 {
   "relay": {
+    "tailnet": "Allow connections over Tailscale",
+    "noTailnet": "Tailscale not detected. Connect this Mac to your tailnet.",
     "subtitle": "Use this Mac’s selected Speech preset from another device.",
     "host": "Relay Host",
     "lanSocket": "Mac Wi-Fi address and UDP port",

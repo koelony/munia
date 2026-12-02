@@ -1783,6 +1783,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             #[cfg(feature = "relay-dev")]
+            relay_host::refresh_relay_network,
+            #[cfg(feature = "relay-dev")]
             relay_host::relay_status,
             #[cfg(feature = "relay-dev")]
             relay_host::set_relay_enabled,

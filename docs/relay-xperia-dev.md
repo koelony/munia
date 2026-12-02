@@ -196,3 +196,9 @@ the exact configuration bytes used by the copy action.
   uploading any audio.
 - The Dev bundle build, ad-hoc signature verification, formatting check and both
   WAV validation tests passed.
+
+With **Allow connections over Tailscale** enabled and a local tailnet address detected,
+the UDP socket listens on all IPv4 interfaces. Only authenticated, allowlisted endpoints
+are admitted to speech and translation. Pairing still requires the token and host approval.
+The QR retains the primary Wi-Fi locator and adds the Tailscale address in the optional
+`extraLocators` array. Older clients use Wi-Fi.

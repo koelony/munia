@@ -1,5 +1,7 @@
 {
   "relay": {
+    "tailnet": "Permitir conexiones por Tailscale",
+    "noTailnet": "No se ha detectado Tailscale. Conecta este Mac a tu red Tailscale.",
     "subtitle": "Usa el perfil de reconocimiento de voz seleccionado en este Mac desde otro dispositivo.",
     "host": "Host de Relay",
     "lanSocket": "Dirección Wi-Fi y puerto UDP del Mac",

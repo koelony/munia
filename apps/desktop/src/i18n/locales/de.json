@@ -1,5 +1,7 @@
 {
   "relay": {
+    "tailnet": "Verbindungen über Tailscale erlauben",
+    "noTailnet": "Tailscale nicht erkannt. Verbinde diesen Mac mit deinem Tailnet.",
     "subtitle": "Nutze das ausgewählte Spracherkennungsprofil dieses Macs von einem anderen Gerät aus.",
     "host": "Relay-Host",
     "lanSocket": "WLAN-Adresse und UDP-Port des Macs",
