@@ -28,7 +28,7 @@ export interface PermissionsState {
   errors: Record<PermissionId, string | null>
   /** Rows whose Grant is running (a macOS prompt may be open). */
   busy: Record<PermissionId, boolean>
-  allGranted: boolean
+  canContinue: boolean
   grant: (id: PermissionId) => Promise<void>
   refresh: () => Promise<void>
 }
@@ -163,7 +163,10 @@ export function usePermissions(active: boolean): PermissionsState {
     [refresh],
   )
 
-  const allGranted = ids.every((id) => statuses[id] === 'granted')
+  // The next Windows step starts the level meter, which can establish consent on first use.
+  const canContinue = isWindowsPlatform()
+    ? statuses.microphone !== 'denied'
+    : ids.every((id) => statuses[id] === 'granted')
 
-  return { statuses, errors, busy, allGranted, grant, refresh }
+  return { statuses, errors, busy, canContinue, grant, refresh }
 }

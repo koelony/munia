@@ -152,7 +152,10 @@ impl AudioCaptureHandle {
                 *failed_state
                     .lock()
                     .unwrap_or_else(|error| error.into_inner()) = CaptureState::Idle;
-                startup_notifier.failed(e.to_string());
+                let message = e.to_string();
+                #[cfg(target_os = "windows")]
+                crate::commands::permissions::MICROPHONE_ACCESS.note_error(&message);
+                startup_notifier.failed(message);
                 tracing::error!("Audio capture thread error: {}", e);
             }
         });
@@ -450,14 +453,17 @@ fn run_capture(
             }
         },
         |err| {
+            #[cfg(target_os = "windows")]
+            crate::commands::permissions::MICROPHONE_ACCESS.note_error(&err.to_string());
             tracing::error!("Audio capture error: {}", err);
         },
         None,
     )?;
 
-    stream.play()?;
     #[cfg(target_os = "windows")]
-    crate::commands::permissions::note_microphone_opened();
+    crate::commands::permissions::MICROPHONE_ACCESS.start_stream(|| stream.play())?;
+    #[cfg(not(target_os = "windows"))]
+    stream.play()?;
     let capture_ready_at = crate::recording_deadline::CaptureReadyAt::now();
     *state.lock().unwrap_or_else(|e| e.into_inner()) = CaptureState::Recording;
     startup_notifier.ready(CaptureReady {

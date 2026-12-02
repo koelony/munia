@@ -70,18 +70,6 @@ vi.mock('../OnboardingLayout', () => ({
   ),
 }))
 
-const permissionsState = { allGranted: false }
-vi.mock('../usePermissions', () => ({
-  usePermissions: () => ({
-    statuses: {},
-    errors: {},
-    busy: {},
-    allGranted: permissionsState.allGranted,
-    grant: vi.fn(),
-    refresh: vi.fn(),
-  }),
-}))
-
 vi.mock('../WelcomeStep', () => ({
   WelcomeStep: ({ onSkip }: { onSkip: () => void }) => (
     <div>
@@ -176,7 +164,10 @@ function goToStep(step: number) {
 beforeEach(() => {
   useAppStore.setState(useAppStore.getInitialState())
   vi.clearAllMocks()
-  permissionsState.allGranted = false
+  vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel')
+  vi.mocked(tauri.getMicrophonePermission).mockResolvedValue('not_determined')
+  vi.mocked(tauri.getAutomationPermission).mockResolvedValue('granted')
+  vi.mocked(tauri.checkAccessibilityPermission).mockResolvedValue(true)
   vi.mocked(tauri.getConfig).mockResolvedValue(useAppStore.getState().config)
   vi.mocked(tauri.updateConfig).mockResolvedValue(undefined)
   vi.mocked(tauri.saveOnboardingCompleted).mockResolvedValue(undefined)
@@ -184,7 +175,10 @@ beforeEach(() => {
   window.location.hash = '#/settings'
 })
 
-afterEach(() => cleanup())
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
 
 describe('Onboarding flow', () => {
   it('has the six setup steps (web search optional), then a setup page and two exercise pages per shortcut', () => {
@@ -234,13 +228,23 @@ describe('Onboarding flow', () => {
     await waitFor(() => expect(useAppStore.getState().config.input_device).toBe('USB Mic'))
   })
 
-  it('unlocks Next on the welcome step only when all permissions are granted', () => {
-    const { rerender } = render(<Onboarding />)
-    expect(layout()).toHaveAttribute('data-can-next', 'false')
-
-    permissionsState.allGranted = true
-    rerender(<Onboarding />)
-    expect(layout()).toHaveAttribute('data-can-next', 'true')
+  it.each([
+    ['Win32', 'not_determined', true],
+    ['Win32', 'granted', true],
+    ['Win32', 'denied', false],
+    ['MacIntel', 'not_determined', false],
+    ['MacIntel', 'granted', true],
+    ['MacIntel', 'denied', false],
+  ] as const)('gates Next on %s with microphone %s', async (platform, status, enabled) => {
+    vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue(platform)
+    vi.mocked(tauri.getMicrophonePermission).mockResolvedValue(status)
+    await act(async () => {
+      render(<Onboarding />)
+    })
+    const next = screen.getByRole('button', { name: 'Next' })
+    expect(next).toHaveProperty('disabled', !enabled)
+    fireEvent.click(next)
+    await waitFor(() => expect(useAppStore.getState().onboardingStep).toBe(enabled ? 1 : 0))
   })
 
   it('"Skip for now" moves on without the permissions', async () => {

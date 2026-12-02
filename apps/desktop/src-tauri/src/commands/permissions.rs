@@ -218,7 +218,7 @@ mod win {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use std::ptr;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
     use windows_sys::Win32::Foundation::ERROR_SUCCESS;
     use windows_sys::Win32::System::Registry::{
         RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_QWORD,
@@ -229,10 +229,62 @@ mod win {
     const CONSENT_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
     const NONPACKAGED_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged";
 
-    static OPENED_MICROPHONE: AtomicBool = AtomicBool::new(false);
+    // Shared by the level meter and every recording mode. CPAL queues WASAPI Start,
+    // so its asynchronous privacy error must take precedence over a successful enqueue.
+    pub(crate) struct MicrophoneAccess(Mutex<PermissionStatus>);
+    pub(crate) static MICROPHONE_ACCESS: MicrophoneAccess =
+        MicrophoneAccess(Mutex::new(PermissionStatus::NotDetermined));
 
-    pub(super) fn note_microphone_opened() {
-        OPENED_MICROPHONE.store(true, Ordering::Relaxed);
+    impl MicrophoneAccess {
+        pub(crate) fn start_stream(
+            &self,
+            play: impl FnOnce() -> Result<(), cpal::PlayStreamError>,
+        ) -> Result<(), cpal::PlayStreamError> {
+            let mut observed = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            play()?;
+            *observed = PermissionStatus::Granted;
+            Ok(())
+        }
+
+        pub(crate) fn note_error(&self, message: &str) {
+            // CPAL 0.15 formats WASAPI failures with either windows::Error or
+            // io::Error. Both preserve the code even when the message is localized.
+            let message = message.to_ascii_lowercase();
+            let denied = [
+                "0x80070005", // E_ACCESSDENIED
+                "(os error -2147024891)",
+                "(os error 5)",
+                "0x800704ec", // HRESULT_FROM_WIN32(ERROR_ACCESS_DISABLED_BY_POLICY)
+                "(os error -2147023636)",
+                "(os error 1260)",
+            ]
+            .iter()
+            .any(|code| message.contains(code));
+            if denied {
+                *self.0.lock().unwrap_or_else(|e| e.into_inner()) = PermissionStatus::Denied;
+            }
+        }
+
+        fn status(&self, consent: PermissionStatus) -> PermissionStatus {
+            let mut observed = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            if consent == PermissionStatus::Denied {
+                // A live policy block supersedes older access. Re-read it on each poll so
+                // changing Windows Settings can unblock Welcome in the same session.
+                *observed = PermissionStatus::NotDetermined;
+                PermissionStatus::Denied
+            } else if *observed == PermissionStatus::NotDetermined {
+                consent
+            } else {
+                *observed
+            }
+        }
+
+        fn retry_if_denied(&self) {
+            let mut observed = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            if *observed == PermissionStatus::Denied {
+                *observed = PermissionStatus::NotDetermined;
+            }
+        }
     }
 
     pub(super) fn microphone_status() -> PermissionStatus {
@@ -248,14 +300,14 @@ mod win {
         let application = app_key
             .as_deref()
             .and_then(|key| crate::platform::read_reg_sz(HKEY_CURRENT_USER, key, "Value"));
-        super::microphone_status_from_consent_values(
+        let consent = super::microphone_status_from_consent_values(
             machine.as_deref(),
             user.as_deref(),
             desktop.as_deref(),
             application.as_deref(),
-            OPENED_MICROPHONE.load(Ordering::Relaxed)
-                || app_key.as_deref().is_some_and(has_microphone_activity),
-        )
+            app_key.as_deref().is_some_and(has_microphone_activity),
+        );
+        MICROPHONE_ACCESS.status(consent)
     }
 
     fn has_microphone_activity(key: &str) -> bool {
@@ -300,6 +352,9 @@ mod win {
             )
         };
         if (rc as isize) > 32 {
+            // Allow a new attempt after visiting Settings even if WASAPI denied access
+            // without publishing a corresponding consent entry.
+            MICROPHONE_ACCESS.retry_if_denied();
             Ok(())
         } else {
             Err(format!(
@@ -308,12 +363,42 @@ mod win {
             ))
         }
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use PermissionStatus::{Denied, Granted, NotDetermined};
+
+        #[test]
+        fn level_meter_and_recording_report_stream_access() {
+            let access = MicrophoneAccess(Mutex::new(NotDetermined));
+            assert_eq!(access.status(NotDetermined), NotDetermined);
+            assert!(access
+                .start_stream(|| Err(cpal::PlayStreamError::DeviceNotAvailable))
+                .is_err());
+            access.note_error("device unavailable");
+            assert_eq!(access.status(NotDetermined), NotDetermined);
+            access.start_stream(|| Ok(())).unwrap();
+            assert_eq!(access.status(NotDetermined), Granted);
+            for error in [
+                "Zugriff verweigert (0x80070005)".to_string(),
+                std::io::Error::from_raw_os_error(0x80070005_u32 as i32).to_string(),
+                "Blocked by policy (0x800704EC)".to_string(),
+            ] {
+                access.note_error(&error);
+                assert_eq!(access.status(Granted), Denied);
+                access.retry_if_denied();
+                assert_eq!(access.status(NotDetermined), NotDetermined);
+            }
+            access.start_stream(|| Ok(())).unwrap();
+            assert_eq!(access.status(Denied), Denied);
+            assert_eq!(access.status(NotDetermined), NotDetermined);
+        }
+    }
 }
 
 #[cfg(target_os = "windows")]
-pub(crate) fn note_microphone_opened() {
-    win::note_microphone_opened();
-}
+pub(crate) use win::MICROPHONE_ACCESS;
 
 /// Current Microphone permission, without prompting.
 #[tauri::command]

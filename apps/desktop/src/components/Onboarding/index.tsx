@@ -113,7 +113,7 @@ export function Onboarding() {
     if (page) return page.kind === 'setup' ? setupDone : exerciseDone
     switch (step) {
       case 0:
-        return permissions.allGranted
+        return permissions.canContinue
       case 1:
         return true // a device is always chosen; "System default" counts
       case LANGUAGES_STEP:
