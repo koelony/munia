@@ -10,7 +10,9 @@ Candidates announce their rank and the total count with the same positions in
 the strip and grid. Shift exposes the current case state. The pinned literal
 key uses a polite live region for changes to the composing text.
 
-Keys are 48 dp high. Footer actions use 48 dp of horizontal space where they
+Portrait rows have a 52 dp touch pitch by default, with 44 dp key faces. Short and
+Tall use 48 and 58 dp respectively. Adjacent touch cells share a boundary inside
+the visible gap, including at the staggered row edges. Footer actions use 48 dp of horizontal space where they
 fit. At 320 dp, the six-key URL footer starts at 46 dp per key before spare
 space is distributed. Dense letter and symbol rows divide the width among
 their columns, so individual keys in those rows are narrower. Long literal
@@ -25,8 +27,9 @@ check uses a 320 dp screen and Android font scale 1.3. A physical-device
 pass is needed to measure comfort during sustained one-handed use.
 [Android accessibility guidance](https://developer.android.com/guide/topics/ui/accessibility/apps)
 
-In landscape, the touch keyboard budgets the toolbar, composition strip and
-keys together at about 45% of screen height. The expanded candidate grid
-scrolls within the allotted key area. Vertical touch targets are shorter on
-these layouts. Tone and radical hints fit on a single line, while accessibility
-labels retain their full meaning.
+In landscape, the keyboard surface spans the window. Insets are applied once
+for the actual cutout and navigation areas. The remaining band below the keys
+houses Android's IME navigation controls. The toolbar uses 32 dp so letter rows
+can reach about 39–42 dp on the reference emulator. Five-row pads can use
+shorter rows. The expanded candidate grid scrolls within the height of the key
+area. Radical labels fit on a single line in landscape.

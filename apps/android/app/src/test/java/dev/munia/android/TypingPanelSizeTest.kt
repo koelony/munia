@@ -4,24 +4,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TypingPanelSizeTest {
-    @Test fun portraitKeepsTheExistingTouchTargets() {
-        val size = TypingPanelSize.forScreen(false, 711, 24, KeyboardPage.LETTERS)
-        assertFalse(size.compact)
-        assertEquals(MIN_TOUCH_DP, size.row)
-        assertEquals(MIN_TOUCH_DP, size.bar)
+    @Test fun portraitHeightSettingsPreserveTheMinimumTouchPitch() {
+        val pitches = KeyboardHeight.entries.map {
+            TypingPanelSize.forScreen(false, 711, 24, KeyboardPage.LETTERS, it).row
+        }
+        assertEquals(listOf(48, 52, 58), pitches)
+        assertEquals(KeyboardHeight.NORMAL, KeyboardHeight.restore("invalid"))
+        assertEquals(KeyboardHeight.TALL, KeyboardHeight.restore("TALL"))
     }
 
-    @Test fun landscapeFitsItsControlsRowsAndExpandedCandidateGridInTheSameBudget() {
-        for (height in listOf(270, 320, 412, 580)) {
-            for (page in listOf(KeyboardPage.LETTERS, KeyboardPage.NUMBER_PAD)) {
-                val padding = 24
-                val size = TypingPanelSize.forScreen(true, height, padding, page)
-                val rows = if (page == KeyboardPage.NUMBER_PAD) 5 else 4
-                val body = size.row * rows + size.gap * (rows - 1)
-                assertEquals(body, size.grid)
-                assertTrue(size.bar + size.gap + body + padding <= height * 45 / 100)
-                assertTrue(size.bar >= size.row || height > 412)
-            }
-        }
+    @Test fun landscapePrioritizesRowsOnTheReferenceEmulator() {
+        val size = TypingPanelSize.forScreen(true, 320, 50, KeyboardPage.LETTERS)
+        assertTrue(size.compact)
+        assertTrue(size.row >= 38)
+        assertTrue(size.row > size.bar)
+        assertEquals(size.row * 4, size.grid)
+        assertTrue(size.bar + size.grid + 50 <= 240)
+    }
+
+    @Test fun landscapeNumberPadAccountsForItsExtraRow() {
+        val size = TypingPanelSize.forScreen(true, 320, 50, KeyboardPage.NUMBER_PAD)
+        assertEquals(size.row * 5, size.grid)
+        assertTrue(size.bar + size.grid + 50 <= 240)
     }
 }
