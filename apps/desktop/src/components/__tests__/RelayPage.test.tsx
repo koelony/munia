@@ -1,9 +1,11 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import * as relay from '../../lib/relay'
 import { translate } from '../../test-utils/i18nMock'
 import { RelayPage } from '../RelayPage'
+
+afterEach(cleanup)
 
 vi.mock('../../lib/relay')
 vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({ writeText: vi.fn() }))
@@ -87,4 +89,27 @@ it('lists paired device metadata and removes an approved device', async () => {
   expect(
     await screen.findByText('Scan the QR code on your phone and approve the request here.'),
   ).toBeInTheDocument()
+})
+
+it.each([
+  [null, false, 'Without Tailscale', true],
+  [{ ip: '100.64.0.10', dns: null }, false, 'Turn on to connect', false],
+  [{ ip: '100.64.0.10', dns: null }, true, 'Your phone also needs Tailscale', false],
+] as const)('explains the available route', async (tailscale, allowTailscale, hint, download) => {
+  vi.mocked(relay.refreshRelayPairing).mockResolvedValue({
+    tailscale,
+    allowTailscale,
+    running: false,
+    bind: null,
+    error: null,
+    approvedDevices: [],
+    connectionConfig: null,
+    pairingConfig: null,
+    pairingExpiresInMs: null,
+  })
+  vi.mocked(relay.onRelayPairingChanged).mockResolvedValue(() => {})
+  render(<RelayPage />)
+  await screen.findByText('Off')
+  await screen.findByText(new RegExp(hint))
+  expect(!!screen.queryByRole('button', { name: 'Get Tailscale' })).toBe(download)
 })

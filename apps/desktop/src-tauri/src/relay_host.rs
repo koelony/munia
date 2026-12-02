@@ -133,7 +133,7 @@ struct PairingConfig<'a> {
 
 struct Runtime {
     settings: Settings,
-    tailscale: Option<Tailnet>,
+    tailscale: tokio::sync::watch::Sender<Option<Tailnet>>,
     admitted: ApprovedClients,
     pairing: Arc<pairing::Pairing>,
     readable: bool,
@@ -142,9 +142,10 @@ struct Runtime {
 }
 
 impl Runtime {
-    fn tailnet(&self) -> Option<&Tailnet> {
+    fn tailnet(&self) -> Option<Tailnet> {
         self.tailscale
-            .as_ref()
+            .borrow()
+            .clone()
             .filter(|_| self.settings.allow_tailscale.unwrap_or(true))
     }
 
@@ -213,7 +214,7 @@ impl Runtime {
             });
         Status {
             running: self.host.is_some(),
-            tailscale: self.tailscale.clone(),
+            tailscale: self.tailscale.borrow().clone(),
             allow_tailscale: self.tailnet().is_some(),
             error: self.error.clone(),
             bind: self.settings.bind,
@@ -239,6 +240,7 @@ impl Runtime {
             data_dir,
             &self.settings,
             self.tailnet().is_some(),
+            self.tailscale.subscribe(),
             config,
             self.admitted.clone(),
             self.pairing.clone(),
@@ -272,7 +274,7 @@ impl RelayHost {
             settings_file,
             runtime: Mutex::new(Runtime {
                 settings,
-                tailscale: None,
+                tailscale: tokio::sync::watch::channel(None).0,
                 admitted,
                 pairing: Arc::new(pairing::Pairing::new(app)),
                 readable,
@@ -310,6 +312,7 @@ impl RelayHost {
                 &self.data_dir,
                 &next,
                 runtime.tailnet().is_some(),
+                runtime.tailscale.subscribe(),
                 config,
                 runtime.admitted.clone(),
                 runtime.pairing.clone(),
@@ -390,7 +393,7 @@ pub async fn init(app: &tauri::AppHandle, data_dir: PathBuf, config: &AppConfig)
     let relay = RelayHost::new(data_dir, Some(app.clone()));
     {
         let mut runtime = relay.runtime.lock().await;
-        runtime.tailscale = tailscale::detect().await;
+        runtime.tailscale.send_replace(tailscale::detect().await);
         if runtime.settings.enabled == Some(true) {
             runtime.start(&relay.data_dir, config).await;
         }
@@ -432,16 +435,24 @@ async fn update_tailnet(
     choice: Option<bool>,
 ) -> Result<Status, String> {
     let mut rt = relay.runtime.lock().await;
-    let previous = rt.tailnet().is_some();
     let detected = tailscale::detect().await;
+    apply_network(relay, &mut rt, detected, choice, async {
+        manager.load().await.map_err(|e| e.to_string())
+    })
+    .await
+}
+
+async fn apply_network(
+    relay: &RelayHost,
+    rt: &mut Runtime,
+    detected: Option<Tailnet>,
+    choice: Option<bool>,
+    config: impl std::future::Future<Output = Result<AppConfig, String>>,
+) -> Result<Status, String> {
+    let previous = rt.tailnet().is_some();
     let next_active = detected.is_some() && choice.or(rt.settings.allow_tailscale).unwrap_or(true);
     let restart =
         rt.settings.enabled == Some(true) && (previous != next_active || rt.host.is_none());
-    let config = if restart {
-        Some(manager.load().await.map_err(|e| e.to_string())?)
-    } else {
-        None
-    };
     if let Some(choice) = choice {
         if !rt.readable {
             return Err("Could not read the saved Relay settings".into());
@@ -451,10 +462,13 @@ async fn update_tailnet(
         next.save(&relay.settings_file).map_err(|e| e.to_string())?;
         rt.settings = next;
     }
-    rt.tailscale = detected;
-    if let Some(config) = config {
+    rt.tailscale.send_replace(detected);
+    if restart {
         rt.stop().await.map_err(|e| e.to_string())?;
-        rt.start(&relay.data_dir, &config).await;
+        match config.await {
+            Ok(config) => rt.start(&relay.data_dir, &config).await,
+            Err(error) => rt.error = Some(error),
+        }
         if rt.host.is_some() {
             rt.pairing.refresh();
         }
@@ -599,6 +613,7 @@ fn load_or_create_identity(path: &Path) -> Result<SecretKey> {
 }
 
 enum Request<'a> {
+    Locators,
     Speech(&'a [u8]),
     Translate { text: String, target: String },
 }
@@ -611,35 +626,33 @@ fn parse_request(payload: &[u8]) -> Result<Request<'_>, HandlerError> {
     }
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
-    struct Translation {
-        v: u8,
-        kind: String,
-        text: String,
-        target: String,
+    #[serde(tag = "kind", rename_all = "lowercase")]
+    enum Message {
+        Locators { v: u8 },
+        Translate { v: u8, text: String, target: String },
     }
     if payload.len() > 1024 * 1024 {
         return Err(HandlerError);
     }
-    let req: Translation = serde_json::from_slice(payload).map_err(|_| HandlerError)?;
-    if req.v != 1 || req.kind != "translate" || req.text.trim().is_empty() {
-        return Err(HandlerError);
-    }
-    let target = crate::storage::normalize_translation_code(match req.target.as_str() {
+    let (text, target) = match serde_json::from_slice(payload).map_err(|_| HandlerError)? {
+        Message::Locators { v: 1 } => return Ok(Request::Locators),
+        Message::Translate { v: 1, text, target } if !text.trim().is_empty() => (text, target),
+        _ => return Err(HandlerError),
+    };
+    let target = crate::storage::normalize_translation_code(match target.as_str() {
         "yue-Hant-HK" => "zh-Hant-HK",
         "zh-Hant" => "zh-Hant-TW",
         code => code,
     })
     .ok_or(HandlerError)?;
-    Ok(Request::Translate {
-        text: req.text,
-        target,
-    })
+    Ok(Request::Translate { text, target })
 }
 
 async fn bind_host(
     data_dir: &Path,
     settings: &Settings,
     wildcard: bool,
+    tailnet: tokio::sync::watch::Receiver<Option<Tailnet>>,
     config: &AppConfig,
     admitted: ApprovedClients,
     pairing: Arc<pairing::Pairing>,
@@ -647,7 +660,8 @@ async fn bind_host(
     let bind = settings
         .bind
         .context("Enter the Mac’s Wi-Fi IPv4 address and UDP port")?;
-    let bind = listener_address(bind, wildcard)?;
+    let primary = bind;
+    let bind = listener_address(primary, wildcard)?;
     let identity = settings
         .identity
         .clone()
@@ -681,6 +695,7 @@ async fn bind_host(
     let stt_config = Arc::new(stt_config);
     let inference = Arc::new(tokio::sync::Semaphore::new(1));
     let jobs = Arc::new(tokio::sync::Semaphore::new(CHUNK_JOB_LIMIT));
+    let host_id = node.addr().id;
     let router = pairing::Router {
         host: node.addr().id,
         pairing,
@@ -689,6 +704,7 @@ async fn bind_host(
     let store = Arc::new(crate::llm::language_library::store::LibraryStore::in_app_data(data_dir));
     let admission = Arc::clone(&admitted);
     let host = node.serve_with_pairing(admitted, router, move |peer, wav| {
+        let tailnet = tailnet.clone();
         let admission = Arc::clone(&admission);
         let config = config.clone();
         let store = store.clone();
@@ -706,6 +722,12 @@ async fn bind_host(
                 return Err(HandlerError);
             }
             let pcm = match request {
+                Request::Locators => {
+                    let extra_locators = tailnet.borrow().as_ref().filter(|_| wildcard)
+                        .map(|net| SocketAddr::new(net.ip.into(), primary.port())).into_iter().collect();
+                    return serde_json::to_vec(&ConnectionConfig { version: 1, transport: "lan", locator: primary,
+                        extra_locators, host_endpoint_id: host_id.to_string() }).map_err(|_| HandlerError);
+                }
                 Request::Speech(pcm) => pcm,
                 Request::Translate { text, target } => {
                     return tokio::time::timeout(SPEECH_JOB_TIMEOUT, crate::pipeline::relay_translate(&config, &store, client, &text, target))
@@ -796,10 +818,10 @@ mod tests {
         let primary = "192.168.1.20:42179".parse().unwrap();
         let mut rt = relay.runtime.lock().await;
         assert!(rt.tailnet().is_none());
-        rt.tailscale = Some(Tailnet {
+        rt.tailscale.send_replace(Some(Tailnet {
             ip: "100.64.0.10".parse().unwrap(),
             dns: None,
-        });
+        }));
         assert!(rt.status().allow_tailscale);
         assert_eq!(
             listener_address(primary, true).unwrap().to_string(),
@@ -890,7 +912,12 @@ mod tests {
                 ip: ip.parse().unwrap(),
                 dns: None,
             });
-        relay.runtime.lock().await.tailscale = tailnet.clone();
+        relay
+            .runtime
+            .lock()
+            .await
+            .tailscale
+            .send_replace(tailnet.clone());
         let first = relay
             .set_enabled(true, bind.to_string(), &config)
             .await
@@ -952,7 +979,56 @@ mod tests {
             Some(payload.as_str())
         );
 
+        // Installation, explicit opt-out, disconnect, reconnect and address rotation.
+        let sample = |last| {
+            Some(Tailnet {
+                ip: Ipv4Addr::new(100, 64, 0, last),
+                dns: None,
+            })
+        };
+        for (detected, choice, expected) in [
+            (None, None, None),
+            (sample(10), None, Some(10)),
+            (sample(10), Some(false), None),
+            (None, None, None),
+            (sample(11), None, None),
+            (sample(11), Some(true), Some(11)),
+            (sample(12), None, Some(12)),
+            (None, None, None),
+        ] {
+            let mut rt = relay.runtime.lock().await;
+            let state = apply_network(&relay, &mut rt, detected, choice, async {
+                Ok(config.clone())
+            })
+            .await
+            .unwrap();
+            assert!(state.running, "{:?}", state.error);
+            assert!(rt.admitted.read().unwrap().contains(&client_id));
+            let offer: serde_json::Value =
+                serde_json::from_str(&state.pairing_config.unwrap()).unwrap();
+            assert_eq!(
+                offer["extraLocators"][0].as_str().map(str::to_owned),
+                expected.map(|last| format!("100.64.0.{last}:{}", bind.port()))
+            );
+            assert_eq!(state.allow_tailscale, expected.is_some());
+        }
+        {
+            let mut rt = relay.runtime.lock().await;
+            apply_network(&relay, &mut rt, tailnet.clone(), None, async {
+                Ok(config.clone())
+            })
+            .await
+            .unwrap();
+        }
         let mut session = client.connect(target.clone()).await.unwrap();
+        let metadata = session
+            .request(br#"{"v":1,"kind":"locators"}"#)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&metadata).unwrap(),
+            json
+        );
         let mut second = client.connect(target.clone()).await.unwrap();
         assert_eq!(session.selected_path(), Some(NetworkPath::Direct));
         assert_eq!(second.selected_path(), Some(NetworkPath::Direct));
