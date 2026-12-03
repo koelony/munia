@@ -56,6 +56,7 @@ Offer only compatible output choices (manual, type or paste). Show the selection
 | Copy fallback | “If the app cannot provide a selection directly, allow Munia to press ⌘C using System Events.” | 「如果個 app 畀唔到你揀咗嘅文字，可以允許 Munia 透過 System Events 代撳 ⌘C。」 |
 | App and window | “Allow control of System Events to recognise the app and window and adapt your writing style.” | 「允許控制 System Events，Munia 就可以按你用緊嘅 app 同視窗調整語氣。」 |
 | Browser | “Allow control of Safari to recognise the site from the active tab’s address.” | 「允許控制 Safari，Munia 就可以用目前分頁嘅網址辨認網站。」 |
+| Clipboard restoration | “To put your clipboard back after automatic paste, Munia reads its previous contents.” | 「自動貼上之後想還原剪貼簿，Munia 就要先讀取原本嘅內容。」 |
 | Denied | “Manual paste is ready. You can enable automatic paste later in Settings.” | 「你可以自己貼上。之後想自動貼上，可以去設定開返。」 |
 
 ## Daily use and settings
