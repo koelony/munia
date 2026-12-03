@@ -1,11 +1,6 @@
 package dev.munia.android
 
-private const val DEFAULT_ACCOUNT_API = "https://api-dev.koelony.com"
 private val accountUsername = Regex("[a-z0-9_-]{1,64}")
-
-internal fun accountApi(saved: String?): String = saved ?: DEFAULT_ACCOUNT_API
-
-internal fun accountRelayUrl(saved: String?): String = saved ?: "https://relay-dev.koelony.com"
 
 internal fun validateAccountRegistration(username: String, password: String): String? =
     when {
