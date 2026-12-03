@@ -116,7 +116,12 @@ class KeyboardGuideTest {
         val opened = runner.startActivitySync(Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
         activity = opened
-        onMain { text(opened, "Open keyboard guide")!!.performClick() }
+        onMain {
+            views(opened).firstOrNull { it.isClickable && it.contentDescription == "Home" }?.performClick()
+            val open = text(opened, "Open keyboard guide")
+                ?: views(opened).first { it.isClickable && it.contentDescription == "Enable Munia Keyboard" }
+            check(open.performClick())
+        }
         runner.waitForIdleSync()
         return opened
     }
