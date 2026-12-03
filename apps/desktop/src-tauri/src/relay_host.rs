@@ -38,6 +38,17 @@ use crate::{
 };
 
 pub const BUNDLE_ID: &str = "dev.oratype.mac.relay-dev";
+
+/// Relay Dev builds must not share the stable app's data. Besides the canonical
+/// `BUNDLE_ID`, accept `BUNDLE_ID.<suffix>` so an isolated preview instance (with its
+/// own app data directory) can run next to an existing Relay Dev app.
+pub fn is_relay_dev_bundle_id(identifier: &str) -> bool {
+    identifier == BUNDLE_ID
+        || identifier
+            .strip_prefix(BUNDLE_ID)
+            .and_then(|rest| rest.strip_prefix('.'))
+            .is_some_and(|suffix| !suffix.is_empty())
+}
 const CHUNK_JOB_LIMIT: usize = 2;
 const SPEECH_HTTP_TIMEOUT: Duration = Duration::from_secs(90);
 const SPEECH_JOB_TIMEOUT: Duration = Duration::from_secs(100);
@@ -958,6 +969,17 @@ mod tests {
         storage::SpeechPreset,
         stt::{silence::pcm_tone, whisper_compat::WhisperCompatProvider},
     };
+
+    #[test]
+    fn relay_dev_bundle_ids_require_the_base_or_a_nonempty_suffix() {
+        assert!(is_relay_dev_bundle_id(BUNDLE_ID));
+        assert!(is_relay_dev_bundle_id(
+            "dev.oratype.mac.relay-dev.ui-preview"
+        ));
+        assert!(!is_relay_dev_bundle_id("dev.oratype.mac"));
+        assert!(!is_relay_dev_bundle_id("dev.oratype.mac.relay-dev."));
+        assert!(!is_relay_dev_bundle_id("dev.oratype.mac.relay-development"));
+    }
 
     #[test]
     fn preserves_legacy_pairing_and_fresh_settings_are_off() {

@@ -1520,7 +1520,7 @@ pub fn run() {
         }))
         .setup(|app| {
             #[cfg(feature = "relay-dev")]
-            if app.config().identifier != relay_host::BUNDLE_ID {
+            if !relay_host::is_relay_dev_bundle_id(&app.config().identifier) {
                 return Err(anyhow::anyhow!("Relay Dev requires its own bundle ID").into());
             }
             // Open devtools only when the "devtools" feature is explicitly enabled
