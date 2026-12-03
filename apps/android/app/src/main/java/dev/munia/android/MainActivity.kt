@@ -46,6 +46,8 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.text.TextUtils
 import android.view.Gravity
 import android.widget.ImageButton
+import android.text.Layout
+import kotlin.math.ceil
 
 class MainActivity : Activity() {
     internal enum class Screen(val tabTitle: String? = null, val tabIcon: Int = 0, val filledTabIcon: Int = 0) {
@@ -62,11 +64,26 @@ class MainActivity : Activity() {
     private var bottomNavigation: BottomNavigation? = null
     private val accountListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == "expired" || key == null) updateAccountAttention()
+        if (key == "token" || key == "expired" || key == null) refreshHome()
     }
     private lateinit var setup: SpeechSetup
     private lateinit var capture: Capture
     private lateinit var preferences: VoicePreferences
     private var voicePanel: VoicePanel? = null
+    private data class HomeState(
+        val microphone: Boolean,
+        val connection: Boolean,
+        val keyboardEnabled: Boolean,
+    ) {
+        val ready get() = microphone && connection && keyboardEnabled
+    }
+    private var homeState: HomeState? = null
+    private val homeSetupActionWidth by lazy {
+        val sample = button("", Emphasis.SECONDARY) {}
+        val labels = listOf(R.string.home_setup_allow, R.string.home_setup_connect, R.string.home_setup_keyboard)
+        val widestLabel = labels.maxOf { Layout.getDesiredWidth(getText(it), sample.paint) }
+        maxOf(dp(MIN_TOUCH_DP), ceil(widestLabel).toInt() + sample.paddingLeft + sample.paddingRight)
+    }
     private var backRegistered = false
     private var imeVisible = false
     private var bottomInset = 0
@@ -109,7 +126,10 @@ class MainActivity : Activity() {
     private var relayStatus: TextView? = null
     private val inputMethod get() = getSystemService(InputMethodManager::class.java)
     private val keyboardObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
-        override fun onChange(selfChange: Boolean) = refreshKeyboard()
+        override fun onChange(selfChange: Boolean) {
+            refreshKeyboard()
+            refreshHome()
+        }
     }
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(base.withVoiceAppearance())
@@ -181,6 +201,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         scenery.foreground = true
+        refreshHome()
         refreshKeyboard()
     }
 
@@ -313,16 +334,81 @@ class MainActivity : Activity() {
 
     }
 
+    private fun currentHomeState(): HomeState {
+        val signedIn = BuildConfig.DEBUG && accountPrefs.contains("token") && !accountPrefs.getBoolean("expired", false)
+        return HomeState(
+            microphone = canRecord(),
+            connection = signedIn || setup.relay != null,
+            keyboardEnabled = muniaEnabled(),
+        )
+    }
+
+    private fun refreshHome() {
+        if (screen == Screen.HOME && homeState != currentHomeState()) display(Screen.HOME)
+    }
+
     private fun home() {
-        page.gap(18)
-        heading("Try voice input", "Try recording a phrase. Pair a device in Settings to transcribe or translate over Relay.")
-        val tryCard = column().also(page::addView)
-        addVoicePractice(tryCard)
-        page.gap(24)
-        val guides = card("Munia Keyboard")
-        guides.addView(label("Set up the keyboard and practise in a text field.", 15f, brand.soft))
-        guides.gap(10)
-        guides.addView(button("Open keyboard guide", Emphasis.SECONDARY) { display(Screen.KEYBOARD_GUIDE) })
+        val state = currentHomeState()
+        homeState = state
+        if (state.ready) {
+            page.gap(18)
+            heading("Try voice input", "Record a phrase to try Dictate or Translate.")
+            val tryCard = column().also(page::addView)
+            addVoicePractice(tryCard)
+            page.gap(18)
+            page.addKeyboardGuideLink()
+            return
+        }
+
+        page.gravity = Gravity.CENTER_VERTICAL
+        page.setPadding(page.paddingLeft, dp(12), page.paddingRight, dp(12))
+        val steps = card("Set up first")
+        steps.addView(label("Complete these steps to try voice input.", 14f, brand.soft))
+        steps.gap(10)
+        steps.addView(setupStep("Allow microphone", R.string.home_setup_allow, state.microphone, action = ::allowMicrophone))
+        steps.gap(4)
+        steps.addView(setupStep("Connect a device", R.string.home_setup_connect, state.connection) { display(Screen.SETTINGS) })
+        steps.gap(4)
+        steps.addView(setupStep("Enable Munia Keyboard", R.string.home_setup_keyboard, state.keyboardEnabled) {
+            display(Screen.KEYBOARD_GUIDE)
+        })
+        if (state.keyboardEnabled) steps.addKeyboardGuideLink()
+    }
+
+    private fun LinearLayout.addKeyboardGuideLink() {
+        addView(
+            control("Open keyboard guide", Color.TRANSPARENT, brand.slate) { display(Screen.KEYBOARD_GUIDE) },
+            LinearLayout.LayoutParams(-2, -2),
+        )
+    }
+
+    private fun setupStep(
+        title: String,
+        actionLabel: Int,
+        completed: Boolean,
+        action: () -> Unit,
+    ) = row().apply {
+        minimumHeight = dp(MIN_TOUCH_DP)
+        addView(label(if (completed) "✓" else "○", 17f, if (completed) brand.success else brand.soft).apply {
+            inaccessibleDecoration()
+        }, LinearLayout.LayoutParams(dp(25), -2))
+        weighted(label(title, 14f, if (completed) brand.success else brand.ink).apply {
+            if (completed) contentDescription = "$title, complete"
+        })
+        if (!completed) {
+            addView(button(getString(actionLabel), Emphasis.SECONDARY, action).apply {
+                contentDescription = title
+            }, LinearLayout.LayoutParams(homeSetupActionWidth, -2).apply { marginStart = dp(9) })
+        }
+    }
+
+    private fun allowMicrophone() {
+        val previouslyDenied = navigation.getBoolean("microphone-denied", false)
+        if (previouslyDenied && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+        } else {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC)
+        }
     }
 
     private fun keyboardSetup() {
@@ -499,7 +585,10 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, grants: IntArray) {
         super.onRequestPermissionsResult(code, permissions, grants)
         if (code == MIC) {
-            voicePanel?.permissionResult(canRecord())
+            val granted = canRecord()
+            if (grants.isNotEmpty()) navigation.edit().putBoolean("microphone-denied", !granted).apply()
+            voicePanel?.permissionResult(granted)
+            refreshHome()
         }
     }
 
