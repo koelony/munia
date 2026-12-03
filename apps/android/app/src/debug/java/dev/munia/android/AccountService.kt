@@ -14,13 +14,39 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import org.json.JSONObject
 
-internal class AccountService(context: Context) {
-    val prefs = context.getSharedPreferences("account-dev", Context.MODE_PRIVATE)
-    val api
-        get() = accountApi(prefs.getString("api", null))
+private const val SESSION_ORIGIN = "session-origin"
+private val migrationLock = Any()
 
-    val relay
-        get() = accountRelayUrl(prefs.getString("relay", null))
+internal fun accountPreferences(context: Context) = synchronized(migrationLock) {
+    val prefs = context.getSharedPreferences("account-dev", Context.MODE_PRIVATE)
+    val legacyApi = prefs.getString("api", null)?.trimEnd('/')
+    val legacyRelay = prefs.getString("relay", null)?.trimEnd('/')
+    val savedOrigin = prefs.getString(SESSION_ORIGIN, null) ?: legacyApi
+    if (prefs.contains("token") && savedOrigin != BuildConfig.KOEL_API_URL) {
+        // Never send an existing session to a different account service.
+        prefs.edit().clear().putBoolean("expired", true).apply()
+        context.getSharedPreferences("speech_setup", Context.MODE_PRIVATE)
+            .edit().remove("relay_check").apply()
+    } else if (legacyApi != null || legacyRelay != null) {
+        val edit = prefs.edit().remove("api").remove("relay")
+        if (prefs.contains("token")) edit.putString(SESSION_ORIGIN, BuildConfig.KOEL_API_URL)
+        edit.apply()
+        if (legacyRelay != null && legacyRelay != BuildConfig.KOEL_RELAY_URL) {
+            context.getSharedPreferences("speech_setup", Context.MODE_PRIVATE)
+                .edit().remove("relay_check").apply()
+        }
+    }
+    prefs
+}
+
+internal fun bundledRelayCa(context: Context): ByteArray? =
+    if (BuildConfig.KOEL_RELAY_CA)
+        context.resources.openRawResource(R.raw.koel_relay_ca).use { it.readBytes() }
+    else null
+
+internal class AccountService(context: Context) {
+    val prefs = accountPreferences(context)
+    val api = BuildConfig.KOEL_API_URL
 
     private fun encode(bytes: ByteArray) = Base64.encodeToString(bytes, Base64.NO_WRAP)
 
@@ -52,14 +78,13 @@ internal class AccountService(context: Context) {
         auth: Boolean = true,
         expectedToken: String? = null,
     ): JSONObject {
-        // Read the origin and encrypted credential from a single preference snapshot.
+        // Read both pieces of the encrypted credential from a single preference snapshot.
         val saved = prefs.all
         val session = saved["token"] as? String
         check(expectedToken == null || session == expectedToken) { "Account changed" }
         val iv = saved["iv"] as? String
-        val origin = accountApi(saved["api"] as? String)
         val conn =
-            URI("$origin/koel.cloud.v1.$method").toURL().openConnection() as HttpURLConnection
+            URI("$api/koel.cloud.v1.$method").toURL().openConnection() as HttpURLConnection
         try {
             conn.instanceFollowRedirects = false
             conn.requestMethod = "POST"
@@ -100,28 +125,25 @@ internal class AccountService(context: Context) {
             .remove("expired")
             .putString("iv", encode(c.iv))
             .putString("token", encode(c.doFinal(token.toByteArray())))
+            .putString(SESSION_ORIGIN, api)
             .putString("username", username)
             .apply()
     }
 
     fun clearSession(expired: Boolean = false) {
-        val origin = api
-        val relayUrl = relay
         prefs
             .edit()
             .clear()
-            .putString("api", origin)
-            .putString("relay", relayUrl)
             .putBoolean("expired", expired)
             .apply()
     }
 }
 
 internal fun selectedAccountRelay(context: Context): RelayDevice? {
-    val settings = context.getSharedPreferences("account-dev", Context.MODE_PRIVATE).all
+    val settings = accountPreferences(context).all
     val host = settings["approved-host"] as? String ?: return null
     if (settings["force"] != true || settings["token"] == null) return null
-    return RelayDevice(accountRelayUrl(settings["relay"] as? String), host, "Koelony relay")
+    return RelayDevice(BuildConfig.KOEL_RELAY_URL, host, "Koelony relay")
 }
 
 internal object AccountPresence {

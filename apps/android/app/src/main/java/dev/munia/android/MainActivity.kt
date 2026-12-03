@@ -49,7 +49,7 @@ class MainActivity : Activity() {
     }
     private var screen = Screen.HOME
     private val navigation by lazy { getSharedPreferences("main-navigation", MODE_PRIVATE) }
-    private val accountPrefs by lazy { getSharedPreferences("account-dev", MODE_PRIVATE) }
+    private val accountPrefs by lazy { accountPreferences(this) }
     private val accountPage by lazy { AccountPage(this) }
     private var bottomNavigation: BottomNavigation? = null
     private val accountListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -542,7 +542,7 @@ class MainActivity : Activity() {
     }
 
     private fun relayAccountCard() {
-        val signedIn = getSharedPreferences("account-dev", MODE_PRIVATE).contains("token")
+        val signedIn = accountPrefs.contains("token")
         val copy = AccountRelayCopy.forSession(signedIn)
         val account = card("Koel Cloud")
         account.addView(label(copy.title, 15f, strong = true))
@@ -980,10 +980,6 @@ class MainActivity : Activity() {
     @Deprecated("Receives the native scanner Activity result.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (BuildConfig.DEBUG && requestCode == IMPORT_RELAY_CA) {
-            accountPage.importRelayCa(resultCode, data)
-            return
-        }
         if (requestCode != RELAY_QR) return
         if (resultCode == RESULT_OK) {
             data?.getStringExtra(QR_TEXT)?.let(::saveRelay)
@@ -1214,7 +1210,6 @@ class MainActivity : Activity() {
         const val OPEN_SPEECH_SETUP = "speech-setup"
         private const val MIC = 42
         private const val RELAY_QR = 43
-        internal const val IMPORT_RELAY_CA = 44
 
         internal fun topLevelTabs(accountAvailable: Boolean) = Screen.entries.filter {
             it.tabTitle != null && (accountAvailable || it != Screen.ACCOUNT)

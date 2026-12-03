@@ -167,9 +167,11 @@ internal fun Context.brandBack(parent: String, action: () -> Unit) = control(par
 }
 
 
-internal fun LinearLayout.brandPageHeading(title: String, subtitle: String) {
+internal fun LinearLayout.brandPageHeading(title: String, subtitle: String?) {
     addView(context.displayLabel(title, 30f).apply { isAccessibilityHeading = true })
-    gap(6)
-    addView(context.label(subtitle, 15f, context.brand.soft))
+    if (subtitle != null) {
+        gap(6)
+        addView(context.label(subtitle, 15f, context.brand.soft))
+    }
     gap(17)
 }
