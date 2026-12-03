@@ -17,7 +17,7 @@ import org.json.JSONObject
 internal class AccountService(context: Context) {
     val prefs = context.getSharedPreferences("account-dev", Context.MODE_PRIVATE)
     val api
-        get() = prefs.getString("api", "http://10.0.2.2:8787")!!
+        get() = accountApi(prefs.getString("api", null))
 
     val relay
         get() = prefs.getString("relay", "https://10.0.2.2:8443")!!
@@ -57,7 +57,7 @@ internal class AccountService(context: Context) {
         val session = saved["token"] as? String
         check(expectedToken == null || session == expectedToken) { "Account changed" }
         val iv = saved["iv"] as? String
-        val origin = saved["api"] as? String ?: "http://10.0.2.2:8787"
+        val origin = accountApi(saved["api"] as? String)
         val conn =
             URI("$origin/koel.cloud.v1.$method").toURL().openConnection() as HttpURLConnection
         try {
@@ -67,6 +67,7 @@ internal class AccountService(context: Context) {
             conn.readTimeout = 5000
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
+            conn.setRequestProperty("Connect-Protocol-Version", "1")
             if (auth) {
                 val (c, key) = cipher()
                 c.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, decode(checkNotNull(iv))))
@@ -80,9 +81,9 @@ internal class AccountService(context: Context) {
                 if (session == prefs.getString("token", null)) clearSession(expired = true)
                 error("Your session ended. Sign in again to check this phone’s registration.")
             }
-            if (!auth && conn.responseCode == 401) error("Check your username and password.")
-            if (conn.responseCode == 429) error("Too many sign-in attempts. Try again later.")
-            check(conn.responseCode == 200) { "Account service returned HTTP ${conn.responseCode}" }
+            val status = conn.responseCode
+            if (!auth || status == 429) accountAuthError(status)?.let { error(it) }
+            check(status == 200) { "Account service returned HTTP $status" }
             return JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
         } finally {
             conn.disconnect()

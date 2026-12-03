@@ -27,6 +27,7 @@ internal class AccountActivity : Activity() {
     private lateinit var body: LinearLayout
     private lateinit var scroll: ScrollView
     private var advanced = false
+    private var creating = false
     private var showInactive = false
     private var busy = false
     private var offline = false
@@ -70,7 +71,7 @@ internal class AccountActivity : Activity() {
         page.gap(7)
         return brandEntry(title, initial = value).apply {
             isSingleLine = true
-            if (title == "Password")
+            if (title == "Password" || title == "Invite code")
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             page.addView(this)
             inputs[title] = this
@@ -172,35 +173,13 @@ internal class AccountActivity : Activity() {
                 }
             )
         }
-        if (signedIn) signedIn(entry.requestsPairing)
-        else {
-            section("Sign in")
-            val username = field("Username")
-            val password = field("Password")
-            action(if (expired) "Sign in again" else "Sign in to Koelony", primary = true) {
-                val user = username.text.toString().trim()
-                val secret = password.text.toString()
-                task("Signing in…") {
-                    val token =
-                        service
-                            .rpc(
-                                "AuthService/SignInWithPassword",
-                                data("username" to user, "password" to secret),
-                                false,
-                            )
-                            .getString("token")
-                    service.saveSession(user, token)
-                    refresh()
-                    devices()
-                        .find {
-                            it.optString("endpoint") == PhoneIdentity.accountId(this) &&
-                                !it.optBoolean("revoked")
-                        }
-                        ?.let { register(it.getString("name")) }
-                }
-            }
+        if (signedIn) {
+            signedIn(entry.requestsPairing)
+            drafts.remove("Password")
+            drafts.remove("Invite code")
+        } else {
+            authForm(expired)
         }
-        if (signedIn) drafts.remove("Password")
         body.addView(
             control(
                     if (advanced) "Advanced  ▴" else "Advanced  ▾",
@@ -237,6 +216,76 @@ internal class AccountActivity : Activity() {
         setContentView(root)
         root.requestFocus()
         scroll.post { scroll.scrollTo(0, offset) }
+    }
+
+    private fun authForm(expired: Boolean) {
+        section(if (creating) "Create account" else "Sign in")
+        val username = field("Username").apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        val password = field("Password")
+        val invite = if (creating) field("Invite code") else null
+        val submit = when {
+            creating -> "Create account"
+            expired -> "Sign in again"
+            else -> "Sign in to Koelony"
+        }
+        action(submit, primary = true) {
+            val user = username.text.toString()
+            val secret = password.text.toString()
+            val code = invite?.text?.toString()?.trim()
+            if (code != null) {
+                val error = validateAccountRegistration(user, secret, code)
+                if (error != null) {
+                    notice = error
+                    render()
+                    return@action
+                }
+            }
+            task(if (code == null) "Signing in…" else "Creating account…") {
+                if (code != null) {
+                    service.rpc(
+                        "AuthService/RegisterWithInvite",
+                        data("username" to user, "password" to secret, "inviteCode" to code),
+                        auth = false,
+                    )
+                    runOnUiThread {
+                        creating = false
+                        inputs.remove("Invite code")
+                        drafts.remove("Invite code")
+                    }
+                }
+                signIn(if (code == null) user.trim() else user, secret)
+            }
+        }
+        action(if (creating) "Back to sign in" else "Create account") {
+            creating = !creating
+            for (secret in listOf("Password", "Invite code")) {
+                inputs.remove(secret)
+                drafts.remove(secret)
+            }
+            notice = ""
+            render()
+        }
+    }
+
+    private fun signIn(username: String, password: String) {
+        val token =
+            service
+                .rpc(
+                    "AuthService/SignInWithPassword",
+                    data("username" to username, "password" to password),
+                    auth = false,
+                )
+                .getString("token")
+        service.saveSession(username, token)
+        refresh()
+        devices()
+            .find {
+                it.optString("endpoint") == PhoneIdentity.accountId(this) &&
+                    !it.optBoolean("revoked")
+            }
+            ?.let { register(it.getString("name")) }
     }
 
     private fun devices(): List<JSONObject> {
