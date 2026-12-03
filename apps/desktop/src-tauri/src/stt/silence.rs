@@ -113,21 +113,23 @@ impl VoiceActivity {
                 voiced_ms: 0,
             };
         }
-        let peak_db = levels.iter().copied().fold(SILENT_WINDOW_DB, f64::max);
-        let floor_db = profile.absolute_floor_db();
-        let voiced_windows = |noise_floor_db: f64, levels: &[f64]| {
-            let threshold = floor_db.max(noise_floor_db + ABOVE_NOISE_DB);
-            levels.iter().filter(|&&db| db >= threshold).count()
-        };
         let index = ((levels.len() as f64 * NOISE_PERCENTILE) as usize).min(levels.len() - 1);
-        // Only the percentile value matters; counting voiced windows does not require
-        // their original order or a fully sorted copy.
-        let noise_floor_db = *levels.select_nth_unstable_by(index, f64::total_cmp).1;
+        let (_, floor, higher) = levels.select_nth_unstable_by(index, f64::total_cmp);
+        let noise_floor_db = *floor;
+        let threshold = profile
+            .absolute_floor_db()
+            .max(noise_floor_db + ABOVE_NOISE_DB);
+        // The lower partition cannot contain a voiced window or a peak above the floor.
+        let (peak_db, voiced_windows) = higher
+            .iter()
+            .fold((noise_floor_db, 0usize), |(peak, count), &db| {
+                (peak.max(db), count + usize::from(db >= threshold))
+            });
         Self {
             duration_ms,
             peak_db,
             noise_floor_db,
-            voiced_ms: (voiced_windows(noise_floor_db, levels) as u32) * WINDOW_MS,
+            voiced_ms: (voiced_windows as u32) * WINDOW_MS,
         }
     }
 
