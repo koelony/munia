@@ -1,37 +1,29 @@
 # Koelony account
 
-Settings owns the account on desktop and Android. Sign-in is optional during onboarding. Desktop uses a sidebar entry and Android opens Account from a Settings card. Returning from Account restores the originating screen. The development build exposes Account for device management and Relay today, leaving room for hosted inference and usage later.
+Account is available from the main navigation. Desktop uses a sidebar entry. The Android debug build puts **Account** between **Home** and **Settings** in the bottom navigation. The **Koel Cloud** entry in **Settings → Devices** opens the **Account · Koel Cloud** page. You can also pair devices directly without an account.
 
 ## Account
 
-```
-Settings / Account           Settings / Account
-Sign in to Koelony                 Signed in as demo
-Username  [             ]          This device
-Password  [             ]            Studio Mac · Host · Registered
-[Sign in]                          My devices
-▸ Advanced                           Phone · Client · Last seen 2h ago
-                                     Last path: Same Wi-Fi   [Revoke]
-                                   ▸ Advanced            [Sign out]
-```
+The regular signed-out Android tab offers **Sign in with Google**. The first successful
+sign-in creates the account. A signed-in account shows this device, other devices, and
+**Sign out**.
 
 After sign-in, an unregistered device shows its editable name, platform role (desktop host or Android client), and Register. While proving ownership of the device key, show “Registering…” and disable repeat submissions. Display Registered only after the service confirms. Show an inline error and Retry on failure. Revoke asks the user to confirm the named device and explains that it loses account relay access.
 
-Recent heartbeats supply online status and path. When offline, show the last successful refresh time, label cached entries as such, and disable server actions. On session expiry, return to sign-in. Signing out clears the local session. Advanced contains the API and relay URLs. Changing API origin requires a fresh sign-in.
+Recent heartbeats supply online status and path. When offline, show the last successful refresh time, label cached entries as such, and disable server actions. On session expiry, return to sign-in. Signing out clears the local session. On Android the API origin, relay URL and optional CA are build settings. A session whose API origin changes requires a fresh sign-in.
 
 ## Relay
 
-```
-Settings / Relay                  Speech setup / Relay devices
-Same Wi-Fi                        Same Wi-Fi
-Tailscale  [toggle]               Tailscale  [existing hints]
-Koelony account             Koelony account
-Signed in as demo · Manage        Signed in as demo · Manage
-Phone requests pairing            Studio Mac   [Request pairing]
-Fingerprint …  [Approve] [Deny]   Waiting for host approval…
-```
+On Android, the signed-out **Koel Cloud** card offers **Sign in** and opens Account.
+When signed in, it becomes a **Connected** row with the account name. After the session
+expires, **Sign in again** leads back to Account and its tab shows an attention dot.
+In **Settings → Devices**, use **Scan QR code** or expand **Pair manually** to paste
+the full pairing code. The network hint links to Koel Cloud and the Tailscale guide.
 
-Both signed-out cards read “Connect from anywhere with a Koelony account” and open Account. On desktop, a pending count on the Relay settings entry leads to the requesting phone and its fingerprint. Approval is a host action. Android shows pending, denied, expired or approved status. Only approval saves the host locator. After a successful relay connection the status reads “Connected via Koelony relay”. The development Force relay switch allows path verification.
+On desktop, the Relay page links to Account and shows a count for pending pairing
+requests. Approval is a host action. Android shows pending, denied, expired or approved
+status and saves the host locator after approval. The development **Force relay**
+switch allows path verification.
 
 ## Restart and recovery
 
@@ -43,6 +35,21 @@ On Android the visible Relay devices card checks the selected account host autom
 
 ## Android local build
 
-Use the debug variant. Pass `-PisolatedCloudApp` to Gradle to install an independent development package alongside the keyboard. Account and Relay default to `https://api-dev.koelony.com` and `https://relay-dev.koelony.com`. For local emulator testing, use Account → Advanced to save `http://10.0.2.2:8787` and `https://10.0.2.2:8443`. Import the public CA certificate (PEM or DER) if the local relay uses a private CA. Request pairing under Speech setup after registering the phone. Once the Mac approves, enable Force relay for Dictate, Translate and the connection check. Disabling Force relay restores the previously selected direct pairing.
+Use the debug variant with `-PisolatedCloudApp=true` for a separate development package.
+The regular Account tab uses Google sign-in for both existing and first-time accounts.
+The isolated package keeps the same behavior. Add `-PagentTestLogin=true` to enable
+password sign-in and registration in the **Test login (agents)** section.
 
-Account supports password registration and Sign in with Google. To keep existing devices and pairings, sign in to your password account first and select **Link Google account**. Relay access requires an allowlisted endpoint.
+Set `KOEL_API_URL`, `KOEL_RELAY_URL` and optional `KOEL_RELAY_CA` at build time through
+environment variables or Gradle properties. The defaults are `https://api-dev.koelony.com`
+and `https://relay-dev.koelony.com`, with WebPKI trust. A custom CA must be a public DER
+or PEM X.509 CA certificate. For emulator testing, set `KOEL_API_URL=http://10.0.2.2:8787`
+and `KOEL_RELAY_URL=https://10.0.2.2:8443` when the services run on the emulator host.
+Gradle properties take precedence over environment variables. Upgrades migrate
+same-origin sessions, clear sessions tied to a different or unknown API origin,
+and ignore the old saved relay CA.
+See the [Android build commands](../apps/android/README.md#koel-cloud-development-builds).
+
+Request pairing under Settings → Devices after registering this device. Once the Mac approves,
+enable Force relay for Dictate, Translate and the connection check. Disabling Force relay
+restores the previously selected direct pairing. Relay access requires an allowlisted endpoint.
