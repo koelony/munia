@@ -337,39 +337,21 @@ pub(crate) mod test_audio {
             .collect()
     }
 
-    /// Speaks `text` with macOS `say` as 16 kHz mono. `None` where `say` is not available.
-    pub fn say(text: &str) -> Option<Vec<f64>> {
-        let say = std::path::Path::new("/usr/bin/say");
-        if !say.exists() {
-            return None;
-        }
-        let path = std::env::temp_dir().join(format!(
-            "oratype-voice-{}-{}.wav",
-            std::process::id(),
-            text.len()
-        ));
-        let ok = std::process::Command::new(say)
-            .arg("-o")
-            .arg(&path)
-            .args(["--data-format=LEI16@16000", text])
-            .status()
-            .ok()?
-            .success();
-        let wav = std::fs::read(&path).ok();
-        let _ = std::fs::remove_file(&path);
-        if !ok {
-            return None;
-        }
-        let wav = wav?;
-        let mut i = 12;
-        while i + 8 <= wav.len() {
-            let size = u32::from_le_bytes(wav[i + 4..i + 8].try_into().ok()?) as usize;
-            if &wav[i..i + 4] == b"data" {
-                return Some(from_pcm(&wav[i + 8..(i + 8 + size).min(wav.len())]));
+    /// Loads a checked-in 16 kHz mono PCM benchmark recording on every test host.
+    pub fn fixture(id: &str) -> Vec<f64> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../benchmarks/runtime/fixtures")
+            .join(format!("{id}.wav"));
+        let wav = std::fs::read(path).unwrap();
+        let mut chunks = &wav[12..];
+        while chunks.len() >= 8 {
+            let size = u32::from_le_bytes(chunks[4..8].try_into().unwrap()) as usize;
+            if &chunks[..4] == b"data" {
+                return from_pcm(&chunks[8..8 + size]);
             }
-            i += 8 + size + (size & 1);
+            chunks = &chunks[8 + size + size % 2..];
         }
-        None
+        panic!("Missing PCM data in fixture {id}");
     }
 
     /// `speech` with half a second of `room` noise before and after, as a recording is.
@@ -583,39 +565,30 @@ mod tests {
 
     #[test]
     fn spoken_words_pass_at_normal_and_low_volume() {
+        let short = fixture("en-short");
+        // Include the last word of the short clip on its own as well as full utterances.
         let cases = [
-            "Let's meet on Tuesday at three.",
-            "Thank you.",
-            "Yes.",
-            "OK.",
+            ("short word", short[(RATE as usize * 42 / 100)..].to_vec()),
+            ("short phrase", short),
+            ("sentence", fixture("en")),
+            ("Cantonese", fixture("yue")),
         ];
-        for text in cases {
-            let Some(speech) = say(text) else {
-                println!("`say` is not available; skipping");
-                return;
-            };
-            let normal = check(&format!("say {text:?}"), &in_room(&speech, -60.0));
+        for (text, speech) in cases {
+            let normal = check(&format!("{text}"), &in_room(&speech, -60.0));
             assert!(normal.has_speech(), "{text:?} at normal volume");
             let quiet = check(
-                &format!("say {text:?} -20 dB"),
+                &format!("{text} -20 dB"),
                 &in_room(&scaled(&speech, -20.0), -60.0),
             );
             assert!(quiet.has_speech(), "{text:?} 20 dB quieter");
-            let fan = check(
-                &format!("say {text:?} over a fan"),
-                &in_room(&speech, -45.0),
-            );
+            let fan = check(&format!("{text} over a fan"), &in_room(&speech, -45.0));
             assert!(fan.has_speech(), "{text:?} over a -45 dB fan");
         }
     }
 
     #[test]
     fn continuous_speech_without_pauses_passes() {
-        let Some(speech) =
-            say("Please send the quarterly report to the whole team before Friday afternoon.")
-        else {
-            return;
-        };
+        let speech = fixture("en-long");
         // No room noise around it: the whole recording is speech.
         assert!(check("speech only", &speech).has_speech());
     }

@@ -124,6 +124,8 @@ flate2 = "1"
 plist = "1"
 tar = "0.4"
 tauri = { version = "=2.11.2", features = ["test"] }
+tempfile = "3"
+wiremock = "0.6"
 
 [profile.release]
 codegen-units = 1

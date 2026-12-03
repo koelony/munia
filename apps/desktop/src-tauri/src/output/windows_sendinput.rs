@@ -157,6 +157,25 @@ fn type_unicode_chunk_with_options(
     super::windows_modifier_guard::wait_for_modifier_release()
         .map_err(|error| TypeError::SendInputFailed(error.to_string()))?;
 
+    send_text(text, options, |unit, up| match unit {
+        KeyUnit::Virtual(vk) => send_vk(vk, up),
+        KeyUnit::Unicode(unit) => send_utf16_unit(unit, up),
+    })
+}
+
+#[cfg(target_os = "windows")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum KeyUnit {
+    Virtual(u16),
+    Unicode(u16),
+}
+
+#[cfg(target_os = "windows")]
+fn send_text(
+    text: &str,
+    options: WindowsSendInputOptions,
+    mut send: impl FnMut(KeyUnit, bool) -> Result<(), TypeError>,
+) -> Result<usize, TypeError> {
     let mut typed_chars = 0usize;
     let mut sent_in_chunk = 0usize;
     let mut chars = text.chars().peekable();
@@ -166,14 +185,7 @@ fn type_unicode_chunk_with_options(
             continue;
         }
 
-        let result = if ch == '\n' {
-            send_newline(options.newline_mode)
-        } else if ch == '\t' {
-            press_vk(windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_TAB)
-        } else {
-            send_unicode_char(ch)
-        };
-
+        let result = send_character(ch, options.newline_mode, &mut send);
         if let Err(error) = result {
             return Err(partial_or_original(typed_chars, error));
         }
@@ -213,39 +225,37 @@ fn partial_or_original(typed_chars: usize, source: TypeError) -> TypeError {
 }
 
 #[cfg(target_os = "windows")]
-fn send_unicode_char(ch: char) -> Result<(), TypeError> {
-    let mut buf = [0u16; 2];
-    for unit in ch.encode_utf16(&mut buf) {
-        send_utf16_unit(*unit, false)?;
-        send_utf16_unit(*unit, true)?;
-    }
-    Ok(())
-}
-
-#[cfg(target_os = "windows")]
-fn send_newline(mode: WindowsSendInputNewlineMode) -> Result<(), TypeError> {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_RETURN, VK_SHIFT};
-
-    match mode {
-        WindowsSendInputNewlineMode::Enter => press_vk(VK_RETURN),
-        WindowsSendInputNewlineMode::ShiftEnter => {
-            send_vk(VK_SHIFT, false)?;
-            press_vk(VK_RETURN)?;
-            send_vk(VK_SHIFT, true)
+fn send_character(
+    ch: char,
+    mode: WindowsSendInputNewlineMode,
+    send: &mut impl FnMut(KeyUnit, bool) -> Result<(), TypeError>,
+) -> Result<(), TypeError> {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_RETURN, VK_SHIFT, VK_TAB};
+    use KeyUnit::{Unicode, Virtual};
+    let mut press = |unit| {
+        send(unit, false)?;
+        send(unit, true)
+    };
+    match (ch, mode) {
+        ('\t', _) => press(Virtual(VK_TAB)),
+        ('\n', WindowsSendInputNewlineMode::Enter) => press(Virtual(VK_RETURN)),
+        ('\n', WindowsSendInputNewlineMode::CrLf) => {
+            press(Unicode(13))?;
+            press(Unicode(10))
         }
-        WindowsSendInputNewlineMode::CrLf => {
-            send_utf16_unit(0x000D, false)?;
-            send_utf16_unit(0x000D, true)?;
-            send_utf16_unit(0x000A, false)?;
-            send_utf16_unit(0x000A, true)
+        ('\n', WindowsSendInputNewlineMode::ShiftEnter) => {
+            send(Virtual(VK_SHIFT), false)?;
+            send(Virtual(VK_RETURN), false)?;
+            send(Virtual(VK_RETURN), true)?;
+            send(Virtual(VK_SHIFT), true)
+        }
+        _ => {
+            for &unit in ch.encode_utf16(&mut [0; 2]).iter() {
+                press(Unicode(unit))?;
+            }
+            Ok(())
         }
     }
-}
-
-#[cfg(target_os = "windows")]
-fn press_vk(vk: u16) -> Result<(), TypeError> {
-    send_vk(vk, false)?;
-    send_vk(vk, true)
 }
 
 #[cfg(target_os = "windows")]
@@ -297,16 +307,7 @@ pub(crate) fn send_vk_chord(modifiers: &[u16], key: u16) -> Result<u32, TypeErro
     };
 
     let _own = crate::native_hotkey::OwnKeystroke::begin();
-    let mut events = Vec::with_capacity(modifiers.len() * 2 + 2);
-    for &modifier in modifiers {
-        events.push(key_input(modifier, false));
-    }
-    events.push(key_input(key, false));
-    events.push(key_input(key, true));
-    for &modifier in modifiers.iter().rev() {
-        events.push(key_input(modifier, true));
-    }
-
+    let events = chord_events(modifiers, key, key_input);
     let sent = unsafe {
         SendInput(
             events.len() as u32,
@@ -319,6 +320,24 @@ pub(crate) fn send_vk_chord(modifiers: &[u16], key: u16) -> Result<u32, TypeErro
         events.len(),
         &std::io::Error::last_os_error().to_string(),
     )
+}
+
+#[cfg(target_os = "windows")]
+pub(super) fn chord_events<T>(
+    modifiers: &[u16],
+    key: u16,
+    make: impl Fn(u16, bool) -> T,
+) -> Vec<T> {
+    let mut events = Vec::with_capacity(modifiers.len() * 2 + 2);
+    for &modifier in modifiers {
+        events.push(make(modifier, false));
+    }
+    events.push(make(key, false));
+    events.push(make(key, true));
+    for &modifier in modifiers.iter().rev() {
+        events.push(make(modifier, true));
+    }
+    events
 }
 
 #[cfg(target_os = "windows")]
@@ -400,3 +419,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(all(test, target_os = "windows"))]
+mod windows_text_tests;
