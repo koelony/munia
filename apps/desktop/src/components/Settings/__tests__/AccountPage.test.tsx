@@ -11,19 +11,22 @@ afterEach(() => {
   localStorage.clear()
   useAppStore.setState(useAppStore.getInitialState())
   vi.resetAllMocks()
+  vi.unstubAllEnvs()
 })
 
 it('offers sign-in again for the saved account and retains the host registration', async () => {
   localStorage.setItem('account-user', 'demo')
   localStorage.setItem('account-host', 'host-key')
   useAppStore.setState({ accountWarning: 'Sign in again' })
-  vi.mocked(invoke).mockResolvedValue({
-    devices: [{ endpoint: 'host-key', name: 'Mac', role: 'host' }],
-  })
+  vi.mocked(invoke).mockImplementation(async (_cmd, args) =>
+    (args as { action?: string } | undefined)?.action === 'google'
+      ? { username: 'demo' }
+      : { devices: [{ endpoint: 'host-key', name: 'Studio', role: 'host' }] },
+  )
   render(<AccountPage />)
-  expect(screen.getByRole('textbox', { name: 'Username' })).toHaveValue('demo')
-  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'fixture' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }))
+  expect(screen.getByText(/Your session ended/)).toBeVisible()
+  expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }))
   await waitFor(() => expect(screen.getByText('Signed in as demo')).toBeVisible())
   expect(localStorage.getItem('account-host')).toBe('host-key')
 })
@@ -46,7 +49,7 @@ it('shows the offline approval warning alongside the cached directory', async ()
   await waitFor(() => expect(screen.getByRole('button', { name: 'Revoke' })).toBeDisabled())
 })
 
-it('keeps the local Mac and inactive devices out of the active peer list', async () => {
+it('keeps this device and inactive devices out of the active peer list', async () => {
   localStorage.setItem('account-user', 'demo')
   localStorage.setItem('account-host', 'self')
   vi.mocked(invoke).mockResolvedValue({
@@ -65,38 +68,50 @@ it('keeps the local Mac and inactive devices out of the active peer list', async
   })
   render(<AccountPage />)
   await screen.findByText('Studio')
-  expect(screen.queryByRole('button', { name: 'Register this Mac' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Register this device' })).toBeNull()
   expect(screen.getAllByRole('button', { name: 'Revoke' })).toHaveLength(1)
-  expect(screen.getByText(/Phone · Last seen.*Koelony relay/)).toBeVisible()
+  expect(screen.getByText(/Device · Last seen.*Koelony relay/)).toBeVisible()
   expect(screen.queryByText(/unknown/i)).toBeNull()
   expect(screen.queryByText('Old phone')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: /Inactive or revoked/ }))
   expect(screen.getByText('Old phone')).toBeVisible()
 })
 
-it.each([null, 'https://127.0.0.1:8443'])(
-  'registers using the saved relay or its hosted default (%s)',
+it('shows only Google sign-in by default', () => {
+  render(<AccountPage />)
+  expect(screen.getByRole('heading', { name: 'Account · Koel Cloud' })).toBeVisible()
+  expect(screen.getByText('Connect your devices from anywhere')).toBeVisible()
+  expect(screen.getAllByRole('button')).toEqual([
+    screen.getByRole('button', { name: 'Sign in with Google' }),
+  ])
+  expect(screen.queryByLabelText('Username')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
+  expect(screen.queryByText('Advanced')).not.toBeInTheDocument()
+})
+
+it.each([undefined, 'https://relay.example.test'])(
+  'uses the build-time relay override or default (%s) and ignores legacy preferences',
   async (override) => {
+    vi.stubEnv('VITE_KOEL_RELAY_URL', override)
+    vi.stubEnv('VITE_KOEL_API_URL', undefined)
     localStorage.setItem('account-user', 'demo')
-    if (override) localStorage.setItem('account-relay', override)
+    localStorage.setItem('account-api', 'https://old-api.example.test')
+    localStorage.setItem('account-relay', 'https://old-relay.example.test')
     vi.mocked(invoke).mockResolvedValue({ endpoint: 'self', devices: [] })
     render(<AccountPage />)
-    fireEvent.click(screen.getByText('Advanced'))
-    fireEvent.change(screen.getByLabelText('Relay URL'), {
-      target: { value: 'https://unsaved.example' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Register this Mac' }))
+    fireEvent.change(screen.getByLabelText('Device name'), { target: { value: 'Studio' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Register this device' }))
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith('cloud_account', {
         api: 'https://api-dev.koelony.com',
         action: 'register',
-        fields: { name: 'My Mac', relay: override ?? 'https://relay-dev.koelony.com' },
+        fields: { name: 'Studio', relay: override ?? 'https://relay-dev.koelony.com' },
       }),
     )
   },
 )
 
-it('renames the local Mac without registering it again', async () => {
+it('renames this device without registering it again', async () => {
   localStorage.setItem('account-user', 'demo')
   localStorage.setItem('account-host', 'self')
   const invokeMock = vi.mocked(invoke)
@@ -120,8 +135,10 @@ function fillAuth(username: string, password: string) {
 }
 
 function openCreateAccount() {
+  vi.stubEnv('VITE_AGENT_TEST_LOGIN', '1')
   render(<AccountPage />)
-  fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+  expect(screen.getByText('Test login (agents)')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Create a test account' }))
 }
 
 it.each([
@@ -134,7 +151,7 @@ it.each([
   (username, password, error) => {
     openCreateAccount()
     fillAuth(username, password)
-    fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create test account' }))
     expect(screen.getByRole('status')).toHaveTextContent(error)
     expect(invoke).not.toHaveBeenCalled()
   },
@@ -148,33 +165,24 @@ it.each([
   vi.mocked(invoke).mockRejectedValue({ status })
   openCreateAccount()
   fillAuth('demo', 'fixture-passphrase')
-  fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Create test account' }))
   await screen.findByText(copy)
   expect(invoke).toHaveBeenCalledExactlyOnceWith('cloud_account', {
     api: 'https://api-dev.koelony.com',
     action: 'createAccount',
     fields: { username: 'demo', password: 'fixture-passphrase' },
   })
-  expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeVisible()
 })
 
-it('registers then signs in through the saved API override', async () => {
+it('registers and signs in with the agent flag through the build-time API override', async () => {
   const api = 'http://localhost:8787'
+  vi.stubEnv('VITE_KOEL_API_URL', api)
   vi.mocked(invoke).mockResolvedValue({})
-  render(<AccountPage />)
-  fireEvent.click(screen.getByText('Advanced'))
-  expect(screen.getByLabelText('API URL')).toHaveValue('https://api-dev.koelony.com')
-  expect(screen.getByLabelText('Relay URL')).toHaveValue('https://relay-dev.koelony.com')
-  const relay = 'https://127.0.0.1:8443'
-  fireEvent.change(screen.getByLabelText('Relay URL'), { target: { value: relay } })
-  fireEvent.change(screen.getByLabelText('API URL'), { target: { value: api } })
-  fireEvent.click(screen.getByRole('button', { name: 'Save URLs' }))
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled())
-  fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+  openCreateAccount()
   fillAuth('demo_1-a', 'a'.repeat(12))
-  fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Create test account' }))
   await screen.findByText('Signed in as demo_1-a')
-  expect(localStorage.getItem('account-relay')).toBe(relay)
   expect(invoke).toHaveBeenNthCalledWith(1, 'cloud_account', {
     api,
     action: 'createAccount',
@@ -187,16 +195,32 @@ it('registers then signs in through the saved API override', async () => {
   })
 })
 
+it('labels a Google session by its verified profile', async () => {
+  const username = 'google-' + 'a'.repeat(32)
+  vi.mocked(invoke).mockResolvedValue({
+    username,
+    displayName: 'Example account',
+    email: 'profile@example.test',
+    devices: [],
+  })
+  render(<AccountPage />)
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }))
+  expect(
+    await screen.findByText('Signed in as Example account · profile@example.test'),
+  ).toBeVisible()
+  expect(screen.queryByText(username, { exact: false })).not.toBeInTheDocument()
+})
+
 it('shows invalid credentials on sign-in and allows retry after registration', async () => {
   vi.mocked(invoke).mockResolvedValueOnce({}).mockRejectedValueOnce({ status: 401 })
   openCreateAccount()
   fillAuth('demo', 'fixture-passphrase')
-  fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Create test account' }))
   await screen.findByText('Invalid credentials')
-  expect(screen.getByRole('button', { name: 'Sign in to Koelony' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Sign in with password' })).toBeEnabled()
 })
 
-it('renders actual device platforms and Windows registration labels', async () => {
+it('shows neutral desktop and mobile device types', async () => {
   localStorage.setItem('account-user', 'demo')
   useAppStore.setState({
     platformCapabilities: {
@@ -240,13 +264,13 @@ it('renders actual device platforms and Windows registration labels', async () =
 
   render(<AccountPage />)
   expect(await screen.findByText('Workstation')).toBeVisible()
-  expect(screen.getByText(/Windows · Registered · Online · Koelony relay/)).toBeVisible()
-  expect(screen.getByText(/macOS · Online · Same Wi-Fi/)).toBeVisible()
-  expect(screen.getByText(/Android · Online · Koelony relay/)).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Verify this PC' })).toBeVisible()
+  expect(screen.getByText(/Desktop · Registered · Online · Koelony relay/)).toBeVisible()
+  expect(screen.getByText(/Desktop · Online · Same Wi-Fi/)).toBeVisible()
+  expect(screen.getByText(/Mobile · Online · Koelony relay/)).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Verify this device' })).toBeVisible()
 })
 
-it('defaults unregistered Windows devices to My PC and Register this PC', async () => {
+it('defaults the registration name to the name of this device', async () => {
   localStorage.setItem('account-user', 'demo')
   useAppStore.setState({
     platformCapabilities: {
@@ -256,11 +280,12 @@ it('defaults unregistered Windows devices to My PC and Register this PC', async 
       keyboardOutputReliable: true,
       clipboardAutoPasteReliable: true,
       accountDev: true,
+      defaultDeviceName: 'Example workstation',
     },
   })
   vi.mocked(invoke).mockResolvedValue({ devices: [] })
 
   render(<AccountPage />)
-  expect(await screen.findByDisplayValue('My PC')).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Register this PC' })).toBeVisible()
+  expect(await screen.findByDisplayValue('Example workstation')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Register this device' })).toBeVisible()
 })
