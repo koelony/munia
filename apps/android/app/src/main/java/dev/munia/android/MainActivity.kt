@@ -86,8 +86,6 @@ class MainActivity : Activity() {
     }
     private var pairing: PairingSession? = null
     private val pairingTick = Handler(Looper.getMainLooper())
-    /** The Speech setup tab on screen. Relay first, because on-device transcription isn't available yet. */
-    private var speechTab = SpeechBackend.RELAY
     private val onBack = OnBackInvokedCallback { display(parentScreen) }
     private lateinit var scenery: MuniaScene
     private lateinit var root: LinearLayout
@@ -96,9 +94,6 @@ class MainActivity : Activity() {
     private var keyboardState: TextView? = null
     private var enableKeyboard: Button? = null
     private var chooseKeyboard: Button? = null
-    private var downloadButton: Button? = null
-    private var downloadProgress: ProgressBar? = null
-    private var downloadMessage: TextView? = null
     private var practice: EditText? = null
     private var updateGuide: ((Boolean, Boolean) -> Unit)? = null
     private val guideTimer = Handler(Looper.getMainLooper())
@@ -108,7 +103,6 @@ class MainActivity : Activity() {
     private var draft = ""
     private var relayError: TextView? = null
     private var relayStatus: TextView? = null
-    private val downloadListener: () -> Unit = { refreshDownload() }
     private val inputMethod get() = getSystemService(InputMethodManager::class.java)
     private val keyboardObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) = refreshKeyboard()
@@ -174,8 +168,6 @@ class MainActivity : Activity() {
         )
         if (BuildConfig.DEBUG) accountPrefs.registerOnSharedPreferenceChangeListener(accountListener)
         updateAccountAttention()
-        ModelDownload.listen(downloadListener)
-        refreshDownload()
     }
 
     override fun onResume() {
@@ -203,7 +195,6 @@ class MainActivity : Activity() {
         super.onStop()
         voicePanel?.discard()
         contentResolver.unregisterContentObserver(keyboardObserver)
-        ModelDownload.unlisten(downloadListener)
         if (BuildConfig.DEBUG) accountPrefs.unregisterOnSharedPreferenceChangeListener(accountListener)
     }
 
@@ -236,9 +227,6 @@ class MainActivity : Activity() {
         chooseKeyboard = null
         voicePanel?.discard()
         voicePanel = null
-        downloadButton = null
-        downloadProgress = null
-        downloadMessage = null
         relayError = null
         relayStatus = null
         pairingTick.removeCallbacksAndMessages(null)
@@ -357,6 +345,7 @@ class MainActivity : Activity() {
                 inputMethod.hideSoftInputFromWindow(root.windowToken, 0)
                 root.requestFocus()
             },
+            openSetup = { display(Screen.SPEECH) },
         ) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC) }
         voicePanel = panel
         card.addView(panel.view)
@@ -443,7 +432,6 @@ class MainActivity : Activity() {
                     }
                     KeyboardGuideStep.SWITCH -> action("Choose Munia Keyboard") { inputMethod.showInputMethodPicker() }
                     KeyboardGuideStep.SPEAK -> if (setup.relay == null) action("Open Speech setup") {
-                        speechTab = SpeechBackend.RELAY
                         display(Screen.SPEECH)
                     }
                     KeyboardGuideStep.FINISHED -> action("Practise again") {
@@ -531,7 +519,7 @@ class MainActivity : Activity() {
         })
         page.gap(13)
         val speech = card("Speech setup")
-        speech.addView(label("Models and desktop Relay devices", 14f, brand.soft))
+        speech.addView(label("Connect a device for voice input", 14f, brand.soft))
         speech.gap(9)
         speech.addView(button("Open speech setup", Emphasis.SECONDARY) { display(Screen.SPEECH) })
         page.gap(13)
@@ -650,7 +638,7 @@ class MainActivity : Activity() {
         val product = card("Munia")
         product.addView(label("Android preview", 14f, brand.slate, strong = true))
         product.gap(7)
-        product.addView(label("Dictate can transcribe on a paired device over Relay. On-device transcription and translation are still in development.", 14f, brand.soft))
+        product.addView(label("Dictate can transcribe on a paired device over Relay. Both Dictate and Translate use Relay.", 14f, brand.soft))
         val error = label("", 14f, brand.redText).apply {
             visibility = View.GONE
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -702,68 +690,8 @@ class MainActivity : Activity() {
     }
 
     private fun speech() {
-        heading("Speech setup", "Choose where Munia should turn speech into text.")
-        page.addView(row().apply {
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            background = rounded(brand.surface, 15)
-            SpeechBackend.entries.forEach { backend ->
-                val selected = speechTab == backend
-                weighted(button(
-                    if (backend == SpeechBackend.LOCAL) "Model download" else "Relay devices",
-                    if (selected) Emphasis.SELECTED else Emphasis.SEGMENT,
-                ) {
-                    // Tabs only change the view; a saved Mac decides what Dictate uses.
-                    speechTab = backend
-                    display(Screen.SPEECH)
-                }.apply { isSelected = selected })
-            }
-        })
-        page.gap(14)
-        if (speechTab == SpeechBackend.LOCAL) showModel() else showRelay()
-    }
-
-    private fun showModel() {
-        val panel = card(ModelDownload.MODEL_NAME)
-        panel.addView(label("Multilingual · 190 MB", 14f, brand.soft))
-        panel.gap(9)
-        panel.addView(label("Munia verifies the file before storing it. Android transcription is still in development, so Dictate uses a paired device under Relay devices.", 15f))
-        panel.gap(14)
-        downloadButton = button("Download model", Emphasis.PRIMARY) { ModelDownload.start(this) }
-            .also(panel::addView)
-        downloadProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
-            .also(panel::addView)
-        downloadMessage = label("", 14f, brand.soft).apply {
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        }.also(panel::addView)
-        refreshDownload()
-    }
-
-    private fun refreshDownload() {
-        val button = downloadButton ?: return
-        val progress = ModelDownload.progress
-        val stored = ModelDownload.stored(this)
-        val error = ModelDownload.error
-        button.text = when {
-            stored -> "Model downloaded"
-            progress != null -> "Downloading · $progress%"
-            error != null -> "Retry download"
-            else -> "Download model"
-        }
-        button.isEnabled = progress == null && !stored
-        button.alpha = if (button.isEnabled) 1f else 0.7f
-        downloadProgress?.apply {
-            visibility = if (progress == null) View.GONE else View.VISIBLE
-            this.progress = progress ?: 0
-        }
-        downloadMessage?.apply {
-            text = when {
-                stored -> "File verified and saved. Android transcription is unavailable."
-                error != null -> error
-                else -> ""
-            }
-            visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
-            setTextColor(if (error != null && !stored) brand.redText else brand.soft)
-        }
+        heading("Relay devices", "Connect a device for voice input.")
+        showRelay()
     }
 
     private var renderedTailnet: TailnetState? = null
@@ -1068,7 +996,6 @@ class MainActivity : Activity() {
                     MuniaLog.i("Pairing approved: saved Mac ${MuniaLog.short(session.payload.device.hostEndpointId)}; Dictate uses Relay")
                     setup.relay = session.payload.device
                     setup.relayCheck = RelayCheck(null, "unknown")
-                    speechTab = SpeechBackend.RELAY
                     pairingTick.postDelayed({ if (pairing === session) display(Screen.SPEECH) }, 1500)
                 }
             })
@@ -1184,7 +1111,6 @@ class MainActivity : Activity() {
 
     private fun handleOpenExtra(intent: Intent?) {
         if (intent?.getStringExtra(EXTRA_OPEN) != OPEN_SPEECH_SETUP) return
-        speechTab = SpeechBackend.RELAY
         display(Screen.SPEECH)
     }
 
