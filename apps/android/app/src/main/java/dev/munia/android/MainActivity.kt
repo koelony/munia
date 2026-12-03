@@ -38,6 +38,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
@@ -48,7 +49,7 @@ class MainActivity : Activity() {
         ACCOUNT("Account", R.drawable.ic_nav_account, R.drawable.ic_nav_account_filled),
         SETTINGS("Settings", R.drawable.ic_nav_settings, R.drawable.ic_nav_settings_filled),
         ABOUT("About", R.drawable.ic_nav_about, R.drawable.ic_nav_about_filled),
-        SPEECH, LANGUAGES, KEYBOARD_GUIDE, PAIR, ACCOUNT_PAIRING,
+        LANGUAGES, KEYBOARD_GUIDE, PAIR, ACCOUNT_PAIRING,
     }
     private var screen = Screen.HOME
     private val navigation by lazy { getSharedPreferences("main-navigation", MODE_PRIVATE) }
@@ -68,8 +69,7 @@ class MainActivity : Activity() {
     private var keyboardInset = 0
     private val parentScreen: Screen
         get() = when (screen) {
-            Screen.SPEECH, Screen.LANGUAGES -> Screen.SETTINGS
-            Screen.PAIR, Screen.ACCOUNT_PAIRING -> Screen.SPEECH
+            Screen.PAIR, Screen.ACCOUNT_PAIRING, Screen.LANGUAGES -> Screen.SETTINGS
             else -> Screen.HOME
         }
     /** The request-to-connect attempt on the PAIR screen; its token lives only here, in memory. */
@@ -121,7 +121,7 @@ class MainActivity : Activity() {
             accountAvailable = BuildConfig.DEBUG,
         )
         // A pairing token never survives the process, so a restored pairing screen starts over.
-        if (screen == Screen.PAIR) screen = Screen.SPEECH
+        if (screen == Screen.PAIR) screen = Screen.SETTINGS
         root = column().apply { isFocusableInTouchMode = true }
         scenery = MuniaScene(this).apply { elapsed = savedInstanceState?.getLong("sceneryTime") ?: 0L }
         val stage = FrameLayout(this).apply {
@@ -152,6 +152,10 @@ class MainActivity : Activity() {
         }
         setContentView(stage)
         display(screen)
+        if (screen == Screen.SETTINGS && savedInstanceState != null) {
+            val offset = savedInstanceState.getInt("settingsScroll")
+            scroll.post { scroll.scrollTo(0, offset) }
+        }
         if (savedInstanceState == null) {
             handleOpenExtra(intent)
             handlePreviewLink(intent)
@@ -172,11 +176,6 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (BuildConfig.DEBUG && screen == Screen.SPEECH) {
-            display(screen)
-        } else if (screen == Screen.SPEECH || screen == Screen.PAIR) {
-            if (renderedTailnet != TailnetState.detect(this)) display(screen)
-        }
         scenery.foreground = true
         refreshKeyboard()
     }
@@ -211,6 +210,7 @@ class MainActivity : Activity() {
         outState.putLong("sceneryTime", scenery.elapsed)
         outState.putString("draft", practice?.text?.toString() ?: draft)
         outState.putString("screen", screen.name)
+        if (screen == Screen.SETTINGS) outState.putInt("settingsScroll", scroll.scrollY)
         super.onSaveInstanceState(outState)
     }
 
@@ -246,7 +246,6 @@ class MainActivity : Activity() {
             Screen.SETTINGS -> settings()
             Screen.ABOUT -> about()
             Screen.ACCOUNT, Screen.ACCOUNT_PAIRING -> accountPage.attach(page, scroll, next == Screen.ACCOUNT_PAIRING)
-            Screen.SPEECH -> speech()
             Screen.LANGUAGES -> translationSettings()
             Screen.KEYBOARD_GUIDE -> keyboardGuide()
             Screen.PAIR -> pairingScreen()
@@ -288,9 +287,7 @@ class MainActivity : Activity() {
     private fun toolbar() = column().apply {
         setPadding(dp(20), dp(4), dp(20), dp(10))
         val parent = when (screen) {
-            Screen.SPEECH, Screen.LANGUAGES -> "Settings"
-            Screen.PAIR -> "Speech setup"
-            Screen.ACCOUNT_PAIRING -> "Relay devices"
+            Screen.PAIR, Screen.ACCOUNT_PAIRING, Screen.LANGUAGES -> "Settings"
             Screen.KEYBOARD_GUIDE -> "Home"
             else -> null
         }
@@ -314,7 +311,7 @@ class MainActivity : Activity() {
 
     private fun home() {
         page.gap(18)
-        heading("Try voice input", "Try recording a phrase. With a paired device selected in Speech setup, Dictate transcribes over Relay.")
+        heading("Try voice input", "Try recording a phrase. Pair a device in Settings to transcribe or translate over Relay.")
         val tryCard = column().also(page::addView)
         addVoicePractice(tryCard)
         page.gap(24)
@@ -325,7 +322,7 @@ class MainActivity : Activity() {
     }
 
     private fun keyboardSetup() {
-        val keyboardCard = card("Set up your keyboard")
+        val keyboardCard = card(null)
         keyboardState = label("", 14f, brand.soft).also(keyboardCard::addView)
         keyboardCard.gap(11)
         enableKeyboard = button("Enable Munia", Emphasis.SECONDARY) {
@@ -345,7 +342,7 @@ class MainActivity : Activity() {
                 inputMethod.hideSoftInputFromWindow(root.windowToken, 0)
                 root.requestFocus()
             },
-            openSetup = { display(Screen.SPEECH) },
+            openSetup = { display(Screen.SETTINGS) },
         ) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC) }
         voicePanel = panel
         card.addView(panel.view)
@@ -431,8 +428,8 @@ class MainActivity : Activity() {
                         startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
                     }
                     KeyboardGuideStep.SWITCH -> action("Choose Munia Keyboard") { inputMethod.showInputMethodPicker() }
-                    KeyboardGuideStep.SPEAK -> if (setup.relay == null) action("Open Speech setup") {
-                        display(Screen.SPEECH)
+                    KeyboardGuideStep.SPEAK -> if (setup.relay == null) action("Pair a device") {
+                        display(Screen.SETTINGS)
                     }
                     KeyboardGuideStep.FINISHED -> action("Practise again") {
                         root.requestFocus()
@@ -478,7 +475,7 @@ class MainActivity : Activity() {
         keyboardState?.text = when {
             selected -> "Munia Keyboard is selected."
             enabled -> "Munia is enabled. Choose it as your keyboard."
-            else -> "Enable Munia in Android settings to use it in a text field."
+            else -> "Enable Munia in system settings to use it in a text field."
         }
         keyboardState?.setTextColor(if (selected) brand.success else brand.soft)
         enableKeyboard?.visibility = if (enabled) View.GONE else View.VISIBLE
@@ -502,33 +499,50 @@ class MainActivity : Activity() {
     }
 
     private fun settings() {
-        heading("Settings", "Manage appearance, speech and translation.")
-        val appearance = card("Appearance")
-        appearance.addView(row().apply {
-            background = rounded(brand.surface2, 14)
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            Appearance.entries.forEach { option ->
-                val selected = option == preferences.appearance
-                weighted(button(option.title, if (selected) Emphasis.SELECTED else Emphasis.SEGMENT) {
-                    if (!selected) {
-                        preferences.appearance = option
-                        recreate()
-                    }
-                })
-            }
-        })
-        page.gap(13)
-        val speech = card("Speech setup")
-        speech.addView(label("Connect a device for voice input", 14f, brand.soft))
-        speech.gap(9)
-        speech.addView(button("Open speech setup", Emphasis.SECONDARY) { display(Screen.SPEECH) })
-        page.gap(13)
+        page.brandPageHeading("Settings", null)
+        settingsSection("Devices")
+        showRelay()
+        page.gap(25)
+        settingsSection("Keyboard")
+        keyboardSetup()
+        page.gap(25)
         val translation = card("Translation")
         translation.addView(label("Default target · ${preferences.target.title}", 14f, brand.soft))
         translation.gap(9)
         translation.addView(button("Translation languages", Emphasis.SECONDARY) { display(Screen.LANGUAGES) })
-        page.gap(13)
-        keyboardSetup()
+        page.gap(25)
+        settingsSection("Appearance")
+        val options = if (resources.configuration.run { screenWidthDp / fontScale < 300 }) column() else row()
+        options.apply {
+            background = rounded(brand.surface, 16, brand.line)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            Appearance.entries.forEach { appearance ->
+                val selected = appearance == preferences.appearance
+                val icon = when (appearance) {
+                    Appearance.SYSTEM -> R.drawable.ic_appearance_system
+                    Appearance.LIGHT -> R.drawable.ic_appearance_light
+                    Appearance.DARK -> R.drawable.ic_appearance_dark
+                }
+                val choice = button(appearance.title, if (selected) Emphasis.SELECTED else Emphasis.SEGMENT) {
+                    if (!selected) {
+                        preferences.appearance = appearance
+                        recreate()
+                    }
+                }.apply {
+                    setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
+                    compoundDrawableTintList = ColorStateList.valueOf(currentTextColor)
+                    compoundDrawablePadding = dp(5)
+                }
+                if (orientation == LinearLayout.VERTICAL) addView(choice, LinearLayout.LayoutParams(-1, -2))
+                else weighted(choice)
+            }
+        }
+        page.addView(options)
+    }
+
+    private fun settingsSection(title: String) {
+        page.addView(displayLabel(title, 21f).apply { isAccessibilityHeading = true })
+        page.gap(10)
     }
 
     private fun relayAccountCard() {
@@ -543,6 +557,21 @@ class MainActivity : Activity() {
         if (signedIn) {
             account.gap(7)
             account.addView(button("Request pairing", Emphasis.SECONDARY) { display(Screen.ACCOUNT_PAIRING) })
+            if (accountPrefs.contains("approved-host")) {
+                account.gap(8)
+                account.addView(Switch(this).apply {
+                    text = "Force relay"
+                    minHeight = dp(MIN_TOUCH_DP)
+                    isChecked = accountPrefs.getBoolean("force", false)
+                    setOnCheckedChangeListener { _, enabled ->
+                        accountPrefs.edit().putBoolean("force", enabled).apply()
+                        setup.relayCheck = null
+                        val offset = scroll.scrollY
+                        display(Screen.SETTINGS)
+                        scroll.post { scroll.scrollTo(0, offset) }
+                    }
+                })
+            }
         }
         page.gap(13)
     }
@@ -689,11 +718,6 @@ class MainActivity : Activity() {
         page.brandPageHeading(title, subtitle)
     }
 
-    private fun speech() {
-        heading("Relay devices", "Connect a device for voice input.")
-        showRelay()
-    }
-
     private var renderedTailnet: TailnetState? = null
 
     private fun tailnetHint(panel: LinearLayout, device: RelayDevice?) {
@@ -729,6 +753,7 @@ class MainActivity : Activity() {
         page.addView(pairingNetworkHint())
         page.gap(13)
         tailnetHint(card("Tailscale"), saved)
+
     }
 
     private fun pairedRelayCard(saved: RelayDevice, check: RelayCheck?) {
@@ -740,7 +765,7 @@ class MainActivity : Activity() {
         panel.addView(label(saved.title, 19f, strong = true))
         if (saved.hostName != null) panel.addView(label(saved.locator, 14f, brand.soft))
         panel.gap(4)
-        panel.addView(label("Dictate uses this device.", 14f, brand.slate, strong = true))
+        panel.addView(label("Voice input uses the paired device.", 14f, brand.slate, strong = true))
         panel.gap(9)
         val status = label("", 14f, brand.soft, strong = true).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -778,11 +803,13 @@ class MainActivity : Activity() {
             status.postDelayed(observe, 1_000)
         }
         panel.addView(test)
-        panel.gap(7)
-        panel.addView(button("Remove pairing", Emphasis.SECONDARY) {
-            setup.relay = null
-            display(Screen.SPEECH)
-        })
+        if (!saved.locator.startsWith("https://")) {
+            panel.gap(7)
+            panel.addView(button("Remove pairing", Emphasis.SECONDARY) {
+                setup.relay = null
+                display(Screen.SETTINGS)
+            })
+        }
     }
 
     private fun pairingArea() {
@@ -894,7 +921,7 @@ class MainActivity : Activity() {
                         if (learned != null && device != learned) {
                             setup.relay = learned
                             setup.relayCheck = check
-                            if (status.isAttachedToWindow) display(Screen.SPEECH)
+                            if (status.isAttachedToWindow) display(Screen.SETTINGS)
                         } else setup.relayCheck = check
                     }
                     if (status.isAttachedToWindow) {
@@ -938,7 +965,7 @@ class MainActivity : Activity() {
         inputMethod.hideSoftInputFromWindow(root.windowToken, 0)
         if (payload.requestsConnection) return startPairing(payload, RelayPairingTransport, preview = false)
         setup.relay = device
-        display(Screen.SPEECH)
+        display(Screen.SETTINGS)
         // Importing only stores the pin; check admission straight away so the next step is clear.
         relayStatus?.let { testRelay(device, it) {} }
     }
@@ -990,13 +1017,13 @@ class MainActivity : Activity() {
                 if (pairing !== session) return@request
                 session.cancel = null
                 session.flow.finish(outcome)
-                // Rendering clears pending ticks, so schedule the hand-off to Speech setup after it.
+                // Rendering clears pending ticks, so schedule the return to Settings after it.
                 renderPairing()
                 if (session.flow.state == PairingState.Approved && !session.preview) {
                     MuniaLog.i("Pairing approved: saved Mac ${MuniaLog.short(session.payload.device.hostEndpointId)}; Dictate uses Relay")
                     setup.relay = session.payload.device
                     setup.relayCheck = RelayCheck(null, "unknown")
-                    pairingTick.postDelayed({ if (pairing === session) display(Screen.SPEECH) }, 1500)
+                    pairingTick.postDelayed({ if (pairing === session) display(Screen.SETTINGS) }, 1500)
                 }
             })
         renderPairing()
@@ -1015,7 +1042,7 @@ class MainActivity : Activity() {
     }
 
     private fun pairingScreen() {
-        val session = pairing ?: return display(Screen.SPEECH)
+        val session = pairing ?: return display(Screen.SETTINGS)
         val host = session.payload.device.title
         val locator = session.payload.device.locator
         when (val state = session.flow.state) {
@@ -1025,11 +1052,10 @@ class MainActivity : Activity() {
                 detailRow(details, "Other device", host)
                 detailRow(details, "Address", locator)
                 detailRow(details, "This device", session.deviceName)
-                tailnetHint(details, session.payload.device)
                 page.gap(16)
                 page.addView(button("Request connection", Emphasis.PRIMARY, ::requestPairing))
                 page.gap(8)
-                page.addView(button("Cancel", Emphasis.SECONDARY) { display(Screen.SPEECH) })
+                page.addView(button("Cancel", Emphasis.SECONDARY) { display(Screen.SETTINGS) })
             }
             PairingState.Sending, PairingState.Waiting -> {
                 val waiting = state == PairingState.Waiting
@@ -1075,14 +1101,14 @@ class MainActivity : Activity() {
                 heading(title, advice)
                 page.addView(button("Try again", Emphasis.PRIMARY, ::requestPairing))
                 page.gap(8)
-                page.addView(button("Cancel", Emphasis.SECONDARY) { display(Screen.SPEECH) })
+                page.addView(button("Cancel", Emphasis.SECONDARY) { display(Screen.SETTINGS) })
             }
             PairingState.Rescan -> {
                 heading("Get a new pairing code",
                     "This code expired or was replaced. Open Relay on $host for its current code.")
                 page.addView(button("Scan again", Emphasis.PRIMARY, ::scanRelayQr))
                 page.gap(8)
-                page.addView(button("Enter a new code", Emphasis.SECONDARY) { display(Screen.SPEECH) })
+                page.addView(button("Enter a new code", Emphasis.SECONDARY) { display(Screen.SETTINGS) })
             }
         }
     }
@@ -1111,7 +1137,7 @@ class MainActivity : Activity() {
 
     private fun handleOpenExtra(intent: Intent?) {
         if (intent?.getStringExtra(EXTRA_OPEN) != OPEN_SPEECH_SETUP) return
-        display(Screen.SPEECH)
+        display(Screen.SETTINGS)
     }
 
     /** Debug builds only: `munia-preview://pair?status=…&qr=…` replays pairing screens without a Mac. */
@@ -1120,6 +1146,10 @@ class MainActivity : Activity() {
         if (!BuildConfig.DEBUG || link.scheme != "munia-preview") return
         if (link.host == "account") {
             display(Screen.ACCOUNT)
+            return
+        }
+        if (link.host == "settings") {
+            display(Screen.SETTINGS)
             return
         }
         if (link.host != "pair") return
@@ -1155,6 +1185,7 @@ class MainActivity : Activity() {
         /** The screen to reopen from saved state; the old per-mode guides became the keyboard guide. */
         internal fun restoreScreen(name: String?, accountAvailable: Boolean = true): Screen = when (name) {
             "GUIDES", "DICTATE_GUIDE", "TRANSLATE_GUIDE" -> Screen.KEYBOARD_GUIDE
+            "SPEECH", "KEYBOARD_SETTINGS", "APPEARANCE" -> Screen.SETTINGS
             "ACCOUNT", "ACCOUNT_PAIRING" ->
                 if (accountAvailable) Screen.valueOf(name) else Screen.HOME
             else -> Screen.entries.firstOrNull { it.name == name } ?: Screen.HOME
