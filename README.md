@@ -61,10 +61,14 @@ More detail is in the [Contributing guide](CONTRIBUTING.md#setup).
    Munia.app and choose **Open** (on macOS 15 and later: **System Settings → Privacy &
    Security → Open Anyway**), or run `xattr -dr com.apple.quarantine /Applications/Munia.app`
    once.
-2. Allow **Microphone** and **Accessibility** when macOS asks. Accessibility lets Munia paste.
+2. Allow **Microphone** to record. The default Fn shortcut uses **Accessibility**, and automatic paste also uses **Automation → System Events**. Welcome offers **Skip for now**.
 3. Follow the guided setup: microphone, speech, AI, then a short hands-on tutorial.
 
 Munia is macOS first and runs best on Apple Silicon.
+
+## Permissions
+
+See what each setup prompt enables, what happens if you decline, and where to turn access off on Mac, Windows and Android. [English](docs/permissions.md) · [香港粵語](docs/permissions.zh-HK.md)
 
 ## What makes Munia different
 

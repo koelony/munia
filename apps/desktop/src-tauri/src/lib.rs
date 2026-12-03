@@ -197,34 +197,97 @@ fn reconcile_auto_start_preference(
 pub(crate) fn apply_dock_visibility(app: &tauri::AppHandle, show_in_dock: bool) {
     #[cfg(target_os = "macos")]
     {
-        let policy = if show_in_dock {
-            tauri::ActivationPolicy::Regular
-        } else {
-            tauri::ActivationPolicy::Accessory
-        };
         let main_was_visible = app
             .get_webview_window("main")
             .and_then(|window| window.is_visible().ok())
             .unwrap_or(false);
-        if let Err(error) = app.set_activation_policy(policy) {
-            tracing::warn!("Failed to set macOS activation policy: {error}");
-            return;
-        }
-        // The switch must not undo the pill's full-screen setup (plan `pill-over-full-screen`),
-        // so it is applied again.
-        apply_overlay_windows(app);
-        if main_was_visible {
-            let handle = app.clone();
-            let _ = app.run_on_main_thread(move || {
-                if let Some(window) = handle.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                }
-            });
-        }
+        change_dock_visibility(
+            show_in_dock,
+            main_was_visible,
+            |policy| app.set_activation_policy(policy),
+            || apply_overlay_windows(app),
+            || {
+                let handle = app.clone();
+                let _ = app.run_on_main_thread(move || {
+                    if let Some(window) = handle.get_webview_window("main") {
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                    }
+                });
+            },
+        );
     }
     #[cfg(not(target_os = "macos"))]
     let _ = (app, show_in_dock);
+}
+
+#[cfg(target_os = "macos")]
+fn change_dock_visibility(
+    show_in_dock: bool,
+    main_was_visible: bool,
+    set_policy: impl FnOnce(tauri::ActivationPolicy) -> tauri::Result<()>,
+    apply_overlays: impl FnOnce(),
+    queue_show_main: impl FnOnce(),
+) {
+    let policy = if show_in_dock {
+        tauri::ActivationPolicy::Regular
+    } else {
+        tauri::ActivationPolicy::Accessory
+    };
+    if let Err(error) = set_policy(policy) {
+        tracing::warn!("Failed to set macOS activation policy: {error}");
+        return;
+    }
+    apply_overlays();
+    if main_was_visible {
+        queue_show_main();
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod dock_tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    #[test]
+    fn changing_policy_restores_overlays_then_only_a_previously_visible_main_window() {
+        for dock in [false, true] {
+            for visible in [false, true] {
+                let operations = RefCell::new(Vec::new());
+                change_dock_visibility(
+                    dock,
+                    visible,
+                    |policy| {
+                        assert!(matches!(
+                            (dock, policy),
+                            (true, tauri::ActivationPolicy::Regular)
+                                | (false, tauri::ActivationPolicy::Accessory)
+                        ));
+                        operations.borrow_mut().push("policy");
+                        Ok(())
+                    },
+                    || operations.borrow_mut().push("overlays"),
+                    || operations.borrow_mut().push("main"),
+                );
+                let mut expected = vec!["policy", "overlays"];
+                if visible {
+                    expected.push("main");
+                }
+                assert_eq!(operations.into_inner(), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn rejected_policy_leaves_window_focus_alone() {
+        change_dock_visibility(
+            true,
+            true,
+            |_| Err(std::io::Error::other("fixture").into()),
+            || panic!("unexpected overlay change"),
+            || panic!("unexpected focus change"),
+        );
+    }
 }
 
 /// Labels of the windows that float over other apps: the pill and the Ask panel.
@@ -1591,61 +1654,68 @@ pub fn run() {
             let tray = tray_builder
                 .menu(&tray_menu)
                 .tooltip(APP_NAME)
-                .on_menu_event(move |app, event| match event.id.as_ref() {
-                    "quit" => {
-                        app.exit(0);
-                    }
-                    "show_hide" => {
-                        if let Some(window) = app.get_webview_window("main") {
-                            let visible = window.is_visible().unwrap_or(false);
-                            if visible {
-                                let _ = window.hide();
-                            } else {
-                                let _ = window.show();
-                                let _ = window.set_focus();
-                            }
-                            refresh_tray(app);
-                        }
-                    }
-                    "record" if !shortcut_gate::allows(app, hotkey::HotkeyRole::Dictation) => {}
-                    "record" => {
-                        let handle = app.clone();
-                        tauri::async_runtime::spawn(async move {
-                            let pipeline = handle.state::<pipeline::PipelineHandle>();
-                            if pipeline.current_state() == pipeline::PipelineState::Idle {
-                                if let Err(e) = pipeline.start().await {
-                                    tracing::error!("Tray start recording failed: {}", e);
-                                }
-                            } else if pipeline.current_state() == pipeline::PipelineState::Recording
-                            {
-                                if let Err(e) = pipeline.stop().await {
-                                    tracing::error!("Tray stop recording failed: {}", e);
+                .on_menu_event(move |app, event| {
+                    use tray::MenuAction::*;
+                    let window = app.get_webview_window("main");
+                    let visible = || {
+                        window
+                            .as_ref()
+                            .is_some_and(|win| win.is_visible().unwrap_or(false))
+                    };
+                    for action in tray::menu_actions(event.id.as_ref(), visible) {
+                        match action {
+                            Quit => app.exit(0),
+                            Show => {
+                                if let Some(win) = &window {
+                                    let _ = win.show();
                                 }
                             }
-                        });
-                    }
-                    "hands_free" => {
-                        tauri::async_runtime::spawn(hands_free::runtime::toggle_from_tray(
-                            app.clone(),
-                        ));
-                    }
-                    "settings" => {
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.emit("tray:settings", ());
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                            refresh_tray(app);
+                            Hide => {
+                                if let Some(win) = &window {
+                                    let _ = win.hide();
+                                }
+                            }
+                            Focus => {
+                                if let Some(win) = &window {
+                                    let _ = win.set_focus();
+                                }
+                            }
+                            Emit(name) => {
+                                if let Some(win) = &window {
+                                    let _ = win.emit(*name, ());
+                                }
+                            }
+                            Refresh => {
+                                if window.is_some() {
+                                    refresh_tray(app);
+                                }
+                            }
+                            ToggleRecording
+                                if !shortcut_gate::allows(app, hotkey::HotkeyRole::Dictation) => {}
+                            ToggleRecording => {
+                                let handle = app.clone();
+                                tauri::async_runtime::spawn(async move {
+                                    let pipeline = handle.state::<pipeline::PipelineHandle>();
+                                    if pipeline.current_state() == pipeline::PipelineState::Idle {
+                                        if let Err(e) = pipeline.start().await {
+                                            tracing::error!("Tray start recording failed: {}", e);
+                                        }
+                                    } else if pipeline.current_state()
+                                        == pipeline::PipelineState::Recording
+                                    {
+                                        if let Err(e) = pipeline.stop().await {
+                                            tracing::error!("Tray stop recording failed: {}", e);
+                                        }
+                                    }
+                                });
+                            }
+                            ToggleHandsFree => {
+                                tauri::async_runtime::spawn(hands_free::runtime::toggle_from_tray(
+                                    app.clone(),
+                                ));
+                            }
                         }
                     }
-                    "about" => {
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.emit("tray:about", ());
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                            refresh_tray(app);
-                        }
-                    }
-                    _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
                     let should_show = matches!(

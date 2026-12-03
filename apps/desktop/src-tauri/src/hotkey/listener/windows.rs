@@ -42,8 +42,35 @@ fn refresh_navigation_prefixes(
     context: &CallbackContext,
     reserved: &mut BTreeSet<u16>,
 ) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey};
+    reconcile_prefixes(
+        context,
+        reserved,
+        |key, flags| {
+            if unsafe { RegisterHotKey(hwnd, i32::from(key), flags, u32::from(key)) } != 0 {
+                true
+            } else {
+                tracing::warn!(
+                    "Could not reserve navigation shortcut prefix, error {}",
+                    unsafe { GetLastError() }
+                );
+                false
+            }
+        },
+        |key| unsafe {
+            UnregisterHotKey(hwnd, i32::from(key));
+        },
+    );
+}
+
+fn reconcile_prefixes(
+    context: &CallbackContext,
+    reserved: &mut BTreeSet<u16>,
+    mut register: impl FnMut(u16, u32) -> bool,
+    mut unregister: impl FnMut(u16),
+) {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        RegisterHotKey, UnregisterHotKey, MOD_NOREPEAT, VK_END, VK_HOME, VK_NEXT, VK_PRIOR,
+        MOD_NOREPEAT, VK_END, VK_HOME, VK_NEXT, VK_PRIOR,
     };
     let state = context.state.lock().unwrap_or_else(|e| e.into_inner());
     let mut wanted = BTreeSet::new();
@@ -79,21 +106,12 @@ fn refresh_navigation_prefixes(
     }
     drop(state);
     for key in reserved.difference(&wanted) {
-        unsafe {
-            UnregisterHotKey(hwnd, i32::from(*key));
-        }
+        unregister(*key);
     }
     reserved.retain(|key| wanted.contains(key));
     for key in wanted {
-        if !reserved.contains(&key) {
-            if unsafe { RegisterHotKey(hwnd, i32::from(key), MOD_NOREPEAT, u32::from(key)) } != 0 {
-                reserved.insert(key);
-            } else {
-                tracing::warn!(
-                    "Could not reserve navigation shortcut prefix, error {}",
-                    unsafe { GetLastError() }
-                );
-            }
+        if !reserved.contains(&key) && register(key, MOD_NOREPEAT) {
+            reserved.insert(key);
         }
     }
 }
@@ -603,6 +621,24 @@ enum InputSource {
 }
 
 fn dispatch_keyboard_event(vk_code: u32, message: WPARAM, time: u32, source: InputSource) -> bool {
+    let context = unsafe { callback_context() };
+    let Some(context) = context else {
+        return false;
+    };
+
+    dispatch_in_context(context, vk_code, message, time, source, || {
+        super::own_keystroke_in_flight() && !accept_synthetic_events()
+    })
+}
+
+fn dispatch_in_context(
+    context: &CallbackContext,
+    vk_code: u32,
+    message: WPARAM,
+    time: u32,
+    source: InputSource,
+    own_event: fn() -> bool,
+) -> bool {
     let pressed = match message {
         WM_KEYDOWN | WM_SYSKEYDOWN => true,
         WM_KEYUP | WM_SYSKEYUP => false,
@@ -612,12 +648,7 @@ fn dispatch_keyboard_event(vk_code: u32, message: WPARAM, time: u32, source: Inp
         return false;
     };
     let key = native_keys::windows_key_by_code(code);
-    let own_in_flight = super::own_keystroke_in_flight() && !accept_synthetic_events();
-
-    let context = unsafe { callback_context() };
-    let Some(context) = context else {
-        return false;
-    };
+    let own_in_flight = own_event();
 
     // WM_HOTKEY has no device provenance. Admit its missing key-down only alongside
     // an accepted keyboard edge: a standalone release, or an overlapping press while
@@ -635,7 +666,14 @@ fn dispatch_keyboard_event(vk_code: u32, message: WPARAM, time: u32, source: Inp
                 windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(i32::from(prefix))
             } < 0;
         if (!pressed && code == prefix) || overlapping {
-            dispatch_keyboard_event(prefix.into(), WM_KEYDOWN, make_time, InputSource::Raw);
+            dispatch_in_context(
+                context,
+                prefix.into(),
+                WM_KEYDOWN,
+                make_time,
+                InputSource::Raw,
+                own_event,
+            );
         }
     }
 
@@ -787,3 +825,6 @@ mod tests {
         assert!(!copies.take(down));
     }
 }
+
+#[cfg(test)]
+mod windows_dispatch_tests;

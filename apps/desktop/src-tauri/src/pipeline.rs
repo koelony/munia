@@ -5772,3 +5772,6 @@ mod tests {
         config
     }
 }
+
+#[cfg(test)]
+mod offline_tests;

@@ -51,6 +51,28 @@ fn capture_startup_channel() -> (CaptureStartupNotifier, CaptureStartupWaiter) {
 }
 
 impl CaptureStartupNotifier {
+    fn start_stream(
+        &mut self,
+        play: impl FnOnce() -> std::result::Result<(), cpal::PlayStreamError>,
+        state: &Mutex<CaptureState>,
+        device_name: String,
+        requested_device_missing: bool,
+        #[cfg(target_os = "windows")] access: &crate::commands::permissions::MicrophoneAccess,
+    ) -> Result<()> {
+        #[cfg(target_os = "windows")]
+        access.start_stream(play)?;
+        #[cfg(not(target_os = "windows"))]
+        play()?;
+        let ready_at = crate::recording_deadline::CaptureReadyAt::now();
+        *state.lock().unwrap_or_else(|e| e.into_inner()) = CaptureState::Recording;
+        self.ready(CaptureReady {
+            ready_at,
+            device_name,
+            requested_device_missing,
+        });
+        Ok(())
+    }
+
     fn ready(&mut self, ready: CaptureReady) {
         if let Some(sender) = self.sender.take() {
             let _ = sender.send(Ok(ready));
@@ -460,17 +482,14 @@ fn run_capture(
         None,
     )?;
 
-    #[cfg(target_os = "windows")]
-    crate::commands::permissions::MICROPHONE_ACCESS.start_stream(|| stream.play())?;
-    #[cfg(not(target_os = "windows"))]
-    stream.play()?;
-    let capture_ready_at = crate::recording_deadline::CaptureReadyAt::now();
-    *state.lock().unwrap_or_else(|e| e.into_inner()) = CaptureState::Recording;
-    startup_notifier.ready(CaptureReady {
-        ready_at: capture_ready_at,
+    startup_notifier.start_stream(
+        || stream.play(),
+        &state,
         device_name,
         requested_device_missing,
-    });
+        #[cfg(target_os = "windows")]
+        &crate::commands::permissions::MICROPHONE_ACCESS,
+    )?;
     tracing::info!(
         "Audio capture started (device: {}Hz {}ch -> target: {}Hz {}ch)",
         device_sample_rate,
@@ -599,6 +618,26 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn reconnecting_a_preferred_microphone_uses_its_new_device_handle() {
+        let preferred = "Desk mic";
+        let remembered = (preferred.to_string(), 1);
+        assert_eq!(
+            reuse_if_same_name(Some(&remembered), preferred, |_| None),
+            None
+        );
+        let absent = select_input_device(Some(preferred), [], || Some(2)).unwrap();
+        assert_eq!((absent.device, absent.requested_device_missing), (2, true));
+        let connected =
+            select_input_device(Some(preferred), [(Some(preferred.into()), 3)], || Some(2))
+                .unwrap();
+        assert_eq!(
+            (connected.device, connected.requested_device_missing),
+            (3, false)
+        );
+    }
+
     fn devices(names: &[&'static str]) -> Vec<(Option<String>, &'static str)> {
         names
             .iter()
@@ -688,3 +727,6 @@ mod tests {
         assert_eq!(AudioConfig::default().input_device, None);
     }
 }
+
+#[cfg(all(test, target_os = "windows"))]
+mod windows_meter;
