@@ -22,6 +22,11 @@ android {
         buildTypes.getByName("debug") { applicationIdSuffix = ".clouddev" }
     }
 
+    val agentTestLogin = providers.gradleProperty("agentTestLogin").orNull == "true"
+    buildTypes.getByName("debug") {
+        buildConfigField("boolean", "AGENT_TEST_LOGIN", agentTestLogin.toString())
+    }
+
     buildFeatures { buildConfig = true }
 
     listOf("debug", "release").forEach { variant ->
