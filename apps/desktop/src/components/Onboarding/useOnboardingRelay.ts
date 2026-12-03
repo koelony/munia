@@ -18,6 +18,8 @@ import {
 } from '../../lib/relayClient'
 import { useAppStore } from '../../stores/appStore'
 
+export type MockRelayHosts = 0 | 1 | 2
+
 export type RelayHostChoice = { endpoint: string; name: string }
 
 type Device = RelayHostChoice & {
@@ -30,7 +32,10 @@ type Device = RelayHostChoice & {
 export const isDeviceOnline = (device: Device) =>
   !device.revoked && device.seen != null && Date.now() / 1000 - device.seen < 60
 
-export function useOnboardingRelay(active: boolean) {
+const mockNames = ['Studio device', 'Desk device']
+
+export function useOnboardingRelay(active: boolean, mockHosts?: MockRelayHosts) {
+  const mock = import.meta.env.DEV && mockHosts !== undefined
   const relayAvailable = useAppStore((state) => state.platformCapabilities?.relayDev === true)
   const computerName = useAppStore((state) => state.platformCapabilities?.defaultDeviceName)
   const expired = useAppStore((state) => state.accountWarning === 'Sign in again')
@@ -46,7 +51,7 @@ export function useOnboardingRelay(active: boolean) {
   const [busy, setBusy] = useState(false)
   const [revision, setRevision] = useState(0)
   const operation = useRef<AbortController | null>(null)
-  const signedIn = Boolean(user) && !expired
+  const signedIn = mock || (Boolean(user) && !expired)
   const name =
     nameDraft ??
     savedAccountDeviceName() ??
@@ -68,7 +73,7 @@ export function useOnboardingRelay(active: boolean) {
   }, [active])
 
   useEffect(() => {
-    if (!active || !signedIn) return
+    if (!active || !signedIn || mock) return
     let current = true
     let timer: number
     setLoading(true)
@@ -120,7 +125,7 @@ export function useOnboardingRelay(active: boolean) {
       current = false
       window.clearTimeout(timer)
     }
-  }, [active, relayAvailable, revision, signedIn, user])
+  }, [active, mock, relayAvailable, revision, signedIn, user])
 
   async function run(action: (signal: AbortSignal) => Promise<void>) {
     if (operation.current && !operation.current.signal.aborted) return
@@ -168,7 +173,7 @@ export function useOnboardingRelay(active: boolean) {
   // Keep a name for future registration. Rename an existing device when possible,
   // without making cloud access a prerequisite for continuing model setup.
   function saveName() {
-    if (!signedIn || !validName) return
+    if (!signedIn || !validName || mock) return
     const displayName = name.trim()
     rememberAccountDeviceName(displayName)
     if (localDevice && localDevice.name !== displayName) {
@@ -180,10 +185,14 @@ export function useOnboardingRelay(active: boolean) {
 
   function useHost(
     device: RelayHostChoice,
-    onVerified: (device: RelayHostChoice) => Promise<void>,
+    onVerified: (device: RelayHostChoice, mock: boolean) => Promise<void>,
   ) {
     if (!validName) return
     void run(async (signal) => {
+      if (mock) {
+        await onVerified(device, true)
+        return
+      }
       const api = accountOrigin()
       setNotice('Connecting…')
       const displayName = name.trim()
@@ -215,29 +224,38 @@ export function useOnboardingRelay(active: boolean) {
         setError('Could not connect to the selected device.')
         return
       }
-      await onVerified(device)
+      await onVerified(device, false)
     })
   }
 
-  const rows = devices
+  const rows: Device[] = mock
+    ? mockNames.slice(0, mockHosts).map((name, index) => ({
+        endpoint: `mock-relay-host-${index + 1}`,
+        name,
+        role: 'host',
+        seen: Date.now() / 1000,
+        speechReady: true,
+      }))
+    : devices
   const hosts = rows.filter(
     (device) =>
-      relayAvailable &&
+      (mock || relayAvailable) &&
       device.role === 'host' &&
       isDeviceOnline(device) &&
       device.speechReady === true,
   )
 
   return {
+    mock,
     signedIn,
-    label: accountLabel(user, profile, true),
-    expired,
+    label: mock ? '' : accountLabel(user, profile, true),
+    expired: expired && !mock,
     name,
     setName,
     validName,
     hosts,
     rows,
-    loading,
+    loading: loading && !mock,
     busy,
     notice,
     error: error || directoryError,
