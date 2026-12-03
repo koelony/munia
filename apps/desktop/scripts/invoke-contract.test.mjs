@@ -4,7 +4,11 @@ import { parser } from '@lezer/rust'
 import { describe, expect, it } from 'vitest'
 
 const read = (path) => readFileSync(path, 'utf8')
-const registry = read('src-tauri/src/lib.rs').match(/tauri::generate_handler!\[([^\]]+)\]/s)[1]
+// Include commands from every feature. A cfg attribute can itself contain commas
+// and a closing bracket, so strip it before splitting the handler list.
+const registry = read('src-tauri/src/lib.rs')
+  .replace(/#\[cfg\([^\]]*\)\]/g, '')
+  .match(/tauri::generate_handler!\[([^\]]+)\]/s)[1]
 const registered = new Set(registry.split(',').map((path) => path.trim().split('::').at(-1)))
 
 // Tauri supplies runtime handles and managed State. All other arguments are
