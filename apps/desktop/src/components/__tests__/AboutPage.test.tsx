@@ -16,7 +16,7 @@ it('shows the installed version and opens the displayed repository with the keyb
   const user = userEvent.setup()
   render(<AboutPage />)
   expect(screen.getByRole('heading', { name: APP_NAME })).toBeVisible()
-  expect(screen.getByText(new RegExp(APP_VERSION.replaceAll('.', '\\.')))).toBeVisible()
+  expect(screen.getByText((text) => text.includes(APP_VERSION))).toBeVisible()
   await user.tab()
   expect(screen.getByRole('button', { name: /github\.com/ })).toHaveFocus()
   await user.keyboard('{Enter}')

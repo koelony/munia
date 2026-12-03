@@ -1,3 +1,4 @@
+import { deferred } from '../../../test-utils/deferred'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react'
 import { invoke } from '@tauri-apps/api/core'
@@ -237,5 +238,26 @@ describe('helpers', () => {
       'Preset 1 in this file is damaged.',
     )
     expect(shareErrorMessage(translate, 'boom')).toBe('Something went wrong: boom')
+  })
+})
+
+describe('export flow', () => {
+  it('waits for the saved preset list and lets the user retry a failed write', async () => {
+    const reply = deferred<typeof CANDIDATES>()
+    invokeMock.mockReturnValueOnce(reply.promise)
+    render(<PresetShareButtons service="ai" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Export…' }))
+    expect(screen.getByRole('button', { name: 'Import…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Export…' })).toBeDisabled()
+    reply.resolve(CANDIDATES)
+    const dialog = await screen.findByRole('dialog')
+    const save = within(dialog).getByRole('button', { name: 'Export…' })
+    invokeMock.mockRejectedValueOnce('file unavailable')
+    fireEvent.click(save)
+    expect(await within(dialog).findByText(/file unavailable/)).toBeVisible()
+    invokeMock.mockResolvedValueOnce({ count: 2, fileName: 'fixtures.json' })
+    fireEvent.click(save)
+    expect(await screen.findByRole('status')).toHaveTextContent('fixtures.json')
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
