@@ -1,6 +1,8 @@
 name: Windows desktop
 
 on:
+  push:
+    branches: [test/desktop-common]
   pull_request:
     paths:
       - apps/desktop/**
@@ -101,12 +103,14 @@ jobs:
         working-directory: apps/desktop/src-tauri
         run: |
           cargo fmt --check
-          cargo test --locked --target x86_64-pc-windows-msvc --lib -- --test-threads=1
+          cargo test --locked --target x86_64-pc-windows-msvc --lib --tests -- --test-threads=1
 
       - name: Package portable x64 build
+        if: github.event_name != 'push'
         run: ./scripts/build-portable-windows.ps1
 
       - uses: actions/upload-artifact@v7
+        if: github.event_name != 'push'
         with:
           name: munia-windows-x64
           path: C:\b\portable\Munia-*-windows-x64.zip

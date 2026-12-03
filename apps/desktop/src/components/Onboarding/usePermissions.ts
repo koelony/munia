@@ -56,11 +56,23 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-async function readStatus(id: PermissionId): Promise<PermissionStatus> {
-  if (id === 'microphone') return getMicrophonePermission()
-  if (id === 'automation') return getAutomationPermission()
+const nativePermissionApi = {
+  checkAccessibilityPermission,
+  getAutomationPermission,
+  getMicrophonePermission,
+  requestAccessibilityPermission,
+  requestAutomationPermission,
+  requestMicrophonePermission,
+  resumeHotkey,
+}
+
+export type PermissionApi = typeof nativePermissionApi
+
+async function readStatus(api: PermissionApi, id: PermissionId): Promise<PermissionStatus> {
+  if (id === 'microphone') return api.getMicrophonePermission()
+  if (id === 'automation') return api.getAutomationPermission()
   // Accessibility has no "not determined": macOS only says trusted or not.
-  return (await checkAccessibilityPermission()) ? 'granted' : 'not_determined'
+  return (await api.checkAccessibilityPermission()) ? 'granted' : 'not_determined'
 }
 
 /**
@@ -70,7 +82,10 @@ async function readStatus(id: PermissionId): Promise<PermissionStatus> {
  * (the welcome step is on screen and the window is visible) we check again every
  * `PERMISSION_POLL_MS`. The checks never show a prompt; only `grant` does.
  */
-export function usePermissions(active: boolean): PermissionsState {
+export function usePermissions(
+  active: boolean,
+  api: PermissionApi = nativePermissionApi,
+): PermissionsState {
   const ids = onboardingPermissionIds()
   const setAccessibilityTrusted = useAppStore((s) => s.setAccessibilityTrusted)
   const [statuses, setStatuses] = useState<PermissionStatuses>(emptyStatuses)
@@ -81,7 +96,7 @@ export function usePermissions(active: boolean): PermissionsState {
   const refresh = useCallback(async () => {
     const results = await Promise.all(
       ids.map((id) =>
-        readStatus(id).then(
+        readStatus(api, id).then(
           (status) => ({ id, status, error: null as string | null }),
           (error) => ({ id, status: null, error: errorText(error) }),
         ),
@@ -103,7 +118,7 @@ export function usePermissions(active: boolean): PermissionsState {
       }
       return next
     })
-  }, [ids])
+  }, [api, ids])
 
   // The event tap behind the global shortcuts fails while Accessibility is missing, so
   // register the shortcuts again the moment it flips to granted (no restart needed).
@@ -114,11 +129,11 @@ export function usePermissions(active: boolean): PermissionsState {
     accessibilityWasGranted.current = granted
     setAccessibilityTrusted(granted)
     if (granted && before === false) {
-      resumeHotkey().catch((error) => {
+      api.resumeHotkey().catch((error) => {
         console.error('Failed to re-register shortcuts after Accessibility grant:', error)
       })
     }
-  }, [setAccessibilityTrusted, statuses.accessibility])
+  }, [api, setAccessibilityTrusted, statuses.accessibility])
 
   useEffect(() => {
     if (!active) return
@@ -143,15 +158,15 @@ export function usePermissions(active: boolean): PermissionsState {
       setErrors((previous) => ({ ...previous, [id]: null }))
       try {
         if (id === 'microphone') {
-          const status = await requestMicrophonePermission()
+          const status = await api.requestMicrophonePermission()
           setStatuses((previous) => ({ ...previous, microphone: status }))
         } else if (id === 'automation') {
-          const status = await requestAutomationPermission()
+          const status = await api.requestAutomationPermission()
           setStatuses((previous) => ({ ...previous, automation: status }))
         } else {
           // Shows the macOS dialog that points to System Settings → Accessibility. The user
           // turns the switch on there; the poll above picks it up.
-          await requestAccessibilityPermission()
+          await api.requestAccessibilityPermission()
           await refresh()
         }
       } catch (error) {
@@ -160,7 +175,7 @@ export function usePermissions(active: boolean): PermissionsState {
         setBusy((previous) => ({ ...previous, [id]: false }))
       }
     },
-    [refresh],
+    [api, refresh],
   )
 
   // The next Windows step starts the level meter, which can establish consent on first use.

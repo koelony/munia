@@ -344,11 +344,23 @@ pub async fn set_auto_start(
 ) -> Result<(), String> {
     use tauri_plugin_autostart::ManagerExt;
     let autolaunch = app.autolaunch();
-    if enabled {
-        autolaunch.enable().map_err(|e| e.to_string())?;
-    } else {
-        autolaunch.disable().map_err(|e| e.to_string())?;
-    }
+    set_login_item(&config_state, enabled, |enable| {
+        if enable {
+            autolaunch.enable()
+        } else {
+            autolaunch.disable()
+        }
+        .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+pub(crate) async fn set_login_item<R: tauri::Runtime>(
+    config_state: &storage::ConfigManager<R>,
+    enabled: bool,
+    apply: impl FnOnce(bool) -> Result<(), String>,
+) -> Result<(), String> {
+    apply(enabled)?;
     let mut config = config_state.load().await.map_err(|e| e.to_string())?;
     config.auto_start = enabled;
     config_state

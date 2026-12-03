@@ -77,3 +77,6 @@ evals/speech/*/audio/external/
 
 # Local-only agent notes
 CLAUDE.local.md
+
+# Desktop test reports
+/apps/desktop/coverage/

@@ -599,6 +599,26 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn reconnecting_a_preferred_microphone_uses_its_new_device_handle() {
+        let preferred = "Desk mic";
+        let remembered = (preferred.to_string(), 1);
+        assert_eq!(
+            reuse_if_same_name(Some(&remembered), preferred, |_| None),
+            None
+        );
+        let absent = select_input_device(Some(preferred), [], || Some(2)).unwrap();
+        assert_eq!((absent.device, absent.requested_device_missing), (2, true));
+        let connected =
+            select_input_device(Some(preferred), [(Some(preferred.into()), 3)], || Some(2))
+                .unwrap();
+        assert_eq!(
+            (connected.device, connected.requested_device_missing),
+            (3, false)
+        );
+    }
+
     fn devices(names: &[&'static str]) -> Vec<(Option<String>, &'static str)> {
         names
             .iter()

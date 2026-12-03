@@ -2688,15 +2688,17 @@ fn stored_presets_need_migration(value: &serde_json::Value) -> bool {
         .is_none_or(|version| version < u64::from(BUILTIN_PRESETS_VERSION))
 }
 
-pub struct ConfigManager {
-    app_handle: tauri::AppHandle,
+pub struct ConfigManager<R: tauri::Runtime = tauri::Wry> {
+    app_handle: tauri::AppHandle<R>,
+    settings_path: PathBuf,
     cache: Mutex<Option<AppConfig>>,
 }
 
-impl ConfigManager {
-    pub fn new(app_handle: tauri::AppHandle) -> Self {
+impl<R: tauri::Runtime> ConfigManager<R> {
+    pub fn new(app_handle: tauri::AppHandle<R>) -> Self {
         Self {
             app_handle,
+            settings_path: "settings.json".into(),
             cache: Mutex::new(None),
         }
     }
@@ -2707,7 +2709,7 @@ impl ConfigManager {
         }
 
         let mut migrated = false;
-        let config = match self.app_handle.store("settings.json") {
+        let config = match self.app_handle.store(&self.settings_path) {
             Ok(store) => match store.get("app_config") {
                 Some(val) => {
                     let onboarding_completed = store
@@ -2740,7 +2742,7 @@ impl ConfigManager {
     /// finishes). Plan `onboarding-shortcut-gate` derives the startup shortcut gate from it.
     pub fn onboarding_completed(&self) -> bool {
         self.app_handle
-            .store("settings.json")
+            .store(&self.settings_path)
             .ok()
             .and_then(|store| store.get("onboarding_completed"))
             .and_then(|value| value.as_bool())
@@ -2760,7 +2762,7 @@ impl ConfigManager {
     fn persist_config(&self, config: &AppConfig) -> Result<()> {
         let store = self
             .app_handle
-            .store("settings.json")
+            .store(&self.settings_path)
             .map_err(|e| anyhow::anyhow!("Failed to open store: {}", e))?;
         let val = serde_json::to_value(config)?;
         store.set("app_config", val);
@@ -3091,6 +3093,67 @@ fn correction_identity_exists(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn login_item_changes_are_saved_only_after_the_os_accepts_them() {
+        use crate::commands::config::set_login_item;
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+        let dir = tempfile::tempdir().unwrap();
+        let app = mock_builder()
+            .plugin(tauri_plugin_store::Builder::default().build())
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let path = dir.path().join("settings.json");
+        let manager = ConfigManager {
+            settings_path: path.clone(),
+            ..ConfigManager::new(app.handle().clone())
+        };
+        for enabled in [true, false] {
+            set_login_item(&manager, enabled, |requested| {
+                assert_eq!(requested, enabled);
+                Ok(())
+            })
+            .await
+            .unwrap();
+            assert_eq!(manager.load().await.unwrap().auto_start, enabled);
+            let before = std::fs::read(&path).unwrap();
+            assert!(
+                set_login_item(&manager, !enabled, |_| Err("login item rejected".into()))
+                    .await
+                    .is_err()
+            );
+            assert_eq!(manager.load().await.unwrap().auto_start, enabled);
+            assert_eq!(std::fs::read(&path).unwrap(), before);
+        }
+    }
+
+    #[tokio::test]
+    async fn loading_a_legacy_settings_file_persists_migration_and_keeps_sibling_keys() {
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, br#"{"app_config":{"target_lang":"ja","translate_enabled":true},"onboarding_completed":true}"#).unwrap();
+        let app = mock_builder()
+            .plugin(tauri_plugin_store::Builder::default().build())
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let manager = ConfigManager {
+            settings_path: path.clone(),
+            ..ConfigManager::new(app.handle().clone())
+        };
+        let mut config = manager.load().await.unwrap();
+        assert_eq!(config.translation.active_target, "ja");
+        assert!(!config.translate_enabled);
+        let read =
+            || serde_json::from_slice::<serde_json::Value>(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(read()["app_config"]["translate_enabled"], false);
+        config.ui_language = "de".into();
+        manager.save(&config).await.unwrap();
+        let file = read();
+        assert_eq!(file["app_config"]["ui_language"], "de");
+        assert_eq!(file["onboarding_completed"], true);
+    }
 
     // ─── Plan `quick-speech-setup`: built-in (in-process) speech presets ───
 

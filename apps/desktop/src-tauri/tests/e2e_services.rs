@@ -1321,11 +1321,11 @@ async fn schedule_answer(
     results: &[oratype_lib::web_search::SearchResult],
     today: chrono::NaiveDate,
 ) -> Option<String> {
-    use oratype_lib::web_search::schedule;
+    use oratype_lib::web_search::{answer_messages, pages};
     let client = reqwest::Client::new();
     let body = llm::protocol::build_chat_body(
         &config.model,
-        schedule::messages(question, results),
+        answer_messages(question, results, &today.to_string(), None),
         640,
         0.0,
         false,
@@ -1342,7 +1342,11 @@ async fn schedule_answer(
         .json()
         .await
         .unwrap();
-    schedule::answer(&llm::protocol::response_text(&response), results, today)
+    let answer = llm::protocol::response_text(&response);
+    let evidence = pages::evidence_text(results, &[], today);
+    (!pages::date_mentions(&answer).is_empty()
+        && pages::unsupported_dates(&answer, &evidence, today, true) == 0)
+        .then_some(answer)
 }
 
 /// Regression for the reported F1 answer: old dates and undated calendars cannot become a
@@ -1365,12 +1369,10 @@ async fn ask_upcoming_schedule_requires_supported_future_date() {
     );
     result.snippet =
         "意大利站 2026年9月19日。新加坡站 2026年10月11日。馬來西亞站 2026年10月2日至4日。".into();
-    assert_eq!(
-        schedule_answer(&config, "幾時下場F1?", &[result], today)
-            .await
-            .as_deref(),
-        Some("馬來西亞站 — 2026年10月2日至4日 [1]")
-    );
+    let answer = schedule_answer(&config, "幾時下場F1?", &[result], today)
+        .await
+        .expect("a supported future date");
+    assert!(answer.contains("馬來西亞") && answer.contains("10月2日") && answer.contains("[1]"));
 }
 
 #[tokio::test]
