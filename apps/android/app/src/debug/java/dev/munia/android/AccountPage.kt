@@ -151,7 +151,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         body.brandPageHeading(
             "Account",
             if (signedIn) "Signed in as " + prefs.getString("username", "")
-            else "Connect your phone and Mac from anywhere with Koel Cloud.",
+            else "Connect your phone and Mac with Koel Cloud. Your first sign-in creates your account.",
         )
         val message =
             notice.ifEmpty {
@@ -170,7 +170,9 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             signedIn(pairing)
             drafts.remove("Password")
         } else {
-            authForm(expired)
+            body.addView(googleButton(), LinearLayout.LayoutParams(-2, -2))
+            if (BuildConfig.AGENT_TEST_LOGIN) testLoginForm()
+            body.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
         }
         if (signedIn) {
             body.gap(13)
@@ -224,31 +226,14 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         setOnClickListener { google(false) }
     }
 
-    private fun authDivider() = row().apply {
-        fun rule() = View(this@AccountPage).apply { setBackgroundColor(brand.line) }
-        addView(rule(), LinearLayout.LayoutParams(0, dp(1), 1f))
-        addView(label("or", 13f, brand.soft).apply { setPadding(dp(12), 0, dp(12), 0) })
-        addView(rule(), LinearLayout.LayoutParams(0, dp(1), 1f))
-    }
-
-    private fun authForm(expired: Boolean) {
-        section(if (creating) "Create account" else "Sign in", gap = 0)
-        page.addView(googleButton(), LinearLayout.LayoutParams(-2, -2).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-        })
-        page.gap(9)
-        page.addView(authDivider())
-        page.gap(4)
+    private fun testLoginForm() {
+        section("Test login (agents)")
         val username = field("Username").apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         }
         val password = field("Password")
 
-        val submit = when {
-            creating -> "Create account"
-            expired -> "Sign in again"
-            else -> "Sign in to Koelony"
-        }
+        val submit = if (creating) "Create test account" else "Sign in with password"
         action(submit, primary = true) {
             val user = username.text.toString()
             val secret = password.text.toString()
@@ -276,7 +261,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         page.gap(7)
         page.addView(
             control(
-                if (creating) "Have an account? Sign in" else "No account? Create one",
+                if (creating) "Back to test sign-in" else "Create a test account",
                 Color.TRANSPARENT,
                 brand.slate,
             ) {
