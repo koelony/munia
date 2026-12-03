@@ -1,13 +1,13 @@
 {
   "relay": {
     "tailnet": "Permitir conexiones por Tailscale",
-    "noTailnet": "No se detectó Tailscale. Sin Tailscale, el teléfono y el Mac deben estar en la misma red Wi-Fi.",
+    "noTailnet": "No se detectó Tailscale. Sin Tailscale, ambos dispositivos deben estar en la misma red Wi-Fi.",
     "tailnetOff": "Actívalo para conectarte desde otras redes.",
-    "tailnetOn": "El teléfono también necesita Tailscale conectado a la misma red Tailscale.",
+    "tailnetOn": "El otro dispositivo también necesita Tailscale conectado a la misma red Tailscale.",
     "getTailnet": "Descargar Tailscale",
-    "subtitle": "Usa el perfil de reconocimiento de voz seleccionado en este Mac desde otro dispositivo.",
+    "subtitle": "Usa desde otro dispositivo el perfil de reconocimiento de voz seleccionado en este dispositivo.",
     "host": "Host de Relay",
-    "lanSocket": "Dirección Wi-Fi y puerto UDP del Mac",
+    "lanSocket": "Dirección Wi-Fi y puerto UDP de este dispositivo",
     "statusError": "No se pudo leer el estado de Relay.",
     "changeError": "No se pudo actualizar Relay.",
     "connect": "Conectar un dispositivo",
@@ -20,7 +20,7 @@
     "copyError": "No se pudo copiar. Selecciona y copia el texto de abajo.",
     "approvedDevices": "Dispositivos autorizados",
     "approveHelp": "Añade el ID público de endpoint que muestra un dispositivo de confianza.",
-    "noDevices": "Escanea el código QR en tu teléfono y autoriza aquí la solicitud.",
+    "noDevices": "Escanea el código QR en el otro dispositivo y autoriza aquí la solicitud.",
     "peerId": "ID público de endpoint del dispositivo",
     "approve": "Autorizar dispositivo",
     "states": {

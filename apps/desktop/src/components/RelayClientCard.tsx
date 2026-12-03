@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import { Check, Copy } from 'lucide-react'
-import { accountOrigin, accountRelayUrl, accountRpc } from '../lib/cloudAccount'
+import {
+  accountOrigin,
+  accountRelayUrl,
+  accountRpc,
+  registeredDeviceName,
+  rememberAccountDeviceName,
+  savedAccountDeviceName,
+} from '../lib/cloudAccount'
 import { onRelayPairingChanged } from '../lib/relay'
 import {
   checkRelayClientPairing,
@@ -15,7 +22,6 @@ import {
   type RelayClientStatus,
   type TestConnectionResult,
 } from '../lib/relayClient'
-import { useRoute } from '../lib/router'
 import { useAppStore } from '../stores/appStore'
 import { Toggle } from './Settings/shared/Toggle'
 
@@ -43,17 +49,6 @@ function formatPlatform(platform: string | undefined): string {
   return PLATFORM_LABELS[trimmed.toLowerCase()] ?? trimmed
 }
 
-function defaultClientName(os: string | undefined): string {
-  switch (os) {
-    case 'windows':
-      return 'My PC'
-    case 'linux':
-      return 'My Linux PC'
-    default:
-      return 'My Mac'
-  }
-}
-
 function hostPresence(device: DirectoryDevice): string {
   if (!device.seen) return 'Offline'
   const ageSeconds = Math.max(0, Date.now() / 1000 - device.seen)
@@ -64,10 +59,8 @@ function hostPresence(device: DirectoryDevice): string {
 }
 
 export function RelayClientCard() {
-  const { navigate } = useRoute()
   const relayDev = useAppStore((s) => s.platformCapabilities?.relayDev)
   const accountDev = useAppStore((s) => s.platformCapabilities?.accountDev)
-  const os = useAppStore((s) => s.platformCapabilities?.os)
   const warning = useAppStore((s) => s.accountWarning)
   const available = Boolean(relayDev && accountDev)
 
@@ -84,7 +77,13 @@ export function RelayClientCard() {
   const [copiedId, setCopiedId] = useState(false)
   const activeRef = useRef(true)
 
-  const deviceName = nameDraft ?? status?.deviceName ?? defaultClientName(os)
+  const defaultDeviceName = useAppStore((s) => s.platformCapabilities?.defaultDeviceName)
+  const deviceName =
+    nameDraft ??
+    savedAccountDeviceName() ??
+    registeredDeviceName(status?.deviceName) ??
+    defaultDeviceName ??
+    'This device'
 
   const refresh = useCallback(async () => {
     if (!available) return
@@ -199,17 +198,14 @@ export function RelayClientCard() {
   const connectionLabel = testResult?.pathLabel ?? status?.lastPathLabel ?? null
 
   return (
-    <section
-      aria-labelledby="relay-client"
-      className="space-y-3 rounded-xl border border-hairline bg-bg-secondary/45 p-4"
-    >
+    <section aria-labelledby="relay-client" className="cloud-card space-y-3 p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="relay-client" className="text-[14px] font-semibold">
             Relay Client
           </h2>
           <p className="mt-1 text-[12px] text-text-secondary">
-            Send this computer’s speech dictation to a paired Relay Host.
+            Send this device’s speech dictation to a paired Relay Host.
           </p>
         </div>
         {status?.clientEndpointId && (
@@ -237,14 +233,9 @@ export function RelayClientCard() {
       </div>
 
       {!connected ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-3">
-          <p className="text-[12px] text-text-secondary">
-            Sign in to Koel Cloud to register this computer as a client and pair with a Relay Host.
-          </p>
-          <button type="button" className="btn-secondary" onClick={() => navigate('account')}>
-            Open Account
-          </button>
-        </div>
+        <p className="border-t border-hairline pt-3 text-[12px] text-text-secondary">
+          Sign in to Koel Cloud to register this device and pair it with a Relay Host.
+        </p>
       ) : !status?.registered ? (
         <form
           className="space-y-2 border-t border-hairline pt-3"
@@ -254,13 +245,14 @@ export function RelayClientCard() {
             if (!trimmed) return
             void runAction(async () => {
               const next = await registerRelayClient(accountOrigin(), trimmed, accountRelayUrl())
+              rememberAccountDeviceName(trimmed)
               localStorage.removeItem('account-host')
               return next
             })
           }}
         >
           <p className="text-[12px] text-text-secondary">
-            Register this computer as a Relay Client on Koel Cloud to pair with an online Host.
+            Register this device as a Relay Client on Koel Cloud to pair with an online Host.
           </p>
           <div className="flex flex-wrap items-stretch gap-2">
             <input
@@ -281,8 +273,7 @@ export function RelayClientCard() {
         <div className="space-y-3 border-t border-hairline pt-3">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
             <span className="text-text-secondary">
-              Registered as{' '}
-              <strong className="text-text-primary">{status.deviceName || 'Relay Client'}</strong>
+              Registered as <strong className="text-text-primary">{deviceName}</strong>
             </span>
             <button
               type="button"
@@ -319,7 +310,7 @@ export function RelayClientCard() {
                         </span>
                       ) : isPending ? (
                         <span className="text-[12px] text-text-secondary">
-                          Waiting for host approval…
+                          Waiting for approval…
                         </span>
                       ) : (
                         <button
@@ -352,7 +343,7 @@ export function RelayClientCard() {
               role="status"
             >
               <div>
-                <p className="text-[13px] font-medium">Waiting for host approval…</p>
+                <p className="text-[13px] font-medium">Waiting for approval…</p>
                 <p className="text-[12px] text-text-secondary">
                   Approve the pairing request on{' '}
                   {status.pendingHostName || status.pendingHostId?.slice(0, 12) || 'your Host'}.

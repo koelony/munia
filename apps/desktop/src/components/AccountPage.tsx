@@ -1,3 +1,4 @@
+import { ChevronRight, Cloud } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRoute } from '../lib/router'
 import {
@@ -650,96 +651,106 @@ export function AccountRelay() {
   }
 
   return (
-    <Group label="Koel Cloud" flush className="account-relay [&_.group-label]:mx-0">
-      <Row
-        label={connected ? 'Koel Cloud connected' : 'Use Koel Cloud for seamless relay'}
-        help={
-          warning ||
-          (connected ? 'Manage your connected devices.' : 'Connect your devices from anywhere.')
-        }
+    <section aria-label="Koel Cloud" className="account-relay space-y-3">
+      <button
+        type="button"
+        className="cloud-card cloud-account-link"
+        onClick={() => navigate('account')}
       >
-        <button type="button" className="btn-secondary" onClick={() => navigate('account')}>
-          {connected ? 'Manage account' : 'Open Account'}
-        </button>
-      </Row>
-      {connected &&
-        requests.map((r) => {
-          const device = directoryByEndpoint.get(r.client)
-          return (
-            <Row
-              key={r.id}
-              label={device?.name ? `Pairing request · ${device.name}` : 'Pairing request'}
-              help={
-                device ? (
-                  <span>
-                    {formatPlatform(device.platform, device.role)} ·{' '}
-                    <code className="break-all" title={r.client}>
-                      {r.client.slice(0, 12)}
-                    </code>
-                  </span>
-                ) : (
-                  <code className="break-all">{r.client}</code>
-                )
-              }
-            >
-              <button
-                type="button"
-                className="btn-accent"
-                disabled={busy}
-                onClick={() => void decide('approve', r.id)}
-              >
-                Approve
-              </button>
-              <button
-                type="button"
-                className="btn-secondary"
-                disabled={busy}
-                onClick={() => void decide('deny', r.id)}
-              >
-                Deny
-              </button>
+        <Cloud size={18} aria-hidden="true" />
+        <span className="min-w-0 flex-1 break-words">
+          {connected ? (
+            <>
+              Connected · <bdi>{user}</bdi>
+            </>
+          ) : (
+            'Koel Cloud · Sign in'
+          )}
+        </span>
+        <ChevronRight size={16} aria-hidden="true" />
+      </button>
+      {((connected && (requests.length > 0 || approvedClients.length > 0)) || error) && (
+        <Group flush>
+          {connected &&
+            requests.map((r) => {
+              const device = directoryByEndpoint.get(r.client)
+              return (
+                <Row
+                  key={r.id}
+                  label={device?.name ? `Pairing request · ${device.name}` : 'Pairing request'}
+                  help={
+                    device ? (
+                      <span>
+                        {formatPlatform(device.platform, device.role)} ·{' '}
+                        <code className="break-all" title={r.client}>
+                          {r.client.slice(0, 12)}
+                        </code>
+                      </span>
+                    ) : (
+                      <code className="break-all">{r.client}</code>
+                    )
+                  }
+                >
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={busy}
+                    onClick={() => void decide('approve', r.id)}
+                  >
+                    Approve
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={busy}
+                    onClick={() => void decide('deny', r.id)}
+                  >
+                    Deny
+                  </button>
+                </Row>
+              )
+            })}
+          {connected &&
+            approvedClients.map((client) => {
+              const device = directoryByEndpoint.get(client.endpoint)
+              const label = device?.name || 'Paired device'
+              const stateLabel = client.validated
+                ? cloudRunning
+                  ? 'Approved via Koel Cloud · Active'
+                  : 'Approved via Koel Cloud'
+                : 'Approved via Koel Cloud · Validating…'
+              return (
+                <Row
+                  key={client.endpoint}
+                  label={label}
+                  help={
+                    <span className="flex flex-wrap items-center gap-x-1.5">
+                      <span>{formatPlatform(device?.platform, device?.role ?? 'client')}</span>
+                      <span>·</span>
+                      <code title={client.endpoint}>{client.endpoint.slice(0, 12)}</code>
+                      <span>·</span>
+                      <span>{stateLabel}</span>
+                    </span>
+                  }
+                >
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={busy}
+                    onClick={() => void revoke(label, client.endpoint)}
+                  >
+                    Revoke
+                  </button>
+                </Row>
+              )
+            })}
+          {error && (
+            <Row>
+              <p role="status">{error}</p>
             </Row>
-          )
-        })}
-      {connected &&
-        approvedClients.map((client) => {
-          const device = directoryByEndpoint.get(client.endpoint)
-          const label = device?.name || 'Paired device'
-          const stateLabel = client.validated
-            ? cloudRunning
-              ? 'Approved via Koel Cloud · Active'
-              : 'Approved via Koel Cloud'
-            : 'Approved via Koel Cloud · Validating…'
-          return (
-            <Row
-              key={client.endpoint}
-              label={label}
-              help={
-                <span className="flex flex-wrap items-center gap-x-1.5">
-                  <span>{formatPlatform(device?.platform, device?.role ?? 'client')}</span>
-                  <span>·</span>
-                  <code title={client.endpoint}>{client.endpoint.slice(0, 12)}</code>
-                  <span>·</span>
-                  <span>{stateLabel}</span>
-                </span>
-              }
-            >
-              <button
-                type="button"
-                className="btn-secondary"
-                disabled={busy}
-                onClick={() => void revoke(label, client.endpoint)}
-              >
-                Revoke
-              </button>
-            </Row>
-          )
-        })}
-      {error && (
-        <Row>
-          <p role="status">{error}</p>
-        </Row>
+          )}
+        </Group>
       )}
-    </Group>
+    </section>
   )
 }
