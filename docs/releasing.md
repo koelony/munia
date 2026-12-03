@@ -44,6 +44,7 @@ a **draft** release. Nothing is public until you publish the draft by hand.
 Windows uses the Windows desktop workflow's Visual Studio x64 shell, Ninja and pinned Vulkan SDK.
 The installer and portable build lack Authenticode signatures. Microsoft Defender SmartScreen may
 show an unknown-publisher warning. The updater signature authenticates the installer to Munia.
+An installed copy offers the update and waits for the user to start setup, which closes the running app.
 The final job waits for both builds, combines their updater metadata and creates a single draft on a tag.
 
 The macOS job runs from `apps/desktop/` on a `macos-15` runner (Apple Silicon). Run the app
@@ -140,11 +141,11 @@ Use it to check the pipeline before the first real tag.
 
 ## Checksums
 
-The workflow runs `sha256sum` over both platforms’ release files and writes `SHA256SUMS.txt`. Users check
-a download with:
+The workflow runs `sha256sum` over both platforms’ release files and writes `SHA256SUMS.txt`.
+To check an individual download on macOS, place the checksum file beside it and run
 
 ```sh
-shasum -a 256 -c SHA256SUMS.txt
+shasum -a 256 -c SHA256SUMS.txt --ignore-missing
 ```
 
 ## Signing

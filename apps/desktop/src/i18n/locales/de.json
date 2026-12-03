@@ -1013,6 +1013,7 @@
     "fastLanguageSwitching": "Schneller Sprachwechsel (Einstellungen → KI → Integrierte KI, standardmäßig an): Jede deiner Sprachen bleibt bereit, ein Wechsel dauert etwa eine Sekunde statt bis zu 15. Braucht pro weiterer Sprache etwa 1–2 GB mehr Arbeitsspeicher; auf einem Mac mit knappem Speicher ausschalten.",
     "yourLanguages": "„Deine Sprachen“ sind nach Einstellungen → Allgemein umgezogen. Jede Sprache bringt ihre Vorlage mit, und {{appName}} nutzt die der gesprochenen Sprache mit jedem KI-Dienst: integriert, eigener Server oder API-Schlüssel. Die Übersetzen-Liste gilt jetzt nur noch fürs Übersetzen.",
     "windowsDesktop": "Munia unterstützt jetzt Windows x64 mit globalen Tastenkürzeln, Mikrofoneinrichtung sowie lokaler Spracherkennung und KI.",
+    "windowsFixes": "Unter Windows erkennt die Einrichtung den Mikrofonzugriff. Du kannst das Fragefenster per Tastendruck schließen. Beim Einfügen erhält die ursprüngliche App den Fokus zurück.",
     "selectionReview": "Prüfe Änderungen und Übersetzungen, bevor du den ausgewählten Text ersetzt.",
     "renamedToMunia": "OraType heißt jetzt Munia. Beim Update bleiben deine Einstellungen, Modelle und dein Wörterbuch erhalten.",
     "fastLanguageSwitchingWindows": "Schneller Sprachwechsel (Einstellungen → KI → Integrierte KI, standardmäßig an): Jede deiner Sprachen bleibt bereit, ein Wechsel dauert etwa eine Sekunde statt bis zu 15. Braucht pro weiterer Sprache etwa 1–2 GB mehr Arbeitsspeicher; auf einem PC mit knappem Speicher ausschalten.",

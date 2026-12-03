@@ -11,6 +11,8 @@ try {
     foreach ($file in Get-ChildItem "$stage/Munia/*" -File -Exclude munia.exe) {
         $resources["installer-stage/Munia/$($file.Name)"] = $file.Name
     }
+    Set-Content "$stage/munia-nsis-install.txt" "Munia NSIS installation"
+    $resources["installer-stage/munia-nsis-install.txt"] = "munia-nsis-install.txt"
     $config = @{ bundle = @{ active = $true; createUpdaterArtifacts = $true; resources = $resources } }
     $config | ConvertTo-Json -Depth 4 | Set-Content "$stage/config.json"
     & npm.cmd run tauri -- build --target $target --bundles nsis --config "$stage/config.json"

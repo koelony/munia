@@ -32,7 +32,7 @@ const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 #[cfg_attr(feature = "dev-build", allow(dead_code))]
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
-/// Whether this program can update itself: a release build inside a `.app` bundle. A debug
+/// A macOS app bundle or a Windows installation created by our NSIS installer. A debug
 /// build or `tauri dev` runs `target/debug/oratype`, and the updater would replace that
 /// folder with the release app.
 pub fn self_updatable() -> bool {
@@ -49,7 +49,7 @@ pub fn self_updatable() -> bool {
     {
         std::env::current_exe()
             .ok()
-            .is_some_and(|exe| exe.with_file_name("uninstall.exe").is_file())
+            .is_some_and(|exe| exe.with_file_name("munia-nsis-install.txt").is_file())
     }
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     {
@@ -66,11 +66,7 @@ fn bundle_replaceable() -> bool {
         return false;
     };
     // <folder>/OraType.app/Contents/MacOS/oratype
-    #[cfg(target_os = "windows")]
-    let folder = exe.parent();
-    #[cfg(not(target_os = "windows"))]
-    let folder = exe.ancestors().nth(4);
-    let Some(folder) = folder else {
+    let Some(folder) = exe.ancestors().nth(4) else {
         return false;
     };
     let probe = folder.join(".oratype-update-check");
@@ -207,8 +203,9 @@ mod imp {
         let version = update.version.clone();
         let notes = update.body.clone().unwrap_or_default();
         tracing::info!("Updates: {version} is available");
-        if !install || !bundle_replaceable() {
-            if install {
+        // NSIS closes the running app immediately. Wait for the user to select Update.
+        if !install || cfg!(target_os = "windows") || !bundle_replaceable() {
+            if install && !cfg!(target_os = "windows") {
                 tracing::info!("Updates: the app's folder needs an administrator; offering it");
             }
             let status = UpdateStatus::Available { version, notes };

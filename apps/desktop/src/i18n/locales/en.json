@@ -1013,6 +1013,7 @@
     "fastLanguageSwitching": "Fast language switching (Settings → AI → Built-in AI, on by default): each of your languages stays ready, so switching between them takes about a second instead of up to 15. It uses about 1–2 GB more memory per extra language; turn it off on a Mac that is short of memory.",
     "yourLanguages": "Your languages moved to Settings → General. Each language comes with its preset, and {{appName}} uses the one you speak with every AI service: built-in, your own server or an API key. The Translate list is now only for Translate.",
     "windowsDesktop": "Munia now runs on Windows x64, with global shortcuts, microphone setup and local speech and AI.",
+    "windowsFixes": "Windows setup now detects microphone access, shortcuts dismiss Ask, and pasting restores focus to the original app.",
     "selectionReview": "Review edits and translations of selected text before replacing it.",
     "renamedToMunia": "OraType is now Munia. Updating from OraType keeps your settings, downloaded models, and dictionary.",
     "fastLanguageSwitchingWindows": "Fast language switching (Settings → AI → Built-in AI, on by default): each of your languages stays ready, so switching between them takes about a second instead of up to 15. It uses about 1–2 GB more memory per extra language; turn it off on a PC that is short of memory.",

@@ -1013,6 +1013,7 @@
     "fastLanguageSwitching": "快速切換語言（設定 → AI → 內建 AI，預設開啟）：你的每種語言都隨時就緒，切換語言只需約 1 秒，而不是最長 15 秒。每多一種語言約多用 1–2 GB 記憶體；記憶體緊張的 Mac 可以關閉。",
     "yourLanguages": "「你的語言」搬到了「設定 → 通用」。每種語言都附帶預設，無論用內建 AI、你自己的伺服器還是 API 金鑰，{{appName}} 都會按你講的語言套用。「翻譯」清單現在只用於翻譯。",
     "windowsDesktop": "Munia 現已支援 Windows x64，提供全域快捷鍵、咪高峰設定及本機語音辨識和 AI。",
+    "windowsFixes": "Windows 設定現可偵測咪高峰權限，支援以快捷鍵關閉提問視窗，貼上時會將焦點移回原本的應用程式。",
     "selectionReview": "取代所選文字前可先預覽編輯或翻譯結果。",
     "renamedToMunia": "OraType 已改名為 Munia。由 OraType 更新會保留你的設定、已下載的模型和字典。",
     "fastLanguageSwitchingWindows": "快速切換語言（設定 → AI → 內建 AI，預設開啟）：你的每種語言都隨時就緒，切換語言只需約 1 秒，而不是最長 15 秒。每多一種語言約多用 1–2 GB 記憶體；記憶體緊張的電腦可以關閉。",

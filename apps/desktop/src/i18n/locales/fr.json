@@ -1013,6 +1013,7 @@
     "fastLanguageSwitching": "Changement de langue rapide (Réglages → IA → IA intégrée, activé par défaut) : chacune de vos langues reste prête, et passer de l’une à l’autre prend environ une seconde au lieu de 15 au maximum. Environ 1 à 2 Go de mémoire en plus par langue supplémentaire ; désactivez-le sur un Mac à court de mémoire.",
     "yourLanguages": "Vos langues sont désormais dans Réglages → Général. Chaque langue arrive avec son préréglage, et {{appName}} utilise celui de la langue parlée avec tous les services d’IA : intégré, votre serveur ou une clé d’API. La liste Traduire ne sert plus qu’à traduire.",
     "windowsDesktop": "Munia prend en charge Windows x64 avec raccourcis globaux, configuration du micro, reconnaissance vocale et IA locales.",
+    "windowsFixes": "Sous Windows, la configuration détecte l’accès au micro. Un raccourci ferme le panneau de question et le collage redonne le focus à l’application d’origine.",
     "selectionReview": "Vérifiez les modifications et traductions avant de remplacer le texte sélectionné.",
     "renamedToMunia": "OraType s’appelle désormais Munia. La mise à jour conserve vos réglages, vos modèles téléchargés et votre dictionnaire.",
     "fastLanguageSwitchingWindows": "Changement de langue rapide (Réglages → IA → IA intégrée, activé par défaut) : chacune de vos langues reste prête, et passer de l’une à l’autre prend environ une seconde au lieu de 15 au maximum. Environ 1 à 2 Go de mémoire en plus par langue supplémentaire ; désactivez-le sur un PC à court de mémoire.",
