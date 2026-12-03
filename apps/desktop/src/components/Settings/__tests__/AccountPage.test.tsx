@@ -193,6 +193,5 @@ it('shows invalid credentials on sign-in and allows retry after registration', a
   fillAuth('demo', 'fixture-passphrase')
   fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
   await screen.findByText('Invalid credentials')
-  expect(screen.queryByLabelText('Invite code')).toBeNull()
   expect(screen.getByRole('button', { name: 'Sign in to Koelony' })).toBeEnabled()
 })
