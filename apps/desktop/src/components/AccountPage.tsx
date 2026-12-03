@@ -3,6 +3,7 @@ import { useRoute } from '../lib/router'
 import {
   accountAuthError,
   accountOrigin as origin,
+  accountRelayUrl,
   accountRpc as rpc,
   validateAccountRegistration,
 } from '../lib/cloudAccount'
@@ -72,9 +73,7 @@ export function AccountPage() {
   const [name, setName] = useState('My Mac')
   const [rename, setRename] = useState<string | null>(null)
   const [api, setApi] = useState(origin)
-  const [relay, setRelay] = useState(
-    () => localStorage.getItem('account-relay') || 'https://127.0.0.1:8443',
-  )
+  const [relay, setRelay] = useState(accountRelayUrl)
   const [devices, setDevices] = useState<Device[]>(() => {
     try {
       return JSON.parse(localStorage.getItem('account-devices') || '[]')
@@ -193,7 +192,10 @@ export function AccountPage() {
   const visible = others.filter((d) => !inactive(d))
   const register = (deviceName: string) =>
     void run('Registering…', async () => {
-      const host = await rpc<{ endpoint: string }>('register', { name: deviceName, relay })
+      const host = await rpc<{ endpoint: string }>('register', {
+        name: deviceName,
+        relay: accountRelayUrl(),
+      })
       localStorage.setItem('account-host', host.endpoint)
       setEndpoint(host.endpoint)
       await refresh()
@@ -503,7 +505,7 @@ export function AccountRelay() {
     try {
       await rpc(action, {
         id,
-        relay: localStorage.getItem('account-relay') || 'https://127.0.0.1:8443',
+        relay: accountRelayUrl(),
       })
       setRequests((rows) => rows.filter((row) => row.id !== id))
     } catch (e) {
