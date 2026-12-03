@@ -16,8 +16,8 @@ import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
-import android.widget.EditText
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.roundToInt
@@ -219,6 +219,7 @@ internal fun Context.brandBack(parent: String, action: () -> Unit) = control(par
 
 internal fun LinearLayout.brandPageHeading(title: String, subtitle: String?, titleSuffix: String? = null) {
     addView(context.column().apply {
+        id = R.id.brand_page_heading
         addView(context.displayLabel(title, 30f).apply {
             isAccessibilityHeading = true
             if (titleSuffix != null) {
