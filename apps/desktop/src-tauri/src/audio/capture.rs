@@ -221,14 +221,10 @@ impl AudioCaptureHandle {
 }
 
 /// Downsample audio from `from_rate` to `to_rate` (simple linear interpolation, mono).
-fn downsample(samples: &[f32], from_rate: u32, to_rate: u32) -> Vec<f32> {
-    if from_rate == to_rate {
-        return samples.to_vec();
-    }
+fn downsample(samples: &[f32], from_rate: u32, to_rate: u32) -> impl Iterator<Item = f32> + '_ {
     let ratio = from_rate as f64 / to_rate as f64;
     let out_len = (samples.len() as f64 / ratio) as usize;
-    let mut out = Vec::with_capacity(out_len);
-    for i in 0..out_len {
+    (0..out_len).map(move |i| {
         let src_idx = i as f64 * ratio;
         let idx = src_idx as usize;
         let frac = src_idx - idx as f64;
@@ -237,21 +233,50 @@ fn downsample(samples: &[f32], from_rate: u32, to_rate: u32) -> Vec<f32> {
         } else {
             samples[idx.min(samples.len() - 1)] as f64
         };
-        out.push(s as f32);
-    }
-    out
+        s as f32
+    })
 }
 
 /// Mix multi-channel audio down to mono by averaging channels.
-fn to_mono(samples: &[f32], channels: u16) -> Vec<f32> {
-    if channels <= 1 {
-        return samples.to_vec();
+fn to_mono(samples: &[f32], channels: u16, out: &mut Vec<f32>) {
+    out.clear();
+    if channels == 2 {
+        let stereo = samples.chunks_exact(2);
+        let tail = stereo.remainder().first().copied();
+        out.extend(stereo.map(|frame| (frame[0] + frame[1]) / 2.0));
+        out.extend(tail.map(|sample| sample / 2.0));
+        return;
     }
     let ch = channels as usize;
-    samples
-        .chunks(ch)
-        .map(|frame| frame.iter().sum::<f32>() / ch as f32)
-        .collect()
+    out.extend(
+        samples
+            .chunks(ch)
+            .map(|frame| frame.iter().sum::<f32>() / ch as f32),
+    );
+}
+
+struct AudioChunks {
+    samples: Vec<i16>,
+    sender: mpsc::Sender<Vec<u8>>,
+}
+
+impl AudioChunks {
+    fn extend(&mut self, samples: impl Iterator<Item = f32>) {
+        let available = MAX_BUFFER_SAMPLES - self.samples.len();
+        self.samples.extend(
+            samples
+                .take(available)
+                .map(|sample| (sample * 32767.0).clamp(-32768.0, 32767.0) as i16),
+        );
+    }
+
+    fn send_chunk(&mut self, samples: usize) {
+        let mut bytes = Vec::with_capacity(samples * 2);
+        for sample in self.samples.drain(..samples) {
+            bytes.extend_from_slice(&sample.to_le_bytes());
+        }
+        let _ = self.sender.try_send(bytes);
+    }
 }
 
 /// Treat an empty or whitespace-only name as "system default".
@@ -420,13 +445,15 @@ fn run_capture(
     let target_rate = config.sample_rate;
     let target_channels = config.channels;
     let samples_per_chunk = (target_rate * config.chunk_duration_ms / 1000) as usize;
-    let buffer: Arc<Mutex<Vec<i16>>> = Arc::new(Mutex::new(Vec::with_capacity(samples_per_chunk)));
-    // The chunk sender lives in a slot we clear ourselves on stop. The speech task finishes when
-    // this channel closes, and CoreAudio may keep the stream callback (and anything it owns)
-    // alive after the stream is dropped, so we must not rely on that drop to close it.
-    let sender_slot: Arc<Mutex<Option<mpsc::Sender<Vec<u8>>>>> = Arc::new(Mutex::new(Some(sender)));
-    let callback_sender = sender_slot.clone();
-    let flush_buffer = buffer.clone();
+    // Close the sender explicitly on stop: CoreAudio may keep this callback alive after the
+    // stream is dropped. Keeping it with the pending samples makes stop and flush atomic with
+    // respect to the callback.
+    let chunks = Arc::new(Mutex::new(Some(AudioChunks {
+        samples: Vec::with_capacity(samples_per_chunk),
+        sender,
+    })));
+    let callback_chunks = chunks.clone();
+    let mut mono = Vec::new();
 
     let stream = device.build_input_stream(
         &stream_config,
@@ -437,41 +464,30 @@ fn run_capture(
                 *v = rms.min(1.0);
             }
 
-            // Convert to mono if needed
-            let mono = if device_channels > target_channels {
-                to_mono(data, device_channels)
-            } else {
-                data.to_vec()
+            let mut slot = callback_chunks.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(chunks) = slot.as_mut() else {
+                return;
             };
-
-            // Downsample to target rate if needed
-            let resampled = if device_sample_rate != target_rate {
-                downsample(&mono, device_sample_rate, target_rate)
-            } else {
-                mono
-            };
-
-            // Convert f32 to i16 PCM and buffer
-            let mut buf = buffer.lock().unwrap_or_else(|e| e.into_inner());
-            for &sample in &resampled {
-                if buf.len() >= MAX_BUFFER_SAMPLES {
-                    break;
-                }
-                let s = (sample * 32767.0).clamp(-32768.0, 32767.0) as i16;
-                buf.push(s);
+            // The Settings level meter drops its receiver and only consumes the RMS.
+            if chunks.sender.is_closed() {
+                return;
             }
 
-            // Send complete chunks
-            while buf.len() >= samples_per_chunk {
-                let chunk: Vec<i16> = buf.drain(..samples_per_chunk).collect();
-                let bytes: Vec<u8> = chunk.iter().flat_map(|s| s.to_le_bytes()).collect();
-                if let Some(sender) = callback_sender
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .as_ref()
-                {
-                    let _ = sender.try_send(bytes);
-                }
+            let samples = if device_channels > target_channels {
+                to_mono(data, device_channels, &mut mono);
+                &mono[..]
+            } else {
+                data
+            };
+
+            if device_sample_rate != target_rate {
+                chunks.extend(downsample(samples, device_sample_rate, target_rate));
+            } else {
+                chunks.extend(samples.iter().copied());
+            }
+
+            while chunks.samples.len() >= samples_per_chunk {
+                chunks.send_chunk(samples_per_chunk);
             }
         },
         |err| {
@@ -508,19 +524,12 @@ fn run_capture(
     let _ = stop_rx.recv();
     drop(output_mute);
 
-    // Flush the last partial chunk, then close the channel so the speech task sends the audio.
-    {
-        let mut slot = sender_slot.lock().unwrap_or_else(|e| e.into_inner());
-        let rest: Vec<i16> = flush_buffer
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .drain(..)
-            .collect();
-        if let (Some(sender), false) = (slot.as_ref(), rest.is_empty()) {
-            let bytes: Vec<u8> = rest.iter().flat_map(|s| s.to_le_bytes()).collect();
-            let _ = sender.try_send(bytes);
+    // Take the pending samples and sender together so a late callback cannot emit past the tail.
+    let pending = chunks.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(mut pending) = pending {
+        if !pending.samples.is_empty() && !pending.sender.is_closed() {
+            pending.send_chunk(pending.samples.len());
         }
-        *slot = None;
     }
     tracing::debug!("Audio chunk channel closed");
 
@@ -533,6 +542,28 @@ fn run_capture(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pcm_chunks_keep_the_tail_and_encode_samples_in_order() {
+        let (sender, mut receiver) = mpsc::channel(2);
+        let mut chunks = AudioChunks {
+            samples: Vec::new(),
+            sender,
+        };
+        chunks.extend([0.0, 1.0, -1.0, -2.0, 2.0].into_iter());
+
+        chunks.send_chunk(3);
+        chunks.extend([0.5].into_iter());
+        chunks.send_chunk(chunks.samples.len());
+        drop(chunks);
+
+        assert_eq!(receiver.try_recv().unwrap(), [0, 0, 255, 127, 1, 128]);
+        assert_eq!(receiver.try_recv().unwrap(), [0, 128, 255, 127, 255, 63]);
+        assert_eq!(
+            receiver.try_recv(),
+            Err(mpsc::error::TryRecvError::Disconnected)
+        );
+    }
 
     #[test]
     fn remembered_device_is_reused_only_for_the_same_name() {
