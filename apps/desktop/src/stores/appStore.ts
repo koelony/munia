@@ -275,6 +275,7 @@ export interface PlatformCapabilities {
   keyboardOutputReliable: boolean
   clipboardAutoPasteReliable: boolean
   accountDev?: boolean
+  defaultDeviceName?: string | null
   relayDev?: boolean
 }
 
