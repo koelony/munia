@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useTranslation } from 'react-i18next'
 import { isWindowsPlatform, SHORTCUT_TOUR_FIRST_STEP, useAppStore } from '../../stores/appStore'
@@ -9,6 +9,7 @@ import {
   updateConfig as saveConfig,
 } from '../../lib/tauri'
 import { isAiReady, isSpeechReady } from '../../lib/readiness'
+import { setRelayClientUseForSpeech } from '../../lib/relayClient'
 import { effectiveYourLanguages } from '../../lib/yourLanguages'
 import { saveYourLanguages } from '../../hooks/useLanguageSetup'
 import { OnboardingLayout } from './OnboardingLayout'
@@ -16,7 +17,7 @@ import { WelcomeStep } from './WelcomeStep'
 import { MicrophoneStep } from './MicrophoneStep'
 import { LanguagesStep } from './LanguagesStep'
 import { KoelCloudStep } from './KoelCloudStep'
-import { useOnboardingRelay } from './useOnboardingRelay'
+import { useOnboardingRelay, type RelayHostChoice } from './useOnboardingRelay'
 import { SttSetupStep } from './SttSetupStep'
 import { LlmSetupStep } from './LlmSetupStep'
 import { WebSearchStep } from './WebSearchStep'
@@ -71,8 +72,14 @@ export function Onboarding() {
   const step = savedStep
   const setStep = setSavedStep
   const cloudAvailable = useAppStore((s) => s.platformCapabilities?.accountDev === true)
-  const relayStep = step === KOEL_CLOUD_STEP
+  const relayStep = step === KOEL_CLOUD_STEP || step === SPEECH_STEP
   const relay = useOnboardingRelay(cloudAvailable && relayStep)
+  const [relayChoice, setRelayChoice] = useState<RelayHostChoice | null>(null)
+  const cloudApplying = useRef(false)
+  const [applying, setApplying] = useState(false)
+  const [cloudError, setCloudError] = useState('')
+  const [speechSkipped, setSpeechSkipped] = useState(false)
+  const previousSpeech = useRef<string | null>(null)
   const setOnboardingCompleted = useAppStore((s) => s.setOnboardingCompleted)
   const setConfig = useAppStore((s) => s.setConfig)
   const applyPersistedConfigPatch = useAppStore((s) => s.applyPersistedConfigPatch)
@@ -111,7 +118,8 @@ export function Onboarding() {
   }, [gateRole])
 
   const visibleSteps = Array.from({ length: TOTAL_STEPS }, (_, index) => index).filter(
-    (index) => cloudAvailable || index !== KOEL_CLOUD_STEP,
+    (index) =>
+      (cloudAvailable || index !== KOEL_CLOUD_STEP) && (!speechSkipped || index !== SPEECH_STEP),
   )
   const progressStep = visibleSteps.indexOf(step)
   const isLast = step === TOTAL_STEPS - 1
@@ -187,9 +195,60 @@ export function Onboarding() {
     setStep(next)
   }
 
-  const skipCloud = () => {
-    relay.saveName()
-    void goTo(SPEECH_STEP)
+  const useRelaySpeech = async (host: RelayHostChoice) => {
+    if (cloudApplying.current) return
+    cloudApplying.current = true
+    setApplying(true)
+    setCloudError('')
+    const previous = useAppStore.getState().config.active_speech_preset_id
+    try {
+      const status = await setRelayClientUseForSpeech(true)
+      previousSpeech.current ??= previous
+      const configured = await getConfig()
+      const { speech_presets, active_speech_preset_id } = configured
+      applyPersistedConfigPatch({ speech_presets, active_speech_preset_id })
+      if (!status.speechVerified || !isSpeechReady(configured)) {
+        throw new Error('The Relay connection could not be verified.')
+      }
+      setRelayChoice(host)
+      if (cloudStep) {
+        setSpeechSkipped(true)
+        relay.cancel()
+        setStep(AI_STEP)
+      }
+    } finally {
+      cloudApplying.current = false
+      setApplying(false)
+    }
+  }
+
+  const restoreLocalSpeech = async () => {
+    if (previousSpeech.current != null) {
+      const active_speech_preset_id = previousSpeech.current
+      await saveConfig({ ...useAppStore.getState().config, active_speech_preset_id })
+      applyPersistedConfigPatch({ active_speech_preset_id })
+      previousSpeech.current = null
+    }
+    setRelayChoice(null)
+    setSpeechSkipped(false)
+  }
+
+  const skipCloud = async () => {
+    if (cloudApplying.current) return
+    cloudApplying.current = true
+    setApplying(true)
+    setCloudError('')
+    relay.cancel()
+    try {
+      relay.saveName()
+      await restoreLocalSpeech()
+      await goTo(SPEECH_STEP)
+    } catch {
+      setCloudError('Could not restore the previous speech setting. Try again.')
+    } finally {
+      cloudApplying.current = false
+      setApplying(false)
+    }
   }
 
   /**
@@ -260,7 +319,7 @@ export function Onboarding() {
 
   const handleBack = async () => {
     const previous = visibleSteps[progressStep - 1]
-    if (previous !== undefined && previous >= firstStep) {
+    if (!cloudApplying.current && previous !== undefined && previous >= firstStep) {
       await goTo(previous)
     }
   }
@@ -298,7 +357,7 @@ export function Onboarding() {
       title={titles[step]?.title ?? ''}
       subtitle={titles[step]?.subtitle}
       canNext={canNext}
-      canBack={step > firstStep}
+      canBack={step > firstStep && !applying}
       nextLabel={nextLabel}
       onNext={handleNext}
       onBack={handleBack}
@@ -320,7 +379,16 @@ export function Onboarding() {
           {step === 0 && <WelcomeStep permissions={permissions} onSkip={() => goTo(1)} />}
           {step === 1 && <MicrophoneStep />}
           {step === LANGUAGES_STEP && <LanguagesStep />}
-          {cloudStep && <KoelCloudStep relay={relay} onContinue={skipCloud} />}
+          {cloudStep && (
+            <KoelCloudStep
+              relay={relay}
+              selected={relayChoice}
+              applying={applying}
+              skipError={cloudError}
+              onUseSpeech={useRelaySpeech}
+              onContinue={skipCloud}
+            />
+          )}
           {step === SPEECH_STEP && <SttSetupStep onSkip={() => goTo(AI_STEP)} />}
           {step === AI_STEP && <LlmSetupStep onSkip={() => goTo(WEB_SEARCH_STEP)} />}
           {step === WEB_SEARCH_STEP && <WebSearchStep onSkip={leaveSetupSteps} />}
