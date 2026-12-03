@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import i18n from '../../../i18n'
+import { setUiLanguage } from '../../../i18n'
 import { useAppStore } from '../../../stores/appStore'
 import { CapsuleRecording } from '../CapsuleRecording'
 import { CapsuleProcessing } from '../CapsuleProcessing'
@@ -21,7 +21,7 @@ vi.mock('../TranslatePillLanguage', () => ({
 import { abortAskDictation, abortRecording } from '../../../lib/tauri'
 
 beforeEach(async () => {
-  await i18n.changeLanguage('en')
+  await setUiLanguage('en')
   useAppStore.setState(useAppStore.getInitialState())
 })
 

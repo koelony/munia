@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import i18n from '../../../i18n'
+import { setUiLanguage } from '../../../i18n'
 import { CapsuleAskRecording } from '../CapsuleAskRecording'
 import { CapsuleDone } from '../CapsuleComplete'
 
@@ -13,7 +13,7 @@ vi.mock('../Waveform', () => ({
 }))
 
 beforeEach(async () => {
-  await i18n.changeLanguage('en')
+  await setUiLanguage('en')
 })
 
 afterEach(() => {
@@ -37,7 +37,7 @@ describe('Ask pill highlight chip', () => {
   })
 
   it('uses Chinese copy', async () => {
-    await i18n.changeLanguage('zh')
+    await setUiLanguage('zh')
     render(<CapsuleAskRecording selectionPreview="这是一段文字" />)
 
     expect(screen.getByTestId('ask-selection-chip').textContent).toBe('关于“这是一段文字”')

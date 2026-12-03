@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import i18n from 'i18next'
+import i18n, { setUiLanguage } from '../../i18n'
 import { invoke } from '@tauri-apps/api/core'
 import { MessageCircle } from 'lucide-react'
 import { isMacPlatform, useAppStore } from '../../stores/appStore'
@@ -172,7 +172,7 @@ export function GeneralPane() {
   // Plan `ui-languages`: moved here from About.
   const currentLang = config.ui_language || i18n.language || 'en'
   const selectLanguage = (value: string) => {
-    i18n.changeLanguage(value)
+    void setUiLanguage(value)
     localStorage.setItem('ui_language', value)
     updateConfig({ ui_language: value })
     invoke('refresh_tray_labels').catch(() => {})

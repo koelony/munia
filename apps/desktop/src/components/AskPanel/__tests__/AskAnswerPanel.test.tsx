@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import i18n from '../../../i18n'
+import { setUiLanguage } from '../../../i18n'
 import { AskAnswerPanel, AskSourcesColumn, type AskPanelContent } from '../AskAnswerPanel'
 import { isLongAnswer, panelWidth } from '../liveSearch'
 import { copyAskText, insertAskText, openAskSource } from '../../../lib/tauri'
@@ -49,7 +49,7 @@ function renderPanel(content: AskPanelContent, props: { answering?: boolean } = 
 }
 
 beforeEach(async () => {
-  await i18n.changeLanguage('en')
+  await setUiLanguage('en')
   vi.mocked(copyAskText).mockResolvedValue(undefined)
   vi.mocked(insertAskText).mockResolvedValue(undefined)
 })
@@ -190,7 +190,7 @@ describe('AskAnswerPanel', () => {
   })
 
   it('restores the source action icons after confirmation and translates their labels', async () => {
-    await i18n.changeLanguage('zh')
+    await setUiLanguage('zh')
     vi.useFakeTimers()
     render(
       <AskSourcesColumn
@@ -297,7 +297,7 @@ describe('AskAnswerPanel', () => {
   })
 
   it('names the translation language in the UI language', async () => {
-    await i18n.changeLanguage('zh-Hant')
+    await setUiLanguage('zh-Hant')
     renderPanel(
       result({
         question: '翻譯成廣東話',
@@ -364,7 +364,7 @@ describe('AskAnswerPanel', () => {
   })
 
   it('uses Chinese copy', async () => {
-    await i18n.changeLanguage('zh')
+    await setUiLanguage('zh')
     renderPanel(result({ usedSelectedText: true }))
 
     expect(screen.getByTestId('ask-panel-question').textContent).toBe(

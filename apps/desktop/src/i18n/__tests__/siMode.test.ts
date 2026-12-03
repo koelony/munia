@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import i18n from '../index'
+import i18n, { setUiLanguage } from '../index'
 import { isSiModeEnabled, setSiMode, toSuperIntelligence } from '../siMode'
 
 describe('SI mode (plan `si-mode`)', () => {
@@ -18,7 +18,7 @@ describe('SI mode (plan `si-mode`)', () => {
   })
 
   it('changes translated text only while the switch is on', async () => {
-    await i18n.changeLanguage('en')
+    await setUiLanguage('en')
     expect(i18n.t('home.aiPolish')).toBe('AI Polish')
     setSiMode(true)
     expect(isSiModeEnabled()).toBe(true)
@@ -30,11 +30,11 @@ describe('SI mode (plan `si-mode`)', () => {
   it.each(['en', 'zh', 'zh-Hant', 'es', 'fr', 'de', 'ja'])(
     'leaves its own hint readable in %s',
     async (language) => {
-      await i18n.changeLanguage(language)
+      await setUiLanguage(language)
       const original = i18n.t('settings.siModeHint')
       setSiMode(true)
       expect(i18n.t('settings.siModeHint')).toBe(original)
-      await i18n.changeLanguage('en')
+      await setUiLanguage('en')
     },
   )
 })

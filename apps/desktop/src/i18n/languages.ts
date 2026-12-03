@@ -6,19 +6,17 @@
  * `zh` is Simplified Chinese: the code older configs stored, so it stays.
  */
 import en from './locales/en.json'
-import zh from './locales/zh.json'
-import zhHant from './locales/zh-Hant.json'
-import es from './locales/es.json'
-import fr from './locales/fr.json'
-import de from './locales/de.json'
-import ja from './locales/ja.json'
 
 export const UI_LANGUAGES = [
-  { value: 'en', label: 'English', messages: en },
-  { value: 'zh', label: '简体中文', messages: zh },
-  { value: 'zh-Hant', label: '繁體中文', messages: zhHant },
-  { value: 'es', label: 'Español', messages: es },
-  { value: 'fr', label: 'Français', messages: fr },
-  { value: 'de', label: 'Deutsch', messages: de },
-  { value: 'ja', label: '日本語', messages: ja },
+  { value: 'en', label: 'English', load: async () => en },
+  { value: 'zh', label: '简体中文', load: async () => (await import('./locales/zh.json')).default },
+  {
+    value: 'zh-Hant',
+    label: '繁體中文',
+    load: async () => (await import('./locales/zh-Hant.json')).default,
+  },
+  { value: 'es', label: 'Español', load: async () => (await import('./locales/es.json')).default },
+  { value: 'fr', label: 'Français', load: async () => (await import('./locales/fr.json')).default },
+  { value: 'de', label: 'Deutsch', load: async () => (await import('./locales/de.json')).default },
+  { value: 'ja', label: '日本語', load: async () => (await import('./locales/ja.json')).default },
 ] as const

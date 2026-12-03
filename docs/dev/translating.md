@@ -33,8 +33,8 @@ a key that `en.json` has, has an extra key, has an empty value, or changes a pla
 
 1. Copy `en.json` to `<code>.json`, using a BCP 47 code (`pt-BR`, `ko`, `it` …), and translate
    every value.
-2. Add one line to `UI_LANGUAGES` in `apps/desktop/src/i18n/languages.ts`, with the language's own name as
-   the label.
+2. Add an entry to `UI_LANGUAGES` in `apps/desktop/src/i18n/languages.ts` with the language’s own name
+   as the label and a dynamic import for its string table.
 3. Add the tray menu labels for the code in `get_tray_labels` in `apps/desktop/src-tauri/src/tray.rs` (seven
    short strings). Without them the tray menu stays in English.
 

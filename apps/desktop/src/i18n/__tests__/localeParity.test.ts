@@ -3,7 +3,7 @@ import en from '../locales/en.json'
 import { UI_LANGUAGES } from '../languages'
 
 const locales = Object.fromEntries(
-  UI_LANGUAGES.map((language) => [language.value, language.messages]),
+  await Promise.all(UI_LANGUAGES.map(async (language) => [language.value, await language.load()])),
 )
 
 function leaves(value: unknown, prefix = ''): [string, unknown][] {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import i18n from './i18n'
+import { setUiLanguage } from './i18n'
 import { setSiMode } from './i18n/siMode'
 import { useTauriEvents } from './hooks/useTauriEvents'
 import { useTheme } from './hooks/useTheme'
@@ -38,8 +38,8 @@ function CapsuleApp() {
         setConfig(config)
         setSiMode(config.si_mode ?? false)
         // Restore UI language from config
-        if (config.ui_language && config.ui_language !== i18n.language) {
-          i18n.changeLanguage(config.ui_language)
+        if (config.ui_language) {
+          void setUiLanguage(config.ui_language)
           localStorage.setItem('ui_language', config.ui_language)
         }
       })
@@ -63,8 +63,8 @@ function AskApp() {
       .then((config) => {
         setConfig(config)
         setSiMode(config.si_mode ?? false)
-        if (config.ui_language && config.ui_language !== i18n.language) {
-          i18n.changeLanguage(config.ui_language)
+        if (config.ui_language) {
+          void setUiLanguage(config.ui_language)
           localStorage.setItem('ui_language', config.ui_language)
         }
       })
@@ -130,9 +130,9 @@ function MainApp() {
           }
           setSiMode(config.si_mode ?? false)
           // Restore UI language from config
-          if (config.ui_language && config.ui_language !== i18n.language) {
-            i18n.changeLanguage(config.ui_language)
+          if (config.ui_language) {
             localStorage.setItem('ui_language', config.ui_language)
+            await setUiLanguage(config.ui_language)
           }
         } catch (e) {
           console.error('Failed to load initial data:', e)

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import globalsCss from '../../../styles/globals.css?raw'
-import i18n from '../../../i18n'
+import { setUiLanguage } from '../../../i18n'
 import { AskAnswerPanel, AskSourcesColumn } from '../AskAnswerPanel'
 import { isCopyShortcut, isSelectAllShortcut, selectedTextWithin, textToCopy } from '../selection'
 import { copyAskText, focusAskPanel, openAskSource } from '../../../lib/tauri'
@@ -50,7 +50,7 @@ function select(element: Element, start: number, length: number) {
 }
 
 beforeEach(async () => {
-  await i18n.changeLanguage('en')
+  await setUiLanguage('en')
   vi.mocked(copyAskText).mockResolvedValue(undefined)
 })
 

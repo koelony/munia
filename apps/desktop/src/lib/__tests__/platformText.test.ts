@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import i18n from '../../i18n'
+import i18n, { setUiLanguage } from '../../i18n'
 import { UI_LANGUAGES } from '../../i18n/languages'
 import { APP_NAME } from '../constants'
 import { WINDOWS_TEXT_KEYS, platformTextKey, tp } from '../platformText'
@@ -65,8 +65,9 @@ describe('platformText & Windows copy across all 7 locales', () => {
     expect(tp(t, 'webSearch.thisMacOnly')).toBe('webSearch.thisMacOnlyWindows')
   })
 
-  it('provides non-empty Windows translations without Mac/Keychain wording in all 7 locales', () => {
-    for (const { value: lang, messages: json } of UI_LANGUAGES) {
+  it('provides non-empty Windows translations without Mac/Keychain wording in all 7 locales', async () => {
+    for (const { value: lang, load } of UI_LANGUAGES) {
+      const json = await load()
       for (const baseKey of WINDOWS_TEXT_KEYS) {
         const winKey = `${baseKey}Windows`
         const value = readPath(json, winKey)
@@ -85,11 +86,12 @@ describe('platformText & Windows copy across all 7 locales', () => {
     }
   })
 
-  it('renders Windows web-search strings with Munia and never leaks OraType in any locale', () => {
+  it('renders Windows web-search strings with Munia and never leaks OraType in any locale', async () => {
     setPlatform('Win32')
     expect(APP_NAME).toBe('Munia')
 
     for (const { value: lang } of UI_LANGUAGES) {
+      await setUiLanguage(lang)
       const t = (key: string, options?: Record<string, unknown>) =>
         i18n.t(key, { ...options, lng: lang })
       for (const key of ['webSearch.builtinDetail', 'webSearch.setupBody', 'whatsNew.webSearch']) {
@@ -99,5 +101,6 @@ describe('platformText & Windows copy across all 7 locales', () => {
         expect(rendered, `${lang}:${key} must resolve {{appName}}`).not.toContain('{{appName}}')
       }
     }
+    await setUiLanguage('en')
   })
 })

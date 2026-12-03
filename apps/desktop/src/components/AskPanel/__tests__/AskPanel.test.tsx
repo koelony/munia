@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import i18n from '../../../i18n'
+import { setUiLanguage } from '../../../i18n'
 import { AskPanel } from '../AskPanel'
 import {
   abortAskDictation,
@@ -103,7 +103,7 @@ afterEach(() => {
 
 describe('AskPanel', () => {
   beforeEach(async () => {
-    await i18n.changeLanguage('en')
+    await setUiLanguage('en')
     vi.mocked(startAskDictation).mockResolvedValue(recordingStarted())
     vi.mocked(stopAskDictation).mockResolvedValue(askResult())
     vi.mocked(abortAskDictation).mockResolvedValue(undefined)
@@ -522,7 +522,7 @@ describe('AskPanel', () => {
   })
 
   it('uses localized copy for the voice-first ask flow', async () => {
-    await i18n.changeLanguage('zh')
+    await setUiLanguage('zh')
     render(<AskPanel embedded />)
 
     expect(screen.getByText('准备提问')).toBeDefined()
