@@ -3094,6 +3094,40 @@ fn correction_identity_exists(
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn login_item_changes_are_saved_only_after_the_os_accepts_them() {
+        use crate::commands::config::set_login_item;
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+        let dir = tempfile::tempdir().unwrap();
+        let app = mock_builder()
+            .plugin(tauri_plugin_store::Builder::default().build())
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let path = dir.path().join("settings.json");
+        let manager = ConfigManager {
+            settings_path: path.clone(),
+            ..ConfigManager::new(app.handle().clone())
+        };
+        for enabled in [true, false] {
+            set_login_item(&manager, enabled, |requested| {
+                assert_eq!(requested, enabled);
+                Ok(())
+            })
+            .await
+            .unwrap();
+            assert_eq!(manager.load().await.unwrap().auto_start, enabled);
+            let before = std::fs::read(&path).unwrap();
+            assert!(
+                set_login_item(&manager, !enabled, |_| Err("login item rejected".into()))
+                    .await
+                    .is_err()
+            );
+            assert_eq!(manager.load().await.unwrap().auto_start, enabled);
+            assert_eq!(std::fs::read(&path).unwrap(), before);
+        }
+    }
+
     #[tokio::test]
     async fn loading_a_legacy_settings_file_persists_migration_and_keeps_sibling_keys() {
         use tauri::test::{mock_builder, mock_context, noop_assets};
