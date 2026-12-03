@@ -318,7 +318,7 @@ internal class VoicePanel(
                 if (failure != null || source.isBlank()) {
                     sending = false
                     idle(failure?.title() ?: "No speech recognised", failure?.advice(context, device)
-                        ?: "The Mac returned no text.", error = failure != null)
+                        ?: "The paired device returned no text.", error = failure != null)
                     return
                 }
                 busy("Translating to ${translation.target.title}…")
@@ -328,7 +328,7 @@ internal class VoicePanel(
                         RelayEvent.Reconnecting -> busy("Reconnecting…")
                         is RelayEvent.Transcript -> {
                             sending = false
-                            if (event.text.isBlank()) idle("Translation failed", "The Mac returned no text.", error = true)
+                            if (event.text.isBlank()) idle("Translation failed", "The paired device returned no text.", error = true)
                             else if (insert == null) idle("Translated", event.text, transcript = true)
                             else if (insert.invoke(event.text)) idle("Inserted", "Translated to ${translation.target.title}.")
                             else idle("Translated", "The text field closed, so nothing was inserted.")
@@ -336,7 +336,7 @@ internal class VoicePanel(
                         is RelayEvent.Failed -> {
                             sending = false
                             if (event.failure == RelayFailure.HOST_FAILED) idle("Translation failed",
-                                "Check the Mac's AI preset and that its Relay Host supports translation.", error = true)
+                                "Check the AI preset and translation support on the paired device.", error = true)
                             else idle(event.failure.title(), event.failure.advice(context, device), error = true)
                         }
                         else -> Unit
@@ -369,9 +369,9 @@ internal class VoicePanel(
                         idle(it.title(), "${it.advice(context, device)} Nothing was inserted.", error = true)
                     }
                     gapNote != null -> idle("Inserted with a gap · $length", gapNote, error = true)
-                    insertedAny -> idle("Inserted · $length", "Transcribed on the Mac over Relay.")
+                    insertedAny -> idle("Inserted · $length", "Transcribed on the paired device over Relay.")
                     text.isNotBlank() -> idle("Transcribed · $length", "The text field closed, so nothing was inserted.")
-                    else -> idle("No speech recognised · $length", "The Mac returned no text. Nothing was inserted.")
+                    else -> idle("No speech recognised · $length", "The paired device returned no text. Nothing was inserted.")
                 }
             } else {
                 val all = stitch(transcript)
@@ -381,7 +381,7 @@ internal class VoicePanel(
                     }
                     gapNote != null -> idle("Transcribed with a gap · $length", "$gapNote\n$all", error = true)
                     all.isNotBlank() -> idle("Transcribed · $length", all, transcript = true)
-                    else -> idle("No speech recognised · $length", "The Mac returned no text.")
+                    else -> idle("No speech recognised · $length", "The paired device returned no text.")
                 }
             }
         }
@@ -476,10 +476,10 @@ internal class VoicePanel(
 
     /** Why Dictate can't produce text right now, as a title and what to do, or null when it can. */
     private fun setupProblem(setup: SpeechSetup): Pair<String, String>? {
-        val mac = setup.relay ?: return "Speech isn't set up" to "Open Munia and pair your Mac to dictate."
+        val mac = setup.relay ?: return "Speech isn't set up" to "Open Munia and pair another device to dictate."
         if (!RelayNative.available) return RelayFailure.UNAVAILABLE.title() to RelayFailure.UNAVAILABLE.advice(context, mac)
         if (setup.relayCheck?.failure == RelayFailure.NOT_APPROVED) {
-            return "${mac.title} hasn't approved this phone" to "Open Munia to request approval again."
+            return "${mac.title} hasn't approved this device" to "Open Munia to request approval again."
         }
         return null
     }

@@ -12,7 +12,6 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.database.ContentObserver
 import android.graphics.Color
-import android.graphics.Typeface
 import android.animation.ValueAnimator
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
@@ -24,7 +23,11 @@ import android.os.Looper
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
 import android.text.TextWatcher
+import android.text.method.LinkMovementMethod
+import android.text.style.ClickableSpan
 import android.view.View
 import android.view.WindowInsets
 import android.view.inputmethod.InputMethodManager
@@ -83,7 +86,6 @@ class MainActivity : Activity() {
     }
     private var pairing: PairingSession? = null
     private val pairingTick = Handler(Looper.getMainLooper())
-    private var advancedOpen = false
     /** The Speech setup tab on screen. Relay first, because on-device transcription isn't available yet. */
     private var speechTab = SpeechBackend.RELAY
     private val onBack = OnBackInvokedCallback { display(parentScreen) }
@@ -324,7 +326,7 @@ class MainActivity : Activity() {
 
     private fun home() {
         page.gap(18)
-        heading("Try voice input", "Try recording a phrase. With a paired Mac selected in Speech setup, Dictate transcribes over Relay.")
+        heading("Try voice input", "Try recording a phrase. With a paired device selected in Speech setup, Dictate transcribes over Relay.")
         val tryCard = column().also(page::addView)
         addVoicePractice(tryCard)
         page.gap(24)
@@ -648,7 +650,7 @@ class MainActivity : Activity() {
         val product = card("Munia")
         product.addView(label("Android preview", 14f, brand.slate, strong = true))
         product.gap(7)
-        product.addView(label("Dictate can transcribe on a paired Mac over Relay. On-device transcription and translation are still in development.", 14f, brand.soft))
+        product.addView(label("Dictate can transcribe on a paired device over Relay. On-device transcription and translation are still in development.", 14f, brand.soft))
         val error = label("", 14f, brand.redText).apply {
             visibility = View.GONE
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -695,14 +697,6 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(dp(18), dp(18)))
     }
 
-    /** A 64-digit Endpoint ID in monospace, so the wrapped lines align and digits are easy to compare. */
-    private fun endpointId(id: String, color: Int, size: Float = 13f) = label(id, size, color).apply {
-        typeface = Typeface.MONOSPACE
-        setLineSpacing(0f, 1.2f)
-        setTextIsSelectable(true)
-        contentDescription = "Endpoint ID ${id.chunked(4).joinToString(" ")}"
-    }
-
     private fun heading(title: String, subtitle: String) {
         page.brandPageHeading(title, subtitle)
     }
@@ -732,7 +726,7 @@ class MainActivity : Activity() {
         val panel = card(ModelDownload.MODEL_NAME)
         panel.addView(label("Multilingual · 190 MB", 14f, brand.soft))
         panel.gap(9)
-        panel.addView(label("Munia verifies the file before storing it. Android transcription is still in development, so Dictate uses a paired Mac under Relay devices.", 15f))
+        panel.addView(label("Munia verifies the file before storing it. Android transcription is still in development, so Dictate uses a paired device under Relay devices.", 15f))
         panel.gap(14)
         downloadButton = button("Download model", Emphasis.PRIMARY) { ModelDownload.start(this) }
             .also(panel::addView)
@@ -797,122 +791,139 @@ class MainActivity : Activity() {
 
     private fun showRelay() {
         if (BuildConfig.DEBUG) relayAccountCard()
-        val panel = card("Mac")
         val saved = setup.relay
-        val check = setup.relayCheck
+        if (saved != null) {
+            pairedRelayCard(saved, setup.relayCheck)
+            page.gap(13)
+        }
+        pairingArea()
+        page.gap(13)
+        page.addView(pairingNetworkHint())
+        page.gap(13)
+        tailnetHint(card("Tailscale"), saved)
+    }
+
+    private fun pairedRelayCard(saved: RelayDevice, check: RelayCheck?) {
+        val panel = card("Paired device")
         if (!RelayNative.available) {
-            panel.addView(label("Relay connections need a 64-bit ARM phone.", 14f, brand.redText))
+            panel.addView(label("Relay connections need a 64-bit ARM device.", 14f, brand.redText))
             panel.gap(10)
         }
-        if (saved != null) {
-            panel.addView(label(saved.title, 19f, strong = true))
-            if (saved.hostName != null) panel.addView(label(saved.locator, 14f, brand.soft))
-            panel.gap(4)
-            panel.addView(label("Dictate uses this Mac.", 14f, brand.slate, strong = true))
-            panel.gap(9)
-            val status = label("", 14f, brand.soft, strong = true).apply {
-                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-                setLineSpacing(0f, 1.15f)
-            }
-            panel.addView(status)
-            relayStatus = status
-            showCheck(status, saved, check)
-            panel.gap(10)
-            lateinit var test: Button
-            test = button("Test connection", Emphasis.PRIMARY) {
-                val current = setup.relay ?: return@button
-                test.isEnabled = false
-                testRelay(current, status) { test.isEnabled = true }
-            }
-            if (BuildConfig.DEBUG && saved.locator.startsWith("https://")) {
-                // Each check opens a short-lived session. Continue while this Relay card is visible.
-                val observe = object : Runnable {
-                    override fun run() {
-                        if (!status.isShown || !hasWindowFocus() || setup.relay != saved) {
-                            if (status.isAttachedToWindow) status.postDelayed(this, 5_000)
-                            return
-                        }
-                        if (!test.isEnabled) {
-                            status.postDelayed(this, 5_000)
-                            return
-                        }
-                        test.isEnabled = false
-                        testRelay(saved, status, observing = true) {
-                            test.isEnabled = true
-                            if (status.isAttachedToWindow) status.postDelayed(this, 5_000)
-                        }
+        panel.addView(label(saved.title, 19f, strong = true))
+        if (saved.hostName != null) panel.addView(label(saved.locator, 14f, brand.soft))
+        panel.gap(4)
+        panel.addView(label("Dictate uses this device.", 14f, brand.slate, strong = true))
+        panel.gap(9)
+        val status = label("", 14f, brand.soft, strong = true).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            setLineSpacing(0f, 1.15f)
+        }
+        panel.addView(status)
+        relayStatus = status
+        showCheck(status, saved, check)
+        panel.gap(10)
+        lateinit var test: Button
+        test = button("Test connection", Emphasis.PRIMARY) {
+            val current = setup.relay ?: return@button
+            test.isEnabled = false
+            testRelay(current, status) { test.isEnabled = true }
+        }
+        if (BuildConfig.DEBUG && saved.locator.startsWith("https://")) {
+            // Each check opens a short-lived session. Continue while this Relay card is visible.
+            val observe = object : Runnable {
+                override fun run() {
+                    if (!status.isShown || !hasWindowFocus() || setup.relay != saved) {
+                        if (status.isAttachedToWindow) status.postDelayed(this, 5_000)
+                        return
+                    }
+                    if (!test.isEnabled) {
+                        status.postDelayed(this, 5_000)
+                        return
+                    }
+                    test.isEnabled = false
+                    testRelay(saved, status, observing = true) {
+                        test.isEnabled = true
+                        if (status.isAttachedToWindow) status.postDelayed(this, 5_000)
                     }
                 }
-                status.postDelayed(observe, 1_000)
             }
-            panel.addView(test)
-            panel.gap(7)
-            panel.addView(button("Scan a new code", Emphasis.SECONDARY, ::scanRelayQr))
-            panel.gap(7)
-            panel.addView(button("Remove this Mac", Emphasis.SECONDARY) {
-                setup.relay = null
-                display(Screen.SPEECH)
-            })
-        } else {
-            panel.addView(label("Open Relay on your Mac and scan its pairing code. Your Mac will ask you to approve this phone.", 14f, brand.soft))
-            panel.gap(12)
-            panel.addView(button("Scan QR code", Emphasis.PRIMARY, ::scanRelayQr))
+            status.postDelayed(observe, 1_000)
         }
+        panel.addView(test)
+        panel.gap(7)
+        panel.addView(button("Remove pairing", Emphasis.SECONDARY) {
+            setup.relay = null
+            display(Screen.SPEECH)
+        })
+    }
+
+    private fun pairingArea() {
+        val panel = card("Pair a device")
+        if (setup.relay == null && !RelayNative.available) {
+            panel.addView(label("Relay connections need a 64-bit ARM device.", 14f, brand.redText))
+            panel.gap(8)
+        }
+        panel.addView(label("Scan the QR code shown on the other device.", 14f, brand.soft))
+        panel.gap(9)
+        panel.addView(button("Scan QR code", Emphasis.PRIMARY, ::scanRelayQr))
+        panel.gap(18)
+        panel.addView(label("Or pair manually", 15f, strong = true))
+        panel.gap(4)
+        panel.addView(label("Paste the code copied from Relay on the other device.", 14f, brand.soft))
+        panel.gap(9)
+        val address = entry("IP address and port (optional)", false).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            setSingleLine()
+        }
+        panel.addView(address)
+        panel.gap(7)
+        val code = entry("Pairing code", true).apply { isSaveEnabled = false }
+        panel.addView(code)
         relayError = label("", 14f, brand.redText).apply {
             visibility = View.GONE
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             setPadding(0, dp(9), 0, 0)
         }.also(panel::addView)
-        page.gap(13)
-        tailnetHint(card("Tailscale"), saved)
-        page.gap(13)
-        advancedPairing(open = advancedOpen ||
-            saved != null && saved.hostName == null && check?.failure == RelayFailure.NOT_APPROVED)
+        panel.gap(9)
+        panel.addView(button("Pair", Emphasis.SECONDARY) {
+            val pasted = code.text.toString().trim()
+            if (pasted.isEmpty()) showRelayError("Paste the pairing code.")
+            else saveRelay(pasted, address.text.toString().trim())
+        })
+        panel.gap(4)
+        panel.addView(control("Copy this device’s Endpoint ID", Color.TRANSPARENT, brand.slate) {
+            runCatching { PhoneIdentity.publicId(this) }.onSuccess { id ->
+                getSystemService(ClipboardManager::class.java)
+                    .setPrimaryClip(ClipData.newPlainText("Munia Endpoint ID", id))
+            }.onFailure {
+                showRelayError(it.message ?: "Could not create this device’s identity.")
+            }
+        })
     }
 
-    /** Manual pairing for version 1 codes and Macs without request-to-connect. */
-    private fun advancedPairing(open: Boolean) {
-        val advanced = column().apply {
-            setPadding(dp(15), dp(6), dp(15), dp(if (open) 14 else 6))
-            background = rounded((brand.surface and 0x00ffffff) or (230 shl 24), 18, brand.line)
+    private fun pairingNetworkHint(): TextView {
+        val services = if (BuildConfig.DEBUG) "Koel Cloud or Tailscale" else "Tailscale"
+        val copy = "Without $services, both devices need to be on the same network or Wi-Fi."
+        val links = SpannableString(copy)
+        fun link(title: String, open: () -> Unit) {
+            val start = copy.indexOf(title)
+            links.setSpan(object : ClickableSpan() {
+                override fun onClick(widget: View) = open()
+            }, start, start + title.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        page.addView(advanced, LinearLayout.LayoutParams(-1, -2))
-        advanced.addView(control(if (open) "Advanced · manual pairing  ▴" else "Advanced · manual pairing  ▾",
-            Color.TRANSPARENT, brand.slate) {
-            advancedOpen = !open
-            display(Screen.SPEECH)
-        }.apply {
-            gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, 0)
-            isAccessibilityHeading = true
-            stateDescription = if (open) "Expanded" else "Collapsed"
-        })
-        if (!open) return
-        advanced.addView(label("If your Mac shows a version 1 code, approve this phone's Endpoint ID on the Mac, then paste the copied pairing details.", 14f, brand.soft))
-        advanced.gap(10)
-        runCatching { PhoneIdentity.publicId(this) }.fold(
-            { id ->
-                advanced.addView(label("This phone", 14f, brand.ink, strong = true))
-                advanced.gap(4)
-                advanced.addView(endpointId(id, brand.ink, 15f))
-                advanced.gap(10)
-                advanced.addView(button("Copy Endpoint ID", Emphasis.SECONDARY) {
-                    getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Munia Endpoint ID", id))
-                })
-            },
-            { advanced.addView(label(it.message ?: "Could not create the phone identity.", 14f, brand.redText)) },
-        )
-        setup.relay?.let {
-            advanced.gap(12)
-            advanced.addView(label("Mac Endpoint ID", 14f, brand.ink, strong = true))
-            advanced.gap(4)
-            advanced.addView(endpointId(it.hostEndpointId, brand.soft))
+        if (BuildConfig.DEBUG) link("Koel Cloud") { display(Screen.ACCOUNT) }
+        link("Tailscale") {
+            val locale = resources.configuration.locales[0]
+            val path = if (locale.language == "zh" && locale.country == "HK")
+                "/munia/zh-hk/tailscale/" else "/munia/tailscale/"
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://koelony.com$path"))) }
+                .onFailure { showRelayError("Could not open the Tailscale guide.") }
         }
-        advanced.gap(13)
-        val data = entry("Pairing details from the Mac", true)
-        advanced.addView(data)
-        advanced.gap(9)
-        advanced.addView(button("Import", Emphasis.SECONDARY) { saveRelay(data.text.toString()) })
+        return label("", 14f, brand.soft).apply {
+            text = links
+            setLinkTextColor(brand.slate)
+            movementMethod = LinkMovementMethod.getInstance()
+        }
     }
 
     private fun showCheck(status: TextView, device: RelayDevice, check: RelayCheck?) {
@@ -920,8 +931,8 @@ class MainActivity : Activity() {
         status.text = when {
             check == null -> "Saved · not tested yet"
             failure == null && check.path == "relay" -> "Connected via Koelony relay"
-            failure == null && check.path == "tailscale" -> "Connected via Tailscale · this phone is approved"
-            failure == null -> "Connected · this phone is approved" + when (check.path) {
+            failure == null && check.path == "tailscale" -> "Connected via Tailscale · this device is approved"
+            failure == null -> "Connected · this device is approved" + when (check.path) {
                 "relay" -> " (relay)"
                 "direct" -> " (direct LAN)"
                 else -> ""
@@ -982,15 +993,15 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != RELAY_QR) return
         if (resultCode == RESULT_OK) {
-            data?.getStringExtra(QR_TEXT)?.let(::saveRelay)
+            data?.getStringExtra(QR_TEXT)?.let { saveRelay(it) }
         } else {
             data?.getStringExtra(QR_ERROR)?.let(::showRelayError)
         }
     }
 
-    private fun saveRelay(text: String) {
+    private fun saveRelay(text: String, preferredLocator: String? = null) {
         val payload = try {
-            RelayPairingPayload.parse(text)
+            RelayPairingPayload.parse(text, preferredLocator)
         } catch (error: IllegalArgumentException) {
             showRelayError(error.message ?: "Invalid desktop pairing details.")
             return
@@ -1019,7 +1030,7 @@ class MainActivity : Activity() {
             PhoneIdentity.publicId(this)
         } catch (error: IllegalStateException) {
             payload.forget()
-            return showRelayError(error.message ?: "Could not create the phone identity.")
+            return showRelayError(error.message ?: "Could not create this device’s identity.")
         }
         val name = pairingDeviceName(Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME), Build.MODEL)
         pairing = PairingSession(payload, transport, preview,
@@ -1082,11 +1093,11 @@ class MainActivity : Activity() {
         val locator = session.payload.device.locator
         when (val state = session.flow.state) {
             PairingState.Confirm -> {
-                heading("Connect to $host?", "$host will ask you to approve this phone. Nothing is shared until you do.")
+                heading("Connect to $host?", "Approve this device on $host to finish pairing.")
                 val details = card("Details")
-                detailRow(details, "Mac", host)
+                detailRow(details, "Other device", host)
                 detailRow(details, "Address", locator)
-                detailRow(details, "This phone", session.deviceName)
+                detailRow(details, "This device", session.deviceName)
                 tailnetHint(details, session.payload.device)
                 page.gap(16)
                 page.addView(button("Request connection", Emphasis.PRIMARY, ::requestPairing))
@@ -1095,8 +1106,8 @@ class MainActivity : Activity() {
             }
             PairingState.Sending, PairingState.Waiting -> {
                 val waiting = state == PairingState.Waiting
-                heading(if (waiting) "Waiting for approval on your Mac…" else "Sending request to $host…",
-                    "Check that $host shows the same code, then approve this phone there.")
+                heading(if (waiting) "Waiting for approval…" else "Sending request to $host…",
+                    "Check that $host shows the same code, then approve the request there.")
                 val codeCard = card("Confirmation code")
                 codeCard.addView(displayLabel(groupedCode(session.code), 44f, brand.ink).apply {
                     setFontFeatureSettings("tnum")
@@ -1118,19 +1129,19 @@ class MainActivity : Activity() {
             }
             PairingState.Approved -> {
                 heading("Connected to $host", if (session.preview) "Preview only. Nothing was saved."
-                    else "Dictate now transcribes on this Mac over Relay.")
+                    else "Dictate now transcribes on the paired device over Relay.")
                 val done = card("Paired")
-                done.addView(label("This phone is approved on $host.", 15f, brand.success, strong = true))
+                done.addView(label("This device is approved on $host.", 15f, brand.success, strong = true))
             }
             is PairingState.Retryable -> {
                 val failure = session.flow.failure
                 val (title, advice) = when (state.reason) {
-                    PairingState.Reason.DENIED -> "Request denied on the Mac" to
-                        "$host declined this phone. If that was a mistake, try again and approve it on the Mac."
+                    PairingState.Reason.DENIED -> "Pairing request declined" to
+                        "$host declined the request. To pair, try again and approve the request there."
                     PairingState.Reason.BUSY -> "Another device is waiting" to
                         "Another device is waiting for approval on $host. Try again shortly."
-                    PairingState.Reason.NO_ANSWER -> "No answer from the Mac" to
-                        "Nobody approved the request on $host in time. Try again, then approve it on the Mac."
+                    PairingState.Reason.NO_ANSWER -> "No answer from the other device" to
+                        "The request expired. Try again and approve it on $host."
                     PairingState.Reason.ERROR -> (failure?.title() ?: "Pairing didn't finish") to
                         (failure?.advice(this, session.payload.device) ?: "The connection to $host closed before it answered. Try again.")
                 }
@@ -1140,11 +1151,11 @@ class MainActivity : Activity() {
                 page.addView(button("Cancel", Emphasis.SECONDARY) { display(Screen.SPEECH) })
             }
             PairingState.Rescan -> {
-                heading("Rescan the QR code on your Mac",
-                    "This code has expired or was replaced. Open the Relay page on $host and scan its current code.")
+                heading("Get a new pairing code",
+                    "This code expired or was replaced. Open Relay on $host for its current code.")
                 page.addView(button("Scan again", Emphasis.PRIMARY, ::scanRelayQr))
                 page.gap(8)
-                page.addView(button("Cancel", Emphasis.SECONDARY) { display(Screen.SPEECH) })
+                page.addView(button("Enter a new code", Emphasis.SECONDARY) { display(Screen.SPEECH) })
             }
         }
     }

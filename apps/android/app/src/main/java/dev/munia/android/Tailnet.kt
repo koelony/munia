@@ -15,9 +15,9 @@ internal fun isTailnetIp(address: String): Boolean {
 }
 
 internal enum class TailnetState(val hint: String) {
-    ACTIVE("Tailscale on: can reach your Mac away from Wi-Fi."),
-    INSTALLED("Tailscale is installed but off. Connect it to the same tailnet as your Mac."),
-    ABSENT("Without Tailscale, phone and Mac must be on the same Wi-Fi.");
+    ACTIVE("Tailscale is on. It can connect your devices across networks."),
+    INSTALLED("Tailscale is installed but off. Connect it to the same tailnet as the other device."),
+    ABSENT("To use Tailscale, connect both devices to the same tailnet.");
 
     companion object {
         fun resolve(installed: Boolean, vpn: Boolean, addresses: List<String>) = when {
@@ -44,4 +44,4 @@ internal enum class TailnetState(val hint: String) {
 internal val RelayDevice.hasTailnet: Boolean
     get() = (extraLocators + locator).any { isTailnetIp(it.substringBefore(':')) }
 
-internal const val RESCAN_TAILNET = "Re-scan the QR code on your Mac to add Tailscale."
+internal const val RESCAN_TAILNET = "Scan a new QR code from the other device to add Tailscale."

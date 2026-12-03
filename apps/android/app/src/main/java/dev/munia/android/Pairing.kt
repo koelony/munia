@@ -40,7 +40,7 @@ internal fun pairingDeviceName(deviceName: String?, model: String?): String {
         val end = if (text.codePointCount(0, text.length) > 64) text.offsetByCodePoints(0, 64) else text.length
         return text.substring(0, end).trim().ifEmpty { null }
     }
-    return clean(deviceName) ?: clean(model) ?: "Android phone"
+    return clean(deviceName) ?: clean(model) ?: "Mobile device"
 }
 
 /** The Host's single reply in protocol 2. Unknown or missing values count as [ERROR]. */
