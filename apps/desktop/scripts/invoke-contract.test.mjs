@@ -1,4 +1,4 @@
-import { globSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import ts from 'typescript'
 import { parser } from '@lezer/rust'
 import { describe, expect, it } from 'vitest'
@@ -10,7 +10,7 @@ const registered = new Set(registry.split(',').map((path) => path.trim().split('
 // Tauri supplies runtime handles and managed State. All other arguments are
 // serialized at the top level of the invoke body, with camelCase keys.
 const signatures = new Map()
-for (const path of globSync('src-tauri/src/**/*.rs')) {
+for (const path of ts.sys.readDirectory('src-tauri/src', ['.rs'])) {
   const source = read(path)
   if (!source.includes('#[tauri::command')) continue
   const text = (node) => source.slice(node.from, node.to)
@@ -36,7 +36,11 @@ for (const path of globSync('src-tauri/src/**/*.rs')) {
 }
 
 const calls = []
-for (const path of globSync('src/**/*.{ts,tsx}', { exclude: ['**/__tests__/**', '**/*.test.*'] })) {
+for (const path of ts.sys.readDirectory(
+  'src',
+  ['.ts', '.tsx'],
+  ['**/__tests__/**', '**/*.test.*'],
+)) {
   const source = ts.createSourceFile(path, read(path), ts.ScriptTarget.Latest, true)
   function visit(node) {
     if (ts.isCallExpression(node) && node.expression.getText(source) === 'invoke') {
