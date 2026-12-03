@@ -4,8 +4,14 @@ import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import * as relay from '../../lib/relay'
 import { translate } from '../../test-utils/i18nMock'
 import { RelayPage } from '../RelayPage'
+import { useAppStore } from '../../stores/appStore'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  useAppStore.setState(useAppStore.getInitialState())
+  localStorage.removeItem('account-user')
+  window.location.hash = ''
+})
 
 vi.mock('../../lib/relay')
 vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({ writeText: vi.fn() }))
@@ -113,3 +119,36 @@ it.each([
   await screen.findByText(new RegExp(hint))
   expect(!!screen.queryByRole('button', { name: 'Get Tailscale' })).toBe(download)
 })
+
+it.each([
+  { user: '', warning: null, title: 'Use Koel Cloud for seamless relay', action: 'Open Account' },
+  { user: 'demo', warning: null, title: 'Koel Cloud connected', action: 'Manage account' },
+  {
+    user: 'demo',
+    warning: 'Sign in again',
+    title: 'Use Koel Cloud for seamless relay',
+    action: 'Open Account',
+  },
+])(
+  'offers $action from Relay (session warning: $warning)',
+  async ({ user, warning, title, action }) => {
+    if (user) localStorage.setItem('account-user', user)
+    useAppStore.setState({
+      platformCapabilities: {
+        os: 'macos',
+        sessionType: 'unknown',
+        globalHotkeyReliable: true,
+        keyboardOutputReliable: true,
+        clipboardAutoPasteReliable: true,
+        accountDev: true,
+      },
+      accountWarning: warning,
+    })
+    vi.mocked(relay.onRelayPairingChanged).mockResolvedValue(() => {})
+
+    render(<RelayPage />)
+    expect(await screen.findByText(title)).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: action }))
+    expect(window.location.hash).toBe('#/account')
+  },
+)

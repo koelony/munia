@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { invoke } from '@tauri-apps/api/core'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useAppStore } from '../../../stores/appStore'
-import { AccountPane } from '../AccountPane'
+import { AccountPage } from '../../AccountPage'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 
@@ -20,7 +20,7 @@ it('offers sign-in again for the saved account and retains the host registration
   vi.mocked(invoke).mockResolvedValue({
     devices: [{ endpoint: 'host-key', name: 'Mac', role: 'host' }],
   })
-  render(<AccountPane />)
+  render(<AccountPage />)
   expect(screen.getByRole('textbox', { name: 'Username' })).toHaveValue('demo')
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'fixture' } })
   fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }))
@@ -41,7 +41,7 @@ it('shows the offline approval warning alongside the cached directory', async ()
       'Account service offline. Cached approvals expire seven days after their last check.',
   })
   vi.mocked(invoke).mockRejectedValue(new Error('Account service unavailable'))
-  render(<AccountPane />)
+  render(<AccountPage />)
   expect(screen.getByText(/Cached approvals expire seven days/)).toBeVisible()
   await waitFor(() => expect(screen.getByRole('button', { name: 'Revoke' })).toBeDisabled())
 })
@@ -63,7 +63,7 @@ it('keeps the local Mac and inactive devices out of the active peer list', async
       { endpoint: 'old', name: 'Old phone', role: 'client', revoked: true },
     ],
   })
-  render(<AccountPane />)
+  render(<AccountPage />)
   await screen.findByText('Studio')
   expect(screen.queryByRole('button', { name: 'Register this Mac' })).toBeNull()
   expect(screen.getAllByRole('button', { name: 'Revoke' })).toHaveLength(1)
@@ -84,7 +84,7 @@ it('renames the local Mac without registering it again', async () => {
     if (action === 'rename') name = fields.name
     return { localEndpoint: 'self', devices: [{ endpoint: 'self', name, role: 'host' }] }
   })
-  render(<AccountPane />)
+  render(<AccountPage />)
   fireEvent.click(await screen.findByRole('button', { name: 'Rename' }))
   fireEvent.change(screen.getByLabelText('New device name'), { target: { value: 'Kitchen' } })
   fireEvent.click(screen.getByRole('button', { name: 'Save name' }))

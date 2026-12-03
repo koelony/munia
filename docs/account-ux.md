@@ -1,11 +1,11 @@
 # Koelony account (dev)
 
-Settings owns the account on desktop and Android. Sign-in is optional during onboarding. Desktop uses a sidebar entry and Android opens Account from a Settings card. Returning from Account restores the originating screen. The development build exposes Account for device management and Relay today, leaving room for hosted inference and usage later.
+Sign-in is optional. Desktop opens Account from the sidebar below Relay. Android opens Account beside Speech setup at the top level of Settings. Both Relay screens link directly to Account. Android’s back bar returns to the originating screen. The development build exposes Account for device management and Relay today, leaving room for hosted inference and usage later.
 
 ## Account
 
 ```
-Settings / Account (dev)           Settings / Account (dev)
+Account (dev)                     Account (dev)
 Sign in to Koelony                 Signed in as demo
 Username  [             ]          This device
 Password  [             ]            Studio Mac · Host · Registered
@@ -22,20 +22,20 @@ Recent heartbeats supply online status and path. When offline, show the last suc
 ## Relay
 
 ```
-Settings / Relay                  Speech setup / Relay devices
-Same Wi-Fi                        Same Wi-Fi
-Tailscale  [toggle]               Tailscale  [existing hints]
-Koelony account (dev)             Koelony account (dev)
-Signed in as demo · Manage        Signed in as demo · Manage
+Relay                             Speech setup / Relay devices
+Koel Cloud (dev)                  Koel Cloud (dev)
+Connected · Manage account        Connected · Manage account
 Phone requests pairing            Studio Mac   [Request pairing]
 Fingerprint …  [Approve] [Deny]   Waiting for host approval…
+Same Wi-Fi                        Same Wi-Fi
+Tailscale  [toggle]                Tailscale
 ```
 
-Both signed-out cards read “Connect from anywhere with a Koelony account” and open Account. On desktop, a pending count on the Relay settings entry leads to the requesting phone and its fingerprint. Approval is a host action. Android shows pending, denied, expired or approved status. Only approval saves the host locator. After a successful relay connection the status reads “Connected via Koelony relay”. The development Force relay switch allows path verification.
+Both signed-out cards offer Koel Cloud for seamless relay and open Account. On desktop, a pending count on the Relay sidebar entry leads to the requesting phone and its fingerprint. Approval is a host action. Android shows pending, denied, expired or approved status. Only approval saves the host locator. After a successful relay connection the status reads “Connected via Koelony relay”. The development Force relay switch allows path verification.
 
 ## Restart and recovery
 
-The Mac saves each host-approved client key and pairing ID alongside its local Relay settings. On launch it reads its account session from Keychain, checks the registered host and its same-account pairings, and resumes its relay listener. Revoking a device closes the listener’s existing sessions and removes that grant. Other approved phones can reconnect. After an expired session, Settings shows a badge and Account offers **Sign in again**. Signing in with the same account proves possession of the saved host key again.
+The Mac saves each host-approved client key and pairing ID alongside its local Relay settings. On launch it reads its account session from Keychain, checks the registered host and its same-account pairings, and resumes its relay listener. Revoking a device closes the listener’s existing sessions and removes that grant. Other approved phones can reconnect. After an expired session, the Account sidebar entry shows a warning and the page offers **Sign in again**. Signing in with the same account proves possession of the saved host key again.
 
 If the directory is unreachable, Account and Relay warn that cached approvals expire seven days after their last successful check. An expired lease suspends account Relay until the Mac can revalidate. Same Wi-Fi and Tailscale keep their own approvals.
 

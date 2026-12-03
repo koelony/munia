@@ -1,8 +1,9 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { openSettingsPane } from '../../lib/router'
-import { useAppStore } from '../../stores/appStore'
-import { Group, Row } from '../ui/Group'
+import { useRoute } from '../lib/router'
+import { useAppStore } from '../stores/appStore'
+import { Group, Row } from './ui/Group'
+import { PageFrame } from './PageFrame'
 
 const origin = () => localStorage.getItem('account-api') || 'http://127.0.0.1:8787'
 function rpc<T>(action: string, fields: Record<string, string> = {}) {
@@ -59,7 +60,7 @@ function description(d: Device, own: boolean, offline: boolean) {
     .filter(Boolean)
     .join(' · ')
 }
-export function AccountPane() {
+export function AccountPage() {
   const warning = useAppStore((s) => s.accountWarning)
   const expired = warning === 'Sign in again'
   const [user, setUser] = useState(username)
@@ -179,12 +180,13 @@ export function AccountPane() {
       </Row>
     )
   }
-  return (
-    <fieldset disabled={busy} className="account-pane min-w-0 text-[13px] [&_.group-label]:mx-0">
-      <h2 className="page-title">Koelony account (dev)</h2>
-      {user && !expired && <p className="page-subtitle">Signed in as {user}</p>}
+  const content = (
+    <fieldset
+      disabled={busy}
+      className="account-pane min-w-0 max-w-[660px] text-[13px] [&_.group-label]:mx-0"
+    >
       {(warning || offline || message) && (
-        <div className="mt-3 rounded-md bg-bg-elevated px-3 py-2" role="status">
+        <div className="rounded-md bg-bg-elevated px-3 py-2" role="status">
           {warning && (
             <p>{expired ? 'Your session ended. Sign in again to manage this Mac.' : warning}</p>
           )}
@@ -280,7 +282,7 @@ export function AccountPane() {
             label="Other devices"
             actions={
               <button
-                className="btn-secondary tracking-normal"
+                className="btn-secondary normal-case text-[12px] font-normal tracking-normal"
                 onClick={() => void run('Refreshing…', refresh)}
               >
                 Refresh devices
@@ -305,7 +307,7 @@ export function AccountPane() {
         </>
       ) : (
         <form
-          className="mt-[22px]"
+          className="mt-[22px] first:mt-0"
           onSubmit={(e) => {
             e.preventDefault()
             void run('Signing in…', async () => {
@@ -410,15 +412,26 @@ export function AccountPane() {
       )}
     </fieldset>
   )
+
+  return (
+    <PageFrame
+      title="Account (dev)"
+      subtitle={user && !expired ? 'Signed in as ' + user : undefined}
+    >
+      {content}
+    </PageFrame>
+  )
 }
 export function AccountRelay() {
+  const { navigate } = useRoute()
   const available = useAppStore((s) => s.platformCapabilities?.accountDev)
   const [requests, setRequests] = useState<Pending[]>([])
   const [error, setError] = useState('')
   const warning = useAppStore((s) => s.accountWarning)
   const user = username()
+  const connected = Boolean(user) && warning !== 'Sign in again'
   useEffect(() => {
-    if (!available || !user || !localStorage.getItem('account-host')) return
+    if (!available || !connected || !localStorage.getItem('account-host')) return
     let active = true
     async function refresh() {
       try {
@@ -437,7 +450,7 @@ export function AccountRelay() {
       active = false
       clearInterval(timer)
     }
-  }, [available, user])
+  }, [available, connected, user])
   if (!available) return null
   async function decide(action: string, id: string) {
     try {
@@ -451,29 +464,33 @@ export function AccountRelay() {
     }
   }
   return (
-    <Group label="Koelony account (dev)" className="account-relay [&_.group-label]:mx-0">
+    <Group label="Koel Cloud (dev)" flush className="account-relay [&_.group-label]:mx-0">
       <Row
-        label={user ? 'Signed in as ' + user : 'Connect from anywhere with a Koelony account'}
-        help={warning || undefined}
+        label={connected ? 'Koel Cloud connected' : 'Use Koel Cloud for seamless relay'}
+        help={
+          warning ||
+          (connected ? 'Manage your connected devices.' : 'Connect your devices from anywhere.')
+        }
       >
-        <button className="btn-secondary" onClick={() => openSettingsPane('account')}>
-          {user ? 'Manage' : 'Open Account'}
+        <button type="button" className="btn-secondary" onClick={() => navigate('account')}>
+          {connected ? 'Manage account' : 'Open Account'}
         </button>
       </Row>
-      {requests.map((r) => (
-        <Row
-          key={r.id}
-          label="Pairing request"
-          help={<code className="break-all">{r.client}</code>}
-        >
-          <button className="btn-accent" onClick={() => void decide('approve', r.id)}>
-            Approve
-          </button>
-          <button className="btn-secondary" onClick={() => void decide('deny', r.id)}>
-            Deny
-          </button>
-        </Row>
-      ))}
+      {connected &&
+        requests.map((r) => (
+          <Row
+            key={r.id}
+            label="Pairing request"
+            help={<code className="break-all">{r.client}</code>}
+          >
+            <button className="btn-accent" onClick={() => void decide('approve', r.id)}>
+              Approve
+            </button>
+            <button className="btn-secondary" onClick={() => void decide('deny', r.id)}>
+              Deny
+            </button>
+          </Row>
+        ))}
       {error && (
         <Row>
           <p role="status">{error}</p>
