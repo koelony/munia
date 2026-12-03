@@ -44,6 +44,7 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import android.view.accessibility.AccessibilityNodeInfo
 import android.text.TextUtils
+import android.view.Gravity
 
 class MainActivity : Activity() {
     internal enum class Screen(val tabTitle: String? = null, val tabIcon: Int = 0, val filledTabIcon: Int = 0) {
@@ -843,17 +844,44 @@ class MainActivity : Activity() {
     }
 
     private fun pairingArea() {
-        val panel = card("Pair a device")
+        val panel = card("Pair a device").apply {
+            setPaddingRelative(paddingStart, paddingTop, paddingEnd, dp(6))
+        }
         if (setup.relay == null && !RelayNative.available) {
             panel.addView(label("Relay connections need a 64-bit ARM device.", 14f, brand.redText))
             panel.gap(8)
         }
         panel.addView(label("Scan the QR code shown on the other device.", 14f, brand.soft))
         panel.gap(9)
-        panel.addView(button("Scan QR code", Emphasis.PRIMARY, ::scanRelayQr))
-        panel.gap(18)
-        panel.addView(label("Or pair manually", 15f, strong = true))
-        panel.gap(4)
+        panel.addView(button("Scan QR code", Emphasis.SECONDARY, ::scanRelayQr))
+        panel.gap(7)
+        val manual = column().apply { visibility = View.GONE }
+        lateinit var toggle: Button
+        toggle = control("Pair manually  ▾", Color.TRANSPARENT, brand.ink) {
+            val expanded = manual.visibility != View.VISIBLE
+            manual.visibility = if (expanded) View.VISIBLE else View.GONE
+            toggle.stateDescription = if (expanded) "Expanded" else "Collapsed"
+            toggle.text = if (expanded) "Pair manually  ▴" else "Pair manually  ▾"
+            if (!expanded) {
+                inputMethod.hideSoftInputFromWindow(root.windowToken, 0)
+                toggle.requestFocus()
+            }
+        }.apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setPaddingRelative(0, 0, dp(8), 0)
+            stateDescription = "Collapsed"
+        }
+        panel.addView(toggle, LinearLayout.LayoutParams(-2, -2))
+        panel.addView(manual)
+        manualPairingFields(manual)
+        relayError = label("", 14f, brand.redText).apply {
+            visibility = View.GONE
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            setPadding(0, dp(9), 0, 0)
+        }.also(panel::addView)
+    }
+
+    private fun manualPairingFields(panel: LinearLayout) {
         panel.addView(label("Paste the code copied from Relay on the other device.", 14f, brand.soft))
         panel.gap(9)
         val address = entry("IP address and port (optional)", false).apply {
@@ -864,11 +892,6 @@ class MainActivity : Activity() {
         panel.gap(7)
         val code = entry("Pairing code", true).apply { isSaveEnabled = false }
         panel.addView(code)
-        relayError = label("", 14f, brand.redText).apply {
-            visibility = View.GONE
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-            setPadding(0, dp(9), 0, 0)
-        }.also(panel::addView)
         panel.gap(9)
         panel.addView(button("Pair", Emphasis.SECONDARY) {
             val pasted = code.text.toString().trim()
@@ -876,7 +899,7 @@ class MainActivity : Activity() {
             else saveRelay(pasted, address.text.toString().trim())
         })
         panel.gap(4)
-        panel.addView(control("Copy this device’s Endpoint ID", Color.TRANSPARENT, brand.slate) {
+        panel.addView(control("Copy this device’s Endpoint ID", Color.TRANSPARENT, brand.ink) {
             runCatching { PhoneIdentity.publicId(this) }.onSuccess { id ->
                 getSystemService(ClipboardManager::class.java)
                     .setPrimaryClip(ClipData.newPlainText("Munia Endpoint ID", id))
