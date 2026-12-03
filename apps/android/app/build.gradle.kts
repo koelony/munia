@@ -1,6 +1,59 @@
+import java.net.URI
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
+
 plugins {
     id("com.android.application") version "8.12.0"
     id("org.jetbrains.kotlin.android") version "2.1.20"
+}
+
+abstract class BundleKoelRelayCa : DefaultTask() {
+    @get:InputFile
+    @get:Optional
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val certificate: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun bundle() {
+        val output = outputDirectory.file("raw/koel_relay_ca.der").get().asFile
+        output.parentFile.mkdirs()
+        val bytes = certificate.orNull?.asFile?.inputStream()?.use { input ->
+            val ca = CertificateFactory.getInstance("X.509").generateCertificate(input) as X509Certificate
+            require(ca.basicConstraints >= 0) { "KOEL_RELAY_CA must be an X.509 CA certificate." }
+            ca.encoded
+        } ?: byteArrayOf()
+        output.writeBytes(bytes)
+    }
+}
+
+fun koelSetting(name: String) = providers.gradleProperty(name).orElse(providers.environmentVariable(name))
+
+fun koelOrigin(name: String, default: String, allowEmulatorHttp: Boolean = false): String {
+    val value = koelSetting(name).getOrElse(default).trim().trimEnd('/')
+    val uri = runCatching { URI(value) }.getOrNull()
+    require(uri?.host != null && uri.rawUserInfo == null && uri.rawQuery == null &&
+        uri.rawFragment == null && uri.rawPath.isNullOrEmpty() &&
+        (uri.scheme == "https" || (allowEmulatorHttp && uri.scheme == "http" &&
+            uri.host in setOf("10.0.2.2", "127.0.0.1")))
+    ) { "$name must be an HTTPS origin or an allowed local emulator API origin." }
+    return value
+}
+
+val koelApiUrl = koelOrigin("KOEL_API_URL", "https://api-dev.koelony.com", allowEmulatorHttp = true)
+val koelRelayUrl = koelOrigin("KOEL_RELAY_URL", "https://relay-dev.koelony.com")
+val koelRelayCa = koelSetting("KOEL_RELAY_CA").orNull?.takeIf { it.isNotBlank() }?.let { file(it) }
+val bundleKoelRelayCa = tasks.register<BundleKoelRelayCa>("bundleKoelRelayCa") {
+    if (koelRelayCa != null) certificate.set(koelRelayCa)
+    outputDirectory.set(layout.buildDirectory.dir("generated/res/koelRelayCa"))
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        variant.sources.res?.addGeneratedSourceDirectory(bundleKoelRelayCa, BundleKoelRelayCa::outputDirectory)
+    }
 }
 
 android {
@@ -25,6 +78,9 @@ android {
     val agentTestLogin = providers.gradleProperty("agentTestLogin").orNull == "true"
     buildTypes.getByName("debug") {
         buildConfigField("boolean", "AGENT_TEST_LOGIN", agentTestLogin.toString())
+        buildConfigField("String", "KOEL_API_URL", "\"$koelApiUrl\"")
+        buildConfigField("String", "KOEL_RELAY_URL", "\"$koelRelayUrl\"")
+        buildConfigField("boolean", "KOEL_RELAY_CA", (koelRelayCa != null).toString())
     }
 
     buildFeatures { buildConfig = true }
