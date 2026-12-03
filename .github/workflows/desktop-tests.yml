@@ -2,14 +2,20 @@ name: Desktop tests
 on:
   workflow_dispatch:
   push:
-    branches: [test/desktop-common, test/desktop-macos]
+    branches: [test/desktop-suite]
+  pull_request:
+    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
   frontend:
-    runs-on: ${{ github.ref_name == 'test/desktop-macos' && 'macos-latest' || 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     defaults:
       run:
         working-directory: apps/desktop
@@ -25,7 +31,7 @@ jobs:
       - run: npm run test:coverage
       - uses: actions/upload-artifact@v7
         with:
-          name: frontend-coverage
+          name: frontend-coverage-${{ matrix.os }}
           path: apps/desktop/coverage/
 
   rust:
@@ -55,5 +61,5 @@ jobs:
       - run: cargo llvm-cov report --summary-only
       - uses: actions/upload-artifact@v7
         with:
-          name: rust-coverage
+          name: rust-coverage-macos
           path: apps/desktop/src-tauri/desktop.lcov

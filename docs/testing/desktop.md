@@ -14,7 +14,7 @@ cargo llvm-cov --locked --lib --tests --lcov --output-path desktop.lcov -- --tes
 cargo llvm-cov report --summary-only
 ```
 
-For the same tests without coverage, use `npm test` and `cargo test --locked --lib --tests`. On Windows, append `-- --test-threads=1` to the Cargo test command. Leave live-service and hardware tests ignored. CI runs the common frontend on Ubuntu and the platform suite on macOS. The Windows desktop workflow also exercises the common branch. Coverage artifacts are available in the Desktop tests workflow run.
+For the same tests without coverage, use `npm test` and `cargo test --locked --lib --tests`. On Windows, append `-- --test-threads=1` to the Cargo test command. Leave live-service and hardware tests ignored. Pull requests to main run the common frontend on Ubuntu, macOS and Windows, plus the matching platform component files on macOS and Windows. The two supported native platforms also run the full offline Rust library and integration targets serially. The Desktop tests workflow publishes Ubuntu and macOS frontend coverage and macOS Rust LCOV. Windows desktop publishes frontend LCOV and a separate report for its native test slice.
 
 ## Feature map
 
@@ -66,7 +66,7 @@ The Rust baseline used the documented library gate. The original opt-in schedule
 | Launch at login | storage tests run the login-item command's persistence logic against a temporary settings file with an injected operation. Both enabling and disabling are tested, including OS rejection. Settings tests cover compensation when preference saving fails. |
 | Audio | MicrophonePicker and MicrophoneStep exercise selection, meter restart, refresh, unavailable devices and errors. audio/capture tests stub enumeration and an unplugged preferred device returning with a different handle. |
 
-Native scenarios run as part of the same Rust command. To iterate on the UI permission cases, use `npx vitest run macPermissions.test WelcomeStep.test` in `apps/desktop`. Use macos-latest or a macOS host for the complete native suite.
+Native scenarios run as part of the same Rust command. To iterate on the UI permission cases, use `npx vitest run Permissions.macos.test WelcomeStep.test` in `apps/desktop`. Use macos-latest or a macOS host for the complete native suite.
 
 ## Known gaps
 
@@ -91,7 +91,7 @@ rustup component add llvm-tools-preview
 ```
 
 For a faster run during development, use `npm test -- Desktop.windows` and
-`./scripts/test-windows.ps1`. The PowerShell script selects offline library tests
+`./scripts/test-windows.ps1`. CI also runs the full Rust suite with `cargo test --locked --target x86_64-pc-windows-msvc --lib --tests -- --test-threads=1`. The PowerShell script selects offline library tests
 and runs them serially. The Windows-only component file uses jsdom, the Tauri
 JavaScript mock IPC and event bus, and the shared deferred-reply fixture.
 The native tests use a Tauri mock runtime for menu construction. They drive the

@@ -13,6 +13,7 @@ export default defineConfig({
     include: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.mjs'],
     exclude: [
       ...configDefaults.exclude,
+      ...(process.platform === 'darwin' ? [] : ['**/*.macos.test.{ts,tsx}']),
       ...(process.platform === 'win32' ? [] : ['**/*.windows.test.{ts,tsx}']),
     ],
     maxWorkers: 4,
