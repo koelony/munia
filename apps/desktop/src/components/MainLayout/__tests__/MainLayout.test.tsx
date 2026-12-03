@@ -44,6 +44,8 @@ vi.mock('react-i18next', () => ({
         'nav.home': 'Home',
         'nav.ask': 'Ask',
         'nav.settings': 'Settings',
+        'nav.relay': 'Relay',
+        'nav.account': 'Account',
         'nav.dictionary': 'Dictionary',
         'nav.about': 'About',
         'nav.mainNavigation': 'Main navigation',
@@ -53,6 +55,7 @@ vi.mock('react-i18next', () => ({
 
 afterEach(() => {
   cleanup()
+  useAppStore.setState(useAppStore.getInitialState())
   window.location.hash = ''
 })
 
@@ -74,6 +77,39 @@ describe('MainLayout', () => {
     expect(screen.getByRole('button', { name: label })).toHaveAttribute('aria-current', 'page')
     expect(screen.getAllByRole('button', { current: 'page' })).toHaveLength(1)
     expect(screen.getByText('Page content')).toBeInTheDocument()
+  })
+
+  it('puts Account below Relay and links its session warning to the Account page', () => {
+    useAppStore.setState({
+      platformCapabilities: {
+        os: 'macos',
+        sessionType: 'unknown',
+        globalHotkeyReliable: true,
+        keyboardOutputReliable: true,
+        clipboardAutoPasteReliable: true,
+        relayDev: true,
+        accountDev: true,
+      },
+    })
+    render(<MainLayout>Page content</MainLayout>)
+
+    const account = screen.getByRole('button', { name: 'Account' })
+    expect(screen.getByRole('button', { name: 'Relay' }).nextElementSibling).toBe(account)
+    fireEvent.click(account)
+    expect(window.location.hash).toBe('#/account')
+    act(() => window.dispatchEvent(new HashChangeEvent('hashchange')))
+    expect(account).toHaveAttribute('aria-current', 'page')
+
+    act(() => useAppStore.setState({ accountWarning: 'Sign in again' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(window.location.hash).toBe('#/settings')
+    fireEvent.click(screen.getByRole('button', { name: 'Account · Sign in again' }))
+    expect(window.location.hash).toBe('#/account')
+  })
+
+  it('hides Account without the dev capability', () => {
+    render(<MainLayout>Page content</MainLayout>)
+    expect(screen.queryByRole('button', { name: 'Account' })).not.toBeInTheDocument()
   })
 
   it('keeps a single scenery layer mounted across Home, Settings and Dictionary', () => {

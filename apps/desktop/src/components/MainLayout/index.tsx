@@ -1,8 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useState, useEffect } from 'react'
-import { Home, Settings, BookOpen, Radio, Info } from 'lucide-react'
+import { Home, Settings, BookOpen, Radio, Info, CircleUserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { openSettingsPane, useRoute, type Route } from '../../lib/router'
+import { useRoute, type Route } from '../../lib/router'
 import { useAppStore } from '../../stores/appStore'
 import {
   activeAiPreset,
@@ -32,6 +32,7 @@ const baseNavItems: NavItem[] = [
 const bottomNavItem: NavItem = { id: 'about', labelKey: 'nav.about', icon: Info }
 
 const relayNavItem: NavItem = { id: 'relay', labelKey: 'nav.relay', icon: Radio }
+const accountNavItem: NavItem = { id: 'account', labelKey: 'nav.account', icon: CircleUserRound }
 
 interface Props {
   children: React.ReactNode
@@ -50,17 +51,19 @@ function NavButton({
 }) {
   const { t } = useTranslation()
   const { id, labelKey, icon: Icon } = item
-  const label = [t(labelKey), notice].filter(Boolean).join(' · ')
+  const label = t(labelKey)
   return (
     <button
       type="button"
       onClick={() => onSelect(id)}
-      aria-label={label}
+      aria-label={notice ? label + ' · ' + notice : label}
+      title={notice}
       aria-current={active ? 'page' : undefined}
       className="nav-item"
     >
       <Icon size={15} strokeWidth={2} />
       {label}
+      {notice && <span className="status-dot ms-auto" data-state="error" aria-hidden="true" />}
     </button>
   )
 }
@@ -201,21 +204,7 @@ export function MainLayout({ children }: Props) {
 
         <nav className="flex flex-col gap-0.5" aria-label={t('nav.mainNavigation')}>
           {baseNavItems.map((item) => (
-            <NavButton
-              key={item.id}
-              item={item}
-              active={route === item.id}
-              notice={
-                item.id === 'settings' && accountDev && accountWarning === 'Sign in again'
-                  ? accountWarning
-                  : undefined
-              }
-              onSelect={(id) =>
-                id === 'settings' && accountDev && accountWarning === 'Sign in again'
-                  ? openSettingsPane('account')
-                  : navigate(id)
-              }
-            />
+            <NavButton key={item.id} item={item} active={route === item.id} onSelect={navigate} />
           ))}
           {relayAvailable && (
             <NavButton
@@ -225,6 +214,14 @@ export function MainLayout({ children }: Props) {
                   : relayNavItem
               }
               active={route === 'relay'}
+              onSelect={navigate}
+            />
+          )}
+          {accountDev && (
+            <NavButton
+              item={accountNavItem}
+              active={route === 'account'}
+              notice={accountWarning === 'Sign in again' ? accountWarning : undefined}
               onSelect={navigate}
             />
           )}
@@ -238,7 +235,9 @@ export function MainLayout({ children }: Props) {
       <main className="content-surface flex min-w-0 flex-1 flex-col">
         {/* Keeps page content below the drag strip. */}
         <div className="h-7 flex-none" aria-hidden="true" />
-        {(route !== 'relay' || !relayAvailable) && <AccessibilityBanner />}
+        {!(route === 'relay' && relayAvailable) && !(route === 'account' && accountDev) && (
+          <AccessibilityBanner />
+        )}
         <div className="relative isolate min-h-0 flex-1">
           {route !== 'about' && <HomeScenery />}
           {children}

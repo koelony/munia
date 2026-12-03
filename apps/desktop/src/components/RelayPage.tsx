@@ -1,4 +1,4 @@
-import { AccountRelay } from './Settings/AccountPane'
+import { AccountRelay } from './AccountPage'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
@@ -274,6 +274,7 @@ export function RelayPage() {
   return (
     <PageFrame title={t('nav.relay')} subtitle={t('relay.subtitle')}>
       <div className="max-w-[660px] space-y-5">
+        <AccountRelay />
         <section
           aria-labelledby="relay-host"
           className="space-y-3 rounded-xl border border-hairline bg-bg-secondary/45 p-4"
@@ -454,7 +455,6 @@ export function RelayPage() {
             </form>
           </details>
         </section>
-        <AccountRelay />
       </div>
     </PageFrame>
   )

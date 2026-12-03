@@ -13,6 +13,11 @@ describe('desktop route parsing', () => {
     expect(parseHash()).toBe('settings')
   })
 
+  it.each(['#/account', '#/settings?pane=account'])('routes %s to Account', (hash) => {
+    window.location.hash = hash
+    expect(parseHash()).toBe('account')
+  })
+
   it('routes the Dictionary tab and the About page', () => {
     window.location.hash = '#/dictionary'
     expect(parseHash()).toBe('dictionary')

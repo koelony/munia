@@ -1297,3 +1297,23 @@ describe('DirtyBar 行为', () => {
     expect(toast).toHaveBeenCalledWith('Shortcut registration failed', 'error')
   })
 })
+
+it('keeps Account out of Settings even with the dev capability enabled', () => {
+  useAppStore.setState({
+    platformCapabilities: {
+      os: 'macos',
+      sessionType: 'unknown',
+      globalHotkeyReliable: true,
+      keyboardOutputReliable: true,
+      clipboardAutoPasteReliable: true,
+      accountDev: true,
+    },
+  })
+  try {
+    render(<Settings />)
+    expect(screen.queryByRole('tab', { name: /account/i })).not.toBeInTheDocument()
+  } finally {
+    cleanup()
+    useAppStore.setState({ platformCapabilities: null })
+  }
+})
