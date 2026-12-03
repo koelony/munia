@@ -93,7 +93,10 @@ it.each(['granted', 'not_determined'] as const)(
     await waitFor(() =>
       expect(screen.getByTestId('permission-microphone')).toHaveAttribute('data-status', 'granted'),
     )
-    expect(ipc.mock.calls.filter(([cmd]) => cmd === 'stop_mic_level_monitor')).toHaveLength(2)
+    // The departing microphone step releases its stream after the exit animation.
+    await waitFor(() =>
+      expect(ipc.mock.calls.filter(([cmd]) => cmd === 'stop_mic_level_monitor')).toHaveLength(2),
+    )
     expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled()
   },
 )
