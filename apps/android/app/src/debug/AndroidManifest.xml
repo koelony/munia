@@ -8,6 +8,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="munia-preview" android:host="pair" />
                 <data android:scheme="munia-preview" android:host="account" />
+                <data android:scheme="munia-preview" android:host="settings" />
             </intent-filter>
         </activity>
         <activity android:name=".ImeTestActivity" android:exported="false"
