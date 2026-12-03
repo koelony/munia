@@ -57,7 +57,7 @@ class AccountNavigationUiTest {
         val home = launch()
         click(home, "Settings")
         assertText(home, "Open speech setup")
-        withAccount(home, "Account (dev)") { page ->
+        withAccount(home, "Account") { page ->
             assertText(page, "Sign in to Koelony")
             click(page, "Settings")
         }
@@ -68,7 +68,7 @@ class AccountNavigationUiTest {
         val relay = launch(MainActivity.OPEN_SPEECH_SETUP)
         assertText(relay, "Use Koel Cloud for seamless relay")
         withAccount(relay, "Open Account") { page ->
-            assertText(page, "Account (dev)")
+            assertText(page, "Account")
             click(page, "Relay devices")
         }
         assertText(relay, "Open Account")
@@ -112,7 +112,7 @@ class AccountNavigationUiTest {
             prefs.edit().remove("api").remove("relay").commit()
             val origin = launch()
             click(origin, "Settings")
-            withAccount(origin, "Account (dev)") { page ->
+            withAccount(origin, "Account") { page ->
                 click(page, "Advanced  ▾")
                 fun relayField() = text(page.window.decorView, "Relay URL") as EditText
                 val local = "https://10.0.2.2:8443"
@@ -204,23 +204,24 @@ class AccountNavigationUiTest {
             try {
                 val origin = launch()
                 click(origin, "Settings")
-                withAccount(origin, "Account (dev)") { page ->
+                withAccount(origin, "Account") { page ->
                     click(page, "Create account")
-                    fillAuth(page, "INVALID", "fixture-passphrase", "fixture")
+                    assertText(page, "Continue with Google")
+                    fillAuth(page, "INVALID", "fixture-passphrase")
                     click(page, "Create account")
                     assertText(page, "Use 1–64 lowercase letters, digits, _ or -.")
                     assertNull(paths.poll())
 
-                    fillAuth(page, "demo", "fixture-passphrase", "fixture")
+                    fillAuth(page, "demo", "fixture-passphrase")
                     val messages = listOf(
                         400 to "Invalid username or password.",
-                        403 to "Invite unavailable for this username",
+                        409 to "Username unavailable",
                         429 to "Too many attempts. Try again in five minutes.",
                     )
                     for ((status, message) in messages) {
                         responseStatus.set(status)
                         click(page, "Create account")
-                        assertEquals("/koel.cloud.v1.AuthService/RegisterWithInvite", paths.poll(5, TimeUnit.SECONDS))
+                        assertEquals("/koel.cloud.v1.AuthService/Register", paths.poll(5, TimeUnit.SECONDS))
                         waitForText(page, message)
                     }
 
@@ -239,12 +240,11 @@ class AccountNavigationUiTest {
         }
     }
 
-    private fun fillAuth(page: Activity, username: String, password: String, invite: String? = null) {
+    private fun fillAuth(page: Activity, username: String, password: String) {
         runner.runOnMainSync {
             val tree = page.window.decorView
             (text(tree, "Username") as EditText).setText(username)
             (text(tree, "Password") as EditText).setText(password)
-            if (invite != null) (text(tree, "Invite code") as EditText).setText(invite)
         }
     }
 

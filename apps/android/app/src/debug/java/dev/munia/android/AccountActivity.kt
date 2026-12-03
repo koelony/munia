@@ -1,5 +1,11 @@
 package dev.munia.android
 
+import androidx.credentials.CredentialManager
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.CustomCredential
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import kotlinx.coroutines.runBlocking
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
@@ -72,7 +78,7 @@ internal class AccountActivity : Activity() {
         page.gap(7)
         return brandEntry(title, initial = value).apply {
             isSingleLine = true
-            if (title == "Password" || title == "Invite code")
+            if (title == "Password")
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             page.addView(this)
             inputs[title] = this
@@ -153,7 +159,7 @@ internal class AccountActivity : Activity() {
         scroll = ScrollView(this).apply { addView(body) }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         body.addView(
-            displayLabel("Account (dev)", 28f).apply { isAccessibilityHeading = true }
+            displayLabel("Account", 28f).apply { isAccessibilityHeading = true }
         )
         val signedIn = prefs.contains("token")
         val expired = prefs.getBoolean("expired", false)
@@ -177,7 +183,6 @@ internal class AccountActivity : Activity() {
         if (signedIn) {
             signedIn(entry.requestsPairing)
             drafts.remove("Password")
-            drafts.remove("Invite code")
         } else {
             authForm(expired)
         }
@@ -200,6 +205,7 @@ internal class AccountActivity : Activity() {
             section(gap = 0)
             advancedFields()
         }
+        if (signedIn) body.addView(control("Link Google account", Color.TRANSPARENT, brand.slate) { google(true) })
         if (signedIn)
             body.addView(
                 control("Sign out", Color.TRANSPARENT, brand.redText) {
@@ -225,7 +231,7 @@ internal class AccountActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         }
         val password = field("Password")
-        val invite = if (creating) field("Invite code") else null
+
         val submit = when {
             creating -> "Create account"
             expired -> "Sign in again"
@@ -234,40 +240,54 @@ internal class AccountActivity : Activity() {
         action(submit, primary = true) {
             val user = username.text.toString()
             val secret = password.text.toString()
-            val code = invite?.text?.toString()?.trim()
-            if (code != null) {
-                val error = validateAccountRegistration(user, secret, code)
+            val register = creating
+            if (register) {
+                val error = validateAccountRegistration(user, secret)
                 if (error != null) {
                     notice = error
                     render()
                     return@action
                 }
             }
-            task(if (code == null) "Signing in…" else "Creating account…") {
-                if (code != null) {
+            task(if (!register) "Signing in…" else "Creating account…") {
+                if (register) {
                     service.rpc(
-                        "AuthService/RegisterWithInvite",
-                        data("username" to user, "password" to secret, "inviteCode" to code),
+                        "AuthService/Register",
+                        data("username" to user, "password" to secret),
                         auth = false,
                     )
                     runOnUiThread {
                         creating = false
-                        inputs.remove("Invite code")
-                        drafts.remove("Invite code")
                     }
                 }
-                signIn(if (code == null) user.trim() else user, secret)
+                signIn(if (!register) user.trim() else user, secret)
             }
         }
+        action(if (creating) "Continue with Google" else "Sign in with Google") { google(false) }
         action(if (creating) "Back to sign in" else "Create account") {
             creating = !creating
-            for (secret in listOf("Password", "Invite code")) {
+            for (secret in listOf("Password")) {
                 inputs.remove(secret)
                 drafts.remove(secret)
             }
             notice = ""
             render()
         }
+    }
+
+    private fun google(link: Boolean) = task("Waiting for Google…") {
+        check(service.api == "https://api-dev.koelony.com") { "Google sign-in requires the Koel Cloud API." }
+        val nonce = service.rpc("AuthService/BeginGoogleSignIn", auth = false).getString("nonce")
+        val option = GetSignInWithGoogleOption.Builder("387296637240-ntfkl0c6bep5ddqilkltihushg5dfb28.apps.googleusercontent.com")
+            .setNonce(nonce).build()
+        val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
+        val credential = runBlocking {
+            CredentialManager.create(this@AccountActivity).getCredential(this@AccountActivity, request).credential
+        }
+        check(credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) { "Unexpected Google credential." }
+        val token = GoogleIdTokenCredential.createFrom(credential.data).idToken
+        val result = service.rpc("AuthService/SignInWithGoogle", data("nonce" to nonce, "idToken" to token), auth = link)
+        finishSignIn(result.getString("username"), result.getString("token"))
     }
 
     private fun signIn(username: String, password: String) {
@@ -279,6 +299,10 @@ internal class AccountActivity : Activity() {
                     auth = false,
                 )
                 .getString("token")
+        finishSignIn(username, token)
+    }
+
+    private fun finishSignIn(username: String, token: String) {
         service.saveSession(username, token)
         refresh()
         devices()

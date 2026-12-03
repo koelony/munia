@@ -64,6 +64,9 @@ kotlin {
 }
 
 dependencies {
+    debugImplementation("androidx.credentials:credentials:1.5.0")
+    debugImplementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+    debugImplementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     implementation("org.bouncycastle:bcprov-jdk18on:1.83")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("com.google.zxing:core:3.5.4")

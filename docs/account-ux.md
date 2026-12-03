@@ -1,11 +1,11 @@
-# Koelony account (dev)
+# Koelony account
 
 Settings owns the account on desktop and Android. Sign-in is optional during onboarding. Desktop uses a sidebar entry and Android opens Account from a Settings card. Returning from Account restores the originating screen. The development build exposes Account for device management and Relay today, leaving room for hosted inference and usage later.
 
 ## Account
 
 ```
-Settings / Account (dev)           Settings / Account (dev)
+Settings / Account           Settings / Account
 Sign in to Koelony                 Signed in as demo
 Username  [             ]          This device
 Password  [             ]            Studio Mac · Host · Registered
@@ -25,7 +25,7 @@ Recent heartbeats supply online status and path. When offline, show the last suc
 Settings / Relay                  Speech setup / Relay devices
 Same Wi-Fi                        Same Wi-Fi
 Tailscale  [toggle]               Tailscale  [existing hints]
-Koelony account (dev)             Koelony account (dev)
+Koelony account             Koelony account
 Signed in as demo · Manage        Signed in as demo · Manage
 Phone requests pairing            Studio Mac   [Request pairing]
 Fingerprint …  [Approve] [Deny]   Waiting for host approval…
@@ -44,3 +44,5 @@ On Android the visible Relay devices card checks the selected account host autom
 ## Android local build
 
 Use the debug variant. Pass `-PisolatedCloudApp` to Gradle to install an independent development package alongside the keyboard. Account and Relay default to `https://api-dev.koelony.com` and `https://relay-dev.koelony.com`. For local emulator testing, use Account → Advanced to save `http://10.0.2.2:8787` and `https://10.0.2.2:8443`. Import the public CA certificate (PEM or DER) if the local relay uses a private CA. Request pairing under Speech setup after registering the phone. Once the Mac approves, enable Force relay for Dictate, Translate and the connection check. Disabling Force relay restores the previously selected direct pairing.
+
+Account supports password registration and Sign in with Google. To keep existing devices and pairings, sign in to your password account first and select **Link Google account**. Relay access requires an allowlisted endpoint.
