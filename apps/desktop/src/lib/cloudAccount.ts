@@ -1,11 +1,11 @@
 import { invoke } from '@tauri-apps/api/core'
 
 export function accountOrigin(): string {
-  return localStorage.getItem('account-api') || 'https://api-dev.koelony.com'
+  return import.meta.env.VITE_KOEL_API_URL?.trim() || 'https://api-dev.koelony.com'
 }
 
 export function accountRelayUrl(): string {
-  return localStorage.getItem('account-relay') || 'https://relay-dev.koelony.com'
+  return import.meta.env.VITE_KOEL_RELAY_URL?.trim() || 'https://relay-dev.koelony.com'
 }
 
 export function accountRpc<T>(action: string, fields: Record<string, string> = {}) {
