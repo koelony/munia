@@ -5,6 +5,9 @@ import {
   accountOrigin as origin,
   accountRelayUrl,
   accountRpc as rpc,
+  registeredDeviceName,
+  rememberAccountDeviceName,
+  savedAccountDeviceName,
   validateAccountRegistration,
 } from '../lib/cloudAccount'
 import {
@@ -16,6 +19,7 @@ import {
 import { useAppStore } from '../stores/appStore'
 import { Group, Row } from './ui/Group'
 import { PageFrame } from './PageFrame'
+import { GoogleSignInButton } from './ui/GoogleSignInButton'
 
 type Device = {
   endpoint: string
@@ -40,32 +44,20 @@ type AccountHostStatus = {
   approvedClients?: ApprovedCloudClient[]
 }
 
-const PLATFORM_LABELS: Record<string, string> = {
-  windows: 'Windows',
-  macos: 'macOS',
-  linux: 'Linux',
-  android: 'Android',
-  ios: 'iOS',
+const DEVICE_TYPES: Record<string, string> = {
+  windows: 'Desktop',
+  macos: 'Desktop',
+  linux: 'Desktop',
+  android: 'Mobile',
+  ios: 'Mobile',
 }
 
 function formatPlatform(platform: string | undefined, role: string): string {
-  const trimmed = platform?.trim()
-  if (trimmed) {
-    return PLATFORM_LABELS[trimmed.toLowerCase()] ?? trimmed
-  }
-  return role === 'host' ? 'Mac' : 'Phone'
+  return (
+    DEVICE_TYPES[platform?.trim().toLowerCase() ?? ''] ?? (role === 'host' ? 'Desktop' : 'Device')
+  )
 }
 
-function localDeviceCopy(os: string | undefined) {
-  switch (os) {
-    case 'windows':
-      return { defaultName: 'My PC', platformLabel: 'Windows', noun: 'PC' }
-    case 'linux':
-      return { defaultName: 'My Linux PC', platformLabel: 'Linux', noun: 'computer' }
-    default:
-      return { defaultName: 'My Mac', platformLabel: 'Mac', noun: 'Mac' }
-  }
-}
 const username = () => localStorage.getItem('account-user') || ''
 const DAY = 86400
 function relative(seconds: number) {
@@ -109,20 +101,20 @@ function description(d: Device, own: boolean, offline: boolean) {
     .join(' · ')
 }
 export function AccountPage() {
+  const agentTestLogin = import.meta.env.VITE_AGENT_TEST_LOGIN === '1'
   const { navigate } = useRoute()
   const warning = useAppStore((s) => s.accountWarning)
-  const os = useAppStore((s) => s.platformCapabilities?.os)
   const relayClientAvailable = useAppStore((s) =>
     Boolean(s.platformCapabilities?.relayDev && s.platformCapabilities?.accountDev),
   )
-  const localCopy = localDeviceCopy(os)
   const expired = warning === 'Sign in again'
   const [user, setUser] = useState(username)
   const [login, setLogin] = useState(username)
   const [password, setPassword] = useState('')
   const [creating, setCreating] = useState(false)
   const [nameDraft, setNameDraft] = useState<string | null>(null)
-  const name = nameDraft ?? localCopy.defaultName
+  const defaultDeviceName = useAppStore((s) => s.platformCapabilities?.defaultDeviceName)
+  const name = nameDraft ?? savedAccountDeviceName() ?? defaultDeviceName ?? 'This device'
   const [rename, setRename] = useState<string | null>(null)
   const [devices, setDevices] = useState<Device[]>(() => {
     try {
@@ -207,6 +199,7 @@ export function AccountPage() {
     }
   }
   function submitAuth() {
+    if (!agentTestLogin) return
     if (creating) {
       const error = validateAccountRegistration(login, password)
       if (error) {
@@ -224,10 +217,10 @@ export function AccountPage() {
       } catch (error) {
         throw accountAuthError(error)
       }
-      useAppStore.setState({ accountWarning: null })
       setPassword('')
       if (user && login !== user) forget()
       localStorage.setItem('account-user', login)
+      useAppStore.setState({ accountWarning: null })
       setUser(login)
       if (user === login) await refresh()
     })
@@ -237,9 +230,9 @@ export function AccountPage() {
     void run('Waiting for Google…', async () => {
       const session = await rpc<{ username: string }>(link ? 'linkGoogle' : 'google')
       if (user && user !== session.username) forget()
-      useAppStore.setState({ accountWarning: null })
       setPassword('')
       localStorage.setItem('account-user', session.username)
+      useAppStore.setState({ accountWarning: null })
       setUser(session.username)
       if (user === session.username) await refresh()
     })
@@ -270,6 +263,7 @@ export function AccountPage() {
         name: deviceName,
         relay: accountRelayUrl(),
       })
+      rememberAccountDeviceName(deviceName)
       localStorage.setItem('account-host', host.endpoint)
       setEndpoint(host.endpoint)
       await refresh()
@@ -277,6 +271,7 @@ export function AccountPage() {
   const registerAsClient = (deviceName: string) =>
     void run('Registering client…', async () => {
       const next = await registerRelayClient(origin(), deviceName, accountRelayUrl())
+      rememberAccountDeviceName(deviceName)
       localStorage.removeItem('account-host')
       setClientStatus(next)
       await refresh()
@@ -294,7 +289,7 @@ export function AccountPage() {
               Paired
             </button>
           ) : isPendingHost ? (
-            <span className="text-[12px] text-text-secondary">Waiting for host approval…</span>
+            <span className="text-[12px] text-text-secondary">Waiting for approval…</span>
           ) : (
             <button
               type="button"
@@ -328,221 +323,232 @@ export function AccountPage() {
       </Row>
     )
   }
-  const content = (
-    <fieldset
-      disabled={busy}
-      className="account-pane min-w-0 max-w-[660px] text-[13px] [&_.group-label]:mx-0"
-    >
-      {(warning || offline || message) && (
-        <div className="rounded-md bg-bg-elevated px-3 py-2" role="status">
-          {warning && (
-            <p>
-              {expired
-                ? `Your session ended. Sign in again to manage this ${localCopy.noun}.`
-                : warning}
-            </p>
-          )}
-          {offline && !expired && (
-            <p>
-              {!warning && 'Account service unavailable. '}
-              {seenAt ? 'Devices last refreshed ' + relative(seenAt / 1000) + '.' : ''}
-            </p>
-          )}
-          {message && !offline && message !== warning && <p>{message}</p>}
-        </div>
+  const signedIn = Boolean(user) && !expired
+  const status = (warning || offline || message) && (
+    <div className="cloud-card mb-4 px-3 py-2" role="status">
+      {warning && (
+        <p>{expired ? 'Your session ended. Sign in again to manage this device.' : warning}</p>
       )}
-      {user && !expired ? (
-        <>
-          <Group label="This device">
-            {own ? (
-              <Row label={own.name} help={description(own, true, offline)}>
-                {!own.revoked && rename === null && (
-                  <button
-                    className="btn-secondary"
-                    disabled={offline}
-                    onClick={() => setRename(own.name)}
-                  >
-                    Rename
-                  </button>
-                )}
-                {!own.revoked && ownIsClient && (
-                  <button type="button" className="btn-secondary" onClick={() => navigate('relay')}>
-                    Open Relay
-                  </button>
-                )}
-                {!own.revoked && !ownIsClient && !localStorage.getItem('account-host') && (
-                  <button
-                    className="btn-secondary"
-                    disabled={offline}
-                    onClick={() => register(own.name)}
-                  >
-                    Verify this {localCopy.noun}
-                  </button>
-                )}
-              </Row>
-            ) : (
-              <Row label={localCopy.platformLabel} help="Unregistered" layout="stacked">
-                <form
-                  className="flex flex-wrap items-stretch gap-2"
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    register(name.trim())
-                  }}
-                >
-                  <input
-                    className="field min-w-0 flex-1"
-                    aria-label="Device name"
-                    required
-                    value={name}
-                    onChange={(e) => setNameDraft(e.target.value)}
-                  />
-                  <button className="btn-accent" disabled={offline || !name.trim()}>
-                    Register this {localCopy.noun}
-                  </button>
-                  {relayClientAvailable && (
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      disabled={offline || !name.trim()}
-                      onClick={() => registerAsClient(name.trim())}
-                    >
-                      Register as Relay Client
-                    </button>
-                  )}
-                </form>
-              </Row>
-            )}
-            {own && !own.revoked && rename !== null && (
-              <Row>
-                <form
-                  className="flex flex-wrap items-stretch gap-2"
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    void run('Renaming…', async () => {
-                      await rpc('rename', { endpoint: own.endpoint, name: rename.trim() })
-                      setRename(null)
-                      await refresh()
-                    })
-                  }}
-                >
-                  <input
-                    className="field min-w-0 flex-1"
-                    aria-label="New device name"
-                    required
-                    maxLength={80}
-                    value={rename}
-                    onChange={(e) => setRename(e.target.value)}
-                  />
-                  <button className="btn-accent" disabled={offline || !rename.trim()}>
-                    Save name
-                  </button>
-                  <button className="btn-secondary" type="button" onClick={() => setRename(null)}>
-                    Cancel
-                  </button>
-                </form>
-              </Row>
-            )}
-          </Group>
-          <Group
-            label="Other devices"
-            actions={
-              <button
-                className="btn-secondary normal-case text-[12px] font-normal tracking-normal"
-                onClick={() => void run('Refreshing…', refresh)}
-              >
-                Refresh devices
-              </button>
-            }
-          >
-            {visible.map(deviceRow)}
-            {!visible.length && <Row help="No other active devices" />}
-            {hidden.length > 0 && (
-              <Row>
-                <button
-                  className="text-text-secondary"
-                  aria-expanded={showInactive}
-                  onClick={() => setShowInactive(!showInactive)}
-                >
-                  {showInactive ? '▾' : '▸'} Inactive or revoked ({hidden.length})
-                </button>
-              </Row>
-            )}
-            {showInactive && hidden.map(deviceRow)}
-          </Group>
-        </>
-      ) : (
-        <form
-          className="mt-[22px] first:mt-0"
-          onSubmit={(e) => {
-            e.preventDefault()
-            submitAuth()
-          }}
-        >
-          <Group label={creating ? 'Create account' : 'Sign in'}>
-            <Row label="Username" htmlFor="account-username" layout="wide">
-              <input
-                id="account-username"
-                className="field w-full"
-                autoComplete="username"
-                required
-                value={login}
-                onChange={(e) => setLogin(e.target.value)}
-              />
-            </Row>
-            <Row label="Password" htmlFor="account-password" layout="wide">
-              <input
-                id="account-password"
-                className="field w-full"
-                type="password"
-                autoComplete={creating ? 'new-password' : 'current-password'}
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </Row>
-            <Row>
-              <div className="flex flex-wrap gap-2">
-                <button type="button" className="btn-secondary" onClick={() => google()}>
-                  {creating ? 'Continue with Google' : 'Sign in with Google'}
-                </button>
-                <button className="btn-accent">
-                  {creating ? 'Create account' : expired ? 'Sign in again' : 'Sign in to Koelony'}
-                </button>
-                <button type="button" className="btn-secondary" onClick={toggleAuthMode}>
-                  {creating ? 'Back to sign in' : 'Create account'}
-                </button>
-              </div>
-            </Row>
-          </Group>
-        </form>
+      {offline && !expired && (
+        <p>
+          {!warning && 'Account service unavailable. '}
+          {seenAt ? 'Devices last refreshed ' + relative(seenAt / 1000) + '.' : ''}
+        </p>
       )}
-      {user && !expired && (
-        <button className="btn-secondary" onClick={() => google(true)}>
-          Link Google account
-        </button>
-      )}
-      {user && !expired && (
-        <button
-          className="btn-secondary mt-[22px]"
-          onClick={() =>
-            void run('Signing out…', async () => {
-              try {
-                await rpc('signout')
-              } finally {
-                forget()
-              }
-            })
-          }
-        >
-          Sign out
-        </button>
-      )}
-    </fieldset>
+      {message && !offline && message !== warning && <p>{message}</p>}
+    </div>
+  )
+  const title = (
+    <h1 className="page-title">
+      Account <span className="text-[0.8em] text-text-secondary">· Koel Cloud</span>
+    </h1>
   )
 
+  if (!signedIn) {
+    return (
+      <PageFrame title={title}>
+        <div className="account-pane account-sign-in-pane flex min-h-full flex-col justify-center py-4 text-[13px]">
+          <fieldset disabled={busy} className="mx-auto min-w-0 w-full max-w-[380px]">
+            {status}
+            <div className="cloud-card flex flex-col items-center gap-4 px-5 py-6 text-center">
+              <p className="text-[15px] text-text-secondary">Connect your devices from anywhere</p>
+              <GoogleSignInButton onClick={() => google()} />
+            </div>
+            {agentTestLogin && (
+              <form
+                className="mt-[22px]"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  submitAuth()
+                }}
+              >
+                <Group label="Test login (agents)">
+                  <Row label="Username" htmlFor="account-username" layout="wide">
+                    <input
+                      id="account-username"
+                      className="field w-full"
+                      autoComplete="username"
+                      required
+                      value={login}
+                      onChange={(e) => setLogin(e.target.value)}
+                    />
+                  </Row>
+                  <Row label="Password" htmlFor="account-password" layout="wide">
+                    <input
+                      id="account-password"
+                      className="field w-full"
+                      type="password"
+                      autoComplete={creating ? 'new-password' : 'current-password'}
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                    />
+                  </Row>
+                  <Row>
+                    <div className="flex flex-wrap gap-2">
+                      <button className="btn-secondary">
+                        {creating ? 'Create test account' : 'Sign in with password'}
+                      </button>
+                      <button className="btn-secondary" type="button" onClick={toggleAuthMode}>
+                        {creating ? 'Back to test sign-in' : 'Create a test account'}
+                      </button>
+                    </div>
+                  </Row>
+                </Group>
+              </form>
+            )}
+          </fieldset>
+        </div>
+      </PageFrame>
+    )
+  }
+
   return (
-    <PageFrame title="Account" subtitle={user && !expired ? 'Signed in as ' + user : undefined}>
-      {content}
+    <PageFrame title={title} subtitle={`Signed in as ${user}`}>
+      <fieldset
+        disabled={busy}
+        className="account-pane min-w-0 max-w-[660px] text-[13px] [&_.group-label]:mx-0"
+      >
+        {status}
+        <Group label="This device">
+          {own ? (
+            <Row label={own.name} help={description(own, true, offline)}>
+              {!own.revoked && rename === null && (
+                <button
+                  className="btn-secondary"
+                  disabled={offline}
+                  onClick={() => setRename(registeredDeviceName(own.name) ?? name)}
+                >
+                  Rename
+                </button>
+              )}
+              {!own.revoked && ownIsClient && (
+                <button type="button" className="btn-secondary" onClick={() => navigate('relay')}>
+                  Open Relay
+                </button>
+              )}
+              {!own.revoked && !ownIsClient && !localStorage.getItem('account-host') && (
+                <button
+                  className="btn-secondary"
+                  disabled={offline}
+                  onClick={() => register(registeredDeviceName(own.name) ?? name)}
+                >
+                  Verify this device
+                </button>
+              )}
+            </Row>
+          ) : (
+            <Row label="Unregistered" layout="stacked">
+              <form
+                className="flex flex-wrap items-stretch gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  register(name.trim())
+                }}
+              >
+                <input
+                  className="field min-w-0 flex-1"
+                  aria-label="Device name"
+                  required
+                  value={name}
+                  onChange={(e) => setNameDraft(e.target.value)}
+                />
+                <button className="btn-accent" disabled={offline || !name.trim()}>
+                  Register this device
+                </button>
+                {relayClientAvailable && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={offline || !name.trim()}
+                    onClick={() => registerAsClient(name.trim())}
+                  >
+                    Register as Relay Client
+                  </button>
+                )}
+              </form>
+            </Row>
+          )}
+          {own && !own.revoked && rename !== null && (
+            <Row>
+              <form
+                className="flex flex-wrap items-stretch gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void run('Renaming…', async () => {
+                    const deviceName = rename.trim()
+                    await rpc('rename', { endpoint: own.endpoint, name: deviceName })
+                    rememberAccountDeviceName(deviceName)
+                    setRename(null)
+                    await refresh()
+                  })
+                }}
+              >
+                <input
+                  className="field min-w-0 flex-1"
+                  aria-label="New device name"
+                  required
+                  maxLength={80}
+                  value={rename}
+                  onChange={(e) => setRename(e.target.value)}
+                />
+                <button className="btn-accent" disabled={offline || !rename.trim()}>
+                  Save name
+                </button>
+                <button className="btn-secondary" type="button" onClick={() => setRename(null)}>
+                  Cancel
+                </button>
+              </form>
+            </Row>
+          )}
+        </Group>
+        <Group
+          label="Other devices"
+          actions={
+            <button
+              className="btn-secondary normal-case tracking-normal"
+              onClick={() => void run('Refreshing…', refresh)}
+            >
+              Refresh devices
+            </button>
+          }
+        >
+          {visible.map(deviceRow)}
+          {!visible.length && <Row help="No other active devices" />}
+          {hidden.length > 0 && (
+            <Row>
+              <button
+                className="text-text-secondary"
+                aria-expanded={showInactive}
+                onClick={() => setShowInactive(!showInactive)}
+              >
+                {showInactive ? '▾' : '▸'} Inactive or revoked ({hidden.length})
+              </button>
+            </Row>
+          )}
+          {showInactive && hidden.map(deviceRow)}
+        </Group>
+        <div className="mt-[22px] flex flex-wrap gap-2">
+          <button type="button" className="btn-secondary" onClick={() => google(true)}>
+            Link Google account
+          </button>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() =>
+              void run('Signing out…', async () => {
+                try {
+                  await rpc('signout')
+                } finally {
+                  forget()
+                }
+              })
+            }
+          >
+            Sign out
+          </button>
+        </div>
+      </fieldset>
     </PageFrame>
   )
 }
