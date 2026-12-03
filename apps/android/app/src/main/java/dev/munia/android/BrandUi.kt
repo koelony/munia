@@ -5,8 +5,9 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.View
@@ -140,20 +141,45 @@ internal fun LinearLayout.weighted(view: View) {
 
 internal fun View.inaccessibleDecoration() { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
 
-private fun Context.raisedSurface(fill: Int, edgeColor: Int, radius: Int, hairline: Int? = null): LayerDrawable {
+internal enum class CardArt(val image: Int, val gravity: Int, val width: Int, val height: Int, val opacity: Int) {
+    SPRIG(R.drawable.card_sprig, Gravity.TOP or Gravity.END, 118, 76, 56),
+    LEAVES(R.drawable.card_leaves, Gravity.BOTTOM or Gravity.START, 110, 62, 48),
+    BRANCH(R.drawable.card_branch, Gravity.BOTTOM or Gravity.END, 136, 90, 52),
+}
+
+private fun Context.raisedSurface(
+    fill: Int,
+    edgeColor: Int,
+    radius: Int,
+    hairline: Int? = null,
+    art: CardArt? = null,
+): LayerDrawable {
     val edge = dp(2)
-    return LayerDrawable(arrayOf(rounded(edgeColor, radius), rounded(fill, radius, hairline))).apply {
+    val layers = mutableListOf<Drawable>(
+        rounded(edgeColor, radius),
+        rounded(fill, radius, hairline),
+    )
+    if (art != null) {
+        layers += requireNotNull(getDrawable(art.image)).mutate().apply { alpha = art.opacity }
+    }
+    return LayerDrawable(layers.toTypedArray()).apply {
         setLayerInset(0, edge, edge, 0, 0)
         setLayerInset(1, 0, 0, edge, edge)
+        if (art != null) {
+            setLayerSize(2, dp(art.width), dp(art.height))
+            setLayerGravity(2, art.gravity)
+            val inset = dp(8)
+            setLayerInset(2, inset, inset, inset + edge, inset + edge)
+        }
     }
 }
 
-internal fun Context.brandCardBackground(radius: Int = 18) =
-    raisedSurface(brand.surface, brand.cardEdge, radius, hairline = brand.cardEdge)
+internal fun Context.brandCardBackground(radius: Int = 18, art: CardArt? = null) =
+    raisedSurface(brand.surface, brand.cardEdge, radius, hairline = brand.cardEdge, art = art)
 
-internal fun Context.brandCard(title: String? = null) = column().apply {
+internal fun Context.brandCard(title: String? = null, art: CardArt? = null) = column().apply {
     setPadding(dp(15), dp(14), dp(15), dp(14))
-    background = brandCardBackground()
+    background = brandCardBackground(art = art)
     if (title != null) {
         addView(label(title, 19f, strong = true).apply { isAccessibilityHeading = true })
         gap(7)
