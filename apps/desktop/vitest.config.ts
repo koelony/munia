@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 
 export default defineConfig({
@@ -11,6 +11,10 @@ export default defineConfig({
       reporter: ['text-summary', 'json-summary', 'lcov'],
     },
     include: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.mjs'],
+    exclude: [
+      ...configDefaults.exclude,
+      ...(process.platform === 'win32' ? [] : ['**/*.windows.test.{ts,tsx}']),
+    ],
     maxWorkers: 4,
     setupFiles: ['src/test-setup.ts'],
     // Plan `ask-panel-select-text`: a test reads globals.css (?raw) to check selectable styles.

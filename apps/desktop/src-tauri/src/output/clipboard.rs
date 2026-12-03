@@ -165,13 +165,28 @@ fn restore_clipboard_if_safe(original: Option<Snapshot>, written: i64, restore_i
     if !is_latest_clipboard_restore(restore_id) {
         return;
     }
-    let current_change = pasteboard::change_count();
-    let seq_now = pasteboard::clipboard_sequence_number();
+    restore_owned_snapshot(
+        original.as_ref(),
+        written,
+        pasteboard::change_count(),
+        pasteboard::clipboard_sequence_number(),
+        pasteboard::restore,
+    );
+    clear_pending_clipboard_restore(restore_id);
+}
+
+fn restore_owned_snapshot(
+    original: Option<&Snapshot>,
+    written: i64,
+    current_change: Option<i64>,
+    seq_now: Option<u32>,
+    restore: impl FnOnce(&Snapshot) -> bool,
+) {
     let still_ours = current_change == Some(written);
     if should_restore_clipboard(true, true, original.is_some(), still_ours) {
-        if let Some(original) = &original {
+        if let Some(original) = original {
             let restore_started = std::time::Instant::now();
-            let restored = pasteboard::restore(original);
+            let restored = restore(original);
             let restore_elapsed_ms = restore_started.elapsed().as_millis();
             tracing::info!(
                 "Clipboard restore finished: delay_ms={}, restore_elapsed={}ms, written_seq={}, current_seq={:?}, restored={}",
@@ -192,7 +207,6 @@ fn restore_clipboard_if_safe(original: Option<Snapshot>, written: i64, restore_i
             seq_now.map(i64::from).or(current_change)
         );
     }
-    clear_pending_clipboard_restore(restore_id);
 }
 
 #[cfg(target_os = "macos")]
@@ -217,19 +231,24 @@ fn simulate_paste(_shortcut: PasteShortcut) -> Result<(), AppError> {
 }
 
 #[cfg(target_os = "windows")]
-fn simulate_paste(shortcut: PasteShortcut) -> Result<(), AppError> {
+fn windows_paste_keys(shortcut: PasteShortcut) -> (&'static [u16], u16) {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_INSERT, VK_LCONTROL, VK_LSHIFT};
 
+    match shortcut {
+        PasteShortcut::CtrlV => (&[VK_LCONTROL], b'V' as u16),
+        PasteShortcut::CtrlShiftV => (&[VK_LCONTROL, VK_LSHIFT], b'V' as u16),
+        PasteShortcut::ShiftInsert => (&[VK_LSHIFT], VK_INSERT),
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn simulate_paste(shortcut: PasteShortcut) -> Result<(), AppError> {
     // Wait until hotkeys' physical modifiers go up so the target app sees plain Ctrl+V / Shift+Insert.
     let guard_started = std::time::Instant::now();
     super::windows_modifier_guard::wait_for_modifier_release()?;
     let guard_elapsed_ms = guard_started.elapsed().as_millis();
 
-    let (modifiers, key): (&[u16], u16) = match shortcut {
-        PasteShortcut::CtrlV => (&[VK_LCONTROL], b'V' as u16),
-        PasteShortcut::CtrlShiftV => (&[VK_LCONTROL, VK_LSHIFT], b'V' as u16),
-        PasteShortcut::ShiftInsert => (&[VK_LSHIFT], VK_INSERT),
-    };
+    let (modifiers, key) = windows_paste_keys(shortcut);
     let expected_events = modifiers.len() * 2 + 2;
     let result = super::windows_sendinput::send_vk_chord(modifiers, key);
     match &result {
@@ -521,3 +540,6 @@ mod tests {
         assert_eq!(result.chars_copied, 10);
     }
 }
+
+#[cfg(all(test, target_os = "windows"))]
+mod windows_clipboard_tests;
