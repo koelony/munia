@@ -24,7 +24,7 @@ internal object RelayNative {
     @JvmStatic private external fun init(context: Context)
     @JvmStatic external fun endpointId(seed: ByteArray): String
     @JvmStatic external fun open(seed: ByteArray, host: String, locators: String): Long
-    @JvmStatic external fun openCloud(seed: ByteArray, host: String, locator: String, ca: ByteArray): Long
+    @JvmStatic external fun openCloud(seed: ByteArray, host: String, locator: String, ca: ByteArray?): Long
     @JvmStatic external fun path(handle: Long): String
     @JvmStatic external fun request(handle: Long, wave: ByteArray): String
     @JvmStatic external fun close(handle: Long)
