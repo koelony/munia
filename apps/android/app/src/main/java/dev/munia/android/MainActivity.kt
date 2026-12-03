@@ -491,7 +491,7 @@ class MainActivity : Activity() {
         speech.addView(button("Open speech setup", Emphasis.SECONDARY) { display(Screen.SPEECH) })
         if (BuildConfig.DEBUG) {
             page.gap(13)
-            page.addView(button("Account (dev)", Emphasis.SECONDARY) { openAccount(AccountEntry.SETTINGS) })
+            page.addView(button("Account", Emphasis.SECONDARY) { openAccount(AccountEntry.SETTINGS) })
         }
         page.gap(13)
         val translation = card("Translation")
@@ -512,7 +512,7 @@ class MainActivity : Activity() {
     private fun relayAccountCard() {
         val signedIn = getSharedPreferences("account-dev", MODE_PRIVATE).contains("token")
         val copy = AccountRelayCopy.forSession(signedIn)
-        val account = card("Koel Cloud (dev)")
+        val account = card("Koel Cloud")
         account.addView(label(copy.title, 15f, strong = true))
         account.gap(4)
         account.addView(label(copy.help, 14f, brand.soft))
