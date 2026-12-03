@@ -87,7 +87,7 @@ internal object RelayClient {
             val event = try {
                 handle = if (BuildConfig.DEBUG && device.locator.startsWith("https://")) {
                     val seed = PhoneIdentity.accountSeed(app)
-                    val ca = File(app.noBackupFilesDir, "relay-ca.der").takeIf { it.exists() }?.readBytes()
+                    val ca = bundledRelayCa(app)
                     val setup = SpeechSetup(app)
                     openAccountHost(
                         retry = retry,

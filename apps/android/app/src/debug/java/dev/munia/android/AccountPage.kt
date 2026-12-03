@@ -9,7 +9,6 @@ import kotlinx.coroutines.runBlocking
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ContextWrapper
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.text.InputType
@@ -17,10 +16,7 @@ import android.text.format.DateUtils
 import android.util.Base64
 import android.view.Gravity
 import android.view.View
-import android.view.WindowInsets
-import android.view.inputmethod.EditorInfo
 import android.widget.*
-import java.net.URI
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
 import org.json.JSONObject
@@ -34,7 +30,6 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
     private lateinit var body: LinearLayout
     private var scroll: ScrollView? = null
     private var pairing = false
-    private var advanced = false
     private var creating = false
     private var showInactive = false
     private var busy = false
@@ -59,7 +54,6 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         inputs.clear()
         drafts.clear()
         creating = false
-        advanced = false
         showInactive = false
         scroll = null
         if (!busy) notice = ""
@@ -150,8 +144,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         val expired = prefs.getBoolean("expired", false)
         body.brandPageHeading(
             "Account",
-            if (signedIn) "Signed in as " + prefs.getString("username", "")
-            else "Connect your phone and Mac with Koel Cloud. Your first sign-in creates your account.",
+            if (signedIn) "Signed in as " + prefs.getString("username", "") else null,
         )
         val message =
             notice.ifEmpty {
@@ -170,9 +163,20 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             signedIn(pairing)
             drafts.remove("Password")
         } else {
-            body.addView(googleButton(), LinearLayout.LayoutParams(-2, -2))
+            body.addView(column().apply {
+                gravity = Gravity.CENTER
+                addView(label(
+                    "Connect your phone and Mac from anywhere with Koel Cloud.",
+                    16f,
+                    brand.soft,
+                ).apply {
+                    gravity = Gravity.CENTER
+                    setLineSpacing(dp(3).toFloat(), 1f)
+                }, LinearLayout.LayoutParams(-1, -2))
+                gap(16)
+                addView(googleButton(), LinearLayout.LayoutParams(-2, -2))
+            }, LinearLayout.LayoutParams(-1, -2, 1f))
             if (BuildConfig.AGENT_TEST_LOGIN) testLoginForm()
-            body.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
         }
         if (signedIn) {
             body.gap(13)
@@ -189,22 +193,6 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                 },
                 LinearLayout.LayoutParams(-2, -2),
             )
-        }
-        body.gap(13)
-        body.addView(View(this).apply { setBackgroundColor(brand.line) }, LinearLayout.LayoutParams(-1, dp(1)))
-        body.addView(
-            control(if (advanced) "Advanced  ▴" else "Advanced  ▾", Color.TRANSPARENT, brand.soft) {
-                advanced = !advanced
-                render()
-            }.apply {
-                gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                setPadding(0, 0, 0, 0)
-                stateDescription = if (advanced) "Expanded" else "Collapsed"
-            }
-        )
-        if (advanced) {
-            section(gap = 0)
-            advancedFields()
         }
         viewport.post { viewport.scrollTo(0, offset) }
     }
@@ -565,13 +553,12 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                     edit.apply()
                 }
             }
-            val screen = scroll
-            page.postDelayed(
+            val card = page
+            card.postDelayed(
                 {
                     if (
                         !busy &&
-                            scroll === screen &&
-                            page.isAttachedToWindow &&
+                            card.isAttachedToWindow &&
                             host.hasWindowFocus() &&
                             !host.isDestroyed &&
                             !host.isFinishing
@@ -581,86 +568,6 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                 3000,
             )
             action("Check approval", onClick = ::checkApproval)
-        }
-    }
-
-    private fun advancedFields() {
-        action("Import relay CA certificate") {
-            host.startActivityForResult(
-                Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"),
-                MainActivity.IMPORT_RELAY_CA,
-            )
-        }
-        val origin = field("API URL", service.api)
-        val relayUrl = field("Relay URL", service.relay)
-        fun saveUrls() {
-            if (busy) return
-            val url = origin.text.toString().trim().trimEnd('/')
-            val r = relayUrl.text.toString().trim()
-            val valid =
-                runCatching {
-                        fun validOrigin(uri: URI) =
-                            uri.host != null &&
-                                uri.rawUserInfo == null &&
-                                uri.rawQuery == null &&
-                                uri.rawFragment == null &&
-                                uri.path.orEmpty() in listOf("", "/")
-                        val a = URI(url)
-                        val b = URI(r)
-                        validOrigin(a) &&
-                            (a.scheme == "https" ||
-                                (a.scheme == "http" &&
-                                    a.host in listOf("10.0.2.2", "127.0.0.1"))) &&
-                            validOrigin(b) &&
-                            b.scheme == "https"
-                    }
-                    .getOrDefault(false)
-            if (valid) {
-                val setup = SpeechSetup(this)
-                val previous = setup.relay
-                if (url != service.api) service.clearSession()
-                prefs.edit().putString("api", url).putString("relay", r).apply()
-                if (setup.relay != previous) setup.relayCheck = null
-                host.window.insetsController?.hide(WindowInsets.Type.ime())
-                notice = "Saved"
-                Toast.makeText(this, notice, Toast.LENGTH_SHORT).show()
-                render()
-            } else {
-                notice = "Enter valid service URLs"
-                render()
-            }
-        }
-        origin.imeOptions = EditorInfo.IME_ACTION_NEXT
-        relayUrl.imeOptions = EditorInfo.IME_ACTION_DONE
-        relayUrl.setOnEditorActionListener { _, action, _ ->
-            if (action != EditorInfo.IME_ACTION_DONE) false
-            else {
-                saveUrls()
-                true
-            }
-        }
-        action("Save URLs", onClick = ::saveUrls)
-    }
-
-    fun importRelayCa(resultCode: Int, data: Intent?) {
-        val uri = data?.data ?: return
-        if (resultCode != Activity.RESULT_OK) return
-        task("Importing relay CA…") {
-            val cert =
-                contentResolver.openInputStream(uri)!!.use {
-                    java.security.cert.CertificateFactory.getInstance("X.509")
-                        .generateCertificate(it) as java.security.cert.X509Certificate
-                }
-            check(cert.basicConstraints >= 0) { "Select a CA certificate" }
-            val file = android.util.AtomicFile(java.io.File(noBackupFilesDir, "relay-ca.der"))
-            val out = file.startWrite()
-            try {
-                out.write(cert.encoded)
-                file.finishWrite(out)
-            } catch (e: Exception) {
-                file.failWrite(out)
-                throw e
-            }
         }
     }
 
