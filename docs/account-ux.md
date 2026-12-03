@@ -1,11 +1,11 @@
-# Koelony account (dev)
+# Koelony account
 
 Sign-in is optional. Desktop opens Account from the sidebar below Relay. Android opens Account beside Speech setup at the top level of Settings. Both Relay screens link directly to Account. Android’s back bar returns to the originating screen. The development build exposes Account for device management and Relay today, leaving room for hosted inference and usage later.
 
 ## Account
 
 ```
-Account (dev)                     Account (dev)
+Account                     Account
 Sign in to Koelony                 Signed in as demo
 Username  [             ]          This device
 Password  [             ]            Studio Mac · Host · Registered
@@ -23,7 +23,7 @@ Recent heartbeats supply online status and path. When offline, show the last suc
 
 ```
 Relay                             Speech setup / Relay devices
-Koel Cloud (dev)                  Koel Cloud (dev)
+Koel Cloud                  Koel Cloud
 Connected · Manage account        Connected · Manage account
 Phone requests pairing            Studio Mac   [Request pairing]
 Fingerprint …  [Approve] [Deny]   Waiting for host approval…
@@ -46,3 +46,5 @@ On Android the visible Relay devices card checks the selected account host autom
 Use the debug Tauri build with the relay-dev feature and the dedicated Relay development app identifier. Account and Relay default to `https://api-dev.koelony.com` and `https://relay-dev.koelony.com`. To use local services, set their URLs in Advanced. For a relay using a private CA, place its public CA certificate, in DER format, in the development app data directory as `relay-ca.der`. Start the LAN host with the intended development Speech and AI presets first. The relay-only listener uses the same host identity and the approved account pairings saved in the dev app’s relay-host.json.
 
 For an emulator walkthrough, create a private directory with a unique name and set MUNIA_TEST_HOST_DIR to it. Set MUNIA_TEST_USER, MUNIA_TEST_PASSWORD, MUNIA_TEST_CA_DER and MUNIA_TEST_STUB_ADDR. The stub must listen on loopback and serve both OpenAI-compatible endpoints. Start the local Worker on port 8787 and TLS relay on port 8443. From the desktop Tauri crate, run `cargo test --features relay-dev --lib interactive_cloud_host -- --ignored --nocapture`. Compare the pending client to the phone and write the chosen request ID to `approve` inside the fixture directory. Create an empty `stop` file to shut down the host cleanly. Rerun the same binary and directory to verify recovery using the stored Keychain credential. The password is only needed for initial enrollment. At cleanup, run the fixture with MUNIA_TEST_REMOVE_SESSION set to delete its temporary Keychain entry, then remove the private directory.
+
+Account supports password registration and Sign in with Google. To keep existing devices and pairings, sign in to your password account first and select **Link Google account**. Relay access requires an allowlisted endpoint.

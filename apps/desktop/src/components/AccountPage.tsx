@@ -68,7 +68,6 @@ export function AccountPage() {
   const [user, setUser] = useState(username)
   const [login, setLogin] = useState(username)
   const [password, setPassword] = useState('')
-  const [inviteCode, setInviteCode] = useState('')
   const [creating, setCreating] = useState(false)
   const [name, setName] = useState('My Mac')
   const [rename, setRename] = useState<string | null>(null)
@@ -151,9 +150,8 @@ export function AccountPage() {
     }
   }
   function submitAuth() {
-    const invite = inviteCode.trim()
     if (creating) {
-      const error = validateAccountRegistration(login, password, invite)
+      const error = validateAccountRegistration(login, password)
       if (error) {
         setMessage(error)
         return
@@ -162,9 +160,8 @@ export function AccountPage() {
     void run(creating ? 'Creating account…' : 'Signing in…', async () => {
       try {
         if (creating) {
-          await rpc('createAccount', { username: login, password, inviteCode: invite })
+          await rpc('createAccount', { username: login, password })
           setCreating(false)
-          setInviteCode('')
         }
         await rpc('signin', { username: login, password })
       } catch (error) {
@@ -179,10 +176,21 @@ export function AccountPage() {
     })
   }
 
+  function google(link = false) {
+    void run('Waiting for Google…', async () => {
+      const session = await rpc<{ username: string }>(link ? 'linkGoogle' : 'google')
+      if (user && user !== session.username) forget()
+      useAppStore.setState({ accountWarning: null })
+      setPassword('')
+      localStorage.setItem('account-user', session.username)
+      setUser(session.username)
+      if (user === session.username) await refresh()
+    })
+  }
+
   function toggleAuthMode() {
     setCreating(!creating)
     setPassword('')
-    setInviteCode('')
     setMessage('')
   }
 
@@ -374,21 +382,11 @@ export function AccountPage() {
                 onChange={(e) => setPassword(e.target.value)}
               />
             </Row>
-            {creating && (
-              <Row label="Invite code" htmlFor="account-invite" layout="wide">
-                <input
-                  id="account-invite"
-                  className="field w-full"
-                  type="password"
-                  autoComplete="off"
-                  required
-                  value={inviteCode}
-                  onChange={(e) => setInviteCode(e.target.value)}
-                />
-              </Row>
-            )}
             <Row>
               <div className="flex flex-wrap gap-2">
+                <button type="button" className="btn-secondary" onClick={() => google()}>
+                  {creating ? 'Continue with Google' : 'Sign in with Google'}
+                </button>
                 <button className="btn-accent">
                   {creating ? 'Create account' : expired ? 'Sign in again' : 'Sign in to Koelony'}
                 </button>
@@ -444,6 +442,11 @@ export function AccountPage() {
         </Group>
       </details>
       {user && !expired && (
+        <button className="btn-secondary" onClick={() => google(true)}>
+          Link Google account
+        </button>
+      )}
+      {user && !expired && (
         <button
           className="btn-secondary mt-[22px]"
           onClick={() =>
@@ -463,10 +466,7 @@ export function AccountPage() {
   )
 
   return (
-    <PageFrame
-      title="Account (dev)"
-      subtitle={user && !expired ? 'Signed in as ' + user : undefined}
-    >
+    <PageFrame title="Account" subtitle={user && !expired ? 'Signed in as ' + user : undefined}>
       {content}
     </PageFrame>
   )
@@ -513,7 +513,7 @@ export function AccountRelay() {
     }
   }
   return (
-    <Group label="Koel Cloud (dev)" flush className="account-relay [&_.group-label]:mx-0">
+    <Group label="Koel Cloud" flush className="account-relay [&_.group-label]:mx-0">
       <Row
         label={connected ? 'Koel Cloud connected' : 'Use Koel Cloud for seamless relay'}
         help={

@@ -1,5 +1,7 @@
 #[cfg(debug_assertions)]
 pub mod account;
+#[cfg(debug_assertions)]
+mod google;
 #[cfg(all(test, debug_assertions))]
 mod cloud_test;
 mod pairing;
