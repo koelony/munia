@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRoute } from '../lib/router'
 import {
   accountAuthError,
+  accountLabel,
   accountOrigin as origin,
   accountRelayUrl,
   accountRpc as rpc,
@@ -10,6 +11,7 @@ import {
   rememberAccountDeviceName,
   savedAccountDeviceName,
   validateAccountRegistration,
+  type AccountProfile,
 } from '../lib/cloudAccount'
 import {
   getRelayClientStatus,
@@ -105,6 +107,7 @@ export function AccountPage() {
   const agentTestLogin = import.meta.env.VITE_AGENT_TEST_LOGIN === '1'
   const { navigate } = useRoute()
   const warning = useAppStore((s) => s.accountWarning)
+  const profile = useAppStore((s) => s.accountProfile)
   const relayClientAvailable = useAppStore((s) =>
     Boolean(s.platformCapabilities?.relayDev && s.platformCapabilities?.accountDev),
   )
@@ -143,7 +146,7 @@ export function AccountPage() {
     localStorage.removeItem('account-seen')
     localStorage.removeItem('account-user')
     localStorage.removeItem('account-host')
-    useAppStore.setState({ accountWarning: null })
+    useAppStore.setState({ accountWarning: null, accountProfile: null })
     localStorage.removeItem('account-endpoint')
     setRename(null)
     setEndpoint(null)
@@ -209,19 +212,20 @@ export function AccountPage() {
       }
     }
     void run(creating ? 'Creating account…' : 'Signing in…', async () => {
+      let session: AccountProfile | undefined
       try {
         if (creating) {
           await rpc('createAccount', { username: login, password })
           setCreating(false)
         }
-        await rpc('signin', { username: login, password })
+        session = await rpc<AccountProfile>('signin', { username: login, password })
       } catch (error) {
         throw accountAuthError(error)
       }
       setPassword('')
       if (user && login !== user) forget()
       localStorage.setItem('account-user', login)
-      useAppStore.setState({ accountWarning: null })
+      useAppStore.setState({ accountWarning: null, accountProfile: session ?? null })
       setUser(login)
       if (user === login) await refresh()
     })
@@ -229,11 +233,11 @@ export function AccountPage() {
 
   function google(link = false) {
     void run('Waiting for Google…', async () => {
-      const session = await rpc<{ username: string }>(link ? 'linkGoogle' : 'google')
+      const session = await rpc<AccountProfile>(link ? 'linkGoogle' : 'google')
       if (user && user !== session.username) forget()
       setPassword('')
       localStorage.setItem('account-user', session.username)
-      useAppStore.setState({ accountWarning: null })
+      useAppStore.setState({ accountWarning: null, accountProfile: session })
       setUser(session.username)
       if (user === session.username) await refresh()
     })
@@ -405,7 +409,7 @@ export function AccountPage() {
   }
 
   return (
-    <PageFrame title={title} subtitle={`Signed in as ${user}`}>
+    <PageFrame title={title} subtitle={`Signed in as ${accountLabel(user, profile, true)}`}>
       <fieldset
         disabled={busy}
         className="account-pane min-w-0 max-w-[660px] text-[13px] [&_.group-label]:mx-0"
@@ -563,6 +567,7 @@ export function AccountRelay() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const warning = useAppStore((s) => s.accountWarning)
+  const profile = useAppStore((s) => s.accountProfile)
   const user = username()
   const connected = Boolean(user) && warning !== 'Sign in again'
   const activeRef = useRef(true)
@@ -661,7 +666,7 @@ export function AccountRelay() {
         <span className="min-w-0 flex-1 break-words">
           {connected ? (
             <>
-              Connected · <bdi>{user}</bdi>
+              Connected · <bdi>{accountLabel(user, profile)}</bdi>
             </>
           ) : (
             'Koel Cloud · Sign in'

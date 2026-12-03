@@ -1,6 +1,22 @@
 import { invoke } from '@tauri-apps/api/core'
 
+export type AccountProfile = {
+  username: string
+  displayName?: string | null
+  email?: string | null
+}
+
 const internalGoogleUsername = /^google-[a-f0-9]{32}$/i
+
+export function accountLabel(user: string, profile: AccountProfile | null, showEmail = false) {
+  if (profile?.username === user) {
+    const name = profile.displayName?.trim()
+    const email = profile.email?.trim()
+    if (name && email && showEmail) return `${name} · ${email}`
+    if (name || email) return name || email
+  }
+  return internalGoogleUsername.test(user) ? 'Google account' : user
+}
 
 export function registeredDeviceName(name?: string | null) {
   return name && !internalGoogleUsername.test(name) ? name : null

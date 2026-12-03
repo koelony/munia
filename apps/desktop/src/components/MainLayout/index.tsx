@@ -1,4 +1,4 @@
-import { accountRpc } from '../../lib/cloudAccount'
+import { accountRpc, type AccountProfile } from '../../lib/cloudAccount'
 import { useState, useEffect } from 'react'
 import { Home, Settings, BookOpen, Radio, Info, CircleUserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -140,10 +140,11 @@ export function MainLayout({ children }: Props) {
     if (!accountDev) return
     let active = true
     async function poll() {
-      if (!localStorage.getItem('account-user')) {
+      const user = localStorage.getItem('account-user')
+      if (!user) {
         if (active) {
           setPendingCount(0)
-          useAppStore.setState({ accountWarning: null })
+          useAppStore.setState({ accountWarning: null, accountProfile: null })
         }
         return
       }
@@ -156,10 +157,16 @@ export function MainLayout({ children }: Props) {
           return
         }
         const host = !!localStorage.getItem('account-host')
-        const result = await accountRpc<{ requests?: unknown[] }>(host ? 'pending' : 'session')
-        if (active) {
-          setPendingCount(result.requests?.length ?? 0)
-          useAppStore.setState({ accountWarning: null })
+        const [profile, pending] = await Promise.all([
+          accountRpc<AccountProfile>('session'),
+          host ? accountRpc<{ requests?: unknown[] }>('pending') : null,
+        ])
+        if (active && localStorage.getItem('account-user') === user) {
+          setPendingCount(pending?.requests?.length ?? 0)
+          useAppStore.setState({
+            accountWarning: null,
+            accountProfile: profile?.username === user ? profile : null,
+          })
         }
       } catch (error) {
         if (active) {
