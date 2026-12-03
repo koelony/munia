@@ -54,6 +54,17 @@ impl std::fmt::Display for MissingSession {
 }
 impl std::error::Error for MissingSession {}
 
+#[derive(Debug)]
+struct AuthResponseStatus(u16);
+
+impl std::fmt::Display for AuthResponseStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Account auth HTTP {}", self.0)
+    }
+}
+
+impl std::error::Error for AuthResponseStatus {}
+
 impl Client {
     pub(super) fn new(api: &str) -> Result<Self> {
         let url = url::Url::parse(api)?;
@@ -91,6 +102,7 @@ impl Client {
         let mut request = self
             .http
             .post(format!("{}/koel.cloud.v1.{}", self.origin, method))
+            .header("Connect-Protocol-Version", "1")
             .json(&body);
         if authenticated {
             request = request.bearer_auth(self.token.as_ref().ok_or(MissingSession)?);
@@ -101,6 +113,19 @@ impl Client {
             "Unexpected account service redirect"
         );
         Ok(response.json().await?)
+    }
+
+    async fn auth_rpc(&self, method: &str, fields: Value) -> Result<Value> {
+        self.rpc(method, fields, false).await.map_err(|error| {
+            if let Some(status) = error
+                .downcast_ref::<reqwest::Error>()
+                .and_then(|e| e.status())
+            {
+                AuthResponseStatus(status.as_u16()).into()
+            } else {
+                error
+            }
+        })
     }
 
     async fn register(&self, key: &SecretKey, name: &str) -> Result<()> {
@@ -386,10 +411,13 @@ pub async fn cloud_account(
     api: String,
     action: String,
     fields: Value,
-) -> Result<Value, String> {
+) -> Result<Value, Value> {
     run(&config, &relay, &api, &action, fields)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| match e.downcast_ref::<AuthResponseStatus>() {
+            Some(status) => json!({ "status": status.0 }),
+            None => json!(e.to_string()),
+        })
 }
 
 async fn run(
@@ -432,17 +460,22 @@ async fn run(
         relay.runtime.lock().await.readable,
         "Could not read the saved Relay settings"
     );
-    if action != "signin" {
+    if !matches!(action, "signin" | "createAccount") {
         client.load_session()?;
     }
     match action {
+        "createAccount" => {
+            return client
+                .auth_rpc("AuthService/RegisterWithInvite", fields)
+                .await;
+        }
         "signin" => {
             let user = fields["username"]
                 .as_str()
                 .context("Missing username")?
                 .to_owned();
             let response = client
-                .rpc("AuthService/SignInWithPassword", fields, false)
+                .auth_rpc("AuthService/SignInWithPassword", fields)
                 .await?;
             let token = response["token"]
                 .as_str()

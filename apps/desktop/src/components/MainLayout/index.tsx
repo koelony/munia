@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { accountRpc } from '../../lib/cloudAccount'
 import { useState, useEffect } from 'react'
 import { Home, Settings, BookOpen, Radio, Info, CircleUserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -140,7 +140,6 @@ export function MainLayout({ children }: Props) {
     if (!accountDev) return
     let active = true
     async function poll() {
-      const api = localStorage.getItem('account-api') || 'http://127.0.0.1:8787'
       if (!localStorage.getItem('account-user')) {
         if (active) {
           setPendingCount(0)
@@ -149,11 +148,7 @@ export function MainLayout({ children }: Props) {
         return
       }
       try {
-        const status = await invoke<{ warning: string | null }>('cloud_account', {
-          api,
-          action: 'status',
-          fields: {},
-        })
+        const status = await accountRpc<{ warning: string | null }>('status')
         if (!active) return
         if (status.warning) {
           useAppStore.setState({ accountWarning: status.warning })
@@ -161,11 +156,7 @@ export function MainLayout({ children }: Props) {
           return
         }
         const host = !!localStorage.getItem('account-host')
-        const result = await invoke<{ requests?: unknown[] }>('cloud_account', {
-          api,
-          action: host ? 'pending' : 'session',
-          fields: {},
-        })
+        const result = await accountRpc<{ requests?: unknown[] }>(host ? 'pending' : 'session')
         if (active) {
           setPendingCount(result.requests?.length ?? 0)
           useAppStore.setState({ accountWarning: null })
