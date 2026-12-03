@@ -328,6 +328,34 @@ mod tests {
     }
 
     #[test]
+    fn mixed_script_ties_convert_and_a_traditional_majority_bypasses() {
+        assert_eq!(convert("車门", ChineseScript::HongKong), "車門");
+        assert_eq!(convert("车门開", ChineseScript::HongKong), "車門開");
+        assert_eq!(convert("車門开", ChineseScript::HongKong), "車門开");
+    }
+
+    #[test]
+    fn traditional_hong_kong_names_retain_their_spelling() {
+        for name in [
+            "鰂魚涌",
+            "葵涌",
+            "將軍澳",
+            "荃灣",
+            "屯門",
+            "西營盤",
+            "旺角",
+            "尖沙咀",
+            "鯉魚門",
+            "余文樂",
+            "八達通",
+            "港鐵",
+            "國泰航空",
+        ] {
+            assert_eq!(convert(name, ChineseScript::HongKong), name);
+        }
+    }
+
+    #[test]
     fn text_without_chinese_is_unchanged() {
         assert_eq!(
             convert("Hello there.", ChineseScript::HongKong),

@@ -1,0 +1,337 @@
+id	category	script	input_json	expected_json	status	note	repeat
+ambiguity-001	ambiguity	hk	"我系新手"	"我係新手"	scored		1
+ambiguity-002	ambiguity	hk	"系咪真㗎"	"係咪真㗎"	scored		1
+ambiguity-003	ambiguity	hk	"系唔系呢度"	"係唔係呢度"	scored		1
+ambiguity-004	ambiguity	hk	"呢个系统好慢"	"呢個系統好慢"	scored		1
+ambiguity-005	ambiguity	hk	"联络维系得好"	"聯絡維繫得好"	scored		1
+ambiguity-006	ambiguity	hk	"关系好好"	"關係好好"	scored		1
+ambiguity-007	ambiguity	hk	"系列出新版"	"系列出新版"	scored		1
+ambiguity-008	ambiguity	hk	"经常联系佢"	"經常聯繫佢"	scored		1
+ambiguity-009	ambiguity	hk	"干唔干净"	"乾唔乾淨"	scored		1
+ambiguity-010	ambiguity	hk	"呢件衫干咗"	"呢件衫乾咗"	scored		1
+ambiguity-011	ambiguity	hk	"抹干先收埋"	"抹乾先收埋"	scored		1
+ambiguity-012	ambiguity	hk	"佢好有干劲"	"佢好有幹勁"	scored		1
+ambiguity-013	ambiguity	hk	"拣干部𠮶日"	"揀幹部嗰日"	scored		1
+ambiguity-014	ambiguity	hk	"树干好粗"	"樹幹好粗"	scored		1
+ambiguity-015	ambiguity	hk	"发票喺度"	"發票喺度"	scored		1
+ambiguity-016	ambiguity	hk	"发生咩事"	"發生咩事"	scored		1
+ambiguity-017	ambiguity	hk	"发咗封信"	"發咗封信"	scored		1
+ambiguity-018	ambiguity	hk	"剪短头发啦"	"剪短頭髮啦"	scored		1
+ambiguity-019	ambiguity	hk	"染发剂用晒"	"染髮劑用晒"	scored		1
+ambiguity-020	ambiguity	hk	"一条头发都冇"	"一條頭髮都冇"	scored		1
+ambiguity-021	ambiguity	hk	"食面先啦"	"食麵先啦"	needs-review	麪 and 麵 both occur	1
+ambiguity-022	ambiguity	hk	"汤面好辣"	"湯麵好辣"	needs-review	麪 and 麵 both occur	1
+ambiguity-023	ambiguity	hk	"面色好差"	"面色好差"	scored		1
+ambiguity-024	ambiguity	hk	"洗面先瞓"	"洗面先瞓"	scored		1
+ambiguity-025	ambiguity	hk	"面粉唔够"	"麵粉唔夠"	needs-review	麪 and 麵 both occur	1
+ambiguity-026	ambiguity	hk	"佢当面同我讲"	"佢當面同我講"	scored		1
+ambiguity-027	ambiguity	hk	"牛仔裤好松"	"牛仔褲好鬆"	scored		1
+ambiguity-028	ambiguity	hk	"放松啲啦"	"放鬆啲啦"	scored		1
+ambiguity-029	ambiguity	hk	"松鼠走咗"	"松鼠走咗"	scored		1
+ambiguity-030	ambiguity	hk	"松树生得高"	"松樹生得高"	scored		1
+ambiguity-031	ambiguity	hk	"松手啦"	"鬆手啦"	scored		1
+ambiguity-032	ambiguity	hk	"松一口气"	"鬆一口氣"	scored		1
+ambiguity-033	ambiguity	hk	"冲唔冲凉"	"沖唔沖涼"	scored		1
+ambiguity-034	ambiguity	hk	"冲杯茶先"	"沖杯茶先"	scored		1
+ambiguity-035	ambiguity	hk	"咪冲出马路"	"咪衝出馬路"	scored		1
+ambiguity-036	ambiguity	hk	"有冲突就停"	"有衝突就停"	scored		1
+ambiguity-037	ambiguity	hk	"冲水制坏咗"	"沖水制壞咗"	scored		1
+ambiguity-038	ambiguity	hk	"佢好冲动"	"佢好衝動"	scored		1
+ambiguity-039	ambiguity	hk	"好钟意呀"	"好鍾意呀"	scored		1
+ambiguity-040	ambiguity	hk	"我最钟意食粥"	"我最鍾意食粥"	scored		1
+ambiguity-041	ambiguity	hk	"两个钟先到"	"兩個鐘先到"	scored		1
+ambiguity-042	ambiguity	hk	"闹钟冇响"	"鬧鐘冇響"	scored		1
+ambiguity-043	ambiguity	hk	"睇吓个时钟"	"睇吓個時鐘"	scored		1
+ambiguity-044	ambiguity	hk	"钟声好大"	"鐘聲好大"	scored		1
+ambiguity-045	ambiguity	hk	"台风就到"	"颱風就到"	scored		1
+ambiguity-046	ambiguity	hk	"有风先收台布"	"有風先收檯布"	scored		1
+ambiguity-047	ambiguity	hk	"去台北玩"	"去台北玩"	needs-review	台北 and 臺北 are both used	1
+ambiguity-048	ambiguity	hk	"搭台唱戏"	"搭臺唱戲"	needs-review	臺 and 台 vary for platforms	1
+ambiguity-049	ambiguity	hk	"台面好多嘢"	"檯面好多嘢"	scored		1
+ambiguity-050	ambiguity	hk	"台底有粒波"	"檯底有粒波"	scored		1
+ambiguity-051	ambiguity	hk	"上月台等车"	"上月台等車"	needs-review	月台 and 月臺 vary	1
+ambiguity-052	ambiguity	hk	"袋里有糖"	"袋裏有糖"	needs-review	裏 and 裡 both occur	1
+ambiguity-053	ambiguity	hk	"屋里好焗"	"屋裏好焗"	needs-review	裏 and 裡 both occur	1
+ambiguity-054	ambiguity	hk	"行三公里"	"行三公里"	scored		1
+ambiguity-055	ambiguity	hk	"邻里好热心"	"鄰里好熱心"	scored		1
+ambiguity-056	ambiguity	hk	"一只雀飞过"	"一隻雀飛過"	scored		1
+ambiguity-057	ambiguity	hk	"只系问吓"	"只係問吓"	scored		1
+ambiguity-058	ambiguity	hk	"买两只蛋"	"買兩隻蛋"	scored		1
+ambiguity-059	ambiguity	hk	"只限今日"	"只限今日"	scored		1
+ambiguity-060	ambiguity	hk	"右手𠮶只手套唔见咗"	"右手嗰隻手套唔見咗"	scored		1
+ambiguity-061	ambiguity	hk	"后日放假"	"後日放假"	scored		1
+ambiguity-062	ambiguity	hk	"皇后出场"	"皇后出場"	scored		1
+ambiguity-063	ambiguity	hk	"后门锁咗"	"後門鎖咗"	scored		1
+ambiguity-064	ambiguity	hk	"太后返宫"	"太后返宮"	scored		1
+ambiguity-065	ambiguity	hk	"制造过程好慢"	"製造過程好慢"	scored		1
+ambiguity-066	ambiguity	hk	"制度要改"	"制度要改"	scored		1
+ambiguity-067	ambiguity	hk	"自制曲奇好香"	"自製曲奇好香"	scored		1
+ambiguity-068	ambiguity	hk	"管制时间过咗"	"管制時間過咗"	scored		1
+ambiguity-069	ambiguity	hk	"制作费几多"	"製作費幾多"	scored		1
+ambiguity-070	ambiguity	hk	"唔准入去"	"唔准入去"	scored		1
+ambiguity-071	ambiguity	hk	"准时到啦"	"準時到啦"	scored		1
+ambiguity-072	ambiguity	hk	"对准个窿"	"對準個窿"	scored		1
+ambiguity-073	ambiguity	hk	"批准咗未"	"批准咗未"	scored		1
+ambiguity-074	ambiguity	hk	"唔多准确"	"唔多準確"	scored		1
+ambiguity-075	ambiguity	hk	"天上好多云"	"天上好多雲"	scored		1
+ambiguity-076	ambiguity	hk	"白云遮住个山"	"白雲遮住個山"	scored		1
+ambiguity-077	ambiguity	hk	"古人有云"	"古人有云"	scored		1
+ambiguity-078	ambiguity	hk	"云端冇位"	"雲端冇位"	scored		1
+ambiguity-079	ambiguity	hk	"唔好斗气"	"唔好鬥氣"	scored		1
+ambiguity-080	ambiguity	hk	"一齐奋斗"	"一齊奮鬥"	scored		1
+ambiguity-081	ambiguity	hk	"漏斗喺边"	"漏斗喺邊"	scored		1
+ambiguity-082	ambiguity	hk	"斗快执好"	"鬥快執好"	scored		1
+ambiguity-083	ambiguity	hk	"北斗七星好光"	"北斗七星好光"	scored		1
+ambiguity-084	ambiguity	hk	"睇吓日历"	"睇吓日曆"	scored		1
+ambiguity-085	ambiguity	hk	"历史堂好正"	"歷史堂好正"	scored		1
+ambiguity-086	ambiguity	hk	"农历新年见"	"農曆新年見"	scored		1
+ambiguity-087	ambiguity	hk	"经历咁多嘢"	"經歷咁多嘢"	scored		1
+ambiguity-088	ambiguity	hk	"写低履历"	"寫低履歷"	scored		1
+ambiguity-089	ambiguity	hk	"尽力就得"	"盡力就得"	scored		1
+ambiguity-090	ambiguity	hk	"用尽啲水"	"用盡啲水"	scored		1
+ambiguity-091	ambiguity	hk	"尽管试啦"	"儘管試啦"	needs-review	儘管 and 盡管 vary	1
+ambiguity-092	ambiguity	hk	"尽量早啲"	"儘量早啲"	needs-review	儘量 and 盡量 vary	1
+ambiguity-093	ambiguity	hk	"尽头有盏灯"	"盡頭有盞燈"	scored		1
+ambiguity-094	ambiguity	hk	"仲有余额"	"仲有餘額"	scored		1
+ambiguity-095	ambiguity	hk	"剩余时间唔多"	"剩餘時間唔多"	scored		1
+ambiguity-096	ambiguity	hk	"课余去打波"	"課餘去打波"	scored		1
+ambiguity-097	ambiguity	hk	"余下𠮶半留住"	"餘下嗰半留住"	scored		1
+ambiguity-098	ambiguity	hk	"宿舍冇冷气"	"宿舍冇冷氣"	scored		1
+ambiguity-099	ambiguity	hk	"唔舍得掉"	"唔捨得掉"	scored		1
+ambiguity-100	ambiguity	hk	"舍弃旧习惯"	"捨棄舊習慣"	scored		1
+ambiguity-101	ambiguity	hk	"校舍翻新咗"	"校舍翻新咗"	scored		1
+ambiguity-102	ambiguity	hk	"卷起幅画"	"捲起幅畫"	scored		1
+ambiguity-103	ambiguity	hk	"试卷交咗未"	"試卷交咗未"	scored		1
+ambiguity-104	ambiguity	hk	"呢卷菲林用晒"	"呢卷菲林用晒"	scored		1
+ambiguity-105	ambiguity	hk	"龙卷风好大"	"龍捲風好大"	scored		1
+ambiguity-106	ambiguity	hk	"卷埋张席"	"捲埋張蓆"	scored		1
+ambiguity-107	ambiguity	hk	"折衫先啦"	"摺衫先啦"	needs-review	摺 and 折 vary for folding	1
+ambiguity-108	ambiguity	hk	"拎张折凳"	"拎張摺凳"	needs-review	摺 and 折 vary for folding	1
+ambiguity-109	ambiguity	hk	"有冇打折"	"有冇打折"	scored		1
+ambiguity-110	ambiguity	hk	"骨折要休息"	"骨折要休息"	scored		1
+ambiguity-111	ambiguity	hk	"做晒功课"	"做晒功課"	scored		1
+ambiguity-112	ambiguity	hk	"食晒啲𩠌"	"食晒啲餸"	scored		1
+ambiguity-113	ambiguity	hk	"晒衫要夹实"	"曬衫要夾實"	scored		1
+ambiguity-114	ambiguity	hk	"晒太阳好热"	"曬太陽好熱"	scored		1
+ambiguity-115	ambiguity	hk	"唔该晒你"	"唔該晒你"	scored		1
+ambiguity-116	ambiguity	hk	"人潮涌入闸口"	"人潮湧入閘口"	scored		1
+ambiguity-117	ambiguity	hk	"泉水涌出嚟"	"泉水湧出嚟"	scored		1
+ambiguity-118	ambiguity	hk	"情绪涌上心头"	"情緒湧上心頭"	scored		1
+ambiguity-119	ambiguity	hk	"苏打水冇气"	"蘇打水冇氣"	scored		1
+ambiguity-120	ambiguity	hk	"佢啱啱苏醒"	"佢啱啱甦醒"	scored		1
+ambiguity-121	ambiguity	hk	"紫苏叶好香"	"紫蘇葉好香"	scored		1
+ambiguity-122	ambiguity	hk	"经济复苏"	"經濟復甦"	needs-review	復甦 and 復蘇 vary	1
+ambiguity-123	ambiguity	hk	"唔好咁恶"	"唔好咁惡"	scored		1
+ambiguity-124	ambiguity	hk	"好恶心啊"	"好噁心啊"	needs-review	噁心 and 惡心 vary	1
+ambiguity-125	ambiguity	hk	"恶劣天气"	"惡劣天氣"	scored		1
+ambiguity-126	ambiguity	hk	"个样好凶恶"	"個樣好兇惡"	scored		1
+ambiguity-127	ambiguity	hk	"呼吁大家排队"	"呼籲大家排隊"	scored		1
+ambiguity-128	ambiguity	hk	"长吁短叹"	"長吁短嘆"	scored		1
+ambiguity-129	ambiguity	hk	"千祈唔好再征费"	"千祈唔好再徵費"	scored		1
+ambiguity-130	ambiguity	hk	"出征之前"	"出征之前"	scored		1
+ambiguity-131	ambiguity	hk	"征求意见"	"徵求意見"	scored		1
+ambiguity-132	ambiguity	hk	"呢个系特征"	"呢個係特徵"	scored		1
+ambiguity-133	ambiguity	hk	"示范多次"	"示範多次"	scored		1
+ambiguity-134	ambiguity	hk	"范围好大"	"範圍好大"	scored		1
+ambiguity-135	ambiguity	hk	"模范生好忙"	"模範生好忙"	scored		1
+ambiguity-136	ambiguity	hk	"规范写法"	"規範寫法"	scored		1
+ambiguity-137	ambiguity	hk	"帮我签收"	"幫我簽收"	scored		1
+ambiguity-138	ambiguity	hk	"支竹签断咗"	"支竹籤斷咗"	scored		1
+ambiguity-139	ambiguity	hk	"去庙度求签"	"去廟度求籤"	scored		1
+ambiguity-140	ambiguity	hk	"抽签决定"	"抽籤決定"	scored		1
+ambiguity-141	ambiguity	hk	"合约签好喇"	"合約簽好喇"	scored		1
+ambiguity-142	ambiguity	hk	"秋天天气好"	"秋天天氣好"	scored		1
+ambiguity-143	ambiguity	hk	"去公园荡秋千"	"去公園蕩鞦韆"	scored		1
+ambiguity-144	ambiguity	hk	"中秋食月饼"	"中秋食月餅"	scored		1
+ambiguity-145	ambiguity	hk	"呢件手工好精致"	"呢件手工好精緻"	scored		1
+ambiguity-146	ambiguity	hk	"意见一致"	"意見一致"	scored		1
+ambiguity-147	ambiguity	hk	"细致啲睇"	"細緻啲睇"	scored		1
+ambiguity-148	ambiguity	hk	"迟到导致扣分"	"遲到導致扣分"	scored		1
+ambiguity-149	ambiguity	hk	"花坛有蝴蝶"	"花壇有蝴蝶"	scored		1
+ambiguity-150	ambiguity	hk	"一坛酒几重"	"一罈酒幾重"	needs-review	罈 and 壇 both occur for a jar of wine	1
+ambiguity-151	ambiguity	hk	"设坛做法事"	"設壇做法事"	scored		1
+ambiguity-152	ambiguity	hk	"打开酒坛"	"打開酒罈"	needs-review	罈 and 壇 both occur for a jar of wine	1
+ambiguity-153	ambiguity	hk	"条琴弦断咗"	"條琴弦斷咗"	needs-review	Music writing also uses 絃	1
+ambiguity-154	ambiguity	hk	"拉弦乐器"	"拉弦樂器"	needs-review	Music writing also uses 絃	1
+ambiguity-155	ambiguity	hk	"弓弦要拉紧"	"弓弦要拉緊"	scored		1
+ambiguity-156	ambiguity	hk	"买本杂志"	"買本雜誌"	scored		1
+ambiguity-157	ambiguity	hk	"立志学琴"	"立志學琴"	scored		1
+ambiguity-158	ambiguity	hk	"交通标志"	"交通標誌"	needs-review	標誌 and 標志 vary	1
+ambiguity-159	ambiguity	hk	"有志气呀"	"有志氣呀"	scored		1
+ambiguity-160	ambiguity	hk	"着衫先啦"	"着衫先啦"	needs-review	着 and 著 vary	1
+ambiguity-161	ambiguity	hk	"瞓着咗"	"瞓着咗"	needs-review	着 and 著 vary	1
+ambiguity-162	ambiguity	hk	"本书嘅著作权"	"本書嘅著作權"	scored		1
+ambiguity-163	ambiguity	hk	"好着紧"	"好着緊"	needs-review	着 and 著 vary	1
+variants-001	variants	hk	"里头黑掹掹"	"裏頭黑掹掹"	needs-review	裏 and 裡 both occur	1
+variants-002	variants	hk	"箱里面有纸"	"箱裏面有紙"	needs-review	裏 and 裡 both occur	1
+variants-003	variants	hk	"条线好幼"	"條線好幼"	needs-review	線 and 綫 vary	1
+variants-004	variants	hk	"搭东铁线过海"	"搭東鐵綫過海"	needs-review	MTR line branding uses 綫	1
+variants-005	variants	hk	"卫生用品"	"衞生用品"	needs-review	衞 and 衛 vary outside official names	1
+variants-006	variants	hk	"卫生署出通告"	"衞生署出通告"	scored		1
+variants-007	variants	hk	"启动部机"	"啟動部機"	needs-review	啟 and 啓 vary	1
+variants-008	variants	hk	"重新启用"	"重新啟用"	needs-review	啟 and 啓 vary	1
+variants-009	variants	hk	"为咗大家"	"為咗大家"	needs-review	為 and 爲 vary	1
+variants-010	variants	hk	"以为佢走咗"	"以為佢走咗"	needs-review	為 and 爲 vary	1
+variants-011	variants	hk	"山峰好尖"	"山峰好尖"	needs-review	峰 and 峯 vary	1
+variants-012	variants	hk	"高峰期好迫"	"高峰期好迫"	needs-review	峰 and 峯 vary	1
+variants-013	variants	hk	"屋裏有燈"	"屋裏有燈"	scored		1
+variants-014	variants	hk	"屋裡有燈"	"屋裡有燈"	scored		1
+variants-015	variants	hk	"東鐵綫通車"	"東鐵綫通車"	scored		1
+variants-016	variants	hk	"條線斷咗"	"條線斷咗"	scored		1
+variants-017	variants	hk	"衞生署開會"	"衞生署開會"	scored		1
+variants-018	variants	hk	"衛生用品齊備"	"衛生用品齊備"	scored		1
+variants-019	variants	hk	"啓動之後等一陣"	"啓動之後等一陣"	scored		1
+variants-020	variants	hk	"啟動之後等一陣"	"啟動之後等一陣"	scored		1
+variants-021	variants	hk	"著鞋出門"	"著鞋出門"	scored		1
+variants-022	variants	hk	"着鞋出門"	"着鞋出門"	scored		1
+variants-023	variants	hk	"爲咗呢場戲"	"爲咗呢場戲"	scored		1
+variants-024	variants	hk	"為咗呢場戲"	"為咗呢場戲"	scored		1
+variants-025	variants	hk	"山峯隱約可見"	"山峯隱約可見"	scored		1
+variants-026	variants	hk	"山峰隱約可見"	"山峰隱約可見"	scored		1
+colloquial-001	colloquial	hk	"我攰到瞓着"	"我攰到瞓着"	needs-review	着 and 著 vary	1
+colloquial-002	colloquial	hk	"佢嬲咗好耐"	"佢嬲咗好耐"	scored		1
+colloquial-003	colloquial	hk	"呢啲嘢唔貴"	"呢啲嘢唔貴"	scored		1
+colloquial-004	colloquial	hk	"佢哋喺樓下"	"佢哋喺樓下"	scored		1
+colloquial-005	colloquial	hk	"唔好噉做"	"唔好噉做"	scored		1
+colloquial-006	colloquial	hk	"咁都得呀"	"咁都得呀"	scored		1
+colloquial-007	colloquial	hk	"嚟多碗呀"	"嚟多碗呀"	scored		1
+colloquial-008	colloquial	hk	"冇嘢食喇"	"冇嘢食喇"	scored		1
+colloquial-009	colloquial	hk	"啲钱收埋先"	"啲錢收埋先"	scored		1
+colloquial-010	colloquial	hk	"唔该借借"	"唔該借借"	scored		1
+colloquial-011	colloquial	hk	"唔该找數"	"唔該找數"	scored		1
+colloquial-012	colloquial	hk	"系咪好攰"	"係咪好攰"	scored		1
+colloquial-013	colloquial	hk	"係唔係你㗎"	"係唔係你㗎"	scored		1
+colloquial-014	colloquial	hk	"我喺度等咗好耐"	"我喺度等咗好耐"	scored		1
+colloquial-015	colloquial	hk	"佢哋嘅袋喺度"	"佢哋嘅袋喺度"	scored		1
+colloquial-016	colloquial	hk	"去揾工"	"去搵工"	needs-review	Both 揾 and 搵 are used	1
+colloquial-017	colloquial	hk	"搵到鎖匙未"	"搵到鎖匙未"	scored		1
+colloquial-018	colloquial	hk	"冇人应門"	"冇人應門"	scored		1
+colloquial-019	colloquial	hk	"佢好嬲呀"	"佢好嬲呀"	scored		1
+colloquial-020	colloquial	hk	"唔该俾張飛"	"唔該俾張飛"	scored		1
+colloquial-021	colloquial	hk	"佢话噉先啱"	"佢話噉先啱"	scored		1
+colloquial-022	colloquial	hk	"咁样好啲"	"咁樣好啲"	scored		1
+colloquial-023	colloquial	hk	"嚟唔嚟得切"	"嚟唔嚟得切"	scored		1
+colloquial-024	colloquial	hk	"唔使咁紧张"	"唔使咁緊張"	scored		1
+colloquial-025	colloquial	hk	"好攰都要开工"	"好攰都要開工"	scored		1
+places-001	places	hk	"鰂魚涌"	"鰂魚涌"	scored		1
+places-002	places	hk	"葵涌"	"葵涌"	scored		1
+places-003	places	hk	"將軍澳"	"將軍澳"	scored		1
+places-004	places	hk	"荃灣"	"荃灣"	scored		1
+places-005	places	hk	"屯門"	"屯門"	scored		1
+places-006	places	hk	"西營盤"	"西營盤"	scored		1
+places-007	places	hk	"旺角"	"旺角"	scored		1
+places-008	places	hk	"尖沙咀"	"尖沙咀"	scored		1
+places-009	places	hk	"鯉魚門"	"鯉魚門"	scored		1
+places-010	places	hk	"余文樂"	"余文樂"	scored		1
+places-011	places	hk	"港鐵"	"港鐵"	scored		1
+places-012	places	hk	"八達通"	"八達通"	scored		1
+places-013	places	hk	"國泰航空"	"國泰航空"	scored		1
+places-014	places	hk	"香港電車"	"香港電車"	scored		1
+places-015	places	hk	"鰂魚涌同葉子涌"	"鰂魚涌同葉子涌"	scored		1
+places-016	places	hk	"葵涌貨櫃碼頭"	"葵涌貨櫃碼頭"	scored		1
+places-017	places	hk	"将军澳落車"	"將軍澳落車"	scored		1
+places-018	places	hk	"荃湾有巴士"	"荃灣有巴士"	scored		1
+places-019	places	hk	"去屯门搭船"	"去屯門搭船"	scored		1
+places-020	places	hk	"西营盘有斜路"	"西營盤有斜路"	scored		1
+places-021	places	hk	"尖沙咀东站"	"尖沙咀東站"	scored		1
+places-022	places	hk	"鲤鱼门食海鮮"	"鯉魚門食海鮮"	scored		1
+places-023	places	hk	"鲗鱼涌行山"	"鰂魚涌行山"	scored		1
+places-024	places	hk	"马头涌道"	"馬頭涌道"	scored		1
+places-025	places	hk	"余文乐套戲"	"余文樂套戲"	scored		1
+places-026	places	hk	"八达通冇錢"	"八達通冇錢"	scored		1
+places-027	places	hk	"坐国泰返香港"	"坐國泰返香港"	scored		1
+places-028	places	hk	"港铁尾班車"	"港鐵尾班車"	scored		1
+reply-001	reply	hk	"等陣再復你"	"等陣再覆你"	scored		1
+reply-002	reply	hk	"复佢未"	"覆佢未"	scored		1
+reply-003	reply	hk	"記得复返個email"	"記得覆返個email"	scored		1
+reply-004	reply	hk	"恢复返正常"	"恢復返正常"	scored		1
+reply-005	reply	hk	"佢康復返好快"	"佢康復返好快"	scored		1
+reply-006	reply	hk	"我要報復你"	"我要報復你"	scored		1
+reply-007	reply	hk	"修復返個檔案"	"修復返個檔案"	scored		1
+reply-008	reply	hk	"光復返片土地"	"光復返片土地"	scored		1
+reply-009	reply	hk	"收復返座城"	"收復返座城"	scored		1
+reply-010	reply	hk	"平復返個心情"	"平復返個心情"	scored		1
+reply-011	reply	hk	"復原之後試吓"	"復原之後試吓"	scored		1
+reply-012	reply	hk	"復康中心幾點開"	"復康中心幾點開"	scored		1
+reply-013	reply	hk	"重複講多次"	"重複講多次"	scored		1
+reply-014	reply	hk	"重復返個步驟"	"重復返個步驟"	needs-review	Preserve input or standardize to 重複	1
+reply-015	reply	hk	"反覆睇清楚"	"反覆睇清楚"	scored		1
+reply-016	reply	hk	"答复咗未"	"答覆咗未"	scored		1
+reply-017	reply	hk	"等緊回复"	"等緊回覆"	scored		1
+reply-018	reply	hk	"覆盖範圍好大"	"覆蓋範圍好大"	scored		1
+reply-019	reply	hk	"复我啦"	"覆我啦"	scored		1
+reply-020	reply	hk	"你遲啲復返我"	"你遲啲覆返我"	scored		1
+reply-021	reply	hk	"报复你做咩"	"報復你做咩"	scored		1
+reply-022	reply	hk	"要修复個系統"	"要修復個系統"	scored		1
+reply-023	reply	hk	"情緒平复返好多"	"情緒平復返好多"	scored		1
+reply-024	reply	hk	"服務恢复返喇"	"服務恢復返喇"	scored		1
+reply-025	reply	hk	"复诊記得帶證件"	"覆診記得帶證件"	needs-review	復診 and 覆診 vary	1
+reply-026	reply	hk	"复制個檔案"	"複製個檔案"	scored		1
+reply-027	reply	hk	"個步驟好复杂"	"個步驟好複雜"	scored		1
+reply-028	reply	hk	"重复一次"	"重複一次"	scored		1
+reply-029	reply	hk	"反复練習"	"反覆練習"	scored		1
+reply-030	reply	hk	"呢個回覆好清楚"	"呢個回覆好清楚"	scored		1
+reply-031	reply	hk	"覆蓋返個盒"	"覆蓋返個盒"	scored		1
+mixed-001	mixed	hk	"send 咗 email"	"send 咗 email"	scored		1
+mixed-002	mixed	hk	"check 下 schedule"	"check 下 schedule"	scored		1
+mixed-003	mixed	hk	"发個 PDF 俾我"	"發個 PDF 俾我"	scored		1
+mixed-004	mixed	hk	"$100 有找"	"$100 有找"	scored		1
+mixed-005	mixed	hk	"3點半 call 我"	"3點半 call 我"	scored		1
+mixed-006	mixed	hk	"3点半開會"	"3點半開會"	scored		1
+mixed-007	mixed	hk	"收 $100 现金"	"收 $100 現金"	scored		1
+mixed-008	mixed	hk	"https://example.org/q?a=1&b=2"	"https://example.org/q?a=1&b=2"	scored		1
+mixed-009	mixed	hk	"網址係 https://example.org/path?q=3"	"網址係 https://example.org/path?q=3"	scored		1
+mixed-010	mixed	hk	"“钟意”‘食面’"	"“鍾意”‘食麵’"	needs-review	麪 is a Hong Kong variant of 麵; 面 changes the food reading	1
+mixed-011	mixed	hk	"「唔该」。"	"「唔該」。"	scored		1
+mixed-012	mixed	hk	"hello, 你好！"	"hello, 你好！"	scored		1
+mixed-013	mixed	hk	"check (A/B)，再覆我。"	"check (A/B)，再覆我。"	scored		1
+mixed-014	mixed	hk	"发咗👍🏻"	"發咗👍🏻"	scored		1
+mixed-015	mixed	hk	"🙂唔该晒"	"🙂唔該晒"	scored		1
+mixed-016	mixed	hk	"version 2.0 冇问题"	"version 2.0 冇問題"	scored		1
+mixed-017	mixed	hk	"send 咗 email\n等阵再复你"	"send 咗 email\n等陣再覆你"	scored		1
+mixed-018	mixed	hk	"第一行\n\n第二行"	"第一行\n\n第二行"	scored		1
+mixed-019	mixed	hk	"a\tb 123"	"a\tb 123"	scored		1
+mixed-020	mixed	hk	"\t  \n"	"\t  \n"	scored		1
+mixed-021	mixed	hk	""	""	scored		1
+mixed-022	mixed	hk	" "	" "	scored		1
+boundary-001	boundary	hk	"佢系我嘅朋友"	"佢係我嘅朋友"	scored		1
+boundary-002	boundary	hk	"你系邊位"	"你係邊位"	scored		1
+boundary-003	boundary	hk	"呢個系我嘅袋"	"呢個係我嘅袋"	scored		1
+boundary-004	boundary	hk	"呢個系統系新嘅"	"呢個系統係新嘅"	scored		1
+boundary-005	boundary	hk	"佢嘅聯繫方式冇變"	"佢嘅聯繫方式冇變"	scored		1
+boundary-006	boundary	hk	"鰂魚涌站見"	"鰂魚涌站見"	scored		1
+boundary-007	boundary	hk	"我哋去馬頭涌"	"我哋去馬頭涌"	scored		1
+boundary-008	boundary	hk	"聽日系咪去西營盤"	"聽日係咪去西營盤"	scored		1
+boundary-009	boundary	hk	"车門"	"車門"	scored		1
+boundary-010	boundary	hk	"車门"	"車門"	scored		1
+boundary-011	boundary	hk	"車門开"	"車門開"	needs-review	Majority bypass can preserve isolated Simplified input	1
+boundary-012	boundary	hk	"车门開"	"車門開"	scored		1
+boundary-013	boundary	hk	"門开門"	"門開門"	needs-review	Majority bypass can preserve isolated Simplified input	1
+boundary-014	boundary	hk	"门開门"	"門開門"	scored		1
+boundary-015	boundary	hk	"開门"	"開門"	scored		1
+boundary-016	boundary	hk	"廣東話好好聽"	"廣東話好好聽"	scored		1
+boundary-017	boundary	hk	"已經做晒功課喇"	"已經做晒功課喇"	scored		1
+boundary-018	boundary	hk	"機場快綫照常服務"	"機場快綫照常服務"	scored		1
+boundary-019	boundary	hk	"佢喺屋企系咁笑"	"佢喺屋企係咁笑"	scored		1
+boundary-020	boundary	hk	"广东话真係好聽"	"廣東話真係好聽"	scored		1
+taiwan-001	taiwan	taiwan	"我们去开会"	"我們去開會"	scored		1
+taiwan-002	taiwan	taiwan	"这个系统"	"這個系統"	scored		1
+taiwan-003	taiwan	taiwan	"时间未定"	"時間未定"	scored		1
+taiwan-004	taiwan	taiwan	"头发好短"	"頭髮好短"	scored		1
+taiwan-005	taiwan	taiwan	"银行几点开"	"銀行幾點開"	scored		1
+taiwan-006	taiwan	taiwan	"我們明天出發"	"我們明天出發"	scored		1
+taiwan-007	taiwan	taiwan	"Hello “A”"	"Hello “A”"	scored		1
+taiwan-008	taiwan	taiwan	"123"	"123"	scored		1
+simplified-001	simplified	simplified	"我們去開會"	"我们去开会"	scored		1
+simplified-002	simplified	simplified	"這個系統"	"这个系统"	scored		1
+simplified-003	simplified	simplified	"時間未定"	"时间未定"	scored		1
+simplified-004	simplified	simplified	"頭髮好短"	"头发好短"	scored		1
+simplified-005	simplified	simplified	"銀行幾點開"	"银行几点开"	scored		1
+simplified-006	simplified	simplified	"廣東話好好聽"	"广东话好好听"	scored		1
+simplified-007	simplified	simplified	"Hello ‘B’"	"Hello ‘B’"	scored		1
+simplified-008	simplified	simplified	"456"	"456"	scored		1
+mixed-long	mixed	hk	"冲唔冲凉？"	"沖唔沖涼？"	scored	Long-input smoke	4096
+variants-027	variants	hk	"絃樂團今晚演出"	"絃樂團今晚演出"	scored	Preserve Traditional spelling	1
+variants-028	variants	hk	"弦樂團今晚演出"	"弦樂團今晚演出"	scored	Preserve Traditional spelling	1
+variants-029	variants	hk	"街口有個鞦韆"	"街口有個鞦韆"	scored	Preserve Traditional spelling	1
+variants-030	variants	hk	"佢買咗一罈酒"	"佢買咗一罈酒"	scored	Preserve Traditional spelling	1
