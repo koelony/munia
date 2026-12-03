@@ -23,17 +23,22 @@ import android.os.Looper
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
+import android.text.Layout
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextWatcher
+import android.text.TextUtils
 import android.text.method.LinkMovementMethod
 import android.text.style.ClickableSpan
+import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -42,11 +47,6 @@ import android.widget.Switch
 import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
-import android.view.accessibility.AccessibilityNodeInfo
-import android.text.TextUtils
-import android.view.Gravity
-import android.widget.ImageButton
-import android.text.Layout
 import kotlin.math.ceil
 
 class MainActivity : Activity() {
@@ -108,6 +108,7 @@ class MainActivity : Activity() {
     private var pairing: PairingSession? = null
     private val pairingTick = Handler(Looper.getMainLooper())
     private val onBack = OnBackInvokedCallback { display(parentScreen) }
+    private lateinit var flock: BackgroundFlock
     private lateinit var scenery: MuniaScene
     private lateinit var root: LinearLayout
     private lateinit var page: LinearLayout
@@ -147,9 +148,11 @@ class MainActivity : Activity() {
         // A pairing token never survives the process, so a restored pairing screen starts over.
         if (screen == Screen.PAIR) screen = Screen.SETTINGS
         root = column().apply { isFocusableInTouchMode = true }
+        flock = BackgroundFlock(this)
         scenery = MuniaScene(this, savedInstanceState?.getBoolean("birdLanded") == true)
         val stage = FrameLayout(this).apply {
             setBackgroundColor(brand.paper)
+            addView(flock, FrameLayout.LayoutParams(-1, -1))
             addView(scenery, FrameLayout.LayoutParams(dp(124), dp(60), Gravity.TOP or Gravity.END))
             addView(root, FrameLayout.LayoutParams(-1, -1))
             setOnApplyWindowInsetsListener { view, insets ->
@@ -172,6 +175,13 @@ class MainActivity : Activity() {
                 keyboardInset = keyboard.bottom
                 applyBottomInsets()
                 insets
+            }
+        }
+        stage.viewTreeObserver.addOnGlobalLayoutListener {
+            if (::scroll.isInitialized) {
+                val heading = page.findViewById<View>(R.id.brand_page_heading)
+                val contentTop = scroll.top + page.top + (heading?.bottom ?: page.paddingTop)
+                flock.setFlightArea(contentTop, scroll.bottom)
             }
         }
         setContentView(stage)
@@ -200,12 +210,14 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        flock.foreground = true
         scenery.foreground = true
         refreshHome()
         refreshKeyboard()
     }
 
     override fun onPause() {
+        flock.foreground = false
         scenery.foreground = false
         super.onPause()
     }
@@ -257,11 +269,14 @@ class MainActivity : Activity() {
         pairingTick.removeCallbacksAndMessages(null)
         if (screen == Screen.PAIR && next != Screen.PAIR) endPairing()
         inputMethod.hideSoftInputFromWindow(root.windowToken, 0)
+        if (next != screen) flock.restart()
         screen = next
         if (next.tabTitle != null) navigation.edit().putString("tab", next.name).apply()
         updateBackCallback()
         root.removeAllViews()
-        scenery.visibility = if (next.tabTitle != null) View.VISIBLE else View.GONE
+        val decorationVisibility = if (next.tabTitle != null) View.VISIBLE else View.GONE
+        flock.visibility = decorationVisibility
+        scenery.visibility = decorationVisibility
         root.addView(toolbar())
         scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false }
         page = column().apply { setPadding(dp(22), dp(6), dp(22), dp(26)) }
