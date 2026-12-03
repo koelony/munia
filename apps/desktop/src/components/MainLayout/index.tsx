@@ -177,6 +177,7 @@ export function MainLayout({ children }: Props) {
     }
   }, [accountDev])
   const relayAvailable = useAppStore((s) => s.platformCapabilities?.relayDev)
+  const cloudPage = (route === 'relay' && relayAvailable) || (route === 'account' && accountDev)
   const { t } = useTranslation()
 
   return (
@@ -223,14 +224,14 @@ export function MainLayout({ children }: Props) {
         <NavButton item={bottomNavItem} active={route === bottomNavItem.id} onSelect={navigate} />
       </aside>
 
-      <main className="content-surface flex min-w-0 flex-1 flex-col">
+      <main
+        className={`content-surface flex min-w-0 flex-1 flex-col ${cloudPage ? 'cloud-content' : ''}`}
+      >
         {/* Keeps page content below the drag strip. */}
         <div className="h-7 flex-none" aria-hidden="true" />
-        {!(route === 'relay' && relayAvailable) && !(route === 'account' && accountDev) && (
-          <AccessibilityBanner />
-        )}
+        {!cloudPage && <AccessibilityBanner />}
         <div className="relative isolate min-h-0 flex-1">
-          {route !== 'about' && <HomeScenery />}
+          {route !== 'about' && !cloudPage && <HomeScenery />}
           {children}
         </div>
       </main>

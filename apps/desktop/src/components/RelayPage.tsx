@@ -62,10 +62,7 @@ function ConnectionCard({
   }
 
   return (
-    <section
-      aria-labelledby="relay-connect"
-      className="rounded-xl border border-hairline bg-bg-secondary/45 p-4"
-    >
+    <section aria-labelledby="relay-connect" className="cloud-card p-4">
       <div className="flex flex-wrap items-start gap-x-5 gap-y-4">
         <div className="min-w-[190px] flex-1 space-y-2">
           <h2 id="relay-connect" className="text-[14px] font-semibold">
@@ -277,10 +274,7 @@ export function RelayPage() {
       <div className="max-w-[660px] space-y-5">
         <AccountRelay />
         <RelayClientCard />
-        <section
-          aria-labelledby="relay-host"
-          className="space-y-3 rounded-xl border border-hairline bg-bg-secondary/45 p-4"
-        >
+        <section aria-labelledby="relay-host" className="space-y-3 cloud-card p-4">
           <div className="flex items-center justify-between gap-4">
             <div>
               <h2 id="relay-host" className="text-[14px] font-semibold">
@@ -381,7 +375,7 @@ export function RelayPage() {
           />
         ) : (
           running && (
-            <section className="rounded-xl border border-hairline bg-bg-secondary/45 p-4">
+            <section className="cloud-card p-4">
               <h2 className="text-[14px] font-semibold">{t('relay.connect')}</h2>
               <button
                 type="button"
@@ -400,7 +394,7 @@ export function RelayPage() {
           </h2>
           {status &&
             (status.approvedDevices.length ? (
-              <ul className="mt-3 divide-y divide-hairline rounded-md border border-hairline">
+              <ul className="cloud-card mt-3 divide-y divide-hairline">
                 {status.approvedDevices.map((device) => (
                   <DeviceRow
                     key={device.endpointId}
@@ -413,7 +407,7 @@ export function RelayPage() {
             ) : (
               <p className="mt-2 text-[12px] text-text-secondary">{t('relay.noDevices')}</p>
             ))}
-          <details className="mt-3 rounded-md border border-hairline p-2.5">
+          <details className="cloud-card mt-3 p-2.5">
             <summary className="cursor-pointer text-[13px] font-medium">
               {t('relay.advanced')}
             </summary>
