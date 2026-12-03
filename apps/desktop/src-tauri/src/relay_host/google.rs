@@ -35,6 +35,17 @@ fn callback(line: &str, state: &str) -> Result<String> {
 }
 
 pub(super) async fn authorize(nonce: &str) -> Result<serde_json::Value> {
+    authorize_in_browser(nonce, |url| {
+        tauri_plugin_opener::open_url(url.as_str(), None::<&str>)?;
+        Ok(())
+    })
+    .await
+}
+
+async fn authorize_in_browser(
+    nonce: &str,
+    launch: impl FnOnce(&Url) -> Result<()>,
+) -> Result<serde_json::Value> {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
     let redirect = format!("http://{}/", listener.local_addr()?);
     let state = Uuid::new_v4().simple().to_string();
@@ -51,7 +62,7 @@ pub(super) async fn authorize(nonce: &str) -> Result<serde_json::Value> {
         ("code_challenge", &challenge),
         ("code_challenge_method", "S256"),
     ]);
-    tauri_plugin_opener::open_url(url.as_str(), None::<&str>)?;
+    launch(&url)?;
     let code = tokio::time::timeout(std::time::Duration::from_secs(300), async {
         let (mut stream, _) = listener.accept().await?;
         let mut line = String::new();
@@ -79,6 +90,59 @@ pub(super) async fn authorize(nonce: &str) -> Result<serde_json::Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    #[ignore = "requires interactive Google consent against Koel Cloud dev"]
+    async fn live_google_session() -> Result<()> {
+        let browser = std::env::var("MUNIA_TEST_BROWSER")?;
+        let api = "https://api-dev.koelony.com/koel.cloud.v1.AuthService";
+        let http = reqwest::Client::new();
+        let nonce: serde_json::Value = http
+            .post(format!("{api}/BeginGoogleSignIn"))
+            .json(&serde_json::json!({}))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        let grant =
+            authorize_in_browser(nonce["nonce"].as_str().context("Missing nonce")?, |url| {
+                std::process::Command::new(browser)
+                    .arg(url.as_str())
+                    .spawn()?;
+                Ok(())
+            })
+            .await?;
+        let session: serde_json::Value = http
+            .post(format!("{api}/SignInWithGoogle"))
+            .json(&grant)
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        let token = session["token"].as_str().context("Missing session")?;
+        let identity: serde_json::Value = http
+            .post(format!("{api}/GetSession"))
+            .bearer_auth(token)
+            .json(&serde_json::json!({}))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        ensure!(
+            identity["username"].is_string() && identity["username"] == session["username"],
+            "Account mismatch"
+        );
+        println!("Verified account {}", identity["username"]);
+        http.post(format!("{api}/SignOut"))
+            .bearer_auth(token)
+            .json(&serde_json::json!({}))
+            .send()
+            .await?
+            .error_for_status()?;
+        Ok(())
+    }
     #[test]
     fn callback_requires_state_and_code() {
         assert_eq!(
