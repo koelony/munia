@@ -51,6 +51,7 @@ fn cli_status(bytes: &[u8]) -> Option<Tailnet> {
     })
 }
 
+#[cfg(any(not(target_os = "windows"), test))]
 fn interface_status(output: &str) -> Option<Tailnet> {
     let mut tunnel = false;
     for line in output.lines() {
@@ -72,32 +73,62 @@ fn interface_status(output: &str) -> Option<Tailnet> {
     None
 }
 
+#[cfg(any(target_os = "macos", test))]
+const MACOS_TAILSCALE_COMMANDS: &[&str] = &[
+    "tailscale",
+    "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+];
+
+#[cfg(any(target_os = "windows", test))]
+const WINDOWS_TAILSCALE_COMMANDS: &[&str] = &[
+    "tailscale",
+    r"C:\Program Files\Tailscale\tailscale.exe",
+    r"C:\Program Files (x86)\Tailscale\tailscale.exe",
+];
+
+fn tailscale_commands() -> &'static [&'static str] {
+    #[cfg(target_os = "windows")]
+    {
+        WINDOWS_TAILSCALE_COMMANDS
+    }
+    #[cfg(target_os = "macos")]
+    {
+        MACOS_TAILSCALE_COMMANDS
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        &["tailscale"]
+    }
+}
+
 async fn output(command: &str, args: &[&str]) -> Option<Vec<u8>> {
-    let result = tokio::time::timeout(
-        Duration::from_secs(2),
-        tokio::process::Command::new(command)
-            .args(args)
-            .kill_on_drop(true)
-            .output(),
-    )
-    .await
-    .ok()?
-    .ok()?;
+    let mut std_cmd = std::process::Command::new(command);
+    std_cmd.args(args);
+    crate::platform::configure_background_command(&mut std_cmd);
+    let mut cmd = tokio::process::Command::from(std_cmd);
+    let result = tokio::time::timeout(Duration::from_secs(2), cmd.kill_on_drop(true).output())
+        .await
+        .ok()?
+        .ok()?;
     result.status.success().then_some(result.stdout)
 }
 
 pub(super) async fn detect() -> Option<Tailnet> {
-    for command in [
-        "tailscale",
-        "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
-    ] {
+    for command in tailscale_commands() {
         if let Some(bytes) = output(command, &["status", "--json"]).await {
             return cli_status(&bytes);
         }
     }
-    interface_status(&String::from_utf8_lossy(
-        &output("/sbin/ifconfig", &["-a"]).await?,
-    ))
+    #[cfg(not(target_os = "windows"))]
+    {
+        interface_status(&String::from_utf8_lossy(
+            &output("/sbin/ifconfig", &["-a"]).await?,
+        ))
+    }
+    #[cfg(target_os = "windows")]
+    {
+        None
+    }
 }
 
 #[cfg(test)]
@@ -117,5 +148,30 @@ mod tests {
             assert!(!cgnat(address.parse().unwrap()));
         }
         assert!(cgnat("100.127.255.255".parse().unwrap()));
+    }
+
+    #[test]
+    fn tailscale_candidates_include_platform_install_paths() {
+        assert_eq!(WINDOWS_TAILSCALE_COMMANDS[0], "tailscale");
+        assert!(WINDOWS_TAILSCALE_COMMANDS.contains(&r"C:\Program Files\Tailscale\tailscale.exe"));
+        assert!(
+            WINDOWS_TAILSCALE_COMMANDS.contains(&r"C:\Program Files (x86)\Tailscale\tailscale.exe")
+        );
+        assert_eq!(MACOS_TAILSCALE_COMMANDS[0], "tailscale");
+        assert!(MACOS_TAILSCALE_COMMANDS
+            .contains(&"/Applications/Tailscale.app/Contents/MacOS/Tailscale"));
+        let commands = tailscale_commands();
+        assert_eq!(commands[0], "tailscale");
+        #[cfg(target_os = "windows")]
+        assert_eq!(commands, WINDOWS_TAILSCALE_COMMANDS);
+        #[cfg(target_os = "macos")]
+        assert_eq!(commands, MACOS_TAILSCALE_COMMANDS);
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        assert_eq!(commands, &["tailscale"]);
+    }
+
+    #[test]
+    fn cli_status_rejects_stopped_backend() {
+        assert!(cli_status(br#"{"BackendState":"Stopped","Self":{"DNSName":"win.example.","TailscaleIPs":["100.64.0.10"]}}"#).is_none());
     }
 }

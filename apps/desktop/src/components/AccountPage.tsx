@@ -14,12 +14,52 @@ import { PageFrame } from './PageFrame'
 type Device = {
   endpoint: string
   name: string
+  platform?: string
   role: string
   revoked?: boolean
   seen?: number
   path?: string
 }
 type Pending = { id: string; client: string }
+type ApprovedCloudClient = {
+  endpoint: string
+  pairingId: string
+  validated: boolean
+}
+type AccountHostStatus = {
+  warning?: string | null
+  expired?: boolean
+  hostEndpoint?: string | null
+  cloudRunning?: boolean
+  approvedClients?: ApprovedCloudClient[]
+}
+
+const PLATFORM_LABELS: Record<string, string> = {
+  windows: 'Windows',
+  macos: 'macOS',
+  linux: 'Linux',
+  android: 'Android',
+  ios: 'iOS',
+}
+
+function formatPlatform(platform: string | undefined, role: string): string {
+  const trimmed = platform?.trim()
+  if (trimmed) {
+    return PLATFORM_LABELS[trimmed.toLowerCase()] ?? trimmed
+  }
+  return role === 'host' ? 'Mac' : 'Phone'
+}
+
+function localDeviceCopy(os: string | undefined) {
+  switch (os) {
+    case 'windows':
+      return { defaultName: 'My PC', platformLabel: 'Windows', noun: 'PC' }
+    case 'linux':
+      return { defaultName: 'My Linux PC', platformLabel: 'Linux', noun: 'computer' }
+    default:
+      return { defaultName: 'My Mac', platformLabel: 'Mac', noun: 'Mac' }
+  }
+}
 const username = () => localStorage.getItem('account-user') || ''
 const DAY = 86400
 function relative(seconds: number) {
@@ -54,7 +94,7 @@ function description(d: Device, own: boolean, offline: boolean) {
         ? 'Online'
         : 'Last seen ' + relative(d.seen)
   return [
-    d.role === 'host' ? 'Mac' : 'Phone',
+    formatPlatform(d.platform, d.role),
     own && !d.revoked && 'Registered',
     status,
     path[d.path || ''],
@@ -64,12 +104,15 @@ function description(d: Device, own: boolean, offline: boolean) {
 }
 export function AccountPage() {
   const warning = useAppStore((s) => s.accountWarning)
+  const os = useAppStore((s) => s.platformCapabilities?.os)
+  const localCopy = localDeviceCopy(os)
   const expired = warning === 'Sign in again'
   const [user, setUser] = useState(username)
   const [login, setLogin] = useState(username)
   const [password, setPassword] = useState('')
   const [creating, setCreating] = useState(false)
-  const [name, setName] = useState('My Mac')
+  const [nameDraft, setNameDraft] = useState<string | null>(null)
+  const name = nameDraft ?? localCopy.defaultName
   const [rename, setRename] = useState<string | null>(null)
   const [api, setApi] = useState(origin)
   const [relay, setRelay] = useState(accountRelayUrl)
@@ -237,7 +280,11 @@ export function AccountPage() {
       {(warning || offline || message) && (
         <div className="rounded-md bg-bg-elevated px-3 py-2" role="status">
           {warning && (
-            <p>{expired ? 'Your session ended. Sign in again to manage this Mac.' : warning}</p>
+            <p>
+              {expired
+                ? `Your session ended. Sign in again to manage this ${localCopy.noun}.`
+                : warning}
+            </p>
           )}
           {offline && !expired && (
             <p>
@@ -268,12 +315,12 @@ export function AccountPage() {
                     disabled={offline}
                     onClick={() => register(own.name)}
                   >
-                    Verify this Mac
+                    Verify this {localCopy.noun}
                   </button>
                 )}
               </Row>
             ) : (
-              <Row label="Mac" help="Unregistered" layout="stacked">
+              <Row label={localCopy.platformLabel} help="Unregistered" layout="stacked">
                 <form
                   className="flex flex-wrap items-stretch gap-2"
                   onSubmit={(e) => {
@@ -286,10 +333,10 @@ export function AccountPage() {
                     aria-label="Device name"
                     required
                     value={name}
-                    onChange={(e) => setName(e.target.value)}
+                    onChange={(e) => setNameDraft(e.target.value)}
                   />
                   <button className="btn-accent" disabled={offline || !name.trim()}>
-                    Register this Mac
+                    Register this {localCopy.noun}
                   </button>
                 </form>
               </Row>
@@ -475,43 +522,99 @@ export function AccountRelay() {
   const { navigate } = useRoute()
   const available = useAppStore((s) => s.platformCapabilities?.accountDev)
   const [requests, setRequests] = useState<Pending[]>([])
+  const [approvedClients, setApprovedClients] = useState<ApprovedCloudClient[]>([])
+  const [cloudRunning, setCloudRunning] = useState(false)
+  const [directory, setDirectory] = useState<Device[]>([])
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const warning = useAppStore((s) => s.accountWarning)
   const user = username()
   const connected = Boolean(user) && warning !== 'Sign in again'
-  useEffect(() => {
-    if (!available || !connected || !localStorage.getItem('account-host')) return
-    let active = true
-    async function refresh() {
-      try {
-        const r = await rpc<{ requests?: Pending[] }>('pending')
-        if (active) {
-          setRequests(r.requests ?? [])
-          setError('')
-        }
-      } catch (e) {
-        if (active) setError(String(e))
-      }
+  const activeRef = useRef(true)
+
+  const refresh = useCallback(async () => {
+    if (!available || !connected) return
+    const savedHost = localStorage.getItem('account-host')
+    let status: AccountHostStatus | null = null
+    try {
+      status = await rpc<AccountHostStatus>('status')
+    } catch (e) {
+      if (!activeRef.current) return
+      if (savedHost) setError(String(e))
+      return
     }
+    if (!activeRef.current) return
+    const hostEndpoint = status?.hostEndpoint || savedHost
+    if (status?.hostEndpoint) {
+      localStorage.setItem('account-host', status.hostEndpoint)
+    }
+    setApprovedClients(status?.approvedClients ?? [])
+    setCloudRunning(Boolean(status?.cloudRunning))
+    if (!hostEndpoint) {
+      setRequests([])
+      setError('')
+      return
+    }
+    try {
+      const [pendingResult, listResult] = await Promise.all([
+        rpc<{ requests?: Pending[] }>('pending'),
+        rpc<{ devices?: Device[] }>('list').catch(() => null),
+      ])
+      if (!activeRef.current) return
+      setRequests(pendingResult.requests ?? [])
+      if (listResult?.devices) setDirectory(listResult.devices)
+      setError('')
+    } catch (e) {
+      if (activeRef.current) setError(String(e))
+    }
+  }, [available, connected])
+
+  useEffect(() => {
+    activeRef.current = true
+    if (!available || !connected) return
     void refresh()
-    const timer = setInterval(refresh, 5000)
+    const timer = setInterval(() => void refresh(), 5000)
     return () => {
-      active = false
+      activeRef.current = false
       clearInterval(timer)
     }
-  }, [available, connected, user])
+  }, [available, connected, user, refresh])
+
   if (!available) return null
+
+  const directoryByEndpoint = new Map(directory.map((device) => [device.endpoint, device]))
+
   async function decide(action: string, id: string) {
+    setBusy(true)
+    setError('')
     try {
       await rpc(action, {
         id,
         relay: accountRelayUrl(),
       })
       setRequests((rows) => rows.filter((row) => row.id !== id))
+      await refresh()
     } catch (e) {
       setError(String(e))
+    } finally {
+      if (activeRef.current) setBusy(false)
     }
   }
+
+  async function revoke(label: string, endpoint: string) {
+    if (!window.confirm('Revoke ' + label + '?')) return
+    setBusy(true)
+    setError('')
+    try {
+      await rpc('revoke', { endpoint })
+      await refresh()
+    } catch (e) {
+      setError(String(e))
+    } finally {
+      if (activeRef.current) setBusy(false)
+    }
+  }
+
   return (
     <Group label="Koel Cloud" flush className="account-relay [&_.group-label]:mx-0">
       <Row
@@ -526,20 +629,78 @@ export function AccountRelay() {
         </button>
       </Row>
       {connected &&
-        requests.map((r) => (
-          <Row
-            key={r.id}
-            label="Pairing request"
-            help={<code className="break-all">{r.client}</code>}
-          >
-            <button className="btn-accent" onClick={() => void decide('approve', r.id)}>
-              Approve
-            </button>
-            <button className="btn-secondary" onClick={() => void decide('deny', r.id)}>
-              Deny
-            </button>
-          </Row>
-        ))}
+        requests.map((r) => {
+          const device = directoryByEndpoint.get(r.client)
+          return (
+            <Row
+              key={r.id}
+              label={device?.name ? `Pairing request · ${device.name}` : 'Pairing request'}
+              help={
+                device ? (
+                  <span>
+                    {formatPlatform(device.platform, device.role)} ·{' '}
+                    <code className="break-all" title={r.client}>
+                      {r.client.slice(0, 12)}
+                    </code>
+                  </span>
+                ) : (
+                  <code className="break-all">{r.client}</code>
+                )
+              }
+            >
+              <button
+                type="button"
+                className="btn-accent"
+                disabled={busy}
+                onClick={() => void decide('approve', r.id)}
+              >
+                Approve
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={busy}
+                onClick={() => void decide('deny', r.id)}
+              >
+                Deny
+              </button>
+            </Row>
+          )
+        })}
+      {connected &&
+        approvedClients.map((client) => {
+          const device = directoryByEndpoint.get(client.endpoint)
+          const label = device?.name || 'Paired device'
+          const stateLabel = client.validated
+            ? cloudRunning
+              ? 'Approved via Koel Cloud · Active'
+              : 'Approved via Koel Cloud'
+            : 'Approved via Koel Cloud · Validating…'
+          return (
+            <Row
+              key={client.endpoint}
+              label={label}
+              help={
+                <span className="flex flex-wrap items-center gap-x-1.5">
+                  <span>{formatPlatform(device?.platform, device?.role ?? 'client')}</span>
+                  <span>·</span>
+                  <code title={client.endpoint}>{client.endpoint.slice(0, 12)}</code>
+                  <span>·</span>
+                  <span>{stateLabel}</span>
+                </span>
+              }
+            >
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={busy}
+                onClick={() => void revoke(label, client.endpoint)}
+              >
+                Revoke
+              </button>
+            </Row>
+          )
+        })}
       {error && (
         <Row>
           <p role="status">{error}</p>

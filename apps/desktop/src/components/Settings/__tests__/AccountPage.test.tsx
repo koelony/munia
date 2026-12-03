@@ -9,7 +9,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 afterEach(() => {
   cleanup()
   localStorage.clear()
-  useAppStore.setState({ accountWarning: null })
+  useAppStore.setState(useAppStore.getInitialState())
   vi.resetAllMocks()
 })
 
@@ -194,4 +194,73 @@ it('shows invalid credentials on sign-in and allows retry after registration', a
   fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
   await screen.findByText('Invalid credentials')
   expect(screen.getByRole('button', { name: 'Sign in to Koelony' })).toBeEnabled()
+})
+
+it('renders actual device platforms and Windows registration labels', async () => {
+  localStorage.setItem('account-user', 'demo')
+  useAppStore.setState({
+    platformCapabilities: {
+      os: 'windows',
+      sessionType: 'unknown',
+      globalHotkeyReliable: true,
+      keyboardOutputReliable: true,
+      clipboardAutoPasteReliable: true,
+      accountDev: true,
+    },
+  })
+  vi.mocked(invoke).mockResolvedValue({
+    localEndpoint: 'win-host',
+    devices: [
+      {
+        endpoint: 'win-host',
+        name: 'Workstation',
+        platform: 'Windows',
+        role: 'host',
+        path: 'relay',
+        seen: Date.now() / 1000,
+      },
+      {
+        endpoint: 'mac-client',
+        name: 'Laptop',
+        platform: 'macos',
+        role: 'client',
+        path: 'lan',
+        seen: Date.now() / 1000,
+      },
+      {
+        endpoint: 'android-phone',
+        name: 'Pocket Phone',
+        platform: 'android',
+        role: 'client',
+        path: 'relay',
+        seen: Date.now() / 1000,
+      },
+    ],
+  })
+
+  render(<AccountPage />)
+  expect(await screen.findByText('Workstation')).toBeVisible()
+  expect(screen.getByText(/Windows · Registered · Online · Koelony relay/)).toBeVisible()
+  expect(screen.getByText(/macOS · Online · Same Wi-Fi/)).toBeVisible()
+  expect(screen.getByText(/Android · Online · Koelony relay/)).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Verify this PC' })).toBeVisible()
+})
+
+it('defaults unregistered Windows devices to My PC and Register this PC', async () => {
+  localStorage.setItem('account-user', 'demo')
+  useAppStore.setState({
+    platformCapabilities: {
+      os: 'windows',
+      sessionType: 'unknown',
+      globalHotkeyReliable: true,
+      keyboardOutputReliable: true,
+      clipboardAutoPasteReliable: true,
+      accountDev: true,
+    },
+  })
+  vi.mocked(invoke).mockResolvedValue({ devices: [] })
+
+  render(<AccountPage />)
+  expect(await screen.findByDisplayValue('My PC')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Register this PC' })).toBeVisible()
 })

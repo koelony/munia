@@ -76,23 +76,46 @@ pub(super) struct Pairing {
     pub host_name: String,
 }
 
+fn sanitize_host_name(raw: &str) -> Option<String> {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .take(64)
+        .collect();
+    (!cleaned.is_empty()).then_some(cleaned)
+}
+
+fn detect_host_name() -> String {
+    #[cfg(target_os = "macos")]
+    let detected = std::process::Command::new("/usr/sbin/scutil")
+        .args(["--get", "ComputerName"])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| sanitize_host_name(&String::from_utf8_lossy(&output.stdout)));
+
+    #[cfg(target_os = "windows")]
+    let detected = std::env::var("COMPUTERNAME")
+        .ok()
+        .and_then(|name| sanitize_host_name(&name));
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let detected = std::env::var("HOSTNAME")
+        .ok()
+        .and_then(|name| sanitize_host_name(&name))
+        .or_else(|| {
+            std::fs::read_to_string("/etc/hostname")
+                .ok()
+                .and_then(|name| sanitize_host_name(&name))
+        });
+
+    detected.unwrap_or_else(|| "Munia".to_string())
+}
+
 impl Pairing {
     pub fn new(app: Option<tauri::AppHandle>) -> Self {
-        let host_name = std::process::Command::new("/usr/sbin/scutil")
-            .args(["--get", "ComputerName"])
-            .output()
-            .ok()
-            .filter(|output| output.status.success())
-            .map(|output| {
-                String::from_utf8_lossy(&output.stdout)
-                    .trim()
-                    .chars()
-                    .filter(|ch| !ch.is_control())
-                    .take(64)
-                    .collect::<String>()
-            })
-            .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| "Munia".to_string());
+        let host_name = detect_host_name();
         Self {
             state: Mutex::new(State::default()),
             app,
@@ -537,5 +560,16 @@ mod tests {
             pairing.begin(host, peer, request(new_token)).unwrap_err(),
             Outcome::Expired
         );
+    }
+
+    #[test]
+    fn sanitize_host_name_strips_controls_and_truncates() {
+        assert_eq!(
+            sanitize_host_name("  Workstation\r\n\t01  ").as_deref(),
+            Some("Workstation01")
+        );
+        assert_eq!(sanitize_host_name("   \n\t "), None);
+        let long = "a".repeat(80);
+        assert_eq!(sanitize_host_name(&long).unwrap().len(), 64);
     }
 }

@@ -1,9 +1,9 @@
 #[cfg(debug_assertions)]
 pub mod account;
-#[cfg(debug_assertions)]
-mod google;
 #[cfg(all(test, debug_assertions))]
 mod cloud_test;
+#[cfg(debug_assertions)]
+mod google;
 mod pairing;
 mod tailscale;
 use tailscale::Tailnet;
@@ -27,8 +27,13 @@ use tokio::sync::Mutex;
 use crate::{
     credentials::{resolve_stt_config_secret, SystemCredentialVault},
     relay_wav::{canonical_pcm, read_identity, SAMPLE_RATE},
-    storage::{AppConfig, ConfigManager, SpeechProviderKind},
-    stt::{whisper_compat::WhisperCompatProvider, SttConfig, SttProvider},
+    storage::{AppConfig, ConfigManager, SpeechPreset, SpeechProviderKind},
+    stt::{
+        builtin::{BuiltinConfig, BuiltinProvider},
+        llama_asr::{self, LlamaAsrConfig, LlamaAsrProvider},
+        whisper_compat::{WhisperCompatConfig, WhisperCompatProvider},
+        SttConfig, SttProvider,
+    },
     timing::UploadProbe,
 };
 
@@ -330,17 +335,8 @@ impl RelayHost {
         next.enabled = Some(enable);
         if enable {
             next.bind = Some(parse_lan_socket(&bind)?);
-            if next.speech_preset_id.is_none() {
-                let preset = config.active_speech_preset();
-                ensure!(
-                    preset.id == config.active_speech_preset_id
-                        && preset.kind == SpeechProviderKind::OpenaiCompatible,
-                    "Select the intended OpenAI-compatible Speech preset in Settings first"
-                );
-                crate::stt::config::build_whisper_config(preset)
-                    .map_err(|_| anyhow!("Complete the Speech preset in Settings first"))?;
-                next.speech_preset_id = Some(preset.id.clone());
-            }
+            let (preset, _) = resolve_active_speech_preset(config)?;
+            next.speech_preset_id = Some(preset.id);
         }
         if enable {
             match bind_host(
@@ -688,6 +684,47 @@ fn parse_request(payload: &[u8]) -> Result<Request<'_>, HandlerError> {
     Ok(Request::Translate { text, target })
 }
 
+#[derive(Clone, Debug)]
+enum RelaySpeechBackend {
+    OpenaiCompatible(WhisperCompatConfig),
+    BuiltinLlamaAsr(LlamaAsrConfig),
+    BuiltinWhisper(BuiltinConfig),
+}
+
+fn resolve_relay_speech_backend(preset: &SpeechPreset) -> Result<RelaySpeechBackend> {
+    match preset.kind {
+        SpeechProviderKind::OpenaiCompatible => {
+            let config = crate::stt::config::build_whisper_config(preset)
+                .map_err(|_| anyhow!("Complete the Speech preset in Settings first"))?;
+            Ok(RelaySpeechBackend::OpenaiCompatible(config))
+        }
+        SpeechProviderKind::Builtin => {
+            if llama_asr::asr_model_of(preset).is_some() {
+                let config = llama_asr::config_for(preset)
+                    .map_err(|_| anyhow!("Complete the Speech preset in Settings first"))?;
+                Ok(RelaySpeechBackend::BuiltinLlamaAsr(config))
+            } else {
+                let config = crate::stt::config::build_builtin_config(preset)
+                    .map_err(|_| anyhow!("Complete the Speech preset in Settings first"))?;
+                Ok(RelaySpeechBackend::BuiltinWhisper(config))
+            }
+        }
+        _ => Err(anyhow!(
+            "Select a Built-in or OpenAI-compatible Speech preset in Settings first"
+        )),
+    }
+}
+
+fn resolve_active_speech_preset(config: &AppConfig) -> Result<(SpeechPreset, RelaySpeechBackend)> {
+    let preset = config.active_speech_preset().clone();
+    ensure!(
+        preset.id == config.active_speech_preset_id,
+        "Select a Built-in or OpenAI-compatible Speech preset in Settings first"
+    );
+    let backend = resolve_relay_speech_backend(&preset)?;
+    Ok((preset, backend))
+}
+
 async fn bind_host(
     data_dir: &Path,
     settings: &Settings,
@@ -701,7 +738,7 @@ async fn bind_host(
 ) -> Result<Host> {
     let bind = settings
         .bind
-        .context("Enter the Mac’s Wi-Fi IPv4 address and UDP port")?;
+        .context("Enter this computer’s Wi-Fi IPv4 address and UDP port")?;
     let primary = bind;
     let bind = listener_address(primary, wildcard)?;
     let identity = settings
@@ -710,18 +747,15 @@ async fn bind_host(
         .unwrap_or_else(|| data_dir.join("relay-host.key"));
     let secret = load_or_create_identity(&identity)
         .map_err(|_| anyhow!("Could not access the private Host identity"))?;
-    let preset = config.active_speech_preset().clone();
-    ensure!(
-        preset.id == config.active_speech_preset_id
-            && settings.speech_preset_id.as_deref() == Some(preset.id.as_str())
-            && preset.kind == SpeechProviderKind::OpenaiCompatible,
-        "The copied PC Speech preset must be active"
-    );
-    let speech = crate::stt::config::build_whisper_config(&preset)
-        .map_err(|_| anyhow!("Invalid PC Speech preset"))?;
+    let (preset, speech_backend) = resolve_active_speech_preset(config)?;
+    let api_key = if preset.kind == SpeechProviderKind::Builtin {
+        String::new()
+    } else {
+        resolve_stt_config_secret(config, &SystemCredentialVault)
+            .map_err(|_| anyhow!("Unable to read the Relay Dev Speech credential"))?
+    };
     let stt_config = SttConfig {
-        api_key: resolve_stt_config_secret(config, &SystemCredentialVault)
-            .map_err(|_| anyhow!("Unable to read the Relay Dev Speech credential"))?,
+        api_key,
         language: config.speech_language().map(str::to_owned),
         sample_rate: SAMPLE_RATE,
         vocabulary: Vec::new(),
@@ -729,7 +763,7 @@ async fn bind_host(
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .build()
-        .map_err(|_| anyhow!("Unable to prepare PC Speech HTTP client"))?;
+        .map_err(|_| anyhow!("Unable to prepare Speech HTTP client"))?;
     let cloud = relay_node.is_some();
     let node = match relay_node {
         Some(node) => node,
@@ -737,7 +771,7 @@ async fn bind_host(
             .await
             .map_err(|_| anyhow!("Unable to bind the Relay Dev LAN socket"))?,
     };
-    let speech = Arc::new(speech);
+    let speech_backend = Arc::new(speech_backend);
     let stt_config = Arc::new(stt_config);
     let inference = Arc::new(tokio::sync::Semaphore::new(1));
     let jobs = Arc::new(tokio::sync::Semaphore::new(CHUNK_JOB_LIMIT));
@@ -767,7 +801,7 @@ async fn bind_host(
         let admission = Arc::clone(&admission);
         let config = config.clone();
         let store = store.clone();
-        let speech = Arc::clone(&speech);
+        let speech_backend = Arc::clone(&speech_backend);
         let jobs = Arc::clone(&jobs);
         let stt_config = Arc::clone(&stt_config);
         let inference = Arc::clone(&inference);
@@ -816,31 +850,82 @@ async fn bind_host(
                 }
             };
             let probe = UploadProbe::default();
-            let mut provider = WhisperCompatProvider::with_client((*speech).clone(), client)
-                .with_relay_timeout(SPEECH_HTTP_TIMEOUT);
+            let mut provider: Box<dyn SttProvider> = match speech_backend.as_ref() {
+                RelaySpeechBackend::OpenaiCompatible(cfg) => Box::new(
+                    WhisperCompatProvider::with_client(cfg.clone(), client)
+                        .with_relay_timeout(SPEECH_HTTP_TIMEOUT),
+                ),
+                RelaySpeechBackend::BuiltinLlamaAsr(cfg) => {
+                    Box::new(LlamaAsrProvider::new(cfg.clone()))
+                }
+                RelaySpeechBackend::BuiltinWhisper(cfg) => {
+                    Box::new(BuiltinProvider::new(cfg.clone()))
+                }
+            };
             provider.set_upload_probe(probe.clone());
-            provider
-                .connect(&stt_config)
-                .await
-                .map_err(|_| HandlerError)?;
-            provider.send_audio(pcm).await.map_err(|_| HandlerError)?;
+            if let Err(error) = provider.connect(&stt_config).await {
+                tracing::warn!(
+                    %peer,
+                    backend = provider.name(),
+                    error = %error,
+                    "Relay speech connect failed"
+                );
+                return Err(HandlerError);
+            }
+            if let Err(error) = provider.send_audio(pcm).await {
+                tracing::warn!(
+                    %peer,
+                    backend = provider.name(),
+                    error = %error,
+                    "Relay speech audio buffer failed"
+                );
+                return Err(HandlerError);
+            }
             let answer = tokio::time::timeout(SPEECH_JOB_TIMEOUT, provider.disconnect())
                 .await
-                .map_err(|_| HandlerError)?;
+                .map_err(|_| {
+                    tracing::warn!(%peer, backend = provider.name(), "Relay speech timed out");
+                    HandlerError
+                })?;
             let marks = probe.snapshot();
             if let (Some(start), Some(end)) = (marks.started_at, marks.finished_at) {
                 tracing::info!(
                     %peer,
+                    backend = provider.name(),
                     wav_bytes = marks.wav_bytes,
                     upload_ms = end.saturating_duration_since(start).as_millis(),
                     success = answer.is_ok(),
                     transcript_bytes = answer.as_ref().ok().and_then(Option::as_ref).map_or(0, String::len),
-                    "PC Speech response"
+                    "Relay Speech response"
                 );
             }
-            answer
-                .map(|text| text.unwrap_or_default().into_bytes())
-                .map_err(|_| HandlerError)
+            let detected_language = provider.detected_language();
+            let answered_as_qwen3_asr = provider.answered_as_qwen3_asr();
+            match answer {
+                Ok(text) => {
+                    let text = text.unwrap_or_default();
+                    let text = if answered_as_qwen3_asr && !text.is_empty() {
+                        crate::pipeline::transcript_in_language_script(
+                            &config,
+                            Some(&store),
+                            &text,
+                            detected_language.as_deref(),
+                        )
+                    } else {
+                        text
+                    };
+                    Ok(text.into_bytes())
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        %peer,
+                        backend = provider.name(),
+                        error = %error,
+                        "Relay speech failed"
+                    );
+                    Err(HandlerError)
+                }
+            }
         }
     };
     let host = if cloud {
@@ -965,6 +1050,112 @@ mod tests {
             let mut req: serde_json::Value = serde_json::from_slice(valid).unwrap();
             req[field] = value.into();
             assert!(parse_request(&serde_json::to_vec(&req).unwrap()).is_err());
+        }
+    }
+
+    #[test]
+    fn resolves_builtin_and_openai_speech_backends_and_rejects_metered_presets() {
+        let qwen_17b = SpeechPreset::builtin_whisper(
+            crate::stt::models::QWEN3_ASR_MODEL_ID,
+            "Qwen3-ASR-1.7B.Q4_K_M.gguf",
+        );
+        assert!(matches!(
+            resolve_relay_speech_backend(&qwen_17b).unwrap(),
+            RelaySpeechBackend::BuiltinLlamaAsr(cfg) if cfg.model_id == "qwen3-asr-1.7b"
+        ));
+
+        let qwen_06b = SpeechPreset::builtin_whisper(
+            crate::stt::models::QWEN3_ASR_SMALL_MODEL_ID,
+            "Qwen3-ASR-0.6B-Cantonese-HK.Q6_K.gguf",
+        );
+        assert!(matches!(
+            resolve_relay_speech_backend(&qwen_06b).unwrap(),
+            RelaySpeechBackend::BuiltinLlamaAsr(cfg) if cfg.model_id == "qwen3-asr-0.6b"
+        ));
+
+        let whisper =
+            SpeechPreset::builtin_whisper("large-v3-turbo", "ggml-large-v3-turbo-q5_0.bin");
+        assert!(matches!(
+            resolve_relay_speech_backend(&whisper).unwrap(),
+            RelaySpeechBackend::BuiltinWhisper(cfg) if cfg.model_file == "ggml-large-v3-turbo-q5_0.bin"
+        ));
+
+        let missing_model =
+            SpeechPreset::builtin_whisper(crate::stt::models::QWEN3_ASR_MODEL_ID, "");
+        assert!(resolve_relay_speech_backend(&missing_model).is_err());
+
+        let openai = SpeechPreset::server(
+            "local-whisper",
+            "Local Whisper",
+            "http://127.0.0.1:8178/v1",
+            "large-v3-turbo",
+        );
+        assert!(matches!(
+            resolve_relay_speech_backend(&openai).unwrap(),
+            RelaySpeechBackend::OpenaiCompatible(cfg) if cfg.model == "large-v3-turbo"
+        ));
+
+        let qwen_cloud = SpeechPreset::qwen_cloud(
+            "qwen-cloud",
+            "Qwen Cloud",
+            crate::stt::qwen_cloud::DEFAULT_BASE_URL,
+            crate::stt::qwen_cloud::DEFAULT_MODEL,
+        );
+        assert!(resolve_relay_speech_backend(&qwen_cloud).is_err());
+
+        let elevenlabs = SpeechPreset::elevenlabs(
+            "elevenlabs",
+            "ElevenLabs",
+            crate::stt::elevenlabs::DEFAULT_BASE_URL,
+            crate::stt::elevenlabs::DEFAULT_MODEL,
+        );
+        assert!(resolve_relay_speech_backend(&elevenlabs).is_err());
+    }
+
+    #[tokio::test]
+    async fn stale_speech_preset_id_accepts_active_builtin_preset() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings_path = dir.path().join("relay-host.json");
+        fs::write(
+            &settings_path,
+            serde_json::to_vec(&serde_json::json!({
+                "enabled": false,
+                "bind": "192.168.1.20:42179",
+                "speech_preset_id": "stale-openai-preset"
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let builtin = SpeechPreset::builtin_whisper(
+            crate::stt::models::QWEN3_ASR_MODEL_ID,
+            "Qwen3-ASR-1.7B.Q4_K_M.gguf",
+        );
+        let config = AppConfig {
+            active_speech_preset_id: builtin.id.clone(),
+            speech_presets: vec![builtin.clone()],
+            ..AppConfig::default()
+        };
+        let (resolved_preset, backend) = resolve_active_speech_preset(&config).unwrap();
+        assert_eq!(resolved_preset.id, builtin.id);
+        assert!(matches!(backend, RelaySpeechBackend::BuiltinLlamaAsr(_)));
+
+        // Even with a stale speech_preset_id on disk, enabling should pass speech validation
+        // (and only fail later if the chosen private LAN IP isn't bound on this test machine).
+        let relay = RelayHost::new(dir.path().to_path_buf(), None);
+        let result = relay
+            .set_enabled(true, "192.0.2.10:42179".to_string(), &config)
+            .await;
+        assert!(result.is_err()); // 192.0.2.10 is non-private; check private address passes validation
+        let status = relay
+            .set_enabled(true, "10.255.255.254:42179".to_string(), &config)
+            .await
+            .unwrap();
+        if let Some(err) = status.error {
+            assert!(
+                !err.contains("Speech preset"),
+                "Built-in preset should pass speech validation even with stale settings: {err}"
+            );
         }
     }
 

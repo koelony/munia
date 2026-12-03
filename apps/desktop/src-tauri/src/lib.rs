@@ -911,6 +911,43 @@ mod tests {
             .get("NSSpeechRecognitionUsageDescription")
             .is_none());
     }
+
+    #[cfg(feature = "relay-dev")]
+    #[test]
+    fn relay_dev_windows_isolation_uses_dev_app_name_log_path_and_bundle_id() {
+        let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let relay_dev_config: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(manifest_dir.join("tauri.relay-dev.conf.json")).unwrap(),
+        )
+        .unwrap();
+        let prod_config: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(manifest_dir.join("tauri.conf.json")).unwrap(),
+        )
+        .unwrap();
+        let windows_config: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(manifest_dir.join("tauri.windows.conf.json")).unwrap(),
+        )
+        .unwrap();
+
+        assert_eq!(APP_NAME, "Munia Dev");
+        let local_app_data = std::path::Path::new("/mock/AppData/Local");
+        assert_eq!(
+            windows_log_file_path(local_app_data),
+            local_app_data
+                .join("Munia Dev")
+                .join("Logs")
+                .join("munia.log")
+        );
+        assert_ne!(
+            windows_log_file_path(local_app_data),
+            local_app_data.join("Munia").join("Logs").join("munia.log")
+        );
+
+        let relay_id = relay_dev_config["identifier"].as_str();
+        assert_eq!(relay_id, Some(relay_host::BUNDLE_ID));
+        assert_ne!(relay_id, prod_config["identifier"].as_str());
+        assert_ne!(relay_id, windows_config["identifier"].as_str());
+    }
 }
 
 /// Persisted window position and size.
@@ -1336,6 +1373,11 @@ const LOG_FOLDER: &str = "OraType Dev";
 #[cfg(all(target_os = "macos", feature = "relay-dev"))]
 const LOG_FOLDER: &str = "Munia Dev Relay";
 
+#[cfg(any(target_os = "windows", all(test, feature = "relay-dev")))]
+fn windows_log_file_path(local_app_data: &std::path::Path) -> std::path::PathBuf {
+    local_app_data.join(APP_NAME).join("Logs").join("munia.log")
+}
+
 /// Where the log file lives: `~/Library/Logs/OraType/oratype.log` on macOS and
 /// `%LOCALAPPDATA%\Munia\Logs\munia.log` on Windows. The log holds timings, sizes and
 /// errors only, never dictated text.
@@ -1355,7 +1397,7 @@ fn log_file_path() -> Option<std::path::PathBuf> {
         let base = std::env::var_os("LOCALAPPDATA")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
-        Some(base.join(APP_NAME).join("Logs").join("munia.log"))
+        Some(windows_log_file_path(&base))
     }
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     {
@@ -1568,12 +1610,6 @@ pub fn run() {
             #[cfg(target_os = "windows")]
             apply_overlay_windows(&app_handle);
             app.manage(config_manager);
-            #[cfg(feature = "relay-dev")]
-            tauri::async_runtime::block_on(relay_host::init(
-                &app_handle,
-                data_dir.clone(),
-                &initial_config,
-            ));
             app.manage(dictionary_store);
             app.manage(app_mapping_store);
             app.manage(shared_client);
@@ -1603,12 +1639,20 @@ pub fn run() {
                 tauri::async_runtime::spawn(pipeline::warm_up_builtin_ai(warm_up_app.clone()));
             });
             tauri::async_runtime::block_on(commands::ai_setup::init(&app_handle));
-            // Plan `searxng-setup`: where the Built-in search lives, and its start at launch.
+            // Initialize Relay Host after built-in speech/AI setup so model paths and
+            // reconciled presets are ready before the host binds.
             {
                 let config = tauri::async_runtime::block_on(
                     app_handle.state::<storage::ConfigManager>().load(),
                 )
                 .unwrap_or_default();
+                #[cfg(feature = "relay-dev")]
+                tauri::async_runtime::block_on(relay_host::init(
+                    &app_handle,
+                    data_dir.clone(),
+                    &config,
+                ));
+                // Plan `searxng-setup`: where the Built-in search lives, and its start at launch.
                 search_server::init(&app_handle, &config);
             }
             // Plan `auto-update`: the update status and the automatic checks.

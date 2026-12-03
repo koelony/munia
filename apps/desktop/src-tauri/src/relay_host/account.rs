@@ -37,6 +37,33 @@ pub(super) struct Registration {
 pub(super) struct CloudHost {
     pub(super) host: Host,
     clients: HashSet<EndpointId>,
+    speech_preset_id: String,
+}
+
+const MONITOR_BASE_SECS: u64 = 5;
+const MONITOR_MAX_BACKOFF_SECS: u64 = 30;
+
+fn monitor_backoff(consecutive_failures: u32) -> Duration {
+    let shift = consecutive_failures.min(4);
+    let secs = MONITOR_BASE_SECS
+        .saturating_mul(1u64 << shift)
+        .min(MONITOR_MAX_BACKOFF_SECS);
+    Duration::from_secs(secs)
+}
+
+pub(crate) fn host_platform() -> &'static str {
+    #[cfg(target_os = "windows")]
+    {
+        "Windows"
+    }
+    #[cfg(target_os = "macos")]
+    {
+        "macOS"
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        "Linux"
+    }
 }
 
 pub(super) struct Client {
@@ -86,7 +113,8 @@ impl Client {
         Ok(Self {
             origin: url.origin().ascii_serialization(),
             http: reqwest::Client::builder()
-                .timeout(Duration::from_secs(8))
+                .connect_timeout(Duration::from_secs(8))
+                .timeout(Duration::from_secs(15))
                 .redirect(reqwest::redirect::Policy::none())
                 .build()?,
             token: None,
@@ -144,7 +172,7 @@ impl Client {
             "DeviceService/Register",
             json!({"endpoint":endpoint,"challenge":challenge,
             "signature":STANDARD.encode(key.sign(challenge.as_bytes()).to_bytes()),
-            "name":name,"platform":"macOS","role":"host"}),
+            "name":name,"platform":host_platform(),"role":"host"}),
             true,
         )
         .await?;
@@ -168,7 +196,7 @@ impl Client {
         let approved: Approved = serde_json::from_value(directory)?;
         ensure!(
             approved.username == registration.username,
-            "Account changed. Register this Mac again."
+            "Account changed. Register this device again."
         );
         Ok(approved)
     }
@@ -256,7 +284,7 @@ impl Registration {
                 } else if active {
                     OFFLINE
                 } else {
-                    "Account service offline. Cached approvals are unavailable until this Mac can check them."
+                    "Account service offline. Cached approvals are unavailable until this device can check them."
                 })
             }
             Validation::Expired => {
@@ -265,7 +293,7 @@ impl Registration {
             }
             Validation::Rejected | Validation::Online(_) => {
                 self.checked_at = None;
-                Some("Account validation failed. Check the account and this Mac’s registration.")
+                Some("Account validation failed. Check the account and this device’s registration.")
             }
         };
         let clients = if active {
@@ -303,24 +331,34 @@ async fn update_host(
     config: &AppConfig,
     clients: HashSet<EndpointId>,
 ) -> Result<()> {
-    if rt.cloud.as_ref().is_some_and(|h| h.clients == clients) {
+    if rt.cloud.as_ref().is_some_and(|h| {
+        h.clients == clients && h.speech_preset_id == config.active_speech_preset_id
+    }) {
         return Ok(());
     }
     stop_cloud(rt).await?;
     if clients.is_empty() || rt.settings.enabled != Some(true) {
         return Ok(());
     }
-    let account = rt.settings.account.as_ref().context("Register this Mac")?;
+    let account = rt
+        .settings
+        .account
+        .as_ref()
+        .context("Register this device")?;
     let key = identity(relay, &rt.settings)?;
     ensure!(
         key.public() == account.host,
-        "Host identity changed. Register this Mac again."
+        "Host identity changed. Register this device again."
     );
     let url = account.relay_url.parse()?;
     let node = match fs::read(relay.data_dir.join("relay-ca.der")) {
-        Ok(ca) => Node::bind_dev_relay(key, url, ca).await?,
+        Ok(ca) => Node::bind_dev_relay(key, url, ca)
+            .await
+            .with_context(|| format!("Could not connect to relay {}", account.relay_url))?,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            Node::bind(key, Transport::RelayOnly { url }).await?
+            Node::bind(key, Transport::RelayOnly { url })
+                .await
+                .with_context(|| format!("Could not connect to relay {}", account.relay_url))?
         }
         Err(err) => return Err(err).context("Could not read configured relay CA"),
     };
@@ -336,7 +374,11 @@ async fn update_host(
         Some(node),
     )
     .await?;
-    rt.cloud = Some(CloudHost { host, clients });
+    rt.cloud = Some(CloudHost {
+        host,
+        clients,
+        speech_preset_id: config.active_speech_preset_id.clone(),
+    });
     Ok(())
 }
 
@@ -365,6 +407,12 @@ pub(super) async fn reconcile(
         rt.settings.account = Some(registration);
         rt.account_save_pending = true;
     }
+    if resolve_active_speech_preset(config).is_ok()
+        && rt.settings.speech_preset_id.as_deref() != Some(config.active_speech_preset_id.as_str())
+    {
+        rt.settings.speech_preset_id = Some(config.active_speech_preset_id.clone());
+        rt.account_save_pending = true;
+    }
     if rt.account_save_pending {
         if let Err(e) = rt.settings.save(&relay.settings_file) {
             stop_cloud(&mut rt).await?;
@@ -378,17 +426,24 @@ pub(super) async fn reconcile(
 pub(super) fn start_monitor(app: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
         let relay = app.state::<RelayHost>();
+        let mut consecutive_failures = 0u32;
         loop {
+            let mut failed = false;
+            let mut state_changed = false;
             {
                 let _operation = relay.account_lock.lock().await;
-                let origin = relay
-                    .runtime
-                    .lock()
-                    .await
-                    .settings
-                    .account
-                    .as_ref()
-                    .map(|a| a.origin.clone());
+                let (origin, prev_cloud_running, prev_grants) = {
+                    let rt = relay.runtime.lock().await;
+                    (
+                        rt.settings.account.as_ref().map(|a| a.origin.clone()),
+                        rt.cloud.is_some(),
+                        rt.settings
+                            .account
+                            .as_ref()
+                            .map(|a| a.grants.clone())
+                            .unwrap_or_default(),
+                    )
+                };
                 if let Some(origin) = origin {
                     let result: Result<()> = async {
                         let mut client = Client::new(&origin)?;
@@ -398,31 +453,88 @@ pub(super) fn start_monitor(app: tauri::AppHandle) {
                     }
                     .await;
                     if let Err(e) = result {
+                        failed = true;
+                        tracing::warn!(error = %e, "Koel Cloud host monitor tick failed");
                         let mut rt = relay.runtime.lock().await;
                         let _ = stop_cloud(&mut rt).await;
                         rt.cloud_warning = Some(e.to_string());
                     }
+                    let rt = relay.runtime.lock().await;
+                    let next_grants = rt
+                        .settings
+                        .account
+                        .as_ref()
+                        .map(|a| a.grants.clone())
+                        .unwrap_or_default();
+                    state_changed =
+                        rt.cloud.is_some() != prev_cloud_running || next_grants != prev_grants;
                 }
             }
-            tokio::time::sleep(Duration::from_secs(5)).await;
+            if state_changed {
+                let _ = app.emit("relay-pairing-changed", ());
+            }
+            if failed {
+                consecutive_failures = consecutive_failures.saturating_add(1);
+            } else {
+                consecutive_failures = 0;
+            }
+            tokio::time::sleep(monitor_backoff(consecutive_failures)).await;
         }
     });
 }
 
 #[tauri::command]
 pub async fn cloud_account(
+    app: tauri::AppHandle,
     config: tauri::State<'_, ConfigManager>,
     relay: tauri::State<'_, RelayHost>,
     api: String,
     action: String,
     fields: Value,
 ) -> Result<Value, Value> {
-    run(&config, &relay, &api, &action, fields)
+    let result = run(&config, &relay, &api, &action, fields)
         .await
         .map_err(|e| match e.downcast_ref::<AuthResponseStatus>() {
             Some(status) => json!({ "status": status.0 }),
             None => json!(e.to_string()),
-        })
+        });
+    if result.is_ok()
+        && matches!(
+            action.as_str(),
+            "approve" | "revoke" | "register" | "signout"
+        )
+    {
+        let _ = app.emit("relay-pairing-changed", ());
+    }
+    result
+}
+
+fn account_status_value(rt: &Runtime) -> Value {
+    let (host_endpoint, approved_clients) = match rt.settings.account.as_ref() {
+        Some(account) => {
+            let mut rows: Vec<Value> = account
+                .grants
+                .iter()
+                .map(|(endpoint, pairing_id)| {
+                    json!({
+                        "endpoint": endpoint,
+                        "pairingId": pairing_id,
+                        "validated": !account.awaiting_validation.contains(endpoint),
+                    })
+                })
+                .collect();
+            rows.sort_by(|a, b| a["endpoint"].as_str().cmp(&b["endpoint"].as_str()));
+            (Some(account.host), rows)
+        }
+        None => (None, Vec::new()),
+    };
+    json!({
+        "warning": rt.cloud_warning,
+        "expired": rt.settings.account.as_ref().is_some_and(|a| a.suspended),
+        "hostEndpoint": host_endpoint,
+        "cloudRunning": rt.cloud.is_some(),
+        "approvedClients": approved_clients,
+    })
 }
 
 async fn run(
@@ -435,9 +547,7 @@ async fn run(
     let mut client = Client::new(api)?;
     if action == "status" {
         let rt = relay.runtime.lock().await;
-        return Ok(
-            json!({"warning":rt.cloud_warning,"expired":rt.settings.account.as_ref().is_some_and(|a|a.suspended)}),
-        );
+        return Ok(account_status_value(&rt));
     }
     if let Some(method) = match action {
         "session" => Some("AuthService/GetSession"),
@@ -686,7 +796,10 @@ pub(super) async fn approve(
             "Enable the local Relay host first"
         );
         let mut next = rt.settings.clone();
-        let registration = next.account.as_mut().context("Register this Mac first")?;
+        let registration = next
+            .account
+            .as_mut()
+            .context("Register this device first")?;
         ensure!(
             registration.origin == client.origin && registration.host == host,
             "Different account host"
@@ -854,5 +967,95 @@ mod tests {
         });
         assert!(f.restart(mismatch, 660).await.0.is_empty());
         assert!(f.restart(Validation::Offline, 661).await.0.is_empty());
+    }
+
+    #[tokio::test]
+    async fn register_reports_compile_target_platform() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/koel.cloud.v1.DeviceService/Challenge"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "challenge": "test-challenge-nonce"
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/koel.cloud.v1.DeviceService/Register"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+            .mount(&server)
+            .await;
+
+        let mut client = Client::new(&server.uri()).unwrap();
+        client.token = Some("test-session-token".into());
+        let key = SecretKey::generate();
+        client.register(&key, "Desktop Host").await.unwrap();
+
+        let requests = server.received_requests().await.unwrap();
+        let register_req = requests
+            .iter()
+            .find(|r| r.url.path() == "/koel.cloud.v1.DeviceService/Register")
+            .expect("DeviceService/Register request");
+        let body: Value = serde_json::from_slice(&register_req.body).unwrap();
+        let expected_platform = if cfg!(target_os = "windows") {
+            "Windows"
+        } else if cfg!(target_os = "macos") {
+            "macOS"
+        } else {
+            "Linux"
+        };
+        assert_eq!(body["platform"].as_str(), Some(expected_platform));
+        assert_eq!(body["role"].as_str(), Some("host"));
+        assert_eq!(body["name"].as_str(), Some("Desktop Host"));
+        assert_eq!(
+            body["endpoint"].as_str(),
+            Some(key.public().to_string().as_str())
+        );
+    }
+
+    #[tokio::test]
+    async fn status_reports_cloud_approved_clients_and_validation_state() {
+        let f = Fixture::new();
+        let relay = RelayHost::new(f.dir.path().into(), None);
+        let pending_client = SecretKey::generate().public();
+        {
+            let mut rt = relay.runtime.lock().await;
+            let account = rt.settings.account.as_mut().unwrap();
+            account.grants.insert(pending_client, "pair-2".into());
+            account.awaiting_validation.insert(pending_client);
+        }
+        let rt = relay.runtime.lock().await;
+        let status = account_status_value(&rt);
+        assert_eq!(
+            status["hostEndpoint"].as_str(),
+            Some(f.host.to_string().as_str())
+        );
+        assert_eq!(status["cloudRunning"], false);
+        assert_eq!(status["expired"], false);
+        let rows = status["approvedClients"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        let validated = rows
+            .iter()
+            .find(|r| r["endpoint"].as_str() == Some(f.phone.to_string().as_str()))
+            .unwrap();
+        assert_eq!(validated["pairingId"], "pair-1");
+        assert_eq!(validated["validated"], true);
+        let in_flight = rows
+            .iter()
+            .find(|r| r["endpoint"].as_str() == Some(pending_client.to_string().as_str()))
+            .unwrap();
+        assert_eq!(in_flight["pairingId"], "pair-2");
+        assert_eq!(in_flight["validated"], false);
+    }
+
+    #[test]
+    fn monitor_backoff_scales_and_caps_at_thirty_seconds() {
+        assert_eq!(monitor_backoff(0), Duration::from_secs(5));
+        assert_eq!(monitor_backoff(1), Duration::from_secs(10));
+        assert_eq!(monitor_backoff(2), Duration::from_secs(20));
+        assert_eq!(monitor_backoff(3), Duration::from_secs(30));
+        assert_eq!(monitor_backoff(10), Duration::from_secs(30));
     }
 }
