@@ -77,6 +77,8 @@ internal class AccountService(context: Context) {
                 )
             }
             conn.outputStream.use { it.write(body.toString().toByteArray()) }
+            if (method == "AuthService/SignInWithGoogle" && conn.responseCode == 403)
+                error("This Google account is not allowed.")
             if (auth && conn.responseCode == 401) {
                 if (session == prefs.getString("token", null)) clearSession(expired = true)
                 error("Your session ended. Sign in again to check this phone’s registration.")
