@@ -2,10 +2,16 @@ package dev.munia.android
 
 import android.app.Activity
 import android.app.Instrumentation.ActivityMonitor
+import android.content.ComponentName
 import android.content.Intent
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.TextView
 import androidx.test.platform.app.InstrumentationRegistry
@@ -83,6 +89,87 @@ class AccountNavigationUiTest {
         } finally {
             runner.removeMonitor(monitor)
         }
+    }
+
+    @Test fun savingUrlsFromTheKeyboardUpdatesAnExistingPairing() {
+        val originalApi = prefs.getString("api", null)
+        val originalRelay = prefs.getString("relay", null)
+        val originalHost = prefs.getString("approved-host", null)
+        val originalForce = prefs.all["force"] as? Boolean
+        val setup = SpeechSetup(context)
+        val originalCheck = setup.relayCheck
+        // Use a visible IME even when the emulator's selected automation IME is headless.
+        val component = ComponentName(context, MuniaKeyboard::class.java).flattenToShortString()
+        val originalIme = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+        val alreadyEnabled = context.getSystemService(InputMethodManager::class.java)
+            .enabledInputMethodList.any { it.id == component }
+        fun ime(command: String) = ParcelFileDescriptor.AutoCloseInputStream(
+            runner.uiAutomation.executeShellCommand("ime $command")
+        ).bufferedReader().use { it.readText() }
+        try {
+            ime("enable $component")
+            ime("set $component")
+            prefs.edit().remove("api").remove("relay").commit()
+            val origin = launch()
+            click(origin, "Settings")
+            withAccount(origin, "Account (dev)") { page ->
+                click(page, "Advanced  ▾")
+                fun relayField() = text(page.window.decorView, "Relay URL") as EditText
+                val local = "https://10.0.2.2:8443"
+                val remote = "https://relay-dev.koelony.com"
+                runner.runOnMainSync {
+                    assertEquals(remote, relayField().text.toString())
+                    relayField().setText(local)
+                }
+                click(page, "Save URLs")
+                assertText(page, "Saved")
+                assertEquals(local, prefs.getString("relay", null))
+
+                // Insert an already-approved fixture without starting an account service request.
+                val host = "ab".repeat(32)
+                prefs.edit().putString("approved-host", host).putBoolean("force", true)
+                    .putString("token", "fixture").commit()
+                assertEquals(local, setup.relay?.locator)
+                setup.relayCheck = RelayCheck(null, "relay")
+                runner.runOnMainSync {
+                    val field = relayField()
+                    field.requestFocus()
+                    field.setText(remote)
+                    page.window.insetsController!!.show(WindowInsets.Type.ime())
+                }
+                waitForKeyboard(page, visible = true)
+                runner.runOnMainSync {
+                    assertEquals(EditorInfo.IME_ACTION_DONE, relayField().imeOptions and EditorInfo.IME_MASK_ACTION)
+                    relayField().onEditorAction(EditorInfo.IME_ACTION_DONE)
+                }
+                waitForKeyboard(page, visible = false)
+                assertText(page, "Saved")
+                assertEquals(remote, prefs.getString("relay", null))
+                assertEquals(RelayDevice(remote, host, "Koelony relay"), setup.relay)
+                assertNull(setup.relayCheck)
+            }
+        } finally {
+            if (originalIme != component && ComponentName.unflattenFromString(originalIme) != null)
+                ime("set $originalIme")
+            if (!alreadyEnabled) ime("disable $component")
+            prefs.edit().putString("api", originalApi).putString("relay", originalRelay)
+                .putString("approved-host", originalHost).remove("token").apply {
+                    if (originalForce == null) remove("force") else putBoolean("force", originalForce)
+                }.commit()
+            setup.relayCheck = originalCheck
+        }
+    }
+
+    private fun waitForKeyboard(page: Activity, visible: Boolean) {
+        val deadline = SystemClock.uptimeMillis() + 5_000L
+        var showing = !visible
+        while (showing != visible && SystemClock.uptimeMillis() < deadline) {
+            runner.runOnMainSync {
+                showing = page.window.decorView.rootWindowInsets.isVisible(WindowInsets.Type.ime())
+            }
+            if (showing != visible) SystemClock.sleep(25)
+        }
+        assertEquals("Keyboard visibility", visible, showing)
     }
 
     @Test fun createFormValidatesAndShowsAccountResponses() {

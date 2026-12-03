@@ -5,6 +5,8 @@ private val accountUsername = Regex("[a-z0-9_-]{1,64}")
 
 internal fun accountApi(saved: String?): String = saved ?: DEFAULT_ACCOUNT_API
 
+internal fun accountRelayUrl(saved: String?): String = saved ?: "https://relay-dev.koelony.com"
+
 internal fun validateAccountRegistration(username: String, password: String, inviteCode: String): String? =
     when {
         !accountUsername.matches(username) -> "Use 1–64 lowercase letters, digits, _ or -."

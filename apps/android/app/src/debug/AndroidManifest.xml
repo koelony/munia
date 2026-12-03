@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <application android:networkSecurityConfig="@xml/local_account_network">
-        <activity android:name=".AccountActivity" android:exported="false" />
+        <activity android:name=".AccountActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".MainActivity" android:exported="true" tools:node="merge">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
