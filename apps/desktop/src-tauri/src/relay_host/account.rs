@@ -670,7 +670,7 @@ async fn run(
             let name = fields["name"].as_str().context("Missing name")?;
             let relay_url = fields["relay"]
                 .as_str()
-                .unwrap_or("https://relay-dev.koelony.com");
+                .unwrap_or(crate::relay_client::DEFAULT_RELAY_URL);
             let key = identity(relay, &relay.runtime.lock().await.settings)?;
             let session = client
                 .rpc("AuthService/GetSession", json!({}), true)

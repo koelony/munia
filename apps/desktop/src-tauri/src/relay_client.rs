@@ -34,7 +34,10 @@ use crate::{
     timing::UploadProbe,
 };
 
-pub const DEFAULT_RELAY_URL: &str = "https://relay-dev.koelony.com";
+pub const DEFAULT_RELAY_URL: &str = match option_env!("VITE_KOEL_RELAY_URL") {
+    Some(url) if !url.is_empty() => url,
+    _ => "https://relay-dev.koelony.com",
+};
 const CLIENT_SETTINGS_FILE: &str = "relay-client.json";
 const CLIENT_IDENTITY_FILE: &str = "relay-client.key";
 const LOCATORS_REQUEST: &[u8] = br#"{"v":1,"kind":"locators"}"#;

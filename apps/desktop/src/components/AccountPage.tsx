@@ -124,8 +124,6 @@ export function AccountPage() {
   const [nameDraft, setNameDraft] = useState<string | null>(null)
   const name = nameDraft ?? localCopy.defaultName
   const [rename, setRename] = useState<string | null>(null)
-  const [api, setApi] = useState(origin)
-  const [relay, setRelay] = useState(accountRelayUrl)
   const [devices, setDevices] = useState<Device[]>(() => {
     try {
       return JSON.parse(localStorage.getItem('account-devices') || '[]')
@@ -518,49 +516,6 @@ export function AccountPage() {
           </Group>
         </form>
       )}
-      <details className="mt-[22px]">
-        <summary className="cursor-pointer text-text-secondary">Advanced</summary>
-        <Group>
-          <Row label="API URL" htmlFor="account-api" layout="wide">
-            <input
-              className="field w-full"
-              id="account-api"
-              value={api}
-              onChange={(e) => setApi(e.target.value)}
-            />
-          </Row>
-          <Row label="Relay URL" htmlFor="account-relay" layout="wide">
-            <input
-              className="field w-full"
-              id="account-relay"
-              value={relay}
-              onChange={(e) => setRelay(e.target.value)}
-            />
-          </Row>
-          <Row>
-            <button
-              className="btn-secondary"
-              onClick={() =>
-                void run('Saving…', async () => {
-                  const r = new URL(relay)
-                  if (r.protocol !== 'https:' || r.username || r.password || r.search || r.hash)
-                    throw Error('Enter an HTTPS relay URL')
-                  if (api !== origin()) {
-                    if (user) {
-                      await rpc('signout')
-                      forget()
-                    }
-                    localStorage.setItem('account-api', api)
-                  } else if (user) await rpc('relayUrl', { relay })
-                  localStorage.setItem('account-relay', relay)
-                })
-              }
-            >
-              Save URLs
-            </button>
-          </Row>
-        </Group>
-      </details>
       {user && !expired && (
         <button className="btn-secondary" onClick={() => google(true)}>
           Link Google account
