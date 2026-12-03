@@ -2,9 +2,8 @@
 //! language router picked for it. Qwen3-ASR, for example, writes Cantonese in Simplified
 //! characters; a user whose language is Cantonese (Hong Kong) gets Hong Kong Traditional ones.
 //!
-//! Conversion is OpenCC's (the pure-Rust `ferrous-opencc`, with OpenCC's dictionaries built in):
-//! characters only, no vocabulary changes. For Cantonese, two fixes follow that OpenCC cannot make
-//! because it converts for written Chinese: 係 ("is") for 系/繫, and 覆 ("reply") for 復.
+//! yaocc converts Hong Kong Cantonese. OpenCC supplies the Taiwan and Simplified
+//! conversions and the script detector.
 //!
 //! Plan `hk-cantonese-asr`: the built-in model now writes Hong Kong Traditional itself. A
 //! transcript that is already mostly Traditional is not converted to a Traditional script again:
@@ -77,6 +76,20 @@ const KEEP_XI: &[&[char]] = &[
     &['星', '系'],
     &['太', '陽', '系'],
 ];
+/// These compounds retain 復, even before a reply object such as 你 or 返.
+const KEEP_FU: &[&[char]] = &[
+    &['恢', '復'],
+    &['康', '復'],
+    &['報', '復'],
+    &['修', '復'],
+    &['光', '復'],
+    &['收', '復'],
+    &['平', '復'],
+    &['重', '復'],
+    &['反', '復'],
+    &['復', '原'],
+    &['復', '康'],
+];
 /// 復 before these means 覆, "reply" (覆你, 覆返個email).
 const REPLY_AFTER: &[char] = &['你', '佢', '我', '返', '個'];
 
@@ -85,50 +98,51 @@ pub fn convert(text: &str, script: ChineseScript) -> String {
     if !text.chars().any(is_han) {
         return text.to_string();
     }
-    let converted = match script {
-        ChineseScript::HongKong | ChineseScript::Taiwan if mostly_traditional(text) => {
-            text.to_string()
-        }
-        _ => script.converter().convert(text),
-    };
     match script {
-        ChineseScript::HongKong => cantonese_fixes(&converted),
-        _ => converted,
+        ChineseScript::HongKong => {
+            if mostly_traditional(text) {
+                return cantonese_fixes(text, true);
+            }
+            static HK: OnceLock<yaocc::Converter<'static>> = OnceLock::new();
+            let converted = HK.get_or_init(yaocc::Converter::bundled).s2hk(text);
+            cantonese_fixes(&converted, false)
+        }
+        ChineseScript::Taiwan if mostly_traditional(text) => text.to_string(),
+        _ => script.converter().convert(text),
     }
 }
 
-fn cantonese_fixes(text: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let mut out = String::with_capacity(text.len());
-    let mut i = 0;
-    'outer: while i < chars.len() {
-        let c = chars[i];
-        if c == '系' || c == '繫' {
-            for word in KEEP_XI {
-                for (offset, &wc) in word.iter().enumerate() {
-                    if wc != c || offset > i || i - offset + word.len() > chars.len() {
-                        continue;
-                    }
-                    if chars[i - offset..i - offset + word.len()] == word[..] {
-                        out.push(c);
-                        i += 1;
-                        continue 'outer;
-                    }
-                }
+fn in_word(chars: &[char], index: usize, words: &[&[char]]) -> bool {
+    words.iter().any(|word| {
+        word.iter().enumerate().any(|(offset, &c)| {
+            c == chars[index]
+                && index
+                    .checked_sub(offset)
+                    .is_some_and(|start| chars[start..].starts_with(word))
+        })
+    })
+}
+
+fn cantonese_fixes(text: &str, fix_xi: bool) -> String {
+    let chars: Vec<_> = text.chars().collect();
+    chars
+        .iter()
+        .enumerate()
+        .map(|(i, &c)| {
+            if fix_xi && matches!(c, '系' | '繫') && !in_word(&chars, i, KEEP_XI) {
+                '係'
+            } else if c == '復'
+                && chars
+                    .get(i + 1)
+                    .is_some_and(|next| REPLY_AFTER.contains(next))
+                && !in_word(&chars, i, KEEP_FU)
+            {
+                '覆'
+            } else {
+                c
             }
-            out.push('係');
-        } else if c == '復'
-            && chars
-                .get(i + 1)
-                .is_some_and(|next| REPLY_AFTER.contains(next))
-        {
-            out.push('覆');
-        } else {
-            out.push(c);
-        }
-        i += 1;
-    }
-    out
+        })
+        .collect()
 }
 
 /// True when more characters of `text` are Traditional-only (changed by OpenCC's Traditional to
@@ -261,7 +275,7 @@ mod tests {
     #[test]
     fn protected_words_keep_their_characters_next_to_mixed_text() {
         assert_eq!(
-            cantonese_fixes("🙂系：系統、系列、系數、體系、派系、科系、學系、聯繫、維繫、關係、直系、星系、太陽系。復你個email，系🙂"),
+            cantonese_fixes("🙂系：系統、系列、系數、體系、派系、科系、學系、聯繫、維繫、關係、直系、星系、太陽系。復你個email，系🙂", true),
             "🙂係：系統、系列、系數、體系、派系、科系、學系、聯繫、維繫、關係、直系、星系、太陽系。覆你個email，係🙂"
         );
     }
@@ -277,6 +291,40 @@ mod tests {
             "我们明天开会，听日见"
         );
         assert_eq!(convert("这是系统", ChineseScript::Taiwan), "這是系統");
+    }
+
+    #[test]
+    fn hk_conversion_regressions() {
+        for (input, expected) in [
+            ("冲唔冲凉", "沖唔沖涼"),
+            ("干唔干净", "乾唔乾淨"),
+            ("做晒功课", "做晒功課"),
+            ("好钟意", "好鍾意"),
+            ("食面", "食麵"),
+            ("牛仔裤好松", "牛仔褲好鬆"),
+            ("鰂鱼涌同马头涌", "鰂魚涌同馬頭涌"),
+            ("恢复返正常", "恢復返正常"),
+            ("恢復返正常", "恢復返正常"),
+            ("佢康復返好快", "佢康復返好快"),
+            ("我要報復你", "我要報復你"),
+            ("复返个email", "覆返個email"),
+            ("记得复返个email", "記得覆返個email"),
+            ("复佢未", "覆佢未"),
+            ("等陣再復你", "等陣再覆你"),
+            ("“食面”‘好钟意’", "“食麵”‘好鍾意’"),
+            ("呢個系統同佢哋嘅關係系咁嘅", "呢個系統同佢哋嘅關係係咁嘅"),
+            ("請聯繫鰂魚涌同葉子涌", "請聯繫鰂魚涌同葉子涌"),
+        ] {
+            assert_eq!(convert(input, ChineseScript::HongKong), expected, "{input}");
+        }
+    }
+
+    #[test]
+    fn script_detection_preserves_traditional_input_and_converts_ties() {
+        assert!(mostly_traditional("鰂魚涌同葉子涌"));
+        assert!(mostly_traditional("呢個系統同佢哋嘅關係系咁嘅"));
+        assert!(!mostly_traditional("鰂鱼涌同马头涌"));
+        assert!(!mostly_traditional("食面"));
     }
 
     #[test]
