@@ -148,7 +148,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         )
         val message =
             notice.ifEmpty {
-                if (expired) "Your session ended. Sign in again to check this phone’s registration."
+                if (expired) "Your session ended. Sign in again to check this device’s registration."
                 else ""
             }
         if (message.isNotEmpty()) {
@@ -166,7 +166,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             body.addView(column().apply {
                 gravity = Gravity.CENTER
                 addView(label(
-                    "Connect your phone and Mac from anywhere with Koel Cloud.",
+                    "Connect your devices from anywhere with Koel Cloud.",
                     16f,
                     brand.soft,
                 ).apply {
@@ -310,7 +310,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
     private fun detail(device: JSONObject, own: Boolean = false): String {
         val seen = device.optLong("seen") * 1000
         return listOfNotNull(
-                if (device.optString("role") == "host") "Mac" else "Phone",
+                if (device.optString("role") == "host") "Desktop" else "Mobile",
                 if (own && !device.optBoolean("revoked")) "Registered" else null,
                 when {
                     device.optBoolean("revoked") -> "Revoked"
@@ -346,7 +346,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         }
         if (revoked) {
             page.gap(7)
-            caption("Create a new account key, register it, and ask your Mac to approve it.")
+            caption("Create a new account key, register it, and request pairing approval again.")
             action("Create new account key", primary = true, enabled = !offline) {
                 AlertDialog.Builder(host)
                     .setMessage(
@@ -369,9 +369,9 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                     .show()
             }
         } else if (own == null) {
-            caption("Phone · Unregistered")
-            val name = field("Device name", prefs.getString("name", "Android phone")!!)
-            action("Register this phone", primary = true, enabled = !offline) {
+            caption("This device is unregistered")
+            val name = field("Device name", prefs.getString("name", "This device")!!)
+            action("Register this device", primary = true, enabled = !offline) {
                 val value = name.text.toString().trim()
                 task("Registering…") {
                     register(value)
@@ -379,7 +379,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                 }
             }
         } else if (!prefs.getBoolean("registered", false)) {
-            action("Verify this phone", primary = true, enabled = !offline) {
+            action("Verify this device", primary = true, enabled = !offline) {
                 task("Verifying…") {
                     register(own.getString("name"))
                     refresh()

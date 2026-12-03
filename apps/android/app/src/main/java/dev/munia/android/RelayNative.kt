@@ -52,14 +52,14 @@ internal enum class RelayFailure(val kind: String) {
     BAD_RESPONSE("bad-response"), NETWORK("network"), UNAVAILABLE("unavailable"), OTHER("other");
 
     fun title(): String = when (this) {
-        NOT_APPROVED -> "This phone isn't approved yet"
-        UNREACHABLE -> "Can't reach the Mac"
-        TIMEOUT -> "The Mac didn't answer in time"
-        BUSY -> "The Mac is busy"
+        NOT_APPROVED -> "This device isn't approved yet"
+        UNREACHABLE -> "Can't reach the other device"
+        TIMEOUT -> "The other device didn't answer in time"
+        BUSY -> "The other device is busy"
         TOO_LARGE -> "Recording too large for Relay"
-        HOST_FAILED -> "The Mac couldn't transcribe this"
+        HOST_FAILED -> "The other device couldn't transcribe this"
         INVALID_PAIRING -> "Pairing details are invalid"
-        BAD_RESPONSE -> "Unreadable reply from the Mac"
+        BAD_RESPONSE -> "Unreadable reply from the other device"
         NETWORK -> "The connection dropped"
         UNAVAILABLE -> "Relay isn't available on this device"
         OTHER -> "Relay failed"
@@ -67,26 +67,26 @@ internal enum class RelayFailure(val kind: String) {
 
     fun advice(context: android.content.Context, device: RelayDevice): String {
         if (BuildConfig.DEBUG && device.locator.startsWith("https://")) {
-            return if (hostMayReturn) "Check that the Mac is running. Open Account to check this phone’s registration."
-            else "Open Account to check this phone’s registration and the Mac’s pairing decision."
+            return if (hostMayReturn) "Check that the other device is running. Open Account to check this device’s registration."
+            else "Open Account to check this device’s registration and pairing status."
         }
         if (this != UNREACHABLE && this != TIMEOUT && this != NETWORK) return advice(device.locator)
         val state = TailnetState.detect(context)
         return listOfNotNull(state.hint, RESCAN_TAILNET.takeUnless { device.hasTailnet },
-            "Check that Munia Relay is running on the Mac.").joinToString(" ")
+            "Check that Munia Relay is running on the other device.").joinToString(" ")
     }
 
     fun advice(locator: String): String = when (this) {
-        NOT_APPROVED -> "Scan the Mac's current Relay code to request approval, or approve this phone's Endpoint ID under Advanced."
-        UNREACHABLE -> "Check that the phone and Mac are on the same Wi-Fi or both on Tailscale, and that Munia Relay is running at $locator."
-        TIMEOUT -> "Check that the phone and Mac are on the same Wi-Fi or both on Tailscale, and that Munia Relay is running at $locator, then try again."
-        BUSY -> "Another device is using the Mac. Try again shortly."
+        NOT_APPROVED -> "Scan or paste the other device’s current pairing code. For a version 1 code, approve this device’s Endpoint ID on the other device."
+        UNREACHABLE -> "Check that both devices are on the same Wi-Fi or both on Tailscale, and that Munia Relay is running at $locator."
+        TIMEOUT -> "Check that both devices are on the same Wi-Fi or both on Tailscale, and that Munia Relay is running at $locator, then try again."
+        BUSY -> "Relay is busy. Try again shortly."
         TOO_LARGE -> "Nothing was sent. Record a shorter take."
         HOST_FAILED -> "Nothing was inserted. Try again."
-        INVALID_PAIRING -> "Scan the code on the Mac's Relay page again."
+        INVALID_PAIRING -> "Use the current pairing code from the other device’s Relay page."
         BAD_RESPONSE -> "Nothing was inserted."
         NETWORK -> "Try again."
-        UNAVAILABLE -> "This build supports 64-bit ARM phones."
+        UNAVAILABLE -> "This build supports 64-bit ARM devices."
         OTHER -> "Try again."
     }
 

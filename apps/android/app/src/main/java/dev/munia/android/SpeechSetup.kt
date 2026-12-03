@@ -13,8 +13,8 @@ import java.security.SecureRandom
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 
 internal enum class SpeechBackend(val title: String, val unavailable: String) {
-    LOCAL("On-device Whisper", "Speech isn't set up. Pair your Mac in Settings › Speech setup to get text."),
-    RELAY("Relay devices", "Dictate sends speech to the paired Mac.");
+    LOCAL("On-device Whisper", "Speech isn't set up. Pair your other device in Settings › Speech setup to get text."),
+    RELAY("Relay devices", "Dictate sends speech to the paired device.");
 
 }
 
@@ -109,40 +109,50 @@ internal class RelayPairingPayload(val device: RelayDevice, token: ByteArray?) {
         private val address = Regex("([0-9]{1,3})\\.([0-9]{1,3})\\.([0-9]{1,3})\\.([0-9]{1,3}):([0-9]{1,5})")
         private val base64Url = Regex("[A-Za-z0-9_-]+")
 
-        fun parse(text: String): RelayPairingPayload {
+        fun parse(text: String, preferredLocator: String? = null): RelayPairingPayload {
             require(text.length <= MAX_RELAY_JSON_LENGTH) { "Desktop pairing data is too long." }
             val extraLocators = mutableListOf<String>()
             val data = try {
                 readPairingFields(text, extraLocators)
             } catch (error: Exception) {
                 if (error !is IOException && error !is IllegalStateException) throw error
-                throw IllegalArgumentException("Use pairing details copied from Munia Desktop.")
+                throw IllegalArgumentException("Paste the pairing code copied from Relay on the other device.")
             }
-            return fromFields(data, extraLocators)
+            return fromFields(data, extraLocators, preferredLocator)
         }
 
         /** Validates fields already read from JSON; separate so it runs in JVM unit tests. */
-        internal fun fromFields(data: Map<String, String>, extraLocators: List<String> = emptyList()): RelayPairingPayload {
+        internal fun fromFields(
+            data: Map<String, String>,
+            extraLocators: List<String> = emptyList(),
+            preferredLocator: String? = null,
+        ): RelayPairingPayload {
             val version = data["version"]
             require((version == "1" || version == "2") && data["transport"] == "lan") {
                 "This build accepts version 1 or 2 LAN pairing data."
             }
-            val locator = canonicalLocator(data["locator"].orEmpty())
-            val extras = extraLocators.map(::canonicalLocator).distinct().filter { it != locator }
+            val locators = (listOf(data["locator"].orEmpty()) + extraLocators)
+                .map(::canonicalLocator).distinct()
+            val preferred = preferredLocator?.takeIf(String::isNotBlank)?.let(::canonicalLocator)
+            require(preferred == null || preferred in locators) {
+                "Enter an address from the pairing code, or leave the address blank."
+            }
+            val locator = preferred ?: locators.first()
+            val extras = locators.filter { it != locator }
             val endpointId = data["hostEndpointId"].orEmpty()
-            require(pin.matches(endpointId)) { "The desktop Endpoint ID must contain 64 hexadecimal characters." }
+            require(pin.matches(endpointId)) { "The other device’s Endpoint ID must contain 64 hexadecimal characters." }
             val hostName = data["hostName"]?.trim()?.also {
-                require(it.length in 1..MAX_HOST_NAME && it.none(Char::isISOControl)) { "The Mac's name is invalid." }
+                require(it.length in 1..MAX_HOST_NAME && it.none(Char::isISOControl)) { "The device name is invalid." }
             }
             val token = if (version == "2") {
-                require(hostName != null) { "This pairing code is missing the Mac's name." }
+                require(hostName != null) { "This pairing code is missing the device name." }
                 val encoded = data["pairingToken"].orEmpty()
                 val bytes = encoded.takeIf { it.length == TOKEN_CHARS && base64Url.matches(it) }?.let {
                     runCatching { Base64.getUrlDecoder().decode(it) }.getOrNull()
                 }
                 // Canonical only, so re-encoding reproduces the exact string the Host issued.
                 require(bytes != null && bytes.size == TOKEN_BYTES && encodeToken(bytes) == encoded) {
-                    "This pairing code is invalid. Show a new code on your Mac."
+                    "This pairing code is invalid. Show a new code on the other device."
                 }
                 bytes
             } else null
@@ -208,7 +218,7 @@ internal object PhoneIdentity {
         val file = AtomicFile(File(context.noBackupFilesDir, "relay-ed25519"))
         if (file.baseFile.exists()) {
             val seed = file.readFully()
-            check(seed.size == Ed25519PrivateKeyParameters.KEY_SIZE) { "The stored phone identity is incomplete." }
+            check(seed.size == Ed25519PrivateKeyParameters.KEY_SIZE) { "This device’s saved identity is incomplete." }
             return seed
         }
         return Ed25519PrivateKeyParameters(SecureRandom()).encoded.also { writeSeed(file, it) }
@@ -222,7 +232,7 @@ internal object PhoneIdentity {
         val seed = seed(context)
         val id = Ed25519PrivateKeyParameters(seed).generatePublicKey().encoded.hex()
         if (RelayNative.available) {
-            check(RelayNative.endpointId(seed) == id) { "The phone identity does not match the Relay bridge." }
+            check(RelayNative.endpointId(seed) == id) { "This device’s identity does not match the Relay bridge." }
         }
         return id
     }
