@@ -74,6 +74,28 @@ it('keeps the local Mac and inactive devices out of the active peer list', async
   expect(screen.getByText('Old phone')).toBeVisible()
 })
 
+it.each([null, 'https://127.0.0.1:8443'])(
+  'registers using the saved relay or its hosted default (%s)',
+  async (override) => {
+    localStorage.setItem('account-user', 'demo')
+    if (override) localStorage.setItem('account-relay', override)
+    vi.mocked(invoke).mockResolvedValue({ endpoint: 'self', devices: [] })
+    render(<AccountPage />)
+    fireEvent.click(screen.getByText('Advanced'))
+    fireEvent.change(screen.getByLabelText('Relay URL'), {
+      target: { value: 'https://unsaved.example' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Register this Mac' }))
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('cloud_account', {
+        api: 'https://api-dev.koelony.com',
+        action: 'register',
+        fields: { name: 'My Mac', relay: override ?? 'https://relay-dev.koelony.com' },
+      }),
+    )
+  },
+)
+
 it('renames the local Mac without registering it again', async () => {
   localStorage.setItem('account-user', 'demo')
   localStorage.setItem('account-host', 'self')
@@ -144,6 +166,9 @@ it('registers then signs in through the saved API override', async () => {
   render(<AccountPage />)
   fireEvent.click(screen.getByText('Advanced'))
   expect(screen.getByLabelText('API URL')).toHaveValue('https://api-dev.koelony.com')
+  expect(screen.getByLabelText('Relay URL')).toHaveValue('https://relay-dev.koelony.com')
+  const relay = 'https://127.0.0.1:8443'
+  fireEvent.change(screen.getByLabelText('Relay URL'), { target: { value: relay } })
   fireEvent.change(screen.getByLabelText('API URL'), { target: { value: api } })
   fireEvent.click(screen.getByRole('button', { name: 'Save URLs' }))
   await waitFor(() => expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled())
@@ -151,6 +176,7 @@ it('registers then signs in through the saved API override', async () => {
   fillAuth('demo_1-a', 'a'.repeat(12), ' fixture ')
   fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
   await screen.findByText('Signed in as demo_1-a')
+  expect(localStorage.getItem('account-relay')).toBe(relay)
   expect(invoke).toHaveBeenNthCalledWith(1, 'cloud_account', {
     api,
     action: 'createAccount',

@@ -520,7 +520,9 @@ async fn run(
         }
         "register" => {
             let name = fields["name"].as_str().context("Missing name")?;
-            let relay_url = fields["relay"].as_str().unwrap_or("https://127.0.0.1:8443");
+            let relay_url = fields["relay"]
+                .as_str()
+                .unwrap_or("https://relay-dev.koelony.com");
             let key = identity(relay, &relay.runtime.lock().await.settings)?;
             let session = client
                 .rpc("AuthService/GetSession", json!({}), true)

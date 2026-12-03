@@ -4,6 +4,10 @@ export function accountOrigin(): string {
   return localStorage.getItem('account-api') || 'https://api-dev.koelony.com'
 }
 
+export function accountRelayUrl(): string {
+  return localStorage.getItem('account-relay') || 'https://relay-dev.koelony.com'
+}
+
 export function accountRpc<T>(action: string, fields: Record<string, string> = {}) {
   return invoke<T>('cloud_account', { api: accountOrigin(), action, fields })
 }
