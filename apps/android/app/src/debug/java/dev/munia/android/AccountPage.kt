@@ -525,16 +525,6 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
     }
 
     private fun pairingStatus() {
-        if (prefs.contains("approved-host"))
-            page.addView(
-                Switch(this).apply {
-                    text = "Force relay"
-                    isChecked = prefs.getBoolean("force", false)
-                    setOnCheckedChangeListener { _, checked ->
-                        prefs.edit().putBoolean("force", checked).apply()
-                    }
-                }
-            )
         prefs
             .getString("decision", null)
             ?.takeIf { it != "pending" }
