@@ -18,6 +18,9 @@ internal class BottomNavigation(
     selected: Screen,
     onSelect: (Screen) -> Unit,
 ) : LinearLayout(context) {
+    private var accountTab: View? = null
+    private var accountDot: View? = null
+
     init {
         val colors = context.brand
         orientation = VERTICAL
@@ -55,10 +58,28 @@ internal class BottomNavigation(
                             imageTintList = ColorStateList.valueOf(ink)
                             inaccessibleDecoration()
                         }, FrameLayout.LayoutParams(context.dp(30), context.dp(30), Gravity.CENTER))
+                        if (tab == Screen.ACCOUNT) {
+                            accountDot = View(context).apply {
+                                background = context.rounded(colors.warning, 5)
+                                visibility = GONE
+                                inaccessibleDecoration()
+                            }.also { dot ->
+                                addView(dot, FrameLayout.LayoutParams(context.dp(7), context.dp(7), Gravity.TOP or Gravity.END).apply {
+                                    topMargin = context.dp(1)
+                                    marginEnd = context.dp(1)
+                                })
+                            }
+                        }
                     }, LayoutParams(context.dp(42), context.dp(36)))
+                    if (tab == Screen.ACCOUNT) accountTab = this
                 })
             }
         }, LayoutParams(-1, -2))
+    }
+
+    fun showAccountAttention(needsSignIn: Boolean) {
+        accountDot?.visibility = if (needsSignIn) VISIBLE else GONE
+        accountTab?.stateDescription = if (needsSignIn) "Sign in again" else null
     }
 
     private fun divider(context: Context) = View(context).apply {
