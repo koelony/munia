@@ -36,8 +36,8 @@ repeat an entry unless its "Reopen when" conditions are met.
 
 - Everything must be free and open source. No paid APIs or cloud STT/LLM by default; a cloud
   service is used only when the user opts in with their own key (plan `qwen-cloud-speech`).
-- Must be reliable and safe: no telemetry, no cloud sign-in, audio stays on the user's machines
-  unless they choose such a service.
+- Sign-in is never required. Koel Cloud is optional, and Munia must work without an account.
+- Must be reliable and safe: no telemetry. Audio stays on the user's devices unless they choose a service.
 - Updates (plan `auto-update`): the update check fetches only `latest.json` from GitHub Releases
   (on by default, off in Settings → System → Updates) and sends nothing about the user.
 - "No history" is about content: Munia never stores what the user said (audio, transcripts,
