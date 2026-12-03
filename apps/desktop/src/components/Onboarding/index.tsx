@@ -16,7 +16,7 @@ import { OnboardingLayout } from './OnboardingLayout'
 import { WelcomeStep } from './WelcomeStep'
 import { MicrophoneStep } from './MicrophoneStep'
 import { LanguagesStep } from './LanguagesStep'
-import { KoelCloudStep } from './KoelCloudStep'
+import { KoelCloudStep, RelayHostPicker } from './KoelCloudStep'
 import { useOnboardingRelay, type RelayHostChoice } from './useOnboardingRelay'
 import { SttSetupStep } from './SttSetupStep'
 import { LlmSetupStep } from './LlmSetupStep'
@@ -75,6 +75,7 @@ export function Onboarding() {
   const relayStep = step === KOEL_CLOUD_STEP || step === SPEECH_STEP
   const relay = useOnboardingRelay(cloudAvailable && relayStep)
   const [relayChoice, setRelayChoice] = useState<RelayHostChoice | null>(null)
+  const [speechRelayTab, setSpeechRelayTab] = useState(false)
   const cloudApplying = useRef(false)
   const [applying, setApplying] = useState(false)
   const [cloudError, setCloudError] = useState('')
@@ -138,7 +139,7 @@ export function Onboarding() {
       case LANGUAGES_STEP:
         return true // the standard models work without a choice
       case SPEECH_STEP:
-        return speechReady
+        return !applying && (speechRelayTab ? Boolean(relayChoice) && !relay.busy : speechReady)
       case AI_STEP:
         return aiReady
       case WEB_SEARCH_STEP:
@@ -242,9 +243,27 @@ export function Onboarding() {
     try {
       relay.saveName()
       await restoreLocalSpeech()
+      setSpeechRelayTab(false)
       await goTo(SPEECH_STEP)
     } catch {
       setCloudError('Could not restore the previous speech setting. Try again.')
+    } finally {
+      cloudApplying.current = false
+      setApplying(false)
+    }
+  }
+
+  const changeSpeechTab = async (useRelay: boolean) => {
+    if (useRelay) {
+      setSpeechRelayTab(true)
+      return
+    }
+    relay.cancel()
+    cloudApplying.current = true
+    setApplying(true)
+    try {
+      await restoreLocalSpeech()
+      setSpeechRelayTab(false)
     } finally {
       cloudApplying.current = false
       setApplying(false)
@@ -389,7 +408,27 @@ export function Onboarding() {
               onContinue={skipCloud}
             />
           )}
-          {step === SPEECH_STEP && <SttSetupStep onSkip={() => goTo(AI_STEP)} />}
+          {step === SPEECH_STEP && (
+            <SttSetupStep
+              onSkip={() => goTo(AI_STEP)}
+              relayPanel={
+                relay.signedIn && (relay.hosts.length > 0 || relayChoice) ? (
+                  <div className="cloud-content space-y-3">
+                    <RelayHostPicker
+                      relay={relay}
+                      selected={relayChoice}
+                      applying={applying}
+                      actionLabel="Use for speech"
+                      onUseSpeech={useRelaySpeech}
+                    />
+                  </div>
+                ) : undefined
+              }
+              relaySelected={speechRelayTab}
+              relayApplying={applying}
+              onRelayTabChange={changeSpeechTab}
+            />
+          )}
           {step === AI_STEP && <LlmSetupStep onSkip={() => goTo(WEB_SEARCH_STEP)} />}
           {step === WEB_SEARCH_STEP && <WebSearchStep onSkip={leaveSetupSteps} />}
           {page?.kind === 'setup' && <ShortcutSetupPage role={page.role} />}
