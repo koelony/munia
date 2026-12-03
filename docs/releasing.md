@@ -35,9 +35,19 @@ a **draft** release. Nothing is public until you publish the draft by hand.
 |---|---|
 | `Munia_X.Y.Z_aarch64.dmg` | Disk image with the app, for Macs with Apple Silicon |
 | `Munia_X.Y.Z_aarch64.zip` | The same app bundle, zipped with `ditto` |
-| `SHA256SUMS.txt` | SHA-256 of the DMG and the ZIP |
+| `Munia_X.Y.Z_aarch64.app.tar.gz` and `.sig` | macOS updater archive and detached signature |
+| `Munia-X.Y.Z-windows-x64.zip` | Portable Windows x64 app with llama-server, DLLs and notices. Extract the whole folder and replace it manually to update. |
+| `Munia_X.Y.Z_x64-setup.exe` and `.sig` | NSIS installer with the same runtime and a Tauri updater signature |
+| `latest.json` | Package URLs and signatures for Apple Silicon and Windows x64 |
+| `SHA256SUMS.txt` | SHA-256 of every other release asset |
 
-The workflow runs from `apps/desktop/` on a `macos-15` runner (Apple Silicon). Run the app
+Windows uses the Windows desktop workflow's Visual Studio x64 shell, Ninja and pinned Vulkan SDK.
+The installer and portable build lack Authenticode signatures. Microsoft Defender SmartScreen may
+show an unknown-publisher warning. The updater signature authenticates the installer to Munia.
+An installed copy offers the update and waits for the user to start setup, which closes the running app.
+The final job waits for both builds, combines their updater metadata and creates a single draft on a tag.
+
+The macOS job runs from `apps/desktop/` on a `macos-15` runner (Apple Silicon). Run the app
 commands in this guide from `apps/desktop/` unless indicated otherwise. The workflow builds
 `llama-server`
 (`npm run build:llama-server`), then the app with the same bundle config as `npm run build:app`,
@@ -125,17 +135,17 @@ to this manifest. Those clients can verify new Mac updates with the same public 
 ## Dry run
 
 Actions → **Release** → **Run workflow** builds the same files from the chosen branch (for
-example `release/X.Y`) without a tag. The workflow uploads `apps/desktop/dist-release/` as a
+example `release/X.Y`) without a tag. The workflow collects both platforms, the manifest, checksums and notes in a
 seven-day artifact and skips the release step.
 Use it to check the pipeline before the first real tag.
 
 ## Checksums
 
-The workflow runs `shasum -a 256` over the DMG and the ZIP and writes `SHA256SUMS.txt`. Users check
-a download with:
+The workflow runs `sha256sum` over both platforms’ release files and writes `SHA256SUMS.txt`.
+To check an individual download on macOS, place the checksum file beside it and run
 
 ```sh
-shasum -a 256 -c SHA256SUMS.txt
+shasum -a 256 -c SHA256SUMS.txt --ignore-missing
 ```
 
 ## Signing

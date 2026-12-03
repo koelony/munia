@@ -125,73 +125,109 @@ fn tray_language(app: &tauri::AppHandle) -> String {
         .unwrap_or_else(|| "en".to_string())
 }
 
+/// Menu contents before Tauri creates platform menu objects.
+#[derive(Debug, PartialEq)]
+enum TrayItem {
+    Action(&'static str, String),
+    Check(&'static str, &'static str, bool),
+    Separator,
+}
+
+fn tray_items(lang: &str, recording: bool, visible: bool, hands_free: bool) -> [TrayItem; 9] {
+    use TrayItem::*;
+    let labels = get_tray_labels(lang);
+    [
+        Action(
+            "show_hide",
+            if visible {
+                labels.hide_window
+            } else {
+                labels.show_window
+            }
+            .into(),
+        ),
+        Separator,
+        Action(
+            "record",
+            if recording {
+                labels.stop_recording
+            } else {
+                labels.start_recording
+            }
+            .into(),
+        ),
+        Check("hands_free", labels.hands_free, hands_free),
+        Separator,
+        Action("settings", labels.settings.into()),
+        Separator,
+        Action("about", labels.about.replace("{app}", crate::APP_NAME)),
+        Action("quit", labels.quit.into()),
+    ]
+}
+
 /// Build (or rebuild) the system tray menu based on current state.
 pub fn build_tray_menu(
     app: &tauri::AppHandle,
     is_recording: bool,
     window_visible: bool,
 ) -> Result<Menu<tauri::Wry>, Box<dyn std::error::Error>> {
-    let lang = tray_language(app);
-    let labels = get_tray_labels(&lang);
-
-    let show_hide = MenuItem::with_id(
-        app,
-        "show_hide",
-        if window_visible {
-            labels.hide_window
-        } else {
-            labels.show_window
-        },
-        true,
-        None::<&str>,
-    )?;
-    let sep1 = PredefinedMenuItem::separator(app)?;
-    let record = MenuItem::with_id(
-        app,
-        "record",
-        if is_recording {
-            labels.stop_recording
-        } else {
-            labels.start_recording
-        },
-        true,
-        None::<&str>,
-    )?;
-    let hands_free = CheckMenuItem::with_id(
-        app,
-        "hands_free",
-        labels.hands_free,
-        true,
+    let items = tray_items(
+        &tray_language(app),
+        is_recording,
+        window_visible,
         hands_free_enabled(app),
-        None::<&str>,
-    )?;
-    let sep2 = PredefinedMenuItem::separator(app)?;
-    let settings = MenuItem::with_id(app, "settings", labels.settings, true, None::<&str>)?;
-    let sep3 = PredefinedMenuItem::separator(app)?;
-    let about = MenuItem::with_id(
-        app,
-        "about",
-        labels.about.replace("{app}", crate::APP_NAME),
-        true,
-        None::<&str>,
-    )?;
-    let quit = MenuItem::with_id(app, "quit", labels.quit, true, None::<&str>)?;
+    );
+    build_menu_from_items(app, items)
+}
 
-    let menu = Menu::with_items(
-        app,
-        &[
-            &show_hide,
-            &sep1,
-            &record,
-            &hands_free,
-            &sep2,
-            &settings,
-            &sep3,
-            &about,
-            &quit,
-        ],
-    )?;
+fn build_menu_from_items<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    items: [TrayItem; 9],
+) -> Result<Menu<R>, Box<dyn std::error::Error>> {
+    let menu = Menu::new(app)?;
+    for item in items {
+        match item {
+            TrayItem::Action(id, label) => {
+                menu.append(&MenuItem::with_id(app, id, label, true, None::<&str>)?)?
+            }
+            TrayItem::Check(id, label, checked) => menu.append(&CheckMenuItem::with_id(
+                app,
+                id,
+                label,
+                true,
+                checked,
+                None::<&str>,
+            )?)?,
+            TrayItem::Separator => menu.append(&PredefinedMenuItem::separator(app)?)?,
+        }
+    }
     Ok(menu)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MenuAction {
+    Hide,
+    Show,
+    Focus,
+    Refresh,
+    Emit(&'static str),
+    ToggleRecording,
+    ToggleHandsFree,
+    Quit,
+}
+
+pub(crate) fn menu_actions(id: &str, visible: impl FnOnce() -> bool) -> &'static [MenuAction] {
+    use MenuAction::*;
+    match id {
+        "show_hide" if visible() => &[Hide, Refresh],
+        "show_hide" => &[Show, Focus, Refresh],
+        "settings" => &[Emit("tray:settings"), Show, Focus, Refresh],
+        "about" => &[Emit("tray:about"), Show, Focus, Refresh],
+        "record" => &[ToggleRecording],
+        "hands_free" => &[ToggleHandsFree],
+        "quit" => &[Quit],
+        _ => &[],
+    }
 }
 
 /// Rebuild the tray menu and update tooltip based on pipeline state.
@@ -218,6 +254,49 @@ pub fn refresh_tray(app: &tauri::AppHandle) {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn menu_bar_items_track_the_window_recorder_and_hands_free_listener() {
+        use TrayItem::*;
+        for visible in [false, true] {
+            for recording in [false, true] {
+                for listening in [false, true] {
+                    let items = tray_items("en", recording, visible, listening);
+                    assert_eq!(
+                        items,
+                        [
+                            Action(
+                                "show_hide",
+                                if visible {
+                                    "Hide Window"
+                                } else {
+                                    "Show Window"
+                                }
+                                .into()
+                            ),
+                            Separator,
+                            Action(
+                                "record",
+                                if recording {
+                                    "Stop Recording"
+                                } else {
+                                    "Start Recording"
+                                }
+                                .into()
+                            ),
+                            Check("hands_free", "Hands-free Mode", listening),
+                            Separator,
+                            Action("settings", "Settings".into()),
+                            Separator,
+                            Action("about", format!("About {}", crate::APP_NAME)),
+                            Action("quit", "Quit".into()),
+                        ]
+                    );
+                }
+            }
+        }
+    }
+
     /// The idle capsule is always hidden, so everything its right-click menu offers
     /// (open the main window, Settings, quit) must be in the tray menu too.
     #[test]
@@ -231,3 +310,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(all(test, target_os = "windows"))]
+mod windows_menu_tests;

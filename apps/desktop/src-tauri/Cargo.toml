@@ -66,6 +66,7 @@ fs4 = { version = "0.13", features = ["sync"] }
 zip = { version = "4", default-features = false, features = ["deflate-flate2"] }
 # Plan `preset-sharing`: native save and open dialogs for preset Export and Import, called from Rust.
 tauri-plugin-dialog = "2"
+yaocc = { git = "https://github.com/koelony/yaocc", rev = "d9f4676f2a2d0bb12fe7723704386103c9da24d4", features = ["bundled"] }
 ferrous-opencc = { version = "0.4", default-features = false, features = ["s2t-conversion", "t2s-conversion"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
@@ -123,6 +124,8 @@ flate2 = "1"
 plist = "1"
 tar = "0.4"
 tauri = { version = "=2.11.2", features = ["test"] }
+tempfile = "3"
+wiremock = "0.6"
 
 [profile.release]
 codegen-units = 1

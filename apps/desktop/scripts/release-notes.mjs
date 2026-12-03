@@ -33,9 +33,9 @@ const lines = [
     ? changes.map((c) => `- ${c}`)
     : [`No What's New entry for ${version} yet (src/lib/whatsNew.ts).`]),
   '',
-  '## Install',
+  '## Install on Apple Silicon',
   '',
-  '1. Download the `.dmg` (or the `.zip`) below. It is for Macs with Apple Silicon.',
+  '1. Download the `aarch64.dmg` (or the `aarch64.zip`) below. It is for Macs with Apple Silicon.',
   `2. Open the DMG and drag ${productName} to Applications.`,
   '3. This build is not signed or notarised by Apple yet, so macOS blocks it the first time.',
   `   Right-click ${productName}.app and choose **Open** (on macOS 15 and later: System Settings →`,
@@ -47,7 +47,13 @@ const lines = [
   '',
   '4. Allow Microphone and Accessibility when asked, then follow the guided setup.',
   '',
+  '## Install on Windows x64',
+  '',
+  'Run the NSIS setup executable, or extract the complete portable ZIP and launch Munia.exe.',
+  'Windows SmartScreen may warn about an unknown publisher because these builds have no Authenticode signature.',
+  'Installed copies support signed updates. To update a portable copy, extract the new ZIP.',
+  '',
   '`SHA256SUMS.txt` lists the SHA-256 of each file. Check a download with',
-  '`shasum -a 256 -c SHA256SUMS.txt` in the folder you downloaded to.',
+  '`shasum -a 256 -c SHA256SUMS.txt --ignore-missing` in the folder you downloaded to.',
 ]
 console.log(lines.join('\n'))

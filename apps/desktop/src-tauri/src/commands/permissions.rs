@@ -232,10 +232,13 @@ mod win {
     // Shared by the level meter and every recording mode. CPAL queues WASAPI Start,
     // so its asynchronous privacy error must take precedence over a successful enqueue.
     pub(crate) struct MicrophoneAccess(Mutex<PermissionStatus>);
-    pub(crate) static MICROPHONE_ACCESS: MicrophoneAccess =
-        MicrophoneAccess(Mutex::new(PermissionStatus::NotDetermined));
+    pub(crate) static MICROPHONE_ACCESS: MicrophoneAccess = MicrophoneAccess::new();
 
     impl MicrophoneAccess {
+        pub(crate) const fn new() -> Self {
+            Self(Mutex::new(PermissionStatus::NotDetermined))
+        }
+
         pub(crate) fn start_stream(
             &self,
             play: impl FnOnce() -> Result<(), cpal::PlayStreamError>,
@@ -265,7 +268,7 @@ mod win {
             }
         }
 
-        fn status(&self, consent: PermissionStatus) -> PermissionStatus {
+        pub(crate) fn status(&self, consent: PermissionStatus) -> PermissionStatus {
             let mut observed = self.0.lock().unwrap_or_else(|e| e.into_inner());
             if consent == PermissionStatus::Denied {
                 // A live policy block supersedes older access. Re-read it on each poll so
@@ -398,7 +401,7 @@ mod win {
 }
 
 #[cfg(target_os = "windows")]
-pub(crate) use win::MICROPHONE_ACCESS;
+pub(crate) use win::{MicrophoneAccess, MICROPHONE_ACCESS};
 
 /// Current Microphone permission, without prompting.
 #[tauri::command]
