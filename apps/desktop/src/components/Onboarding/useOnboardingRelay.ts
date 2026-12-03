@@ -1,21 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   accountLabel,
+  accountOrigin,
+  accountRelayUrl,
   accountRpc,
   registeredDeviceName,
   rememberAccountDeviceName,
   savedAccountDeviceName,
   type AccountProfile,
 } from '../../lib/cloudAccount'
-import { getRelayClientStatus } from '../../lib/relayClient'
+import {
+  checkRelayClientPairing,
+  getRelayClientStatus,
+  registerRelayClient,
+  requestRelayClientPairing,
+  testRelayClientConnection,
+} from '../../lib/relayClient'
 import { useAppStore } from '../../stores/appStore'
 
-type Device = {
-  endpoint: string
-  name: string
+export type RelayHostChoice = { endpoint: string; name: string }
+
+type Device = RelayHostChoice & {
   role: string
   revoked?: boolean
   seen?: number
+  speechReady?: boolean
 }
 
 export const isDeviceOnline = (device: Device) =>
@@ -169,6 +178,56 @@ export function useOnboardingRelay(active: boolean) {
     }
   }
 
+  function useHost(
+    device: RelayHostChoice,
+    onVerified: (device: RelayHostChoice) => Promise<void>,
+  ) {
+    if (!validName) return
+    void run(async (signal) => {
+      const api = accountOrigin()
+      setNotice('Connecting…')
+      const displayName = name.trim()
+      let client = await registerRelayClient(api, displayName, accountRelayUrl())
+      if (signal.aborted) return
+      rememberAccountDeviceName(displayName)
+      setLocalDevice({ endpoint: client.clientEndpointId, name: displayName, role: 'client' })
+      if (client.approvedHostId !== device.endpoint) {
+        if (client.pendingHostId !== device.endpoint || !client.pendingPairingId) {
+          client = await requestRelayClientPairing(api, device.endpoint, device.name)
+        }
+        if (signal.aborted) return
+        setNotice(`Approve the pairing request on ${device.name}.`)
+        while (client.pendingHostId === device.endpoint && client.pendingPairingId) {
+          await new Promise<void>((resolve) => window.setTimeout(resolve, 3000))
+          if (signal.aborted) return
+          client = await checkRelayClientPairing(api)
+          if (signal.aborted) return
+        }
+      }
+      if (client.approvedHostId !== device.endpoint) {
+        setError('Pairing was not approved. Try again or continue model setup.')
+        return
+      }
+      setNotice('Checking the connection…')
+      const connection = await testRelayClientConnection(api)
+      if (signal.aborted) return
+      if (!connection.connected || connection.hostEndpointId !== device.endpoint) {
+        setError('Could not connect to the selected device.')
+        return
+      }
+      await onVerified(device)
+    })
+  }
+
+  const rows = devices
+  const hosts = rows.filter(
+    (device) =>
+      relayAvailable &&
+      device.role === 'host' &&
+      isDeviceOnline(device) &&
+      device.speechReady === true,
+  )
+
   return {
     signedIn,
     label: accountLabel(user, profile, true),
@@ -176,7 +235,8 @@ export function useOnboardingRelay(active: boolean) {
     name,
     setName,
     validName,
-    rows: devices,
+    hosts,
+    rows,
     loading,
     busy,
     notice,
@@ -184,6 +244,7 @@ export function useOnboardingRelay(active: boolean) {
     cancel,
     signIn,
     saveName,
+    useHost,
     refresh: () => setRevision((value) => value + 1),
   }
 }
