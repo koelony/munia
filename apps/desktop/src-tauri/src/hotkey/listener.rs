@@ -1796,6 +1796,51 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn tap_disabled_while_a_modifier_is_held_releases_once_and_rearms() {
+        let mut tap = TapLogic::Hotkeys(Box::new(ChordMatcher::new(vec![binding(
+            HotkeyRole::Dictation,
+            &[LEFT_COMMAND],
+        )])));
+        let press = mac(
+            MacEventKind::FlagsChanged,
+            LEFT_COMMAND,
+            native_keys::FLAG_DEVICE_LEFT_COMMAND,
+        );
+        assert_eq!(tap.process_mac_event(press).hotkey_events[0].state, Pressed);
+        assert!(tap.process_mac_event(press).hotkey_events.is_empty());
+        assert_eq!(tap.reset().hotkey_events[0].state, Released);
+        assert!(tap
+            .process_mac_event(mac(MacEventKind::FlagsChanged, LEFT_COMMAND, 0))
+            .hotkey_events
+            .is_empty());
+        assert_eq!(tap.process_mac_event(press).hotkey_events[0].state, Pressed);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn held_standalone_key_swallows_repeats_without_an_extra_recording() {
+        let mut tap = TapLogic::Hotkeys(Box::new(ChordMatcher::new(vec![binding(
+            HotkeyRole::Dictation,
+            &[END],
+        )])));
+        let press = mac(MacEventKind::KeyDown, END, 0);
+        assert_eq!(tap.process_mac_event(press).hotkey_events[0].state, Pressed);
+        let repeated = tap.process_mac_event(MacKeyEvent {
+            autorepeat: true,
+            ..press
+        });
+        assert!(repeated.swallow);
+        assert!(repeated.hotkey_events.is_empty());
+        assert_eq!(
+            tap.process_mac_event(mac(MacEventKind::KeyUp, END, 0))
+                .hotkey_events[0]
+                .state,
+            Released
+        );
+    }
+
     #[test]
     fn mac_flags_changed_uses_device_bits_for_side() {
         let right_shift_down = mac(

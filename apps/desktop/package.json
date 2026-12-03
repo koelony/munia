@@ -39,7 +39,8 @@
     "presets:check": "node ../../scripts/language-presets.mjs --check",
     "docs:cards": "node ../../scripts/docs-cards.mjs",
     "docs:check": "node ../../scripts/docs-cards.mjs --check && node ../../scripts/evals/cli.mjs check",
-    "eval": "node ../../scripts/evals/cli.mjs"
+    "eval": "node ../../scripts/evals/cli.mjs",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@tauri-apps/api": "2.11.0",
@@ -58,13 +59,16 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@lezer/rust": "^1.0.3",
     "@tailwindcss/vite": "^4.3.1",
     "@tauri-apps/cli": "2.11.2",
     "@testing-library/jest-dom": "^6.6",
     "@testing-library/react": "^16.3",
+    "@testing-library/user-event": "^14.6.14",
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^6.0.2",
+    "@vitest/coverage-v8": "4.1.8",
     "eslint": "^10.8.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.3",

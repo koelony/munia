@@ -219,6 +219,10 @@ fn type_text_sync(text: &str) -> Result<(), AppError> {
     let mut enigo = Enigo::new(&Settings::default())
         .map_err(|e| AppError::Output(format!("Failed to create Enigo: {:?}", e)))?;
 
+    type_into_keyboard(&mut enigo, text)
+}
+
+fn type_into_keyboard(enigo: &mut impl Keyboard, text: &str) -> Result<(), AppError> {
     let lines: Vec<&str> = text.split('\n').collect();
     for (i, line) in lines.iter().enumerate() {
         if !line.is_empty() {
@@ -418,5 +422,70 @@ mod tests {
     #[test]
     fn kwtype_empty_text_is_a_noop() {
         assert!(type_text_with_kwtype("").is_ok());
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod mac_insertion_tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct FocusedEditor {
+        chunks: Vec<String>,
+        keys: Vec<(Key, Direction)>,
+        contents: String,
+        fail_text: bool,
+    }
+    impl Keyboard for FocusedEditor {
+        fn fast_text(&mut self, text: &str) -> enigo::InputResult<Option<()>> {
+            if self.fail_text {
+                return Err(enigo::InputError::Simulate("no focused editor"));
+            }
+            self.contents.push_str(text);
+            self.chunks.push(text.to_owned());
+            Ok(Some(()))
+        }
+        fn key(&mut self, key: Key, direction: Direction) -> enigo::InputResult<()> {
+            self.keys.push((key, direction));
+            if key == Key::Return && direction == Direction::Click {
+                self.contents.push('\n');
+            }
+            Ok(())
+        }
+        fn raw(&mut self, _: u16, _: Direction) -> enigo::InputResult<()> {
+            panic!("unexpected raw keystroke")
+        }
+    }
+
+    #[test]
+    fn inserts_unicode_chunks_and_soft_line_breaks_into_the_focused_editor() {
+        let mut editor = FocusedEditor::default();
+        let text = format!("{}🌲\n\n樹\n", "a".repeat(TYPE_CHUNK_SIZE));
+        type_into_keyboard(&mut editor, &text).unwrap();
+        assert_eq!(editor.contents, text);
+        assert_eq!(
+            editor.chunks,
+            ["a".repeat(TYPE_CHUNK_SIZE), "🌲".into(), "樹".into()]
+        );
+        assert_eq!(
+            editor.keys,
+            [
+                (Key::Shift, Direction::Press),
+                (Key::Return, Direction::Click),
+                (Key::Shift, Direction::Release)
+            ]
+            .repeat(3)
+        );
+    }
+
+    #[test]
+    fn insertion_failure_stops_before_the_next_line() {
+        let mut editor = FocusedEditor {
+            fail_text: true,
+            ..Default::default()
+        };
+        assert!(type_into_keyboard(&mut editor, "first\nsecond").is_err());
+        assert!(editor.keys.is_empty());
+        assert!(editor.contents.is_empty());
     }
 }
