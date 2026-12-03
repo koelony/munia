@@ -207,6 +207,10 @@ fn register_configured_shortcuts_guarded(
                 role: registered.role,
                 index: registered.index,
                 chord: registered.chord.clone(),
+                release_on_key_up: crate::hotkey::windows_release_trigger(
+                    registered.role,
+                    &hotkeys.dictation_mode,
+                ),
             })
             .collect();
         let handle = app.clone();
@@ -219,8 +223,19 @@ fn register_configured_shortcuts_guarded(
             .native
             .iter()
             .all(|registered| registered.role == crate::hotkey::HotkeyRole::SwitchLanguage);
+        let recording_handle = app.clone();
+        let matcher = crate::hotkey::listener::ChordMatcher::new(native_bindings)
+            .with_recording_gate(Arc::new(move |role| {
+                crate::hotkey::role_is_recording(&recording_handle, role)
+            }));
+        #[cfg(target_os = "windows")]
+        let matcher = {
+            let cards = app.clone();
+            matcher
+                .with_escape_card_gate(Arc::new(move || crate::hotkey::escape_card_visible(&cards)))
+        };
         let installed = native_runtime.install(
-            native_bindings,
+            matcher,
             // Switch language and the Translate stop keys only listen while a Translate
             // recording runs.
             Arc::new(move || {
@@ -238,7 +253,15 @@ fn register_configured_shortcuts_guarded(
             app.try_state::<crate::speed_stats::SpeedStats>()
                 .map(|stats| crate::speed_stats::keystroke_observer(stats.inner().clone())),
             Arc::new(move |event| {
-                crate::hotkey::handle_hotkey_role_event(handle.clone(), event.role, event.state);
+                if event.stop_only {
+                    crate::hotkey::stop_ordered_recording(&handle, event.role);
+                } else {
+                    crate::hotkey::handle_hotkey_role_event(
+                        handle.clone(),
+                        event.role,
+                        event.state,
+                    );
+                }
             }),
         );
         match installed {
@@ -340,6 +363,10 @@ pub fn set_shortcut_gate(
     let previous = gate_state.set(gate.clone());
     if previous == gate {
         return Ok(());
+    }
+    #[cfg(target_os = "windows")]
+    if let Some(runtime) = app.try_state::<NativeHotkeyRuntime>() {
+        runtime.refresh_navigation_prefixes();
     }
     if let Some(pipeline) = app.try_state::<crate::pipeline::PipelineHandle>() {
         pipeline.dismiss_tutorial_selection();

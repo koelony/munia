@@ -1,7 +1,9 @@
 import { X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import appIcon from '../../../src-tauri/icons/app-icon.svg'
+import { isWindowsPlatform } from '../../stores/appStore'
 import { HomeScenery } from '../HomePage/HomeScenery'
+import { MainWindowChrome } from '../MainWindowChrome'
 import { StepIndicator } from './StepIndicator'
 
 interface Props {
@@ -48,23 +50,24 @@ export function OnboardingLayout({
 
   return (
     <div className="app-window flex h-full w-full flex-col">
-      {/* No title bar (plan `glass-main-window`): this strip drags the window. */}
-      <div className="drag-strip" data-tauri-drag-region aria-hidden="true" />
+      <MainWindowChrome onClose={handleClose} />
 
       <div className="onboarding-surface content-surface relative isolate flex min-h-0 flex-1 flex-col border-l-0">
         <HomeScenery />
         {/* Close button, above the drag strip so it stays clickable, on the same line as the
             window buttons (`trafficLightPosition` y 24 in tauri.conf.json). */}
         <div className="relative z-50 h-9 flex-none">
-          <button
-            type="button"
-            onClick={handleClose}
-            className="onboarding-close"
-            aria-label={t('onboarding.layout.close')}
-            title={t('onboarding.layout.close')}
-          >
-            <X size={14} strokeWidth={2.25} />
-          </button>
+          {!isWindowsPlatform() && (
+            <button
+              type="button"
+              onClick={handleClose}
+              className="onboarding-close"
+              aria-label={t('onboarding.layout.close')}
+              title={t('onboarding.layout.close')}
+            >
+              <X size={14} strokeWidth={2.25} />
+            </button>
+          )}
         </div>
 
         <div className="flex flex-none justify-center">

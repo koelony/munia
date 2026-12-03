@@ -56,6 +56,18 @@ fn config_patch_between(previous: &storage::AppConfig, next: &storage::AppConfig
     if previous.input_device != next.input_device {
         patch.insert("input_device".to_string(), json!(next.input_device));
     }
+    if previous.builtin_ai_backend != next.builtin_ai_backend {
+        patch.insert(
+            "builtin_ai_backend".to_string(),
+            json!(next.builtin_ai_backend),
+        );
+    }
+    if previous.builtin_speech_backend != next.builtin_speech_backend {
+        patch.insert(
+            "builtin_speech_backend".to_string(),
+            json!(next.builtin_speech_backend),
+        );
+    }
     Value::Object(patch)
 }
 
@@ -228,6 +240,10 @@ pub async fn update_config(
 ) -> Result<(), String> {
     let previous = state.load().await.map_err(|e| e.to_string())?;
     let mut config = prepare_config_for_save(config)?;
+    #[cfg(target_os = "windows")]
+    {
+        config.show_in_dock = previous.show_in_dock;
+    }
     // An edited URL, model, language or extra field makes the old Test result void.
     storage::invalidate_changed_presets(&previous, &mut config);
     let patch = config_patch_between(&previous, &config);
@@ -282,9 +298,18 @@ pub async fn update_config(
         crate::apply_dock_visibility(&app, config.show_in_dock);
     }
     // Plan `hands-free-mode`: start, restart or stop the wake-phrase listener.
-    if ["hands_free", "input_device", "max_recording_seconds"]
-        .iter()
-        .any(|key| patch.get(key).is_some())
+    crate::stt::hardware::set_speech_backend_choice(&config.builtin_speech_backend);
+    if patch.get("builtin_speech_backend").is_some() {
+        crate::stt::builtin::engine().unload();
+    }
+    if [
+        "hands_free",
+        "input_device",
+        "max_recording_seconds",
+        "builtin_speech_backend",
+    ]
+    .iter()
+    .any(|key| patch.get(key).is_some())
     {
         let hands_free_app = app.clone();
         let hands_free_config = config.clone();
@@ -520,6 +545,7 @@ mod tests {
         next.hotkeys.dictation_bindings = vec![storage::ShortcutBinding {
             primary: "F13".to_string(),
             modifiers: vec![],
+            press_order: Vec::new(),
         }];
 
         let patch = config_patch_between(&previous, &next);
@@ -630,10 +656,12 @@ mod tests {
         config.hotkeys.dictation = storage::ShortcutBinding {
             primary: ";".to_string(),
             modifiers: vec!["shift".to_string(), "control".to_string()],
+            press_order: Vec::new(),
         };
         config.hotkeys.ask = Some(storage::ShortcutBinding {
             primary: ".".to_string(),
             modifiers: vec!["control".to_string()],
+            press_order: Vec::new(),
         });
         config.hotkeys.dictation_mode = "toggle".to_string();
 

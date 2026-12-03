@@ -234,6 +234,7 @@ export type BrowserTarget = 'safari' | 'chrome' | 'edge' | 'brave' | 'arc'
 export interface ShortcutBinding {
   primary: string
   modifiers: string[]
+  pressOrder?: string[]
 }
 
 export interface HotkeyConfig {
@@ -445,6 +446,7 @@ export interface AppConfig {
   restore_clipboard_after_paste: boolean
   paste_shortcut: PasteShortcut
   windows_sendinput_newline_mode: WindowsSendInputNewlineMode
+  windows_paste_default_migrated?: boolean
   streaming_insert_enabled: boolean
   /** Plan `cursor-context`: Dictate sends the text before the cursor to polish. */
   cursor_context_enabled: boolean
@@ -474,6 +476,8 @@ export interface AppConfig {
    * about 1–2 GB more memory per extra language).
    */
   builtin_ai_language_slots: boolean
+  builtin_ai_backend?: string
+  builtin_speech_backend?: string
   /** Version of the built-in preset templates in this config (backend migration marker). */
   builtin_presets_version: number
   /** The three-shortcut tour (onboarding Dictate, Translate, Ask steps) was finished. */
@@ -985,6 +989,16 @@ export function describeHotkey(value: string | string[]): string {
  * `{modifiers: ["RightShift"], primary: "End"}` both give `["End", "RightShift"]`.
  */
 export function bindingKeyNames(binding: ShortcutBinding): string[] {
+  if (isWindowsPlatform() && binding.pressOrder?.length) return binding.pressOrder
+  // Win32 RegisterHotKey expects generic modifiers to be down before the primary key.
+  if (
+    isWindowsPlatform() &&
+    binding.modifiers.every((key) =>
+      ['Ctrl', 'Shift', 'Alt', 'Option', 'Super', 'Command'].includes(key),
+    )
+  ) {
+    return [...binding.modifiers, binding.primary]
+  }
   const rank = (key: string) => {
     const index = modifierOrder.indexOf(key)
     return index === -1 ? modifierOrder.length : index
@@ -994,15 +1008,21 @@ export function bindingKeyNames(binding: ShortcutBinding): string[] {
 
 /** A stored binding as short plain text in rank order: `End + ⇧R`. */
 export function displayBinding(binding: ShortcutBinding): string {
+  if (isWindowsPlatform() && binding.pressOrder?.length) {
+    return binding.pressOrder.map(compactKeyLabel).join(' → ')
+  }
   return displayHotkey(bindingKeyNames(binding))
 }
 
 /** A stored binding with full key names in rank order: `End + Right Shift`. */
 export function describeBinding(binding: ShortcutBinding): string {
+  if (isWindowsPlatform() && binding.pressOrder?.length) {
+    return binding.pressOrder.map(fullKeyLabel).join(' → ')
+  }
   return describeHotkey(bindingKeyNames(binding))
 }
 
-export function bindingFromHotkey(value: string): ShortcutBinding | null {
+export function bindingFromHotkey(value: string, pressOrder?: string[]): ShortcutBinding | null {
   const parts = value
     .split('+')
     .map((part) => part.trim())
@@ -1024,7 +1044,15 @@ export function bindingFromHotkey(value: string): ShortcutBinding | null {
   }
 
   modifiers.sort((a, b) => modifierOrder.indexOf(a) - modifierOrder.indexOf(b))
-  return { primary, modifiers }
+  if (!pressOrder?.length) return { primary, modifiers }
+  const keys = [...modifiers, primary]
+  const ordered = pressOrder.map((key) =>
+    keys.find((candidate) => bindingKeyIdentity(candidate) === bindingKeyIdentity(key)),
+  )
+  if (ordered.length !== keys.length || new Set(ordered).size !== keys.length) return null
+  const validOrder = ordered.filter((key) => key !== undefined)
+  if (validOrder.length !== ordered.length || validOrder.length < 2) return null
+  return { primary, modifiers, pressOrder: validOrder }
 }
 
 export function hotkeyFromBinding(binding: ShortcutBinding): string {
@@ -1035,20 +1063,37 @@ const MAX_HOTKEY_BINDINGS_PER_ROLE = 3
 
 function normalizeBinding(binding: ShortcutBinding | null | undefined): ShortcutBinding | null {
   if (!binding) return null
-  return bindingFromHotkey(hotkeyFromBinding(binding))
+  return bindingFromHotkey(hotkeyFromBinding(binding), binding.pressOrder)
+}
+
+function bindingKeyIdentity(key: string): string {
+  if (key === 'Option') return 'Alt'
+  if (key === 'Command' || key === 'Meta') return 'Super'
+  return key
 }
 
 /**
- * Identity for duplicate and conflict checks: the unordered set of keys, with Option/Alt and
- * Command/Super treated as one key. Matches `shortcut_binding_identity` in Rust.
+ * Identity for duplicate checks, preserving explicit press order when present.
+ * Option/Alt and Command/Super are aliases.
  */
 export function hotkeyBindingIdentity(binding: ShortcutBinding): string {
-  const modifiers = binding.modifiers.map((modifier) => {
-    if (modifier === 'Option') return 'Alt'
-    if (modifier === 'Command') return 'Super'
-    return modifier
-  })
-  return [...modifiers, binding.primary].sort().join('+')
+  if (binding.pressOrder?.length) return binding.pressOrder.map(bindingKeyIdentity).join('>')
+  return [...binding.modifiers, binding.primary].map(bindingKeyIdentity).sort().join('+')
+}
+
+export function shortcutBindingsConflict(left: ShortcutBinding, right: ShortcutBinding): boolean {
+  const ordered = left.pressOrder?.length ? left : right
+  const legacy = ordered === left ? right : left
+  if (!ordered.pressOrder?.length || legacy.pressOrder?.length || !isWindowsPlatform()) {
+    return hotkeyBindingIdentity(left) === hotkeyBindingIdentity(right)
+  }
+  const sameKeys =
+    hotkeyBindingIdentity({ ...ordered, pressOrder: undefined }) === hotkeyBindingIdentity(legacy)
+  if (!sameKeys) return false
+  const generic = legacy.modifiers.every((key) =>
+    ['Ctrl', 'Shift', 'Alt', 'Super'].includes(bindingKeyIdentity(key)),
+  )
+  return !generic || ordered.pressOrder[ordered.pressOrder.length - 1] === legacy.primary
 }
 
 function normalizeBindingList(bindings: ShortcutBinding[] | null | undefined): ShortcutBinding[] {
@@ -1269,8 +1314,14 @@ function syncHotkeyConfig(previous: AppConfig, partial: Partial<AppConfig>): App
     }
     return syncTypedHotkeysToLegacy({ ...merged, hotkeys })
   }
-  if ('hotkey' in partial || 'ask_hotkey' in partial || 'hotkey_mode' in partial) {
+  if ('hotkey' in partial || 'ask_hotkey' in partial) {
     return syncLegacyHotkeysToTyped(merged)
+  }
+  if ('hotkey_mode' in partial && merged.hotkeys) {
+    return syncTypedHotkeysToLegacy({
+      ...merged,
+      hotkeys: { ...merged.hotkeys, dictationMode: merged.hotkey_mode },
+    })
   }
   return merged.hotkeys ? merged : syncLegacyHotkeysToTyped(merged)
 }
@@ -1319,11 +1370,12 @@ const defaultConfig: AppConfig = {
     dictationMode: defaultDictationHotkeyMode(),
     switchLanguage: bindingFromHotkey(DEFAULT_SWITCH_LANGUAGE_HOTKEY),
   },
-  output_mode: 'keyboard',
-  insertion_strategy: 'auto',
+  output_mode: isWindowsPlatform() ? 'clipboard' : 'keyboard',
+  insertion_strategy: isWindowsPlatform() ? 'clipboardPaste' : 'auto',
   restore_clipboard_after_paste: true,
   paste_shortcut: 'ctrlV',
   windows_sendinput_newline_mode: 'enter',
+  windows_paste_default_migrated: isWindowsPlatform(),
   streaming_insert_enabled: false,
   cursor_context_enabled: false,
   theme: 'system',
@@ -1341,6 +1393,8 @@ const defaultConfig: AppConfig = {
   auto_update: true,
   hands_free: { enabled: false, wake_name: 'Sam', sensitivity: 'normal', action: 'dictate' },
   builtin_ai_language_slots: true,
+  builtin_ai_backend: 'auto',
+  builtin_speech_backend: 'auto',
   builtin_presets_version: 1,
   shortcut_tour_completed: false,
   shortcut_tour_prompt_dismissed: false,

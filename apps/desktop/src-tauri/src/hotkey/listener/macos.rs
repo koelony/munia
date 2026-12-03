@@ -93,7 +93,7 @@ fn modifier_mismatches(held: &[u16], flags: u64) -> Vec<(u16, bool)> {
 
 /// What the tap is doing: matching configured shortcuts, or capturing a new one.
 pub enum TapLogic {
-    Hotkeys(ChordMatcher),
+    Hotkeys(Box<ChordMatcher>),
     Capture(CaptureState),
 }
 
@@ -350,7 +350,7 @@ mod event_tap {
         pub fn start(matcher: ChordMatcher, handler: NativeHotkeyHandler) -> Result<Self, String> {
             let keystrokes = matcher.keystroke_observer();
             Self::start_tap(
-                TapLogic::Hotkeys(matcher),
+                TapLogic::Hotkeys(Box::new(matcher)),
                 TapHandler::Hotkeys(handler),
                 keystrokes,
             )

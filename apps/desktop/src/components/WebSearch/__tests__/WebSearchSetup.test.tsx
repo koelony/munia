@@ -91,6 +91,31 @@ describe('WebSearchSetup (plan `searxng-setup`)', () => {
     expect(installBuiltinSearch).not.toHaveBeenCalled()
   })
 
+  it('renders Windows web-search copy with Munia and never leaks OraType', async () => {
+    const originalPlatformDescriptor = Object.getOwnPropertyDescriptor(window.navigator, 'platform')
+    Object.defineProperty(window.navigator, 'platform', {
+      value: 'Win32',
+      configurable: true,
+    })
+    try {
+      render(<WebSearchSetup />)
+      expect(screen.getByRole('radio', { name: /Built-in/ })).toHaveTextContent(
+        'Munia sets up SearXNG on this PC',
+      )
+      expect(await screen.findByText('Set up SearXNG on this PC')).toBeInTheDocument()
+      expect(screen.getByText(/Munia downloads SearXNG/)).toHaveTextContent(/while Munia is open\./)
+      const rootText = screen.getByTestId('web-search-setup').textContent ?? ''
+      expect(rootText).not.toMatch(/OraType/i)
+      expect(rootText).not.toContain('{{appName}}')
+    } finally {
+      if (originalPlatformDescriptor) {
+        Object.defineProperty(window.navigator, 'platform', originalPlatformDescriptor)
+      } else {
+        Reflect.deleteProperty(window.navigator, 'platform')
+      }
+    }
+  })
+
   it('sets up with progress, then turns Built-in on', async () => {
     let finish: (status: BuiltinSearchStatus) => void = () => {}
     vi.mocked(installBuiltinSearch).mockReturnValue(new Promise((resolve) => (finish = resolve)))

@@ -1,15 +1,18 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { RotateCw } from 'lucide-react'
 import {
   bindingFromHotkey,
   describeBinding,
   hotkeyBindingIdentity,
+  isWindowsPlatform,
+  shortcutBindingsConflict,
   useAppStore,
 } from '../../stores/appStore'
-import type { HotkeyConfig, ShortcutBinding } from '../../stores/appStore'
+import type { HotkeyConfig, HotkeyMode, ShortcutBinding } from '../../stores/appStore'
 import { resumeHotkey } from '../../lib/tauri'
 import { HotkeyRecorder } from '../Settings/ShortcutBindingList'
+import { SegmentedControl } from '../Settings/shared/SegmentedControl'
 import { EXERCISES } from './exercises'
 import { KeyText } from './KeyCaps'
 import { KEY_TOKENS } from './keyTokens'
@@ -21,19 +24,28 @@ import { useLiveShortcuts } from './useLiveShortcuts'
 
 /**
  * Plan `tutorial-one-page`: the setup page of one shortcut. Only its keys, as large key caps
- * (click to record new ones), and for Translate the languages with a pill preview. Recording is
- * always press to start, press again to stop here; hold-to-talk stays in Settings.
+ * (click to record new ones), and for Translate the languages with a pill preview.
  */
 export function ShortcutSetupPage({ role }: { role: ShortcutRole }) {
   const { t } = useTranslation()
   const hotkeys = useAppStore((s) => s.config.hotkeys)
   const updateConfig = useAppStore((s) => s.updateConfig)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const saveVersion = useRef(0)
   const live = useLiveShortcuts()
 
   const bindings = roleBindings(hotkeys, role)
   const current = bindings[0] ?? null
   const keys = bindingKeys(current)
+  const windows = isWindowsPlatform()
+  const orderedStop =
+    windows &&
+    (current?.pressOrder?.length ?? 0) > 1 &&
+    (role === 'ask' || hotkeys.dictationMode === 'toggle')
+  const hintRole = orderedStop ? 'translate' : windows && role === 'translate' ? 'dictation' : role
+  const hint =
+    hintRole === 'dictation' && hotkeys.dictationMode === 'hold' ? 'dictationHold' : hintRole
+  const offerRecordingMode = role === 'dictation' && windows
 
   const otherBindings = SHORTCUT_ROLES.filter((other) => other !== role)
     .flatMap((other) => roleBindings(hotkeys, other))
@@ -43,17 +55,34 @@ export function ShortcutSetupPage({ role }: { role: ShortcutRole }) {
       ),
     )
 
-  const validate = (hotkey: string) => {
-    const candidate = bindingFromHotkey(hotkey)
+  const validate = (hotkey: string, order?: string[]) => {
+    const candidate = bindingFromHotkey(hotkey, order)
     if (!candidate) return t('shortcutCapture.invalid')
-    const identity = hotkeyBindingIdentity(candidate)
-    return otherBindings.some((binding) => hotkeyBindingIdentity(binding) === identity)
+    return otherBindings.some((binding) => shortcutBindingsConflict(binding, candidate))
       ? t('shortcutCapture.conflict')
       : null
   }
 
-  const save = async (hotkey: string) => {
-    const binding = bindingFromHotkey(hotkey)
+  const saveHotkeys = async (next: HotkeyConfig) => {
+    const version = ++saveVersion.current
+    const previous = useAppStore.getState().config.hotkeys
+    updateConfig({ hotkeys: next })
+    setSaveError(null)
+    try {
+      await persistConfig()
+    } catch (error) {
+      if (version === saveVersion.current) {
+        updateConfig({ hotkeys: previous })
+        setSaveError(String(error))
+      }
+      return
+    }
+    if (version !== saveVersion.current) return
+    await resumeHotkey().catch((error) => setSaveError(String(error)))
+  }
+
+  const save = async (hotkey: string, order?: string[]) => {
+    const binding = bindingFromHotkey(hotkey, order)
     if (!binding) return
     const identity = hotkeyBindingIdentity(binding)
     // Replace the primary shortcut; keep any extra ones from Settings.
@@ -64,14 +93,12 @@ export function ShortcutSetupPage({ role }: { role: ShortcutRole }) {
     const next: HotkeyConfig = { ...hotkeys, [LIST_KEY[role]]: list }
     if (role === 'dictation') next.dictation = binding
     else next[role] = binding
-    updateConfig({ hotkeys: next })
-    setSaveError(null)
-    try {
-      await persistConfig()
-      await resumeHotkey()
-    } catch (error) {
-      setSaveError(String(error))
-    }
+    await saveHotkeys(next)
+  }
+
+  const changeRecordingMode = (mode: HotkeyMode) => {
+    if (mode === hotkeys.dictationMode) return
+    void saveHotkeys({ ...hotkeys, dictationMode: mode })
   }
 
   return (
@@ -79,16 +106,30 @@ export function ShortcutSetupPage({ role }: { role: ShortcutRole }) {
       <div className="tutorial-card flex flex-col items-center gap-2.5 px-4 pt-[18px] pb-3.5">
         <HotkeyRecorder
           large
+          preserveOrder
+          ordered={windows && !!current?.pressOrder?.length}
           value={current ? describeBinding(current) : t('onboarding.setup.notSet')}
           keycaps={keys}
           validateHotkey={validate}
-          onSaved={(hotkey) => void save(hotkey)}
+          onSaved={(hotkey, order) => void save(hotkey, order)}
         />
+        {offerRecordingMode && (
+          <SegmentedControl
+            ariaLabel={t('settings.generalPane.startStop')}
+            options={[
+              { value: 'toggle', label: t('settings.generalPane.pressToggle') },
+              { value: 'hold', label: t('settings.generalPane.holdToTalk') },
+            ]}
+            value={hotkeys.dictationMode}
+            onChange={(mode) => changeRecordingMode(mode as HotkeyMode)}
+          />
+        )}
         <p className="m-0 text-center text-[12px] leading-relaxed text-text-tertiary">
           <KeyText
-            text={t(`onboarding.setup.hint.${role}`, KEY_TOKENS)}
+            text={t(`onboarding.setup.hint.${hint}`, KEY_TOKENS)}
             keys={{ stop: keys.slice(0, 1) }}
           />{' '}
+          {windows && current?.pressOrder?.length ? t('onboarding.setup.ordered') + ' ' : ''}
           {t('onboarding.setup.change')}
         </p>
       </div>
