@@ -316,9 +316,14 @@ async fn update_host(
         key.public() == account.host,
         "Host identity changed. Register this Mac again."
     );
-    let ca = fs::read(relay.data_dir.join("relay-ca.der"))
-        .context("Install the local relay CA in the development app data folder")?;
-    let node = Node::bind_dev_relay(key, account.relay_url.parse()?, ca).await?;
+    let url = account.relay_url.parse()?;
+    let node = match fs::read(relay.data_dir.join("relay-ca.der")) {
+        Ok(ca) => Node::bind_dev_relay(key, url, ca).await?,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            Node::bind(key, Transport::RelayOnly { url }).await?
+        }
+        Err(err) => return Err(err).context("Could not read configured relay CA"),
+    };
     let host = bind_host(
         &relay.data_dir,
         &rt.settings,
