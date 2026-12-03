@@ -124,7 +124,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                                 "Account service offline. Devices last refreshed " +
                                     relative(prefs.getLong("devices-refreshed", 0)) +
                                     "."
-                            offline -> "Account service unavailable. Check the API URL and retry."
+                            offline -> "Account service unavailable. Try again."
                             error?.message?.startsWith("Your session ended.") == true -> ""
                             else -> error?.message.orEmpty()
                         }
@@ -145,6 +145,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         body.brandPageHeading(
             "Account",
             if (signedIn) "Signed in as " + prefs.getString("username", "") else null,
+            titleSuffix = "Koel Cloud",
         )
         val message =
             notice.ifEmpty {
@@ -185,7 +186,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             body.gap(13)
             body.addView(control("Link Google account", Color.TRANSPARENT, brand.slate) { google(true) })
             body.addView(
-                control("Sign out", Color.TRANSPARENT, brand.redText) {
+                control("Sign out", Color.TRANSPARENT, brand.ink) {
                     task("Signing out…") {
                         try {
                             service.rpc("AuthService/SignOut")
@@ -423,7 +424,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                     )
                     if (!d.optBoolean("revoked"))
                         addView(
-                            control("Revoke", Color.TRANSPARENT, brand.redText) {
+                            control("Revoke", Color.TRANSPARENT, brand.ink) {
                                     AlertDialog.Builder(host)
                                         .setMessage("Revoke " + d.getString("name") + "?")
                                         .setNegativeButton("Cancel", null)
