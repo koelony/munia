@@ -1,8 +1,7 @@
 # Munia for Android
 
-A native Kotlin app with Munia Keyboard, a Dictate microphone control, and two
-speech setup options. The app currently lets you verify capture and set up a
-backend. Android speech inference and Relay LAN transport are pending.
+A native Kotlin app with Munia Keyboard, Dictate and Translate. Voice input uses a paired
+device over Relay.
 
 ## Build
 
@@ -16,10 +15,56 @@ The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. Its package is
 `dev.munia.android`, with Android 13 (API 33) as the minimum and API 36 as the
 target. Desktop build tooling is independent of Android.
 
+### Koel Cloud development builds
+
+**Sign in with Google** is the regular debug **Account** tab’s only sign-in action.
+The first successful sign-in creates the account. Use `-PisolatedCloudApp=true` to install
+the separate `dev.munia.android.clouddev` package. The isolated build also defaults to
+Google-only sign-in. Add `-PagentTestLogin=true` to expose password sign-in and
+registration under **Test login (agents)**.
+
+The debug build defaults to `https://api-dev.koelony.com` and
+`https://relay-dev.koelony.com`. Set `KOEL_API_URL`, `KOEL_RELAY_URL`, or
+`KOEL_RELAY_CA` as environment variables or as Gradle properties (for example
+`-PKOEL_API_URL=...`). A Gradle property takes precedence over its environment variable.
+`KOEL_RELAY_CA` takes a path to a public X.509 CA certificate in DER or PEM format.
+Leave it unset to use WebPKI. The build bundles the certificate, so changing an endpoint
+or CA requires rebuilding the APK.
+
+For a local test Worker and TLS relay on the emulator host:
+
+```sh
+KOEL_API_URL=http://10.0.2.2:8787 \
+KOEL_RELAY_URL=https://10.0.2.2:8443 \
+KOEL_RELAY_CA=/path/to/relay-ca.pem \
+./gradlew :app:installDebug -PisolatedCloudApp=true -PagentTestLogin=true
+```
+
+Use disposable accounts on the local Worker. The app keeps sessions scoped to their API
+origin and asks for sign-in again if an existing session cannot be matched to the build.
+Upgrading ignores the old saved relay CA and removes the old URL preferences. Changing
+the relay origin also invalidates the previous connection check.
+
+Run the JVM and connected Android suites against the regular debug build:
+
+```sh
+./gradlew :app:testDebugUnitTest :app:connectedDebugAndroidTest -PisolatedCloudApp=true
+```
+
+For an agent login or local-service build, pass the matching expected values with
+`-Pandroid.testInstrumentationRunnerArguments.expectedAgentLogin=true`,
+`-Pandroid.testInstrumentationRunnerArguments.expectedApi=...`,
+`-Pandroid.testInstrumentationRunnerArguments.expectedRelay=...`, and
+`-Pandroid.testInstrumentationRunnerArguments.expectedRelayCa=true` when bundling a CA.
+The tests exercise the deployment settings without contacting either service.
+
 ## App and voice keyboard
 
-**Home → Open keyboard guides** opens replayable Dictate and Translate tutorials. Each guide
-can open Android's keyboard settings, open the system picker, and practise
+Home shows **Set up first** until you grant microphone access, connect a device
+and enable Munia Keyboard. A connection can be a saved pairing or a Koel Cloud sign-in.
+The **Try voice input** area and its **Language settings** link then appear.
+The keyboard setup step and **Open keyboard guide** lead to the replayable guide. It
+can open the system keyboard settings and picker, and lets you practise
 recording in the app or in a text field with Munia Keyboard. The IME is
 voice-only. Tap **Dictate** or **Translate** to start capture, then stop or
 cancel. While recording, a red dot, the elapsed time and an input meter show
@@ -28,14 +73,15 @@ input. The keyboard keeps one height across idle, recording and result states.
 Tap the globe for Android's next input method, or hold for the system picker. If
 Android has no next choice, the globe opens the picker.
 
-**Settings** stores the System, Light or Dark appearance for both surfaces.
+**Settings** brings together Devices, Keyboard and Appearance. System, Light or Dark
+applies to both the app and the keyboard.
 **Translation languages** stores the default target and language bookmarks
 by locale tag, independently of the input method and OS locale. The
 Translate practice and keyboard show the selected target. **About** links to
 the public project and its resources.
 
-The app and keyboard request Android microphone permission when recording is
-requested. Capture is mono PCM16 at 16 kHz. As on desktop, a recording can run
+Home requests Android microphone permission during setup. The keyboard requests
+it when recording is requested. Capture is mono PCM16 at 16 kHz. As on desktop, a recording can run
 for up to 10 minutes (the desktop Auto limit in
 `apps/desktop/src-tauri/src/stt/capabilities.rs`). One-off notices appear at 60
 and 10 seconds remaining, and capture stops 250 ms before the limit. Samples
@@ -45,54 +91,37 @@ does not start with under 5 seconds of space. The screen stays on while
 recording. The file is deleted after each take, on cancel, when the surface
 closes during capture, and on the next launch after a crash.
 Password and non-text fields offer the input-method control without recording.
-Dictate and Translate currently produce no text.
+Dictate and Translate ask you to pair a device if one hasn’t been set up.
 
-## Speech setup
+## Pair a device
 
-- **Model download** downloads the 190,085,487-byte multilingual Whisper Small
-  artifact (`ggml-small-q5_1.bin`) from the same catalog used by desktop.
-  Android verifies size and SHA-256 before completing the file in private
-  storage. **Model downloaded** describes that file state. It does not indicate
-  that the Android whisper.cpp runtime is available.
-- **Relay devices** accepts a pairing QR from the desktop or pasted desktop
-  JSON. **Scan QR code** asks for camera access when needed and reads QR frames
-  on device with ZXing, without a Play Services dependency. Use the text field if the
-  camera is unavailable. Paste into the text field using Android's edit menu,
-  then tap **Import**. Both inputs validate the same version 1 LAN format,
-  private IPv4 address, UDP port and 64-digit hexadecimal Host Endpoint ID.
-  The following is an example pairing object with a placeholder endpoint ID:
+In **Settings → Devices**, scan the QR code from Relay on the other device, or open
+**Pair manually** and paste the full copied pairing code. The optional IP address and
+port field selects an address
+already in that code. For a version 2 code, approve the request on the other device.
+For a version 1 code, use **Copy this device’s Endpoint ID** and approve that ID there.
 
-  ```json
-  {
-    "version": 1,
-    "transport": "lan",
-    "locator": "192.168.1.20:42179",
-    "hostEndpointId": "0000000000000000000000000000000000000000000000000000000000000000"
-  }
-  ```
-
-  **Saved · unverified** means the locator and pin are stored. The phone's public
-  Endpoint ID is derived from its persistent Ed25519 key and can be copied for
-  approval on desktop. The private key is stored in app-private, backup-excluded
-  storage. This build sends no Relay traffic.
+**Test connection** checks whether the paired device admits this one. When an approved
+Koel Cloud pairing is available, **Force relay** uses it for Dictate and Translate.
+Turning it off restores the selected direct pairing.
 
 Page titles and the wordmark use Chiron GoRound TC 700, converted to TTF from
 `apps/desktop/src/brand/fonts/goround-latin-700.woff2`. Its SIL Open Font License
 ships in `assets/licenses`.
 
-The model catalog reference is `apps/desktop/src-tauri/src/stt/models.rs`.
 The launcher image is copied from `apps/desktop/src-tauri/icons/icon.png`,
 rendered from `apps/desktop/src/brand/munia-art.json` by
 `apps/desktop/scripts/render-brand-svgs.mjs`.
 
-The native activity keeps one scene behind its pages. It reuses the branch paths in
-`apps/desktop/src/components/HomePage/HomeScenery.tsx` and the perched geometry
-in `apps/desktop/src/brand/MuniaFinch.tsx`. The Munia wing poses come from
-`finch.css`. The two Koel silhouettes use `koel-art.json`. The three flight
-lanes follow the 18/25/21-second passes in `scenery.css`. Navigation preserves
-their timeline. With system animation disabled, only the branches and perched
-Munia remain. The backdrop pauses when the activity is inactive. The Android day/night swatches
-follow `palette.css` and `finch.css` in the same desktop brand directory.
+The four top-level tabs share a branch and perched Munia in the trailing space
+of the app header. The branch comes from `apps/desktop/src/components/HomePage/HomeScenery.tsx`,
+the perched geometry comes from `apps/desktop/src/brand/MuniaFinch.tsx`, and the
+wing poses come from `finch.css`. Munia flies in once and stays perched across
+tab changes. Three faint Koels pass below the page headings in staggered lanes using
+the desktop flock geometry. The flock pauses when the activity or tab layer
+is hidden. With system animation disabled, only the branch and perched Munia
+show. Android day/night swatches follow `palette.css` and `finch.css` in the same
+desktop brand directory.
 Munia's eye is neutral in both themes and its beak stays Koel Red. The Koel
 mascot's separate artwork retains its own palette.
 
