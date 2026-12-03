@@ -90,8 +90,8 @@ impl VoiceActivity {
         // temporarily require four times the PCM buffer's memory before transcription.
         let samples = pcm.len() / 2;
         let duration_ms = (samples * 1000 / rate) as u32;
-        let window = (rate * WINDOW_MS as usize / 1000).max(1);
-        let edge = rate * EDGE_IGNORE_MS as usize / 1000;
+        let window = window_samples(rate);
+        let edge = edge_samples(rate);
         let inner = if samples > 2 * edge {
             &pcm[edge * 2..(samples - edge) * 2]
         } else {
@@ -101,6 +101,10 @@ impl VoiceActivity {
             .chunks_exact(window * 2)
             .map(window_level_db)
             .collect();
+        Self::from_levels(duration_ms, &mut levels, profile)
+    }
+
+    fn from_levels(duration_ms: u32, levels: &mut [f64], profile: SpeechProfile) -> Self {
         if levels.is_empty() {
             return Self {
                 duration_ms,
@@ -123,7 +127,7 @@ impl VoiceActivity {
             duration_ms,
             peak_db,
             noise_floor_db,
-            voiced_ms: (voiced_windows(noise_floor_db, &levels) as u32) * WINDOW_MS,
+            voiced_ms: (voiced_windows(noise_floor_db, levels) as u32) * WINDOW_MS,
         }
     }
 
@@ -143,6 +147,55 @@ impl VoiceActivity {
                         && self.peak_db >= WINDOWS_SNR_PEAK_FLOOR_DB)
             }
         }
+    }
+}
+
+fn window_samples(rate: usize) -> usize {
+    (rate * WINDOW_MS as usize / 1000).max(1)
+}
+
+fn edge_samples(rate: usize) -> usize {
+    rate * EDGE_IGNORE_MS as usize / 1000
+}
+
+/// Measures complete windows as recording audio arrives. The final edge is discarded at stop,
+/// when its position is known. Only the per-window levels are retained here.
+pub(super) struct VoiceActivityWindows {
+    rate: usize,
+    window: usize,
+    edge: usize,
+    levels: Vec<f64>,
+}
+
+impl VoiceActivityWindows {
+    pub(super) fn new(sample_rate: u32) -> Self {
+        let rate = sample_rate.max(1) as usize;
+        Self {
+            rate,
+            window: window_samples(rate),
+            edge: edge_samples(rate),
+            levels: Vec::new(),
+        }
+    }
+
+    /// `pcm` is the full append-only buffer, including any partial sample from the last chunk.
+    pub(super) fn update(&mut self, pcm: &[u8]) {
+        let offset = (self.edge + self.levels.len() * self.window) * 2;
+        if let Some(new_audio) = pcm.get(offset..) {
+            self.levels
+                .extend(new_audio.chunks_exact(self.window * 2).map(window_level_db));
+        }
+    }
+
+    pub(super) fn finish(mut self, pcm_bytes: usize) -> VoiceActivity {
+        let samples = pcm_bytes / 2;
+        let keep = samples.saturating_sub(2 * self.edge) / self.window;
+        self.levels.truncate(keep);
+        VoiceActivity::from_levels(
+            (samples * 1000 / self.rate) as u32,
+            &mut self.levels,
+            SpeechProfile::current(),
+        )
     }
 }
 
@@ -471,6 +524,44 @@ mod tests {
         assert!(!VoiceActivity::measure(&[], RATE).has_speech());
         let tiny = to_pcm(&hiss(-10.0, 0.15));
         assert!(!VoiceActivity::measure(&tiny, RATE).has_speech());
+    }
+
+    #[test]
+    fn recording_windows_match_the_batch_check_across_chunk_boundaries() {
+        for rate in [1_001, 16_000, 44_100] {
+            let edge_bytes = edge_samples(rate as usize) * 2;
+            let window_bytes = window_samples(rate as usize) * 2;
+            let pcm: Vec<u8> = (0..rate as usize)
+                .flat_map(|i| {
+                    let level = if (i / 73) % 3 == 0 { 70 } else { 2000 };
+                    let sample = (((i % 127) as i32 - 63) * level / 4) as i16;
+                    sample.to_le_bytes()
+                })
+                .collect();
+
+            for len in [
+                0,
+                1,
+                2 * edge_bytes,
+                2 * edge_bytes + window_bytes - 1,
+                pcm.len() - 1,
+            ] {
+                let expected = VoiceActivity::measure(&pcm[..len], rate);
+                for chunk_size in [3, 640, 3031] {
+                    let mut windows = VoiceActivityWindows::new(rate);
+                    let mut buffered = Vec::new();
+                    for chunk in pcm[..len].chunks(chunk_size) {
+                        buffered.extend_from_slice(chunk);
+                        windows.update(&buffered);
+                    }
+                    assert_eq!(
+                        windows.finish(len),
+                        expected,
+                        "rate {rate}, len {len}, chunk {chunk_size}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

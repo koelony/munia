@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
-use super::silence::{accept_transcript_given, log_decision, NoSpeechGuard, VoiceActivity};
+use super::silence::{accept_transcript_given, log_decision, NoSpeechGuard, VoiceActivityWindows};
 use super::{SttConfig, SttProvider, TranscriptEvent};
 use crate::error::AppError;
 
@@ -420,7 +420,7 @@ pub struct BuiltinConfig {
 /// transcribes it in `disconnect`.
 pub struct BuiltinProvider {
     config: BuiltinConfig,
-    stt_config: Option<SttConfig>,
+    recording: Option<(SttConfig, VoiceActivityWindows)>,
     audio_buffer: Vec<u8>,
     upload_probe: Option<crate::timing::UploadProbe>,
     preload: Option<tokio::task::JoinHandle<Result<Option<Duration>, String>>>,
@@ -431,7 +431,7 @@ impl BuiltinProvider {
     pub fn new(config: BuiltinConfig) -> Self {
         Self {
             config,
-            stt_config: None,
+            recording: None,
             audio_buffer: Vec::new(),
             upload_probe: None,
             preload: None,
@@ -446,7 +446,10 @@ impl SttProvider for BuiltinProvider {
         let path = engine()
             .model_path(&self.config.model_file)
             .map_err(AppError::Config)?;
-        self.stt_config = Some(config.clone());
+        self.recording = Some((
+            config.clone(),
+            VoiceActivityWindows::new(config.sample_rate),
+        ));
         self.audio_buffer.clear();
         // Load while the user speaks, so stop → text does not include the load.
         self.preload = Some(tokio::task::spawn_blocking(move || engine().preload(&path)));
@@ -462,6 +465,9 @@ impl SttProvider for BuiltinProvider {
             )));
         }
         self.audio_buffer.extend_from_slice(chunk);
+        if let Some((_, windows)) = &mut self.recording {
+            windows.update(&self.audio_buffer);
+        }
         Ok(())
     }
 
@@ -472,7 +478,7 @@ impl SttProvider for BuiltinProvider {
 
     async fn disconnect(&mut self) -> Result<Option<String>, AppError> {
         self.detected_language = None;
-        let Some(config) = self.stt_config.clone() else {
+        let Some((config, windows)) = self.recording.take() else {
             return Ok(None);
         };
         let preload = self.preload.take();
@@ -483,7 +489,7 @@ impl SttProvider for BuiltinProvider {
         if let Some(probe) = &self.upload_probe {
             probe.note_audio(self.audio_buffer.len(), config.sample_rate);
         }
-        let activity = VoiceActivity::measure(&self.audio_buffer, config.sample_rate);
+        let activity = windows.finish(self.audio_buffer.len());
         if !activity.has_speech() {
             log_decision(
                 &self.config.provider_name,
@@ -670,7 +676,9 @@ mod tests {
             model_file: "ggml-not-installed.bin".into(),
         });
         // Skip connect (no model file); give the provider its settings directly.
-        provider.stt_config = Some(SttConfig::default());
+        let config = SttConfig::default();
+        let windows = VoiceActivityWindows::new(config.sample_rate);
+        provider.recording = Some((config, windows));
         let probe = crate::timing::UploadProbe::default();
         provider.set_upload_probe(probe.clone());
         provider.send_audio(&[0u8; 32_000]).await.unwrap();
