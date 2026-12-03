@@ -718,29 +718,6 @@ class MainActivity : Activity() {
         page.brandPageHeading(title, subtitle)
     }
 
-    private var renderedTailnet: TailnetState? = null
-
-    private fun tailnetHint(panel: LinearLayout, device: RelayDevice?) {
-        val state = TailnetState.detect(this)
-        renderedTailnet = state
-        panel.addView(label(state.hint, 14f, brand.soft))
-        if (device != null && !device.hasTailnet) panel.addView(label(RESCAN_TAILNET, 14f, brand.soft))
-        if (state != TailnetState.ACTIVE) {
-            val installed = state == TailnetState.INSTALLED
-            panel.addView(button(if (installed) "Open Tailscale" else "Get Tailscale", Emphasis.SECONDARY) {
-                val uri = "market://details?id=$TAILSCALE_PACKAGE"
-                val intent = if (installed) packageManager.getLaunchIntentForPackage(TAILSCALE_PACKAGE) else null
-                try {
-                    startActivity(intent ?: Intent(Intent.ACTION_VIEW, android.net.Uri.parse(uri)))
-                } catch (_: android.content.ActivityNotFoundException) {
-                    val web = android.net.Uri.parse("https://play.google.com/store/apps/details?id=$TAILSCALE_PACKAGE")
-                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, web)) }
-                        .onFailure { showRelayError("Open Google Play and search for Tailscale.") }
-                }
-            })
-        }
-    }
-
     private fun showRelay() {
         if (BuildConfig.DEBUG) relayAccountCard()
         val saved = setup.relay
@@ -751,8 +728,6 @@ class MainActivity : Activity() {
         pairingArea()
         page.gap(13)
         page.addView(pairingNetworkHint())
-        page.gap(13)
-        tailnetHint(card("Tailscale"), saved)
 
     }
 
