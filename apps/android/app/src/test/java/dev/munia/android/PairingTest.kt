@@ -19,7 +19,7 @@ class PairingTest {
     ) + overrides).filterValues { it != null }.mapValues { it.value!! }
 
     private fun rejects(fields: Map<String, String>) =
-        runCatching { RelayInvite.fromFields(fields) }.exceptionOrNull() is IllegalArgumentException
+        runCatching { RelayPairingPayload.fromFields(fields) }.exceptionOrNull() is IllegalArgumentException
 
     @Test fun confirmationCodeMatchesFixedVector() {
         // SHA-256(host ‖ phone ‖ token) = c56705fe…; 0xc56705fe mod 1,000,000 = 863294.
@@ -36,23 +36,23 @@ class PairingTest {
         assertTrue(confirmationCode(phone, host, token) != confirmationCode(host, phone, token))
     }
 
-    @Test fun parsesVersion2InviteWithoutExposingTheToken() {
-        val invite = RelayInvite.fromFields(v2())
-        assertTrue(invite.requestsConnection)
-        assertEquals("Studio MacBook Pro", invite.device.title)
-        assertEquals("192.168.1.20:42179", invite.device.locator)
-        assertArrayEquals(token, invite.token)
-        assertEquals(tokenText, RelayInvite.encodeToken(invite.token))
-        assertFalse(invite.toString().contains(tokenText))
-        invite.forget()
-        assertFalse(invite.requestsConnection)
+    @Test fun parsesVersion2PairingPayloadWithoutExposingTheToken() {
+        val payload = RelayPairingPayload.fromFields(v2())
+        assertTrue(payload.requestsConnection)
+        assertEquals("Studio MacBook Pro", payload.device.title)
+        assertEquals("192.168.1.20:42179", payload.device.locator)
+        assertArrayEquals(token, payload.token)
+        assertEquals(tokenText, RelayPairingPayload.encodeToken(payload.token))
+        assertFalse(payload.toString().contains(tokenText))
+        payload.forget()
+        assertFalse(payload.requestsConnection)
     }
 
     @Test fun version1StillParsesForManualPairing() {
-        val invite = RelayInvite.fromFields(v2(mapOf("version" to "1", "pairingToken" to null, "hostName" to null)))
-        assertFalse(invite.requestsConnection)
-        assertNull(invite.device.hostName)
-        assertEquals("192.168.1.20:42179", invite.device.title)
+        val payload = RelayPairingPayload.fromFields(v2(mapOf("version" to "1", "pairingToken" to null, "hostName" to null)))
+        assertFalse(payload.requestsConnection)
+        assertNull(payload.device.hostName)
+        assertEquals("192.168.1.20:42179", payload.device.title)
     }
 
     @Test fun buildsBothDirectLocatorsForEitherPayloadVersion() {
@@ -60,10 +60,10 @@ class PairingTest {
         val tail = "100.64.0.10:42179"
         for (version in listOf("1", "2")) {
             val fields = v2(mapOf("version" to version))
-            assertEquals(primary, RelayInvite.fromFields(fields).device.nativeLocators)
-            assertEquals("$primary,$tail", RelayInvite.fromFields(fields, listOf(tail, primary, tail)).device.nativeLocators)
+            assertEquals(primary, RelayPairingPayload.fromFields(fields).device.nativeLocators)
+            assertEquals("$primary,$tail", RelayPairingPayload.fromFields(fields, listOf(tail, primary, tail)).device.nativeLocators)
             for (bad in listOf("100.63.0.10:9", "100.128.0.10:9", "127.0.0.1:9", "100.64.0.10:0")) {
-                assertTrue(runCatching { RelayInvite.fromFields(fields, listOf(bad)) }.isFailure)
+                assertTrue(runCatching { RelayPairingPayload.fromFields(fields, listOf(bad)) }.isFailure)
             }
         }
     }
@@ -96,20 +96,20 @@ class PairingTest {
         assertEquals(PairingStatus.ERROR, PairingStatus.of(null))
     }
 
-    private fun flowAfter(outcome: PairingOutcome): Pair<PairingFlow, RelayInvite> {
-        val invite = RelayInvite.fromFields(v2())
-        val flow = PairingFlow(invite)
+    private fun flowAfter(outcome: PairingOutcome): Pair<PairingFlow, RelayPairingPayload> {
+        val payload = RelayPairingPayload.fromFields(v2())
+        val flow = PairingFlow(payload)
         assertTrue(flow.request())
         flow.sent()
         assertEquals(PairingState.Waiting, flow.state)
         flow.finish(outcome)
-        return flow to invite
+        return flow to payload
     }
 
     @Test fun approvalBurnsTheToken() {
-        val (flow, invite) = flowAfter(PairingOutcome.Replied(PairingStatus.APPROVED))
+        val (flow, payload) = flowAfter(PairingOutcome.Replied(PairingStatus.APPROVED))
         assertEquals(PairingState.Approved, flow.state)
-        assertFalse(invite.requestsConnection)
+        assertFalse(payload.requestsConnection)
         assertFalse(flow.request())
     }
 
@@ -121,9 +121,9 @@ class PairingTest {
             PairingOutcome.NoAnswer to PairingState.Reason.NO_ANSWER,
             PairingOutcome.Failed(RelayFailure.UNREACHABLE) to PairingState.Reason.ERROR,
         ).forEach { (outcome, reason) ->
-            val (flow, invite) = flowAfter(outcome)
+            val (flow, payload) = flowAfter(outcome)
             assertEquals(PairingState.Retryable(reason), flow.state)
-            assertTrue(invite.requestsConnection)
+            assertTrue(payload.requestsConnection)
             assertTrue(flow.request())
             assertEquals(PairingState.Sending, flow.state)
         }
@@ -131,21 +131,21 @@ class PairingTest {
 
     @Test fun expiredAndInvalidTokensNeedARescan() {
         listOf(PairingStatus.EXPIRED, PairingStatus.INVALID_TOKEN).forEach {
-            val (flow, invite) = flowAfter(PairingOutcome.Replied(it))
+            val (flow, payload) = flowAfter(PairingOutcome.Replied(it))
             assertEquals(PairingState.Rescan, flow.state)
-            assertFalse(invite.requestsConnection)
+            assertFalse(payload.requestsConnection)
             assertFalse(flow.request())
         }
     }
 
     @Test fun cancelReturnsToConfirmAndIgnoresLateResults() {
-        val invite = RelayInvite.fromFields(v2())
-        val flow = PairingFlow(invite)
+        val payload = RelayPairingPayload.fromFields(v2())
+        val flow = PairingFlow(payload)
         flow.request()
         flow.cancel()
         assertEquals(PairingState.Confirm, flow.state)
         flow.finish(PairingOutcome.Replied(PairingStatus.APPROVED))
         assertEquals(PairingState.Confirm, flow.state)
-        assertTrue(invite.requestsConnection)
+        assertTrue(payload.requestsConnection)
     }
 }
