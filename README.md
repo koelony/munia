@@ -22,7 +22,7 @@
   <img src="docs/media/hero.gif" width="800" alt="Munia's pill listening at the bottom of the screen, then clean text is pasted into a chat: fillers and a self-correction are removed">
 </p>
 
-Munia is a voice keyboard for macOS. Hold or tap a shortcut and speak. Munia turns your
+Munia is a voice keyboard for macOS and Windows. Hold or tap a shortcut and speak. Munia turns your
 speech into text, removes fillers, applies your self-corrections, adds punctuation and pastes the
 result where you are typing. It can also translate what you say, or answer a question about the
 text you have highlighted.
@@ -31,7 +31,7 @@ text you have highlighted.
 
 ### Download
 
-Munia runs on Macs with Apple Silicon (M1 or later).
+**macOS (Apple Silicon, M1 or later)**
 
 1. Download the Apple Silicon DMG from the
    [latest release](https://github.com/koelony/munia/releases/latest). Munia releases use
@@ -40,7 +40,13 @@ Munia runs on Macs with Apple Silicon (M1 or later).
 2. Open the DMG and drag the app to **Applications**.
 3. Start it once as described in [First launch](#first-launch).
 
-### Build from source
+**Windows 10 or 11 (x64)**
+
+From the [release downloads](https://github.com/koelony/munia/releases), choose the x64 setup EXE to install Munia, or extract the portable ZIP and run `munia.exe` from the extracted folder. Installed copies support automatic updates. To update a portable copy, extract the new ZIP.
+
+The Windows build is unsigned. If SmartScreen warns when you open the official download, select **More info → Run anyway**. Open Munia and follow the microphone and model setup prompts.
+
+### Build from source on macOS
 
 You need Rust ([rustup](https://rustup.rs/)), Node.js 22.12 or later, the Xcode Command Line Tools
 and CMake.
@@ -57,14 +63,14 @@ More detail is in the [Contributing guide](CONTRIBUTING.md#setup).
 
 ### First launch
 
+On macOS:
+
 1. Downloaded builds are not signed by Apple yet, so macOS blocks the first launch. Right-click
    Munia.app and choose **Open** (on macOS 15 and later: **System Settings → Privacy &
    Security → Open Anyway**), or run `xattr -dr com.apple.quarantine /Applications/Munia.app`
    once.
 2. Allow **Microphone** to record. The default Fn shortcut uses **Accessibility**, and automatic paste also uses **Automation → System Events**. Welcome offers **Skip for now**.
 3. Follow the guided setup: microphone, speech, AI, then a short hands-on tutorial.
-
-Munia is macOS first and runs best on Apple Silicon.
 
 ## Permissions
 
@@ -95,7 +101,7 @@ highlight.
 
 ### Built-in setup in one click
 
-On Apple Silicon, both halves can run on your computer with nothing else to install.
+On Apple Silicon Macs and Windows PCs with a supported discrete GPU, both halves can run on your computer with nothing else to install.
 [whisper.cpp](https://github.com/ggml-org/whisper.cpp) handles speech recognition inside the app,
 and [llama.cpp](https://github.com/ggml-org/llama.cpp)'s server handles AI polish. Press
 **Set up** and Munia picks models that suit your hardware, downloads them and checks each
