@@ -1346,7 +1346,7 @@ function syncHotkeyConfig(previous: AppConfig, partial: Partial<AppConfig>): App
 }
 
 /** Onboarding step index of the Dictate tutorial, the first step of the shortcut tour. */
-export const SHORTCUT_TOUR_FIRST_STEP = 6
+export const SHORTCUT_TOUR_FIRST_STEP = 7
 
 const defaultConfig: AppConfig = {
   speech_presets: BUILTIN_SPEECH_PRESETS.map((preset) => ({ ...preset })),
