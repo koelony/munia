@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   frontend:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.ref_name == 'test/desktop-macos' && 'macos-latest' || 'ubuntu-latest' }}
     defaults:
       run:
         working-directory: apps/desktop

@@ -14,7 +14,7 @@ cargo llvm-cov --locked --lib --tests --lcov --output-path desktop.lcov
 cargo llvm-cov report --summary-only
 ```
 
-For the same tests without coverage, use `npm test` and `cargo test --locked --lib --tests`. On Windows, append `-- --test-threads=1` to the Cargo test command. Leave live-service and hardware tests ignored. CI runs the frontend on Ubuntu, the Rust suite on macOS and the common branch on Windows. Coverage artifacts are available in the Desktop tests workflow run.
+For the same tests without coverage, use `npm test` and `cargo test --locked --lib --tests`. On Windows, append `-- --test-threads=1` to the Cargo test command. Leave live-service and hardware tests ignored. CI runs the common frontend on Ubuntu and the platform suite on macOS. The Windows desktop workflow also exercises the common branch. Coverage artifacts are available in the Desktop tests workflow run.
 
 ## Feature map
 
@@ -51,9 +51,25 @@ Local macOS results. Counts include passing tests only. Frontend lines use Vites
 | --- | ---: | ---: | ---: | ---: |
 | Main at 7ebea6a | 880 | 5,092 / 5,872 (86.71%) | 1,151 | 38,825 / 53,021 (73.23%) |
 | Common suite | 1,031 | 5,153 / 5,901 (87.32%) | 1,158 | 38,983 / 53,051 (73.48%) |
+| macOS stack | 1,035 | 5,156 / 5,902 (87.36%) | 1,168 | 39,286 / 53,288 (73.72%) |
 
 The Rust baseline used the documented library gate. The original opt-in schedule tests referenced two removed APIs and prevented a full integration-target build. The common suite updates those references. Its full Rust run includes 31 ignored cases. Frontend totals include one contract test per invoke call site.
+
+## macOS platform coverage
+
+| Surface | Test and boundary |
+| --- | --- |
+| Privacy | WelcomeStep and macPermissions use scripted Microphone, Accessibility and Automation replies. They exercise first request, denial, grant, revocation during polling, busy state and opening the correct settings pane. Rust permissions tests check the native status mappings and the privacy URL allowlist. Accessibility reports a trust bit, so an untrusted app initially shows a Grant action. This revision has no separate Input Monitoring or Screen Recording permission flow. |
+| Global shortcuts | hotkey/listener drives raw macOS event fields through TapLogic, including modifier-only bindings, key repeat, missed releases, simulated paste keystrokes, capture mode and recovery after a disabled tap. |
+| Focused text and clipboard | output/keyboard sends multi-chunk Unicode and multiline text to an in-memory editor using the Enigo Keyboard interface. output/focus tests Accessibility role and selection decisions. output/clipboard tests paste success, denial, copy fallback and restore scheduling. output/pasteboard checks rich data and change counts on private NSPasteboard instances. |
+| Dock, menu bar and windows | dock_tests records activation policy, overlay repair and main-window focus ordering with visible and hidden windows. tray tests assert menu order, record/stop, show/hide, check state, settings, About and quit. The native tray icon is always present. |
+| Launch at login | storage tests run the login-item command's persistence logic against a temporary settings file with an injected operation. Both enabling and disabling are tested, including OS rejection. Settings tests cover compensation when preference saving fails. |
+| Audio | MicrophonePicker and MicrophoneStep exercise selection, meter restart, refresh, unavailable devices and errors. audio/capture tests stub enumeration and an unplugged preferred device returning with a different handle. |
+
+Native scenarios run as part of the same Rust command. To iterate on the UI permission cases, use `npx vitest run macPermissions.test WelcomeStep.test` in `apps/desktop`. Use macos-latest or a macOS host for the complete native suite.
 
 ## Known gaps
 
 The suites exercise individual UI controls and linked flows, but there is no exhaustive state-by-control matrix. The static IPC check covers direct literal application invocations and their top-level keys. Plugin commands, nested value types and every command's return shape still need separate runtime checks. The provider test exercises routing and the adapter boundary with generated audio. Physical capture, global shortcut registration and insertion into another application require host integration.
+
+The macOS tests simulate changes to TCC, event-tap input, login items and focused windows. Host-level behavior after signing, registering a real session event tap, typing into a third-party app, or unplugging physical hardware remains outside this suite.
