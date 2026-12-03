@@ -34,6 +34,8 @@ class AccountAuthTest {
     }
 
     @Test fun usesRemoteDefaultAndPreservesLocalWorkerOverride() {
+        assertEquals("https://relay-dev.koelony.com", accountRelayUrl(null))
+        assertEquals("https://10.0.2.2:8443", accountRelayUrl("https://10.0.2.2:8443"))
         assertEquals("https://api-dev.koelony.com", accountApi(null))
         assertEquals("http://localhost:8787", accountApi("http://localhost:8787"))
     }

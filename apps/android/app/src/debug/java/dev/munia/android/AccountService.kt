@@ -20,7 +20,7 @@ internal class AccountService(context: Context) {
         get() = accountApi(prefs.getString("api", null))
 
     val relay
-        get() = prefs.getString("relay", "https://10.0.2.2:8443")!!
+        get() = accountRelayUrl(prefs.getString("relay", null))
 
     private fun encode(bytes: ByteArray) = Base64.encodeToString(bytes, Base64.NO_WRAP)
 
@@ -113,6 +113,13 @@ internal class AccountService(context: Context) {
             .putBoolean("expired", expired)
             .apply()
     }
+}
+
+internal fun selectedAccountRelay(context: Context): RelayDevice? {
+    val settings = context.getSharedPreferences("account-dev", Context.MODE_PRIVATE).all
+    val host = settings["approved-host"] as? String ?: return null
+    if (settings["force"] != true || settings["token"] == null) return null
+    return RelayDevice(accountRelayUrl(settings["relay"] as? String), host, "Koelony relay")
 }
 
 internal object AccountPresence {

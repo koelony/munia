@@ -35,11 +35,7 @@ internal class SpeechSetup(private val context: Context) {
 
     var relay: RelayDevice?
         get() {
-            if(BuildConfig.DEBUG){
-                val account=context.getSharedPreferences("account-dev",Context.MODE_PRIVATE)
-                val host=account.getString("approved-host",null)
-                if(account.getBoolean("force",false) && host!=null && account.contains("token")) return RelayDevice(account.getString("relay","https://10.0.2.2:8443")!!,host,"Koelony relay")
-            }
+            selectedAccountRelay(context)?.let { return it }
             return prefs.getString("relay", null)?.let { runCatching { RelayDevice.parse(it) }.getOrNull() }
         }
         set(value) { prefs.edit().putString("relay", value?.toJson()).remove("relay_check").apply() }
