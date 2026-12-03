@@ -1,37 +1,35 @@
 # Koelony account
 
-Sign-in is optional. Desktop opens Account from the sidebar below Relay. Android opens Account beside Speech setup at the top level of Settings. Both Relay screens link directly to Account. Android’s back bar returns to the originating screen. The development build exposes Account for device management and Relay today, leaving room for hosted inference and usage later.
+Sign-in is optional. Desktop opens **Account** from the sidebar below **Relay**. Android has an
+Account tab in the bottom bar. Desktop Relay and Android Settings → Devices link to Account.
 
 ## Account
 
-```
-Account                     Account
-Sign in to Koelony                 Signed in as demo
-Username  [             ]          This device
-Password  [             ]            Studio Mac · Host · Registered
-[Sign in]                          My devices
-▸ Advanced                           Phone · Client · Last seen 2h ago
-                                     Last path: Same Wi-Fi   [Revoke]
-                                   ▸ Advanced            [Sign out]
-```
+The development build shows **Account · Koel Cloud**. The signed-out view offers **Sign in with
+Google**, which creates a Koel Cloud account on first use. On desktop, signed-in labels use the
+verified Google display name and email when available. Older Google accounts receive those
+details the next time they sign in.
 
-After sign-in, an unregistered device shows its editable name, platform role (desktop host or Android client), and Register. While proving ownership of the device key, show “Registering…” and disable repeat submissions. Display Registered only after the service confirms. Show an inline error and Retry on failure. Revoke asks the user to confirm the named device and explains that it loses account relay access.
+An unregistered device shows an editable name. Desktop uses the computer name as a default
+and reuses the name entered during onboarding. Registering proves ownership of the device key.
+The **This device** section offers Rename for a registered device, and **Other devices** shows
+availability and lets the owner revoke a device. When the network is unavailable, cached entries
+remain visible and server actions are disabled. After session expiry, sign in again to manage
+devices.
 
-Recent heartbeats supply online status and path. When offline, show the last successful refresh time, label cached entries as such, and disable server actions. On session expiry, return to sign-in. Signing out clears the local session. Advanced contains the API and relay URLs. Changing API origin requires a fresh sign-in.
+## Onboarding and Relay
 
-## Relay
+Koel Cloud appears between Languages and Speech in Desktop development onboarding. **Skip for
+now** continues local setup. Signed-in users can choose an online host that reports it is ready
+for speech, or choose **Continue model setup**. Pairing and a successful connection check are
+required before Munia selects the host and skips speech model setup. AI setup still follows.
+The Speech step also offers **Your devices through Relay** when an eligible host is available.
 
-```
-Relay                             Speech setup / Relay devices
-Koel Cloud                  Koel Cloud
-Connected · Manage account        Connected · Manage account
-Phone requests pairing            Studio Mac   [Request pairing]
-Fingerprint …  [Approve] [Deny]   Waiting for host approval…
-Same Wi-Fi                        Same Wi-Fi
-Tailscale  [toggle]                Tailscale
-```
-
-Both signed-out cards offer Koel Cloud for seamless relay and open Account. On desktop, a pending count on the Relay sidebar entry leads to the requesting phone and its fingerprint. Approval is a host action. Android shows pending, denied, expired or approved status. Only approval saves the host locator. After a successful relay connection the status reads “Connected via Koelony relay”. The development Force relay switch allows path verification.
+The desktop Relay row reads **Koel Cloud · Sign in** or **Connected · <account>** and opens
+Account. The Relay sidebar badge points to pending pairing requests. Approval happens on the
+host. Android shows pending, denied, expired and approved requests. After a successful relay
+connection the status reads **Connected via Koelony relay**. The development Force relay switch
+allows path verification.
 
 ## Restart and recovery
 
@@ -43,10 +41,34 @@ On Android the visible Relay devices card checks the selected account host autom
 
 ## Desktop local build
 
-Use the debug Tauri build with the relay-dev feature and the dedicated Relay development app identifier. Account and Relay default to `https://api-dev.koelony.com` and `https://relay-dev.koelony.com`. To use local services, set their URLs in Advanced. For a relay using a private CA, place its public CA certificate, in DER format, in the development app data directory as `relay-ca.der`. Start the LAN host with the intended development Speech and AI presets first. The relay-only listener uses the same host identity and the approved account pairings saved in the dev app’s relay-host.json.
+Use a debug Tauri build with the `relay-dev` feature and the dedicated Relay development bundle
+ID. An isolated profile can append a nonempty suffix to `dev.oratype.mac.relay-dev`.
+
+Set the URLs before starting Vite or building the app. Account ignores saved URL overrides from
+older builds.
+
+| Environment variable | Default |
+| --- | --- |
+| `VITE_KOEL_API_URL` | `https://api-dev.koelony.com` |
+| `VITE_KOEL_RELAY_URL` | `https://relay-dev.koelony.com` |
+| `VITE_AGENT_TEST_LOGIN` | Unset. Set to `1` to expose password sign-in and registration under **Test login (agents)**. |
+
+For a local Worker, set `VITE_KOEL_API_URL=http://127.0.0.1:8787` and use the agent test login
+with a disposable account. Google sign-in uses the hosted dev API. Vite reads both configured
+URLs. The Rust relay URL fallback also reads `VITE_KOEL_RELAY_URL` when building from a shell
+with that variable exported.
+
+For a relay using a private CA, place its public DER certificate in the development app data
+directory as `relay-ca.der`. Start the LAN host with the intended development Speech and AI
+presets. The relay-only listener reuses the host identity and approved account pairings from
+`relay-host.json`.
+
+In Vite development mode, **About → Relay hosts in preview** selects live devices or zero, one
+or two mock hosts. Choose **Preview Koel Cloud onboarding** to open the step. Mock hosts skip
+the connection calls and leave the actual Relay speech preset alone.
 
 For an emulator walkthrough, create a private directory with a unique name and set MUNIA_TEST_HOST_DIR to it. Set MUNIA_TEST_USER, MUNIA_TEST_PASSWORD, MUNIA_TEST_CA_DER and MUNIA_TEST_STUB_ADDR. The stub must listen on loopback and serve both OpenAI-compatible endpoints. Start the local Worker on port 8787 and TLS relay on port 8443. From the desktop Tauri crate, run `cargo test --features relay-dev --lib interactive_cloud_host -- --ignored --nocapture`. Compare the pending client to the phone and write the chosen request ID to `approve` inside the fixture directory. Create an empty `stop` file to shut down the host cleanly. Rerun the same binary and directory to verify recovery using the stored Keychain credential. The password is only needed for initial enrollment. At cleanup, run the fixture with MUNIA_TEST_REMOVE_SESSION set to delete its temporary Keychain entry, then remove the private directory.
 
-Account supports password registration and Sign in with Google. To keep existing devices and pairings, sign in to your password account first and select **Link Google account**. Relay access requires an allowlisted endpoint.
+In an agent-test build, a password account can keep its existing devices and pairings by signing in first and selecting **Link Google account**. Relay access requires an allowlisted endpoint.
 
 The ignored Rust test `live_google_session` exercises the desktop authorization, loopback callback, Worker exchange, session check and sign-out. Set `MUNIA_TEST_BROWSER` to an executable accepting the authorization URL. For the dev walkthrough, the launcher opened that URL in toolbox Chromium and forwarded the redirect port from container loopback to the same port on `host.docker.internal`. Two interactive sign-ins returned the same Koel Cloud account.
