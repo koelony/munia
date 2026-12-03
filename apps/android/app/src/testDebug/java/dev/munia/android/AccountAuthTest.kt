@@ -1,8 +1,11 @@
 package dev.munia.android
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.URI
 
 class AccountAuthTest {
     @Test fun validatesRegistrationFields() {
@@ -31,10 +34,17 @@ class AccountAuthTest {
         assertNull(accountAuthError(200))
     }
 
-    @Test fun usesRemoteDefaultAndPreservesLocalWorkerOverride() {
-        assertEquals("https://relay-dev.koelony.com", accountRelayUrl(null))
-        assertEquals("https://10.0.2.2:8443", accountRelayUrl("https://10.0.2.2:8443"))
-        assertEquals("https://api-dev.koelony.com", accountApi(null))
-        assertEquals("http://localhost:8787", accountApi("http://localhost:8787"))
+    @Test fun cloudBuildSettingsAreOriginsWithoutPathsOrCredentials() {
+        val api = URI(BuildConfig.KOEL_API_URL)
+        val relay = URI(BuildConfig.KOEL_RELAY_URL)
+        assertTrue(api.scheme == "https" || (api.scheme == "http" && api.host in listOf("127.0.0.1", "10.0.2.2")))
+        assertEquals("https", relay.scheme)
+        for (origin in listOf(api, relay)) {
+            assertFalse(origin.host.isNullOrEmpty())
+            assertTrue(origin.rawPath.isNullOrEmpty())
+            assertNull(origin.rawUserInfo)
+            assertNull(origin.rawQuery)
+            assertNull(origin.rawFragment)
+        }
     }
 }
