@@ -19,6 +19,7 @@ import { Settings } from './components/Settings'
 import { DictionaryPage } from './components/DictionaryPage'
 import { AboutPage } from './components/AboutPage'
 import { Onboarding } from './components/Onboarding'
+import type { MockRelayHosts } from './components/Onboarding/useOnboardingRelay'
 import { MainLayout } from './components/MainLayout'
 import { HomePage } from './components/HomePage'
 import { AskPanel } from './components/AskPanel'
@@ -110,6 +111,9 @@ function MainApp() {
   const setHotkeyRegistrationError = useAppStore((s) => s.setHotkeyRegistrationError)
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState(false)
+  const [previewOnboarding, setPreviewOnboarding] = useState<{
+    mockHosts?: MockRelayHosts
+  } | null>(null)
   const { route } = useRoute()
 
   useEffect(() => {
@@ -191,6 +195,14 @@ function MainApp() {
       </div>
     )
   if (!onboardingCompleted) return <Onboarding />
+  if (import.meta.env.DEV && accountAvailable && previewOnboarding) {
+    return (
+      <Onboarding
+        mockHosts={previewOnboarding.mockHosts}
+        onPreviewClose={() => setPreviewOnboarding(null)}
+      />
+    )
+  }
 
   return (
     <MainLayout>
@@ -214,7 +226,15 @@ function MainApp() {
       )}
       {route === 'settings' && <Settings />}
       {route === 'dictionary' && <DictionaryPage />}
-      {route === 'about' && <AboutPage />}
+      {route === 'about' && (
+        <AboutPage
+          onPreviewOnboarding={
+            import.meta.env.DEV && accountAvailable
+              ? (mockHosts) => setPreviewOnboarding({ mockHosts })
+              : undefined
+          }
+        />
+      )}
       <ShortcutTourPrompt />
       <ToastContainer />
     </MainLayout>

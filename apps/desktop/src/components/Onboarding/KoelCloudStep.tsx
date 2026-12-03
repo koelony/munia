@@ -16,7 +16,7 @@ export function RelayHostPicker({
   applying: boolean
   actionLabel: string
   offerSelected?: boolean
-  onUseSpeech: (device: RelayHostChoice) => Promise<void>
+  onUseSpeech: (device: RelayHostChoice, mock: boolean) => Promise<void>
 }) {
   const groupId = useId()
   const [selection, setSelection] = useState<string | null>(null)
@@ -126,7 +126,7 @@ export function KoelCloudStep({
   selected: RelayHostChoice | null
   applying: boolean
   skipError: string
-  onUseSpeech: (device: RelayHostChoice) => Promise<void>
+  onUseSpeech: (device: RelayHostChoice, mock: boolean) => Promise<void>
   onContinue: () => void
 }) {
   const nameId = useId()

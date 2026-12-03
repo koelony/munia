@@ -17,7 +17,7 @@ import { WelcomeStep } from './WelcomeStep'
 import { MicrophoneStep } from './MicrophoneStep'
 import { LanguagesStep } from './LanguagesStep'
 import { KoelCloudStep, RelayHostPicker } from './KoelCloudStep'
-import { useOnboardingRelay, type RelayHostChoice } from './useOnboardingRelay'
+import { useOnboardingRelay, type MockRelayHosts, type RelayHostChoice } from './useOnboardingRelay'
 import { SttSetupStep } from './SttSetupStep'
 import { LlmSetupStep } from './LlmSetupStep'
 import { WebSearchStep } from './WebSearchStep'
@@ -64,16 +64,21 @@ const ROLE_TITLE: Record<ShortcutRole, { title: string; subtitle: string }> = {
   ask: { title: 'onboarding.steps.ask', subtitle: 'onboarding.steps.askSub' },
 }
 
-export function Onboarding() {
+export function Onboarding({
+  onPreviewClose,
+  mockHosts,
+}: { onPreviewClose?: () => void; mockHosts?: MockRelayHosts } = {}) {
   const { t } = useTranslation()
   const reducedMotion = useReducedMotion()
   const savedStep = useAppStore((s) => s.onboardingStep)
   const setSavedStep = useAppStore((s) => s.setOnboardingStep)
-  const step = savedStep
-  const setStep = setSavedStep
+  const [previewStep, setPreviewStep] = useState(KOEL_CLOUD_STEP)
+  const preview = import.meta.env.DEV && onPreviewClose !== undefined
+  const step = preview ? previewStep : savedStep
+  const setStep = preview ? setPreviewStep : setSavedStep
   const cloudAvailable = useAppStore((s) => s.platformCapabilities?.accountDev === true)
   const relayStep = step === KOEL_CLOUD_STEP || step === SPEECH_STEP
-  const relay = useOnboardingRelay(cloudAvailable && relayStep)
+  const relay = useOnboardingRelay(cloudAvailable && relayStep, mockHosts)
   const [relayChoice, setRelayChoice] = useState<RelayHostChoice | null>(null)
   const [speechRelayTab, setSpeechRelayTab] = useState(false)
   const cloudApplying = useRef(false)
@@ -84,7 +89,7 @@ export function Onboarding() {
   const setOnboardingCompleted = useAppStore((s) => s.setOnboardingCompleted)
   const setConfig = useAppStore((s) => s.setConfig)
   const applyPersistedConfigPatch = useAppStore((s) => s.applyPersistedConfigPatch)
-  const tour = useAppStore((s) => s.onboardingTour)
+  const tour = useAppStore((s) => s.onboardingTour) && !preview
   const speechReady = useAppStore((s) => isSpeechReady(s.config))
   const aiReady = useAppStore((s) => isAiReady(s.config))
   const permissions = usePermissions(step === 0)
@@ -117,6 +122,13 @@ export function Onboarding() {
   useEffect(() => {
     void applyShortcutGate(shortcutGateForRole(gateRole))
   }, [gateRole])
+
+  useEffect(() => {
+    if (preview)
+      return () => {
+        void applyShortcutGate('all')
+      }
+  }, [preview])
 
   const visibleSteps = Array.from({ length: TOTAL_STEPS }, (_, index) => index).filter(
     (index) =>
@@ -196,20 +208,22 @@ export function Onboarding() {
     setStep(next)
   }
 
-  const useRelaySpeech = async (host: RelayHostChoice) => {
+  const useRelaySpeech = async (host: RelayHostChoice, mock: boolean) => {
     if (cloudApplying.current) return
     cloudApplying.current = true
     setApplying(true)
     setCloudError('')
     const previous = useAppStore.getState().config.active_speech_preset_id
     try {
-      const status = await setRelayClientUseForSpeech(true)
-      previousSpeech.current ??= previous
-      const configured = await getConfig()
-      const { speech_presets, active_speech_preset_id } = configured
-      applyPersistedConfigPatch({ speech_presets, active_speech_preset_id })
-      if (!status.speechVerified || !isSpeechReady(configured)) {
-        throw new Error('The Relay connection could not be verified.')
+      if (!mock) {
+        const status = await setRelayClientUseForSpeech(true)
+        previousSpeech.current ??= previous
+        const configured = await getConfig()
+        const { speech_presets, active_speech_preset_id } = configured
+        applyPersistedConfigPatch({ speech_presets, active_speech_preset_id })
+        if (!status.speechVerified || !isSpeechReady(configured)) {
+          throw new Error('The Relay connection could not be verified.')
+        }
       }
       setRelayChoice(host)
       if (cloudStep) {
@@ -278,6 +292,10 @@ export function Onboarding() {
     setFinishError(null)
     try {
       await saveConfig(useAppStore.getState().config)
+      if (preview) {
+        onPreviewClose?.()
+        return
+      }
       await saveOnboardingCompleted()
       await applyShortcutGate('all')
       if (tourDone) {
@@ -343,6 +361,12 @@ export function Onboarding() {
     }
   }
 
+  const handleClosePreview = () => {
+    if (cloudApplying.current) return
+    relay.cancel()
+    onPreviewClose?.()
+  }
+
   // Closing the tour goes back to Home; closing first-run onboarding quits (the default).
   const handleCloseTour = () => {
     void applyShortcutGate('all')
@@ -381,7 +405,7 @@ export function Onboarding() {
       onNext={handleNext}
       onBack={handleBack}
       onSkip={page?.kind === 'exercise' && !exerciseDone ? handleSkip : undefined}
-      onClose={tour ? handleCloseTour : undefined}
+      onClose={preview ? handleClosePreview : tour ? handleCloseTour : undefined}
       engineStep={engineStep}
       cloudStep={cloudStep}
     >
