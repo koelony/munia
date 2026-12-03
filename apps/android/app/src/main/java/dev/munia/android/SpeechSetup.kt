@@ -12,26 +12,8 @@ import java.util.Base64
 import java.security.SecureRandom
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 
-internal enum class SpeechBackend(val title: String, val unavailable: String) {
-    LOCAL("On-device Whisper", "Speech isn't set up. Pair your other device in Settings › Speech setup to get text."),
-    RELAY("Relay devices", "Dictate sends speech to the paired device.");
-
-}
-
 internal class SpeechSetup(private val context: Context) {
     private val prefs = context.getSharedPreferences("speech_setup", Context.MODE_PRIVATE)
-
-    /**
-     * What Dictate uses. On-device transcription is not available yet, so a saved Mac is always
-     * used. This is derived, not stored: the old `backend` preference was written by browsing the
-     * Speech setup tabs, which silently turned Relay off after pairing.
-     */
-    val backend: SpeechBackend
-        get() = if (relay != null) SpeechBackend.RELAY else SpeechBackend.LOCAL
-
-    init {
-        prefs.edit().remove("backend").apply()
-    }
 
     var relay: RelayDevice?
         get() {
