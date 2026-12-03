@@ -115,7 +115,13 @@ function MainApp() {
   useEffect(() => {
     loadOnboardingCompleted().then(async (done) => {
       setOnboardingCompleted(done)
-      if (done) {
+      if (!done) {
+        try {
+          setPlatformCapabilities(await getPlatformCapabilities())
+        } catch (error) {
+          console.error('Failed to load platform capabilities:', error)
+        }
+      } else {
         try {
           const [
             config,

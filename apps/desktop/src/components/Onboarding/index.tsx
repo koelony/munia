@@ -15,6 +15,8 @@ import { OnboardingLayout } from './OnboardingLayout'
 import { WelcomeStep } from './WelcomeStep'
 import { MicrophoneStep } from './MicrophoneStep'
 import { LanguagesStep } from './LanguagesStep'
+import { KoelCloudStep } from './KoelCloudStep'
+import { useOnboardingRelay } from './useOnboardingRelay'
 import { SttSetupStep } from './SttSetupStep'
 import { LlmSetupStep } from './LlmSetupStep'
 import { WebSearchStep } from './WebSearchStep'
@@ -35,19 +37,18 @@ import { slideRight } from '../../lib/animations'
 
 /**
  * Welcome + permissions, microphone, the languages the user speaks (plan
- * `language-model-suggestions`), speech, AI, web search (optional, plan `ask-web-search`), then the
+ * `language-model-suggestions`), optional Koel Cloud, speech, AI, web search (optional, plan `ask-web-search`), then the
  * shortcut pages (plan `tutorial-one-page`): per shortcut a setup page and one page per exercise.
  */
 export const TOTAL_STEPS = SHORTCUT_TOUR_FIRST_STEP + SHORTCUT_PAGES.length
 
 /** Plan `language-model-suggestions`: the languages step, which picks the suggested models. */
 const LANGUAGES_STEP = 2
-/** Step index of the speech step. */
-const SPEECH_STEP = 3
-/** Step index of the AI step. */
-const AI_STEP = 4
+const KOEL_CLOUD_STEP = 3
+const SPEECH_STEP = 4
+const AI_STEP = 5
 /** Plan `ask-web-search`: the optional web search step, the last step before the shortcut pages. */
-const WEB_SEARCH_STEP = 5
+const WEB_SEARCH_STEP = 6
 
 /** The shortcut page shown at `step`, if it is one. */
 function shortcutPageAt(step: number): ShortcutPage | undefined {
@@ -65,8 +66,13 @@ const ROLE_TITLE: Record<ShortcutRole, { title: string; subtitle: string }> = {
 export function Onboarding() {
   const { t } = useTranslation()
   const reducedMotion = useReducedMotion()
-  const step = useAppStore((s) => s.onboardingStep)
-  const setStep = useAppStore((s) => s.setOnboardingStep)
+  const savedStep = useAppStore((s) => s.onboardingStep)
+  const setSavedStep = useAppStore((s) => s.setOnboardingStep)
+  const step = savedStep
+  const setStep = setSavedStep
+  const cloudAvailable = useAppStore((s) => s.platformCapabilities?.accountDev === true)
+  const relayStep = step === KOEL_CLOUD_STEP
+  const relay = useOnboardingRelay(cloudAvailable && relayStep)
   const setOnboardingCompleted = useAppStore((s) => s.setOnboardingCompleted)
   const setConfig = useAppStore((s) => s.setConfig)
   const applyPersistedConfigPatch = useAppStore((s) => s.applyPersistedConfigPatch)
@@ -104,7 +110,12 @@ export function Onboarding() {
     void applyShortcutGate(shortcutGateForRole(gateRole))
   }, [gateRole])
 
+  const visibleSteps = Array.from({ length: TOTAL_STEPS }, (_, index) => index).filter(
+    (index) => cloudAvailable || index !== KOEL_CLOUD_STEP,
+  )
+  const progressStep = visibleSteps.indexOf(step)
   const isLast = step === TOTAL_STEPS - 1
+  const cloudStep = step === KOEL_CLOUD_STEP
   const exerciseDone = page?.kind === 'exercise' && statuses[page.exercise.id] === 'done'
   // The tour starts at the Dictate step; the earlier steps are already done.
   const firstStep = tour ? SHORTCUT_TOUR_FIRST_STEP : 0
@@ -138,6 +149,7 @@ export function Onboarding() {
     },
     { title: t('onboarding.steps.microphone'), subtitle: t('onboarding.steps.microphoneSub') },
     { title: t('onboarding.steps.languages'), subtitle: t('onboarding.steps.languagesSub') },
+    { title: 'Koel Cloud', subtitle: undefined },
     {
       title: t('onboarding.steps.speechRecognition'),
       subtitle: t('onboarding.steps.speechRecognitionSub'),
@@ -170,8 +182,14 @@ export function Onboarding() {
   }
 
   const goTo = async (next: number) => {
+    if (relayStep) relay.cancel()
     await saveBestEffort()
     setStep(next)
+  }
+
+  const skipCloud = () => {
+    relay.saveName()
+    void goTo(SPEECH_STEP)
   }
 
   /**
@@ -227,20 +245,24 @@ export function Onboarding() {
   }
 
   const handleNext = async () => {
+    const next = visibleSteps[progressStep + 1]
     if (isLast) {
       await finish(true)
     } else if (step === LANGUAGES_STEP) {
       await keepShownLanguages()
-      await goTo(step + 1)
+      if (next !== undefined) await goTo(next)
     } else if (step === WEB_SEARCH_STEP) {
       await leaveSetupSteps()
-    } else {
-      await goTo(step + 1)
+    } else if (next !== undefined) {
+      await goTo(next)
     }
   }
 
   const handleBack = async () => {
-    if (step > firstStep) await goTo(step - 1)
+    const previous = visibleSteps[progressStep - 1]
+    if (previous !== undefined && previous >= firstStep) {
+      await goTo(previous)
+    }
   }
 
   // Closing the tour goes back to Home; closing first-run onboarding quits (the default).
@@ -271,8 +293,8 @@ export function Onboarding() {
 
   return (
     <OnboardingLayout
-      step={step}
-      totalSteps={TOTAL_STEPS}
+      step={progressStep}
+      totalSteps={visibleSteps.length}
       title={titles[step]?.title ?? ''}
       subtitle={titles[step]?.subtitle}
       canNext={canNext}
@@ -283,6 +305,7 @@ export function Onboarding() {
       onSkip={page?.kind === 'exercise' && !exerciseDone ? handleSkip : undefined}
       onClose={tour ? handleCloseTour : undefined}
       engineStep={engineStep}
+      cloudStep={cloudStep}
     >
       <AnimatePresence mode="wait">
         <motion.div
@@ -297,6 +320,7 @@ export function Onboarding() {
           {step === 0 && <WelcomeStep permissions={permissions} onSkip={() => goTo(1)} />}
           {step === 1 && <MicrophoneStep />}
           {step === LANGUAGES_STEP && <LanguagesStep />}
+          {cloudStep && <KoelCloudStep relay={relay} onContinue={skipCloud} />}
           {step === SPEECH_STEP && <SttSetupStep onSkip={() => goTo(AI_STEP)} />}
           {step === AI_STEP && <LlmSetupStep onSkip={() => goTo(WEB_SEARCH_STEP)} />}
           {step === WEB_SEARCH_STEP && <WebSearchStep onSkip={leaveSetupSteps} />}
