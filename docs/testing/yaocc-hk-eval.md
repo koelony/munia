@@ -1,6 +1,6 @@
 # Hong Kong script conversion evaluation
 
-Run `python3 scripts/yaocc-hk/evaluate.py` from a checkout with Python 3.11+, Cargo, network access and baseline commits `77943c7a` (old) and `a6a9e484` (yaocc-only). The runner builds the actual source from that commit and the current working tree against Munia’s locked dependency versions. Corpus downloads and the driver build are temporary. The report includes no corpus transcripts.
+Run `python3 scripts/yaocc-hk/evaluate.py` from a checkout with Python 3.11+, Cargo, network access and baseline commits `d34eb747` (old) and `1b280bb6` (yaocc-only). The runner builds the actual source from that commit and the current working tree against Munia’s locked dependency versions. Corpus downloads and the driver build are temporary. The report includes no corpus transcripts.
 
 ## Curated results
 

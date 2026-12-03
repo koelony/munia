@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 APP = ROOT / "apps/desktop/src-tauri"
 MODULE = "src/stt/chinese_script.rs"
-BASE = "77943c7a7db603615c03089b48b8a629b8bfb51b"
+BASE = "d34eb7478e127e6acdf9c5ed3575155f5deb7f2e"
 CV = "https://raw.githubusercontent.com/common-voice/common-voice/2876b61c530a15ed99d327bb4de38d6e55171033/server/data/yue/sentence-collector.txt"
 HK = "https://raw.githubusercontent.com/fcbond/hkcancor/39aeadf920e0b5ca93d0ad7792c59e740e7bdd65/data/hkcancor-utf8.zip"
 VERDICTS = ["improved", "regressed", "both-wrong", "same"]
@@ -39,7 +39,7 @@ def driver(tmp):
             [
                 "git",
                 "show",
-                f"a6a9e4844870989c9593435e33793efb994f8f60:apps/desktop/src-tauri/{MODULE}",
+                f"1b280bb612be93471193d2cfc4ed51e8b8cb77d4:apps/desktop/src-tauri/{MODULE}",
             ],
             cwd=ROOT,
         )
@@ -258,7 +258,7 @@ def main():
     lines = [
         "# Hong Kong script conversion evaluation",
         "",
-        f"Run `python3 scripts/yaocc-hk/evaluate.py` from a checkout with Python 3.11+, Cargo, network access and baseline commits `{BASE[:8]}` (old) and `a6a9e484` (yaocc-only). The runner builds the actual source from that commit and the current working tree against Munia’s locked dependency versions. Corpus downloads and the driver build are temporary. The report includes no corpus transcripts.",
+        f"Run `python3 scripts/yaocc-hk/evaluate.py` from a checkout with Python 3.11+, Cargo, network access and baseline commits `{BASE[:8]}` (old) and `1b280bb6` (yaocc-only). The runner builds the actual source from that commit and the current working tree against Munia’s locked dependency versions. Corpus downloads and the driver build are temporary. The report includes no corpus transcripts.",
         "",
         "## Curated results",
         "",
