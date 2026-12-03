@@ -179,10 +179,10 @@ impl Client {
         Ok(())
     }
 
-    async fn validate(&self, registration: &Registration) -> Result<Approved> {
+    async fn validate(&self, registration: &Registration, speech_ready: bool) -> Result<Approved> {
         self.rpc(
             "DeviceService/Heartbeat",
-            json!({"path":registration.last_path}),
+            json!({"path": registration.last_path, "speechReady": speech_ready}),
             true,
         )
         .await?;
@@ -382,13 +382,32 @@ async fn update_host(
     Ok(())
 }
 
+fn speech_ready(settings: &Settings, config: &AppConfig) -> bool {
+    if settings.enabled != Some(true) || settings.bind.is_none() {
+        return false;
+    }
+    let Ok((preset, backend)) = resolve_active_speech_preset(config) else {
+        return false;
+    };
+    let installed = |file: &str| crate::stt::builtin::engine().model_path(file).is_ok();
+    match backend {
+        RelaySpeechBackend::OpenaiCompatible(_) => preset.verified_at.is_some(),
+        RelaySpeechBackend::BuiltinLlamaAsr(model) => {
+            crate::llm::builtin::speech_server().binary_available()
+                && installed(&model.model_file)
+                && installed(&model.projector_file)
+        }
+        RelaySpeechBackend::BuiltinWhisper(model) => installed(&model.model_file),
+    }
+}
+
 /// Account commands and the monitor serialize through account_lock. LAN operations can continue during RPCs.
 pub(super) async fn reconcile(
     relay: &RelayHost,
     config: &AppConfig,
     client: &Client,
 ) -> Result<()> {
-    let mut registration = {
+    let (mut registration, speech_ready) = {
         let rt = relay.runtime.lock().await;
         let Some(mut account) = rt.settings.account.clone() else {
             return Ok(());
@@ -397,9 +416,9 @@ pub(super) async fn reconcile(
         if let Some(path) = *rt.last_path.borrow() {
             account.last_path = path;
         }
-        account
+        (account, speech_ready(&rt.settings, config))
     };
-    let result = Validation::from_result(client.validate(&registration).await);
+    let result = Validation::from_result(client.validate(&registration, speech_ready).await);
     let (clients, warning) = registration.validate(result, chrono::Utc::now().timestamp());
     let mut rt = relay.runtime.lock().await;
     rt.cloud_warning = warning.map(str::to_owned);
@@ -983,6 +1002,57 @@ mod tests {
         });
         assert!(f.restart(mismatch, 660).await.0.is_empty());
         assert!(f.restart(Validation::Offline, 661).await.0.is_empty());
+    }
+
+    #[tokio::test]
+    async fn heartbeat_reports_readiness_only_for_an_enabled_host_with_a_ready_engine() {
+        use wiremock::matchers::{body_json, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/koel.cloud.v1.PairingService/ListApproved"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"username":"fixture"})))
+            .expect(3)
+            .mount(&server)
+            .await;
+        for (ready, count) in [(false, 2), (true, 1)] {
+            Mock::given(method("POST"))
+                .and(path("/koel.cloud.v1.DeviceService/Heartbeat"))
+                .and(body_json(json!({"path":"unknown","speechReady":ready})))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+                .expect(count)
+                .mount(&server)
+                .await;
+        }
+
+        let fixture = Fixture::new();
+        let mut settings = Settings::load(&fixture.dir.path().join("relay-host.json")).unwrap();
+        let registration = settings.account.clone().unwrap();
+        let mut preset = SpeechPreset {
+            kind: crate::storage::SpeechProviderKind::OpenaiCompatible,
+            base_url: "http://127.0.0.1:1/v1".into(),
+            model: "fixture".into(),
+            verified_at: Some(1),
+            ..SpeechPreset::builtin_default()
+        };
+        let mut config = AppConfig {
+            active_speech_preset_id: preset.id.clone(),
+            speech_presets: vec![preset.clone()],
+            ..AppConfig::default()
+        };
+        settings.bind = Some("127.0.0.1:42179".parse().unwrap());
+        let mut client = Client::new(&server.uri()).unwrap();
+        client.token = Some("fixture-session".into());
+        for (enabled, tested) in [(false, true), (true, false), (true, true)] {
+            settings.enabled = Some(enabled);
+            preset.verified_at = tested.then_some(1);
+            config.speech_presets[0] = preset.clone();
+            client
+                .validate(&registration, speech_ready(&settings, &config))
+                .await
+                .unwrap();
+        }
     }
 
     #[tokio::test]
