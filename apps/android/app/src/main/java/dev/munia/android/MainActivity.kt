@@ -40,14 +40,23 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 
 class MainActivity : Activity() {
-    internal enum class Screen { HOME, SETTINGS, ABOUT, SPEECH, LANGUAGES, KEYBOARD_GUIDE, PAIR }
+    internal enum class Screen(val tabTitle: String? = null, val tabIcon: Int = 0, val filledTabIcon: Int = 0) {
+        HOME("Home", R.drawable.ic_nav_home, R.drawable.ic_nav_home_filled),
+        SETTINGS("Settings", R.drawable.ic_nav_settings, R.drawable.ic_nav_settings_filled),
+        ABOUT("About", R.drawable.ic_nav_about, R.drawable.ic_nav_about_filled),
+        SPEECH, LANGUAGES, KEYBOARD_GUIDE, PAIR,
+    }
     private var screen = Screen.HOME
+    private val navigation by lazy { getSharedPreferences("main-navigation", MODE_PRIVATE) }
+    private var bottomNavigation: BottomNavigation? = null
     private lateinit var setup: SpeechSetup
     private lateinit var capture: Capture
     private lateinit var preferences: VoicePreferences
     private var voicePanel: VoicePanel? = null
     private var backRegistered = false
     private var imeVisible = false
+    private var bottomInset = 0
+    private var keyboardInset = 0
     private val parentScreen: Screen
         get() = when (screen) {
             Screen.SPEECH, Screen.LANGUAGES -> Screen.SETTINGS
@@ -105,7 +114,9 @@ class MainActivity : Activity() {
         setup = SpeechSetup(this)
         preferences = VoicePreferences(this)
         draft = savedInstanceState?.getString("draft").orEmpty()
-        screen = restoreScreen(savedInstanceState?.getString("screen"))
+        screen = restoreScreen(
+            savedInstanceState?.getString("screen") ?: navigation.getString("tab", null),
+        )
         // A pairing token never survives the process, so a restored pairing screen starts over.
         if (screen == Screen.PAIR) screen = Screen.SPEECH
         root = column().apply { isFocusableInTouchMode = true }
@@ -120,6 +131,7 @@ class MainActivity : Activity() {
                 val showing = insets.isVisible(WindowInsets.Type.ime())
                 if (showing != imeVisible) {
                     imeVisible = showing
+                    bottomNavigation?.visibility = if (showing) View.GONE else View.VISIBLE
                     // Make room for the steps and the field while a keyboard is up.
                     guideArt?.visibility = if (showing) View.GONE else View.VISIBLE
                     if (!showing) voicePanel?.refreshTarget()
@@ -128,7 +140,10 @@ class MainActivity : Activity() {
                     if (showing && practice?.hasFocus() == true) scroll.post { scroll.smoothScrollTo(0, page.height) }
                 }
                 updateBackCallback()
-                view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, keyboard.bottom))
+                view.setPadding(bars.left, bars.top, bars.right, 0)
+                bottomInset = bars.bottom
+                keyboardInset = keyboard.bottom
+                applyBottomInsets()
                 insets
             }
         }
@@ -154,7 +169,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (BuildConfig.DEBUG && (screen == Screen.SETTINGS || screen == Screen.SPEECH)) {
+        if (BuildConfig.DEBUG && screen == Screen.SPEECH) {
             display(screen)
         } else if (screen == Screen.SPEECH || screen == Screen.PAIR) {
             if (renderedTailnet != TailnetState.detect(this)) display(screen)
@@ -216,6 +231,7 @@ class MainActivity : Activity() {
         if (screen == Screen.PAIR && next != Screen.PAIR) endPairing()
         inputMethod.hideSoftInputFromWindow(root.windowToken, 0)
         screen = next
+        if (next.tabTitle != null) navigation.edit().putString("tab", next.name).apply()
         updateBackCallback()
         root.removeAllViews()
         root.addView(toolbar())
@@ -232,7 +248,22 @@ class MainActivity : Activity() {
             Screen.KEYBOARD_GUIDE -> keyboardGuide()
             Screen.PAIR -> pairingScreen()
         }
+        bottomNavigation = if (next.tabTitle != null) {
+            BottomNavigation(this, topLevelTabs(), next) { tab ->
+                if (tab != screen) display(tab)
+            }.also {
+                it.visibility = if (imeVisible) View.GONE else View.VISIBLE
+                root.addView(it, LinearLayout.LayoutParams(-1, -2))
+            }
+        } else null
+        applyBottomInsets()
         root.requestFocus()
+    }
+
+    private fun applyBottomInsets() {
+        val bar = bottomNavigation
+        bar?.setPadding(0, 0, 0, bottomInset)
+        root.setPadding(0, 0, 0, if (bar == null || imeVisible) maxOf(bottomInset, keyboardInset) else 0)
     }
 
     private fun updateBackCallback() {
@@ -269,14 +300,7 @@ class MainActivity : Activity() {
                 marginStart = dp(9)
             })
         })
-        gap(9)
-        addView(row().apply {
-            background = rounded(brand.surface, 15)
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            listOf(Screen.HOME to "Home", Screen.SETTINGS to "Settings", Screen.ABOUT to "About").forEach { (tab, title) ->
-                weighted(button(title, if (tab == screen) Emphasis.SELECTED else Emphasis.SEGMENT) { display(tab) })
-            }
-        })
+
     }
 
     private fun home() {
@@ -672,10 +696,7 @@ class MainActivity : Activity() {
     }
 
     private fun heading(title: String, subtitle: String) {
-        page.addView(displayLabel(title, 30f).apply { isAccessibilityHeading = true })
-        page.gap(6)
-        page.addView(label(subtitle, 15f, brand.soft))
-        page.gap(17)
+        page.brandPageHeading(title, subtitle)
     }
 
     private fun speech() {
@@ -1176,6 +1197,8 @@ class MainActivity : Activity() {
         const val OPEN_SPEECH_SETUP = "speech-setup"
         private const val MIC = 42
         private const val RELAY_QR = 43
+
+        internal fun topLevelTabs() = Screen.entries.filter { it.tabTitle != null }
 
         /** The screen to reopen from saved state; the old per-mode guides became the keyboard guide. */
         internal fun restoreScreen(name: String?): Screen = when (name) {
