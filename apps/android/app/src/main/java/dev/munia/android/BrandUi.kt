@@ -12,6 +12,10 @@ import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.View
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.widget.EditText
 import android.widget.Button
 import android.widget.LinearLayout
@@ -213,11 +217,21 @@ internal fun Context.brandBack(parent: String, action: () -> Unit) = control(par
 }
 
 
-internal fun LinearLayout.brandPageHeading(title: String, subtitle: String?) {
-    addView(context.displayLabel(title, 30f).apply { isAccessibilityHeading = true })
-    if (subtitle != null) {
-        gap(6)
-        addView(context.label(subtitle, 15f, context.brand.soft))
-    }
-    gap(17)
+internal fun LinearLayout.brandPageHeading(title: String, subtitle: String?, titleSuffix: String? = null) {
+    addView(context.column().apply {
+        addView(context.displayLabel(title, 30f).apply {
+            isAccessibilityHeading = true
+            if (titleSuffix != null) {
+                text = SpannableString("$title · $titleSuffix").apply {
+                    setSpan(ForegroundColorSpan(context.brand.soft), title.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(RelativeSizeSpan(.8f), title.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
+        })
+        if (subtitle != null) {
+            gap(6)
+            addView(context.label(subtitle, 15f, context.brand.soft))
+        }
+        gap(17)
+    })
 }
