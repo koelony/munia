@@ -1,5 +1,19 @@
 import { invoke } from '@tauri-apps/api/core'
 
+const internalGoogleUsername = /^google-[a-f0-9]{32}$/i
+
+export function registeredDeviceName(name?: string | null) {
+  return name && !internalGoogleUsername.test(name) ? name : null
+}
+
+export function savedAccountDeviceName(): string | null {
+  return registeredDeviceName(localStorage.getItem('account-device-name'))
+}
+
+export function rememberAccountDeviceName(name: string) {
+  localStorage.setItem('account-device-name', name)
+}
+
 export function accountOrigin(): string {
   return import.meta.env.VITE_KOEL_API_URL?.trim() || 'https://api-dev.koelony.com'
 }
