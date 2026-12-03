@@ -3,6 +3,7 @@ import {
   BUILTIN_WHISPER_PRESET_ID,
   isBuiltinAi,
   isBuiltinSpeech,
+  isRelaySpeech,
   sameAiConnection,
   sameSpeechConnection,
   type AiPreset,
@@ -193,7 +194,13 @@ export function builtinPresetOf(service: EngineService, config: AppConfig) {
 
 /** The user's server and API key presets, in saved order. */
 export function serverPresetsOf(service: EngineService, config: AppConfig): AnyPreset[] {
-  return service.presetsOf(config).filter((preset) => !service.isBuiltin(preset))
+  return service
+    .presetsOf(config)
+    .filter(
+      (preset) =>
+        !service.isBuiltin(preset) &&
+        (service.id !== 'speech' || !isRelaySpeech(preset as SpeechPreset)),
+    )
 }
 
 /** The preset in use (the first one when the active id is missing). */

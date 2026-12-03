@@ -504,6 +504,13 @@ pub async fn cloud_account(
             "approve" | "revoke" | "register" | "signout"
         )
     {
+        if matches!(action.as_str(), "register" | "signout") {
+            if let Some(client) = app.try_state::<crate::relay_client::RelayClient>() {
+                let _ = client
+                    .on_host_account_change(action.as_str() == "signout")
+                    .await;
+            }
+        }
         let _ = app.emit("relay-pairing-changed", ());
     }
     result
@@ -821,6 +828,11 @@ async fn clear_registration(relay: &RelayHost) -> Result<()> {
     rt.settings.account = None;
     rt.cloud_warning = None;
     rt.settings.save(&relay.settings_file)
+}
+
+pub(crate) async fn clear_host_cloud_registration(relay: &RelayHost) -> Result<()> {
+    let _operation = relay.account_lock.lock().await;
+    clear_registration(relay).await
 }
 
 #[cfg(test)]
