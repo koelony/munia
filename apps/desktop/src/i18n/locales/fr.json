@@ -1054,7 +1054,7 @@
     "webSearch": "Demander n’importe quoi peut chercher sur le web pour les questions d’actualité (nouvelles, scores, horaires, prix) avec SearXNG : {{appName}} l’installe sur votre Mac en un clic, ou utilise votre propre serveur.",
     "webSearchWindows": "Demander n’importe quoi peut chercher sur le web pour les questions d’actualité (nouvelles, scores, horaires, prix) avec SearXNG : {{appName}} l’installe sur ce PC en un clic, ou utilise votre propre serveur.",
     "askSources": "Les réponses issues du web citent leurs sources : ouvrez la colonne des sources à côté de la réponse pour voir chaque page, l’ouvrir ou copier son lien.",
-    "autoUpdate": "Mises à jour depuis GitHub Releases : {{appName}} télécharge une nouvelle version en arrière-plan et vous invite à redémarrer. Seul le fichier de version est demandé ; désactivez-les dans Réglages → Système.",
+    "autoUpdate": "Mises à jour depuis GitHub Releases : {{appName}} télécharge une nouvelle version en arrière-plan et vous demande de redémarrer. Seul le fichier de version est demandé ; désactivez-les dans Réglages → Système.",
     "keepAccessibility": "À partir de la 1.1.0, l’autorisation Accessibilité reste accordée après chaque mise à jour. Si vous venez de la 1.0, réactivez-la une dernière fois après l’installation.",
     "copyPill": "Quand le texte ne peut pas être saisi dans l’app au premier plan, la pastille le propose avec un bouton Copier.",
     "translateLanguageLive": "Une langue de traduction ajoutée dans les Réglages apparaît tout de suite dans la pastille Traduire, sans redémarrage.",
@@ -1343,7 +1343,7 @@
   "updates": {
     "group": "Mises à jour",
     "auto": "Mettre à jour automatiquement",
-    "autoHint": "Vérifie sur GitHub s’il existe une nouvelle version au démarrage de {{appName}} et toutes les 6 heures, la télécharge en arrière-plan et vous invite à redémarrer. Seul le fichier de version est demandé ; rien sur vous ni sur ce que vous dites n’est envoyé.",
+    "autoHint": "Vérifie sur GitHub s’il existe une nouvelle version au démarrage de {{appName}} et toutes les 6 heures, la télécharge en arrière-plan et vous demande de redémarrer. Seul le fichier de version est demandé ; rien sur vous ni sur ce que vous dites n’est envoyé.",
     "version": "{{appName}} {{version}}",
     "check": "Rechercher des mises à jour",
     "checking": "Recherche de mises à jour…",

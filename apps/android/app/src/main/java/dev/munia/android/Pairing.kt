@@ -11,7 +11,7 @@ internal const val PAIRING_WINDOW_SECONDS = 60
  * big-endian integer, mod 1,000,000, zero-padded.
  */
 internal fun confirmationCode(hostEndpointId: String, phoneEndpointId: String, token: ByteArray): String {
-    require(token.size == RelayInvite.TOKEN_BYTES) { "The pairing token must be 16 bytes." }
+    require(token.size == RelayPairingPayload.TOKEN_BYTES) { "The pairing token must be 16 bytes." }
     val digest = MessageDigest.getInstance("SHA-256").run {
         update(hostEndpointId.hexBytes())
         update(phoneEndpointId.hexBytes())
@@ -64,7 +64,7 @@ internal sealed interface PairingOutcome {
 /** Sends one pairing request. Implementations call back on the main thread exactly once. */
 internal fun interface PairingTransport {
     /** Starts the request and returns a cancel action; a cancelled request never calls back. */
-    fun request(invite: RelayInvite, phoneSeed: ByteArray, deviceName: String, onSent: () -> Unit,
+    fun request(payload: RelayPairingPayload, phoneSeed: ByteArray, deviceName: String, onSent: () -> Unit,
         onDone: (PairingOutcome) -> Unit): () -> Unit
 }
 
@@ -88,7 +88,7 @@ internal sealed interface PairingState {
     enum class Reason { DENIED, BUSY, NO_ANSWER, ERROR }
 }
 
-internal class PairingFlow(private val invite: RelayInvite) {
+internal class PairingFlow(private val payload: RelayPairingPayload) {
     var state: PairingState = PairingState.Confirm
         private set
     /** The transport failure behind an ERROR, when there is one. */
@@ -98,7 +98,7 @@ internal class PairingFlow(private val invite: RelayInvite) {
     val canRequest get() = state == PairingState.Confirm || state is PairingState.Retryable
 
     fun request(): Boolean {
-        if (!canRequest || !invite.requestsConnection) return false
+        if (!canRequest || !payload.requestsConnection) return false
         failure = null
         state = PairingState.Sending
         return true
@@ -130,6 +130,6 @@ internal class PairingFlow(private val invite: RelayInvite) {
             }
         }
         // Approval burns the token and a rescan replaces it; deny and timeouts keep it for Retry.
-        if (state == PairingState.Approved || state == PairingState.Rescan) invite.forget()
+        if (state == PairingState.Approved || state == PairingState.Rescan) payload.forget()
     }
 }

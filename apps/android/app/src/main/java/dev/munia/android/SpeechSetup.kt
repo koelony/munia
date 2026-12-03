@@ -76,7 +76,7 @@ internal data class RelayDevice(
     val title: String get() = hostName ?: locator
 
     companion object {
-        fun parse(text: String): RelayDevice = RelayInvite.parse(text).device
+        fun parse(text: String): RelayDevice = RelayPairingPayload.parse(text).device
     }
 }
 
@@ -85,7 +85,7 @@ internal data class RelayDevice(
  * adds a one-time [token] for request-to-connect pairing and the Mac's display name. The token
  * lives only in memory and is wiped by [forget]; [toString] never includes it.
  */
-internal class RelayInvite(val device: RelayDevice, token: ByteArray?) {
+internal class RelayPairingPayload(val device: RelayDevice, token: ByteArray?) {
     private var secret: ByteArray? = token?.copyOf()
 
     val requestsConnection: Boolean get() = secret != null
@@ -96,7 +96,7 @@ internal class RelayInvite(val device: RelayDevice, token: ByteArray?) {
         secret = null
     }
 
-    override fun toString() = "RelayInvite(${device.locator}, token=${if (secret != null) "present" else "none"})"
+    override fun toString() = "RelayPairingPayload(${device.locator}, token=${if (secret != null) "present" else "none"})"
 
     companion object {
         const val TOKEN_BYTES = 16
@@ -109,7 +109,7 @@ internal class RelayInvite(val device: RelayDevice, token: ByteArray?) {
         private val address = Regex("([0-9]{1,3})\\.([0-9]{1,3})\\.([0-9]{1,3})\\.([0-9]{1,3}):([0-9]{1,5})")
         private val base64Url = Regex("[A-Za-z0-9_-]+")
 
-        fun parse(text: String): RelayInvite {
+        fun parse(text: String): RelayPairingPayload {
             require(text.length <= MAX_RELAY_JSON_LENGTH) { "Desktop pairing data is too long." }
             val extraLocators = mutableListOf<String>()
             val data = try {
@@ -122,7 +122,7 @@ internal class RelayInvite(val device: RelayDevice, token: ByteArray?) {
         }
 
         /** Validates fields already read from JSON; separate so it runs in JVM unit tests. */
-        internal fun fromFields(data: Map<String, String>, extraLocators: List<String> = emptyList()): RelayInvite {
+        internal fun fromFields(data: Map<String, String>, extraLocators: List<String> = emptyList()): RelayPairingPayload {
             val version = data["version"]
             require((version == "1" || version == "2") && data["transport"] == "lan") {
                 "This build accepts version 1 or 2 LAN pairing data."
@@ -147,7 +147,7 @@ internal class RelayInvite(val device: RelayDevice, token: ByteArray?) {
                 bytes
             } else null
             val device = RelayDevice(locator, endpointId.lowercase(), hostName, extras)
-            return RelayInvite(device, token).also { token?.fill(0) }
+            return RelayPairingPayload(device, token).also { token?.fill(0) }
         }
 
         private fun canonicalLocator(locator: String): String {

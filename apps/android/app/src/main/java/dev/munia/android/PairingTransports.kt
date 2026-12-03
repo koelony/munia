@@ -13,7 +13,7 @@ internal object RelayPairingTransport : PairingTransport {
     private val main = Handler(Looper.getMainLooper())
 
     override fun request(
-        invite: RelayInvite,
+        payload: RelayPairingPayload,
         phoneSeed: ByteArray,
         deviceName: String,
         onSent: () -> Unit,
@@ -24,8 +24,8 @@ internal object RelayPairingTransport : PairingTransport {
             main.post { onDone(PairingOutcome.Failed(RelayFailure.UNAVAILABLE)) }
             return { cancelled.set(true) }
         }
-        val device = invite.device
-        val body = requestBody(invite.token, deviceName)
+        val device = payload.device
+        val body = requestBody(payload.token, deviceName)
         val lock = Any()
         var cancel = RelayNative.pairToken()
         MuniaLog.i("Pairing request start: host=${MuniaLog.short(device.hostEndpointId)} at ${device.locator}")
@@ -73,7 +73,7 @@ internal object RelayPairingTransport : PairingTransport {
     /** `{"token","deviceName","platform":"android"}` as UTF-8; the caller wipes it after sending. */
     private fun requestBody(token: ByteArray, deviceName: String): ByteArray {
         val json = JSONObject()
-            .put("token", RelayInvite.encodeToken(token))
+            .put("token", RelayPairingPayload.encodeToken(token))
             .put("deviceName", deviceName)
             .put("platform", "android")
         token.fill(0)
@@ -106,7 +106,7 @@ internal class PreviewPairingTransport(private val outcome: PairingOutcome?) : P
     private val main = Handler(Looper.getMainLooper())
 
     override fun request(
-        invite: RelayInvite,
+        payload: RelayPairingPayload,
         phoneSeed: ByteArray,
         deviceName: String,
         onSent: () -> Unit,

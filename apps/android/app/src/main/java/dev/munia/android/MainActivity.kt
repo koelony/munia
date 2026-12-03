@@ -56,13 +56,13 @@ class MainActivity : Activity() {
         }
     /** The request-to-connect attempt on the PAIR screen; its token lives only here, in memory. */
     private class PairingSession(
-        val invite: RelayInvite,
+        val payload: RelayPairingPayload,
         val transport: PairingTransport,
         val preview: Boolean,
         val code: String,
         val deviceName: String,
     ) {
-        val flow = PairingFlow(invite)
+        val flow = PairingFlow(payload)
         var cancel: (() -> Unit)? = null
         var waitingSince = 0L
     }
@@ -960,15 +960,15 @@ class MainActivity : Activity() {
     }
 
     private fun saveRelay(text: String) {
-        val invite = try {
-            RelayInvite.parse(text)
+        val payload = try {
+            RelayPairingPayload.parse(text)
         } catch (error: IllegalArgumentException) {
             showRelayError(error.message ?: "Invalid desktop pairing details.")
             return
         }
-        val device = invite.device
+        val device = payload.device
         inputMethod.hideSoftInputFromWindow(root.windowToken, 0)
-        if (invite.requestsConnection) return startPairing(invite, RelayPairingTransport, preview = false)
+        if (payload.requestsConnection) return startPairing(payload, RelayPairingTransport, preview = false)
         setup.relay = device
         display(Screen.SPEECH)
         // Importing only stores the pin; check admission straight away so the next step is clear.
@@ -984,17 +984,17 @@ class MainActivity : Activity() {
 
     // Request-to-connect pairing (protocol 2).
 
-    private fun startPairing(invite: RelayInvite, transport: PairingTransport, preview: Boolean) {
+    private fun startPairing(payload: RelayPairingPayload, transport: PairingTransport, preview: Boolean) {
         endPairing()
         val phoneId = try {
             PhoneIdentity.publicId(this)
         } catch (error: IllegalStateException) {
-            invite.forget()
+            payload.forget()
             return showRelayError(error.message ?: "Could not create the phone identity.")
         }
         val name = pairingDeviceName(Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME), Build.MODEL)
-        pairing = PairingSession(invite, transport, preview,
-            confirmationCode(invite.device.hostEndpointId, phoneId, invite.token), name)
+        pairing = PairingSession(payload, transport, preview,
+            confirmationCode(payload.device.hostEndpointId, phoneId, payload.token), name)
         display(Screen.PAIR)
     }
 
@@ -1002,7 +1002,7 @@ class MainActivity : Activity() {
     private fun endPairing() {
         pairing?.let {
             it.cancel?.invoke()
-            it.invite.forget()
+            it.payload.forget()
         }
         pairing = null
         pairingTick.removeCallbacksAndMessages(null)
@@ -1011,7 +1011,7 @@ class MainActivity : Activity() {
     private fun requestPairing() {
         val session = pairing ?: return
         if (!session.flow.request()) return
-        session.cancel = session.transport.request(session.invite, PhoneIdentity.seed(this), session.deviceName,
+        session.cancel = session.transport.request(session.payload, PhoneIdentity.seed(this), session.deviceName,
             onSent = {
                 if (pairing !== session) return@request
                 session.flow.sent()
@@ -1025,8 +1025,8 @@ class MainActivity : Activity() {
                 // Rendering clears pending ticks, so schedule the hand-off to Speech setup after it.
                 renderPairing()
                 if (session.flow.state == PairingState.Approved && !session.preview) {
-                    MuniaLog.i("Pairing approved: saved Mac ${MuniaLog.short(session.invite.device.hostEndpointId)}; Dictate uses Relay")
-                    setup.relay = session.invite.device
+                    MuniaLog.i("Pairing approved: saved Mac ${MuniaLog.short(session.payload.device.hostEndpointId)}; Dictate uses Relay")
+                    setup.relay = session.payload.device
                     setup.relayCheck = RelayCheck(null, "unknown")
                     speechTab = SpeechBackend.RELAY
                     pairingTick.postDelayed({ if (pairing === session) display(Screen.SPEECH) }, 1500)
@@ -1049,8 +1049,8 @@ class MainActivity : Activity() {
 
     private fun pairingScreen() {
         val session = pairing ?: return display(Screen.SPEECH)
-        val host = session.invite.device.title
-        val locator = session.invite.device.locator
+        val host = session.payload.device.title
+        val locator = session.payload.device.locator
         when (val state = session.flow.state) {
             PairingState.Confirm -> {
                 heading("Connect to $host?", "$host will ask you to approve this phone. Nothing is shared until you do.")
@@ -1058,7 +1058,7 @@ class MainActivity : Activity() {
                 detailRow(details, "Mac", host)
                 detailRow(details, "Address", locator)
                 detailRow(details, "This phone", session.deviceName)
-                tailnetHint(details, session.invite.device)
+                tailnetHint(details, session.payload.device)
                 page.gap(16)
                 page.addView(button("Request connection", Emphasis.PRIMARY, ::requestPairing))
                 page.gap(8)
@@ -1103,7 +1103,7 @@ class MainActivity : Activity() {
                     PairingState.Reason.NO_ANSWER -> "No answer from the Mac" to
                         "Nobody approved the request on $host in time. Try again, then approve it on the Mac."
                     PairingState.Reason.ERROR -> (failure?.title() ?: "Pairing didn't finish") to
-                        (failure?.advice(this, session.invite.device) ?: "The connection to $host closed before it answered. Try again.")
+                        (failure?.advice(this, session.payload.device) ?: "The connection to $host closed before it answered. Try again.")
                 }
                 heading(title, advice)
                 page.addView(button("Try again", Emphasis.PRIMARY, ::requestPairing))
@@ -1152,9 +1152,9 @@ class MainActivity : Activity() {
     private fun handlePreviewLink(intent: Intent?) {
         val link = intent?.data ?: return
         if (!BuildConfig.DEBUG || link.scheme != "munia-preview" || link.host != "pair") return
-        val invite = runCatching { RelayInvite.parse(link.getQueryParameter("qr").orEmpty()) }.getOrNull() ?: return
-        if (!invite.requestsConnection) return
-        startPairing(invite, PreviewPairingTransport.of(link.getQueryParameter("status")), preview = true)
+        val payload = runCatching { RelayPairingPayload.parse(link.getQueryParameter("qr").orEmpty()) }.getOrNull() ?: return
+        if (!payload.requestsConnection) return
+        startPairing(payload, PreviewPairingTransport.of(link.getQueryParameter("status")), preview = true)
         if (link.getQueryParameter("request") == "1") requestPairing()
     }
 
