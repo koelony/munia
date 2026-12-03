@@ -34,6 +34,27 @@ fn callback(line: &str, state: &str) -> Result<String> {
     Ok(code.into_owned())
 }
 
+fn is_ignorable_probe(line: &str) -> bool {
+    let mut fields = line.split_whitespace();
+    let method = fields.next();
+    let path = fields.next().unwrap_or_default();
+    matches!(method, Some("GET" | "HEAD")) && !path.starts_with("/?") && path != "/"
+}
+
+async fn write_http_response(
+    stream: &mut tokio::net::TcpStream,
+    status: &str,
+    body: &str,
+) -> Result<()> {
+    let response = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(response.as_bytes()).await?;
+    let _ = stream.shutdown().await;
+    Ok(())
+}
+
 pub(super) async fn authorize(nonce: &str) -> Result<serde_json::Value> {
     authorize_in_browser(nonce, |url| {
         tauri_plugin_opener::open_url(url.as_str(), None::<&str>)?;
@@ -64,21 +85,28 @@ async fn authorize_in_browser(
     ]);
     launch(&url)?;
     let code = tokio::time::timeout(std::time::Duration::from_secs(300), async {
-        let (mut stream, _) = listener.accept().await?;
-        let mut line = String::new();
-        BufReader::new((&mut stream).take(8192))
-            .read_line(&mut line)
-            .await?;
-        let result = callback(&line, &state);
-        let response = if result.is_ok() {
-            "200 OK\r\n\r\nReturn to Munia to finish signing in."
-        } else {
-            "400 Bad Request\r\n\r\nSign-in failed. Return to Munia."
-        };
-        stream
-            .write_all(format!("HTTP/1.1 {response}").as_bytes())
-            .await?;
-        result
+        loop {
+            let (mut stream, _) = listener.accept().await?;
+            let mut line = String::new();
+            let read = BufReader::new((&mut stream).take(8192))
+                .read_line(&mut line)
+                .await?;
+            if read == 0 || line.trim().is_empty() {
+                continue;
+            }
+            if is_ignorable_probe(&line) {
+                let _ = write_http_response(&mut stream, "404 Not Found", "Not found.").await;
+                continue;
+            }
+            let result = callback(&line, &state);
+            let (status, body) = if result.is_ok() {
+                ("200 OK", "Return to Munia to finish signing in.")
+            } else {
+                ("400 Bad Request", "Sign-in failed. Return to Munia.")
+            };
+            let _ = write_http_response(&mut stream, status, body).await;
+            return result;
+        }
     })
     .await
     .context("Google sign-in timed out")??;
@@ -155,5 +183,61 @@ mod tests {
             "expected"
         )
         .is_err());
+    }
+
+    #[tokio::test]
+    async fn authorize_ignores_empty_preconnect_and_favicon_probes() {
+        let (tx, rx) = tokio::sync::oneshot::channel::<(String, String)>();
+        let auth_task = tokio::spawn(async move {
+            authorize_in_browser("test-nonce", move |url| {
+                let redirect = url
+                    .query_pairs()
+                    .find(|(k, _)| k == "redirect_uri")
+                    .unwrap()
+                    .1
+                    .into_owned();
+                let state = url
+                    .query_pairs()
+                    .find(|(k, _)| k == "state")
+                    .unwrap()
+                    .1
+                    .into_owned();
+                let _ = tx.send((redirect, state));
+                Ok(())
+            })
+            .await
+        });
+
+        let (redirect, state) = rx.await.unwrap();
+        let addr = Url::parse(&redirect)
+            .unwrap()
+            .socket_addrs(|| None)
+            .unwrap()[0];
+
+        // 1. Speculative empty preconnect (common in Chromium/Edge on Windows)
+        let empty = tokio::net::TcpStream::connect(addr).await.unwrap();
+        drop(empty);
+
+        // 2. Browser favicon probe
+        let mut favicon = tokio::net::TcpStream::connect(addr).await.unwrap();
+        favicon
+            .write_all(b"GET /favicon.ico HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            .await
+            .unwrap();
+        let mut resp = String::new();
+        favicon.read_to_string(&mut resp).await.unwrap();
+        assert!(resp.starts_with("HTTP/1.1 404 Not Found"));
+
+        // 3. Real OAuth callback
+        let mut real = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let req = format!("GET /?code=auth-ok&state={state} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+        real.write_all(req.as_bytes()).await.unwrap();
+        let mut ok_resp = String::new();
+        real.read_to_string(&mut ok_resp).await.unwrap();
+        assert!(ok_resp.starts_with("HTTP/1.1 200 OK"));
+
+        let grant = auth_task.await.unwrap().unwrap();
+        assert_eq!(grant["code"], "auth-ok");
+        assert_eq!(grant["nonce"], "test-nonce");
     }
 }

@@ -407,4 +407,24 @@ mod tests {
         assert_eq!(resolve_stt_config_secret(&config, &vault).unwrap(), "");
         assert_eq!(resolve_llm_config_secret(&config, &vault).unwrap(), "");
     }
+
+    #[test]
+    fn service_name_isolates_relay_dev_from_release_credentials() {
+        #[cfg(feature = "relay-dev")]
+        {
+            assert_eq!(SERVICE_NAME, "Munia Dev Relay");
+            assert_ne!(SERVICE_NAME, "Munia");
+            assert_ne!(SERVICE_NAME, "OraType");
+        }
+        #[cfg(all(target_os = "windows", not(feature = "relay-dev")))]
+        assert_eq!(SERVICE_NAME, crate::APP_NAME);
+        #[cfg(all(not(target_os = "windows"), not(feature = "dev-build")))]
+        assert_eq!(SERVICE_NAME, "OraType");
+        #[cfg(all(
+            not(target_os = "windows"),
+            feature = "dev-build",
+            not(feature = "relay-dev")
+        ))]
+        assert_eq!(SERVICE_NAME, "OraType Dev");
+    }
 }

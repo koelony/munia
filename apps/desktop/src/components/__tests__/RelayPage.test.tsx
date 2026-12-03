@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { invoke } from '@tauri-apps/api/core'
 import { afterEach, expect, it, vi } from 'vitest'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import * as relay from '../../lib/relay'
@@ -9,10 +10,12 @@ import { useAppStore } from '../../stores/appStore'
 afterEach(() => {
   cleanup()
   useAppStore.setState(useAppStore.getInitialState())
-  localStorage.removeItem('account-user')
+  localStorage.clear()
   window.location.hash = ''
+  vi.mocked(invoke).mockReset()
 })
 
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 vi.mock('../../lib/relay')
 vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({ writeText: vi.fn() }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: translate }) }))
@@ -152,3 +155,73 @@ it.each([
     expect(window.location.hash).toBe('#/account')
   },
 )
+
+it('lists Koel Cloud approved devices immediately after approving a pairing request', async () => {
+  const hostEndpoint = '1'.repeat(64)
+  const phoneEndpoint = '2'.repeat(64)
+  localStorage.setItem('account-user', 'demo')
+  useAppStore.setState({
+    platformCapabilities: {
+      os: 'windows',
+      sessionType: 'unknown',
+      globalHotkeyReliable: true,
+      keyboardOutputReliable: true,
+      clipboardAutoPasteReliable: true,
+      accountDev: true,
+    },
+  })
+  vi.mocked(relay.refreshRelayPairing).mockResolvedValue({
+    tailscale: null,
+    allowTailscale: false,
+    running: true,
+    error: null,
+    bind: '192.168.1.20:42179',
+    approvedDevices: [],
+    connectionConfig: null,
+    pairingConfig: null,
+    pairingExpiresInMs: null,
+  })
+  vi.mocked(relay.onRelayPairingChanged).mockResolvedValue(() => {})
+
+  let approved = false
+  vi.mocked(invoke).mockImplementation(async (_cmd, args) => {
+    const { action } = args as { action: string }
+    if (action === 'status') {
+      return {
+        warning: null,
+        expired: false,
+        hostEndpoint,
+        cloudRunning: approved,
+        approvedClients: approved
+          ? [{ endpoint: phoneEndpoint, pairingId: 'pair-1', validated: true }]
+          : [],
+      }
+    }
+    if (action === 'pending') {
+      return {
+        requests: approved ? [] : [{ id: 'pair-1', client: phoneEndpoint }],
+      }
+    }
+    if (action === 'list') {
+      return {
+        devices: [
+          { endpoint: hostEndpoint, name: 'Workstation', platform: 'Windows', role: 'host' },
+          { endpoint: phoneEndpoint, name: 'Test Phone', platform: 'android', role: 'client' },
+        ],
+      }
+    }
+    if (action === 'approve') {
+      approved = true
+      return {}
+    }
+    return {}
+  })
+
+  render(<RelayPage />)
+  expect(await screen.findByText('Pairing request · Test Phone')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+  expect(await screen.findByText('Approved via Koel Cloud · Active')).toBeVisible()
+  expect(screen.getByText('Test Phone')).toBeVisible()
+  expect(screen.getByText('Android')).toBeVisible()
+  expect(screen.getByText(phoneEndpoint.slice(0, 12))).toBeVisible()
+})
