@@ -899,7 +899,7 @@ class MainActivity : Activity() {
         showCheck(status, saved, check)
         panel.gap(10)
         lateinit var test: Button
-        test = button("Test connection", Emphasis.PRIMARY) {
+        test = button("Test connection", Emphasis.SECONDARY) {
             val current = setup.relay ?: return@button
             test.isEnabled = false
             testRelay(current, status) { test.isEnabled = true }

@@ -22,6 +22,7 @@ internal class Brand private constructor(night: Boolean) {
     val surface = shade("#FAF8F4", "#1E1E1D", night)
     val surface2 = shade("#EAE6DC", "#2E2E2C", night)
     val cardEdge = shade("#C7BEAF", "#55524D", night)
+    val secondaryEdge = shade("#D7D0C3", "#474540", night)
     val line = shade("#D6D0C5", "#3A3936", night)
     val ink = shade("#2A2926", "#E6E2DA", night)
     val soft = shade("#625F59", "#A19D95", night)
@@ -102,7 +103,7 @@ internal fun Context.displayLabel(copy: String, size: Float, color: Int = brand.
 
 /**
  * The desktop button roles: Koel Red fills the one main action on a surface (`.btn-accent`), a
- * Surface 2 tint carries the rest (`.btn-secondary`), and Harbour Slate marks the selected segment.
+ * A raised neutral fill carries secondary actions, and Harbour Slate marks selected segments.
  */
 internal enum class Emphasis { PRIMARY, SECONDARY, SELECTED, SEGMENT }
 
@@ -115,6 +116,13 @@ internal fun Context.button(copy: String, emphasis: Emphasis, onClick: () -> Uni
         Emphasis.SEGMENT -> Color.TRANSPARENT to colors.slate
     }
     return control(copy, fill, ink, onClick = onClick).apply {
+        if (emphasis == Emphasis.SECONDARY) {
+            background = RippleDrawable(
+                ColorStateList.valueOf((ink and 0x00ffffff) or 0x22000000),
+                raisedSurface(fill, brand.secondaryEdge, radius = 14),
+                null,
+            )
+        }
         isSelected = emphasis == Emphasis.SELECTED
         if (emphasis == Emphasis.PRIMARY || emphasis == Emphasis.SELECTED) {
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -132,13 +140,16 @@ internal fun LinearLayout.weighted(view: View) {
 
 internal fun View.inaccessibleDecoration() { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
 
-internal fun Context.brandCardBackground(radius: Int = 18): LayerDrawable {
+private fun Context.raisedSurface(fill: Int, edgeColor: Int, radius: Int, hairline: Int? = null): LayerDrawable {
     val edge = dp(2)
-    return LayerDrawable(arrayOf(rounded(brand.cardEdge, radius), rounded(brand.surface, radius, brand.cardEdge))).apply {
+    return LayerDrawable(arrayOf(rounded(edgeColor, radius), rounded(fill, radius, hairline))).apply {
         setLayerInset(0, edge, edge, 0, 0)
         setLayerInset(1, 0, 0, edge, edge)
     }
 }
+
+internal fun Context.brandCardBackground(radius: Int = 18) =
+    raisedSurface(brand.surface, brand.cardEdge, radius, hairline = brand.cardEdge)
 
 internal fun Context.brandCard(title: String? = null) = column().apply {
     setPadding(dp(15), dp(14), dp(15), dp(14))
