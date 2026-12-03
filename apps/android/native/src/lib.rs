@@ -171,12 +171,16 @@ extern "system" fn Java_dev_munia_android_RelayNative_openCloud(
         if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() || url.query().is_some() || url.fragment().is_some() {
             return Err(Failure::new("invalid-pairing", "Invalid HTTPS relay URL"));
         }
-        let root = env.convert_byte_array(ca)?;
+        let tls = if ca.is_null() {
+            iroh::tls::CaTlsConfig::default()
+        } else {
+            iroh::tls::CaTlsConfig::custom_roots([env.convert_byte_array(ca)?.into()])
+        };
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e|Failure::new("internal",e))?;
         let endpoint = runtime.block_on(iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
             .secret_key(key).transport_config(speech::transport_config()).clear_address_lookup()
             .clear_ip_transports().portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
-            .ca_tls_config(iroh::tls::CaTlsConfig::custom_roots([root.into()]))
+            .ca_tls_config(tls)
             .relay_mode(iroh::RelayMode::Custom(iroh::RelayConfig::new(url.clone(), None).into())).bind())
             .map_err(|e|Failure::new("network",e))?;
         let session=runtime.block_on(speech::connect(&endpoint,EndpointAddr::new(host).with_relay_url(url)))?;
