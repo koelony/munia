@@ -5,10 +5,7 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.SystemClock
-import android.text.SpannableStringBuilder
-import android.text.Spanned
 import android.text.TextUtils
-import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -30,7 +27,7 @@ internal class VoicePanel(
     private val beforeStart: () -> Unit = {},
     /** Inserts a Relay transcript into the focused field; returns false when no field took it. */
     private val insert: ((String) -> Boolean)? = null,
-    /** Opens Munia's Speech setup; the keyboard offers it when Dictate has nowhere to send speech. */
+    /** Opens the device pairing section in Settings. */
     private val openSetup: (() -> Unit)? = null,
     /** Shown above the actions while idle, such as the keyboard's cursor trackpad. */
     private val accessory: View? = null,
@@ -51,7 +48,6 @@ internal class VoicePanel(
     private var pending: VoiceMode? = null
     private var startedAt = 0L
     private var stopAt = 0L
-    private var warnings = mutableListOf<Int>()
     private val headline = context.label("", 15f, colors.ink, strong = true).apply {
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
@@ -95,7 +91,9 @@ internal class VoicePanel(
         addView(setupLink, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = context.dp(4) })
         addView(meterRow, block())
         if (!targetInHeader) {
-            addView(target, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = context.dp(2) })
+            addView(target, LinearLayout.LayoutParams(-2, -2).apply {
+                bottomMargin = context.dp(2)
+            })
         }
         accessory?.let { addView(it, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = context.dp(4) }) }
         addView(ready)
@@ -123,10 +121,7 @@ internal class VoicePanel(
         for (choice in listOf(VoiceMode.TRANSLATE, VoiceMode.DICTATE)) {
             val primary = choice == VoiceMode.DICTATE
             val action = context.button(choice.title, if (primary) Emphasis.PRIMARY else Emphasis.SECONDARY) {
-                if (context.canRecord()) startRecording(choice) else {
-                    pending = choice
-                    requestPermission()
-                }
+                startRecording(choice)
             }
             action.setCompoundDrawablesRelativeWithIntrinsicBounds(
                 if (choice == VoiceMode.DICTATE) R.drawable.ic_microphone else R.drawable.ic_translate, 0, 0, 0)
@@ -194,24 +189,22 @@ internal class VoicePanel(
     private fun startRecording(choice: VoiceMode) {
         if (capture.active || sending) return
         val setup = SpeechSetup(context)
-        if ((choice == VoiceMode.DICTATE || setup.backend == SpeechBackend.RELAY) && openSetup != null) {
-            // The keyboard only records when the speech can go somewhere; say why it can't.
-            setupProblem(setup)?.let { (title, advice) ->
-                MuniaLog.i("Dictate blocked in keyboard: backend=${setup.backend} reason=\"$title\"")
-                idle(title, advice, error = true)
-                setupLink.visibility = View.VISIBLE
-                return
-            }
+        val relay = setup.relay
+        setupProblem(setup, relay)?.let { (title, advice) ->
+            idle(title, advice, error = true)
+            if (openSetup != null) setupLink.visibility = View.VISIBLE
+            return
+        }
+        if (relay == null) return
+        if (!context.canRecord()) {
+            pending = choice
+            requestPermission()
+            return
         }
         beforeStart()
         val selected = preferences.target
         val language = selected.title
-        val relay = setup.relay.takeIf { setup.backend == SpeechBackend.RELAY }
-        val unavailable = if (choice == VoiceMode.TRANSLATE) "Translation is not connected yet."
-            else setup.backend.unavailable
-        val limit = if (relay != null) ChunkPolicy.MAX_RECORDING_SECONDS else RECORDING_LIMIT_SECONDS
-        MuniaLog.i("$choice start: surface=${if (openSetup != null) "keyboard" else "app"} " +
-            "backend=${if (relay != null) "RELAY chunked" else setup.backend}")
+        MuniaLog.i("$choice start: surface=${if (targetInHeader) "keyboard" else "app"} backend=RELAY chunked")
         val token = ++job
         ready.visibility = View.GONE
         accessory?.visibility = View.GONE
@@ -234,49 +227,30 @@ internal class VoicePanel(
             sessionStartedAt = startedAt
             hinted = false
             stopAt = startedAt + stopAfterMillis(limitSeconds)
-            // Long Relay dictation has no visible limit; only single takes get deadline notices.
-            warnings = if (relay != null) mutableListOf() else deadlineWarnings(limitSeconds).toMutableList()
             tick.run()
         }
-        if (relay != null) {
-            transcript.clear()
-            insertedAny = false
-            recordedMs = 0
-            val translation = if (choice == VoiceMode.TRANSLATE) TranslationTake(selected) else null
-            val session = RelayDictation(context, relay, dictationListener(relay, token, dictating, translation))
-            dictation = session
-            capture.start(limit, Chunker(), { piece ->
-                recordedMs = piece.endMs
-                session.chunk(piece)
-            }, onStarted, meter::push) { result ->
-                if (token != job) return@start
-                result.fold(
-                    { take ->
-                        MuniaLog.i("Take finished: ${take.milliseconds} ms in chunks, lowInput=${take.lowInput}")
-                        sending = true
-                        busy(context.getString(R.string.relay_finishing))
-                        session.recordingEnded()
-                    },
-                    {
-                        MuniaLog.i("Take failed: ${it.javaClass.simpleName}")
-                        session.cancel()
-                        dictation = null
-                        idle("Recording stopped", it.message ?: "Recording failed. Try again.", error = true)
-                    },
-                )
-            }
-            return
-        }
-        capture.start(limit, onStarted, meter::push) { result ->
+        transcript.clear()
+        insertedAny = false
+        recordedMs = 0
+        val translation = if (choice == VoiceMode.TRANSLATE) TranslationTake(selected) else null
+        val session = RelayDictation(context, relay, dictationListener(relay, token, dictating, translation))
+        dictation = session
+        capture.start(ChunkPolicy.MAX_RECORDING_SECONDS, Chunker(), { piece ->
+            recordedMs = piece.endMs
+            session.chunk(piece)
+        }, onStarted, meter::push) { result ->
+            if (token != job) return@start
             result.fold(
                 { take ->
-                    MuniaLog.i("Take finished: ${take.milliseconds} ms, ${take.file?.length() ?: 0} bytes, " +
-                        "limit=${take.reachedLimit} lowInput=${take.lowInput}")
-                    take.file?.delete()
-                    idle(take.summary, notes(take, unavailable))
+                    MuniaLog.i("Take finished: ${take.milliseconds} ms in chunks, lowInput=${take.lowInput}")
+                    sending = true
+                    busy(context.getString(R.string.relay_finishing))
+                    session.recordingEnded()
                 },
                 {
                     MuniaLog.i("Take failed: ${it.javaClass.simpleName}")
+                    session.cancel()
+                    dictation = null
                     idle("Recording stopped", it.message ?: "Recording failed. Try again.", error = true)
                 },
             )
@@ -414,26 +388,10 @@ internal class VoicePanel(
         }
     }
 
-    private fun notes(take: VoiceRecording, unavailable: String): CharSequence = SpannableStringBuilder().apply {
-        if (take.lowInput) {
-            append("Very low input. Check the microphone.")
-            setSpan(ForegroundColorSpan(colors.warning), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            append("\n")
-        }
-        append(unavailable)
-    }
-
     private val tick = object : Runnable {
         override fun run() {
             val now = SystemClock.elapsedRealtime()
             timer.text = clock(((now - startedAt) / 1000).toInt())
-            val remaining = ((stopAt - now + 999) / 1000).toInt()
-            val due = warnings.firstOrNull { remaining <= it }
-            if (due != null) {
-                warnings.removeAll { it >= due }
-                headline.text = context.resources.getQuantityString(R.plurals.voice_deadline_warning, due, due)
-                headline.setTextColor(colors.warning)
-            }
             dictation?.let { session ->
                 val inSession = now - sessionStartedAt
                 if (!hinted && inSession >= ChunkPolicy.SESSION_HINT_SECONDS * 1000L) {
@@ -475,12 +433,12 @@ internal class VoicePanel(
     }
 
     /** Why Dictate can't produce text right now, as a title and what to do, or null when it can. */
-    private fun setupProblem(setup: SpeechSetup): Pair<String, String>? {
-        val mac = setup.relay ?: return "Speech isn't set up" to "Open Munia and pair another device to dictate."
-        if (!RelayNative.available) return RelayFailure.UNAVAILABLE.title() to RelayFailure.UNAVAILABLE.advice(context, mac)
-        if (setup.relayCheck?.failure == RelayFailure.NOT_APPROVED) {
-            return "${mac.title} hasn't approved this device" to "Open Munia to request approval again."
-        }
+    private fun setupProblem(setup: SpeechSetup, device: RelayDevice?): Pair<String, String>? {
+        if (device == null) return "Pair a device" to "Dictate and Translate use a paired device over Relay."
+        if (!RelayNative.available)
+            return RelayFailure.UNAVAILABLE.title() to RelayFailure.UNAVAILABLE.advice(context, device)
+        if (setup.relayCheck?.failure == RelayFailure.NOT_APPROVED)
+            return "${device.title} hasn't approved this device" to "Open Settings to request approval again."
         return null
     }
 
