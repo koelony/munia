@@ -1,14 +1,15 @@
-import { invoke } from '@tauri-apps/api/core'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRoute } from '../lib/router'
+import {
+  accountAuthError,
+  accountOrigin as origin,
+  accountRpc as rpc,
+  validateAccountRegistration,
+} from '../lib/cloudAccount'
 import { useAppStore } from '../stores/appStore'
 import { Group, Row } from './ui/Group'
 import { PageFrame } from './PageFrame'
 
-const origin = () => localStorage.getItem('account-api') || 'http://127.0.0.1:8787'
-function rpc<T>(action: string, fields: Record<string, string> = {}) {
-  return invoke<T>('cloud_account', { api: origin(), action, fields })
-}
 type Device = {
   endpoint: string
   name: string
@@ -66,6 +67,8 @@ export function AccountPage() {
   const [user, setUser] = useState(username)
   const [login, setLogin] = useState(username)
   const [password, setPassword] = useState('')
+  const [inviteCode, setInviteCode] = useState('')
+  const [creating, setCreating] = useState(false)
   const [name, setName] = useState('My Mac')
   const [rename, setRename] = useState<string | null>(null)
   const [api, setApi] = useState(origin)
@@ -148,6 +151,42 @@ export function AccountPage() {
       setBusy(false)
     }
   }
+  function submitAuth() {
+    const invite = inviteCode.trim()
+    if (creating) {
+      const error = validateAccountRegistration(login, password, invite)
+      if (error) {
+        setMessage(error)
+        return
+      }
+    }
+    void run(creating ? 'Creating account…' : 'Signing in…', async () => {
+      try {
+        if (creating) {
+          await rpc('createAccount', { username: login, password, inviteCode: invite })
+          setCreating(false)
+          setInviteCode('')
+        }
+        await rpc('signin', { username: login, password })
+      } catch (error) {
+        throw accountAuthError(error)
+      }
+      useAppStore.setState({ accountWarning: null })
+      setPassword('')
+      if (user && login !== user) forget()
+      localStorage.setItem('account-user', login)
+      setUser(login)
+      if (user === login) await refresh()
+    })
+  }
+
+  function toggleAuthMode() {
+    setCreating(!creating)
+    setPassword('')
+    setInviteCode('')
+    setMessage('')
+  }
+
   const own = devices.find((d) => d.endpoint === endpoint)
   const others = devices.filter((d) => d.endpoint !== endpoint)
   const hidden = others.filter(inactive)
@@ -196,9 +235,7 @@ export function AccountPage() {
               {seenAt ? 'Devices last refreshed ' + relative(seenAt / 1000) + '.' : ''}
             </p>
           )}
-          {message && !offline && message !== warning && (
-            <p>{/401/.test(message) ? 'Check your username and password.' : message}</p>
-          )}
+          {message && !offline && message !== warning && <p>{message}</p>}
         </div>
       )}
       {user && !expired ? (
@@ -310,18 +347,10 @@ export function AccountPage() {
           className="mt-[22px] first:mt-0"
           onSubmit={(e) => {
             e.preventDefault()
-            void run('Signing in…', async () => {
-              await rpc('signin', { username: login, password })
-              useAppStore.setState({ accountWarning: null })
-              setPassword('')
-              if (user && login !== user) forget()
-              localStorage.setItem('account-user', login)
-              setUser(login)
-              if (user === login) await refresh()
-            })
+            submitAuth()
           }}
         >
-          <Group label="Sign in">
+          <Group label={creating ? 'Create account' : 'Sign in'}>
             <Row label="Username" htmlFor="account-username" layout="wide">
               <input
                 id="account-username"
@@ -337,16 +366,34 @@ export function AccountPage() {
                 id="account-password"
                 className="field w-full"
                 type="password"
-                autoComplete="current-password"
+                autoComplete={creating ? 'new-password' : 'current-password'}
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
             </Row>
+            {creating && (
+              <Row label="Invite code" htmlFor="account-invite" layout="wide">
+                <input
+                  id="account-invite"
+                  className="field w-full"
+                  type="password"
+                  autoComplete="off"
+                  required
+                  value={inviteCode}
+                  onChange={(e) => setInviteCode(e.target.value)}
+                />
+              </Row>
+            )}
             <Row>
-              <button className="btn-accent">
-                {expired ? 'Sign in again' : 'Sign in to Koelony'}
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button className="btn-accent">
+                  {creating ? 'Create account' : expired ? 'Sign in again' : 'Sign in to Koelony'}
+                </button>
+                <button type="button" className="btn-secondary" onClick={toggleAuthMode}>
+                  {creating ? 'Back to sign in' : 'Create account'}
+                </button>
+              </div>
             </Row>
           </Group>
         </form>

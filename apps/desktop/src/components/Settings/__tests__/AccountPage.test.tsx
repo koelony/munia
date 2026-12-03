@@ -91,3 +91,84 @@ it('renames the local Mac without registering it again', async () => {
   expect(await screen.findByText('Kitchen')).toBeVisible()
   expect(screen.queryByRole('button', { name: 'Revoke' })).toBeNull()
 })
+
+function fillAuth(username: string, password: string, invite?: string) {
+  fireEvent.change(screen.getByLabelText('Username'), { target: { value: username } })
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: password } })
+  if (invite !== undefined)
+    fireEvent.change(screen.getByLabelText('Invite code'), { target: { value: invite } })
+}
+
+function openCreateAccount() {
+  render(<AccountPage />)
+  fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+}
+
+it.each([
+  ['Demo', 'fixture-passphrase', 'Use 1–64 lowercase letters, digits, _ or -.'],
+  ['a'.repeat(65), 'fixture-passphrase', 'Use 1–64 lowercase letters, digits, _ or -.'],
+  ['demo', 'short', 'Use a password of 12–256 characters.'],
+  ['demo', 'a'.repeat(257), 'Use a password of 12–256 characters.'],
+])(
+  'validates the registration username and password before submitting',
+  (username, password, error) => {
+    openCreateAccount()
+    fillAuth(username, password, 'fixture')
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+    expect(screen.getByRole('status')).toHaveTextContent(error)
+    expect(invoke).not.toHaveBeenCalled()
+  },
+)
+
+it.each([
+  [400, 'Invalid username or password.'],
+  [403, 'Invite unavailable for this username'],
+  [429, 'Too many attempts. Try again in five minutes.'],
+])('shows the registration error for HTTP %s', async (status, copy) => {
+  vi.mocked(invoke).mockRejectedValue({ status })
+  openCreateAccount()
+  fillAuth('demo', 'fixture-passphrase', 'fixture')
+  fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+  await screen.findByText(copy)
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('cloud_account', {
+    api: 'https://api-dev.koelony.com',
+    action: 'createAccount',
+    fields: { username: 'demo', password: 'fixture-passphrase', inviteCode: 'fixture' },
+  })
+  expect(screen.getByLabelText('Invite code')).toBeVisible()
+})
+
+it('registers then signs in through the saved API override', async () => {
+  const api = 'http://localhost:8787'
+  vi.mocked(invoke).mockResolvedValue({})
+  render(<AccountPage />)
+  fireEvent.click(screen.getByText('Advanced'))
+  expect(screen.getByLabelText('API URL')).toHaveValue('https://api-dev.koelony.com')
+  fireEvent.change(screen.getByLabelText('API URL'), { target: { value: api } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save URLs' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled())
+  fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+  fillAuth('demo_1-a', 'a'.repeat(12), ' fixture ')
+  fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+  await screen.findByText('Signed in as demo_1-a')
+  expect(invoke).toHaveBeenNthCalledWith(1, 'cloud_account', {
+    api,
+    action: 'createAccount',
+    fields: { username: 'demo_1-a', password: 'a'.repeat(12), inviteCode: 'fixture' },
+  })
+  expect(invoke).toHaveBeenNthCalledWith(2, 'cloud_account', {
+    api,
+    action: 'signin',
+    fields: { username: 'demo_1-a', password: 'a'.repeat(12) },
+  })
+})
+
+it('shows invalid credentials on sign-in and allows retry without resubmitting a redeemed invite', async () => {
+  vi.mocked(invoke).mockResolvedValueOnce({}).mockRejectedValueOnce({ status: 401 })
+  openCreateAccount()
+  fillAuth('demo', 'fixture-passphrase', 'fixture')
+  fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+  await screen.findByText('Invalid credentials')
+  expect(screen.queryByLabelText('Invite code')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Sign in to Koelony' })).toBeEnabled()
+})
