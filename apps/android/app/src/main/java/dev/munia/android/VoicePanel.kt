@@ -10,7 +10,6 @@ import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.PopupMenu
 
 internal enum class VoiceMode(val title: String) {
     DICTATE("Dictate"), TRANSLATE("Translate"),
@@ -31,6 +30,7 @@ internal class VoicePanel(
     private val openSetup: (() -> Unit)? = null,
     /** Shown above the actions while idle, such as the keyboard's cursor trackpad. */
     private val accessory: View? = null,
+    private val openLanguages: (() -> Unit)? = null,
     private val requestPermission: () -> Unit,
 ) {
     /** Increments whenever a take or Relay job is superseded, so stale results are ignored. */
@@ -77,21 +77,18 @@ internal class VoicePanel(
     private val recording = if (narrow) context.column() else context.row()
     private val stop: Button = context.button("Stop", Emphasis.PRIMARY, ::finishRecording)
 
-    val target = context.control("", Color.TRANSPARENT, colors.slate) { showTargets() }.apply {
-        gravity = if (targetInHeader) Gravity.CENTER else Gravity.START or Gravity.CENTER_VERTICAL
-        if (!targetInHeader) setPadding(0, paddingTop, context.dp(12), paddingBottom)
-        else {
-            isSingleLine = true
-            ellipsize = TextUtils.TruncateAt.END
-        }
-    }
+    private val translationTarget = TranslationTarget(context, preferences, compact = targetInHeader)
+    val target = translationTarget.button
+    private val targetControls = if (openLanguages == null || targetInHeader) target
+        else context.translationTargetRow(target, openLanguages)
+
     val view = context.column().apply {
         addView(headline, block())
         addView(detail, block())
         addView(setupLink, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = context.dp(4) })
         addView(meterRow, block())
         if (!targetInHeader) {
-            addView(target, LinearLayout.LayoutParams(-2, -2).apply {
+            addView(targetControls, LinearLayout.LayoutParams(if (openLanguages == null) -2 else -1, -2).apply {
                 bottomMargin = context.dp(2)
             })
         }
@@ -156,28 +153,7 @@ internal class VoicePanel(
         })
     }
 
-    fun refreshTarget() {
-        val title = preferences.target.title
-        target.text = context.getString(if (targetInHeader) R.string.voice_target else R.string.voice_target_long, title)
-        target.contentDescription = context.getString(R.string.voice_choose_target, title)
-    }
-
-    private fun showTargets() {
-        PopupMenu(context, target).apply {
-            preferences.orderedLanguages().forEach { language ->
-                val favorite = language.tag in preferences.favorites
-                menu.add(if (favorite) "★  ${language.title}" else language.title).apply {
-                    isCheckable = true
-                    isChecked = language == preferences.target
-                    setOnMenuItemClickListener {
-                        preferences.target = language
-                        refreshTarget()
-                        true
-                    }
-                }
-            }
-        }.show()
-    }
+    fun refreshTarget() = translationTarget.refresh()
 
     fun permissionResult(granted: Boolean) {
         val choice = pending ?: return
@@ -208,7 +184,7 @@ internal class VoicePanel(
         val token = ++job
         ready.visibility = View.GONE
         accessory?.visibility = View.GONE
-        target.visibility = View.GONE
+        targetControls.visibility = View.GONE
         detail.visibility = View.GONE
         headline.setTextColor(colors.ink)
         headline.visibility = View.VISIBLE
@@ -457,6 +433,6 @@ internal class VoicePanel(
         recording.visibility = View.GONE
         ready.visibility = View.VISIBLE
         accessory?.visibility = View.VISIBLE
-        target.visibility = View.VISIBLE
+        targetControls.visibility = View.VISIBLE
     }
 }
