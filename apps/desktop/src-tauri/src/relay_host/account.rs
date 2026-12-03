@@ -465,23 +465,53 @@ async fn run(
         relay.runtime.lock().await.readable,
         "Could not read the saved Relay settings"
     );
-    if !matches!(action, "signin" | "createAccount") {
+    if !matches!(action, "signin" | "google" | "createAccount") {
         client.load_session()?;
     }
     match action {
         "createAccount" => {
-            return client
-                .auth_rpc("AuthService/RegisterWithInvite", fields)
-                .await;
+            return client.auth_rpc("AuthService/Register", fields).await;
         }
-        "signin" => {
-            let user = fields["username"]
+        "signin" | "google" | "linkGoogle" => {
+            let response = if action == "signin" {
+                client
+                    .auth_rpc("AuthService/SignInWithPassword", fields.clone())
+                    .await?
+            } else {
+                ensure!(
+                    client.origin == "https://api-dev.koelony.com",
+                    "Google sign-in requires the Koel Cloud API"
+                );
+                let challenge = client
+                    .auth_rpc("AuthService/BeginGoogleSignIn", json!({}))
+                    .await?;
+                let grant =
+                    super::google::authorize(challenge["nonce"].as_str().context("Missing nonce")?)
+                        .await?;
+                client
+                    .rpc(
+                        "AuthService/SignInWithGoogle",
+                        grant,
+                        action == "linkGoogle",
+                    )
+                    .await
+                    .map_err(|error| {
+                        if error
+                            .downcast_ref::<reqwest::Error>()
+                            .and_then(|e| e.status())
+                            == Some(reqwest::StatusCode::FORBIDDEN)
+                        {
+                            anyhow::anyhow!("This Google account is not allowed.")
+                        } else {
+                            error
+                        }
+                    })?
+            };
+            let user = response["username"]
                 .as_str()
+                .or_else(|| fields["username"].as_str())
                 .context("Missing username")?
                 .to_owned();
-            let response = client
-                .auth_rpc("AuthService/SignInWithPassword", fields)
-                .await?;
             let token = response["token"]
                 .as_str()
                 .context("Missing session")?
@@ -512,6 +542,7 @@ async fn run(
             SystemCredentialVault.set_secret("account-dev", &client.origin, &token)?;
             client.token = Some(token);
             reconcile(relay, &manager.load().await?, &client).await?;
+            return Ok(json!({"username":user}));
         }
         "signout" => {
             clear_registration(relay).await?;
