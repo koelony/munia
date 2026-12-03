@@ -37,40 +37,58 @@ fn focused_control(thread: u32) -> Option<FocusedControl> {
     if unsafe { GetGUIThreadInfo(thread, &mut info) } == 0 || info.hwndFocus.is_null() {
         return None;
     }
+    Some(FocusedControl {
+        hwnd: info.hwndFocus as isize,
+        edit_range: edit_selection_range(info.hwndFocus),
+    })
+}
+
+#[cfg(target_os = "windows")]
+pub(super) fn focused_edit_has_caret() -> bool {
+    focused_control(0)
+        .and_then(|control| control.edit_range)
+        .is_some_and(edit_range_is_caret)
+}
+
+#[cfg(target_os = "windows")]
+fn edit_range_is_caret(range: usize) -> bool {
+    let range = range as u32;
+    (range >> 16) == (range & 0xffff)
+}
+
+#[cfg(target_os = "windows")]
+fn edit_selection_range(hwnd: windows_sys::Win32::Foundation::HWND) -> Option<usize> {
+    use windows_sys::Win32::UI::Controls::EM_GETSEL;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        RealGetWindowClassW, SendMessageTimeoutW, SMTO_ABORTIFHUNG,
+        RealGetWindowClassW, SendMessageTimeoutW, SMTO_ABORTIFHUNG, SMTO_ERRORONEXIT,
     };
     let mut class = [0u16; 64];
-    let count =
-        unsafe { RealGetWindowClassW(info.hwndFocus, class.as_mut_ptr(), class.len() as u32) };
+    // SAFETY: the buffer is writable and the API validates the handle.
+    let count = unsafe { RealGetWindowClassW(hwnd, class.as_mut_ptr(), class.len() as u32) };
     let class = String::from_utf16_lossy(&class[..count as usize]).to_ascii_lowercase();
-    // EM_GETSEL's packed return is valid for selections within 64K; larger edits still
-    // use the window, control and exact text checks.
     // Windows Forms prefixes superclass names (e.g. WindowsForms10.EDIT.app.*).
     let edit_class = class
         .split('.')
         .any(|part| part == "edit" || part.starts_with("richedit"));
-    let edit_range = if edit_class {
-        let mut range = 0;
-        let ok = unsafe {
-            SendMessageTimeoutW(
-                info.hwndFocus,
-                0x00b0,
-                0,
-                0,
-                SMTO_ABORTIFHUNG,
-                100,
-                &mut range,
-            )
-        };
-        (ok != 0 && range as u32 != u32::MAX).then_some(range)
-    } else {
-        None
+    if !edit_class {
+        return None;
+    }
+
+    // The packed result covers positions up to 64K. Neither argument is a cross-process pointer.
+    let mut range = 0;
+    // SAFETY: the message accepts zero for both input parameters and the result slot is writable.
+    let ok = unsafe {
+        SendMessageTimeoutW(
+            hwnd,
+            EM_GETSEL,
+            0,
+            0,
+            SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT,
+            100,
+            &mut range,
+        )
     };
-    Some(FocusedControl {
-        hwnd: info.hwndFocus as isize,
-        edit_range,
-    })
+    (ok != 0 && range as u32 != u32::MAX).then_some(range)
 }
 
 /// Pure decision helper for unit testing: returns `true` when we have a valid recorded
@@ -336,6 +354,48 @@ mod tests {
             pid: 42,
             thread_id: 100,
         }
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn native_edit_distinguishes_a_caret_from_a_highlight() {
+        use std::ptr::null_mut;
+        use windows_sys::w;
+        use windows_sys::Win32::UI::Controls::EM_SETSEL;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, SendMessageW,
+        };
+
+        // SAFETY: this creates a private, hidden system control with no activation or input.
+        let hwnd = unsafe {
+            CreateWindowExW(
+                0,
+                w!("EDIT"),
+                w!("Café"),
+                0,
+                0,
+                0,
+                100,
+                24,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null_mut(),
+            )
+        };
+        assert!(!hwnd.is_null());
+
+        // SAFETY: these system messages apply only to our hidden control on this thread.
+        let (caret, highlight) = unsafe {
+            SendMessageW(hwnd, EM_SETSEL, 2, 2);
+            let caret = edit_selection_range(hwnd);
+            SendMessageW(hwnd, EM_SETSEL, 0, 4);
+            let highlight = edit_selection_range(hwnd);
+            DestroyWindow(hwnd);
+            (caret, highlight)
+        };
+        assert_eq!(caret.map(edit_range_is_caret), Some(true));
+        assert_eq!(highlight.map(edit_range_is_caret), Some(false));
     }
 
     #[test]

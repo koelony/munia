@@ -583,8 +583,11 @@ mod platform {
         None
     }
 
-    // TODO(windows): read highlight directly via `IUIAutomationTextPattern::GetSelection` before falling back to Ctrl+C clipboard capture.
     pub(super) fn focused_selected_text() -> super::SelectedText {
+        #[cfg(target_os = "windows")]
+        if crate::output::windows_focus::focused_edit_has_caret() {
+            return super::SelectedText::Nothing;
+        }
         super::SelectedText::Unknown
     }
 

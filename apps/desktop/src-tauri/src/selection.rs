@@ -132,7 +132,6 @@ fn copy_selected_text_to_clipboard() -> bool {
 fn copy_selected_text_to_clipboard() -> bool {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_LCONTROL;
 
-    // TODO(windows): read selection directly via UI Automation `IUIAutomationTextPattern::GetSelection` before falling back to Ctrl+C `SendInput`.
     match crate::output::windows_sendinput::send_vk_chord(&[VK_LCONTROL], b'C' as u16) {
         Ok(_) => true,
         Err(error) => {
@@ -158,6 +157,7 @@ fn copy_selected_text_to_clipboard() -> bool {
 
 /// The user's highlight, or `None` when nothing is selected or it cannot be read.
 pub fn capture_selected_text() -> Option<String> {
+    #[cfg(not(target_os = "windows"))]
     wait_for_modifier_release();
     let started = std::time::Instant::now();
     match focus::focused_selected_text() {
@@ -178,6 +178,8 @@ pub fn capture_selected_text() -> Option<String> {
         }
         SelectedText::Unknown => {}
     }
+    #[cfg(target_os = "windows")]
+    wait_for_modifier_release();
     capture_with_copy(started)
 }
 
