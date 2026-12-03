@@ -83,7 +83,7 @@ it('walks through client registration, host pairing, force relay, test connectio
             ? [
                 {
                   endpoint: CLIENT_ID,
-                  name: state.deviceName ?? 'My Mac',
+                  name: state.deviceName ?? 'This device',
                   platform: 'macOS',
                   role: 'client',
                   seen: Math.floor(Date.now() / 1000),
@@ -152,14 +152,14 @@ it('walks through client registration, host pairing, force relay, test connectio
   render(<RelayClientCard />)
 
   // 1. Register as Relay Client
-  expect(await screen.findByDisplayValue('My Mac')).toBeVisible()
+  expect(await screen.findByDisplayValue('This device')).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'Register as Relay Client' }))
   expect(await screen.findByText('Workstation')).toBeVisible()
   expect(screen.getByText(/Windows · Online/)).toBeVisible()
 
-  // 2. Request pairing -> Waiting for host approval…
+  // 2. Request pairing -> Waiting for approval…
   fireEvent.click(screen.getByRole('button', { name: 'Request pairing' }))
-  expect((await screen.findAllByText('Waiting for host approval…')).length).toBeGreaterThan(0)
+  expect((await screen.findAllByText('Waiting for approval…')).length).toBeGreaterThan(0)
 
   // 3. Check approval -> Approved
   fireEvent.click(screen.getByRole('button', { name: 'Check approval' }))
@@ -263,7 +263,7 @@ it('supports registering as a Relay Client and requesting pairing directly from 
             ? [
                 {
                   endpoint: CLIENT_ID,
-                  name: clientState.deviceName ?? 'My Mac',
+                  name: clientState.deviceName ?? 'This device',
                   platform: 'macOS',
                   role: 'client',
                   seen: Math.floor(Date.now() / 1000),
@@ -280,5 +280,5 @@ it('supports registering as a Relay Client and requesting pairing directly from 
   fireEvent.click(await screen.findByRole('button', { name: 'Register as Relay Client' }))
   expect(await screen.findByRole('button', { name: 'Open Relay' })).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'Request pairing' }))
-  expect(await screen.findByText('Waiting for host approval…')).toBeVisible()
+  expect(await screen.findByText('Waiting for approval…')).toBeVisible()
 })

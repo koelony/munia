@@ -96,14 +96,14 @@ it('lists paired device metadata and removes an approved device', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Remove Test Phone' }))
   expect(relay.removeRelayClient).toHaveBeenCalledWith(endpointId)
   expect(
-    await screen.findByText('Scan the QR code on your phone and approve the request here.'),
+    await screen.findByText('Scan the QR code on the other device and approve the request here.'),
   ).toBeInTheDocument()
 })
 
 it.each([
-  [null, false, 'Without Tailscale', true],
+  [null, false, 'both devices must be on the same Wi-Fi', true],
   [{ ip: '100.64.0.10', dns: null }, false, 'Turn on to connect', false],
-  [{ ip: '100.64.0.10', dns: null }, true, 'Your phone also needs Tailscale', false],
+  [{ ip: '100.64.0.10', dns: null }, true, 'The other device also needs Tailscale', false],
 ] as const)('explains the available route', async (tailscale, allowTailscale, hint, download) => {
   vi.mocked(relay.refreshRelayPairing).mockResolvedValue({
     tailscale,
@@ -124,37 +124,29 @@ it.each([
 })
 
 it.each([
-  { user: '', warning: null, title: 'Use Koel Cloud for seamless relay', action: 'Open Account' },
-  { user: 'demo', warning: null, title: 'Koel Cloud connected', action: 'Manage account' },
-  {
-    user: 'demo',
-    warning: 'Sign in again',
-    title: 'Use Koel Cloud for seamless relay',
-    action: 'Open Account',
-  },
-])(
-  'offers $action from Relay (session warning: $warning)',
-  async ({ user, warning, title, action }) => {
-    if (user) localStorage.setItem('account-user', user)
-    useAppStore.setState({
-      platformCapabilities: {
-        os: 'macos',
-        sessionType: 'unknown',
-        globalHotkeyReliable: true,
-        keyboardOutputReliable: true,
-        clipboardAutoPasteReliable: true,
-        accountDev: true,
-      },
-      accountWarning: warning,
-    })
-    vi.mocked(relay.onRelayPairingChanged).mockResolvedValue(() => {})
+  { user: '', warning: null, label: 'Koel Cloud · Sign in' },
+  { user: 'demo', warning: null, label: 'Connected · Example account' },
+  { user: 'demo', warning: 'Sign in again', label: 'Koel Cloud · Sign in' },
+])('opens Account from the $label row', async ({ user, warning, label }) => {
+  if (user) localStorage.setItem('account-user', user)
+  useAppStore.setState({
+    platformCapabilities: {
+      os: 'macos',
+      sessionType: 'unknown',
+      globalHotkeyReliable: true,
+      keyboardOutputReliable: true,
+      clipboardAutoPasteReliable: true,
+      accountDev: true,
+    },
+    accountWarning: warning,
+    accountProfile: user ? { username: user, displayName: 'Example account' } : null,
+  })
+  vi.mocked(relay.onRelayPairingChanged).mockResolvedValue(() => {})
 
-    render(<RelayPage />)
-    expect(await screen.findByText(title)).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: action }))
-    expect(window.location.hash).toBe('#/account')
-  },
-)
+  render(<RelayPage />)
+  fireEvent.click(await screen.findByRole('button', { name: label }))
+  expect(window.location.hash).toBe('#/account')
+})
 
 it('lists Koel Cloud approved devices immediately after approving a pairing request', async () => {
   const hostEndpoint = '1'.repeat(64)
@@ -222,6 +214,6 @@ it('lists Koel Cloud approved devices immediately after approving a pairing requ
   fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
   expect(await screen.findByText('Approved via Koel Cloud · Active')).toBeVisible()
   expect(screen.getByText('Test Phone')).toBeVisible()
-  expect(screen.getByText('Android')).toBeVisible()
+  expect(screen.getByText('Mobile')).toBeVisible()
   expect(screen.getByText(phoneEndpoint.slice(0, 12))).toBeVisible()
 })
