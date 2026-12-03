@@ -165,16 +165,19 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         } else {
             body.addView(column().apply {
                 gravity = Gravity.CENTER
-                addView(label(
-                    "Connect your devices from anywhere with Koel Cloud.",
-                    16f,
-                    brand.soft,
-                ).apply {
-                    gravity = Gravity.CENTER
-                    setLineSpacing(dp(3).toFloat(), 1f)
+                addView(brandCard(art = CardArt.SPRIG).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    addView(label(
+                        "Connect your devices from anywhere",
+                        16f,
+                        brand.soft,
+                    ).apply {
+                        gravity = Gravity.CENTER
+                        setLineSpacing(dp(3).toFloat(), 1f)
+                    }, LinearLayout.LayoutParams(-1, -2))
+                    gap(16)
+                    addView(googleButton(), LinearLayout.LayoutParams(-2, -2))
                 }, LinearLayout.LayoutParams(-1, -2))
-                gap(16)
-                addView(googleButton(), LinearLayout.LayoutParams(-2, -2))
             }, LinearLayout.LayoutParams(-1, -2, 1f))
             if (BuildConfig.AGENT_TEST_LOGIN) testLoginForm()
         }

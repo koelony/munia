@@ -362,7 +362,7 @@ class MainActivity : Activity() {
 
         page.gravity = Gravity.CENTER_VERTICAL
         page.setPadding(page.paddingLeft, dp(12), page.paddingRight, dp(12))
-        val steps = card("Set up first")
+        val steps = card("Set up first", CardArt.SPRIG)
         steps.addView(label("Complete these steps to try voice input.", 14f, brand.soft))
         steps.gap(10)
         steps.addView(setupStep("Allow microphone", R.string.home_setup_allow, state.microphone, action = ::allowMicrophone))
@@ -412,7 +412,7 @@ class MainActivity : Activity() {
     }
 
     private fun keyboardSetup() {
-        val keyboardCard = card(null)
+        val keyboardCard = card(null, CardArt.SPRIG)
         keyboardState = label("", 14f, brand.soft).also(keyboardCard::addView)
         keyboardCard.gap(11)
         enableKeyboard = button("Enable Munia", Emphasis.SECONDARY) {
@@ -644,7 +644,7 @@ class MainActivity : Activity() {
         val signedIn = accountPrefs.contains("token")
         val expired = accountPrefs.getBoolean("expired", false)
         if (!signedIn || expired) {
-            val hero = card(null)
+            val hero = card(null, CardArt.BRANCH)
             hero.addView(displayLabel("Koel Cloud", 24f).apply { isAccessibilityHeading = true })
             hero.gap(5)
             hero.addView(label("Connect your devices from anywhere.", 15f, brand.soft))
@@ -936,7 +936,7 @@ class MainActivity : Activity() {
     }
 
     private fun pairingArea() {
-        val panel = card("Pair a device").apply {
+        val panel = card("Pair a device", CardArt.LEAVES).apply {
             setPaddingRelative(paddingStart, paddingTop, paddingEnd, dp(6))
         }
         if (setup.relay == null && !RelayNative.available) {
@@ -1311,7 +1311,7 @@ class MainActivity : Activity() {
         handlePreviewLink(intent)
     }
 
-    private fun card(title: String?) = brandCard(title).also { page.addView(it) }
+    private fun card(title: String?, art: CardArt? = null) = brandCard(title, art).also { page.addView(it) }
 
     private fun entry(placeholder: String, multiline: Boolean, initial: String = "") =
         brandEntry(placeholder, multiline, initial)
