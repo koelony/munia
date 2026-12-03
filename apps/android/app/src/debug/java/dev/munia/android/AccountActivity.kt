@@ -18,6 +18,7 @@ import org.bouncycastle.crypto.signers.Ed25519Signer
 import org.json.JSONObject
 
 internal class AccountActivity : Activity() {
+    private val entry by lazy { AccountEntry.fromExtra(intent.getStringExtra(AccountEntry.EXTRA)) }
     private val service by lazy { AccountService(this) }
     private val prefs
         get() = service.prefs
@@ -56,8 +57,8 @@ internal class AccountActivity : Activity() {
                 )
                 .toString()
 
-    private fun section(title: String? = null): LinearLayout {
-        body.gap(13)
+    private fun section(title: String? = null, gap: Int = 13): LinearLayout {
+        body.gap(gap)
         page = brandCard(title).also(body::addView)
         return page
     }
@@ -137,17 +138,11 @@ internal class AccountActivity : Activity() {
                     insets
                 }
             }
-        val pairing = intent.getBooleanExtra("pairing", false)
         root.addView(
             column().apply {
                 setPadding(dp(20), dp(4), dp(20), dp(10))
                 addView(
-                    brandBack(
-                        if (intent.getBooleanExtra("fromRelay", pairing)) "Relay devices"
-                        else "Settings"
-                    ) {
-                        finish()
-                    },
+                    brandBack(entry.backLabel) { finish() },
                     LinearLayout.LayoutParams(-2, dp(48)),
                 )
             }
@@ -156,7 +151,7 @@ internal class AccountActivity : Activity() {
         scroll = ScrollView(this).apply { addView(body) }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         body.addView(
-            displayLabel("Koelony account (dev)", 28f).apply { isAccessibilityHeading = true }
+            displayLabel("Account (dev)", 28f).apply { isAccessibilityHeading = true }
         )
         val signedIn = prefs.contains("token")
         val expired = prefs.getBoolean("expired", false)
@@ -177,7 +172,7 @@ internal class AccountActivity : Activity() {
                 }
             )
         }
-        if (signedIn) signedIn(pairing)
+        if (signedIn) signedIn(entry.requestsPairing)
         else {
             section("Sign in")
             val username = field("Username")
@@ -206,8 +201,6 @@ internal class AccountActivity : Activity() {
             }
         }
         if (signedIn) drafts.remove("Password")
-        body.gap(13)
-        page = body
         body.addView(
             control(
                     if (advanced) "Advanced  ▴" else "Advanced  ▾",
@@ -224,7 +217,7 @@ internal class AccountActivity : Activity() {
                 }
         )
         if (advanced) {
-            section()
+            section(gap = 0)
             advancedFields()
         }
         if (signedIn)
@@ -274,12 +267,17 @@ internal class AccountActivity : Activity() {
             .joinToString(" · ")
     }
 
+    private fun deviceSectionHeading(title: String) =
+        label(title, 19f, strong = true).apply { isAccessibilityHeading = true }
+
     private fun signedIn(pairing: Boolean) {
         val rows = devices()
         val id = PhoneIdentity.accountId(this)
         val own = rows.find { it.optString("endpoint") == id }
         val revoked = own?.optBoolean("revoked") == true
-        section("This device")
+        body.gap(13)
+        body.addView(deviceSectionHeading("This device"))
+        section(gap = 7)
         if (own != null) {
             page.addView(label(own.getString("name"), 17f, strong = true))
             page.gap(4)
@@ -330,11 +328,7 @@ internal class AccountActivity : Activity() {
         body.gap(13)
         body.addView(
             row().apply {
-                weighted(
-                    label("Other devices", 19f, strong = true).apply {
-                        isAccessibilityHeading = true
-                    }
-                )
+                weighted(deviceSectionHeading("Other devices"))
                 addView(
                     control("Refresh", Color.TRANSPARENT, brand.slate) {
                             task("Refreshing…") { refresh() }
@@ -353,7 +347,7 @@ internal class AccountActivity : Activity() {
         if (active.isEmpty()) body.addView(label("No other active devices", 14f, brand.soft))
         fun deviceRow(d: JSONObject) {
             val endpoint = d.getString("endpoint")
-            section()
+            section(gap = 7)
             page.addView(
                 row().apply {
                     weighted(
@@ -405,7 +399,7 @@ internal class AccountActivity : Activity() {
                 }
             }
         }
-        active.forEach(::deviceRow)
+        active.forEach { deviceRow(it) }
         if (hidden.isNotEmpty()) {
             body.addView(
                 control(
@@ -422,9 +416,10 @@ internal class AccountActivity : Activity() {
                     .apply {
                         gravity = Gravity.START or Gravity.CENTER_VERTICAL
                         setPadding(0, 0, 0, 0)
+                        stateDescription = if (showInactive) "Expanded" else "Collapsed"
                     }
             )
-            if (showInactive) hidden.forEach(::deviceRow)
+            if (showInactive) hidden.forEach { deviceRow(it) }
         }
         if (
             !revoked &&

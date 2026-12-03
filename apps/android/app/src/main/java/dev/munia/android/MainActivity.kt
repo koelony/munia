@@ -470,7 +470,6 @@ class MainActivity : Activity() {
 
     private fun settings() {
         heading("Settings", "Manage appearance, speech and translation.")
-        if (BuildConfig.DEBUG) accountLink(false)
         val appearance = card("Appearance")
         appearance.addView(row().apply {
             background = rounded(brand.surface2, 14)
@@ -490,6 +489,10 @@ class MainActivity : Activity() {
         speech.addView(label("Models and desktop Relay devices", 14f, brand.soft))
         speech.gap(9)
         speech.addView(button("Open speech setup", Emphasis.SECONDARY) { display(Screen.SPEECH) })
+        if (BuildConfig.DEBUG) {
+            page.gap(13)
+            page.addView(button("Account (dev)", Emphasis.SECONDARY) { openAccount(AccountEntry.SETTINGS) })
+        }
         page.gap(13)
         val translation = card("Translation")
         translation.addView(label("Default target · ${preferences.target.title}", 14f, brand.soft))
@@ -499,21 +502,27 @@ class MainActivity : Activity() {
         keyboardSetup()
     }
 
-    private fun accountLink(relay: Boolean) {
-        if (relay) page.gap(13)
-        val account = card(null)
-        val username = getSharedPreferences("account-dev", MODE_PRIVATE).getString("username", null)
-        fun open(pairing: Boolean) = startActivity(Intent().setClassName(packageName, "dev.munia.android.AccountActivity").putExtra("pairing", pairing).putExtra("fromRelay", relay))
-        account.addView(row().apply {
-            weighted(label("Koelony account (dev)", 19f, strong = true).apply { isAccessibilityHeading = true })
-            addView(control("Manage", Color.TRANSPARENT, brand.slate) { open(false) }.apply { contentDescription = "Manage account" })
-        })
-        account.addView(label(username?.let { "Signed in as $it" } ?: "Connect from anywhere with a Koelony account", 14f, brand.soft))
-        if (relay && username != null) {
-            account.gap(9)
-            account.addView(button("Request pairing", Emphasis.SECONDARY) { open(true) })
+    private fun openAccount(entry: AccountEntry) {
+        val intent = Intent()
+            .setClassName(packageName, "dev.munia.android.AccountActivity")
+            .putExtra(AccountEntry.EXTRA, entry.name)
+        startActivity(intent)
+    }
+
+    private fun relayAccountCard() {
+        val signedIn = getSharedPreferences("account-dev", MODE_PRIVATE).contains("token")
+        val copy = AccountRelayCopy.forSession(signedIn)
+        val account = card("Koel Cloud (dev)")
+        account.addView(label(copy.title, 15f, strong = true))
+        account.gap(4)
+        account.addView(label(copy.help, 14f, brand.soft))
+        account.gap(9)
+        account.addView(button(copy.action, Emphasis.SECONDARY) { openAccount(AccountEntry.RELAY) })
+        if (signedIn) {
+            account.gap(7)
+            account.addView(button("Request pairing", Emphasis.SECONDARY) { openAccount(AccountEntry.PAIRING) })
         }
-        if (!relay) page.gap(13)
+        page.gap(13)
     }
 
     private fun translationSettings() {
@@ -758,6 +767,7 @@ class MainActivity : Activity() {
     }
 
     private fun showRelay() {
+        if (BuildConfig.DEBUG) relayAccountCard()
         val panel = card("Mac")
         val saved = setup.relay
         val check = setup.relayCheck
@@ -825,7 +835,6 @@ class MainActivity : Activity() {
         }.also(panel::addView)
         page.gap(13)
         tailnetHint(card("Tailscale"), saved)
-        if (BuildConfig.DEBUG) accountLink(true)
         page.gap(13)
         advancedPairing(open = advancedOpen ||
             saved != null && saved.hostName == null && check?.failure == RelayFailure.NOT_APPROVED)
