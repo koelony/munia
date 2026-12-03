@@ -3500,6 +3500,7 @@ dependencies = [
  "whisper-rs",
  "windows 0.61.3",
  "windows-sys 0.59.0",
+ "yaocc",
  "zip",
 ]
 
@@ -7260,6 +7261,11 @@ name = "xkeysym"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
+
+[[package]]
+name = "yaocc"
+version = "0.1.0"
+source = "git+https://github.com/koelony/yaocc?rev=d9f4676f2a2d0bb12fe7723704386103c9da24d4#d9f4676f2a2d0bb12fe7723704386103c9da24d4"
 
 [[package]]
 name = "yoke"
