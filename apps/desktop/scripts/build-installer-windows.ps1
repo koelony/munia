@@ -1,0 +1,24 @@
+# Package the same checked runtime and notices as the portable distribution.
+$ErrorActionPreference = 'Stop'
+$target = 'x86_64-pc-windows-msvc'
+$version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+$out = Join-Path $env:CARGO_TARGET_DIR 'portable'
+$stage = 'src-tauri/installer-stage'
+New-Item -ItemType Directory $stage -ErrorAction Stop | Out-Null
+try {
+    Expand-Archive (Join-Path $out "Munia-$version-windows-x64.zip") $stage
+    $resources = @{}
+    foreach ($file in Get-ChildItem "$stage/Munia/*" -File -Exclude munia.exe) {
+        $resources["installer-stage/Munia/$($file.Name)"] = $file.Name
+    }
+    Set-Content "$stage/munia-nsis-install.txt" "Munia NSIS installation"
+    $resources["installer-stage/munia-nsis-install.txt"] = "munia-nsis-install.txt"
+    $config = @{ bundle = @{ active = $true; createUpdaterArtifacts = $true; resources = $resources } }
+    $config | ConvertTo-Json -Depth 4 | Set-Content "$stage/config.json"
+    & npm.cmd run tauri -- build --target $target --bundles nsis --config "$stage/config.json"
+    if ($LASTEXITCODE -ne 0) { throw 'NSIS build failed.' }
+    $setup = Join-Path $env:CARGO_TARGET_DIR "$target/release/bundle/nsis/Munia_${version}_x64-setup.exe"
+    Copy-Item -LiteralPath $setup, "$setup.sig" -Destination $out
+} finally {
+    Remove-Item $stage -Recurse -Force
+}

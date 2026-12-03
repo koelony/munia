@@ -7,6 +7,16 @@ on:
       - rust-toolchain.toml
       - .github/workflows/windows.yml
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      release:
+        required: true
+        type: boolean
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY:
+        required: true
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
+        required: false
 
 permissions:
   contents: read
@@ -106,8 +116,15 @@ jobs:
       - name: Package portable x64 build
         run: ./scripts/build-portable-windows.ps1
 
+      - name: Bundle signed NSIS updater
+        if: inputs.release
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: ./scripts/build-installer-windows.ps1
+
       - uses: actions/upload-artifact@v7
         with:
           name: munia-windows-x64
-          path: C:\b\portable\Munia-*-windows-x64.zip
+          path: C:\b\portable\*
           if-no-files-found: error
