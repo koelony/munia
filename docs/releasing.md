@@ -119,7 +119,8 @@ committed. Make it once the version's What's New is written.
 
 Installed copies update themselves from GitHub Releases (plan `auto-update`). The workflow signs
 the update package with Tauri's updater key and uploads it with `latest.json`; the app reads
-`https://github.com/sennett-lau/oratype/releases/latest/download/latest.json`.
+`https://github.com/koelony/munia/releases/latest/download/latest.json`. GitHub redirects the old oratype endpoint embedded in 1.3.0
+to this manifest. Those clients can verify new Mac updates with the same public key.
 
 - **The key.** The public key is in `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`). The
   private key is the repository secret `TAURI_SIGNING_PRIVATE_KEY` (and
