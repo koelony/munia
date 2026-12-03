@@ -42,13 +42,19 @@ import android.window.OnBackInvokedDispatcher
 class MainActivity : Activity() {
     internal enum class Screen(val tabTitle: String? = null, val tabIcon: Int = 0, val filledTabIcon: Int = 0) {
         HOME("Home", R.drawable.ic_nav_home, R.drawable.ic_nav_home_filled),
+        ACCOUNT("Account", R.drawable.ic_nav_account, R.drawable.ic_nav_account_filled),
         SETTINGS("Settings", R.drawable.ic_nav_settings, R.drawable.ic_nav_settings_filled),
         ABOUT("About", R.drawable.ic_nav_about, R.drawable.ic_nav_about_filled),
-        SPEECH, LANGUAGES, KEYBOARD_GUIDE, PAIR,
+        SPEECH, LANGUAGES, KEYBOARD_GUIDE, PAIR, ACCOUNT_PAIRING,
     }
     private var screen = Screen.HOME
     private val navigation by lazy { getSharedPreferences("main-navigation", MODE_PRIVATE) }
+    private val accountPrefs by lazy { getSharedPreferences("account-dev", MODE_PRIVATE) }
+    private val accountPage by lazy { AccountPage(this) }
     private var bottomNavigation: BottomNavigation? = null
+    private val accountListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "expired" || key == null) updateAccountAttention()
+    }
     private lateinit var setup: SpeechSetup
     private lateinit var capture: Capture
     private lateinit var preferences: VoicePreferences
@@ -60,7 +66,7 @@ class MainActivity : Activity() {
     private val parentScreen: Screen
         get() = when (screen) {
             Screen.SPEECH, Screen.LANGUAGES -> Screen.SETTINGS
-            Screen.PAIR -> Screen.SPEECH
+            Screen.PAIR, Screen.ACCOUNT_PAIRING -> Screen.SPEECH
             else -> Screen.HOME
         }
     /** The request-to-connect attempt on the PAIR screen; its token lives only here, in memory. */
@@ -116,6 +122,7 @@ class MainActivity : Activity() {
         draft = savedInstanceState?.getString("draft").orEmpty()
         screen = restoreScreen(
             savedInstanceState?.getString("screen") ?: navigation.getString("tab", null),
+            accountAvailable = BuildConfig.DEBUG,
         )
         // A pairing token never survives the process, so a restored pairing screen starts over.
         if (screen == Screen.PAIR) screen = Screen.SPEECH
@@ -163,6 +170,8 @@ class MainActivity : Activity() {
         contentResolver.registerContentObserver(
             Settings.Secure.getUriFor(Settings.Secure.ENABLED_INPUT_METHODS), false, keyboardObserver,
         )
+        if (BuildConfig.DEBUG) accountPrefs.registerOnSharedPreferenceChangeListener(accountListener)
+        updateAccountAttention()
         ModelDownload.listen(downloadListener)
         refreshDownload()
     }
@@ -193,12 +202,14 @@ class MainActivity : Activity() {
         voicePanel?.discard()
         contentResolver.unregisterContentObserver(keyboardObserver)
         ModelDownload.unlisten(downloadListener)
+        if (BuildConfig.DEBUG) accountPrefs.unregisterOnSharedPreferenceChangeListener(accountListener)
     }
 
     override fun onDestroy() {
         guideTimer.removeCallbacksAndMessages(null)
         if (backRegistered) onBackInvokedDispatcher.unregisterOnBackInvokedCallback(onBack)
         endPairing()
+        if (screen == Screen.ACCOUNT || screen == Screen.ACCOUNT_PAIRING) accountPage.detach()
         capture.close()
         super.onDestroy()
     }
@@ -211,6 +222,7 @@ class MainActivity : Activity() {
     }
 
     private fun display(next: Screen) {
+        if (screen == Screen.ACCOUNT || screen == Screen.ACCOUNT_PAIRING) accountPage.detach()
         draft = practice?.text?.toString() ?: draft
         practice = null
         updateGuide = null
@@ -243,13 +255,14 @@ class MainActivity : Activity() {
             Screen.HOME -> home()
             Screen.SETTINGS -> settings()
             Screen.ABOUT -> about()
+            Screen.ACCOUNT, Screen.ACCOUNT_PAIRING -> accountPage.attach(page, scroll, next == Screen.ACCOUNT_PAIRING)
             Screen.SPEECH -> speech()
             Screen.LANGUAGES -> translationSettings()
             Screen.KEYBOARD_GUIDE -> keyboardGuide()
             Screen.PAIR -> pairingScreen()
         }
         bottomNavigation = if (next.tabTitle != null) {
-            BottomNavigation(this, topLevelTabs(), next) { tab ->
+            BottomNavigation(this, topLevelTabs(BuildConfig.DEBUG), next) { tab ->
                 if (tab != screen) display(tab)
             }.also {
                 it.visibility = if (imeVisible) View.GONE else View.VISIBLE
@@ -257,6 +270,7 @@ class MainActivity : Activity() {
             }
         } else null
         applyBottomInsets()
+        updateAccountAttention()
         root.requestFocus()
     }
 
@@ -264,6 +278,10 @@ class MainActivity : Activity() {
         val bar = bottomNavigation
         bar?.setPadding(0, 0, 0, bottomInset)
         root.setPadding(0, 0, 0, if (bar == null || imeVisible) maxOf(bottomInset, keyboardInset) else 0)
+    }
+
+    private fun updateAccountAttention() {
+        if (BuildConfig.DEBUG) bottomNavigation?.showAccountAttention(accountPrefs.getBoolean("expired", false))
     }
 
     private fun updateBackCallback() {
@@ -282,6 +300,7 @@ class MainActivity : Activity() {
         val parent = when (screen) {
             Screen.SPEECH, Screen.LANGUAGES -> "Settings"
             Screen.PAIR -> "Speech setup"
+            Screen.ACCOUNT_PAIRING -> "Relay devices"
             Screen.KEYBOARD_GUIDE -> "Home"
             else -> null
         }
@@ -513,10 +532,6 @@ class MainActivity : Activity() {
         speech.addView(label("Models and desktop Relay devices", 14f, brand.soft))
         speech.gap(9)
         speech.addView(button("Open speech setup", Emphasis.SECONDARY) { display(Screen.SPEECH) })
-        if (BuildConfig.DEBUG) {
-            page.gap(13)
-            page.addView(button("Account", Emphasis.SECONDARY) { openAccount(AccountEntry.SETTINGS) })
-        }
         page.gap(13)
         val translation = card("Translation")
         translation.addView(label("Default target · ${preferences.target.title}", 14f, brand.soft))
@@ -524,13 +539,6 @@ class MainActivity : Activity() {
         translation.addView(button("Translation languages", Emphasis.SECONDARY) { display(Screen.LANGUAGES) })
         page.gap(13)
         keyboardSetup()
-    }
-
-    private fun openAccount(entry: AccountEntry) {
-        val intent = Intent()
-            .setClassName(packageName, "dev.munia.android.AccountActivity")
-            .putExtra(AccountEntry.EXTRA, entry.name)
-        startActivity(intent)
     }
 
     private fun relayAccountCard() {
@@ -541,10 +549,10 @@ class MainActivity : Activity() {
         account.gap(4)
         account.addView(label(copy.help, 14f, brand.soft))
         account.gap(9)
-        account.addView(button(copy.action, Emphasis.SECONDARY) { openAccount(AccountEntry.RELAY) })
+        account.addView(button(copy.action, Emphasis.SECONDARY) { display(Screen.ACCOUNT) })
         if (signedIn) {
             account.gap(7)
-            account.addView(button("Request pairing", Emphasis.SECONDARY) { openAccount(AccountEntry.PAIRING) })
+            account.addView(button("Request pairing", Emphasis.SECONDARY) { display(Screen.ACCOUNT_PAIRING) })
         }
         page.gap(13)
     }
@@ -972,6 +980,10 @@ class MainActivity : Activity() {
     @Deprecated("Receives the native scanner Activity result.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (BuildConfig.DEBUG && requestCode == IMPORT_RELAY_CA) {
+            accountPage.importRelayCa(resultCode, data)
+            return
+        }
         if (requestCode != RELAY_QR) return
         if (resultCode == RESULT_OK) {
             data?.getStringExtra(QR_TEXT)?.let(::saveRelay)
@@ -1172,7 +1184,12 @@ class MainActivity : Activity() {
     /** Debug builds only: `munia-preview://pair?status=…&qr=…` replays pairing screens without a Mac. */
     private fun handlePreviewLink(intent: Intent?) {
         val link = intent?.data ?: return
-        if (!BuildConfig.DEBUG || link.scheme != "munia-preview" || link.host != "pair") return
+        if (!BuildConfig.DEBUG || link.scheme != "munia-preview") return
+        if (link.host == "account") {
+            display(Screen.ACCOUNT)
+            return
+        }
+        if (link.host != "pair") return
         val payload = runCatching { RelayPairingPayload.parse(link.getQueryParameter("qr").orEmpty()) }.getOrNull() ?: return
         if (!payload.requestsConnection) return
         startPairing(payload, PreviewPairingTransport.of(link.getQueryParameter("status")), preview = true)
@@ -1197,12 +1214,17 @@ class MainActivity : Activity() {
         const val OPEN_SPEECH_SETUP = "speech-setup"
         private const val MIC = 42
         private const val RELAY_QR = 43
+        internal const val IMPORT_RELAY_CA = 44
 
-        internal fun topLevelTabs() = Screen.entries.filter { it.tabTitle != null }
+        internal fun topLevelTabs(accountAvailable: Boolean) = Screen.entries.filter {
+            it.tabTitle != null && (accountAvailable || it != Screen.ACCOUNT)
+        }
 
         /** The screen to reopen from saved state; the old per-mode guides became the keyboard guide. */
-        internal fun restoreScreen(name: String?): Screen = when (name) {
+        internal fun restoreScreen(name: String?, accountAvailable: Boolean = true): Screen = when (name) {
             "GUIDES", "DICTATE_GUIDE", "TRANSLATE_GUIDE" -> Screen.KEYBOARD_GUIDE
+            "ACCOUNT", "ACCOUNT_PAIRING" ->
+                if (accountAvailable) Screen.valueOf(name) else Screen.HOME
             else -> Screen.entries.firstOrNull { it.name == name } ?: Screen.HOME
         }
     }
