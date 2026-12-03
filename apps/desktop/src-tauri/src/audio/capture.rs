@@ -382,6 +382,42 @@ pub fn resolve_input_device(
     })
 }
 
+struct CaptureChunks {
+    sender: mpsc::Sender<Vec<u8>>,
+    samples: Vec<i16>,
+    samples_per_chunk: usize,
+}
+
+impl CaptureChunks {
+    fn push(&mut self, samples: &[f32]) {
+        let available = MAX_BUFFER_SAMPLES - self.samples.len();
+        self.samples.extend(
+            samples
+                .iter()
+                .take(available)
+                .map(|&sample| (sample * 32767.0).clamp(-32768.0, 32767.0) as i16),
+        );
+
+        let complete = self.samples.len() / self.samples_per_chunk * self.samples_per_chunk;
+        for chunk in self.samples[..complete].chunks_exact(self.samples_per_chunk) {
+            self.send(chunk);
+        }
+        self.samples.drain(..complete);
+    }
+
+    fn send(&self, chunk: &[i16]) {
+        let bytes = chunk.iter().flat_map(|s| s.to_le_bytes()).collect();
+        let _ = self.sender.try_send(bytes);
+    }
+
+    fn finish(self) {
+        if !self.samples.is_empty() {
+            self.send(&self.samples);
+        }
+        // Dropping the sender closes the audio channel.
+    }
+}
+
 fn run_capture(
     config: AudioConfig,
     sender: mpsc::Sender<Vec<u8>>,
@@ -419,14 +455,15 @@ fn run_capture(
 
     let target_rate = config.sample_rate;
     let target_channels = config.channels;
-    let samples_per_chunk = (target_rate * config.chunk_duration_ms / 1000) as usize;
-    let buffer: Arc<Mutex<Vec<i16>>> = Arc::new(Mutex::new(Vec::with_capacity(samples_per_chunk)));
-    // The chunk sender lives in a slot we clear ourselves on stop. The speech task finishes when
-    // this channel closes, and CoreAudio may keep the stream callback (and anything it owns)
-    // alive after the stream is dropped, so we must not rely on that drop to close it.
-    let sender_slot: Arc<Mutex<Option<mpsc::Sender<Vec<u8>>>>> = Arc::new(Mutex::new(Some(sender)));
-    let callback_sender = sender_slot.clone();
-    let flush_buffer = buffer.clone();
+    let samples_per_chunk = ((target_rate * config.chunk_duration_ms / 1000) as usize).max(1);
+    // CoreAudio may retain the input callback after the stream is dropped. Keep the sender
+    // and its pending samples together so stop can take both without racing a callback.
+    let chunks = Arc::new(Mutex::new(Some(CaptureChunks {
+        sender,
+        samples: Vec::with_capacity(samples_per_chunk),
+        samples_per_chunk,
+    })));
+    let callback_chunks = chunks.clone();
 
     let stream = device.build_input_stream(
         &stream_config,
@@ -451,27 +488,9 @@ fn run_capture(
                 mono
             };
 
-            // Convert f32 to i16 PCM and buffer
-            let mut buf = buffer.lock().unwrap_or_else(|e| e.into_inner());
-            for &sample in &resampled {
-                if buf.len() >= MAX_BUFFER_SAMPLES {
-                    break;
-                }
-                let s = (sample * 32767.0).clamp(-32768.0, 32767.0) as i16;
-                buf.push(s);
-            }
-
-            // Send complete chunks
-            while buf.len() >= samples_per_chunk {
-                let chunk: Vec<i16> = buf.drain(..samples_per_chunk).collect();
-                let bytes: Vec<u8> = chunk.iter().flat_map(|s| s.to_le_bytes()).collect();
-                if let Some(sender) = callback_sender
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .as_ref()
-                {
-                    let _ = sender.try_send(bytes);
-                }
+            let mut chunks = callback_chunks.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(chunks) = chunks.as_mut() {
+                chunks.push(&resampled);
             }
         },
         |err| {
@@ -508,19 +527,9 @@ fn run_capture(
     let _ = stop_rx.recv();
     drop(output_mute);
 
-    // Flush the last partial chunk, then close the channel so the speech task sends the audio.
-    {
-        let mut slot = sender_slot.lock().unwrap_or_else(|e| e.into_inner());
-        let rest: Vec<i16> = flush_buffer
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .drain(..)
-            .collect();
-        if let (Some(sender), false) = (slot.as_ref(), rest.is_empty()) {
-            let bytes: Vec<u8> = rest.iter().flat_map(|s| s.to_le_bytes()).collect();
-            let _ = sender.try_send(bytes);
-        }
-        *slot = None;
+    let pending = chunks.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(pending) = pending {
+        pending.finish();
     }
     tracing::debug!("Audio chunk channel closed");
 
@@ -533,6 +542,40 @@ fn run_capture(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capture_chunks_send_pcm_in_order_and_flush_the_tail_on_stop() {
+        let (sender, mut receiver) = mpsc::channel(4);
+        let mut chunks = CaptureChunks {
+            sender,
+            samples: Vec::new(),
+            samples_per_chunk: 2,
+        };
+
+        chunks.push(&[1.0]);
+        assert!(matches!(
+            receiver.try_recv(),
+            Err(mpsc::error::TryRecvError::Empty)
+        ));
+        chunks.push(&[-1.0, 0.0, 0.5, -0.5]);
+        chunks.finish();
+
+        let read_chunk = |receiver: &mut mpsc::Receiver<Vec<u8>>| -> Vec<_> {
+            receiver
+                .try_recv()
+                .unwrap()
+                .chunks_exact(2)
+                .map(|bytes| i16::from_le_bytes([bytes[0], bytes[1]]))
+                .collect()
+        };
+        assert_eq!(read_chunk(&mut receiver), [32767, -32767]);
+        assert_eq!(read_chunk(&mut receiver), [0, 16383]);
+        assert_eq!(read_chunk(&mut receiver), [-16383]);
+        assert!(matches!(
+            receiver.try_recv(),
+            Err(mpsc::error::TryRecvError::Disconnected)
+        ));
+    }
 
     #[test]
     fn remembered_device_is_reused_only_for_the_same_name() {
