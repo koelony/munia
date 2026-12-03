@@ -1,13 +1,13 @@
 {
   "relay": {
     "tailnet": "允許透過 Tailscale 連線",
-    "noTailnet": "未偵測到 Tailscale。未使用 Tailscale 時，手機和 Mac 必須連上同一個 Wi-Fi。",
+    "noTailnet": "未偵測到 Tailscale。未使用 Tailscale 時，兩部裝置必須連上同一個 Wi-Fi。",
     "tailnetOff": "開啟後即可從其他網路連線。",
-    "tailnetOn": "手機也需要安裝 Tailscale，並登入同一個 Tailscale 網路。",
+    "tailnetOn": "另一部裝置亦要安裝 Tailscale，並登入同一個 Tailscale 網絡。",
     "getTailnet": "下載 Tailscale",
-    "subtitle": "喺另一部裝置用呢部 Mac 已選嘅語音辨識預設。",
+    "subtitle": "喺另一部裝置用呢部裝置已選嘅語音辨識預設。",
     "host": "Relay 主機",
-    "lanSocket": "Mac Wi-Fi 位址同 UDP 連接埠",
+    "lanSocket": "呢部裝置嘅 Wi-Fi 位址同 UDP 連接埠",
     "states": {
       "working": "更新中…",
       "running": "正在 Wi-Fi 運行",
@@ -26,7 +26,7 @@
     "copyError": "複製失敗，請選取並複製下方嘅文字。",
     "approvedDevices": "已批准裝置",
     "approveHelp": "加入你信任嘅裝置所顯示嘅公開 Endpoint ID。",
-    "noDevices": "用手機掃描 QR code，再喺呢度批准連線要求。",
+    "noDevices": "用另一部裝置掃描 QR code，再喺呢度批准連線要求。",
     "peerId": "裝置嘅公開 Endpoint ID",
     "approve": "批准裝置",
     "newQr": "新 QR code",

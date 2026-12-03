@@ -1,13 +1,13 @@
 {
   "relay": {
     "tailnet": "Tailscale 経由の接続を許可",
-    "noTailnet": "Tailscale が見つかりません。使用しない場合、スマートフォンと Mac を同じ Wi-Fi に接続してください。",
+    "noTailnet": "Tailscale が見つかりません。使用しない場合は、両方のデバイスを同じ Wi-Fi に接続してください。",
     "tailnetOff": "オンにすると他のネットワークから接続できます。",
-    "tailnetOn": "スマートフォンにも Tailscale を入れ、同じテールネットにサインインしてください。",
+    "tailnetOn": "もう一方のデバイスにも Tailscale を入れ、同じテールネットにサインインしてください。",
     "getTailnet": "Tailscale を入手",
-    "subtitle": "別のデバイスから、このMacで選択した音声認識設定を使います。",
+    "subtitle": "このデバイスで選択した音声認識設定を、別のデバイスから使用します。",
     "host": "Relayホスト",
-    "lanSocket": "MacのWi-FiアドレスとUDPポート",
+    "lanSocket": "このデバイスの Wi-Fi アドレスと UDP ポート",
     "statusError": "Relayの状態を取得できませんでした。",
     "changeError": "Relayを更新できませんでした。",
     "connect": "デバイスを接続",
@@ -20,7 +20,7 @@
     "copyError": "コピーできませんでした。下のテキストを選択してコピーしてください。",
     "approvedDevices": "承認済みのデバイス",
     "approveHelp": "信頼できるデバイスに表示されている公開エンドポイントIDを追加します。",
-    "noDevices": "スマートフォンでQRコードを読み取り、ここで接続リクエストを承認してください。",
+    "noDevices": "もう一方のデバイスで QR コードを読み取り、ここで接続リクエストを承認してください。",
     "peerId": "デバイスの公開エンドポイントID",
     "approve": "デバイスを承認",
     "states": {

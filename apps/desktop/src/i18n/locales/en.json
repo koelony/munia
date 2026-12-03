@@ -1,13 +1,13 @@
 {
   "relay": {
     "tailnet": "Allow connections over Tailscale",
-    "noTailnet": "Tailscale not detected. Without Tailscale, your phone must be on the same Wi-Fi as this Mac.",
+    "noTailnet": "Tailscale not detected. Without it, both devices must be on the same Wi-Fi.",
     "tailnetOff": "Turn on to connect from other networks.",
-    "tailnetOn": "Your phone also needs Tailscale, signed in to the same tailnet.",
+    "tailnetOn": "The other device also needs Tailscale and must be on the same tailnet.",
     "getTailnet": "Get Tailscale",
-    "subtitle": "Use this Mac’s selected Speech preset from another device.",
+    "subtitle": "Use this device’s selected Speech preset from another device.",
     "host": "Relay Host",
-    "lanSocket": "Mac Wi-Fi address and UDP port",
+    "lanSocket": "This device’s Wi-Fi address and UDP port",
     "states": {
       "working": "Updating…",
       "running": "Running on Wi-Fi",
@@ -26,7 +26,7 @@
     "copyError": "Could not copy. Select and copy the text below.",
     "approvedDevices": "Approved devices",
     "approveHelp": "Add the public Endpoint ID shown on a device you trust.",
-    "noDevices": "Scan the QR code on your phone and approve the request here.",
+    "noDevices": "Scan the QR code on the other device and approve the request here.",
     "peerId": "Device public Endpoint ID",
     "approve": "Approve device",
     "newQr": "New QR code",

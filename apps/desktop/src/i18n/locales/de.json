@@ -1,13 +1,13 @@
 {
   "relay": {
     "tailnet": "Verbindungen über Tailscale erlauben",
-    "noTailnet": "Tailscale nicht erkannt. Ohne Tailscale müssen Telefon und Mac im selben WLAN sein.",
+    "noTailnet": "Tailscale nicht erkannt. Ohne Tailscale müssen beide Geräte im selben WLAN sein.",
     "tailnetOff": "Aktivieren, um Verbindungen aus anderen Netzwerken zu erlauben.",
-    "tailnetOn": "Auf dem Telefon muss Tailscale mit demselben Tailnet verbunden sein.",
+    "tailnetOn": "Auf dem anderen Gerät muss Tailscale mit demselben Tailnet verbunden sein.",
     "getTailnet": "Tailscale herunterladen",
-    "subtitle": "Nutze das ausgewählte Spracherkennungsprofil dieses Macs von einem anderen Gerät aus.",
+    "subtitle": "Nutze das auf diesem Gerät ausgewählte Spracherkennungsprofil von einem anderen Gerät aus.",
     "host": "Relay-Host",
-    "lanSocket": "WLAN-Adresse und UDP-Port des Macs",
+    "lanSocket": "WLAN-Adresse und UDP-Port dieses Geräts",
     "statusError": "Relay-Status konnte nicht gelesen werden.",
     "changeError": "Relay konnte nicht aktualisiert werden.",
     "connect": "Gerät verbinden",
@@ -20,7 +20,7 @@
     "copyError": "Kopieren fehlgeschlagen. Markiere und kopiere den Text unten.",
     "approvedDevices": "Zugelassene Geräte",
     "approveHelp": "Füge die öffentliche Endpoint-ID eines vertrauenswürdigen Geräts hinzu.",
-    "noDevices": "Scanne den QR-Code auf deinem Telefon und bestätige die Anfrage hier.",
+    "noDevices": "Scanne den QR-Code auf dem anderen Gerät und bestätige die Anfrage hier.",
     "peerId": "Öffentliche Endpoint-ID des Geräts",
     "approve": "Gerät zulassen",
     "states": {
