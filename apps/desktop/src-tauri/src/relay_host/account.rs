@@ -659,7 +659,11 @@ async fn run(
             SystemCredentialVault.set_secret("account-dev", &client.origin, &token)?;
             client.token = Some(token);
             reconcile(relay, &manager.load().await?, &client).await?;
-            return Ok(json!({"username":user}));
+            return Ok(json!({
+                "username": user,
+                "displayName": response.get("displayName"),
+                "email": response.get("email"),
+            }));
         }
         "signout" => {
             clear_registration(relay).await?;

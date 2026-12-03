@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { MAX_TRANSLATION_TARGETS, canonicalTranslationCode } from '../lib/constants'
 import { compactKeyLabel, fullKeyLabel } from '../lib/keyLabels'
 import type { WebSearchConfig } from '../lib/tauri'
+import type { AccountProfile } from '../lib/cloudAccount'
 
 export type PipelineState =
   | 'idle'
@@ -678,6 +679,7 @@ interface AppState {
   accessibilityTrusted: boolean
   setAccessibilityTrusted: (trusted: boolean) => void
   accountWarning: string | null
+  accountProfile: AccountProfile | null
   platformCapabilities: PlatformCapabilities | null
   setPlatformCapabilities: (capabilities: PlatformCapabilities | null) => void
   hotkeyRegistrationError: string | null
@@ -1525,6 +1527,7 @@ export const useAppStore = create<AppState>((set) => ({
   accessibilityTrusted: true,
   setAccessibilityTrusted: (accessibilityTrusted) => set({ accessibilityTrusted }),
   accountWarning: null,
+  accountProfile: null,
   platformCapabilities: null,
   setPlatformCapabilities: (platformCapabilities) => set({ platformCapabilities }),
   hotkeyRegistrationError: null,
