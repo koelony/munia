@@ -11,6 +11,7 @@ import android.util.Base64
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
+import android.view.inputmethod.EditorInfo
 import android.widget.*
 import java.net.URI
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
@@ -168,7 +169,7 @@ internal class AccountActivity : Activity() {
         if (message.isNotEmpty()) {
             section()
             page.addView(
-                label(message, 14f, if (busy) brand.soft else brand.warning, true).apply {
+                label(message, 14f, if (message == "Saved") brand.success else if (busy) brand.soft else brand.warning, true).apply {
                     accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
                 }
             )
@@ -568,9 +569,10 @@ internal class AccountActivity : Activity() {
         }
         val origin = field("API URL", service.api)
         val relayUrl = field("Relay URL", service.relay)
-        action("Save URLs") {
-            val url = origin.text.toString().trimEnd('/')
-            val r = relayUrl.text.toString()
+        fun saveUrls() {
+            if (busy) return
+            val url = origin.text.toString().trim().trimEnd('/')
+            val r = relayUrl.text.toString().trim()
             val valid =
                 runCatching {
                         fun validOrigin(uri: URI) =
@@ -590,14 +592,30 @@ internal class AccountActivity : Activity() {
                     }
                     .getOrDefault(false)
             if (valid) {
+                val setup = SpeechSetup(this)
+                val previous = setup.relay
                 if (url != service.api) service.clearSession()
                 prefs.edit().putString("api", url).putString("relay", r).apply()
+                if (setup.relay != previous) setup.relayCheck = null
+                window.insetsController?.hide(WindowInsets.Type.ime())
+                notice = "Saved"
+                Toast.makeText(this, notice, Toast.LENGTH_SHORT).show()
                 render()
             } else {
                 notice = "Enter valid service URLs"
                 render()
             }
         }
+        origin.imeOptions = EditorInfo.IME_ACTION_NEXT
+        relayUrl.imeOptions = EditorInfo.IME_ACTION_DONE
+        relayUrl.setOnEditorActionListener { _, action, _ ->
+            if (action != EditorInfo.IME_ACTION_DONE) false
+            else {
+                saveUrls()
+                true
+            }
+        }
+        action("Save URLs", onClick = ::saveUrls)
     }
 
     @Deprecated("Activity result callback")

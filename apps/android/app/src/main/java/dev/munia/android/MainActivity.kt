@@ -791,8 +791,9 @@ class MainActivity : Activity() {
             panel.gap(10)
             lateinit var test: Button
             test = button("Test connection", Emphasis.PRIMARY) {
+                val current = setup.relay ?: return@button
                 test.isEnabled = false
-                testRelay(saved, status) { test.isEnabled = true }
+                testRelay(current, status) { test.isEnabled = true }
             }
             if (BuildConfig.DEBUG && saved.locator.startsWith("https://")) {
                 // Each check opens a short-lived session. Continue while this Relay card is visible.
