@@ -1,4 +1,9 @@
-import { BUILTIN_WHISPER_PRESET_ID, isBuiltinSpeech, type SpeechPreset } from '../stores/appStore'
+import {
+  BUILTIN_WHISPER_PRESET_ID,
+  isBuiltinSpeech,
+  isRelaySpeech,
+  type SpeechPreset,
+} from '../stores/appStore'
 
 /**
  * Plan `two-tab-speech`: speech recognition runs on one of two engines, Built-in (whisper.cpp
@@ -31,7 +36,7 @@ export function builtinWhisperPreset(presets: SpeechPreset[]): SpeechPreset | un
 
 /** The user's server and API key presets, in saved order. */
 export function serverPresets(presets: SpeechPreset[]): SpeechPreset[] {
-  return presets.filter((preset) => !isBuiltinSpeech(preset))
+  return presets.filter((preset) => !isBuiltinSpeech(preset) && !isRelaySpeech(preset))
 }
 
 function parse(baseUrl: string): URL | null {
@@ -92,7 +97,7 @@ function qwenNativeAddress(baseUrl: string): string {
  * Built-in presets are returned unchanged.
  */
 export function withServerKind(preset: SpeechPreset): SpeechPreset {
-  if (isBuiltinSpeech(preset)) return preset
+  if (isBuiltinSpeech(preset) || isRelaySpeech(preset)) return preset
   if (isQwenCloudAddress(preset.base_url)) {
     return { ...preset, kind: 'qwen_cloud', base_url: qwenNativeAddress(preset.base_url) }
   }

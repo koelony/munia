@@ -8,6 +8,8 @@ pub mod hardware;
 pub mod llama_asr;
 pub mod models;
 pub mod qwen_cloud;
+#[cfg(feature = "relay-dev")]
+pub mod relay;
 pub mod silence;
 pub mod transcript;
 pub mod vocabulary;
@@ -128,6 +130,18 @@ pub fn provider_for_preset(
             client,
         )));
     }
+    if preset.is_relay() {
+        #[cfg(feature = "relay-dev")]
+        {
+            return Ok(Box::new(relay::RelaySttProvider::new(
+                config::build_relay_config(preset)?,
+            )));
+        }
+        #[cfg(not(feature = "relay-dev"))]
+        {
+            return Err("Relay speech presets require a Relay Dev build".to_string());
+        }
+    }
     Ok(create_provider(
         config::build_whisper_config(preset)?,
         client,
@@ -227,5 +241,26 @@ mod tests {
         let mut no_file = preset.clone();
         no_file.model_file.clear();
         assert!(provider_for_preset(&no_file, None).is_err());
+    }
+
+    #[cfg(feature = "relay-dev")]
+    #[test]
+    fn relay_presets_get_the_relay_provider() {
+        let host = koel_connect::SecretKey::generate().public().to_string();
+        let preset = crate::storage::SpeechPreset::relay(
+            "Workstation",
+            "https://relay-dev.koelony.com",
+            &host,
+        );
+        let provider = provider_for_preset(&preset, None).unwrap();
+        assert_eq!(provider.name(), "Workstation");
+        assert!(config::build_whisper_config(&preset).is_err());
+
+        let invalid = crate::storage::SpeechPreset::relay(
+            "Bad Host",
+            "https://relay-dev.koelony.com",
+            "not-a-valid-endpoint",
+        );
+        assert!(provider_for_preset(&invalid, None).is_err());
     }
 }

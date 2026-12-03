@@ -633,6 +633,9 @@ const LEGACY_BUILTIN_PRESET_NAME: &str = "Built-in (this Mac)";
 /// `quick-speech-setup`).
 pub const BUILTIN_WHISPER_PRESET_ID: &str = "builtin-speech-this-mac";
 
+/// Id of the paired Relay Host speech preset used by Desktop Relay Client (`relay-dev`).
+pub const RELAY_SPEECH_PRESET_ID: &str = "relay-speech-host";
+
 /// How a speech preset turns audio into text.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
@@ -650,6 +653,8 @@ pub enum SpeechProviderKind {
     /// `elevenlabs-speech`).
     #[serde(rename = "elevenlabs")]
     ElevenLabs,
+    /// Forward audio to a paired remote Munia host over KoelRelay (`relay-dev`).
+    Relay,
 }
 
 /// A saved speech-to-text setup. Usually an OpenAI-compatible
@@ -753,6 +758,33 @@ impl SpeechPreset {
         self.kind == SpeechProviderKind::ElevenLabs
     }
 
+    /// A paired Relay Host speech preset (`relay-dev`).
+    /// `base_url` holds the relay URL and `model` holds the paired host's 64-hex Endpoint ID.
+    pub fn relay(host_name: &str, relay_url: &str, host_endpoint_id: &str) -> Self {
+        let name = host_name.trim();
+        let display_name = if name.is_empty() {
+            "Koelony Relay".to_string()
+        } else {
+            name.to_string()
+        };
+        Self {
+            id: RELAY_SPEECH_PRESET_ID.to_string(),
+            name: display_name,
+            kind: SpeechProviderKind::Relay,
+            base_url: normalize_preset_base_url(relay_url),
+            model: host_endpoint_id.trim().to_ascii_lowercase(),
+            model_file: String::new(),
+            language: SPEECH_LANGUAGE_AUTO.to_string(),
+            builtin: false,
+            verified_at: None,
+        }
+    }
+
+    /// True when the preset forwards audio over KoelRelay to a paired desktop host.
+    pub fn is_relay(&self) -> bool {
+        self.kind == SpeechProviderKind::Relay
+    }
+
     /// The speech templates of a new config.
     pub fn builtin_templates() -> Vec<Self> {
         vec![Self::builtin_default()]
@@ -798,7 +830,7 @@ impl SpeechPreset {
             && self.base_url == other.base_url
             && self.model == other.model
             && self.model_file == other.model_file
-            && (self.is_builtin_whisper() || self.language == other.language)
+            && (self.is_builtin_whisper() || self.is_relay() || self.language == other.language)
     }
 }
 
@@ -1515,6 +1547,44 @@ impl AppConfig {
     /// when the preset was marked.
     pub fn mark_speech_verified(&mut self, tested: &SpeechPreset, at: u64) -> bool {
         mark_verified(&mut self.speech_presets, tested, at)
+    }
+
+    /// Inserts or updates the paired Relay Host speech preset and makes it active.
+    /// Keeps an existing `verified_at` when the target host and relay URL did not change,
+    /// unless an explicit newer `verified_at` is supplied.
+    pub fn upsert_relay_speech_preset(
+        &mut self,
+        host_name: &str,
+        relay_url: &str,
+        host_endpoint_id: &str,
+        verified_at: Option<u64>,
+    ) -> SpeechPreset {
+        let mut fresh = SpeechPreset::relay(host_name, relay_url, host_endpoint_id);
+        fresh.verified_at = verified_at;
+        let preset = match self
+            .speech_presets
+            .iter_mut()
+            .find(|preset| preset.id == RELAY_SPEECH_PRESET_ID || preset.is_relay())
+        {
+            Some(existing) => {
+                let preserved_verified = if existing.same_connection(&fresh) {
+                    verified_at.or(existing.verified_at)
+                } else {
+                    verified_at
+                };
+                let language = existing.language.clone();
+                *existing = fresh;
+                existing.language = language;
+                existing.verified_at = preserved_verified;
+                existing.clone()
+            }
+            None => {
+                self.speech_presets.push(fresh.clone());
+                fresh
+            }
+        };
+        self.active_speech_preset_id = preset.id.clone();
+        preset
     }
 
     /// Plan `quick-speech-setup`: adds (or updates) the "Built-in (on-device)" preset for an
@@ -3392,6 +3462,36 @@ mod tests {
         assert_eq!(value["kind"], "qwen_cloud");
         let back: SpeechPreset = serde_json::from_value(value).unwrap();
         assert_eq!(back.kind, SpeechProviderKind::QwenCloud);
+    }
+
+    #[test]
+    fn relay_kind_round_trips_and_ignores_language_changes_for_verification() {
+        let host_id = "a".repeat(64);
+        let preset = SpeechPreset::relay("Workstation", "https://relay-dev.koelony.com/", &host_id);
+        assert!(preset.is_relay());
+        assert_eq!(preset.id, RELAY_SPEECH_PRESET_ID);
+        assert_eq!(preset.base_url, "https://relay-dev.koelony.com");
+        assert_eq!(preset.model, host_id);
+
+        let value = serde_json::to_value(&preset).unwrap();
+        assert_eq!(value["kind"], "relay");
+        let back: SpeechPreset = serde_json::from_value(value).unwrap();
+        assert_eq!(back.kind, SpeechProviderKind::Relay);
+
+        let mut other_lang = back.clone();
+        other_lang.language = "yue".to_string();
+        assert!(back.same_connection(&other_lang));
+
+        let mut config = AppConfig::default();
+        let saved = config.upsert_relay_speech_preset(
+            "Workstation",
+            "https://relay-dev.koelony.com",
+            &host_id,
+            Some(12345),
+        );
+        assert_eq!(config.active_speech_preset_id, RELAY_SPEECH_PRESET_ID);
+        assert_eq!(saved.verified_at, Some(12345));
+        assert!(config.speech_ready());
     }
 
     #[test]

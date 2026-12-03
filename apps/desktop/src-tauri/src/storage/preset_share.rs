@@ -273,6 +273,7 @@ fn is_unchanged_ai_template(preset: &AiPreset) -> bool {
 fn speech_exportable(preset: &SpeechPreset) -> bool {
     is_shareable_kind(ServiceKind::Speech, &stored_kind(preset))
         && !preset.is_builtin_whisper()
+        && !preset.is_relay()
         && shareable_address(&preset.base_url).is_some()
         && !is_unchanged_speech_template(preset)
 }
@@ -1102,6 +1103,25 @@ mod tests {
         let parsed = parse_file(text).unwrap();
         assert!(parsed.ai.is_empty());
         assert_eq!(parsed.skipped_ai, 1);
+    }
+
+    #[test]
+    fn relay_speech_presets_are_not_exported_or_imported() {
+        let mut config = AppConfig::default();
+        config.upsert_relay_speech_preset(
+            "Workstation",
+            "https://relay-dev.koelony.com",
+            &"b".repeat(64),
+            Some(99),
+        );
+        assert!(export_candidates(&config, ServiceKind::Speech).is_empty());
+
+        let text = r#"{"format":"oratype-presets","version":1,"speech":[
+            {"kind":"relay","name":"Workstation","base_url":"https://relay-dev.koelony.com","model":"bbbb"}
+        ]}"#;
+        let parsed = parse_file(text).unwrap();
+        assert!(parsed.speech.is_empty());
+        assert_eq!(parsed.skipped_speech, 1);
     }
 
     #[test]

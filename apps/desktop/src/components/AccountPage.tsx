@@ -7,6 +7,12 @@ import {
   accountRpc as rpc,
   validateAccountRegistration,
 } from '../lib/cloudAccount'
+import {
+  getRelayClientStatus,
+  registerRelayClient,
+  requestRelayClientPairing,
+  type RelayClientStatus,
+} from '../lib/relayClient'
 import { useAppStore } from '../stores/appStore'
 import { Group, Row } from './ui/Group'
 import { PageFrame } from './PageFrame'
@@ -103,8 +109,12 @@ function description(d: Device, own: boolean, offline: boolean) {
     .join(' · ')
 }
 export function AccountPage() {
+  const { navigate } = useRoute()
   const warning = useAppStore((s) => s.accountWarning)
   const os = useAppStore((s) => s.platformCapabilities?.os)
+  const relayClientAvailable = useAppStore((s) =>
+    Boolean(s.platformCapabilities?.relayDev && s.platformCapabilities?.accountDev),
+  )
   const localCopy = localDeviceCopy(os)
   const expired = warning === 'Sign in again'
   const [user, setUser] = useState(username)
@@ -126,6 +136,7 @@ export function AccountPage() {
   const [endpoint, setEndpoint] = useState(
     () => localStorage.getItem('account-endpoint') || localStorage.getItem('account-host'),
   )
+  const [clientStatus, setClientStatus] = useState<RelayClientStatus | null>(null)
   const [showInactive, setShowInactive] = useState(false)
   const [offline, setOffline] = useState(false)
   const [seenAt, setSeenAt] = useState(() => Number(localStorage.getItem('account-seen') || 0))
@@ -145,6 +156,7 @@ export function AccountPage() {
     localStorage.removeItem('account-endpoint')
     setRename(null)
     setEndpoint(null)
+    setClientStatus(null)
     setSeenAt(0)
     setOffline(false)
     setShowInactive(false)
@@ -154,12 +166,16 @@ export function AccountPage() {
   const refresh = useCallback(async () => {
     const request = ++directoryRequest.current
     try {
-      const r = await rpc<{ devices?: Device[]; localEndpoint?: string }>('list')
+      const [r, nextClientStatus] = await Promise.all([
+        rpc<{ devices?: Device[]; localEndpoint?: string }>('list'),
+        relayClientAvailable ? getRelayClientStatus().catch(() => null) : Promise.resolve(null),
+      ])
       if (request !== directoryRequest.current) return
       const rows = r.devices ?? []
       const local = r.localEndpoint || localStorage.getItem('account-host')
       if (local) localStorage.setItem('account-endpoint', local)
       setEndpoint(local || localStorage.getItem('account-endpoint'))
+      if (relayClientAvailable) setClientStatus(nextClientStatus)
       const seen = Date.now()
       setDevices(rows)
       setOffline(false)
@@ -175,7 +191,7 @@ export function AccountPage() {
       else setOffline(true)
       throw e
     }
-  }, [])
+  }, [relayClientAvailable])
   useEffect(() => {
     if (user) void refresh().catch(() => {})
     return cancelRefresh
@@ -237,8 +253,17 @@ export function AccountPage() {
     setMessage('')
   }
 
-  const own = devices.find((d) => d.endpoint === endpoint)
-  const others = devices.filter((d) => d.endpoint !== endpoint)
+  const ownClient =
+    relayClientAvailable && clientStatus?.registered
+      ? devices.find((d) => d.endpoint === clientStatus.clientEndpointId)
+      : undefined
+  const ownHost = devices.find((d) => d.endpoint === endpoint)
+  const own = ownClient ?? ownHost
+  const ownIsClient = Boolean(ownClient)
+  const others = devices.filter(
+    (d) =>
+      d.endpoint !== (own?.endpoint ?? endpoint) && d.endpoint !== clientStatus?.clientEndpointId,
+  )
   const hidden = others.filter(inactive)
   const visible = others.filter((d) => !inactive(d))
   const register = (deviceName: string) =>
@@ -251,9 +276,42 @@ export function AccountPage() {
       setEndpoint(host.endpoint)
       await refresh()
     })
+  const registerAsClient = (deviceName: string) =>
+    void run('Registering client…', async () => {
+      const next = await registerRelayClient(origin(), deviceName, accountRelayUrl())
+      localStorage.removeItem('account-host')
+      setClientStatus(next)
+      await refresh()
+    })
   function deviceRow(d: Device) {
+    const canPairAsClient =
+      relayClientAvailable && clientStatus?.registered && d.role === 'host' && !d.revoked
+    const isPairedHost = canPairAsClient && clientStatus?.approvedHostId === d.endpoint
+    const isPendingHost = canPairAsClient && clientStatus?.pendingHostId === d.endpoint
     return (
       <Row key={d.endpoint} label={d.name} help={description(d, false, offline)}>
+        {canPairAsClient &&
+          (isPairedHost ? (
+            <button type="button" className="btn-secondary" onClick={() => navigate('relay')}>
+              Paired
+            </button>
+          ) : isPendingHost ? (
+            <span className="text-[12px] text-text-secondary">Waiting for host approval…</span>
+          ) : (
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={offline}
+              onClick={() =>
+                void run('Requesting pairing…', async () => {
+                  const next = await requestRelayClientPairing(origin(), d.endpoint, d.name)
+                  setClientStatus(next)
+                })
+              }
+            >
+              Request pairing
+            </button>
+          ))}
         {!d.revoked && (
           <button
             className="btn-secondary"
@@ -309,7 +367,12 @@ export function AccountPage() {
                     Rename
                   </button>
                 )}
-                {!own.revoked && !localStorage.getItem('account-host') && (
+                {!own.revoked && ownIsClient && (
+                  <button type="button" className="btn-secondary" onClick={() => navigate('relay')}>
+                    Open Relay
+                  </button>
+                )}
+                {!own.revoked && !ownIsClient && !localStorage.getItem('account-host') && (
                   <button
                     className="btn-secondary"
                     disabled={offline}
@@ -338,6 +401,16 @@ export function AccountPage() {
                   <button className="btn-accent" disabled={offline || !name.trim()}>
                     Register this {localCopy.noun}
                   </button>
+                  {relayClientAvailable && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={offline || !name.trim()}
+                      onClick={() => registerAsClient(name.trim())}
+                    >
+                      Register as Relay Client
+                    </button>
+                  )}
                 </form>
               </Row>
             )}

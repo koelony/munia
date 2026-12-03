@@ -25,6 +25,8 @@ pub mod platform;
 pub mod readiness;
 pub mod recording_deadline;
 #[cfg(feature = "relay-dev")]
+pub mod relay_client;
+#[cfg(feature = "relay-dev")]
 mod relay_host;
 #[cfg(feature = "relay-poc")]
 pub mod relay_wav;
@@ -1428,7 +1430,9 @@ fn init_logging() {
     use tracing_subscriber::util::SubscriberInitExt;
 
     #[cfg(feature = "relay-dev")]
-    let filter = EnvFilter::new("off,oratype_lib::relay_host=info");
+    let filter = EnvFilter::new(
+        "off,oratype_lib::relay_host=info,oratype_lib::relay_client=info,oratype_lib::stt::relay=info",
+    );
     #[cfg(not(feature = "relay-dev"))]
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
         EnvFilter::new(
@@ -1647,11 +1651,14 @@ pub fn run() {
                 )
                 .unwrap_or_default();
                 #[cfg(feature = "relay-dev")]
-                tauri::async_runtime::block_on(relay_host::init(
-                    &app_handle,
-                    data_dir.clone(),
-                    &config,
-                ));
+                {
+                    tauri::async_runtime::block_on(relay_host::init(
+                        &app_handle,
+                        data_dir.clone(),
+                        &config,
+                    ));
+                    relay_client::init(&app_handle, data_dir.clone());
+                }
                 // Plan `searxng-setup`: where the Built-in search lives, and its start at launch.
                 search_server::init(&app_handle, &config);
             }
@@ -1950,6 +1957,22 @@ pub fn run() {
             relay_host::relay_pairing_prompt,
             #[cfg(feature = "relay-dev")]
             relay_host::decide_relay_pairing,
+            #[cfg(feature = "relay-dev")]
+            relay_client::relay_client_status,
+            #[cfg(feature = "relay-dev")]
+            relay_client::relay_client_register,
+            #[cfg(feature = "relay-dev")]
+            relay_client::relay_client_request_pairing,
+            #[cfg(feature = "relay-dev")]
+            relay_client::relay_client_check_pairing,
+            #[cfg(feature = "relay-dev")]
+            relay_client::relay_client_set_force_relay,
+            #[cfg(feature = "relay-dev")]
+            relay_client::relay_client_test_connection,
+            #[cfg(feature = "relay-dev")]
+            relay_client::relay_client_use_for_speech,
+            #[cfg(feature = "relay-dev")]
+            relay_client::relay_client_clear,
             start_recording,
             stop_recording,
             abort_recording,

@@ -1,0 +1,1510 @@
+//! Desktop Relay Client (`relay-dev` feature).
+//!
+//! Allows a desktop Munia instance to register a dedicated client Ed25519 identity
+//! (`relay-client.key`, `role = "client"`), pair with an approved remote Munia Host
+//! via Koel Cloud (`PairingService/Request` / `PairingService/Get`), verify the
+//! transport path (`Request::Locators` over `koel-relay`, LAN, or Tailscale), and
+//! forward 16 kHz mono PCM WAV chunks for speech recognition (or text for translation).
+
+use std::{
+    fs,
+    io::{self, Write},
+    net::{IpAddr, SocketAddr},
+    path::{Path, PathBuf},
+    sync::OnceLock,
+    time::{Duration, Instant},
+};
+
+use anyhow::{anyhow, bail, ensure, Context, Result};
+use base64::{engine::general_purpose::STANDARD, Engine};
+use koel_connect::{
+    EndpointAddr, EndpointId, Error as RelayError, Node, Path as NetworkPath, RelayUrl, SecretKey,
+    Session, Transport,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tauri::{Emitter, Manager};
+use tokio::sync::Mutex;
+
+use crate::{
+    credentials::{CredentialSecretReader, SystemCredentialVault},
+    relay_wav::{canonical_pcm, read_identity, MAX_PCM_BYTES, SAMPLE_RATE},
+    storage::{ConfigManager, SpeechPreset, BUILTIN_SPEECH_PRESET_ID, RELAY_SPEECH_PRESET_ID},
+    stt::whisper_compat::WhisperCompatProvider,
+    timing::UploadProbe,
+};
+
+pub const DEFAULT_RELAY_URL: &str = "https://relay-dev.koelony.com";
+const CLIENT_SETTINGS_FILE: &str = "relay-client.json";
+const CLIENT_IDENTITY_FILE: &str = "relay-client.key";
+const LOCATORS_REQUEST: &[u8] = br#"{"v":1,"kind":"locators"}"#;
+
+static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+pub fn set_data_dir(dir: PathBuf) {
+    let _ = DATA_DIR.set(dir);
+}
+
+pub fn data_dir() -> Result<PathBuf> {
+    DATA_DIR
+        .get()
+        .cloned()
+        .context("Relay client data directory is not initialized")
+}
+
+pub(crate) fn client_platform() -> &'static str {
+    #[cfg(target_os = "windows")]
+    {
+        "Windows"
+    }
+    #[cfg(target_os = "macos")]
+    {
+        "macOS"
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        "Linux"
+    }
+}
+
+fn is_tailscale_ip(ip: IpAddr) -> bool {
+    matches!(ip, IpAddr::V4(v4) if v4.octets()[0] == 100 && (64..128).contains(&v4.octets()[1]))
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ClientPath {
+    Lan,
+    Tailscale,
+    Relay,
+}
+
+impl ClientPath {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Relay => "Connected via Koelony relay",
+            Self::Lan => "Same Wi-Fi",
+            Self::Tailscale => "Tailscale",
+        }
+    }
+
+    pub fn presence_value(self) -> &'static str {
+        match self {
+            Self::Relay => "relay",
+            Self::Lan => "lan",
+            Self::Tailscale => "tailscale",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct ClientSettings {
+    pub api_origin: Option<String>,
+    pub relay_url: Option<String>,
+    pub device_name: Option<String>,
+    pub registered_endpoint: Option<EndpointId>,
+    pub pending_pairing_id: Option<String>,
+    pub pending_host_id: Option<EndpointId>,
+    pub pending_host_name: Option<String>,
+    pub decision: Option<String>,
+    pub approved_host_id: Option<EndpointId>,
+    pub approved_host_name: Option<String>,
+    pub force_relay: bool,
+    pub direct_locators: Vec<SocketAddr>,
+    pub last_path: Option<ClientPath>,
+    pub last_tested_at: Option<i64>,
+}
+
+impl ClientSettings {
+    pub fn load(path: &Path) -> Result<Self> {
+        let bytes = match fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(error) => return Err(error.into()),
+        };
+        Ok(serde_json::from_slice(&bytes)?)
+    }
+
+    pub fn save(&self, path: &Path) -> Result<()> {
+        let parent = path.parent().context("client settings directory")?;
+        fs::create_dir_all(parent)?;
+        let mut file = tempfile::NamedTempFile::new_in(parent)?;
+        serde_json::to_writer_pretty(&mut file, self)?;
+        file.as_file().sync_all()?;
+        file.persist(path)?;
+        Ok(())
+    }
+
+    pub fn effective_relay_url(&self) -> String {
+        self.relay_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or(DEFAULT_RELAY_URL)
+            .trim_end_matches('/')
+            .to_string()
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelayClientStatus {
+    pub client_endpoint_id: String,
+    pub registered: bool,
+    pub device_name: Option<String>,
+    pub relay_url: String,
+    pub pending_pairing_id: Option<String>,
+    pub pending_host_id: Option<String>,
+    pub pending_host_name: Option<String>,
+    pub decision: Option<String>,
+    pub approved_host_id: Option<String>,
+    pub approved_host_name: Option<String>,
+    pub force_relay: bool,
+    pub last_path: Option<ClientPath>,
+    pub last_path_label: Option<String>,
+    pub using_for_speech: bool,
+    pub speech_verified: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestConnectionResult {
+    pub connected: bool,
+    pub path: ClientPath,
+    pub path_label: String,
+    pub latency_ms: u32,
+    pub host_endpoint_id: String,
+    pub discovered_locators: Vec<SocketAddr>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LocatorReply {
+    version: u8,
+    #[allow(dead_code)]
+    transport: String,
+    locator: SocketAddr,
+    #[serde(default)]
+    extra_locators: Vec<SocketAddr>,
+    host_endpoint_id: String,
+}
+
+pub struct RelayClient {
+    data_dir: PathBuf,
+    settings_file: PathBuf,
+    identity_file: PathBuf,
+    state: Mutex<ClientSettings>,
+}
+
+impl RelayClient {
+    pub fn new(data_dir: PathBuf) -> Self {
+        let settings_file = data_dir.join(CLIENT_SETTINGS_FILE);
+        let identity_file = data_dir.join(CLIENT_IDENTITY_FILE);
+        let settings = ClientSettings::load(&settings_file).unwrap_or_else(|error| {
+            tracing::warn!(%error, "Could not read saved Relay client settings; using defaults");
+            ClientSettings::default()
+        });
+        Self {
+            data_dir,
+            settings_file,
+            identity_file,
+            state: Mutex::new(settings),
+        }
+    }
+
+    fn status_from(
+        &self,
+        settings: &ClientSettings,
+        config: &crate::storage::AppConfig,
+    ) -> Result<RelayClientStatus> {
+        let key = load_or_create_identity(&self.identity_file)?;
+        let client_id = key.public();
+        let active = config.active_speech_preset();
+        let using_for_speech = active.id == RELAY_SPEECH_PRESET_ID && active.is_relay();
+        let speech_verified = using_for_speech && active.verified_at.is_some();
+        Ok(RelayClientStatus {
+            client_endpoint_id: client_id.to_string(),
+            registered: settings.registered_endpoint == Some(client_id),
+            device_name: settings.device_name.clone(),
+            relay_url: settings.effective_relay_url(),
+            pending_pairing_id: settings.pending_pairing_id.clone(),
+            pending_host_id: settings.pending_host_id.map(|id| id.to_string()),
+            pending_host_name: settings.pending_host_name.clone(),
+            decision: settings.decision.clone(),
+            approved_host_id: settings.approved_host_id.map(|id| id.to_string()),
+            approved_host_name: settings.approved_host_name.clone(),
+            force_relay: settings.force_relay,
+            last_path: settings.last_path,
+            last_path_label: settings.last_path.map(|path| path.label().to_string()),
+            using_for_speech,
+            speech_verified,
+        })
+    }
+
+    /// Called when the desktop registers as a Host or signs out of Koel Cloud.
+    /// Keeps `relay-client.key` on disk intact, while clearing the active client session binding
+    /// (and pairing state on sign-out) because one Koel Cloud session binds one EndpointId.
+    pub(crate) async fn on_host_account_change(&self, signed_out: bool) -> Result<()> {
+        let mut settings = self.state.lock().await;
+        let mut changed = false;
+        if settings.registered_endpoint.take().is_some() {
+            changed = true;
+        }
+        if signed_out {
+            settings.api_origin = None;
+            settings.pending_pairing_id = None;
+            settings.pending_host_id = None;
+            settings.pending_host_name = None;
+            settings.decision = None;
+            settings.approved_host_id = None;
+            settings.approved_host_name = None;
+            settings.direct_locators.clear();
+            settings.last_path = None;
+            settings.last_tested_at = None;
+            changed = true;
+        }
+        if changed {
+            settings.save(&self.settings_file)?;
+        }
+        Ok(())
+    }
+}
+
+pub fn init(app: &tauri::AppHandle, data_dir: PathBuf) {
+    set_data_dir(data_dir.clone());
+    app.manage(RelayClient::new(data_dir));
+}
+
+pub fn parse_endpoint_id(value: &str) -> Result<EndpointId> {
+    let trimmed = value.trim().to_ascii_lowercase();
+    ensure!(
+        trimmed.len() == 64 && trimmed.bytes().all(|b| b.is_ascii_hexdigit()),
+        "Enter a valid 64-character public Endpoint ID"
+    );
+    trimmed
+        .parse()
+        .map_err(|_| anyhow!("Enter a valid public Endpoint ID"))
+}
+
+pub fn validate_relay_url(raw: &str) -> Result<RelayUrl> {
+    let trimmed = raw.trim();
+    let parsed = url::Url::parse(trimmed).context("Invalid relay URL")?;
+    ensure!(
+        parsed.scheme() == "https"
+            && parsed.host().is_some()
+            && parsed.username().is_empty()
+            && parsed.password().is_none()
+            && parsed.query().is_none()
+            && parsed.fragment().is_none()
+            && matches!(parsed.path(), "" | "/"),
+        "Relay URL must use HTTPS without credentials, path, query, or fragment"
+    );
+    trimmed.parse().context("Invalid relay URL")
+}
+
+pub fn load_or_create_identity(path: &Path) -> Result<SecretKey> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => return read_identity(path),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    let parent = path.parent().context("client identity directory")?;
+    fs::create_dir_all(parent)?;
+    let key = SecretKey::generate();
+    let mut file = tempfile::NamedTempFile::new_in(parent)?;
+    file.write_all(&key.to_bytes())?;
+    file.as_file().sync_all()?;
+    match file.persist_noclobber(path) {
+        Ok(_) => Ok(key),
+        Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => read_identity(path),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn map_relay_error(error: RelayError, relay_url: Option<&str>) -> anyhow::Error {
+    match error {
+        RelayError::Unauthorized => {
+            anyhow!("The host has not approved this client yet")
+        }
+        RelayError::Busy => anyhow!("The host is busy with another session"),
+        RelayError::Timeout => match relay_url {
+            Some(url) => anyhow!("Could not reach the paired host via {url} (timed out)"),
+            None => anyhow!("Could not reach the paired host (timed out)"),
+        },
+        RelayError::TooLarge => anyhow!("Audio chunk exceeded the 1 MiB relay limit"),
+        RelayError::HandlerFailed => anyhow!("The paired host could not process the request"),
+        other => anyhow!(other),
+    }
+}
+
+struct AccountRpcClient {
+    origin: String,
+    http: reqwest::Client,
+    token: String,
+}
+
+impl AccountRpcClient {
+    fn from_vault(api: &str) -> Result<Self> {
+        let origin = parse_api_origin(api)?;
+        let token = SystemCredentialVault
+            .get_secret("account-dev", &origin)?
+            .filter(|value| !value.is_empty())
+            .context("Sign in again")?;
+        Self::with_token(origin, token)
+    }
+
+    fn with_token(origin: String, token: String) -> Result<Self> {
+        let http = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(8))
+            .timeout(Duration::from_secs(15))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()?;
+        Ok(Self {
+            origin,
+            http,
+            token,
+        })
+    }
+
+    async fn rpc(&self, method: &str, body: Value) -> Result<Value> {
+        let response = self
+            .http
+            .post(format!("{}/koel.cloud.v1.{}", self.origin, method))
+            .header("Connect-Protocol-Version", "1")
+            .bearer_auth(&self.token)
+            .json(&body)
+            .send()
+            .await?;
+        if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+            bail!("Sign in again");
+        }
+        let response = response.error_for_status()?;
+        ensure!(
+            response.status().is_success(),
+            "Unexpected account service redirect"
+        );
+        Ok(response.json().await?)
+    }
+
+    async fn register_client(&self, key: &SecretKey, name: &str) -> Result<()> {
+        let endpoint = key.public().to_string();
+        let challenge_resp = self
+            .rpc("DeviceService/Challenge", json!({ "endpoint": endpoint }))
+            .await?;
+        let challenge = challenge_resp["challenge"]
+            .as_str()
+            .context("Missing registration challenge")?;
+        let signature = STANDARD.encode(key.sign(challenge.as_bytes()).to_bytes());
+        self.rpc(
+            "DeviceService/Register",
+            json!({
+                "endpoint": endpoint,
+                "challenge": challenge,
+                "signature": signature,
+                "name": name,
+                "platform": client_platform(),
+                "role": "client",
+            }),
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn request_pairing(&self, host: EndpointId) -> Result<String> {
+        let resp = self
+            .rpc(
+                "PairingService/Request",
+                json!({ "host": host.to_string() }),
+            )
+            .await?;
+        resp["id"]
+            .as_str()
+            .map(str::to_owned)
+            .context("Missing pairing request ID")
+    }
+
+    async fn get_pairing(&self, id: &str) -> Result<(String, Option<EndpointId>)> {
+        let resp = self.rpc("PairingService/Get", json!({ "id": id })).await?;
+        let request = &resp["request"];
+        let status = request["status"]
+            .as_str()
+            .context("Missing pairing request status")?
+            .to_string();
+        let host = request["host"]
+            .as_str()
+            .map(parse_endpoint_id)
+            .transpose()?;
+        Ok((status, host))
+    }
+
+    async fn heartbeat(&self, path: ClientPath) -> Result<()> {
+        self.rpc(
+            "DeviceService/Heartbeat",
+            json!({ "path": path.presence_value() }),
+        )
+        .await?;
+        Ok(())
+    }
+}
+
+fn parse_api_origin(api: &str) -> Result<String> {
+    let url = url::Url::parse(api.trim()).context("Invalid API origin")?;
+    ensure!(
+        url.host().is_some()
+            && url.path() == "/"
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.fragment().is_none()
+            && url.query().is_none(),
+        "Invalid API origin"
+    );
+    ensure!(
+        url.scheme() == "https"
+            || (url.scheme() == "http"
+                && matches!(url.host_str(), Some("localhost" | "127.0.0.1"))),
+        "Local HTTP or HTTPS required"
+    );
+    Ok(url.origin().ascii_serialization())
+}
+
+async fn bind_relay_node(data_dir: &Path, key: SecretKey, url: RelayUrl) -> Result<Node> {
+    #[cfg(debug_assertions)]
+    {
+        let ca_path = data_dir.join("relay-ca.der");
+        match fs::read(&ca_path) {
+            Ok(ca) => {
+                return Node::bind_dev_relay(key, url.clone(), ca)
+                    .await
+                    .map_err(|err| map_relay_error(err, Some(&url.to_string())));
+            }
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err).context("Could not read configured relay CA"),
+        }
+    }
+    #[cfg(not(debug_assertions))]
+    let _ = data_dir;
+    Node::bind(key, Transport::RelayOnly { url: url.clone() })
+        .await
+        .map_err(|err| map_relay_error(err, Some(&url.to_string())))
+}
+
+fn is_usable_direct_locator(addr: &SocketAddr) -> bool {
+    !addr.ip().is_unspecified() && !addr.ip().is_multicast() && addr.port() != 0
+}
+
+/// Opens an authenticated `koel-relay` session to `host`, respecting `force_relay`.
+///
+/// When `force_relay` is false and `direct_locators` are known, direct LAN/Tailscale sockets
+/// are attempted first; on network/timeout failure, falls back to `relay_url` if present.
+/// When `force_relay` is true, direct IP transports are disabled (`Transport::RelayOnly`).
+pub async fn connect_session(
+    data_dir: &Path,
+    key: SecretKey,
+    host: EndpointId,
+    relay_url: Option<&str>,
+    direct_locators: &[SocketAddr],
+    force_relay: bool,
+) -> Result<(Node, Session, ClientPath)> {
+    let mut direct_error: Option<anyhow::Error> = None;
+
+    if !force_relay {
+        for locator in direct_locators
+            .iter()
+            .filter(|a| is_usable_direct_locator(a))
+        {
+            let bind = match locator {
+                SocketAddr::V4(_) => SocketAddr::from(([0, 0, 0, 0], 0)),
+                SocketAddr::V6(_) => SocketAddr::from(([0u16; 8], 0)),
+            };
+            let node = match Node::bind(key.clone(), Transport::Lan { bind }).await {
+                Ok(node) => node,
+                Err(error) => {
+                    direct_error = Some(map_relay_error(error, None));
+                    continue;
+                }
+            };
+            match node
+                .connect(EndpointAddr::new(host).with_ip_addr(*locator))
+                .await
+            {
+                Ok(session) => {
+                    let path = if is_tailscale_ip(locator.ip()) {
+                        ClientPath::Tailscale
+                    } else {
+                        ClientPath::Lan
+                    };
+                    return Ok((node, session, path));
+                }
+                Err(error) => {
+                    node.close().await;
+                    let fatal = matches!(error, RelayError::Unauthorized | RelayError::Busy);
+                    let mapped = map_relay_error(error, None);
+                    if fatal {
+                        return Err(mapped);
+                    }
+                    direct_error = Some(mapped);
+                }
+            }
+        }
+    }
+
+    let Some(raw_relay) = relay_url.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Err(direct_error
+            .unwrap_or_else(|| anyhow!("No relay URL or direct host address is configured")));
+    };
+    let url = validate_relay_url(raw_relay)?;
+    let node = bind_relay_node(data_dir, key, url.clone()).await?;
+    match node
+        .connect(EndpointAddr::new(host).with_relay_url(url.clone()))
+        .await
+    {
+        Ok(session) => {
+            ensure!(
+                session.selected_path() == Some(NetworkPath::Relay),
+                "Expected relay transport path, got {:?}",
+                session.selected_path()
+            );
+            Ok((node, session, ClientPath::Relay))
+        }
+        Err(error) => {
+            node.close().await;
+            Err(map_relay_error(error, Some(raw_relay)))
+        }
+    }
+}
+
+/// Sends `Request::Locators` over an already-admitted session, verifies the Host Endpoint ID,
+/// and returns discovered direct locators + RTT latency.
+pub async fn probe_session(
+    session: &mut Session,
+    expected_host: EndpointId,
+    path: ClientPath,
+) -> Result<TestConnectionResult> {
+    let started = Instant::now();
+    let reply = session
+        .request(LOCATORS_REQUEST)
+        .await
+        .map_err(|err| map_relay_error(err, None))?;
+    let latency_ms = started.elapsed().as_millis().min(u128::from(u32::MAX)) as u32;
+    let parsed: LocatorReply =
+        serde_json::from_slice(&reply).context("Invalid locator reply from Relay host")?;
+    ensure!(parsed.version == 1, "Unsupported locator reply version");
+    let replied_host = parse_endpoint_id(&parsed.host_endpoint_id)?;
+    ensure!(
+        replied_host == expected_host,
+        "Host Endpoint ID mismatch in locator reply"
+    );
+    let mut discovered_locators = Vec::new();
+    for addr in std::iter::once(parsed.locator).chain(parsed.extra_locators) {
+        if is_usable_direct_locator(&addr) && !discovered_locators.contains(&addr) {
+            discovered_locators.push(addr);
+        }
+    }
+    Ok(TestConnectionResult {
+        connected: true,
+        path,
+        path_label: path.label().to_string(),
+        latency_ms,
+        host_endpoint_id: expected_host.to_string(),
+        discovered_locators,
+    })
+}
+
+/// Splits 16-bit LE mono 16 kHz PCM into canonical chunks of at most 30 seconds (`MAX_PCM_BYTES`).
+pub fn split_pcm_chunks(pcm: &[u8]) -> Vec<&[u8]> {
+    let even_len = pcm.len() & !1;
+    if even_len == 0 {
+        return Vec::new();
+    }
+    pcm[..even_len].chunks(MAX_PCM_BYTES).collect()
+}
+
+fn is_cjk_char(ch: char) -> bool {
+    matches!(
+        ch as u32,
+        0x3000..=0x303F
+            | 0x3400..=0x4DBF
+            | 0x4E00..=0x9FFF
+            | 0xF900..=0xFAFF
+            | 0xFF00..=0xFFEF
+    )
+}
+
+/// Joins chunk transcripts cleanly, avoiding spurious spaces between adjacent CJK characters.
+pub fn join_transcript_chunks(chunks: &[String]) -> String {
+    let mut out = String::new();
+    for piece in chunks {
+        let trimmed = piece.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let (Some(prev_last), Some(next_first)) = (out.chars().last(), trimmed.chars().next()) {
+            if !(is_cjk_char(prev_last) && is_cjk_char(next_first)) {
+                out.push(' ');
+            }
+        }
+        out.push_str(trimmed);
+    }
+    out
+}
+
+/// Sends canonical 16 kHz mono PCM16 WAV chunks over an admitted session and returns the
+/// combined UTF-8 transcript.
+pub async fn transcribe_pcm_on_session(
+    session: &mut Session,
+    pcm: &[u8],
+    probe: Option<&UploadProbe>,
+) -> Result<Option<String>> {
+    let chunks = split_pcm_chunks(pcm);
+    if chunks.is_empty() {
+        return Ok(None);
+    }
+    let wavs: Vec<Vec<u8>> = chunks
+        .into_iter()
+        .map(|chunk| WhisperCompatProvider::build_wav(chunk, SAMPLE_RATE))
+        .collect();
+    let total_wav_bytes: usize = wavs.iter().map(Vec::len).sum();
+    if let Some(probe) = probe {
+        probe.mark_started(total_wav_bytes);
+    }
+
+    let mut pieces = Vec::with_capacity(wavs.len());
+    for wav in &wavs {
+        ensure!(
+            canonical_pcm(wav).is_some(),
+            "Generated WAV did not satisfy canonical 16 kHz mono PCM16 format"
+        );
+        let reply = session
+            .request(wav)
+            .await
+            .map_err(|err| map_relay_error(err, None))?;
+        let text =
+            String::from_utf8(reply).context("Relay host returned non-UTF-8 transcript bytes")?;
+        let trimmed = text.trim();
+        if !trimmed.is_empty() {
+            pieces.push(trimmed.to_string());
+        }
+    }
+
+    if let Some(probe) = probe {
+        probe.mark_finished();
+    }
+    let combined = join_transcript_chunks(&pieces);
+    Ok((!combined.is_empty()).then_some(combined))
+}
+
+/// Sends a `Request::Translate` payload over an admitted session and returns the translated text.
+pub async fn translate_on_session(
+    session: &mut Session,
+    text: &str,
+    target: &str,
+) -> Result<String> {
+    let trimmed = text.trim();
+    ensure!(!trimmed.is_empty(), "Translation text must not be empty");
+    let payload = serde_json::to_vec(&json!({
+        "v": 1,
+        "kind": "translate",
+        "text": trimmed,
+        "target": target.trim(),
+    }))?;
+    let reply = session
+        .request(&payload)
+        .await
+        .map_err(|err| map_relay_error(err, None))?;
+    String::from_utf8(reply).context("Relay host returned non-UTF-8 translation bytes")
+}
+
+/// High-level helper used by `stt::relay::RelaySttProvider` to transcribe captured PCM via the
+/// configured Relay host preset.
+pub async fn transcribe_pcm_for_preset(
+    data_dir_override: Option<&Path>,
+    host_id: EndpointId,
+    relay_url: &str,
+    pcm: &[u8],
+    probe: Option<&UploadProbe>,
+) -> Result<Option<String>> {
+    let dir = match data_dir_override {
+        Some(path) => path.to_path_buf(),
+        None => data_dir()?,
+    };
+    let settings = ClientSettings::load(&dir.join(CLIENT_SETTINGS_FILE)).unwrap_or_default();
+    let key = load_or_create_identity(&dir.join(CLIENT_IDENTITY_FILE))?;
+    let matches_saved_host = settings.approved_host_id == Some(host_id);
+    let direct_locators = if matches_saved_host {
+        settings.direct_locators.as_slice()
+    } else {
+        &[]
+    };
+    let force_relay = if matches_saved_host {
+        settings.force_relay
+    } else {
+        true
+    };
+    let effective_relay = if !relay_url.trim().is_empty() {
+        Some(relay_url.trim())
+    } else {
+        settings.relay_url.as_deref()
+    };
+
+    let started = Instant::now();
+    let (node, mut session, path) = connect_session(
+        &dir,
+        key,
+        host_id,
+        effective_relay,
+        direct_locators,
+        force_relay,
+    )
+    .await?;
+
+    let result = transcribe_pcm_on_session(&mut session, pcm, probe).await;
+    drop(session);
+    node.close().await;
+
+    let elapsed_ms = started.elapsed().as_millis();
+    match &result {
+        Ok(text) => {
+            tracing::info!(
+                path = path.presence_value(),
+                elapsed_ms,
+                transcript_bytes = text.as_ref().map_or(0, String::len),
+                "Relay client speech request completed"
+            );
+            if let Some(api_origin) = settings.api_origin.as_deref() {
+                if let Ok(rpc) = AccountRpcClient::from_vault(api_origin) {
+                    let _ = rpc.heartbeat(path).await;
+                }
+            }
+        }
+        Err(error) => {
+            tracing::warn!(
+                path = path.presence_value(),
+                elapsed_ms,
+                %error,
+                "Relay client speech request failed"
+            );
+        }
+    }
+    result
+}
+
+/// Tests connectivity for a `SpeechPreset` of kind `SpeechProviderKind::Relay`.
+pub async fn test_preset_connection(preset: &SpeechPreset) -> Result<TestConnectionResult> {
+    ensure!(preset.is_relay(), "Not a Relay speech preset");
+    let host_id = parse_endpoint_id(&preset.model)?;
+    let dir = data_dir()?;
+    let settings = ClientSettings::load(&dir.join(CLIENT_SETTINGS_FILE)).unwrap_or_default();
+    let key = load_or_create_identity(&dir.join(CLIENT_IDENTITY_FILE))?;
+    let matches_saved_host = settings.approved_host_id == Some(host_id);
+    let direct_locators = if matches_saved_host {
+        settings.direct_locators.as_slice()
+    } else {
+        &[]
+    };
+    let force_relay = if matches_saved_host {
+        settings.force_relay
+    } else {
+        true
+    };
+    let relay_url = if !preset.base_url.trim().is_empty() {
+        Some(preset.base_url.as_str())
+    } else {
+        Some(DEFAULT_RELAY_URL)
+    };
+    let (node, mut session, path) =
+        connect_session(&dir, key, host_id, relay_url, direct_locators, force_relay).await?;
+    let result = probe_session(&mut session, host_id, path).await;
+    drop(session);
+    node.close().await;
+    result
+}
+
+fn emit_speech_presets_patch(app: &tauri::AppHandle, config: &crate::storage::AppConfig) {
+    let _ = app.emit(
+        "config:patch",
+        json!({
+            "speech_presets": config.speech_presets,
+            "active_speech_preset_id": config.active_speech_preset_id,
+        }),
+    );
+}
+
+#[tauri::command]
+pub async fn relay_client_status(
+    client: tauri::State<'_, RelayClient>,
+    config: tauri::State<'_, ConfigManager>,
+) -> Result<RelayClientStatus, String> {
+    let cfg = config.load().await.map_err(|e| e.to_string())?;
+    let settings = client.state.lock().await;
+    client
+        .status_from(&settings, &cfg)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn relay_client_register(
+    app: tauri::AppHandle,
+    client: tauri::State<'_, RelayClient>,
+    relay_host: tauri::State<'_, crate::relay_host::RelayHost>,
+    config: tauri::State<'_, ConfigManager>,
+    api: String,
+    name: String,
+    relay: String,
+) -> Result<RelayClientStatus, String> {
+    let trimmed_name = name.trim();
+    if trimmed_name.is_empty() || trimmed_name.len() > 80 {
+        return Err("Enter a device name between 1 and 80 characters".to_string());
+    }
+    let validated_relay = validate_relay_url(&relay)
+        .map_err(|e| e.to_string())?
+        .to_string()
+        .trim_end_matches('/')
+        .to_string();
+    let rpc = AccountRpcClient::from_vault(&api).map_err(|e| e.to_string())?;
+    let key = load_or_create_identity(&client.identity_file).map_err(|e| e.to_string())?;
+
+    // Clear any host cloud registration on this desktop before binding this session to the
+    // dedicated client identity so the host monitor stops polling host-only RPCs.
+    #[cfg(debug_assertions)]
+    {
+        if let Err(error) =
+            crate::relay_host::account::clear_host_cloud_registration(&relay_host).await
+        {
+            tracing::warn!(%error, "Could not clear previous host cloud registration");
+        }
+    }
+    #[cfg(not(debug_assertions))]
+    let _ = &relay_host;
+
+    rpc.register_client(&key, trimmed_name)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let cfg = config.load().await.map_err(|e| e.to_string())?;
+    let mut settings = client.state.lock().await;
+    settings.api_origin = Some(rpc.origin.clone());
+    settings.relay_url = Some(validated_relay);
+    settings.device_name = Some(trimmed_name.to_string());
+    settings.registered_endpoint = Some(key.public());
+    settings
+        .save(&client.settings_file)
+        .map_err(|e| e.to_string())?;
+    let status = client
+        .status_from(&settings, &cfg)
+        .map_err(|e| e.to_string())?;
+    drop(settings);
+    let _ = app.emit("relay-pairing-changed", ());
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn relay_client_request_pairing(
+    app: tauri::AppHandle,
+    client: tauri::State<'_, RelayClient>,
+    config: tauri::State<'_, ConfigManager>,
+    api: String,
+    host_endpoint_id: String,
+    host_name: String,
+) -> Result<RelayClientStatus, String> {
+    let host_id = parse_endpoint_id(&host_endpoint_id).map_err(|e| e.to_string())?;
+    let rpc = AccountRpcClient::from_vault(&api).map_err(|e| e.to_string())?;
+    let request_id = rpc
+        .request_pairing(host_id)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let cfg = config.load().await.map_err(|e| e.to_string())?;
+    let mut settings = client.state.lock().await;
+    settings.api_origin = Some(rpc.origin);
+    settings.pending_pairing_id = Some(request_id);
+    settings.pending_host_id = Some(host_id);
+    settings.pending_host_name = {
+        let trimmed = host_name.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_string())
+    };
+    settings.decision = Some("pending".to_string());
+    settings
+        .save(&client.settings_file)
+        .map_err(|e| e.to_string())?;
+    let status = client
+        .status_from(&settings, &cfg)
+        .map_err(|e| e.to_string())?;
+    drop(settings);
+    let _ = app.emit("relay-pairing-changed", ());
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn relay_client_check_pairing(
+    app: tauri::AppHandle,
+    client: tauri::State<'_, RelayClient>,
+    config: tauri::State<'_, ConfigManager>,
+    api: String,
+) -> Result<RelayClientStatus, String> {
+    let pending_id = {
+        let settings = client.state.lock().await;
+        settings
+            .pending_pairing_id
+            .clone()
+            .ok_or_else(|| "No pending pairing request".to_string())?
+    };
+    let rpc = AccountRpcClient::from_vault(&api).map_err(|e| e.to_string())?;
+    let (decision, host_from_reply) = rpc
+        .get_pairing(&pending_id)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let cfg = config.load().await.map_err(|e| e.to_string())?;
+    let mut settings = client.state.lock().await;
+    settings.decision = Some(decision.clone());
+    if decision != "pending" {
+        let host = host_from_reply.or(settings.pending_host_id);
+        let host_name = settings.pending_host_name.clone();
+        settings.pending_pairing_id = None;
+        settings.pending_host_id = None;
+        settings.pending_host_name = None;
+        if decision == "approved" {
+            if let Some(host_id) = host {
+                if settings.approved_host_id != Some(host_id) {
+                    settings.direct_locators.clear();
+                    settings.last_path = None;
+                    settings.last_tested_at = None;
+                }
+                settings.approved_host_id = Some(host_id);
+                if host_name.is_some() {
+                    settings.approved_host_name = host_name;
+                }
+            }
+        }
+    }
+    settings
+        .save(&client.settings_file)
+        .map_err(|e| e.to_string())?;
+    let status = client
+        .status_from(&settings, &cfg)
+        .map_err(|e| e.to_string())?;
+    drop(settings);
+    let _ = app.emit("relay-pairing-changed", ());
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn relay_client_set_force_relay(
+    client: tauri::State<'_, RelayClient>,
+    config: tauri::State<'_, ConfigManager>,
+    force_relay: bool,
+) -> Result<RelayClientStatus, String> {
+    let cfg = config.load().await.map_err(|e| e.to_string())?;
+    let mut settings = client.state.lock().await;
+    settings.force_relay = force_relay;
+    settings
+        .save(&client.settings_file)
+        .map_err(|e| e.to_string())?;
+    client
+        .status_from(&settings, &cfg)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn relay_client_test_connection(
+    app: tauri::AppHandle,
+    client: tauri::State<'_, RelayClient>,
+    config: tauri::State<'_, ConfigManager>,
+    api: String,
+) -> Result<TestConnectionResult, String> {
+    let (host_id, relay_url, direct_locators, force_relay, host_name) = {
+        let settings = client.state.lock().await;
+        let host_id = settings
+            .approved_host_id
+            .ok_or_else(|| "Pair with a Relay Host before testing the connection".to_string())?;
+        (
+            host_id,
+            settings.effective_relay_url(),
+            settings.direct_locators.clone(),
+            settings.force_relay,
+            settings
+                .approved_host_name
+                .clone()
+                .unwrap_or_else(|| "Koelony Relay".to_string()),
+        )
+    };
+    let key = load_or_create_identity(&client.identity_file).map_err(|e| e.to_string())?;
+    let (node, mut session, path) = connect_session(
+        &client.data_dir,
+        key,
+        host_id,
+        Some(&relay_url),
+        &direct_locators,
+        force_relay,
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    let probe = probe_session(&mut session, host_id, path).await;
+    drop(session);
+    node.close().await;
+    let result = probe.map_err(|e| e.to_string())?;
+
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    {
+        let mut settings = client.state.lock().await;
+        if !result.discovered_locators.is_empty() {
+            settings.direct_locators = result.discovered_locators.clone();
+        }
+        settings.last_path = Some(result.path);
+        settings.last_tested_at = Some(now_ms);
+        settings
+            .save(&client.settings_file)
+            .map_err(|e| e.to_string())?;
+    }
+
+    if let Ok(rpc) = AccountRpcClient::from_vault(&api) {
+        let _ = rpc.heartbeat(result.path).await;
+    }
+
+    let tested_preset = SpeechPreset::relay(&host_name, &relay_url, &host_id.to_string());
+    crate::commands::config::record_speech_test_passed(&app, &config, &tested_preset).await;
+
+    tracing::info!(
+        path = result.path.presence_value(),
+        latency_ms = result.latency_ms,
+        locators = result.discovered_locators.len(),
+        "Relay client connection test succeeded"
+    );
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn relay_client_use_for_speech(
+    app: tauri::AppHandle,
+    client: tauri::State<'_, RelayClient>,
+    config: tauri::State<'_, ConfigManager>,
+    enabled: bool,
+) -> Result<RelayClientStatus, String> {
+    let settings_snapshot = client.state.lock().await.clone();
+    let mut cfg = config.load().await.map_err(|e| e.to_string())?;
+
+    if enabled {
+        let host_id = settings_snapshot
+            .approved_host_id
+            .ok_or_else(|| "Pair with an approved Relay Host first".to_string())?;
+        let host_name = settings_snapshot
+            .approved_host_name
+            .as_deref()
+            .unwrap_or("Koelony Relay");
+        let relay_url = settings_snapshot.effective_relay_url();
+        let verified_at = settings_snapshot
+            .last_tested_at
+            .and_then(|ms| u64::try_from(ms).ok());
+        cfg.upsert_relay_speech_preset(host_name, &relay_url, &host_id.to_string(), verified_at);
+    } else if cfg.active_speech_preset().is_relay() {
+        cfg.active_speech_preset_id = BUILTIN_SPEECH_PRESET_ID.to_string();
+    }
+
+    config.save(&cfg).await.map_err(|e| e.to_string())?;
+    emit_speech_presets_patch(&app, &cfg);
+
+    let settings = client.state.lock().await;
+    client
+        .status_from(&settings, &cfg)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn relay_client_clear(
+    app: tauri::AppHandle,
+    client: tauri::State<'_, RelayClient>,
+    config: tauri::State<'_, ConfigManager>,
+) -> Result<RelayClientStatus, String> {
+    let mut cfg = config.load().await.map_err(|e| e.to_string())?;
+    if cfg.active_speech_preset().is_relay() {
+        cfg.active_speech_preset_id = BUILTIN_SPEECH_PRESET_ID.to_string();
+        config.save(&cfg).await.map_err(|e| e.to_string())?;
+        emit_speech_presets_patch(&app, &cfg);
+    }
+    let mut settings = client.state.lock().await;
+    settings.pending_pairing_id = None;
+    settings.pending_host_id = None;
+    settings.pending_host_name = None;
+    settings.decision = None;
+    settings.approved_host_id = None;
+    settings.approved_host_name = None;
+    settings.direct_locators.clear();
+    settings.last_path = None;
+    settings.last_tested_at = None;
+    settings
+        .save(&client.settings_file)
+        .map_err(|e| e.to_string())?;
+    let status = client
+        .status_from(&settings, &cfg)
+        .map_err(|e| e.to_string())?;
+    drop(settings);
+    let _ = app.emit("relay-pairing-changed", ());
+    Ok(status)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        collections::HashSet,
+        io::{BufRead, BufReader, Read, Write as _},
+        net::{Ipv4Addr, TcpListener},
+        sync::Arc,
+    };
+
+    use koel_connect::HandlerError;
+
+    use super::*;
+    use crate::stt::{
+        relay::{RelaySpeechConfig, RelaySttProvider},
+        silence::pcm_tone,
+        SttConfig, SttProvider,
+    };
+
+    #[test]
+    fn settings_round_trip_and_path_labels_match_contract() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(CLIENT_SETTINGS_FILE);
+        let host = SecretKey::generate().public();
+        let client_ep = SecretKey::generate().public();
+        let locator: SocketAddr = "127.0.0.1:42179".parse().unwrap();
+        let settings = ClientSettings {
+            api_origin: Some("https://api-dev.koelony.com".into()),
+            relay_url: Some("https://relay-dev.koelony.com".into()),
+            device_name: Some("Test Desktop".into()),
+            registered_endpoint: Some(client_ep),
+            pending_pairing_id: None,
+            pending_host_id: None,
+            pending_host_name: None,
+            decision: Some("approved".into()),
+            approved_host_id: Some(host),
+            approved_host_name: Some("Workstation".into()),
+            force_relay: true,
+            direct_locators: vec![locator],
+            last_path: Some(ClientPath::Relay),
+            last_tested_at: Some(1_700_000_000_000),
+        };
+        settings.save(&file).unwrap();
+        let loaded = ClientSettings::load(&file).unwrap();
+        assert_eq!(loaded, settings);
+        assert_eq!(ClientPath::Relay.label(), "Connected via Koelony relay");
+        assert_eq!(ClientPath::Lan.label(), "Same Wi-Fi");
+        assert_eq!(ClientPath::Tailscale.label(), "Tailscale");
+    }
+
+    #[test]
+    fn identity_creation_is_persistent_and_valid() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(CLIENT_IDENTITY_FILE);
+        let first = load_or_create_identity(&path).unwrap();
+        let second = load_or_create_identity(&path).unwrap();
+        assert_eq!(first.public(), second.public());
+    }
+
+    #[test]
+    fn split_and_join_pcm_chunks_respects_30s_limit_and_cjk_spacing() {
+        assert!(split_pcm_chunks(&[]).is_empty());
+        assert!(split_pcm_chunks(&[1]).is_empty());
+        let two_chunks = vec![0u8; MAX_PCM_BYTES + 32_000];
+        let parts = split_pcm_chunks(&two_chunks);
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[0].len(), MAX_PCM_BYTES);
+        assert_eq!(parts[1].len(), 32_000);
+
+        assert_eq!(
+            join_transcript_chunks(&["你好".into(), "世界".into()]),
+            "你好世界"
+        );
+        assert_eq!(
+            join_transcript_chunks(&["Hello".into(), "world".into()]),
+            "Hello world"
+        );
+        assert_eq!(
+            join_transcript_chunks(&["  ".into(), "Test".into(), "".into()]),
+            "Test"
+        );
+    }
+
+    #[test]
+    fn tailscale_ip_classification() {
+        assert!(is_tailscale_ip(IpAddr::V4(Ipv4Addr::new(100, 64, 0, 1))));
+        assert!(is_tailscale_ip(IpAddr::V4(Ipv4Addr::new(
+            100, 127, 255, 254
+        ))));
+        assert!(!is_tailscale_ip(IpAddr::V4(Ipv4Addr::new(
+            100, 63, 255, 255
+        ))));
+        assert!(!is_tailscale_ip(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10))));
+    }
+
+    #[test]
+    fn relay_url_validation_accepts_https_and_rejects_bad_urls() {
+        assert!(validate_relay_url("https://relay-dev.koelony.com").is_ok());
+        assert!(validate_relay_url("https://relay-dev.koelony.com/").is_ok());
+        assert!(validate_relay_url("http://relay-dev.koelony.com").is_err());
+        assert!(validate_relay_url("https://user:pass@relay-dev.koelony.com").is_err());
+        assert!(validate_relay_url("https://relay-dev.koelony.com?x=1").is_err());
+        assert!(validate_relay_url("https://relay-dev.koelony.com/sub").is_err());
+    }
+
+    fn serve_one_whisper_http_request(stub: &TcpListener, reply_text: &str) -> usize {
+        let (mut stream, _) = stub.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let mut reader = BufReader::new(&mut stream);
+        let mut first_line = String::new();
+        reader.read_line(&mut first_line).unwrap();
+        assert!(first_line.starts_with("POST /v1/audio/transcriptions "));
+        let mut content_length = 0usize;
+        loop {
+            let mut line = String::new();
+            assert!(reader.read_line(&mut line).unwrap() > 0);
+            if line == "\r\n" {
+                break;
+            }
+            if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                content_length = value.trim().parse().unwrap();
+            }
+        }
+        let mut body = vec![0u8; content_length];
+        reader.read_exact(&mut body).unwrap();
+        let wav_start = body.windows(4).position(|w| w == b"RIFF").unwrap();
+        let pcm_size =
+            u32::from_le_bytes(body[wav_start + 40..wav_start + 44].try_into().unwrap()) as usize;
+        let wav = &body[wav_start..wav_start + 44 + pcm_size];
+        assert_eq!(canonical_pcm(wav).unwrap().len(), pcm_size);
+        let answer = serde_json::json!({ "text": reply_text }).to_string();
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+            answer.len()
+        )
+        .unwrap();
+        pcm_size
+    }
+
+    #[tokio::test]
+    async fn loopback_client_host_locators_speech_chunking_and_translate() {
+        let dir = tempfile::tempdir().unwrap();
+        let client_key = load_or_create_identity(&dir.path().join(CLIENT_IDENTITY_FILE)).unwrap();
+        let client_id = client_key.public();
+
+        let stub = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let stub_addr = stub.local_addr().unwrap();
+        let stub_url = format!("http://{stub_addr}/v1/audio/transcriptions");
+
+        let host_key = SecretKey::generate();
+        let host_id = host_key.public();
+        let probe_socket = std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let host_addr = probe_socket.local_addr().unwrap();
+        drop(probe_socket);
+        let host_node = Node::bind(host_key, Transport::Lan { bind: host_addr })
+            .await
+            .unwrap();
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let stub_url = Arc::new(stub_url);
+
+        let host = host_node.serve(HashSet::from([client_id]), move |_peer, payload| {
+            let http = http.clone();
+            let stub_url = Arc::clone(&stub_url);
+            async move {
+                if payload == LOCATORS_REQUEST {
+                    return serde_json::to_vec(&json!({
+                        "version": 1,
+                        "transport": "lan",
+                        "locator": host_addr,
+                        "extraLocators": [],
+                        "hostEndpointId": host_id.to_string(),
+                    }))
+                    .map_err(|_| HandlerError);
+                }
+                if payload.starts_with(b"RIFF") {
+                    let pcm = canonical_pcm(&payload).ok_or(HandlerError)?;
+                    let cfg = crate::stt::whisper_compat::WhisperCompatConfig {
+                        provider_name: "Loopback Stub".into(),
+                        endpoint: (*stub_url).clone(),
+                        model: "test-model".into(),
+                        verbose_json: false,
+                        builtin_llama_server: false,
+                    };
+                    let mut provider = WhisperCompatProvider::with_client(cfg, http);
+                    provider
+                        .connect(&SttConfig::default())
+                        .await
+                        .map_err(|_| HandlerError)?;
+                    provider.send_audio(pcm).await.map_err(|_| HandlerError)?;
+                    let text = provider.disconnect().await.map_err(|_| HandlerError)?;
+                    return Ok(text.unwrap_or_default().into_bytes());
+                }
+                let msg: Value = serde_json::from_slice(&payload).map_err(|_| HandlerError)?;
+                if msg["kind"] == "translate" {
+                    let text = msg["text"].as_str().ok_or(HandlerError)?;
+                    let target = msg["target"].as_str().ok_or(HandlerError)?;
+                    return Ok(format!("[{target}] {text}").into_bytes());
+                }
+                Err(HandlerError)
+            }
+        });
+
+        let settings = ClientSettings {
+            relay_url: Some(DEFAULT_RELAY_URL.into()),
+            approved_host_id: Some(host_id),
+            approved_host_name: Some("Loopback Host".into()),
+            force_relay: false,
+            direct_locators: vec![host_addr],
+            ..ClientSettings::default()
+        };
+        settings
+            .save(&dir.path().join(CLIENT_SETTINGS_FILE))
+            .unwrap();
+
+        // 1. Test connection (Request::Locators) + Request::Translate over loopback QUIC.
+        let (node, mut session, path) = connect_session(
+            dir.path(),
+            client_key.clone(),
+            host_id,
+            None,
+            &[host_addr],
+            false,
+        )
+        .await
+        .unwrap();
+        assert_eq!(path, ClientPath::Lan);
+        let probe = probe_session(&mut session, host_id, path).await.unwrap();
+        assert!(probe.connected);
+        assert_eq!(probe.path, ClientPath::Lan);
+        assert_eq!(probe.path_label, "Same Wi-Fi");
+        assert_eq!(probe.host_endpoint_id, host_id.to_string());
+        assert_eq!(probe.discovered_locators, vec![host_addr]);
+
+        let translated = translate_on_session(&mut session, "hello world", "zh-Hant-HK")
+            .await
+            .unwrap();
+        assert_eq!(translated, "[zh-Hant-HK] hello world");
+        drop(session);
+        node.close().await;
+
+        // 2. Real WAV audio transcription via RelaySttProvider (including >30s chunking).
+        let stub_worker = std::thread::spawn(move || {
+            let first_bytes = serve_one_whisper_http_request(&stub, "First chunk");
+            let second_bytes = serve_one_whisper_http_request(&stub, "second chunk.");
+            (first_bytes, second_bytes)
+        });
+
+        let mut pcm = vec![0u8; SAMPLE_RATE as usize * 2 * 2];
+        pcm.extend(pcm_tone(0.3, 26.0, SAMPLE_RATE));
+        pcm.extend(vec![0u8; SAMPLE_RATE as usize * 2 * 2]);
+        pcm.extend(vec![0u8; SAMPLE_RATE as usize * 2]);
+        pcm.extend(pcm_tone(0.3, 2.0, SAMPLE_RATE));
+        pcm.extend(vec![0u8; SAMPLE_RATE as usize * 2]);
+        assert_eq!(pcm.len(), MAX_PCM_BYTES + SAMPLE_RATE as usize * 2 * 4);
+
+        let upload_probe = UploadProbe::default();
+        let mut stt = RelaySttProvider::with_data_dir(
+            RelaySpeechConfig {
+                provider_name: "Loopback Host".into(),
+                relay_url: DEFAULT_RELAY_URL.into(),
+                host_endpoint_id: host_id.to_string(),
+            },
+            dir.path().to_path_buf(),
+        );
+        stt.set_upload_probe(upload_probe.clone());
+        stt.connect(&SttConfig::default()).await.unwrap();
+        stt.send_audio(&pcm).await.unwrap();
+        let transcript = stt.disconnect().await.unwrap();
+        assert_eq!(transcript.as_deref(), Some("First chunk second chunk."));
+
+        let (first_bytes, second_bytes) = stub_worker.join().unwrap();
+        assert_eq!(first_bytes, MAX_PCM_BYTES);
+        assert_eq!(second_bytes, SAMPLE_RATE as usize * 2 * 4);
+        let marks = upload_probe.snapshot();
+        assert!(marks.started_at.is_some());
+        assert!(marks.finished_at.is_some());
+        assert!(marks.wav_bytes > MAX_PCM_BYTES as u64);
+
+        // 3. Unauthorized client is rejected with a clear error message.
+        let unapproved = SecretKey::generate();
+        let err = match connect_session(dir.path(), unapproved, host_id, None, &[host_addr], false)
+            .await
+        {
+            Ok(_) => panic!("unapproved client should be rejected"),
+            Err(err) => err,
+        };
+        assert!(
+            err.to_string().contains("not approved"),
+            "unexpected error: {err}"
+        );
+
+        host.shutdown().await.unwrap();
+    }
+
+    /// Live E2E test harness for automated verification over a real Koel Relay server.
+    ///
+    /// Required environment variables:
+    /// - `MUNIA_E2E_CLIENT_KEY`: path to 32-byte Ed25519 client identity file
+    /// - `MUNIA_E2E_HOST_ID`: 64-hex remote Host Endpoint ID
+    /// - `MUNIA_E2E_WAV_PATH`: path to canonical 16 kHz mono PCM16 WAV file
+    /// Optional:
+    /// - `MUNIA_E2E_RELAY_URL`: HTTPS relay URL (default `https://relay-dev.koelony.com`)
+    /// - `MUNIA_E2E_CA_DER`: path to custom CA DER certificate (debug builds)
+    #[tokio::test]
+    #[ignore = "requires live Koel Relay and approved remote Host"]
+    async fn live_relay_wav_transcription() -> Result<()> {
+        let key_path = PathBuf::from(
+            std::env::var("MUNIA_E2E_CLIENT_KEY").context("Set MUNIA_E2E_CLIENT_KEY")?,
+        );
+        let host_id = parse_endpoint_id(
+            &std::env::var("MUNIA_E2E_HOST_ID").context("Set MUNIA_E2E_HOST_ID")?,
+        )?;
+        let relay_url = std::env::var("MUNIA_E2E_RELAY_URL")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| DEFAULT_RELAY_URL.to_string());
+        let wav_path =
+            PathBuf::from(std::env::var("MUNIA_E2E_WAV_PATH").context("Set MUNIA_E2E_WAV_PATH")?);
+
+        let key = read_identity(&key_path)?;
+        let wav_bytes = fs::read(&wav_path)
+            .with_context(|| format!("Could not read WAV file {}", wav_path.display()))?;
+        let pcm = canonical_pcm(&wav_bytes).ok_or_else(|| {
+            anyhow!("Expected a canonical 16 kHz 16-bit mono PCM WAV (<= 30s per file)")
+        })?;
+
+        let temp_dir = tempfile::tempdir()?;
+        if let Ok(ca_path) = std::env::var("MUNIA_E2E_CA_DER") {
+            if !ca_path.trim().is_empty() {
+                fs::copy(ca_path, temp_dir.path().join("relay-ca.der"))?;
+            }
+        }
+
+        let (node, mut session, path) =
+            connect_session(temp_dir.path(), key, host_id, Some(&relay_url), &[], true).await?;
+        ensure!(path == ClientPath::Relay, "Expected relay transport path");
+
+        let locators = probe_session(&mut session, host_id, path).await?;
+        let started = Instant::now();
+        let transcript = transcribe_pcm_on_session(&mut session, pcm, None)
+            .await?
+            .unwrap_or_default();
+        let transcribe_ms = started.elapsed().as_millis();
+
+        drop(session);
+        node.close().await;
+
+        println!(
+            "E2E_RESULT path={} path_label={:?} locators_ms={} transcribe_ms={} wav_bytes={} transcript={:?}",
+            locators.path.presence_value(),
+            locators.path_label,
+            locators.latency_ms,
+            transcribe_ms,
+            wav_bytes.len(),
+            transcript,
+        );
+        ensure!(
+            !transcript.trim().is_empty(),
+            "Expected non-empty transcript from remote Relay Host"
+        );
+        Ok(())
+    }
+}
