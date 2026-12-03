@@ -147,10 +147,10 @@ class MainActivity : Activity() {
         // A pairing token never survives the process, so a restored pairing screen starts over.
         if (screen == Screen.PAIR) screen = Screen.SETTINGS
         root = column().apply { isFocusableInTouchMode = true }
-        scenery = MuniaScene(this).apply { elapsed = savedInstanceState?.getLong("sceneryTime") ?: 0L }
+        scenery = MuniaScene(this, savedInstanceState?.getBoolean("birdLanded") == true)
         val stage = FrameLayout(this).apply {
             setBackgroundColor(brand.paper)
-            addView(scenery, FrameLayout.LayoutParams(-1, -1))
+            addView(scenery, FrameLayout.LayoutParams(dp(124), dp(60), Gravity.TOP or Gravity.END))
             addView(root, FrameLayout.LayoutParams(-1, -1))
             setOnApplyWindowInsetsListener { view, insets ->
                 val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
@@ -232,7 +232,7 @@ class MainActivity : Activity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        outState.putLong("sceneryTime", scenery.elapsed)
+        outState.putBoolean("birdLanded", scenery.landed)
         outState.putString("draft", practice?.text?.toString() ?: draft)
         outState.putString("screen", screen.name)
         if (screen == Screen.SETTINGS) outState.putInt("settingsScroll", scroll.scrollY)
@@ -261,6 +261,7 @@ class MainActivity : Activity() {
         if (next.tabTitle != null) navigation.edit().putString("tab", next.name).apply()
         updateBackCallback()
         root.removeAllViews()
+        scenery.visibility = if (next.tabTitle != null) View.VISIBLE else View.GONE
         root.addView(toolbar())
         scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false }
         page = column().apply { setPadding(dp(22), dp(6), dp(22), dp(26)) }
@@ -322,6 +323,8 @@ class MainActivity : Activity() {
             return@apply
         }
         addView(row().apply {
+            minimumHeight = dp(52)
+            setPaddingRelative(0, 0, dp(106), 0)
             val icon = ImageView(this@MainActivity).apply {
                 setImageResource(R.mipmap.munia)
                 inaccessibleDecoration()
