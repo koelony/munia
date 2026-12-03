@@ -8,9 +8,10 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import kotlinx.coroutines.runBlocking
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
 import android.graphics.Color
-import android.os.Bundle
+import android.graphics.Typeface
 import android.text.InputType
 import android.text.format.DateUtils
 import android.util.Base64
@@ -24,15 +25,15 @@ import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
 import org.json.JSONObject
 
-internal class AccountActivity : Activity() {
-    private val entry by lazy { AccountEntry.fromExtra(intent.getStringExtra(AccountEntry.EXTRA)) }
-    private val service by lazy { AccountService(this) }
+internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
+    private val service = AccountService(host)
     private val prefs
         get() = service.prefs
 
     private lateinit var page: LinearLayout
     private lateinit var body: LinearLayout
-    private lateinit var scroll: ScrollView
+    private var scroll: ScrollView? = null
+    private var pairing = false
     private var advanced = false
     private var creating = false
     private var showInactive = false
@@ -45,13 +46,23 @@ internal class AccountActivity : Activity() {
     private fun data(vararg pairs: Pair<String, String>) =
         JSONObject().apply { pairs.forEach { put(it.first, it.second) } }
 
-    override fun attachBaseContext(base: Context) =
-        super.attachBaseContext(base.withVoiceAppearance())
-
-    override fun onCreate(state: Bundle?) {
-        super.onCreate(state)
+    fun attach(container: LinearLayout, scroll: ScrollView, pairing: Boolean) {
+        body = container
+        this.scroll = scroll
+        this.pairing = pairing
         render()
-        if (prefs.contains("token")) task("Refreshing…") { refresh() }
+        if (prefs.contains("token") && !busy) task("Refreshing…") { refresh() }
+    }
+
+    fun detach() {
+        inputs["Password"]?.text?.clear()
+        inputs.clear()
+        drafts.clear()
+        creating = false
+        advanced = false
+        showInactive = false
+        scroll = null
+        if (!busy) notice = ""
     }
 
     private fun relative(millis: Long) =
@@ -78,8 +89,10 @@ internal class AccountActivity : Activity() {
         page.gap(7)
         return brandEntry(title, initial = value).apply {
             isSingleLine = true
-            if (title == "Password")
+            if (title == "Password") {
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            }
             page.addView(this)
             inputs[title] = this
         }
@@ -107,8 +120,8 @@ internal class AccountActivity : Activity() {
         render()
         Thread {
                 val error = runCatching(work).exceptionOrNull()
-                runOnUiThread {
-                    if (isDestroyed || isFinishing) return@runOnUiThread
+                host.runOnUiThread {
+                    if (host.isDestroyed || host.isFinishing) return@runOnUiThread
                     busy = false
                     offline = error is java.io.IOException
                     notice =
@@ -128,45 +141,18 @@ internal class AccountActivity : Activity() {
     }
 
     private fun render() {
+        val viewport = scroll ?: return
         inputs.forEach { (title, field) -> drafts[title] = field.text.toString() }
         inputs.clear()
-        val offset = if (::scroll.isInitialized) scroll.scrollY else 0
-        val root =
-            column().apply {
-                isFocusableInTouchMode = true
-                setBackgroundColor(brand.paper)
-                setOnApplyWindowInsetsListener { view, insets ->
-                    val bars =
-                        insets.getInsets(
-                            WindowInsets.Type.systemBars() or
-                                WindowInsets.Type.displayCutout() or
-                                WindowInsets.Type.ime()
-                        )
-                    view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-                    insets
-                }
-            }
-        root.addView(
-            column().apply {
-                setPadding(dp(20), dp(4), dp(20), dp(10))
-                addView(
-                    brandBack(entry.backLabel) { finish() },
-                    LinearLayout.LayoutParams(-2, dp(48)),
-                )
-            }
-        )
-        body = column().apply { setPadding(dp(22), dp(6), dp(22), dp(26)) }
-        scroll = ScrollView(this).apply { addView(body) }
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        body.addView(
-            displayLabel("Account", 28f).apply { isAccessibilityHeading = true }
-        )
+        val offset = viewport.scrollY
+        body.removeAllViews()
         val signedIn = prefs.contains("token")
         val expired = prefs.getBoolean("expired", false)
-        if (signedIn) {
-            body.gap(7)
-            body.addView(label("Signed in as " + prefs.getString("username", ""), 15f, brand.soft))
-        }
+        body.brandPageHeading(
+            "Account",
+            if (signedIn) "Signed in as " + prefs.getString("username", "")
+            else "Connect your phone and Mac from anywhere with Koel Cloud.",
+        )
         val message =
             notice.ifEmpty {
                 if (expired) "Your session ended. Sign in again to check this phone’s registration."
@@ -181,52 +167,78 @@ internal class AccountActivity : Activity() {
             )
         }
         if (signedIn) {
-            signedIn(entry.requestsPairing)
+            signedIn(pairing)
             drafts.remove("Password")
         } else {
             authForm(expired)
         }
+        if (signedIn) {
+            body.gap(13)
+            body.addView(control("Link Google account", Color.TRANSPARENT, brand.slate) { google(true) })
+            body.addView(
+                control("Sign out", Color.TRANSPARENT, brand.redText) {
+                    task("Signing out…") {
+                        try {
+                            service.rpc("AuthService/SignOut")
+                        } finally {
+                            service.clearSession()
+                        }
+                    }
+                },
+                LinearLayout.LayoutParams(-2, -2),
+            )
+        }
+        body.gap(13)
+        body.addView(View(this).apply { setBackgroundColor(brand.line) }, LinearLayout.LayoutParams(-1, dp(1)))
         body.addView(
-            control(
-                    if (advanced) "Advanced  ▴" else "Advanced  ▾",
-                    Color.TRANSPARENT,
-                    brand.slate,
-                ) {
-                    advanced = !advanced
-                    render()
-                }
-                .apply {
-                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                    setPadding(0, 0, 0, 0)
-                    stateDescription = if (advanced) "Expanded" else "Collapsed"
-                }
+            control(if (advanced) "Advanced  ▴" else "Advanced  ▾", Color.TRANSPARENT, brand.soft) {
+                advanced = !advanced
+                render()
+            }.apply {
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                setPadding(0, 0, 0, 0)
+                stateDescription = if (advanced) "Expanded" else "Collapsed"
+            }
         )
         if (advanced) {
             section(gap = 0)
             advancedFields()
         }
-        if (signedIn) body.addView(control("Link Google account", Color.TRANSPARENT, brand.slate) { google(true) })
-        if (signedIn)
-            body.addView(
-                control("Sign out", Color.TRANSPARENT, brand.redText) {
-                        task("Signing out…") {
-                            try {
-                                service.rpc("AuthService/SignOut")
-                            } finally {
-                                service.clearSession()
-                            }
-                        }
-                    }
-                    .apply { setPadding(0, 0, 0, 0) },
-                LinearLayout.LayoutParams(-2, -2),
-            )
-        setContentView(root)
-        root.requestFocus()
-        scroll.post { scroll.scrollTo(0, offset) }
+        viewport.post { viewport.scrollTo(0, offset) }
+    }
+
+    /** Google's pre-approved light Android button from its Sign in with Google brand assets. */
+    private fun googleButton() = ImageButton(this).apply {
+        contentDescription = "Sign in with Google"
+        setImageResource(R.drawable.google_sign_in_light)
+        scaleType = ImageView.ScaleType.CENTER_INSIDE
+        minimumHeight = dp(MIN_TOUCH_DP)
+        setPadding(0, 0, 0, 0)
+        background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x1A000000),
+            null,
+            rounded(Color.WHITE, 6),
+        )
+        isEnabled = !busy
+        if (busy) alpha = 0.5f
+        setOnClickListener { google(false) }
+    }
+
+    private fun authDivider() = row().apply {
+        fun rule() = View(this@AccountPage).apply { setBackgroundColor(brand.line) }
+        addView(rule(), LinearLayout.LayoutParams(0, dp(1), 1f))
+        addView(label("or", 13f, brand.soft).apply { setPadding(dp(12), 0, dp(12), 0) })
+        addView(rule(), LinearLayout.LayoutParams(0, dp(1), 1f))
     }
 
     private fun authForm(expired: Boolean) {
-        section(if (creating) "Create account" else "Sign in")
+        section(if (creating) "Create account" else "Sign in", gap = 0)
+        page.addView(googleButton(), LinearLayout.LayoutParams(-2, -2).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+        })
+        page.gap(9)
+        page.addView(authDivider())
+        page.gap(4)
         val username = field("Username").apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         }
@@ -256,23 +268,25 @@ internal class AccountActivity : Activity() {
                         data("username" to user, "password" to secret),
                         auth = false,
                     )
-                    runOnUiThread {
-                        creating = false
-                    }
+                    host.runOnUiThread { creating = false }
                 }
                 signIn(if (!register) user.trim() else user, secret)
             }
         }
-        action(if (creating) "Continue with Google" else "Sign in with Google") { google(false) }
-        action(if (creating) "Back to sign in" else "Create account") {
-            creating = !creating
-            for (secret in listOf("Password")) {
-                inputs.remove(secret)
-                drafts.remove(secret)
-            }
-            notice = ""
-            render()
-        }
+        page.gap(7)
+        page.addView(
+            control(
+                if (creating) "Have an account? Sign in" else "No account? Create one",
+                Color.TRANSPARENT,
+                brand.slate,
+            ) {
+                creating = !creating
+                inputs.remove("Password")
+                drafts.remove("Password")
+                notice = ""
+                render()
+            }.apply { isEnabled = !busy }
+        )
     }
 
     private fun google(link: Boolean) = task("Waiting for Google…") {
@@ -282,7 +296,7 @@ internal class AccountActivity : Activity() {
             .setNonce(nonce).build()
         val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
         val credential = runBlocking {
-            CredentialManager.create(this@AccountActivity).getCredential(this@AccountActivity, request).credential
+            CredentialManager.create(host).getCredential(host, request).credential
         }
         check(credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) { "Unexpected Google credential." }
         val token = GoogleIdTokenCredential.createFrom(credential.data).idToken
@@ -361,7 +375,7 @@ internal class AccountActivity : Activity() {
             page.gap(7)
             caption("Create a new account key, register it, and ask your Mac to approve it.")
             action("Create new account key", primary = true, enabled = !offline) {
-                AlertDialog.Builder(this)
+                AlertDialog.Builder(host)
                     .setMessage(
                         "Create a new identity for account pairing? Your Wi-Fi and Tailscale pairings are kept."
                     )
@@ -434,7 +448,7 @@ internal class AccountActivity : Activity() {
                     if (!d.optBoolean("revoked"))
                         addView(
                             control("Revoke", Color.TRANSPARENT, brand.redText) {
-                                    AlertDialog.Builder(this@AccountActivity)
+                                    AlertDialog.Builder(host)
                                         .setMessage("Revoke " + d.getString("name") + "?")
                                         .setNegativeButton("Cancel", null)
                                         .setPositiveButton("Revoke") { _, _ ->
@@ -518,7 +532,7 @@ internal class AccountActivity : Activity() {
             Ed25519Signer().run {
                 init(
                     true,
-                    Ed25519PrivateKeyParameters(PhoneIdentity.accountSeed(this@AccountActivity), 0),
+                    Ed25519PrivateKeyParameters(PhoneIdentity.accountSeed(this@AccountPage), 0),
                 )
                 update(bytes, 0, bytes.size)
                 generateSignature()
@@ -572,9 +586,10 @@ internal class AccountActivity : Activity() {
                     if (
                         !busy &&
                             scroll === screen &&
-                            hasWindowFocus() &&
-                            !isDestroyed &&
-                            !isFinishing
+                            page.isAttachedToWindow &&
+                            host.hasWindowFocus() &&
+                            !host.isDestroyed &&
+                            !host.isFinishing
                     )
                         checkApproval()
                 },
@@ -586,9 +601,9 @@ internal class AccountActivity : Activity() {
 
     private fun advancedFields() {
         action("Import relay CA certificate") {
-            startActivityForResult(
-                android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).setType("*/*"),
-                41,
+            host.startActivityForResult(
+                Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"),
+                MainActivity.IMPORT_RELAY_CA,
             )
         }
         val origin = field("API URL", service.api)
@@ -621,7 +636,7 @@ internal class AccountActivity : Activity() {
                 if (url != service.api) service.clearSession()
                 prefs.edit().putString("api", url).putString("relay", r).apply()
                 if (setup.relay != previous) setup.relayCheck = null
-                window.insetsController?.hide(WindowInsets.Type.ime())
+                host.window.insetsController?.hide(WindowInsets.Type.ime())
                 notice = "Saved"
                 Toast.makeText(this, notice, Toast.LENGTH_SHORT).show()
                 render()
@@ -642,15 +657,9 @@ internal class AccountActivity : Activity() {
         action("Save URLs", onClick = ::saveUrls)
     }
 
-    @Deprecated("Activity result callback")
-    override fun onActivityResult(
-        requestCode: Int,
-        resultCode: Int,
-        data: android.content.Intent?,
-    ) {
-        super.onActivityResult(requestCode, resultCode, data)
+    fun importRelayCa(resultCode: Int, data: Intent?) {
         val uri = data?.data ?: return
-        if (requestCode != 41 || resultCode != RESULT_OK) return
+        if (resultCode != Activity.RESULT_OK) return
         task("Importing relay CA…") {
             val cert =
                 contentResolver.openInputStream(uri)!!.use {

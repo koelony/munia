@@ -1,17 +1,5 @@
 package dev.munia.android
 
-internal enum class AccountEntry(val backLabel: String, val requestsPairing: Boolean = false) {
-    SETTINGS("Settings"),
-    RELAY("Relay devices"),
-    PAIRING("Relay devices", requestsPairing = true);
-
-    companion object {
-        const val EXTRA = "dev.munia.android.ACCOUNT_ENTRY"
-
-        fun fromExtra(value: String?): AccountEntry = entries.firstOrNull { it.name == value } ?: SETTINGS
-    }
-}
-
 internal enum class AccountRelayCopy(val title: String, val help: String, val action: String) {
     SIGNED_OUT(
         "Use Koel Cloud for seamless relay",
