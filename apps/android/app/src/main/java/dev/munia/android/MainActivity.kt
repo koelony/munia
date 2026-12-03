@@ -667,7 +667,7 @@ class MainActivity : Activity() {
             setPaddingRelative(dp(14), dp(8), dp(13), dp(8))
             background = RippleDrawable(
                 ColorStateList.valueOf((brand.ink and 0x00ffffff) or 0x22000000),
-                rounded(brand.surface, 16, brand.line),
+                brandCardBackground(radius = 16),
                 null,
             )
             isFocusable = true

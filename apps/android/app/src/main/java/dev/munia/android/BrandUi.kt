@@ -5,6 +5,7 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
@@ -17,15 +18,15 @@ import android.widget.TextView
 import kotlin.math.roundToInt
 
 internal class Brand private constructor(night: Boolean) {
-    val paper = shade("#FAF8F4", "#1E1E1D", night)
-    val surface = shade("#F4F1EA", "#262625", night)
+    val paper = shade("#F4F1EA", "#262625", night)
+    val surface = shade("#FAF8F4", "#1E1E1D", night)
     val surface2 = shade("#EAE6DC", "#2E2E2C", night)
+    val cardEdge = shade("#C7BEAF", "#55524D", night)
     val line = shade("#D6D0C5", "#3A3936", night)
     val ink = shade("#2A2926", "#E6E2DA", night)
     val soft = shade("#625F59", "#A19D95", night)
     val slate = shade("#3B5B78", "#93ABC1", night)
     val onSlate = shade("#FFFFFF", "#1E1E1D", night)
-    val slateSoft = shade("#E9F0F6", "#26303A", night)
     val red = Color.parseColor("#D0201A")
     val redDeep = Color.parseColor("#B01B16")
     val warning = shade("#7A531B", "#E4BB7F", night)
@@ -131,9 +132,17 @@ internal fun LinearLayout.weighted(view: View) {
 
 internal fun View.inaccessibleDecoration() { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
 
+internal fun Context.brandCardBackground(radius: Int = 18): LayerDrawable {
+    val edge = dp(2)
+    return LayerDrawable(arrayOf(rounded(brand.cardEdge, radius), rounded(brand.surface, radius, brand.cardEdge))).apply {
+        setLayerInset(0, edge, edge, 0, 0)
+        setLayerInset(1, 0, 0, edge, edge)
+    }
+}
+
 internal fun Context.brandCard(title: String? = null) = column().apply {
     setPadding(dp(15), dp(14), dp(15), dp(14))
-    background = rounded((brand.surface and 0x00ffffff) or (230 shl 24), 18, brand.line)
+    background = brandCardBackground()
     if (title != null) {
         addView(label(title, 19f, strong = true).apply { isAccessibilityHeading = true })
         gap(7)
