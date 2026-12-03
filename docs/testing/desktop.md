@@ -57,3 +57,67 @@ The Rust baseline used the documented library gate. The original opt-in schedule
 ## Known gaps
 
 The suites exercise individual UI controls and linked flows, but there is no exhaustive state-by-control matrix. The static IPC check covers direct literal application invocations and their top-level keys. Plugin commands, nested value types and every command's return shape still need separate runtime checks. The provider test exercises routing and the adapter boundary with generated audio. Physical capture, global shortcut registration and insertion into another application require host integration.
+
+## Windows
+
+Run these commands in an x64 Visual Studio developer PowerShell. Install Node 24,
+the MSVC Rust toolchain, CMake, Ninja, libclang and the Vulkan SDK as described in
+[Building on Windows](../building-windows.md). Set `CARGO_TARGET_DIR` to a short
+absolute path to leave room for the Vulkan shader generator's nested build directories.
+
+```powershell
+cd apps/desktop
+npm ci
+npm run build
+npm run test:coverage
+rustup component add llvm-tools-preview
+./scripts/test-windows.ps1 -Coverage
+```
+
+For a faster run during development, use `npm test -- Desktop.windows` and
+`./scripts/test-windows.ps1`. The PowerShell script selects offline library tests
+and runs them serially. The Windows-only component file uses jsdom, the Tauri
+JavaScript mock IPC and event bus, and the shared deferred-reply fixture.
+The native tests use a Tauri mock runtime for menu construction. They drive the
+Windows dispatch code directly without installing a global hook or sending input to the desktop.
+
+| Feature | What the Windows run exercises |
+| --- | --- |
+| Microphone privacy and Next | The Rust consent matrix covers app, desktop, user and machine denials. `audio/capture/windows_meter.rs` checks that successful stream startup confirms access before a registry entry exists. A failed play leaves readiness and permission unconfirmed. `Desktop.windows.test.tsx` follows the actual Next and Back controls from Welcome into the meter and back. |
+| Meter and device selection | Default and named device IPC, input-level events, save, stop/restart and unmount. The desktop-app privacy hint and Open Settings button remain available during a pending or failed stream open. |
+| Global hotkeys and Ask | `windows_dispatch_tests.rs` checks no-repeat registration flags, retry after a reservation conflict, prefix release, duplicate hook/raw input, modifier-only repeats and Escape while a card is visible. Enter and Tab pass through the unbound hook. The Ask component checks focus on presentation, Tab order, Enter to copy, and clearing the card on native dismissal. |
+| Foreground text and paste | `windows_text_tests.rs` checks UTF-16 surrogate pairs, Tab, all three newline modes and partial insertion. The clipboard tests cover Ctrl+V, Ctrl+Shift+V, Shift+Insert and preserving a newer clipboard write. Windows focus and output tests cover target changes and clipboard fallback. |
+| Tray, taskbar and startup | `windows_menu_tests.rs` inspects all six commands on an unattached menu, checked and recording states, show/hide/focus order, Settings/About routing, hands-free, recording and quit dispatch. Component tests exercise minimize, maximize, restore and close, the hidden Dock setting, tray explanation and launch-at-login toggle. Rust reconciliation tests exercise the startup preference with a fake plugin operation. |
+| Translate a selection | Rust tests cycle and wrap the active language. The component run cycles the pill target while the practice text stays selected, displays the result preview, clicks Apply, rejects a stale session result and enables Next after the matching result lands. |
+
+### Windows measurements
+
+Native Windows x64 measurements use the same commands and filters before and after
+the Windows changes. The frontend uses the common suite's V8 configuration. The
+native line figure covers the nine Rust source files listed in the PowerShell
+script, including their existing inline tests. New Windows Rust test bodies live
+in separate files outside that denominator.
+
+| Measurement | Common base `aecd14f` | With Windows tests |
+| --- | ---: | ---: |
+| Frontend tests passed | 1,031 | 1,039 |
+| Frontend lines | 5,153 / 5,901 (87.32%) | 5,190 / 5,903 (87.92%) |
+| Selected Rust tests passed | 53 | 65 |
+| Selected Rust source lines | 609 / 2,515 (24.21%) | 964 / 2,627 (36.70%) |
+
+The `windows-latest` job publishes frontend LCOV and the per-file LLVM Rust report
+in the `windows-desktop-coverage` artifact. To check the microphone regression,
+bypassing access tracking while still reporting successful playback makes
+`ready_meter_stream_is_evidence_before_the_first_registry_entry` fail with
+`NotDetermined` where it expects `Granted`.
+
+### Windows integration gaps
+
+The component suite uses mocked IPC in place of tauri-driver/msedgedriver.
+The production executable initializes desktop-wide hooks and loads the user's
+configuration at startup, and this suite has no isolated WebDriver startup mode.
+Physical WASAPI capture, Windows privacy UI, system-wide shortcut contention,
+cross-process focus and SendInput delivery, actual login registration, and clicks
+in Explorer's notification area still require an isolated interactive desktop.
+Clipboard restoration covers plain text. The Windows backend does not preserve
+rich-text, file-list or image formats.

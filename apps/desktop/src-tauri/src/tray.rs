@@ -134,6 +134,22 @@ pub fn build_tray_menu(
     let lang = tray_language(app);
     let labels = get_tray_labels(&lang);
 
+    tray_menu_items(
+        app,
+        labels,
+        is_recording,
+        window_visible,
+        hands_free_enabled(app),
+    )
+}
+
+fn tray_menu_items<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    labels: TrayLabels,
+    is_recording: bool,
+    window_visible: bool,
+    hands_free: bool,
+) -> Result<Menu<R>, Box<dyn std::error::Error>> {
     let show_hide = MenuItem::with_id(
         app,
         "show_hide",
@@ -162,7 +178,7 @@ pub fn build_tray_menu(
         "hands_free",
         labels.hands_free,
         true,
-        hands_free_enabled(app),
+        hands_free,
         None::<&str>,
     )?;
     let sep2 = PredefinedMenuItem::separator(app)?;
@@ -192,6 +208,32 @@ pub fn build_tray_menu(
         ],
     )?;
     Ok(menu)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MenuAction {
+    Hide,
+    Show,
+    Focus,
+    Refresh,
+    Emit(&'static str),
+    ToggleRecording,
+    ToggleHandsFree,
+    Quit,
+}
+
+pub(crate) fn menu_actions(id: &str, visible: impl FnOnce() -> bool) -> &'static [MenuAction] {
+    use MenuAction::*;
+    match id {
+        "show_hide" if visible() => &[Hide, Refresh],
+        "show_hide" => &[Show, Focus, Refresh],
+        "settings" => &[Emit("tray:settings"), Show, Focus, Refresh],
+        "about" => &[Emit("tray:about"), Show, Focus, Refresh],
+        "record" => &[ToggleRecording],
+        "hands_free" => &[ToggleHandsFree],
+        "quit" => &[Quit],
+        _ => &[],
+    }
 }
 
 /// Rebuild the tray menu and update tooltip based on pipeline state.
@@ -231,3 +273,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(all(test, target_os = "windows"))]
+mod windows_menu_tests;

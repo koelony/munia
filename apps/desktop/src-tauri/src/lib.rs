@@ -1591,61 +1591,68 @@ pub fn run() {
             let tray = tray_builder
                 .menu(&tray_menu)
                 .tooltip(APP_NAME)
-                .on_menu_event(move |app, event| match event.id.as_ref() {
-                    "quit" => {
-                        app.exit(0);
-                    }
-                    "show_hide" => {
-                        if let Some(window) = app.get_webview_window("main") {
-                            let visible = window.is_visible().unwrap_or(false);
-                            if visible {
-                                let _ = window.hide();
-                            } else {
-                                let _ = window.show();
-                                let _ = window.set_focus();
-                            }
-                            refresh_tray(app);
-                        }
-                    }
-                    "record" if !shortcut_gate::allows(app, hotkey::HotkeyRole::Dictation) => {}
-                    "record" => {
-                        let handle = app.clone();
-                        tauri::async_runtime::spawn(async move {
-                            let pipeline = handle.state::<pipeline::PipelineHandle>();
-                            if pipeline.current_state() == pipeline::PipelineState::Idle {
-                                if let Err(e) = pipeline.start().await {
-                                    tracing::error!("Tray start recording failed: {}", e);
-                                }
-                            } else if pipeline.current_state() == pipeline::PipelineState::Recording
-                            {
-                                if let Err(e) = pipeline.stop().await {
-                                    tracing::error!("Tray stop recording failed: {}", e);
+                .on_menu_event(move |app, event| {
+                    use tray::MenuAction::*;
+                    let window = app.get_webview_window("main");
+                    let visible = || {
+                        window
+                            .as_ref()
+                            .is_some_and(|win| win.is_visible().unwrap_or(false))
+                    };
+                    for action in tray::menu_actions(event.id.as_ref(), visible) {
+                        match action {
+                            Quit => app.exit(0),
+                            Show => {
+                                if let Some(win) = &window {
+                                    let _ = win.show();
                                 }
                             }
-                        });
-                    }
-                    "hands_free" => {
-                        tauri::async_runtime::spawn(hands_free::runtime::toggle_from_tray(
-                            app.clone(),
-                        ));
-                    }
-                    "settings" => {
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.emit("tray:settings", ());
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                            refresh_tray(app);
+                            Hide => {
+                                if let Some(win) = &window {
+                                    let _ = win.hide();
+                                }
+                            }
+                            Focus => {
+                                if let Some(win) = &window {
+                                    let _ = win.set_focus();
+                                }
+                            }
+                            Emit(name) => {
+                                if let Some(win) = &window {
+                                    let _ = win.emit(*name, ());
+                                }
+                            }
+                            Refresh => {
+                                if window.is_some() {
+                                    refresh_tray(app);
+                                }
+                            }
+                            ToggleRecording
+                                if !shortcut_gate::allows(app, hotkey::HotkeyRole::Dictation) => {}
+                            ToggleRecording => {
+                                let handle = app.clone();
+                                tauri::async_runtime::spawn(async move {
+                                    let pipeline = handle.state::<pipeline::PipelineHandle>();
+                                    if pipeline.current_state() == pipeline::PipelineState::Idle {
+                                        if let Err(e) = pipeline.start().await {
+                                            tracing::error!("Tray start recording failed: {}", e);
+                                        }
+                                    } else if pipeline.current_state()
+                                        == pipeline::PipelineState::Recording
+                                    {
+                                        if let Err(e) = pipeline.stop().await {
+                                            tracing::error!("Tray stop recording failed: {}", e);
+                                        }
+                                    }
+                                });
+                            }
+                            ToggleHandsFree => {
+                                tauri::async_runtime::spawn(hands_free::runtime::toggle_from_tray(
+                                    app.clone(),
+                                ));
+                            }
                         }
                     }
-                    "about" => {
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.emit("tray:about", ());
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                            refresh_tray(app);
-                        }
-                    }
-                    _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
                     let should_show = matches!(

@@ -2,7 +2,7 @@ name: Windows desktop
 
 on:
   push:
-    branches: [test/desktop-common]
+    branches: [test/desktop-common, test/desktop-windows]
   pull_request:
     paths:
       - apps/desktop/**
@@ -19,7 +19,14 @@ concurrency:
 
 jobs:
   x64:
-    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2022, windows-latest]
+        exclude:
+          # A branch push runs its own gate. PRs and manual runs also build the portable package.
+          - runner: ${{ github.event_name == 'push' && (github.ref_name == 'test/desktop-windows' && 'windows-2022' || 'windows-latest') || 'none' }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
       CARGO_TARGET_DIR: C:\b
@@ -96,21 +103,45 @@ jobs:
       - name: Build and test frontend
         run: |
           npm ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run build
-          npm test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ('${{ matrix.runner }}' -eq 'windows-latest') {
+            npm run test:coverage
+          } else {
+            npm test
+          }
+
+      - name: Windows desktop tests and Rust coverage
+        if: matrix.runner == 'windows-latest'
+        run: |
+          rustup component add llvm-tools-preview
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./scripts/test-windows.ps1 -Coverage
+
+      - name: Upload Windows coverage reports
+        if: matrix.runner == 'windows-latest'
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-desktop-coverage
+          path: |
+            apps/desktop/coverage/lcov.info
+            apps/desktop/coverage/rust-windows.txt
+          if-no-files-found: error
 
       - name: Rust format and tests
+        if: matrix.runner == 'windows-2022'
         working-directory: apps/desktop/src-tauri
         run: |
           cargo fmt --check
           cargo test --locked --target x86_64-pc-windows-msvc --lib --tests -- --test-threads=1
 
       - name: Package portable x64 build
-        if: github.event_name != 'push'
+        if: matrix.runner == 'windows-2022' && github.event_name != 'push'
         run: ./scripts/build-portable-windows.ps1
 
-      - uses: actions/upload-artifact@v7
-        if: github.event_name != 'push'
+      - if: matrix.runner == 'windows-2022' && github.event_name != 'push'
+        uses: actions/upload-artifact@v7
         with:
           name: munia-windows-x64
           path: C:\b\portable\Munia-*-windows-x64.zip
