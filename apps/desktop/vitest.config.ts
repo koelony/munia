@@ -5,6 +5,11 @@ export default defineConfig({
   plugins: [react()],
   test: {
     environment: 'jsdom',
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.{ts,tsx}'],
+      reporter: ['text-summary', 'json-summary', 'lcov'],
+    },
     include: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.mjs'],
     maxWorkers: 4,
     setupFiles: ['src/test-setup.ts'],
