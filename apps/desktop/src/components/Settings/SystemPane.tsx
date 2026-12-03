@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useAppStore } from '../../stores/appStore'
+import { isMacPlatform, isWindowsPlatform, useAppStore } from '../../stores/appStore'
 import { setSiMode } from '../../i18n/siMode'
 import {
   checkForUpdate,
@@ -176,14 +176,19 @@ export function SystemPane() {
             hideLabel
           />
         </Row>
-        <Row label={t('settings.showInDock')} help={t('settings.showInDockHint')}>
-          <Toggle
-            checked={config.show_in_dock}
-            onChange={(checked) => updateConfig({ show_in_dock: checked })}
-            label={t('settings.showInDock')}
-            hideLabel
-          />
-        </Row>
+        {isMacPlatform() && (
+          <Row label={t('settings.showInDock')} help={t('settings.showInDockHint')}>
+            <Toggle
+              checked={config.show_in_dock}
+              onChange={(checked) => updateConfig({ show_in_dock: checked })}
+              label={t('settings.showInDock')}
+              hideLabel
+            />
+          </Row>
+        )}
+        {isWindowsPlatform() && (
+          <Row label={t('settings.windowsTray')} help={t('settings.windowsTrayHint')} />
+        )}
         {/* Plan `si-mode`. */}
         <Row label={t('settings.siMode')} help={t('settings.siModeHint')}>
           <Toggle

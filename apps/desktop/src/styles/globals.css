@@ -128,6 +128,58 @@ html.dark {
   color-scheme: dark;
 }
 
+/* Windows main window backdrop surface tokens (Mac keeps macOS NSVisualEffectView glass,
+   while `capsule` and `ask` overlays never set data-windows-backdrop). */
+html:not(.dark)[data-windows-backdrop='solid'] {
+  --color-glass: #eef1f6;
+  --color-content: #f6f8fc;
+  --color-bg-primary: #ffffff;
+  --color-bg-elevated: #ffffff;
+  --color-bg-secondary: #e5e9f0;
+  --color-bg-tertiary: #dce1ea;
+}
+
+html.dark[data-windows-backdrop='solid'] {
+  --color-glass: var(--koel-surface);
+  --color-content: var(--koel-paper);
+}
+
+html:not(.dark)[data-windows-backdrop='mica'] {
+  --color-glass: rgba(243, 245, 249, 0.72);
+  --color-content: rgba(255, 255, 255, 0.84);
+}
+
+/* Dark Mica uses the shared Warm Slate tints. Make them opaque when requested. */
+@media (prefers-reduced-transparency: reduce) {
+  html.dark[data-windows-backdrop='mica'] {
+    --color-glass: var(--koel-surface);
+    --color-content: var(--koel-paper);
+  }
+}
+
+@layer base {
+  select {
+    color-scheme: light;
+  }
+  .dark select {
+    color-scheme: dark;
+  }
+  select option,
+  select optgroup {
+    background-color: #ffffff;
+    color: #1d1d1f;
+  }
+  .dark select option,
+  .dark select optgroup {
+    background-color: #1c2434;
+    color: #f1f6ff;
+  }
+  html.dark[data-windows-backdrop] :is(select option, select optgroup) {
+    background-color: var(--koel-surface);
+    color: var(--koel-ink);
+  }
+}
+
 /*
  * Every window is transparent: the capsule and Ask windows draw their own glass, and the main
  * window lets the macOS window effect show through (see `.app-window`).
@@ -530,6 +582,7 @@ body,
     box-shadow:
       0 0 0 0.5px var(--color-border),
       0 1px 2px rgba(0, 0, 0, 0.08);
+    color-scheme: light;
     color: var(--color-text-primary);
     font: inherit;
     font-size: 12.5px;
@@ -538,8 +591,20 @@ body,
     -webkit-appearance: none;
     cursor: pointer;
   }
+  .dark .popup,
+  .dark select.field {
+    color-scheme: dark;
+  }
   .dark .popup {
     background-color: var(--color-bg-tertiary);
+  }
+  /* Windows only (the main window there has data-windows-backdrop): WebView2 draws the open list
+     itself in the <select>'s own colours, so the translucent fill above gave light text on a
+     white list. macOS shows a native menu and keeps the translucent fill. */
+  html.dark[data-windows-backdrop] .popup,
+  html.dark[data-windows-backdrop] select.field {
+    background-color: var(--koel-surface-2);
+    color: var(--koel-ink);
   }
   .popup:focus-visible {
     box-shadow: 0 0 0 2px var(--color-border-focus);
@@ -1850,6 +1915,15 @@ body,
     border-style: solid;
     border-color: var(--color-border-focus);
     box-shadow: 0 0 0 3px var(--color-accent-light);
+  }
+  .keycap-field:not(.keycap-field-recording):has(.kbd-large) {
+    border-color: transparent;
+  }
+  .keycap-field:not(.keycap-field-recording):has(.kbd-large):focus-visible {
+    outline: none;
+  }
+  .keycap-field:not(.keycap-field-recording):focus-visible .kbd-large {
+    border-color: var(--color-text-secondary);
   }
   .tutorial-card {
     border: 1px solid var(--color-hairline);

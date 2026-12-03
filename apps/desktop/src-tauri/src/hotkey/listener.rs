@@ -15,7 +15,7 @@
 //! OraType's own ⌘C (reading a highlight) and ⌘V (pasting) go through System Events, so the
 //! tap sees them like the user's keys. [`OwnKeystroke`] marks them, and while one is sent the
 //! tap matches only key releases (plan `own-keystrokes`).
-#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#![cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
 
 use crate::native_keys;
 use serde::Serialize;
@@ -26,9 +26,13 @@ use tauri_plugin_global_shortcut::ShortcutState;
 
 // The event decoder is platform-independent. Only the macOS event tap uses native APIs.
 mod macos;
+#[cfg(target_os = "windows")]
+mod windows;
 #[cfg(target_os = "macos")]
 use macos as platform;
 pub use macos::{mac_key_input, MacEventKind, MacKeyEvent, TapLogic, TapOutput};
+#[cfg(target_os = "windows")]
+use windows as platform;
 
 /// Most keys a chord may have: a base key plus two extra keys.
 pub const MAX_CHORD_KEYS: usize = 3;
@@ -40,6 +44,14 @@ pub const MAX_CHORD_KEYS: usize = 3;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct NativeChord {
     pub keys: Vec<u16>,
+    order: ChordOrder,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum ChordOrder {
+    Unordered,
+    PressOrder(Vec<u16>),
+    PrimaryLast(u16),
 }
 
 impl NativeChord {
@@ -50,19 +62,86 @@ impl NativeChord {
         }
         Some(Self {
             keys: keys.into_iter().collect(),
+            order: ChordOrder::Unordered,
         })
+    }
+
+    pub fn ordered(keys: Vec<u16>, primary_last: bool) -> Option<Self> {
+        let mut chord = Self::new(keys.iter().copied())?;
+        if chord.keys.len() != keys.len() {
+            return None;
+        }
+        chord.order = if primary_last {
+            ChordOrder::PrimaryLast(*keys.last()?)
+        } else {
+            ChordOrder::PressOrder(keys)
+        };
+        Some(chord)
+    }
+
+    pub fn conflicts_with(&self, other: &Self) -> bool {
+        if self.keys != other.keys {
+            return false;
+        }
+        match (&self.order, &other.order) {
+            (ChordOrder::PressOrder(a), ChordOrder::PressOrder(b)) => a == b,
+            (ChordOrder::PressOrder(a), ChordOrder::PrimaryLast(b))
+            | (ChordOrder::PrimaryLast(b), ChordOrder::PressOrder(a)) => a.last() == Some(b),
+            (ChordOrder::PrimaryLast(a), ChordOrder::PrimaryLast(b)) => a == b,
+            _ => true,
+        }
     }
 
     pub fn contains(&self, code: u16) -> bool {
         self.keys.binary_search(&code).is_ok()
     }
 
-    fn is_satisfied_by(&self, held: &BTreeSet<u16>) -> bool {
-        self.keys.iter().all(|code| held.contains(code))
+    fn is_satisfied_by(&self, held: &BTreeSet<u16>, pressed: &[u16]) -> bool {
+        if !self.keys.iter().all(|code| held.contains(code)) {
+            return false;
+        }
+        if self.order != ChordOrder::Unordered
+            && held.iter().any(|code| {
+                !self.contains(*code)
+                    && native_keys::windows_key_by_code(*code).is_some_and(|key| key.is_modifier)
+            })
+        {
+            return false;
+        }
+        let mut in_chord = pressed.iter().filter(|code| self.contains(**code));
+        match &self.order {
+            ChordOrder::Unordered => true,
+            ChordOrder::PressOrder(order) => in_chord.eq(order),
+            ChordOrder::PrimaryLast(primary) => in_chord.next_back() == Some(primary),
+        }
     }
 
-    fn is_strict_subset_of(&self, other: &NativeChord) -> bool {
+    pub(super) fn is_strict_subset_of(&self, other: &NativeChord) -> bool {
         self.keys.len() < other.keys.len() && self.keys.iter().all(|code| other.contains(*code))
+    }
+
+    fn allows_prefix(&self, prefix: impl Iterator<Item = u16>) -> bool {
+        match &self.order {
+            ChordOrder::Unordered => true,
+            ChordOrder::PressOrder(order) => prefix
+                .enumerate()
+                .all(|(index, code)| order.get(index) == Some(&code)),
+            ChordOrder::PrimaryLast(primary) => !prefix.into_iter().any(|code| code == *primary),
+        }
+    }
+
+    pub(super) fn has_ordered_prefix(&self, prefix: &Self) -> bool {
+        if !prefix.is_strict_subset_of(self) {
+            return false;
+        }
+        match &self.order {
+            ChordOrder::PressOrder(order) => {
+                let first = &order[..prefix.keys.len()];
+                prefix.is_satisfied_by(&first.iter().copied().collect(), first)
+            }
+            ChordOrder::PrimaryLast(primary) => !prefix.contains(*primary),
+            ChordOrder::Unordered => prefix.order != ChordOrder::Unordered,
+        }
     }
 }
 
@@ -109,6 +188,7 @@ pub struct NativeHotkeyBinding {
     pub role: crate::hotkey::HotkeyRole,
     pub index: usize,
     pub chord: NativeChord,
+    pub release_on_key_up: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,6 +196,7 @@ pub struct NativeHotkeyEvent {
     pub role: crate::hotkey::HotkeyRole,
     pub index: usize,
     pub state: ShortcutState,
+    pub stop_only: bool,
 }
 
 /// How a key behaves when it is part of a binding.
@@ -190,12 +271,19 @@ pub type KeystrokeObserver = Arc<dyn Fn() + Send + Sync + 'static>;
 pub struct ChordMatcher {
     bindings: Vec<NativeHotkeyBinding>,
     held: BTreeSet<u16>,
+    press_order: Vec<u16>,
     active: Vec<usize>,
     deferred: Vec<usize>,
     swallowed: BTreeSet<u16>,
     switch_gate: Option<SwitchGate>,
     role_gate: Option<RoleGate>,
+    recording_gate: Option<RoleGate>,
+    // Only the ordered binding that actually started the current run supplies its stop key.
+    ordered_start: Option<usize>,
+    pending_stop: Option<(usize, u16)>,
     cancel_key: Option<(u16, CancelGate)>,
+    #[cfg(target_os = "windows")]
+    escape_card_gate: Option<CancelGate>,
     /// The cancel key's press was swallowed, so its repeats and release are swallowed too.
     cancel_key_down: bool,
     /// Plan `typing-speed-and-nudge`: counts typed keystrokes (macOS listener only).
@@ -220,12 +308,18 @@ impl ChordMatcher {
         Self {
             bindings,
             held: BTreeSet::new(),
+            press_order: Vec::new(),
             active: Vec::new(),
             deferred: Vec::new(),
             swallowed: BTreeSet::new(),
             switch_gate: None,
             role_gate: None,
+            recording_gate: None,
+            ordered_start: None,
+            pending_stop: None,
             cancel_key: None,
+            #[cfg(target_os = "windows")]
+            escape_card_gate: None,
             cancel_key_down: false,
             keystroke_observer: None,
         }
@@ -249,6 +343,44 @@ impl ChordMatcher {
     pub fn with_role_gate(mut self, gate: RoleGate) -> Self {
         self.role_gate = Some(gate);
         self
+    }
+
+    pub fn with_recording_gate(mut self, gate: RoleGate) -> Self {
+        self.recording_gate = Some(gate);
+        self
+    }
+
+    #[cfg(target_os = "windows")]
+    pub fn with_escape_card_gate(mut self, gate: CancelGate) -> Self {
+        self.escape_card_gate = Some(gate);
+        self
+    }
+
+    fn recording(&self, index: usize) -> bool {
+        self.recording_gate
+            .as_ref()
+            .is_some_and(|gate| gate(self.bindings[index].role))
+    }
+
+    fn ordered_stop_on_press(&self, code: u16) -> Option<usize> {
+        let index = self.ordered_start?;
+        let binding = &self.bindings[index];
+        if !self.held.is_empty() {
+            return None;
+        }
+        // Generic modifiers expand to several physical chords at registration. Either side
+        // can stop a generic Shift binding; a recorded side-specific key still matches itself.
+        let first_matches = self.bindings.iter().any(|variant| {
+            variant.role == binding.role && variant.index == binding.index
+                && matches!(&variant.chord.order, ChordOrder::PressOrder(keys) if keys.first() == Some(&code))
+        });
+        (first_matches
+            && self
+                .role_gate
+                .as_ref()
+                .is_none_or(|gate| gate(binding.role))
+            && self.recording(index))
+        .then_some(index)
     }
 
     /// Use `gate` to decide when the recording-only bindings (Switch language, Translate stop
@@ -287,10 +419,15 @@ impl ChordMatcher {
             return None;
         }
         self.cancel_key_down = true;
+        self.pending_stop = None;
+        self.ordered_start = None;
+        self.deferred
+            .retain(|idx| !self.bindings[*idx].release_on_key_up);
         events.push(NativeHotkeyEvent {
             role: crate::hotkey::HotkeyRole::Cancel,
             index: 0,
             state: ShortcutState::Pressed,
+            stop_only: false,
         });
         Some(true)
     }
@@ -330,10 +467,16 @@ impl ChordMatcher {
     /// True when another live binding has a larger chord that contains binding `index`.
     fn has_live_superset(&self, index: usize, live: &[bool]) -> bool {
         let chord = &self.bindings[index].chord;
-        self.bindings
-            .iter()
-            .zip(live)
-            .any(|(other, live)| *live && chord.is_strict_subset_of(&other.chord))
+        self.bindings.iter().zip(live).any(|(other, live)| {
+            *live
+                && chord.is_strict_subset_of(&other.chord)
+                && other.chord.allows_prefix(
+                    self.press_order
+                        .iter()
+                        .copied()
+                        .filter(|code| chord.contains(*code)),
+                )
+        })
     }
 
     /// Plan `onboarding-shortcut-gate`: log (debug, role only) when this press completes a
@@ -347,7 +490,7 @@ impl ChordMatcher {
                 && !is_recording_only(binding)
                 && !gate(binding.role)
                 && binding.chord.contains(code)
-                && binding.chord.is_satisfied_by(&self.held)
+                && binding.chord.is_satisfied_by(&self.held, &self.press_order)
         });
         if let Some((binding, _)) = gated {
             tracing::debug!(
@@ -383,8 +526,11 @@ impl ChordMatcher {
         }
         self.deferred.clear();
         self.held.clear();
+        self.press_order.clear();
         self.swallowed.clear();
         self.cancel_key_down = false;
+        self.pending_stop = None;
+        self.ordered_start = None;
     }
 
     fn event(&self, index: usize, state: ShortcutState) -> NativeHotkeyEvent {
@@ -393,6 +539,7 @@ impl ChordMatcher {
             role: binding.role,
             index: binding.index,
             state,
+            stop_only: false,
         }
     }
 
@@ -404,22 +551,35 @@ impl ChordMatcher {
         if input.autorepeat || self.held.contains(&code) {
             return always_swallow || self.swallowed.contains(&code);
         }
+        self.pending_stop = self.ordered_stop_on_press(code).map(|index| (index, code));
         self.held.insert(code);
+        self.press_order.push(code);
         // A stop key counts only when it is pressed alone: any other key going down while it
         // waits for its release (Ctrl + C during a recording) drops it.
         let bindings = &self.bindings;
         self.deferred.retain(|deferred| {
             let binding = &bindings[*deferred];
-            binding.role != crate::hotkey::HotkeyRole::StopTranslate || binding.chord.contains(code)
+            !(binding.role == crate::hotkey::HotkeyRole::StopTranslate
+                || (is_switch_role(binding) && binding.release_on_key_up))
+                || binding.chord.contains(code)
         });
 
+        if self.pending_stop.is_some() {
+            let swallow = input.class != KeyClass::Modifier;
+            if swallow {
+                self.swallowed.insert(code);
+            }
+            return swallow;
+        }
         let winner = self.newly_satisfied_largest(code, &live);
         if winner.is_none() {
             self.log_gated_press(code, &live);
         }
         let switch_won = winner.is_some_and(|index| is_switch_role(&self.bindings[index]));
         let swallow = match input.class {
-            KeyClass::Modifier => switch_won,
+            KeyClass::Modifier => {
+                switch_won && winner.is_some_and(|i| !self.bindings[i].release_on_key_up)
+            }
             KeyClass::Standalone => always_swallow,
             KeyClass::Typing => winner.is_some(),
         };
@@ -434,11 +594,12 @@ impl ChordMatcher {
         let bindings = &self.bindings;
         self.deferred
             .retain(|deferred| !bindings[*deferred].chord.is_strict_subset_of(&chord));
-        if self.has_live_superset(index, &live) {
+        if self.bindings[index].release_on_key_up || self.has_live_superset(index, &live) {
             if !self.deferred.contains(&index) {
                 self.deferred.push(index);
             }
         } else if !self.active.contains(&index) {
+            self.ordered_start = None;
             self.active.push(index);
             events.push(self.event(index, ShortcutState::Pressed));
         }
@@ -450,6 +611,21 @@ impl ChordMatcher {
         if !self.held.remove(&code) {
             return swallow;
         }
+        self.press_order.retain(|held| *held != code);
+
+        if let Some((index, key)) = self.pending_stop {
+            if key == code {
+                self.pending_stop = None;
+                self.ordered_start = None;
+                if self.recording(index) {
+                    events.push(NativeHotkeyEvent {
+                        stop_only: true,
+                        ..self.event(index, ShortcutState::Pressed)
+                    });
+                }
+                return swallow;
+            }
+        }
 
         let (fire, keep): (Vec<usize>, Vec<usize>) = self
             .deferred
@@ -458,6 +634,13 @@ impl ChordMatcher {
             .partition(|index| self.bindings[*index].chord.contains(code));
         self.deferred = keep;
         for index in fire {
+            let binding = &self.bindings[index];
+            if !is_switch_role(binding) {
+                self.ordered_start = (binding.release_on_key_up
+                && matches!(&binding.chord.order, ChordOrder::PressOrder(keys) if keys.len() > 1)
+                && !self.recording(index))
+            .then_some(index);
+            }
             events.push(self.event(index, ShortcutState::Pressed));
             events.push(self.event(index, ShortcutState::Released));
         }
@@ -482,9 +665,12 @@ impl ChordMatcher {
     fn newly_satisfied_largest(&self, code: u16, live: &[bool]) -> Option<usize> {
         let mut best: Option<usize> = None;
         for (index, binding) in self.bindings.iter().enumerate() {
-            if !live[index]
+            if (is_switch_role(binding)
+                && binding.release_on_key_up
+                && self.held.len() != binding.chord.keys.len())
+                || !live[index]
                 || !binding.chord.contains(code)
-                || !binding.chord.is_satisfied_by(&self.held)
+                || !binding.chord.is_satisfied_by(&self.held, &self.press_order)
             {
                 continue;
             }
@@ -519,7 +705,7 @@ pub struct ShortcutCaptureEvent {
     pub cancelled: bool,
 }
 
-/// Records the keys the user presses while a shortcut field is capturing (macOS only).
+/// Records the keys the user presses while a shortcut field is capturing.
 #[derive(Debug, Default)]
 pub struct CaptureState {
     held: Vec<u16>,
@@ -527,11 +713,19 @@ pub struct CaptureState {
     done: bool,
 }
 
-fn key_names(codes: &[u16]) -> Vec<String> {
+fn mac_key_name(code: u16) -> Option<&'static str> {
+    native_keys::key_by_code(code).map(|key| key.name)
+}
+
+fn windows_key_name(code: u16) -> Option<&'static str> {
+    native_keys::windows_key_by_code(code).map(|key| key.name)
+}
+
+fn key_names(codes: &[u16], key_name: fn(u16) -> Option<&'static str>) -> Vec<String> {
     codes
         .iter()
-        .filter_map(|code| native_keys::key_by_code(*code))
-        .map(|key| key.name.to_string())
+        .filter_map(|code| key_name(*code))
+        .map(str::to_string)
         .collect()
 }
 
@@ -540,21 +734,36 @@ impl CaptureState {
         self.held.clone()
     }
 
-    /// Feed one key edge. Returns the event to send (if any) and whether to swallow the
-    /// platform event. Every non-modifier key is swallowed while capturing, so the keys do
-    /// not also type into the settings window.
+    /// Feed one macOS key edge.
     pub fn handle(&mut self, input: KeyInput) -> (Option<ShortcutCaptureEvent>, bool) {
+        self.handle_with(input, native_keys::ESCAPE_KEYCODE, mac_key_name)
+    }
+
+    /// Feed one Windows virtual-key edge (`VK_*`, `0x1B` Escape cancels).
+    pub fn handle_windows(&mut self, input: KeyInput) -> (Option<ShortcutCaptureEvent>, bool) {
+        self.handle_with(input, native_keys::WIN_VK_ESCAPE, windows_key_name)
+    }
+
+    /// Feed one key edge using a platform key lookup table and cancel code. Returns the event
+    /// to send (if any) and whether to swallow the platform event. Every non-modifier key is
+    /// swallowed while capturing, so the keys do not also type into the settings window.
+    fn handle_with(
+        &mut self,
+        input: KeyInput,
+        cancel_code: u16,
+        key_name: fn(u16) -> Option<&'static str>,
+    ) -> (Option<ShortcutCaptureEvent>, bool) {
         let swallow = input.class != KeyClass::Modifier;
         if self.done {
             return (None, swallow);
         }
 
         if input.pressed {
-            if input.code == native_keys::ESCAPE_KEYCODE {
+            if input.code == cancel_code {
                 self.done = true;
                 return (
                     Some(ShortcutCaptureEvent {
-                        held: key_names(&self.held),
+                        held: key_names(&self.held, key_name),
                         finished: false,
                         cancelled: true,
                     }),
@@ -563,7 +772,7 @@ impl CaptureState {
             }
             if input.autorepeat
                 || self.held.contains(&input.code)
-                || native_keys::key_by_code(input.code).is_none()
+                || key_name(input.code).is_none()
                 || self.held.len() >= MAX_CHORD_KEYS
             {
                 return (None, swallow);
@@ -572,7 +781,7 @@ impl CaptureState {
             if self.held.len() >= self.peak.len() {
                 self.peak = self.held.clone();
             }
-            return (Some(self.progress_event()), swallow);
+            return (Some(self.progress_event(key_name)), swallow);
         }
 
         // Keys that went down before the capture started are not ours; ignore their release.
@@ -584,14 +793,14 @@ impl CaptureState {
             self.done = true;
             return (
                 Some(ShortcutCaptureEvent {
-                    held: key_names(&self.peak),
+                    held: key_names(&self.peak, key_name),
                     finished: true,
                     cancelled: false,
                 }),
                 swallow,
             );
         }
-        (Some(self.progress_event()), swallow)
+        (Some(self.progress_event(key_name)), swallow)
     }
 
     /// Start over after the OS disabled the tap (events may have been lost).
@@ -600,9 +809,9 @@ impl CaptureState {
         self.peak.clear();
     }
 
-    fn progress_event(&self) -> ShortcutCaptureEvent {
+    fn progress_event(&self, key_name: fn(u16) -> Option<&'static str>) -> ShortcutCaptureEvent {
         ShortcutCaptureEvent {
-            held: key_names(&self.held),
+            held: key_names(&self.held, key_name),
             finished: false,
             cancelled: false,
         }
@@ -622,15 +831,37 @@ struct NativeHotkeyRuntimeInner {
     monitor: Option<platform::PlatformNativeMonitor>,
 }
 
+fn platform_cancel_keycode() -> Option<u16> {
+    #[cfg(target_os = "macos")]
+    {
+        Some(native_keys::ESCAPE_KEYCODE)
+    }
+    #[cfg(target_os = "windows")]
+    {
+        Some(native_keys::WIN_VK_ESCAPE)
+    }
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    {
+        None
+    }
+}
+
 impl NativeHotkeyRuntime {
+    #[cfg(target_os = "windows")]
+    pub fn refresh_navigation_prefixes(&self) {
+        if let Some(monitor) = &self.inner.lock().unwrap_or_else(|e| e.into_inner()).monitor {
+            monitor.refresh_navigation_prefixes();
+        }
+    }
+
     /// Replace the running listener with one that matches `bindings`. `switch_gate` says when
     /// the Switch language bindings are live. `cancel_gate` says when Escape cancels the
-    /// current run (macOS only; with a gate the listener runs even without native bindings).
+    /// current run (macOS and Windows; with a gate the listener runs even without native bindings).
     /// `role_gate` says which roles may run now (plan `onboarding-shortcut-gate`).
     /// `keystrokes` counts typed keystrokes for typing speed (plan `typing-speed-and-nudge`).
     pub fn install(
         &self,
-        bindings: Vec<NativeHotkeyBinding>,
+        mut matcher: ChordMatcher,
         switch_gate: SwitchGate,
         cancel_gate: Option<CancelGate>,
         role_gate: Option<RoleGate>,
@@ -638,24 +869,34 @@ impl NativeHotkeyRuntime {
         handler: NativeHotkeyHandler,
     ) -> Result<(), String> {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let _ = inner.monitor.take();
 
-        // Escape's keycode is a macOS one; other platforms do not get the cancel key.
-        let cancel_gate = cancel_gate.filter(|_| cfg!(target_os = "macos"));
-        if bindings.is_empty() && cancel_gate.is_none() {
+        let cancel_code = platform_cancel_keycode();
+        let cancel_gate = cancel_gate.filter(|_| cancel_code.is_some());
+        if matcher.bindings.is_empty() && cancel_gate.is_none() {
+            let _ = inner.monitor.take();
             return Ok(());
         }
 
-        let mut matcher = ChordMatcher::new(bindings).with_switch_gate(switch_gate);
+        matcher = matcher.with_switch_gate(switch_gate);
         if let Some(gate) = role_gate {
             matcher = matcher.with_role_gate(gate);
         }
-        if let Some(gate) = cancel_gate {
-            matcher = matcher.with_cancel_key(native_keys::ESCAPE_KEYCODE, gate);
+        if let (Some(code), Some(gate)) = (cancel_code, cancel_gate) {
+            matcher = matcher.with_cancel_key(code, gate);
         }
         if let Some(observer) = keystrokes {
             matcher = matcher.with_keystroke_observer(observer);
         }
+        #[cfg(target_os = "windows")]
+        if let Some(monitor) = inner
+            .monitor
+            .as_ref()
+            .filter(|monitor| monitor.is_running())
+        {
+            monitor.replace_hotkeys(matcher, handler);
+            return Ok(());
+        }
+        let _ = inner.monitor.take();
         inner.monitor = Some(platform::PlatformNativeMonitor::start(matcher, handler)?);
         Ok(())
     }
@@ -665,6 +906,15 @@ impl NativeHotkeyRuntime {
     /// (Accessibility permission missing) or on platforms without capture support.
     pub fn start_capture(&self, handler: ShortcutCaptureHandler) -> Result<(), String> {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        #[cfg(target_os = "windows")]
+        if let Some(monitor) = inner
+            .monitor
+            .as_ref()
+            .filter(|monitor| monitor.is_running())
+        {
+            monitor.replace_capture(handler);
+            return Ok(());
+        }
         let _ = inner.monitor.take();
         inner.monitor = Some(platform::PlatformNativeMonitor::start_capture(handler)?);
         Ok(())
@@ -672,325 +922,12 @@ impl NativeHotkeyRuntime {
 
     pub fn pause(&self) {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        #[cfg(target_os = "windows")]
+        if let Some(monitor) = &inner.monitor {
+            monitor.suspend();
+            return;
+        }
         let _ = inner.monitor.take();
-    }
-}
-
-#[cfg(target_os = "windows")]
-mod platform {
-    use super::{ChordMatcher, KeyClass, KeyInput, NativeHotkeyHandler, ShortcutCaptureHandler};
-    use std::ptr;
-    use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering as AtomicOrdering};
-    use std::sync::{mpsc, Arc};
-    use std::thread;
-    use std::time::Duration;
-    use windows_sys::Win32::Foundation::{GetLastError, LPARAM, LRESULT, WPARAM};
-    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, DispatchMessageW, GetMessageW, PeekMessageW, PostThreadMessageW,
-        SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, HC_ACTION, HHOOK,
-        KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, PM_NOREMOVE, WH_KEYBOARD_LL, WM_QUIT,
-    };
-
-    const STARTUP_TIMEOUT: Duration = Duration::from_secs(3);
-    const ACCEPT_SYNTHETIC_EVENTS_ENV: &str = "ORATYPE_ACCEPT_SYNTHETIC_HOTKEY_EVENTS";
-
-    const WM_KEYDOWN: usize = 0x0100;
-    const WM_KEYUP: usize = 0x0101;
-    const WM_SYSKEYDOWN: usize = 0x0104;
-    const WM_SYSKEYUP: usize = 0x0105;
-    const VK_SPACE: u32 = 0x20;
-    const VK_LSHIFT: u32 = 0xA0;
-    const VK_RMENU: u32 = 0xA5;
-
-    static HOOK_CONTEXT: AtomicPtr<CallbackContext> = AtomicPtr::new(ptr::null_mut());
-
-    pub struct PlatformNativeMonitor {
-        thread_id: u32,
-        thread: Option<thread::JoinHandle<()>>,
-    }
-
-    struct WindowsStartupState {
-        thread_id: AtomicU32,
-        cancelled: AtomicBool,
-    }
-
-    impl WindowsStartupState {
-        fn new() -> Self {
-            Self {
-                thread_id: AtomicU32::new(0),
-                cancelled: AtomicBool::new(false),
-            }
-        }
-
-        fn cancel(&self) {
-            self.cancelled.store(true, AtomicOrdering::SeqCst);
-            let thread_id = self.thread_id.load(AtomicOrdering::SeqCst);
-            if thread_id != 0 {
-                let ok = unsafe { PostThreadMessageW(thread_id, WM_QUIT, 0, 0) };
-                if ok == 0 {
-                    tracing::warn!(
-                        "Failed to post WM_QUIT to cancelled Windows native hotkey hook thread: {}",
-                        unsafe { GetLastError() }
-                    );
-                }
-            }
-        }
-
-        fn is_cancelled(&self) -> bool {
-            self.cancelled.load(AtomicOrdering::SeqCst)
-        }
-    }
-
-    impl PlatformNativeMonitor {
-        pub fn start(matcher: ChordMatcher, handler: NativeHotkeyHandler) -> Result<Self, String> {
-            let (status_tx, status_rx) = mpsc::channel();
-            let startup = Arc::new(WindowsStartupState::new());
-            let thread_startup = Arc::clone(&startup);
-            let thread = thread::Builder::new()
-                .name("oratype-native-hotkey-win".to_string())
-                .spawn(move || run_keyboard_hook_loop(matcher, handler, thread_startup, status_tx))
-                .map_err(|error| {
-                    format!("Failed to spawn Windows native hotkey monitor thread: {error}")
-                })?;
-
-            match status_rx.recv_timeout(STARTUP_TIMEOUT) {
-                Ok(Ok(thread_id)) => Ok(Self {
-                    thread_id,
-                    thread: Some(thread),
-                }),
-                Ok(Err(error)) => {
-                    startup.cancel();
-                    let _ = thread.join();
-                    Err(error)
-                }
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    startup.cancel();
-                    let _ = thread.join();
-                    Err("Timed out starting Windows native hotkey hook after 3 seconds".to_string())
-                }
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    startup.cancel();
-                    let _ = thread.join();
-                    Err(
-                        "Windows native hotkey hook thread exited before startup completed"
-                            .to_string(),
-                    )
-                }
-            }
-        }
-
-        pub fn start_capture(_handler: ShortcutCaptureHandler) -> Result<Self, String> {
-            Err(
-                "Shortcut capture through the native listener is only supported on macOS"
-                    .to_string(),
-            )
-        }
-    }
-
-    impl Drop for PlatformNativeMonitor {
-        fn drop(&mut self) {
-            let ok = unsafe { PostThreadMessageW(self.thread_id, WM_QUIT, 0, 0) };
-            if ok == 0 {
-                tracing::warn!(
-                    "Failed to post WM_QUIT to Windows native hotkey hook thread: {}",
-                    unsafe { GetLastError() }
-                );
-            }
-            if let Some(thread) = self.thread.take() {
-                if thread.thread().id() != thread::current().id() && thread.join().is_err() {
-                    tracing::warn!("Windows native hotkey hook thread panicked during shutdown");
-                }
-            }
-        }
-    }
-
-    struct CallbackContext {
-        matcher: std::sync::Mutex<ChordMatcher>,
-        handler: NativeHotkeyHandler,
-        hook: std::sync::Mutex<Option<HHOOK>>,
-    }
-
-    unsafe impl Send for CallbackContext {}
-    unsafe impl Sync for CallbackContext {}
-
-    fn run_keyboard_hook_loop(
-        matcher: ChordMatcher,
-        handler: NativeHotkeyHandler,
-        startup: Arc<WindowsStartupState>,
-        status_tx: mpsc::Sender<Result<u32, String>>,
-    ) {
-        let thread_id = unsafe { GetCurrentThreadId() };
-
-        unsafe {
-            let mut message: MSG = std::mem::zeroed();
-            let _ = PeekMessageW(&mut message, ptr::null_mut(), 0, 0, PM_NOREMOVE);
-            startup.thread_id.store(thread_id, AtomicOrdering::SeqCst);
-
-            if startup.is_cancelled() {
-                let _ = status_tx.send(Err(
-                    "Windows native hotkey hook startup was cancelled before install".to_string(),
-                ));
-                return;
-            }
-
-            let context = Box::into_raw(Box::new(CallbackContext {
-                matcher: std::sync::Mutex::new(matcher),
-                handler,
-                hook: std::sync::Mutex::new(None),
-            }));
-            HOOK_CONTEXT.store(context, AtomicOrdering::SeqCst);
-
-            // Global low-level hooks should be installed with the current module handle.
-            let module = GetModuleHandleW(ptr::null());
-            if module.is_null() {
-                let error = GetLastError();
-                let _ = HOOK_CONTEXT.compare_exchange(
-                    context,
-                    ptr::null_mut(),
-                    AtomicOrdering::SeqCst,
-                    AtomicOrdering::SeqCst,
-                );
-                drop(Box::from_raw(context));
-                let _ = status_tx.send(Err(format!(
-                    "Failed to resolve Windows module handle for native hotkey hook: Win32 error {error}"
-                )));
-                return;
-            }
-
-            let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(low_level_keyboard_proc), module, 0);
-            if hook.is_null() {
-                let _ = HOOK_CONTEXT.compare_exchange(
-                    context,
-                    ptr::null_mut(),
-                    AtomicOrdering::SeqCst,
-                    AtomicOrdering::SeqCst,
-                );
-                drop(Box::from_raw(context));
-                let _ = status_tx.send(Err(format!(
-                    "Failed to install Windows native hotkey keyboard hook: Win32 error {}",
-                    GetLastError()
-                )));
-                return;
-            }
-            *(*context).hook.lock().unwrap_or_else(|e| e.into_inner()) = Some(hook);
-
-            if startup.is_cancelled() {
-                cleanup_context(context);
-                let _ = status_tx.send(Err(
-                    "Windows native hotkey hook startup was cancelled after install".to_string(),
-                ));
-                return;
-            }
-
-            if status_tx.send(Ok(thread_id)).is_err() || startup.is_cancelled() {
-                cleanup_context(context);
-                return;
-            }
-
-            loop {
-                let result = GetMessageW(&mut message, ptr::null_mut(), 0, 0);
-                if result <= 0 {
-                    break;
-                }
-                let _ = TranslateMessage(&message);
-                let _ = DispatchMessageW(&message);
-            }
-
-            cleanup_context(context);
-        }
-    }
-
-    unsafe fn cleanup_context(context: *mut CallbackContext) {
-        if let Some(hook) = (*context)
-            .hook
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
-        {
-            if UnhookWindowsHookEx(hook) == 0 {
-                tracing::warn!(
-                    "Failed to unhook Windows native hotkey keyboard hook: {}",
-                    GetLastError()
-                );
-            }
-        }
-        let _ = HOOK_CONTEXT.compare_exchange(
-            context,
-            ptr::null_mut(),
-            AtomicOrdering::SeqCst,
-            AtomicOrdering::SeqCst,
-        );
-        drop(Box::from_raw(context));
-    }
-
-    unsafe extern "system" fn low_level_keyboard_proc(
-        code: i32,
-        wparam: WPARAM,
-        lparam: LPARAM,
-    ) -> LRESULT {
-        if code == HC_ACTION as i32 && lparam != 0 {
-            let keyboard = *(lparam as *const KBDLLHOOKSTRUCT);
-            let injected = (keyboard.flags & LLKHF_INJECTED) != 0;
-            if (!injected || accept_synthetic_events())
-                && dispatch_keyboard_event(keyboard.vkCode, wparam)
-            {
-                return 1;
-            }
-        }
-
-        CallNextHookEx(ptr::null_mut(), code, wparam, lparam)
-    }
-
-    fn dispatch_keyboard_event(vk_code: u32, message: WPARAM) -> bool {
-        let pressed = match message {
-            WM_KEYDOWN | WM_SYSKEYDOWN => true,
-            WM_KEYUP | WM_SYSKEYUP => false,
-            _ => return false,
-        };
-        let class = match vk_code {
-            VK_RMENU => KeyClass::Standalone,
-            VK_SPACE | VK_LSHIFT => KeyClass::Typing,
-            _ => return false,
-        };
-
-        let context = unsafe { callback_context() };
-        let Some(context) = context else {
-            return false;
-        };
-
-        let mut events = Vec::new();
-        let swallow = context
-            .matcher
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .handle(
-                KeyInput {
-                    code: vk_code as u16,
-                    pressed,
-                    autorepeat: false,
-                    class,
-                },
-                &mut events,
-            );
-        for event in events {
-            (context.handler.as_ref())(event);
-        }
-        swallow
-    }
-
-    unsafe fn callback_context<'a>() -> Option<&'a CallbackContext> {
-        let ptr = HOOK_CONTEXT.load(AtomicOrdering::SeqCst);
-        if ptr.is_null() {
-            None
-        } else {
-            Some(&*ptr)
-        }
-    }
-
-    fn accept_synthetic_events() -> bool {
-        std::env::var(ACCEPT_SYNTHETIC_EVENTS_ENV).ok().as_deref() == Some("1")
     }
 }
 
@@ -1010,7 +947,7 @@ mod platform {
 
         pub fn start_capture(_handler: ShortcutCaptureHandler) -> Result<Self, String> {
             Err(
-                "Shortcut capture through the native listener is only supported on macOS"
+                "Shortcut capture through the native listener is unavailable on this platform"
                     .to_string(),
             )
         }
@@ -1038,6 +975,7 @@ mod tests {
             role,
             index: 0,
             chord: NativeChord::new(keys.iter().copied()).unwrap(),
+            release_on_key_up: false,
         }
     }
 
@@ -1091,6 +1029,106 @@ mod tests {
         )
     }
 
+    #[test]
+    fn fresh_first_key_stops_only_the_ordered_toggle_that_started() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        for role in [
+            HotkeyRole::Dictation,
+            HotkeyRole::TranslateSelection,
+            HotkeyRole::Ask,
+        ] {
+            for (first, second) in [(0x23, 0xa0), (0xa0, 0x23)] {
+                for (up1, up2) in [(first, second), (second, first)] {
+                    let mut ordered = binding(role, &[first, second]);
+                    ordered.chord = NativeChord::ordered(vec![first, second], false).unwrap();
+                    ordered.release_on_key_up = true;
+                    let mut single = binding(HotkeyRole::Dictation, &[first]);
+                    single.release_on_key_up = true;
+                    let recording = Arc::new(AtomicBool::new(false));
+                    let active = recording.clone();
+                    let mut matcher = ChordMatcher::new(vec![single, ordered]).with_recording_gate(
+                        Arc::new(move |r| r == role && active.load(Ordering::SeqCst)),
+                    );
+                    let mut events = Vec::new();
+                    for edge in [down(first), down(second), repeat(second)] {
+                        matcher.handle(edge, &mut events);
+                    }
+                    assert!(events.is_empty());
+                    matcher.handle(up(up1), &mut events);
+                    assert_eq!(events.len(), 2);
+                    assert!(events.iter().all(|e| e.role == role && !e.stop_only));
+                    recording.store(true, Ordering::SeqCst);
+                    events.clear();
+                    for edge in [up(up2), down(first), repeat(first)] {
+                        matcher.handle(edge, &mut events);
+                    }
+                    assert!(events.is_empty());
+                    matcher.handle(up(first), &mut events);
+                    assert_eq!(events.len(), 1);
+                    assert!(events[0].stop_only && events[0].role == role);
+                    recording.store(false, Ordering::SeqCst);
+                    events.clear();
+                    for edge in [down(first), up(first)] {
+                        matcher.handle(edge, &mut events);
+                    }
+                    assert_eq!(events.len(), 2);
+                    assert!(events
+                        .iter()
+                        .all(|e| e.role == HotkeyRole::Dictation && !e.stop_only));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn windows_translate_cycle_preserves_first_key_stop_and_ignores_shift_used_with_another_key() {
+        let mut translate = binding(HotkeyRole::TranslateSelection, &[END, RIGHT_SHIFT]);
+        translate.chord = NativeChord::ordered(vec![END, RIGHT_SHIFT], false).unwrap();
+        translate.release_on_key_up = true;
+        let mut switch = binding(HotkeyRole::SwitchLanguage, &[RIGHT_SHIFT]);
+        switch.release_on_key_up = true;
+        let armed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let switch_gate = armed.clone();
+        let recording = armed.clone();
+        let mut matcher = ChordMatcher::new(vec![translate, switch])
+            .with_switch_gate(Arc::new(move || {
+                switch_gate.load(std::sync::atomic::Ordering::SeqCst)
+            }))
+            .with_recording_gate(Arc::new(move |_| {
+                recording.load(std::sync::atomic::Ordering::SeqCst)
+            }));
+        let (start, _) = run(&mut matcher, &[down(END), down(RIGHT_SHIFT), up(END)]);
+        assert_eq!(
+            start,
+            [
+                (HotkeyRole::TranslateSelection, Pressed),
+                (HotkeyRole::TranslateSelection, Released)
+            ]
+        );
+        set(&armed, true);
+        assert!(run(&mut matcher, &[up(RIGHT_SHIFT)]).0.is_empty());
+        assert!(run(
+            &mut matcher,
+            &[down(RIGHT_SHIFT), down(T), up(T), up(RIGHT_SHIFT)]
+        )
+        .0
+        .is_empty());
+        assert_eq!(
+            run(
+                &mut matcher,
+                &[down(RIGHT_SHIFT), repeat(RIGHT_SHIFT), up(RIGHT_SHIFT)]
+            )
+            .0,
+            SWITCH
+        );
+        let mut events = Vec::new();
+        matcher.handle(down(END), &mut events);
+        assert!(events.is_empty());
+        matcher.handle(up(END), &mut events);
+        assert_eq!(events.len(), 1);
+        assert!(events[0].stop_only && events[0].role == HotkeyRole::TranslateSelection);
+    }
+
     /// The user's real bindings: Dictate `End`, Ask `End + Right Control`, Translate
     /// `End + Right Shift`.
     fn user_matcher() -> ChordMatcher {
@@ -1102,6 +1140,49 @@ mod tests {
     }
 
     use ShortcutState::{Pressed, Released};
+
+    #[test]
+    fn windows_ordered_toggle_prefers_the_full_chord_and_fires_once_on_release() {
+        let end = native_keys::WIN_VK_END;
+        let shift = 0xA0;
+        let native = |role, keys| NativeHotkeyBinding {
+            role,
+            index: 0,
+            chord: NativeChord::ordered(keys, false).unwrap(),
+            release_on_key_up: true,
+        };
+        let bindings = vec![
+            native(HotkeyRole::Dictation, vec![end]),
+            native(HotkeyRole::TranslateSelection, vec![end, shift]),
+            native(HotkeyRole::Ask, vec![shift, end]),
+        ];
+        for (first, second, role) in [
+            (end, shift, HotkeyRole::TranslateSelection),
+            (shift, end, HotkeyRole::Ask),
+        ] {
+            for (first_up, second_up) in [(first, second), (second, first)] {
+                let mut matcher = ChordMatcher::new(bindings.clone());
+                let (pressed, _) = run(
+                    &mut matcher,
+                    &[down(first), repeat(first), down(second), repeat(second)],
+                );
+                assert!(pressed.is_empty());
+                assert_eq!(
+                    run(&mut matcher, &[up(first_up), up(second_up)]).0,
+                    vec![(role, Pressed), (role, Released)],
+                );
+            }
+        }
+        let mut matcher = ChordMatcher::new(bindings);
+        assert!(run(&mut matcher, &[down(end), repeat(end)]).0.is_empty());
+        assert_eq!(
+            run(&mut matcher, &[up(end)]).0,
+            vec![
+                (HotkeyRole::Dictation, Pressed),
+                (HotkeyRole::Dictation, Released)
+            ]
+        );
+    }
 
     #[test]
     fn repeated_press_edges_fire_once() {
@@ -1133,7 +1214,14 @@ mod tests {
         let handler: NativeHotkeyHandler = Arc::new(|_| {});
 
         assert!(runtime
-            .install(Vec::new(), Arc::new(|| false), None, None, None, handler)
+            .install(
+                ChordMatcher::new(Vec::new()),
+                Arc::new(|| false),
+                None,
+                None,
+                None,
+                handler
+            )
             .is_ok());
     }
 
@@ -1320,6 +1408,7 @@ mod tests {
                 role: registered.role,
                 index: registered.index,
                 chord: registered.chord.clone(),
+                release_on_key_up: false,
             })
             .collect();
         let armed = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -1736,7 +1825,7 @@ mod tests {
     fn typed_keystrokes_are_flagged_for_typing_speed() {
         // Plan `typing-speed-and-nudge`: a letter reaching the app counts; the swallowed End
         // (Dictate), a shortcut with Command, and anything while capturing do not.
-        let mut logic = TapLogic::Hotkeys(user_matcher());
+        let mut logic = TapLogic::Hotkeys(Box::new(user_matcher()));
         assert!(
             logic
                 .process_mac_event(mac(MacEventKind::KeyDown, 0, 0))
@@ -1767,10 +1856,10 @@ mod tests {
     fn own_copy_keystroke_does_not_fire_a_bare_command_shortcut() {
         // Plan `own-keystrokes`: Dictate on bare Left Command, and OraType sends ⌘C through
         // System Events: Command down, C down and up, Command up.
-        let mut logic = TapLogic::Hotkeys(ChordMatcher::new(vec![binding(
+        let mut logic = TapLogic::Hotkeys(Box::new(ChordMatcher::new(vec![binding(
             HotkeyRole::Dictation,
             &[LEFT_COMMAND],
-        )]));
+        )])));
         let cmd = native_keys::FLAG_DEVICE_LEFT_COMMAND | 0x0010_0000;
         let copy = [
             mac(MacEventKind::FlagsChanged, LEFT_COMMAND, cmd),
@@ -1788,10 +1877,10 @@ mod tests {
         assert_eq!(press.hotkey_events.len(), 1);
         assert_eq!(press.hotkey_events[0].state, Pressed);
         // Without the mark, the same ⌘C fires it (what happened before).
-        let mut unmarked = TapLogic::Hotkeys(ChordMatcher::new(vec![binding(
+        let mut unmarked = TapLogic::Hotkeys(Box::new(ChordMatcher::new(vec![binding(
             HotkeyRole::Dictation,
             &[LEFT_COMMAND],
-        )]));
+        )])));
         let fired = unmarked.process_mac_event(copy[0]);
         assert_eq!(fired.hotkey_events.len(), 1);
     }
@@ -1800,10 +1889,10 @@ mod tests {
     fn a_release_during_an_own_keystroke_still_counts() {
         // The user lets go of End (hold to talk) while OraType sends ⌘C: the release is not
         // lost.
-        let mut logic = TapLogic::Hotkeys(ChordMatcher::new(vec![binding(
+        let mut logic = TapLogic::Hotkeys(Box::new(ChordMatcher::new(vec![binding(
             HotkeyRole::Dictation,
             &[END],
-        )]));
+        )])));
         let down = logic.process_mac_event(mac(MacEventKind::KeyDown, END, 0));
         assert_eq!(down.hotkey_events[0].state, Pressed);
         let up = logic.process_mac_event_during(mac(MacEventKind::KeyUp, END, 0), true);
@@ -1823,8 +1912,59 @@ mod tests {
     }
 
     #[test]
+    fn windows_capture_records_chords_and_cancels_on_escape() {
+        let mut capture = CaptureState::default();
+        let vk_end = native_keys::windows_key_by_name("End").unwrap().code;
+        let vk_rshift = native_keys::windows_key_by_name("RightShift").unwrap().code;
+
+        let (ev, swallow) = capture.handle_windows(KeyInput {
+            code: vk_end,
+            pressed: true,
+            autorepeat: false,
+            class: KeyClass::Standalone,
+        });
+        assert!(swallow);
+        assert_eq!(ev.unwrap().held, vec!["End"]);
+
+        let (ev, swallow) = capture.handle_windows(KeyInput {
+            code: vk_rshift,
+            pressed: true,
+            autorepeat: false,
+            class: KeyClass::Modifier,
+        });
+        assert!(!swallow);
+        assert_eq!(ev.unwrap().held, vec!["End", "RightShift"]);
+
+        capture.handle_windows(KeyInput {
+            code: vk_rshift,
+            pressed: false,
+            autorepeat: false,
+            class: KeyClass::Modifier,
+        });
+        let (ev, _) = capture.handle_windows(KeyInput {
+            code: vk_end,
+            pressed: false,
+            autorepeat: false,
+            class: KeyClass::Standalone,
+        });
+        let done = ev.unwrap();
+        assert!(done.finished);
+        assert_eq!(done.held, vec!["End", "RightShift"]);
+
+        let mut cancelled = CaptureState::default();
+        let (ev, swallow) = cancelled.handle_windows(KeyInput {
+            code: native_keys::WIN_VK_ESCAPE,
+            pressed: true,
+            autorepeat: false,
+            class: KeyClass::Typing,
+        });
+        assert!(swallow);
+        assert!(ev.unwrap().cancelled);
+    }
+
+    #[test]
     fn mac_events_drive_the_users_bindings() {
-        let mut logic = TapLogic::Hotkeys(user_matcher());
+        let mut logic = TapLogic::Hotkeys(Box::new(user_matcher()));
         let rc = native_keys::FLAG_DEVICE_RIGHT_CONTROL;
         let end_down = logic.process_mac_event(mac(MacEventKind::KeyDown, END, 0));
         assert!(end_down.swallow);
@@ -1842,7 +1982,7 @@ mod tests {
 
     #[test]
     fn mac_key_event_picks_up_modifier_held_before_the_tap_started() {
-        let mut logic = TapLogic::Hotkeys(user_matcher());
+        let mut logic = TapLogic::Hotkeys(Box::new(user_matcher()));
         let output = logic.process_mac_event(mac(
             MacEventKind::KeyDown,
             END,
@@ -1854,7 +1994,7 @@ mod tests {
 
     #[test]
     fn mac_flags_changed_drops_a_modifier_whose_release_was_missed() {
-        let mut logic = TapLogic::Hotkeys(user_matcher());
+        let mut logic = TapLogic::Hotkeys(Box::new(user_matcher()));
         let rs = native_keys::FLAG_DEVICE_RIGHT_SHIFT;
         let rc = native_keys::FLAG_DEVICE_RIGHT_CONTROL;
         logic.process_mac_event(mac(MacEventKind::FlagsChanged, RIGHT_SHIFT, rs));
@@ -2078,7 +2218,7 @@ mod tests {
     #[test]
     fn mac_escape_is_swallowed_only_during_a_run_and_capture_keeps_its_meaning() {
         let (matcher, active) = cancel_matcher();
-        let mut logic = TapLogic::Hotkeys(matcher);
+        let mut logic = TapLogic::Hotkeys(Box::new(matcher));
         let idle = logic.process_mac_event(mac(MacEventKind::KeyDown, ESCAPE, 0));
         assert!(!idle.swallow);
         assert!(idle.hotkey_events.is_empty());

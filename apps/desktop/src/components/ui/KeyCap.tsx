@@ -42,7 +42,7 @@ interface KeyCapsProps {
    * How caps are joined: nothing (the caller lays them out, for example with a flex gap), or
    * " + " as text between them (inside a sentence).
    */
-  joiner?: 'none' | 'plus'
+  joiner?: 'none' | 'plus' | 'arrow'
 }
 
 /** Several key caps in a row, for a binding or a group of keys in a sentence. */
@@ -52,6 +52,7 @@ export function KeyCaps({ keys, className, joiner = 'none' }: KeyCapsProps) {
       {keys.map((key, index) => (
         <Fragment key={`${key}-${index}`}>
           {joiner === 'plus' && index > 0 && ' + '}
+          {joiner === 'arrow' && index > 0 && ' → '}
           <KeyCap name={key} className={className} />
         </Fragment>
       ))}

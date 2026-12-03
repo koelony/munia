@@ -200,6 +200,137 @@ pub fn take_observation(
     }
 }
 
+pub fn is_own_overlay_hwnd(hwnd: isize) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        win::is_tracked_hwnd(hwnd)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = hwnd;
+        false
+    }
+}
+
+/// The capsule's transient error is rendered by the webview, so its visibility is
+/// published separately from the backend-owned Ask and result cards.
+#[cfg(target_os = "windows")]
+#[derive(Default)]
+pub(crate) struct CapsuleErrorVisibility(std::sync::atomic::AtomicBool);
+
+pub(crate) fn capsule_error_visible(app: &tauri::AppHandle) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        use std::sync::atomic::Ordering;
+        use tauri::Manager;
+        app.try_state::<CapsuleErrorVisibility>()
+            .is_some_and(|error| error.0.load(Ordering::Acquire))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = app;
+        false
+    }
+}
+
+#[tauri::command]
+pub fn set_capsule_error_visible(window: tauri::WebviewWindow, visible: bool) {
+    #[cfg(target_os = "windows")]
+    {
+        use std::sync::atomic::Ordering;
+        use tauri::Manager;
+        if window.label() == "capsule" {
+            window
+                .state::<CapsuleErrorVisibility>()
+                .0
+                .store(visible, Ordering::Release);
+            refresh_escape_reservation(&window);
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = (window, visible);
+}
+
+pub(crate) fn dismiss_capsule_error(app: &tauri::AppHandle) {
+    #[cfg(target_os = "windows")]
+    {
+        use std::sync::atomic::Ordering;
+        use tauri::{Emitter, Manager};
+        if let Some(window) = app.get_webview_window("capsule") {
+            if window
+                .state::<CapsuleErrorVisibility>()
+                .0
+                .swap(false, Ordering::AcqRel)
+            {
+                refresh_escape_reservation(&window);
+                let _ = app.emit_to("capsule", "capsule:dismiss_error", ());
+            }
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = app;
+}
+
+#[cfg(target_os = "windows")]
+fn refresh_escape_reservation(window: &tauri::WebviewWindow) {
+    use tauri::Manager;
+    if let Some(runtime) = window.try_state::<crate::hotkey::NativeHotkeyRuntime>() {
+        runtime.refresh_navigation_prefixes();
+    }
+}
+
+/// Shows or hides an overlay window (`capsule` / `ask`) without ever activating it on Windows
+/// (`SW_SHOWNOACTIVATE` + `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`), avoiding `tao::Window::show()`'s
+/// `SW_SHOW` activation that steals foreground from the user's target text field.
+pub fn set_visible_no_activate(window: &tauri::WebviewWindow, visible: bool) {
+    #[cfg(target_os = "windows")]
+    {
+        let target = window.clone();
+        let label = window.label().to_string();
+        let job = move || {
+            if let Ok(hwnd) = target.hwnd() {
+                unsafe { win::set_visible_no_activate(hwnd.0, &label, visible) };
+                refresh_escape_reservation(&target);
+            }
+        };
+        let already_on_window_thread = window
+            .hwnd()
+            .is_ok_and(|hwnd| unsafe { win::is_window_thread(hwnd.0) });
+        if already_on_window_thread {
+            job();
+        } else if let Err(error) = window.run_on_main_thread(job) {
+            tracing::warn!("Windows overlay set_visible_no_activate dispatch failed: {error}");
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = if visible {
+            window.show()
+        } else {
+            window.hide()
+        };
+    }
+}
+
+/// Tauri command used by the frontend overlay (`capsule` / `ask`) so showing or hiding the
+/// overlay on Windows uses `SW_SHOWNOACTIVATE` instead of Tauri/Tao's activating `win.show()`.
+#[tauri::command]
+pub fn set_overlay_visible(
+    app: tauri::AppHandle,
+    label: String,
+    visible: bool,
+) -> Result<(), String> {
+    use tauri::Manager;
+    if !matches!(label.as_str(), "capsule" | "ask") {
+        return Err(format!("Unsupported overlay label: {label}"));
+    }
+    let window = app
+        .get_webview_window(&label)
+        .ok_or_else(|| format!("Overlay window '{label}' is not available"))?;
+    set_visible_no_activate(&window, visible);
+    Ok(())
+}
+
 /// Makes `window` able to show over full-screen apps (see the module docs). Safe to call again:
 /// it is idempotent. Runs on the main thread (AppKit requires it). Does nothing off macOS.
 pub fn make_overlay(window: &tauri::WebviewWindow) {
@@ -218,7 +349,20 @@ pub fn make_overlay(window: &tauri::WebviewWindow) {
             tracing::warn!("Overlay window setup was not scheduled: {error}");
         }
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        let target = window.clone();
+        let label = window.label().to_string();
+        let result = window.run_on_main_thread(move || {
+            if let Ok(hwnd) = target.hwnd() {
+                unsafe { win::apply(hwnd.0, &label) };
+            }
+        });
+        if let Err(error) = result {
+            tracing::warn!("Windows overlay window setup was not scheduled: {error}");
+        }
+    }
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     let _ = window;
 }
 
@@ -237,8 +381,47 @@ pub fn set_frame(window: &tauri::WebviewWindow, x: f64, y: f64, width: f64, heig
                 return;
             }
         }
+        #[cfg(target_os = "windows")]
+        if let (Ok(hwnd), Ok(scale)) = (target.hwnd(), target.scale_factor()) {
+            if unsafe { win::set_frame(hwnd.0, x, y, width, height, scale) } {
+                return;
+            }
+        }
         let _ = target.set_size(tauri::LogicalSize::new(width, height));
         let _ = target.set_position(tauri::LogicalPosition::new(x, y));
+    });
+}
+
+// On Windows, toggling ignore-cursor-events also toggles WS_EX_LAYERED. That can make
+// WebView2's transparent composition window blank when the pointer leaves the panel.
+#[cfg(target_os = "windows")]
+pub(crate) fn restrict_window_region(window: &tauri::WebviewWindow, rect: Option<[f64; 4]>) {
+    use std::ptr::null_mut;
+    use windows_sys::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn};
+
+    let target = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let Ok(hwnd) = target.hwnd() else { return };
+        let Some([x, y, width, height]) = rect else {
+            unsafe { SetWindowRgn(hwnd.0, null_mut(), 1) };
+            return;
+        };
+        let Ok(scale) = target.scale_factor() else {
+            return;
+        };
+        // Keep a small allowance for rounding at the glass border while following the CSS shell.
+        let left = ((x - 2.0) * scale).floor() as i32;
+        let top = ((y - 2.0) * scale).floor() as i32;
+        let right = ((x + width + 2.0) * scale).ceil() as i32;
+        let bottom = ((y + height + 2.0) * scale).ceil() as i32;
+        let corner = (32.0 * scale).round() as i32;
+        unsafe {
+            let region = CreateRoundRectRgn(left, top, right, bottom, corner, corner);
+            // SetWindowRgn takes ownership only on success.
+            if !region.is_null() && SetWindowRgn(hwnd.0, region, 1) == 0 {
+                DeleteObject(region);
+            }
+        }
     });
 }
 
@@ -286,7 +469,30 @@ pub fn set_key(window: &tauri::WebviewWindow, key: bool) -> bool {
             .recv_timeout(std::time::Duration::from_millis(500))
             .unwrap_or(false)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        let Ok(hwnd) = window.hwnd() else {
+            return false;
+        };
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let target = window.clone();
+        let job = move || {
+            let result = target
+                .hwnd()
+                .map(|hwnd| unsafe { win::set_key(hwnd.0, key) })
+                .unwrap_or(false);
+            let _ = sender.send(result);
+        };
+        if unsafe { win::is_window_thread(hwnd.0) } {
+            job();
+        } else if window.run_on_main_thread(job).is_err() {
+            return false;
+        }
+        receiver
+            .recv_timeout(std::time::Duration::from_millis(500))
+            .unwrap_or(false)
+    }
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     {
         let _ = (window, key);
         false
@@ -308,6 +514,166 @@ pub fn clear_web_hover(window: &tauri::WebviewWindow) {
     }
     #[cfg(not(target_os = "macos"))]
     let _ = window;
+}
+
+#[cfg(target_os = "windows")]
+mod win {
+    use std::ptr;
+    use std::sync::Mutex;
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongPtrW, GetWindowThreadProcessId, SetForegroundWindow, SetWindowLongPtrW,
+        SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW,
+    };
+
+    static TRACKED_OVERLAY_HWNDS: Mutex<Vec<isize>> = Mutex::new(Vec::new());
+
+    fn track_hwnd(hwnd: HWND) {
+        let raw = hwnd as isize;
+        if raw == 0 {
+            return;
+        }
+        let mut list = TRACKED_OVERLAY_HWNDS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if !list.contains(&raw) {
+            list.push(raw);
+        }
+    }
+
+    pub(super) fn is_tracked_hwnd(hwnd: isize) -> bool {
+        hwnd != 0
+            && TRACKED_OVERLAY_HWNDS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .contains(&hwnd)
+    }
+
+    pub(super) unsafe fn is_window_thread(hwnd: HWND) -> bool {
+        if hwnd.is_null() {
+            return false;
+        }
+        GetWindowThreadProcessId(hwnd, ptr::null_mut()) == GetCurrentThreadId()
+    }
+
+    fn ensure_no_activate_styles(hwnd: HWND) {
+        let ex_style = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+        let next = ex_style | (WS_EX_NOACTIVATE as isize) | (WS_EX_TOOLWINDOW as isize);
+        if next != ex_style {
+            unsafe {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next);
+            }
+        }
+    }
+
+    /// Configures a Windows overlay window with `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` and
+    /// `HWND_TOPMOST` so hovering/showing never steals focus from the user's target app.
+    pub(super) unsafe fn apply(hwnd: HWND, label: &str) {
+        if hwnd.is_null() {
+            return;
+        }
+        track_hwnd(hwnd);
+        ensure_no_activate_styles(hwnd);
+        let _ = SetWindowPos(
+            hwnd,
+            HWND_TOPMOST,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
+        // TODO(windows): exclusive Direct3D/Vulkan fullscreen games sit above `HWND_TOPMOST`; verify borderless-fullscreen overlays and taskbar z-order on Windows 10/11.
+        tracing::debug!("Overlay window {label}: Windows WS_EX_NOACTIVATE | HWND_TOPMOST applied");
+    }
+
+    /// Shows (`SW_SHOWNOACTIVATE`) or hides (`SW_HIDE`) a Windows overlay without activating it.
+    pub(super) unsafe fn set_visible_no_activate(hwnd: HWND, label: &str, visible: bool) {
+        if hwnd.is_null() {
+            return;
+        }
+        track_hwnd(hwnd);
+        ensure_no_activate_styles(hwnd);
+        if visible {
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            let _ = SetWindowPos(
+                hwnd,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+            tracing::debug!("Overlay window {label}: shown with SW_SHOWNOACTIVATE");
+        } else {
+            let _ = ShowWindow(hwnd, SW_HIDE);
+            tracing::debug!("Overlay window {label}: hidden");
+        }
+    }
+
+    /// Atomic `SetWindowPos` move+resize without Z-order change or activation.
+    // TODO(windows): convert global logical coordinates per target monitor (`MonitorFromPoint` + `GetMonitorInfoW` `rcWork`) for mixed-DPI multi-monitor setups.
+    pub(super) unsafe fn set_frame(
+        hwnd: HWND,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        scale_factor: f64,
+    ) -> bool {
+        if hwnd.is_null() || !scale_factor.is_finite() || scale_factor <= 0.0 {
+            return false;
+        }
+        let px = (x * scale_factor).round() as i32;
+        let py = (y * scale_factor).round() as i32;
+        let pw = (width * scale_factor).round().max(1.0) as i32;
+        let ph = (height * scale_factor).round().max(1.0) as i32;
+        SetWindowPos(
+            hwnd,
+            ptr::null_mut(),
+            px,
+            py,
+            pw,
+            ph,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        ) != 0
+    }
+
+    /// Temporarily allows/disallows keyboard activation on the Ask panel (`set_key`).
+    // TODO(windows): snapshot the prior foreground `HWND` (`GetForegroundWindow`) before `set_key(..., true)` and restore it on `set_key(..., false)` for seamless Ctrl+C/Esc focus handback.
+    pub(super) unsafe fn set_key(hwnd: HWND, key: bool) -> bool {
+        if hwnd.is_null() {
+            return false;
+        }
+        let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let no_activate = WS_EX_NOACTIVATE as isize;
+        let next = if key {
+            ex_style & !no_activate
+        } else {
+            ex_style | no_activate
+        };
+        if next != ex_style {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next);
+            let _ = SetWindowPos(
+                hwnd,
+                ptr::null_mut(),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
+        if key {
+            SetForegroundWindow(hwnd) != 0
+        } else {
+            true
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]

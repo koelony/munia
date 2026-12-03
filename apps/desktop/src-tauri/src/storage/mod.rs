@@ -66,6 +66,9 @@ pub struct SystemSceneOverride {
 pub struct ShortcutBinding {
     pub primary: String,
     pub modifiers: Vec<String>,
+    /// Press order of shortcuts recorded with overlapping keys on Windows.
+    #[serde(rename = "pressOrder", skip_serializing_if = "Vec::is_empty")]
+    pub press_order: Vec<String>,
 }
 
 impl Default for ShortcutBinding {
@@ -73,6 +76,7 @@ impl Default for ShortcutBinding {
         binding_from_hotkey_string(default_dictation_hotkey()).unwrap_or_else(|| Self {
             primary: "/".to_string(),
             modifiers: vec!["Ctrl".to_string()],
+            press_order: Vec::new(),
         })
     }
 }
@@ -111,6 +115,28 @@ impl ShortcutBinding {
         }
 
         modifiers.sort_by_key(|modifier| hotkey_modifier_rank(modifier));
+        if !self.press_order.is_empty() {
+            let keys: Vec<_> = modifiers.iter().chain(std::iter::once(&primary)).collect();
+            if self.press_order.len() < 2 || self.press_order.len() != keys.len() {
+                return false;
+            }
+            let mut ordered = Vec::with_capacity(keys.len());
+            for key in &self.press_order {
+                let Some(canonical) = keys.iter().find(|canonical| {
+                    canonical.eq_ignore_ascii_case(key)
+                        || normalize_hotkey_modifier(canonical)
+                            .zip(normalize_hotkey_modifier(key))
+                            .is_some_and(|(a, b)| a.0 == b.0)
+                }) else {
+                    return false;
+                };
+                if ordered.contains(canonical) {
+                    return false;
+                }
+                ordered.push(*canonical);
+            }
+            self.press_order = ordered.into_iter().cloned().collect();
+        }
         self.primary = primary;
         self.modifiers = modifiers;
         true
@@ -251,6 +277,18 @@ fn normalize_binding_list(bindings: &mut Vec<ShortcutBinding>) {
 /// `{modifiers: ["End"], primary: "RightShift"}` and `{modifiers: ["RightShift"],
 /// primary: "End"}` are the same shortcut.
 pub(crate) fn shortcut_binding_identity(binding: &ShortcutBinding) -> String {
+    if !binding.press_order.is_empty() {
+        let keys: Vec<_> = binding
+            .press_order
+            .iter()
+            .map(|key| match key.as_str() {
+                "Option" | "Alt" => "Alt",
+                "Command" | "Super" => "Super",
+                value => value,
+            })
+            .collect();
+        return keys.join(">");
+    }
     let mut parts: Vec<&str> = binding
         .modifiers
         .iter()
@@ -1147,6 +1185,10 @@ pub struct AppConfig {
     pub restore_clipboard_after_paste: bool,
     pub paste_shortcut: String,
     pub windows_sendinput_newline_mode: String,
+    /// One-time migration flag so Windows defaults to `clipboard` + `clipboardPaste` even for
+    /// configs created before v3 (without overriding explicit user changes made afterwards).
+    #[serde(default)]
+    pub windows_paste_default_migrated: bool,
     pub streaming_insert_enabled: bool,
     /// Plan `cursor-context`: Dictate sends the text before the cursor to polish as context.
     /// Off by default: it sends what the field holds to the AI on every dictation.
@@ -1203,6 +1245,37 @@ pub struct AppConfig {
     /// language, so a dictation in another language does not make it read its instructions
     /// again. On by default; each extra slot costs about 1–2 GB of memory.
     pub builtin_ai_language_slots: bool,
+    /// Backend preference for Built-in AI (`llama-server`): `"auto"`, `"cpu"`, or a specific
+    /// device id like `"Vulkan0"`.
+    #[serde(default = "default_builtin_backend")]
+    pub builtin_ai_backend: String,
+    /// Backend preference for Built-in Speech (`whisper.cpp` and `llama-server` Qwen3-ASR):
+    /// `"auto"`, `"cpu"`, or a specific device id like `"Vulkan0"`.
+    #[serde(default = "default_builtin_backend")]
+    pub builtin_speech_backend: String,
+}
+
+fn default_builtin_backend() -> String {
+    "auto".to_string()
+}
+
+pub fn normalize_builtin_backend(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("auto") {
+        return "auto".to_string();
+    }
+    if trimmed.eq_ignore_ascii_case("cpu") {
+        return "cpu".to_string();
+    }
+    if trimmed.len() <= 32
+        && trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ':'))
+    {
+        trimmed.to_string()
+    } else {
+        "auto".to_string()
+    }
 }
 
 impl Default for AppConfig {
@@ -1229,11 +1302,20 @@ impl Default for AppConfig {
             ask_hotkey: default_ask_hotkey().to_string(),
             hotkey_mode: default_dictation_hotkey_mode().to_string(),
             hotkeys: HotkeyConfig::default(),
-            output_mode: "keyboard".to_string(),
-            insertion_strategy: "auto".to_string(),
+            output_mode: if cfg!(target_os = "windows") {
+                "clipboard".to_string()
+            } else {
+                "keyboard".to_string()
+            },
+            insertion_strategy: if cfg!(target_os = "windows") {
+                "clipboardPaste".to_string()
+            } else {
+                "auto".to_string()
+            },
             restore_clipboard_after_paste: true,
             paste_shortcut: "ctrlV".to_string(),
             windows_sendinput_newline_mode: "enter".to_string(),
+            windows_paste_default_migrated: cfg!(target_os = "windows"),
             streaming_insert_enabled: false,
             cursor_context_enabled: false,
             theme: "system".to_string(),
@@ -1259,6 +1341,8 @@ impl Default for AppConfig {
             dismissed_language_setup: None,
             hands_free: crate::hands_free::HandsFreeConfig::default(),
             builtin_ai_language_slots: true,
+            builtin_ai_backend: default_builtin_backend(),
+            builtin_speech_backend: default_builtin_backend(),
         }
     }
 }
@@ -1268,6 +1352,8 @@ impl AppConfig {
     pub fn new_install_default() -> Self {
         let translation = TranslationConfig::from_legacy("zh-Hant-HK");
         Self {
+            // A fresh Windows portable build keeps start at login opt-in.
+            auto_start: !cfg!(target_os = "windows"),
             target_lang: translation.active_target.clone(),
             translation,
             ..Self::default()
@@ -1790,6 +1876,8 @@ impl AppConfig {
         self.normalize_hotkey_settings();
         self.recompute_recording_limit_mirror();
         self.input_device = self.input_device.trim().to_string();
+        self.builtin_ai_backend = normalize_builtin_backend(&self.builtin_ai_backend);
+        self.builtin_speech_backend = normalize_builtin_backend(&self.builtin_speech_backend);
         self.web_search.normalize();
         self.normalize_your_languages();
     }
@@ -1904,6 +1992,13 @@ impl AppConfig {
         ) {
             self.insertion_strategy = "auto".to_string();
         }
+
+        #[cfg(target_os = "windows")]
+        apply_windows_paste_default_migration(
+            &mut self.output_mode,
+            &mut self.insertion_strategy,
+            &mut self.windows_paste_default_migrated,
+        );
 
         self.output_mode =
             legacy_output_mode_for_insertion_strategy(&self.insertion_strategy).to_string();
@@ -2106,7 +2201,11 @@ fn binding_from_hotkey_string(value: &str) -> Option<ShortcutBinding> {
     }
 
     modifiers.sort_by_key(|modifier| hotkey_modifier_rank(modifier));
-    Some(ShortcutBinding { primary, modifiers })
+    Some(ShortcutBinding {
+        primary,
+        modifiers,
+        press_order: Vec::new(),
+    })
 }
 
 fn normalize_optional_binding(binding: &mut Option<ShortcutBinding>) {
@@ -2276,6 +2375,20 @@ fn normalize_hotkey_primary(value: &str) -> Option<String> {
     };
 
     Some(normalized)
+}
+
+pub fn apply_windows_paste_default_migration(
+    output_mode: &mut String,
+    insertion_strategy: &mut String,
+    migrated: &mut bool,
+) {
+    if !*migrated {
+        *migrated = true;
+        if output_mode == "keyboard" && insertion_strategy == "auto" {
+            *output_mode = "clipboard".to_string();
+            *insertion_strategy = "clipboardPaste".to_string();
+        }
+    }
 }
 
 fn insertion_strategy_from_legacy_output_mode(output_mode: &str) -> &'static str {
@@ -4429,6 +4542,7 @@ mod tests {
             Some(ShortcutBinding {
                 primary: "Shift".to_string(),
                 modifiers: Vec::new(),
+                press_order: Vec::new(),
             })
         );
 
@@ -4530,15 +4644,20 @@ mod tests {
     }
 
     #[test]
-    fn app_config_migrates_legacy_keyboard_output_to_auto_insertion_strategy() {
+    fn app_config_migrates_legacy_keyboard_output_to_the_platform_default() {
         let value = serde_json::json!({
             "output_mode": "keyboard"
         });
 
         let config = AppConfig::from_stored_value(value).unwrap();
 
-        assert_eq!(config.insertion_strategy, "auto");
-        assert_eq!(config.output_mode, "keyboard");
+        let (strategy, mode) = if cfg!(target_os = "windows") {
+            ("clipboardPaste", "clipboard")
+        } else {
+            ("auto", "keyboard")
+        };
+        assert_eq!(config.insertion_strategy, strategy);
+        assert_eq!(config.output_mode, mode);
     }
 
     #[test]
@@ -4568,6 +4687,7 @@ mod tests {
             ShortcutBinding {
                 primary: ";".to_string(),
                 modifiers: vec!["Ctrl".to_string(), "Shift".to_string()],
+                press_order: Vec::new(),
             }
         );
         assert_eq!(
@@ -4575,6 +4695,7 @@ mod tests {
             Some(ShortcutBinding {
                 primary: ".".to_string(),
                 modifiers: vec!["Ctrl".to_string(), "Alt".to_string()],
+                press_order: Vec::new(),
             })
         );
         assert_eq!(config.hotkeys.dictation_mode, "toggle");
@@ -4636,6 +4757,7 @@ mod tests {
             Some(ShortcutBinding {
                 primary: "T".to_string(),
                 modifiers: vec!["Ctrl".to_string(), "Shift".to_string()],
+                press_order: Vec::new(),
             })
         );
         assert_eq!(
@@ -4643,6 +4765,7 @@ mod tests {
             Some(ShortcutBinding {
                 primary: "E".to_string(),
                 modifiers: vec!["Ctrl".to_string(), "Shift".to_string()],
+                press_order: Vec::new(),
             })
         );
         assert_eq!(
@@ -4650,6 +4773,7 @@ mod tests {
             Some(ShortcutBinding {
                 primary: "S".to_string(),
                 modifiers: vec!["Ctrl".to_string(), "Shift".to_string()],
+                press_order: Vec::new(),
             })
         );
         assert_eq!(
@@ -4657,6 +4781,7 @@ mod tests {
             Some(ShortcutBinding {
                 primary: "O".to_string(),
                 modifiers: vec!["Ctrl".to_string(), "Shift".to_string()],
+                press_order: Vec::new(),
             })
         );
     }
@@ -4741,10 +4866,12 @@ mod tests {
         let stored = ShortcutBinding {
             primary: "RightShift".to_string(),
             modifiers: vec!["End".to_string()],
+            press_order: Vec::new(),
         };
         let captured = ShortcutBinding {
             primary: "End".to_string(),
             modifiers: vec!["RightShift".to_string()],
+            press_order: Vec::new(),
         };
         assert_eq!(
             shortcut_binding_identity(&stored),
@@ -4932,6 +5059,25 @@ mod tests {
         });
         let invalid_config = AppConfig::from_stored_value(invalid_value).unwrap();
         assert_eq!(invalid_config.windows_sendinput_newline_mode, "enter");
+    }
+
+    #[test]
+    fn windows_paste_default_migration_runs_once_and_respects_user_choice() {
+        let mut mode = "keyboard".to_string();
+        let mut strategy = "auto".to_string();
+        let mut migrated = false;
+
+        apply_windows_paste_default_migration(&mut mode, &mut strategy, &mut migrated);
+        assert_eq!(mode, "clipboard");
+        assert_eq!(strategy, "clipboardPaste");
+        assert!(migrated);
+
+        // Once migrated, user switching back to Typing ("keyboard" / "auto") must be respected.
+        let mut user_mode = "keyboard".to_string();
+        let mut user_strategy = "auto".to_string();
+        apply_windows_paste_default_migration(&mut user_mode, &mut user_strategy, &mut migrated);
+        assert_eq!(user_mode, "keyboard");
+        assert_eq!(user_strategy, "auto");
     }
 
     #[test]
@@ -5171,7 +5317,7 @@ mod tests {
     #[test]
     fn app_config_new_install_defaults_auto_start_and_dock_icon() {
         let config = AppConfig::new_install_default();
-        assert!(config.auto_start);
+        assert_eq!(config.auto_start, !cfg!(target_os = "windows"));
         assert!(config.show_in_dock);
     }
 
@@ -5536,5 +5682,28 @@ mod tests {
             .unwrap();
         assert_eq!(leftovers, 0);
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn app_config_defaults_and_normalizes_builtin_backends() {
+        let default_cfg = AppConfig::default();
+        assert_eq!(default_cfg.builtin_ai_backend, "auto");
+        assert_eq!(default_cfg.builtin_speech_backend, "auto");
+
+        let restored = AppConfig::from_stored_value(serde_json::json!({
+            "builtin_ai_backend": " CPU ",
+            "builtin_speech_backend": "Vulkan1"
+        }))
+        .unwrap();
+        assert_eq!(restored.builtin_ai_backend, "cpu");
+        assert_eq!(restored.builtin_speech_backend, "Vulkan1");
+
+        let invalid = AppConfig::from_stored_value(serde_json::json!({
+            "builtin_ai_backend": "bad value with spaces",
+            "builtin_speech_backend": ""
+        }))
+        .unwrap();
+        assert_eq!(invalid.builtin_ai_backend, "auto");
+        assert_eq!(invalid.builtin_speech_backend, "auto");
     }
 }

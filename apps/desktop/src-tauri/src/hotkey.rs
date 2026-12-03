@@ -5,6 +5,7 @@ use crate::storage;
 use crate::AskHotkeyCache;
 use crate::HotkeyModeCache;
 use crate::HotkeyRoleCache;
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -230,6 +231,10 @@ pub enum HotkeyPairError {
         platform: String,
     },
     ConflictingHotkeys,
+    OrderedHoldPrefix {
+        short: String,
+        long: String,
+    },
     ConflictingRoleHotkeys {
         role: HotkeyRole,
         index: usize,
@@ -266,6 +271,10 @@ impl std::fmt::Display for HotkeyPairError {
             Self::ConflictingHotkeys => {
                 write!(f, "Dictation and Ask hotkeys must use different shortcuts")
             }
+            Self::OrderedHoldPrefix { short, long } => write!(
+                f,
+                "Hold shortcut {short} starts before {long} can be recognised. Use Toggle or change one of the shortcuts."
+            ),
             Self::ConflictingRoleHotkeys {
                 role,
                 index,
@@ -372,19 +381,10 @@ pub struct HotkeyRegistrationPlan {
     pub translate_stop: Vec<RegisteredNativeHotkey>,
 }
 
-fn push_optional_registered_hotkey(
-    plan: &mut HotkeyRegistrationPlan,
-    role: HotkeyRole,
-    binding: Option<&storage::ShortcutBinding>,
-    platform: &str,
-) -> Result<(), HotkeyPairError> {
-    let Some(binding) = binding else {
-        return Ok(());
-    };
-    push_registered_hotkey(plan, role, 0, binding, platform)
-}
-
 fn binding_display(binding: &storage::ShortcutBinding) -> String {
+    if !binding.press_order.is_empty() {
+        return binding.press_order.join(" → ");
+    }
     binding
         .to_hotkey_string()
         .unwrap_or_else(|| binding.primary.clone())
@@ -419,7 +419,7 @@ fn native_conflict<'a>(
 ) -> Option<&'a RegisteredNativeHotkey> {
     plan.native
         .iter()
-        .find(|registered| &registered.chord == chord)
+        .find(|registered| registered.chord.conflicts_with(chord))
 }
 
 fn global_conflict<'a>(
@@ -461,17 +461,30 @@ fn push_registered_hotkey(
     index: usize,
     binding: &storage::ShortcutBinding,
     platform: &str,
+    windows_ordered_family: bool,
 ) -> Result<(), HotkeyPairError> {
-    if let Some(chord) = native_chord_from_binding(binding, platform) {
-        if let Some(conflict) = native_conflict(plan, &chord) {
-            return Err(conflict_error(role, index, conflict.role, conflict.index));
+    let native_chords = if windows_ordered_family
+        && (!binding.press_order.is_empty() || shortcut_from_binding(binding).is_some())
+    {
+        ordered_windows_chords(binding)
+            .ok_or_else(|| invalid_binding_error(role, index, binding))?
+    } else {
+        native_chord_from_binding(binding, platform)
+            .into_iter()
+            .collect()
+    };
+    if !native_chords.is_empty() {
+        for chord in native_chords {
+            if let Some(conflict) = native_conflict(plan, &chord) {
+                return Err(conflict_error(role, index, conflict.role, conflict.index));
+            }
+            plan.native.push(RegisteredNativeHotkey {
+                role,
+                index,
+                chord,
+                display: binding_display(binding),
+            });
         }
-        plan.native.push(RegisteredNativeHotkey {
-            role,
-            index,
-            chord,
-            display: binding_display(binding),
-        });
         return Ok(());
     }
 
@@ -524,7 +537,10 @@ fn binding_key_names(binding: &storage::ShortcutBinding) -> Option<Vec<String>> 
 /// are modifiers. Bindings with generic modifiers (`Ctrl`, `Shift`, `Option`, `Command`) are
 /// left to `tauri-plugin-global-shortcut`, which handles "either side" modifiers itself.
 ///
-/// Windows (minimal): chords of Right Alt with Space and Left Shift.
+/// Windows: native when every key is in `WINDOWS_KEYS` (`WH_KEYBOARD_LL`) and at least one
+/// key is native-only (side-specific modifier, RightAlt, End/Home/PageUp/PageDown/Insert,
+/// F13–F20) or all keys are modifiers. Generic modifiers (`Ctrl`, `Shift`, `Alt`, `Super`) stay
+/// on `tauri-plugin-global-shortcut`, and `Fn` is unsupported (`None`).
 ///
 /// Returns `None` when the binding should use the global-shortcut plugin instead.
 pub fn native_chord_from_binding(
@@ -557,22 +573,71 @@ fn macos_native_chord(names: &[String]) -> Option<NativeChord> {
 }
 
 fn windows_native_chord(names: &[String]) -> Option<NativeChord> {
-    // Windows virtual-key codes: VK_RMENU (Right Alt), VK_SPACE, VK_LSHIFT.
-    const VK_RMENU: u16 = 0xA5;
     let mut codes = Vec::with_capacity(names.len());
+    let mut any_native_only = false;
+    let mut all_modifiers = true;
     for name in names {
-        codes.push(match name.as_str() {
-            "RightAlt" => VK_RMENU,
-            "Space" => 0x20,
-            "LeftShift" => 0xA0,
-            _ => return None,
-        });
+        let key = native_keys::windows_key_by_name(name)?;
+        any_native_only |= native_keys::is_windows_native_only(key);
+        all_modifiers &= key.is_modifier;
+        codes.push(key.code);
     }
-    if codes.contains(&VK_RMENU) {
+    if any_native_only || all_modifiers {
         NativeChord::new(codes)
     } else {
         None
     }
+}
+
+fn ordered_windows_chords(binding: &storage::ShortcutBinding) -> Option<Vec<NativeChord>> {
+    let mut binding = binding.clone();
+    if !binding.normalize() {
+        return None;
+    }
+    let legacy = binding.press_order.is_empty();
+    let names = if legacy {
+        binding_key_names(&binding)?
+    } else {
+        binding.press_order
+    };
+    // A typing key can't be reserved until its shortcut is complete.
+    if !legacy
+        && names
+            .first()
+            .and_then(|name| native_keys::windows_key_by_name(name))
+            .is_some_and(|key| !key.is_modifier && !key.standalone)
+    {
+        return None;
+    }
+    if names.len() > listener::MAX_CHORD_KEYS {
+        return None;
+    }
+    let mut variants = vec![Vec::new()];
+    for name in names {
+        let codes: &[u16] = match name.as_str() {
+            "Shift" => &[0xA0, 0xA1],
+            "Ctrl" => &[0xA2, 0xA3],
+            // Right Alt also serves AltGr. Keep its old behavior on legacy chords.
+            "Alt" | "Option" if legacy => &[0xA4, 0xA5],
+            "Alt" | "Option" => &[0xA4],
+            "Command" | "Super" => &[0x5B, 0x5C],
+            _ => std::slice::from_ref(&native_keys::windows_key_by_name(&name)?.code),
+        };
+        variants = variants
+            .into_iter()
+            .flat_map(|prior| {
+                codes.iter().map(move |code| {
+                    let mut keys = prior.clone();
+                    keys.push(*code);
+                    keys
+                })
+            })
+            .collect();
+    }
+    variants
+        .into_iter()
+        .map(|keys| NativeChord::ordered(keys, legacy))
+        .collect()
 }
 
 pub fn hotkey_registration_plan_from_config(
@@ -603,43 +668,78 @@ pub(crate) fn hotkey_registration_plan_from_config_for_platform(
         config.translate_bindings.as_slice()
     };
 
-    for (index, binding) in dictation_bindings.iter().enumerate() {
-        push_registered_hotkey(&mut plan, HotkeyRole::Dictation, index, binding, platform)?;
+    let bindings = [
+        (HotkeyRole::Dictation, dictation_bindings),
+        (HotkeyRole::Ask, ask_bindings),
+        (HotkeyRole::TranslateSelection, translate_bindings),
+        (HotkeyRole::EditSelection, config.edit_selection.as_slice()),
+        (HotkeyRole::SwitchScene, config.switch_scene.as_slice()),
+        (HotkeyRole::OpenApp, config.open_app.as_slice()),
+    ];
+    let ordered_primaries: BTreeSet<_> = bindings
+        .iter()
+        .flat_map(|(_, bindings)| *bindings)
+        .filter(|binding| platform == "windows" && !binding.press_order.is_empty())
+        .map(|binding| binding.primary.as_str())
+        .collect();
+    for (role, bindings) in bindings {
+        for (index, binding) in bindings.iter().enumerate() {
+            push_registered_hotkey(
+                &mut plan,
+                role,
+                index,
+                binding,
+                platform,
+                ordered_primaries.contains(binding.primary.as_str()),
+            )?;
+        }
     }
-    for (index, binding) in ask_bindings.iter().enumerate() {
-        push_registered_hotkey(&mut plan, HotkeyRole::Ask, index, binding, platform)?;
-    }
-    for (index, binding) in translate_bindings.iter().enumerate() {
-        push_registered_hotkey(
-            &mut plan,
-            HotkeyRole::TranslateSelection,
-            index,
-            binding,
-            platform,
-        )?;
-    }
-    push_optional_registered_hotkey(
-        &mut plan,
-        HotkeyRole::EditSelection,
-        config.edit_selection.as_ref(),
-        platform,
-    )?;
-    push_optional_registered_hotkey(
-        &mut plan,
-        HotkeyRole::SwitchScene,
-        config.switch_scene.as_ref(),
-        platform,
-    )?;
-    push_optional_registered_hotkey(
-        &mut plan,
-        HotkeyRole::OpenApp,
-        config.open_app.as_ref(),
-        platform,
-    )?;
     if let Some(binding) = config.switch_language.as_ref() {
         push_switch_language_hotkey(&mut plan, binding, platform)?;
     }
     push_translate_stop_keys(&mut plan, translate_bindings, platform);
+
+    if !ordered_primaries.is_empty() && config.dictation_mode == "hold" {
+        for short in plan.native.iter().filter(|entry| {
+            matches!(
+                entry.role,
+                HotkeyRole::Dictation | HotkeyRole::TranslateSelection
+            )
+        }) {
+            if let Some(long) = plan
+                .native
+                .iter()
+                .find(|entry| entry.chord.has_ordered_prefix(&short.chord))
+            {
+                return Err(HotkeyPairError::OrderedHoldPrefix {
+                    short: short.display.clone(),
+                    long: long.display.clone(),
+                });
+            }
+        }
+    }
+    // Windows can register bare End directly. Keep it in the native matcher when another
+    // native chord uses End, so the matcher can still prefer the longer chord.
+    if platform == "windows" {
+        let mut end_chords = plan
+            .native
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| entry.chord.contains(native_keys::WIN_VK_END));
+        if let Some((index, entry)) = end_chords.next() {
+            if entry.chord.keys == [native_keys::WIN_VK_END]
+                && entry.role != HotkeyRole::SwitchLanguage
+                && end_chords.next().is_none()
+            {
+                let entry = plan.native.remove(index);
+                plan.global.push(RegisteredGlobalHotkey {
+                    role: entry.role,
+                    index: entry.index,
+                    shortcut: Shortcut::new(None, Code::End),
+                });
+            }
+        }
+    }
 
     Ok(plan)
 }
@@ -657,6 +757,7 @@ fn push_translate_stop_keys(
     platform: &str,
 ) {
     if platform != "macos" {
+        // TODO(windows): generate Windows VK `translate_stop` chords alongside Windows `SwitchLanguage` support.
         return;
     }
     for (index, binding) in translate_bindings.iter().enumerate() {
@@ -701,13 +802,13 @@ fn push_switch_language_hotkey(
     binding: &storage::ShortcutBinding,
     platform: &str,
 ) -> Result<(), HotkeyPairError> {
-    if platform != "macos" {
-        return Ok(());
-    }
     let role = HotkeyRole::SwitchLanguage;
-    let chords = binding_key_names(binding)
-        .and_then(|names| either_side_chords(&names))
-        .ok_or_else(|| invalid_binding_error(role, 0, binding))?;
+    let chords = match platform {
+        "macos" => binding_key_names(binding).and_then(|names| either_side_chords(&names)),
+        "windows" => ordered_windows_chords(binding),
+        _ => return Ok(()),
+    }
+    .ok_or_else(|| invalid_binding_error(role, 0, binding))?;
     for chord in chords {
         if let Some(conflict) = native_conflict(plan, &chord) {
             if conflict.role == role {
@@ -1140,6 +1241,7 @@ pub enum EscapeAction {
     CloseCopyPill,
     /// The Ask answer panel is open above the pill: close it.
     CloseAskPanel,
+    CloseCapsuleError,
 }
 
 /// Decides what Escape does. A run wins over the Copy pill and the Ask panel (a new run closes
@@ -1150,6 +1252,7 @@ pub fn escape_action(
     ask_busy: bool,
     copy_pill_up: bool,
     ask_panel_open: bool,
+    capsule_error_visible: bool,
 ) -> EscapeAction {
     if ask_busy {
         EscapeAction::CancelAsk
@@ -1159,9 +1262,20 @@ pub fn escape_action(
         EscapeAction::CloseCopyPill
     } else if ask_panel_open {
         EscapeAction::CloseAskPanel
+    } else if capsule_error_visible {
+        EscapeAction::CloseCapsuleError
     } else {
         EscapeAction::PassThrough
     }
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn escape_card_visible(handle: &tauri::AppHandle) -> bool {
+    crate::ask_panel::is_open(handle)
+        || crate::overlay_window::capsule_error_visible(handle)
+        || handle
+            .try_state::<pipeline::PipelineHandle>()
+            .is_some_and(|run| run.has_copy_offer())
 }
 
 fn current_escape_action(handle: &tauri::AppHandle) -> EscapeAction {
@@ -1182,6 +1296,7 @@ fn current_escape_action(handle: &tauri::AppHandle) -> EscapeAction {
         ask_busy,
         copy_pill_up,
         crate::ask_panel::is_open(handle),
+        crate::overlay_window::capsule_error_visible(handle),
     )
 }
 
@@ -1215,6 +1330,7 @@ fn cancel_active_run(handle: tauri::AppHandle) {
             tracing::info!("Escape: closing the Ask panel");
             crate::ask_panel::close(&handle);
         }
+        EscapeAction::CloseCapsuleError => crate::overlay_window::dismiss_capsule_error(&handle),
         EscapeAction::PassThrough => {}
     });
 }
@@ -1245,6 +1361,31 @@ pub fn cancel_run(handle: &tauri::AppHandle, role: HotkeyRole) {
         commands::ask::cancel_ask_run(handle);
     } else if let Some(pipeline) = handle.try_state::<pipeline::PipelineHandle>() {
         pipeline.abort();
+    }
+}
+
+pub(crate) fn role_is_recording(handle: &tauri::AppHandle, role: HotkeyRole) -> bool {
+    match role {
+        HotkeyRole::Ask => handle
+            .try_state::<commands::ask::AskDictationState>()
+            .is_some_and(|ask| ask.is_recording()),
+        HotkeyRole::TranslateSelection | HotkeyRole::Dictation => handle
+            .try_state::<pipeline::PipelineHandle>()
+            .is_some_and(|pipeline| {
+                pipeline.current_state() == pipeline::PipelineState::Recording
+                    && pipeline.is_translate_run() == (role == HotkeyRole::TranslateSelection)
+            }),
+        _ => false,
+    }
+}
+
+pub(crate) fn stop_ordered_recording(handle: &tauri::AppHandle, role: HotkeyRole) {
+    if crate::shortcut_gate::allows(handle, role) && role_is_recording(handle, role) {
+        if role == HotkeyRole::Ask {
+            handle_ask_shortcut(handle.clone(), AskShortcutAction::Stop);
+        } else {
+            handle_recording_shortcut(handle.clone(), RecordingShortcutAction::Stop);
+        }
     }
 }
 
@@ -1364,8 +1505,32 @@ pub fn build_shortcut_handler(
     move |_app, shortcut, event| {
         let handle = app_handle.clone();
         let role = hotkey_role_for_shortcut(&handle, shortcut);
-        handle_hotkey_role_event(handle, role, event.state);
+        let state = if cfg!(target_os = "windows")
+            && windows_release_trigger(
+                role,
+                &handle
+                    .state::<HotkeyModeCache>()
+                    .0
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()),
+            ) {
+            if event.state == ShortcutState::Pressed {
+                return;
+            }
+            ShortcutState::Pressed
+        } else {
+            event.state
+        };
+        handle_hotkey_role_event(handle, role, state);
     }
+}
+
+pub(crate) fn windows_release_trigger(role: HotkeyRole, mode: &str) -> bool {
+    cfg!(target_os = "windows")
+        && (role == HotkeyRole::SwitchLanguage
+            || role == HotkeyRole::Ask
+            || mode == "toggle"
+                && matches!(role, HotkeyRole::Dictation | HotkeyRole::TranslateSelection))
 }
 
 pub fn parse_hotkey(s: &str) -> Option<Shortcut> {
@@ -1568,6 +1733,7 @@ mod tests {
         config.translate = Some(storage::ShortcutBinding {
             primary: "Nope".to_string(),
             modifiers: vec!["Ctrl".to_string()],
+            press_order: Vec::new(),
         });
 
         assert_eq!(
@@ -1588,6 +1754,7 @@ mod tests {
         config.ask = Some(storage::ShortcutBinding {
             primary: "/".to_string(),
             modifiers: vec!["Control".to_string()],
+            press_order: Vec::new(),
         });
         config.ask_bindings = config.ask.clone().into_iter().collect();
 
@@ -1602,6 +1769,7 @@ mod tests {
         let dictation = storage::ShortcutBinding {
             primary: "RightAlt".to_string(),
             modifiers: vec![],
+            press_order: Vec::new(),
         };
         let ask = storage::ShortcutBinding::from_hotkey("Ctrl+.");
         let config = storage::HotkeyConfig {
@@ -1702,13 +1870,67 @@ mod tests {
     }
 
     #[test]
-    fn bare_end_falls_back_to_global_shortcut_off_macos() {
+    fn bare_end_registers_globally_on_windows_and_linux() {
         let binding = storage::ShortcutBinding::from_hotkey("End").unwrap();
+        let chord = storage::ShortcutBinding::from_hotkey("End+RightShift").unwrap();
 
+        assert!(binding_is_valid_for_platform(&binding, "linux"));
+        assert!(!binding_is_valid_for_platform(&chord, "linux"));
         assert!(binding_is_valid_for_platform(&binding, "windows"));
-        assert!(!binding_is_valid_for_platform(
-            &storage::ShortcutBinding::from_hotkey("End+RightShift").unwrap(),
-            "windows"
+        assert!(binding_is_valid_for_platform(&chord, "windows"));
+
+        let config = storage::HotkeyConfig::from_legacy("End", "Ctrl+.", "hold");
+        let plan = hotkey_registration_plan_from_config_for_platform(&config, "windows").unwrap();
+        assert!(plan.global.iter().any(|entry| {
+            entry.role == HotkeyRole::Dictation && entry.shortcut == Shortcut::new(None, Code::End)
+        }));
+        assert!(!plan
+            .native
+            .iter()
+            .any(|entry| entry.role == HotkeyRole::Dictation));
+    }
+
+    #[test]
+    fn end_family_shares_the_native_matcher_on_windows() {
+        let plan =
+            hotkey_registration_plan_from_config_for_platform(&end_hotkey_config(), "windows")
+                .unwrap();
+
+        assert!(plan.global.is_empty());
+        assert_eq!(plan.native.len(), 3);
+        assert!(plan.native.iter().any(|entry| {
+            entry.role == HotkeyRole::Dictation && entry.chord.keys == [native_keys::WIN_VK_END]
+        }));
+    }
+
+    #[test]
+    fn windows_distinguishes_ordered_and_legacy_end_shortcuts() {
+        let mut config = storage::HotkeyConfig::from_legacy("End", "Shift+End", "toggle");
+        let mut translate = storage::ShortcutBinding::from_hotkey("Shift+End").unwrap();
+        translate.press_order = vec!["End".into(), "Shift".into()];
+        config.translate = Some(translate.clone());
+        config.translate_bindings = vec![translate.clone()];
+        let plan = hotkey_registration_plan_from_config_for_platform(&config, "windows").unwrap();
+        assert!(plan.global.is_empty());
+        assert_eq!(
+            plan.native
+                .iter()
+                .filter(|entry| entry.role != HotkeyRole::SwitchLanguage)
+                .count(),
+            5
+        );
+
+        config.dictation_mode = "hold".into();
+        assert!(matches!(
+            hotkey_registration_plan_from_config_for_platform(&config, "windows"),
+            Err(HotkeyPairError::OrderedHoldPrefix { .. })
+        ));
+        config.dictation_mode = "toggle".into();
+        translate.press_order.reverse();
+        config.translate_bindings = vec![translate];
+        assert!(matches!(
+            hotkey_registration_plan_from_config_for_platform(&config, "windows"),
+            Err(HotkeyPairError::ConflictingRoleHotkeys { .. })
         ));
     }
 
@@ -1717,10 +1939,12 @@ mod tests {
         let dictation = storage::ShortcutBinding {
             primary: "Fn".to_string(),
             modifiers: vec![],
+            press_order: Vec::new(),
         };
         let ask = storage::ShortcutBinding {
             primary: "Fn".to_string(),
             modifiers: vec![],
+            press_order: Vec::new(),
         };
         let config = storage::HotkeyConfig {
             dictation_bindings: vec![dictation.clone()],
@@ -1779,7 +2003,10 @@ mod tests {
                 .global
                 .iter()
                 .any(|entry| entry.role == HotkeyRole::TranslateSelection));
-            assert!(plan.native.is_empty());
+            assert!(plan
+                .native
+                .iter()
+                .all(|entry| entry.role == HotkeyRole::SwitchLanguage));
         }
 
         #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
@@ -1878,10 +2105,12 @@ mod tests {
             storage::ShortcutBinding {
                 primary: "/".to_string(),
                 modifiers: vec!["Control".to_string()],
+                press_order: Vec::new(),
             },
             storage::ShortcutBinding {
                 primary: "/".to_string(),
                 modifiers: vec!["Ctrl".to_string()],
+                press_order: Vec::new(),
             },
         ];
 
@@ -1923,6 +2152,19 @@ mod tests {
         );
     }
 
+    #[test]
+    fn windows_native_routing_covers_native_keys_while_keeping_generic_combos_global() {
+        let binding = |value: &str| storage::ShortcutBinding::from_hotkey(value).unwrap();
+        assert!(native_chord_from_binding(&binding("End"), "windows").is_some());
+        assert!(native_chord_from_binding(&binding("End+RightShift"), "windows").is_some());
+        assert!(native_chord_from_binding(&binding("RightAlt+Space"), "windows").is_some());
+        assert!(native_chord_from_binding(&binding("F13"), "windows").is_some());
+        assert!(native_chord_from_binding(&binding("Home"), "windows").is_some());
+        assert!(native_chord_from_binding(&binding("Insert"), "windows").is_some());
+        assert!(native_chord_from_binding(&binding("Ctrl+/"), "windows").is_none());
+        assert!(native_chord_from_binding(&binding("Ctrl+Shift+/"), "windows").is_none());
+    }
+
     fn mac_chord(names: &[&str]) -> NativeChord {
         NativeChord::new(
             names
@@ -1936,6 +2178,7 @@ mod tests {
         storage::ShortcutBinding {
             primary: primary.to_string(),
             modifiers: modifiers.iter().map(|m| m.to_string()).collect(),
+            press_order: Vec::new(),
         }
     }
 
@@ -2053,6 +2296,7 @@ mod tests {
         let binding = storage::ShortcutBinding {
             primary: "/".to_string(),
             modifiers: vec!["Ctrl".to_string(), "Control".to_string()],
+            press_order: Vec::new(),
         };
 
         assert!(shortcut_from_binding(&binding).is_none());
@@ -2172,7 +2416,7 @@ mod tests {
         let mut windows = storage::HotkeyConfig::from_legacy("Ctrl+/", "Ctrl+.", "hold");
         windows.switch_language = storage::default_switch_language_binding();
         let plan = hotkey_registration_plan_from_config_for_platform(&windows, "windows").unwrap();
-        assert!(!plan
+        assert!(plan
             .native
             .iter()
             .any(|entry| entry.role == HotkeyRole::SwitchLanguage));
@@ -2349,7 +2593,7 @@ mod tests {
     fn escape_cancels_only_while_a_run_is_active() {
         use pipeline::PipelineState::*;
         assert_eq!(
-            escape_action(Idle, false, false, false),
+            escape_action(Idle, false, false, false, false),
             EscapeAction::PassThrough,
             "idle Escape passes through"
         );
@@ -2363,13 +2607,13 @@ mod tests {
             AskThinking,
         ] {
             assert_eq!(
-                escape_action(state, false, false, false),
+                escape_action(state, false, false, false, false),
                 EscapeAction::AbortRun,
                 "{state:?}"
             );
         }
         assert_eq!(
-            escape_action(Idle, true, false, false),
+            escape_action(Idle, true, false, false, false),
             EscapeAction::CancelAsk,
             "Ask starting, recording or thinking"
         );
@@ -2379,15 +2623,15 @@ mod tests {
     fn escape_closes_the_copy_pill_only_when_no_run_is_active() {
         use pipeline::PipelineState::*;
         assert_eq!(
-            escape_action(Idle, false, true, false),
+            escape_action(Idle, false, true, false, false),
             EscapeAction::CloseCopyPill
         );
         assert_eq!(
-            escape_action(Recording, false, true, false),
+            escape_action(Recording, false, true, false, false),
             EscapeAction::AbortRun
         );
         assert_eq!(
-            escape_action(Idle, true, true, false),
+            escape_action(Idle, true, true, false, false),
             EscapeAction::CancelAsk
         );
     }
@@ -2397,25 +2641,54 @@ mod tests {
         use pipeline::PipelineState::*;
         // Plan `ask-panel-above-pill`: swallowed only while the panel is open.
         assert_eq!(
-            escape_action(Idle, false, false, true),
+            escape_action(Idle, false, false, true, false),
             EscapeAction::CloseAskPanel
         );
         assert_eq!(
-            escape_action(Idle, false, false, false),
+            escape_action(Idle, false, false, false, false),
             EscapeAction::PassThrough
         );
         // A run or the Copy pill comes first.
         assert_eq!(
-            escape_action(Recording, false, false, true),
+            escape_action(Recording, false, false, true, false),
             EscapeAction::AbortRun
         );
         assert_eq!(
-            escape_action(Idle, true, false, true),
+            escape_action(Idle, true, false, true, false),
             EscapeAction::CancelAsk
         );
         assert_eq!(
-            escape_action(Idle, false, true, true),
+            escape_action(Idle, false, true, true, false),
             EscapeAction::CloseCopyPill
+        );
+    }
+
+    #[test]
+    fn escape_closes_visible_error_without_preempting_recording_or_other_cards() {
+        use pipeline::PipelineState::*;
+        assert_eq!(
+            escape_action(Idle, false, false, false, true),
+            EscapeAction::CloseCapsuleError
+        );
+        assert_eq!(
+            escape_action(Idle, false, false, true, true),
+            EscapeAction::CloseAskPanel
+        );
+        assert_eq!(
+            escape_action(Idle, false, true, false, true),
+            EscapeAction::CloseCopyPill
+        );
+        assert_eq!(
+            escape_action(Recording, false, false, false, true),
+            EscapeAction::AbortRun
+        );
+        assert_eq!(
+            escape_action(Idle, true, false, false, true),
+            EscapeAction::CancelAsk
+        );
+        assert_eq!(
+            escape_action(Idle, false, false, false, false),
+            EscapeAction::PassThrough
         );
     }
 
@@ -2434,12 +2707,12 @@ mod tests {
 
         // Escape closes the open panel; the next Escape reaches the app.
         assert_eq!(
-            escape_action(Idle, false, false, panel.is_open()),
+            escape_action(Idle, false, false, panel.is_open(), false),
             EscapeAction::CloseAskPanel
         );
         assert!(panel.close());
         assert_eq!(
-            escape_action(Idle, false, false, panel.is_open()),
+            escape_action(Idle, false, false, panel.is_open(), false),
             EscapeAction::PassThrough
         );
 
@@ -2448,11 +2721,11 @@ mod tests {
         panel.open(Some(anchor_on_screen(screen, 36.0)));
         assert!(panel.close(), "a new run closes the open panel");
         assert_eq!(
-            escape_action(Recording, false, false, panel.is_open()),
+            escape_action(Recording, false, false, panel.is_open(), false),
             EscapeAction::AbortRun
         );
         assert_eq!(
-            escape_action(Idle, false, false, panel.is_open()),
+            escape_action(Idle, false, false, panel.is_open(), false),
             EscapeAction::PassThrough
         );
     }

@@ -16,7 +16,7 @@ function Harness({ onSkip = () => {} }: { onSkip?: () => void }) {
   const permissions = usePermissions(true)
   return (
     <>
-      <span data-testid="all-granted">{String(permissions.allGranted)}</span>
+      <span data-testid="can-continue">{String(permissions.canContinue)}</span>
       <WelcomeStep permissions={permissions} onSkip={onSkip} />
     </>
   )
@@ -27,6 +27,7 @@ function row(id: string) {
 }
 
 beforeEach(() => {
+  vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel')
   useAppStore.setState(useAppStore.getInitialState())
   vi.clearAllMocks()
   vi.mocked(tauri.getMicrophonePermission).mockResolvedValue('not_determined')
@@ -40,6 +41,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
 describe('WelcomeStep permissions', () => {
@@ -53,7 +55,27 @@ describe('WelcomeStep permissions', () => {
     expect(screen.getByText('Microphone')).toBeInTheDocument()
     expect(screen.getByText('Accessibility')).toBeInTheDocument()
     expect(screen.getByText('Automation')).toBeInTheDocument()
-    expect(screen.getByTestId('all-granted')).toHaveTextContent('false')
+    expect(screen.getByTestId('can-continue')).toHaveTextContent('false')
+  })
+
+  it('checks only the microphone on Windows and links to privacy settings until verified', async () => {
+    vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('Win32')
+    render(<Harness />)
+
+    expect(await screen.findByText('Not yet requested')).toBeInTheDocument()
+    expect(screen.queryByText('Granted')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('permission-accessibility')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('permission-automation')).not.toBeInTheDocument()
+    expect(tauri.checkAccessibilityPermission).not.toHaveBeenCalled()
+    expect(tauri.getAutomationPermission).not.toHaveBeenCalled()
+    expect(screen.getByTestId('can-continue')).toHaveTextContent('true')
+
+    fireEvent.click(within(row('microphone')).getByRole('button', { name: /settings/i }))
+    expect(tauri.openPrivacySettings).toHaveBeenCalledWith('microphone')
+    vi.mocked(tauri.getMicrophonePermission).mockResolvedValue('granted')
+    await waitFor(() => expect(row('microphone')).toHaveAttribute('data-status', 'granted'), {
+      timeout: PERMISSION_POLL_MS + 1000,
+    })
   })
 
   it('grants the microphone and flips the row to Granted', async () => {
@@ -112,7 +134,7 @@ describe('WelcomeStep permissions', () => {
     expect(row('accessibility')).toHaveAttribute('data-status', 'granted')
     expect(tauri.resumeHotkey).toHaveBeenCalledTimes(1)
     expect(useAppStore.getState().accessibilityTrusted).toBe(true)
-    expect(screen.getByTestId('all-granted')).toHaveTextContent('true')
+    expect(screen.getByTestId('can-continue')).toHaveTextContent('true')
     expect(screen.queryByRole('button', { name: 'Skip for now' })).toBeNull()
   })
 

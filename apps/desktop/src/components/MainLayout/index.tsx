@@ -11,6 +11,7 @@ import {
 } from '../../lib/connectionStatus'
 import { MuniaMark } from '../../brand/KoelArtwork'
 import { HomeScenery } from '../HomePage/HomeScenery'
+import { MainWindowChrome } from '../MainWindowChrome'
 import { AccessibilityBanner } from './AccessibilityBanner'
 
 interface NavItem {
@@ -127,9 +128,7 @@ export function MainLayout({ children }: Props) {
 
   return (
     <div className="app-window flex h-full w-full">
-      {/* No title bar (plan `glass-main-window`): this strip drags the window. macOS draws the
-          window buttons over the sidebar's top padding. */}
-      <div className="drag-strip" data-tauri-drag-region aria-hidden="true" />
+      <MainWindowChrome />
 
       <aside className="sidebar flex w-[208px] shrink-0 flex-col px-2.5 pt-11 pb-3">
         {/* The Munia mark sits beside the product name. */}

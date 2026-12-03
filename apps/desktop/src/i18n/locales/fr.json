@@ -126,6 +126,7 @@
     "subtitle": "Appuyez sur un raccourci n’importe où, parlez, et un texte propre arrive là où vous écrivez.",
     "takeTour": "Découvrir les raccourcis",
     "setup": {
+      "ordered": "Appuyez sur les touches dans l’ordre indiqué et maintenez-les enfoncées ensemble.",
       "title": "Terminer la configuration",
       "speech": "Reconnaissance vocale",
       "ai": "Service de polissage IA",
@@ -179,6 +180,7 @@
   "onboarding": {
     "welcome": {
       "intro": "Bienvenue dans {{appName}}. Appuyez sur un raccourci, parlez, et un texte soigné arrive là où vous écrivez. D’abord, autorisez les trois éléments dont {{appName}} a besoin.",
+      "introWindows": "Bienvenue dans {{appName}}. Utilisez un raccourci, parlez et le texte révisé s’insère là où vous écrivez. Vérifiez d’abord l’accès au microphone.",
       "skipForNow": "Passer pour l’instant"
     },
     "permissions": {
@@ -192,6 +194,7 @@
       "retry": "Réessayer",
       "openSettings": "Ouvrir les Réglages",
       "status": {
+        "notYetRequested": "Pas encore demandé",
         "granted": "Autorisé",
         "denied": "Refusé"
       }
@@ -206,6 +209,7 @@
       "notSet": "Non défini — cliquez pour enregistrer",
       "hint": {
         "dictation": "Appuyez pour commencer, appuyez à nouveau pour arrêter.",
+        "dictationHold": "Maintenez la touche enfoncée pour enregistrer, puis relâchez-la pour arrêter.",
         "translate": "Appuyez pour commencer. Pendant l’enregistrement, {{stop}} arrête.",
         "ask": "Appuyez pour commencer, appuyez à nouveau pour envoyer."
       },
@@ -238,7 +242,7 @@
       "sayThis": "Puis dites",
       "sayAnything": "Dites ceci dans votre langue, ou ce que vous voulez",
       "whatHappens": "Ce qui se passe",
-      "speak": "Appuyez sur {{key}}, lisez la phrase, puis appuyez à nouveau sur {{key}}.",
+      "speak": "Appuyez sur {{key}}, lisez la phrase, puis appuyez à nouveau sur {{stop}}.",
       "speakHold": "Maintenez {{key}}, lisez la phrase, puis relâchez.",
       "legend": {
         "start": "Démarrer",
@@ -278,7 +282,7 @@
       "selectionTranslate": {
         "title": "Traduire une sélection",
         "script": "Vérifiez la traduction, puis choisissez « Appliquer » pour remplacer le texte sélectionné.",
-        "instruction": "Gardez le texte surligné, appuyez sur {{key}}, puis appuyez à nouveau sur {{key}} sans parler.",
+        "instruction": "Gardez le texte surligné, appuyez sur {{key}}, puis appuyez à nouveau sur {{stop}} sans parler.",
         "instructionHold": "Gardez le texte surligné, puis maintenez {{key}} un instant sans parler.",
         "success": "Résultat pour {{language}}. Vérifiez le texte."
       },
@@ -292,7 +296,7 @@
         "title": "Modifier à la voix",
         "script": "Rends ça plus court.",
         "prefill": "Bonjour, je voulais juste savoir si vous aviez eu le temps de regarder le brouillon que je vous ai envoyé la semaine dernière, rien ne presse.",
-        "instruction": "Gardez le texte surligné, appuyez sur {{key}}, dites la phrase, puis appuyez à nouveau sur {{key}}.",
+        "instruction": "Gardez le texte surligné, appuyez sur {{key}}, dites la phrase, puis appuyez à nouveau sur {{stop}}.",
         "success": "Réécrit plus court."
       }
     },
@@ -301,6 +305,7 @@
     "steps": {
       "welcome": "Bienvenue dans {{appName}}",
       "welcomeSub": "Autoriser le micro, les raccourcis et le collage",
+      "welcomeSubWindows": "Vérifiez l’accès au microphone",
       "microphone": "Entrée vocale",
       "microphoneSub": "Choisissez votre micro",
       "speechRecognition": "Reconnaissance vocale",
@@ -448,6 +453,7 @@
     "connectionSuccess": "Connexion réussie",
     "connectionFailed": "Échec de la connexion",
     "storedLocally": "Stockée dans le trousseau macOS de cet ordinateur.",
+    "storedLocallyWindows": "Stockée dans le Gestionnaire d’informations d’identification Windows de ce PC.",
     "credentialSaveFailed": "Impossible d’enregistrer la clé API dans le coffre du système. {{details}}",
     "model": "Modèle",
     "baseUrl": "URL de base",
@@ -540,6 +546,8 @@
     "system": "Système",
     "showInDock": "Afficher dans le Dock",
     "showInDockHint": "Désactivé, {{appName}} n’a pas d’icône dans le Dock. Ouvrez-le depuis l’icône de la barre des menus.",
+    "windowsTray": "Zone de notification",
+    "windowsTrayHint": "Rouvrez {{appName}} depuis la zone de notification de la barre des tâches.",
     "siMode": "Mode superintelligence",
     "siModeHint": "Promeut toute intelligence de type artificiel de {{appName}} au rang de super. Seul le texte de l’interface change ; c’est pour rire.",
     "audio": "Audio",
@@ -547,6 +555,7 @@
     "sections": "Sections des réglages",
     "dictation": "Dictée",
     "muteOutputHint": "Coupe la sortie audio du Mac, puis la rétablit",
+    "muteOutputHintWindows": "Coupe la sortie audio du PC, puis la rétablit",
     "systemApp": "App",
     "systemInsights": "Statistiques",
     "clearInsights": "Effacer les données des statistiques",
@@ -587,6 +596,7 @@
       "title": "Mains libres",
       "enable": "Mode mains libres",
       "enableHelp": "Dites « Hey {{name}} », puis votre demande. Tant que ce mode est activé, le micro reste ouvert, donc macOS affiche son indicateur de micro. Rien n’est envoyé avant la phrase d’activation.",
+      "enableHelpWindows": "Dites « Hey {{name}} », puis votre demande. Tant que ce mode est activé, le micro reste ouvert, donc Windows affiche son indicateur de micro. Rien n’est envoyé avant la phrase d’activation.",
       "wakeName": "Nom d’activation",
       "wakeNameHelp": "Le nom que vous dites après « Hey »",
       "sensitivity": "Sensibilité",
@@ -595,6 +605,7 @@
       "normal": "Normale",
       "high": "Haute",
       "needsModel": "Le mode mains libres écoute « Hey {{name}} » avec un petit modèle vocal sur ce Mac ({{size}} Mo) : rien ne quitte le Mac avant la phrase d’activation.",
+      "needsModelWindows": "Le mode mains libres écoute « Hey {{name}} » avec un petit modèle vocal sur ce PC ({{size}} Mo) : rien ne quitte ce PC avant la phrase d’activation.",
       "download": "Télécharger",
       "downloading": "Téléchargement du modèle d’activation… {{percent}} %",
       "downloadFailed": "Le téléchargement a échoué. Réessayez.",
@@ -776,6 +787,11 @@
     "unexpectedError": "Une erreur inattendue est survenue.",
     "reload": "Recharger"
   },
+  "windowControls": {
+    "minimize": "Réduire",
+    "maximize": "Agrandir",
+    "restore": "Restaurer"
+  },
   "common": {
     "save": "Enregistrer",
     "close": "Fermer",
@@ -815,6 +831,9 @@
     "missing": "« {{name}} » n’est pas connecté. L’enregistrement utilise le micro par défaut du système jusqu’à son retour.",
     "listFailed": "Impossible de lister les micros.",
     "monitorFailed": "Impossible d’ouvrir le micro. Vérifiez l’accès au micro dans Réglages Système → Confidentialité et sécurité.",
+    "monitorFailedWindows": "Impossible d’ouvrir le microphone.",
+    "windowsPrivacyHint": "Dans Paramètres → Confidentialité et sécurité → Microphone, activez « Autoriser les applications de bureau à accéder à votre microphone ».",
+    "openPrivacyFailed": "Impossible d’ouvrir les paramètres du microphone de Windows.",
     "meterPaused": "Indicateur de niveau en pause pendant l’enregistrement.",
     "bluetoothHint": "Les casques Bluetooth peuvent passer en mode appel de moindre qualité quand leur micro est utilisé. Le micro intégré ou un micro USB sonne généralement mieux.",
     "notConnected": "{{name}} (non connecté)"
@@ -950,6 +969,7 @@
     "pageAi": "Réglages → IA",
     "imported": "{{count}} ajouté(s). Testez-les avant de les utiliser.",
     "keysFailed": "{{count}} clés API n’ont pas pu être enregistrées dans le trousseau ; saisissez-les à nouveau.",
+    "keysFailedWindows": "{{count}} clés API n’ont pas pu être enregistrées dans le Gestionnaire d’informations d’identification Windows ; saisissez-les à nouveau.",
     "errors": {
       "not_json": "Ce fichier n’est pas un fichier de préréglages {{appName}} (ce n’est pas du JSON valide).",
       "wrong_format": "Ce fichier n’est pas un fichier de préréglages {{appName}}.",
@@ -964,15 +984,19 @@
       "read_failed": "Impossible de lire le fichier : {{details}}",
       "write_failed": "Impossible d’écrire le fichier : {{details}}",
       "key_read_failed": "Impossible de lire une clé API dans le trousseau : {{details}}",
+      "key_read_failedWindows": "Impossible de lire une clé API dans le Gestionnaire d’informations d’identification Windows : {{details}}",
       "save_failed": "Impossible d’enregistrer les préréglages : {{details}}",
       "not_allowed": "Les préréglages ne peuvent être partagés que depuis la fenêtre Réglages.",
       "unknown": "Un problème est survenu : {{details}}"
     }
   },
   "shortcutCapture": {
+    "modifierFirst": "Appuyez sur une touche de modification avant une touche de saisie.",
+    "useLeftAlt": "Utilisez Alt gauche pour les raccourcis. Alt droite est réservée à la saisie.",
+    "modifierOnly": "Ajoutez une autre touche pour utiliser un modificateur dans un raccourci. AltGr est réservé à la saisie.",
     "pressKeys": "Appuyez sur des touches…",
     "hint": "Maintenez les touches ensemble, puis relâchez pour enregistrer. Échap annule.",
-    "needsModifier": "Une lettre, un chiffre ou une touche de saisie nécessite aussi une touche de modification, par exemple Commande droite.",
+    "needsModifier": "Une lettre, un chiffre ou une touche de saisie nécessite aussi une touche de modification, par exemple {{modifier}}.",
     "conflict": "Ce raccourci est déjà utilisé par une autre action.",
     "invalid": "Cette combinaison de touches ne peut pas servir de raccourci.",
     "failed": "Impossible de commencer l’enregistrement du raccourci : {{error}}"
@@ -989,8 +1013,11 @@
     "fastLanguageSwitching": "Changement de langue rapide (Réglages → IA → IA intégrée, activé par défaut) : chacune de vos langues reste prête, et passer de l’une à l’autre prend environ une seconde au lieu de 15 au maximum. Environ 1 à 2 Go de mémoire en plus par langue supplémentaire ; désactivez-le sur un Mac à court de mémoire.",
     "yourLanguages": "Vos langues sont désormais dans Réglages → Général. Chaque langue arrive avec son préréglage, et {{appName}} utilise celui de la langue parlée avec tous les services d’IA : intégré, votre serveur ou une clé d’API. La liste Traduire ne sert plus qu’à traduire.",
     "renamedToMunia": "OraType s’appelle désormais Munia. La mise à jour conserve vos réglages, vos modèles téléchargés et votre dictionnaire.",
+    "fastLanguageSwitchingWindows": "Changement de langue rapide (Réglages → IA → IA intégrée, activé par défaut) : chacune de vos langues reste prête, et passer de l’une à l’autre prend environ une seconde au lieu de 15 au maximum. Environ 1 à 2 Go de mémoire en plus par langue supplémentaire ; désactivez-le sur un PC à court de mémoire.",
     "renamed": "Typelite s’appelle désormais OraType. Vos réglages, modèles et dictionnaire sont conservés. Accordez encore une fois l’Accessibilité et le Micro (Réglages Système → Confidentialité et sécurité), et si macOS demande d’autoriser OraType à utiliser « Typelite » dans votre trousseau, choisissez Toujours autoriser : ce sont vos clés API enregistrées.",
+    "renamedWindows": "Typelite s’appelle désormais OraType. Vos réglages, modèles, dictionnaire et clés API enregistrées dans le Gestionnaire d’informations d’identification Windows sont conservés.",
     "handsFree": "Mode mains libres : dites « Hey Sam », marquez une pause, puis parlez, sans raccourci. Vos mots sont tapés dans l’app ; dites « ask … » pour poser une question. Terminez par « Thanks, Sam » ou une pause de 3 secondes. Activez-le dans Réglages → Général → Mains libres ; un petit modèle (60 Mo) écoute sur votre Mac, donc rien n’est envoyé avant la phrase d’activation.",
+    "handsFreeWindows": "Mode mains libres : dites « Hey Sam », marquez une pause, puis parlez, sans raccourci. Vos mots sont tapés dans l’app ; dites « ask … » pour poser une question. Terminez par « Thanks, Sam » ou une pause de 3 secondes. Activez-le dans Réglages → Général → Mains libres ; un petit modèle (60 Mo) écoute sur ce PC, donc rien n’est envoyé avant la phrase d’activation.",
     "pillAfterIdle": "La pilule réapparaît après un moment d’inactivité. Après environ huit minutes sans dictée, elle pouvait ne plus s’afficher alors que la dictée fonctionnait.",
     "polishCutOff": "Les longues dictées, surtout en cantonais, ne sont plus coupées par la mise en forme. L’IA intégrée a deux fois plus de place, et une réponse qui dépasse encore est remplacée par votre transcription.",
     "ownKeystrokes": "Avec un raccourci sur une seule touche Commande, « Demander n’importe quoi » ne s’arrête plus dès le départ dans les apps où {{appName}} copie votre sélection pour la lire.",
@@ -1003,6 +1030,7 @@
     "polishFillers": "Le polissage retire les mots de remplissage et les hésitations (um, 嗯, 呃) dans toutes les langues, ne garde que votre correction quand vous vous reprenez et ne relie plus les phrases par des tirets.",
     "fasterSpeech": "La reconnaissance vocale intégrée est environ deux fois plus rapide pour les dictées courtes : elle ne traite plus 30 secondes de silence après chaque extrait.",
     "fasterPaste": "Le résultat est collé environ une demi-seconde plus tôt : vérifier que votre app est toujours au premier plan n’utilise plus AppleScript.",
+    "fasterPasteWindows": "Le résultat est collé plus vite grâce à la détection native des fenêtres et à la restauration du focus.",
     "fasterMic": "Avec un micro choisi dans les Réglages, l’enregistrement démarre environ 0,3 seconde plus tôt : vos premiers mots ne sont plus coupés.",
     "uiLanguages": "L’interface existe désormais aussi en 繁體中文, Español, Français, Deutsch et 日本語. Choisissez-la dans Réglages → Général.",
     "translatePane": "La traduction a son propre panneau de Réglages, qui suivent désormais les trois raccourcis : Dicter, Traduire, Demander.",
@@ -1019,6 +1047,7 @@
     "whatsNewPaging": "Nouveautés affiche une version à la fois, avec des flèches pour parcourir les plus anciennes.",
     "lighterApp": "Plus léger et plus rapide : moins de travail pendant l’enregistrement, une vérification de la parole plus économe et un dictionnaire plus rapide avec de longues listes de mots.",
     "webSearch": "Demander n’importe quoi peut chercher sur le web pour les questions d’actualité (nouvelles, scores, horaires, prix) avec SearXNG : {{appName}} l’installe sur votre Mac en un clic, ou utilise votre propre serveur.",
+    "webSearchWindows": "Demander n’importe quoi peut chercher sur le web pour les questions d’actualité (nouvelles, scores, horaires, prix) avec SearXNG : {{appName}} l’installe sur ce PC en un clic, ou utilise votre propre serveur.",
     "askSources": "Les réponses issues du web citent leurs sources : ouvrez la colonne des sources à côté de la réponse pour voir chaque page, l’ouvrir ou copier son lien.",
     "autoUpdate": "Mises à jour depuis GitHub Releases : {{appName}} télécharge une nouvelle version en arrière-plan et vous invite à redémarrer. Seul le fichier de version est demandé ; désactivez-les dans Réglages → Système.",
     "keepAccessibility": "À partir de la 1.1.0, l’autorisation Accessibilité reste accordée après chaque mise à jour. Si vous venez de la 1.0, réactivez-la une dernière fois après l’installation.",
@@ -1034,6 +1063,7 @@
     "installWindow": "Le programme d’installation affiche la fenêtre habituelle : de grandes icônes et une flèche pour faire glisser {{appName}} dans Applications.",
     "tutorialClose": "Le bouton de fermeture du tutoriel de configuration se trouve à côté des boutons de la fenêtre et se voit mieux.",
     "builtin": "Première version. Reconnaissance vocale et polissage IA intégrés : configurés en un clic, et votre voix et votre texte restent sur votre Mac.",
+    "builtinWindows": "Première version. Reconnaissance vocale et polissage IA intégrés : configurés en un clic, et votre voix et votre texte restent sur ce PC.",
     "ownServer": "Ou utilisez votre propre serveur ou clé API : n’importe quel service vocal ou de chat compatible OpenAI, Qwen Cloud ou ElevenLabs.",
     "qwen3Asr": "Qwen3-ASR sur llama.cpp comme serveur vocal, avec le chinois écrit dans les caractères de votre langue (par exemple le traditionnel de Hong Kong pour le cantonais).",
     "shortcuts": "Dicter, Traduire et Demander n’importe quoi, chacun avec son raccourci ; enregistrez un raccourci en appuyant sur les touches.",
@@ -1118,10 +1148,15 @@
     "hardware": {
       "long": "Cet ordinateur : {{chip}}, {{memory}} Go de mémoire.",
       "short": "{{chip}} · {{memory}} Go",
+      "windowsLong": "Cet ordinateur : {{gpu}} ({{vram}} Go VRAM), {{memory}} Go de mémoire.",
+      "windowsShort": "{{gpu}} ({{vram}} Go VRAM) · {{memory}} Go",
       "unknownChip": "Puce inconnue",
+      "unknownGpu": "Aucun GPU dédié",
       "noSpace": "Pas assez d’espace libre pour un modèle : {{needed}} Go nécessaires, {{available}} Go libres.",
       "leftOut": {
         "needs_apple_silicon": "Le plus grand modèle nécessite un Mac Apple Silicon.",
+        "needs_gpu": "Le plus grand modèle nécessite un GPU dédié compatible Vulkan.",
+        "needs_vram": "Le plus grand modèle nécessite un GPU avec au moins 4 Go de VRAM.",
         "needs_memory": "Le plus grand modèle nécessite 8 Go de mémoire.",
         "needs_disk_space": "Pas assez d’espace libre pour le plus grand modèle."
       }
@@ -1130,6 +1165,15 @@
       "qwen3Asr": "Qwen3-ASR-1.7B-HK-Cantonese · {{size}}",
       "qwen3AsrSmall": "Qwen3-ASR-0.6B-HK-Cantonese · {{size}}"
     }
+  },
+  "builtinBackend": {
+    "group": "Moteur et périphérique",
+    "engine": "Moteur",
+    "activeDevice": "Périphérique actif",
+    "preference": "Moteur de calcul",
+    "preferenceHelp": "S’applique immédiatement et redémarre le serveur intégré.",
+    "auto": "Automatique",
+    "cpuOnly": "CPU uniquement"
   },
   "speech": {
     "usingPreset": "Utilise « {{name}} ».",
@@ -1215,6 +1259,8 @@
       "serverMissing": "Cette copie de {{appName}} a été compilée sans le serveur d’IA intégré. Utilisez plutôt votre propre serveur ou clé API.",
       "leftOut": {
         "needs_apple_silicon": "L’IA intégrée nécessite un Mac Apple Silicon.",
+        "needs_gpu": "L’IA intégrée nécessite un GPU dédié compatible Vulkan avec au moins 4 Go de VRAM. Utilisez plutôt votre propre serveur ou clé API.",
+        "needs_vram": "Le plus grand modèle nécessite un GPU avec au moins 8 Go de VRAM.",
         "needs_memory": "Le plus grand modèle nécessite 16 Go de mémoire.",
         "needs_disk_space": "Pas assez d’espace libre pour le plus grand modèle."
       }
@@ -1229,6 +1275,7 @@
     "key": "Clé",
     "keyPlaceholder": "Facultatif. SearXNG n’en a pas besoin",
     "keySaved": "Enregistrée dans le trousseau. Tapez pour la remplacer",
+    "keySavedWindows": "Enregistrée dans le Gestionnaire d’informations d’identification. Tapez pour la remplacer",
     "privacy": "Votre question est envoyée à ce serveur quand Demander a besoin d’informations à jour.",
     "howToRun": "Comment exécuter SearXNG",
     "works": "Fonctionne : {{count}} résultats en {{time}}",
@@ -1241,11 +1288,14 @@
     "uses": "La recherche utilise",
     "builtin": "Intégré",
     "builtinDetail": "{{appName}} installe SearXNG sur ce Mac",
+    "builtinDetailWindows": "{{appName}} installe SearXNG sur ce PC",
     "recommended": "Recommandé",
     "own": "Votre propre SearXNG",
     "ownDetail": "Une adresse sur votre réseau, et une clé facultative",
     "setupTitle": "Installer SearXNG sur ce Mac",
     "setupBody": "{{appName}} télécharge SearXNG, un moteur de recherche gratuit qui interroge plusieurs moteurs à la fois, avec sa propre copie de Python. Environ 230 Mo, depuis GitHub. Il ne fonctionne que sur ce Mac et seulement quand {{appName}} est ouvert.",
+    "setupTitleWindows": "Installer SearXNG sur ce PC",
+    "setupBodyWindows": "{{appName}} télécharge SearXNG, un moteur de recherche gratuit qui interroge plusieurs moteurs à la fois, avec sa propre copie de Python. Environ 230 Mo, depuis GitHub. Il ne fonctionne que sur ce PC et seulement quand {{appName}} est ouvert.",
     "setupLicence": "SearXNG est un logiciel open source distinct (AGPL), téléchargé quand vous appuyez sur Configurer.",
     "setup": "Configurer",
     "settingUp": "Installation de SearXNG…",
@@ -1263,11 +1313,13 @@
     "failedKept": "Rien n’est laissé à moitié installé.",
     "tryAgain": "Réessayer",
     "readyTitle": "SearXNG sur ce Mac",
+    "readyTitleWindows": "SearXNG sur ce PC",
     "running": "En cours d’exécution",
     "startsWhenNeeded": "Démarre au besoin",
     "version": "Version",
     "address": "Adresse",
     "thisMacOnly": "ce Mac uniquement",
+    "thisMacOnlyWindows": "ce PC uniquement",
     "lastTest": "Dernier test",
     "checkUpdates": "Rechercher des mises à jour",
     "checking": "Vérification…",
@@ -1314,6 +1366,7 @@
       "zhHantTW": "Mandarin (traditionnel)"
     },
     "fromMac": "Repris des langues préférées de votre Mac.",
+    "fromMacWindows": "Repris des langues préférées de votre système.",
     "list": "{{items}} et {{last}}",
     "listSeparator": ", ",
     "suggestedTitle": "Configuration suggérée pour {{languages}}",
@@ -1329,8 +1382,11 @@
     "homeGroup": "Suggéré pour vos langues",
     "homeTitle": "Modèles intégrés pour {{languages}}",
     "homeBodyBoth": "{{speech}} pour la reconnaissance vocale et {{ai}} pour le polissage IA. Ils s’exécutent sur ce Mac ; {{size}} à télécharger.",
+    "homeBodyBothWindows": "{{speech}} pour la reconnaissance vocale et {{ai}} pour le polissage IA. Ils s’exécutent sur ce PC ; {{size}} à télécharger.",
     "homeBodySpeech": "{{speech}} pour la reconnaissance vocale. Il s’exécute sur ce Mac ; {{size}} à télécharger.",
+    "homeBodySpeechWindows": "{{speech}} pour la reconnaissance vocale. Il s’exécute sur ce PC ; {{size}} à télécharger.",
     "homeBodyAi": "{{ai}} pour le polissage IA. Il s’exécute sur ce Mac ; {{size}} à télécharger.",
+    "homeBodyAiWindows": "{{ai}} pour le polissage IA. Il s’exécute sur ce PC ; {{size}} à télécharger.",
     "dontShowAgain": "Ne plus afficher",
     "generalHelp": "Quand vous dictez ou posez une question, {{appName}} choisit dans cette liste la langue que vous avez parlée et suit son préréglage, avec les modèles intégrés, votre propre serveur ou une clé API. Le préréglage d’une langue s’applique aussi quand vous traduisez vers elle.",
     "useMac": "Ajouter {{languages}}",

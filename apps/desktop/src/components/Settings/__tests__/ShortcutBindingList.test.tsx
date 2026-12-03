@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ShortcutBindingList } from '../ShortcutBindingList'
+import { HotkeyRecorder, ShortcutBindingList } from '../ShortcutBindingList'
 import * as tauri from '../../../lib/tauri'
 import type { ShortcutCaptureEvent } from '../../../lib/tauri'
 
@@ -38,6 +38,7 @@ vi.mock('react-i18next', () => ({
         'shortcutCapture.pressKeys': 'Press keys…',
         'shortcutCapture.hint': 'Release to save',
         'shortcutCapture.needsModifier': 'Needs a modifier',
+        'shortcutCapture.modifierOnly': 'Add another key',
         'shortcutCapture.conflict': 'Shortcut conflict',
         'shortcutCapture.invalid': 'Invalid shortcut',
         'shortcutCapture.failed': `Capture failed: ${options?.error}`,
@@ -404,7 +405,7 @@ describe('ShortcutBindingList (web fallback off macOS)', () => {
   })
   afterEach(cleanup)
 
-  it('records from keydown events and saves after confirming', () => {
+  it('saves a standalone key as soon as it is released', () => {
     const onChange = vi.fn()
     render(
       <ShortcutBindingList
@@ -421,10 +422,133 @@ describe('ShortcutBindingList (web fallback off macOS)', () => {
     expect(tauri.pauseHotkey).toHaveBeenCalled()
     expect(tauri.startShortcutCapture).not.toHaveBeenCalled()
     fireEvent.keyDown(window, { key: 'F8' })
-    fireEvent.click(screen.getByRole('button', { name: 'F8' }))
+    expect(onChange).not.toHaveBeenCalled()
+    fireEvent.keyUp(window, { key: 'F8' })
     expect(onChange).toHaveBeenCalledWith([ctrlSlash, f8])
     expect(tauri.resumeHotkey).toHaveBeenCalled()
   })
+
+  it('explains why a bare letter is ignored and accepts it with a modifier', () => {
+    const onChange = vi.fn()
+    render(
+      <ShortcutBindingList
+        role="dictation"
+        label="Dictate"
+        bindings={[f8]}
+        otherBindings={[]}
+        required
+        onChange={onChange}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'F8' }))
+    fireEvent.keyDown(window, { key: 'n' })
+    expect(screen.getByRole('alert')).toHaveTextContent('Needs a modifier')
+    expect(onChange).not.toHaveBeenCalled()
+
+    fireEvent.keyUp(window, { key: 'n' })
+    fireEvent.keyDown(window, { key: 'n', ctrlKey: true })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    fireEvent.keyUp(window, { key: 'n', ctrlKey: true })
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([{ primary: 'N', modifiers: ['Ctrl'] }])
+  })
+
+  it.each(['Alt', 'AltGraph'])('keeps %s alone from becoming a shortcut', (key) => {
+    const onSaved = vi.fn()
+    render(<HotkeyRecorder value="End" onSaved={onSaved} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'End' }))
+    fireEvent.keyDown(window, { key, altKey: true })
+    fireEvent.keyUp(window, { key })
+    expect(screen.getByRole('alert')).toHaveTextContent('Add another key')
+    expect(onSaved).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(window, { key: 'End', ctrlKey: true })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    fireEvent.keyUp(window, { key: 'End', ctrlKey: true })
+    expect(onSaved).toHaveBeenCalledExactlyOnceWith('Ctrl+End')
+  })
+
+  it.each(['ShiftLeft', 'ShiftRight'])('records %s + End as generic Shift+End', (code) => {
+    const onChange = vi.fn()
+    render(
+      <ShortcutBindingList
+        role="translate"
+        label="Translate"
+        bindings={[]}
+        otherBindings={[{ primary: 'End', modifiers: ['Ctrl'] }]}
+        required={false}
+        onChange={onChange}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add shortcut' }))
+    fireEvent.keyDown(window, { key: 'Shift', code, shiftKey: true })
+    fireEvent.keyDown(window, { key: 'End', code: 'End', shiftKey: true })
+    fireEvent.keyUp(window, { key: 'End', code: 'End', shiftKey: true })
+    expect(onChange).not.toHaveBeenCalled()
+    fireEvent.keyUp(window, { key: 'Shift', code })
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([
+      { primary: 'End', modifiers: ['Shift'], pressOrder: ['Shift', 'End'] },
+    ])
+  })
+
+  it.each(['End', 'Shift'])('records End first even when %s is released first', (firstUp) => {
+    vi.useFakeTimers()
+    try {
+      const onSaved = vi.fn()
+      render(<HotkeyRecorder value="Not set" onSaved={onSaved} preserveOrder />)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Not set' }))
+      fireEvent.keyDown(window, { key: 'End', code: 'End' })
+      act(() => vi.advanceTimersByTime(1700))
+      expect(onSaved).not.toHaveBeenCalled()
+      fireEvent.keyDown(window, { key: 'Shift', code: 'ShiftRight', shiftKey: true })
+      fireEvent.keyDown(window, { key: 'End', code: 'End', shiftKey: true, repeat: true })
+      expect(screen.getByRole('button', { name: 'End → Shift' })).toBeInTheDocument()
+
+      const release = (key: string) =>
+        fireEvent.keyUp(window, {
+          key,
+          code: key === 'Shift' ? 'ShiftRight' : 'End',
+          shiftKey: key === 'End' && firstUp === 'End',
+        })
+      release(firstUp)
+      expect(onSaved).not.toHaveBeenCalled()
+      release(firstUp === 'End' ? 'Shift' : 'End')
+      expect(onSaved).toHaveBeenCalledExactlyOnceWith('Shift+End', ['End', 'Shift'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each(['dictation', 'translate', 'ask'] as const)(
+    'cancels a held %s chord without saving or resuming before release',
+    (role) => {
+      const onChange = vi.fn()
+      render(
+        <ShortcutBindingList
+          role={role}
+          label={role}
+          bindings={[f8]}
+          otherBindings={[]}
+          required={role === 'dictation'}
+          onChange={onChange}
+        />,
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'F8' }))
+      fireEvent.keyDown(window, { key: 'End' })
+      fireEvent.keyDown(window, { key: 'Shift', shiftKey: true })
+      fireEvent.keyDown(window, { key: 'Escape', shiftKey: true })
+      fireEvent.keyUp(window, { key: 'Escape', shiftKey: true })
+      fireEvent.keyUp(window, { key: 'Shift' })
+      expect(tauri.resumeHotkey).not.toHaveBeenCalled()
+      fireEvent.keyUp(window, { key: 'End' })
+      expect(onChange).not.toHaveBeenCalled()
+      expect(screen.getByRole('button', { name: 'F8' })).toBeInTheDocument()
+      expect(tauri.resumeHotkey).toHaveBeenCalledTimes(1)
+    },
+  )
 
   it('resumes global hotkeys when capture is abandoned by unmounting', () => {
     const { unmount } = render(

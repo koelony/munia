@@ -115,9 +115,61 @@ describe('ShortcutSetupPage keys (plan tutorial-one-page)', () => {
       ),
     ).toBeInTheDocument()
     expect(screen.getByText('Next: 2 short exercises to try it.')).toBeInTheDocument()
-    // No recording-mode choice on the setup page.
-    expect(screen.queryByRole('radio')).toBeNull()
+    expect(screen.queryByRole('group', { name: 'Start and stop' })).toBeNull()
   })
+
+  it('lets Windows users change mode and keeps the explicitly selected hold mode', async () => {
+    Object.defineProperty(window.navigator, 'platform', { value: 'Win32', configurable: true })
+    const { hotkeys } = useAppStore.getState().config
+    useAppStore.getState().updateConfig({ hotkeys: { ...hotkeys, dictationMode: 'hold' } })
+    await renderPage('dictation')
+
+    const modes = within(screen.getByRole('group', { name: 'Start and stop' }))
+    const toggle = modes.getByRole('button', { name: 'Press to start, press to stop' })
+    const hold = modes.getByRole('button', { name: 'Hold to talk' })
+    expect(hold).toHaveAttribute('aria-pressed', 'true')
+    expect(tauri.updateConfig).not.toHaveBeenCalled()
+    expect(screen.getByText(/Hold to record, then release to stop\./)).toBeInTheDocument()
+
+    fireEvent.click(toggle)
+    await waitFor(() => expect(lastSaved().hotkey_mode).toBe('toggle'))
+    expect(lastSaved().hotkeys.dictationMode).toBe('toggle')
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText(/Press to start, press again to stop\./)).toBeInTheDocument()
+
+    fireEvent.click(hold)
+    await waitFor(() => expect(lastSaved().hotkeys.dictationMode).toBe('hold'))
+  })
+
+  it.each(['dictation', 'translate', 'ask'] as const)(
+    'cancels %s with Escape and saves press order only on a complete new gesture',
+    async (role) => {
+      Object.defineProperty(window.navigator, 'platform', { value: 'Win32', configurable: true })
+      const { hotkeys } = useAppStore.getState().config
+      const current = bindingFromHotkey('F8')!
+      useAppStore.getState().updateConfig({ hotkeys: { ...hotkeys, [role]: current } })
+      await renderPage(role)
+
+      const field = screen.getByRole('button', { name: 'F8' })
+      fireEvent.click(field)
+      fireEvent.keyDown(window, { key: 'End' })
+      fireEvent.keyDown(window, { key: 'Shift', shiftKey: true })
+      fireEvent.keyDown(window, { key: 'Escape', shiftKey: true })
+      fireEvent.keyUp(window, { key: 'Escape', shiftKey: true })
+      fireEvent.keyUp(window, { key: 'End', shiftKey: true })
+      fireEvent.keyUp(window, { key: 'Shift' })
+      expect(field).toHaveAccessibleName('F8')
+      expect(tauri.updateConfig).not.toHaveBeenCalled()
+
+      fireEvent.click(field)
+      fireEvent.keyDown(window, { key: 'End' })
+      fireEvent.keyDown(window, { key: 'Shift', shiftKey: true })
+      fireEvent.keyUp(window, { key: 'End', shiftKey: true })
+      fireEvent.keyUp(window, { key: 'Shift' })
+      await waitFor(() => expect(lastSaved().hotkeys[role]?.pressOrder).toEqual(['End', 'Shift']))
+      expect(field).toHaveAccessibleName('End → Shift')
+    },
+  )
 
   it('names the stop key on the Translate page and "send" on the Ask page', async () => {
     await renderPage('translate')

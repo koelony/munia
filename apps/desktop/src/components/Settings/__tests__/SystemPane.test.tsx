@@ -12,12 +12,14 @@ vi.mock('react-i18next', () => ({
 }))
 
 beforeEach(() => {
+  vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel')
   useAppStore.setState(useAppStore.getInitialState())
   vi.clearAllMocks()
 })
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
 })
 
 it.each([
@@ -31,6 +33,14 @@ it.each([
   expect(useAppStore.getState().config[field]).toBe(false)
   fireEvent.click(toggle)
   expect(useAppStore.getState().config[field]).toBe(true)
+})
+
+it('uses the taskbar notification area on Windows and hides the Dock setting', () => {
+  vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('Win32')
+  render(<SystemPane />)
+  expect(screen.queryByRole('switch', { name: 'Show in Dock' })).not.toBeInTheDocument()
+  expect(screen.getByText('System tray')).toBeInTheDocument()
+  expect(screen.getByText(/taskbar notification area/)).toBeInTheDocument()
 })
 
 describe('SystemPane: Clear insights data (plan speed-by-preset)', () => {

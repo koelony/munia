@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CheckCircle2, Info } from 'lucide-react'
-import { useAppStore } from '../../stores/appStore'
+import { isWindowsPlatform, useAppStore } from '../../stores/appStore'
 import type { VoiceMode } from '../../stores/appStore'
 import { targetLanguageLabel } from '../../lib/constants'
 import {
@@ -77,11 +77,19 @@ function ExerciseCard({
   const translation = useAppStore((s) => s.config.translation)
   const { id, kind } = exercise
   const base = `onboarding.exercises.${id}`
-  const keys = bindingKeys(roleBindings(hotkeys, role)[0])
-  const stopKeys = keys.slice(0, 1)
-  const switchKeys = hotkeys.switchLanguage ? bindingKeys(hotkeys.switchLanguage) : null
-  const canSwitch = role === 'translate' && translation.targets.length >= 2 && !!switchKeys
+  const binding = roleBindings(hotkeys, role)[0]
+  const keys = bindingKeys(binding)
+  const orderedKey = isWindowsPlatform() && !!binding?.pressOrder?.length
   const holdMode = role !== 'ask' && hotkeys.dictationMode === 'hold'
+  const orderedStop = orderedKey && keys.length > 1 && !holdMode
+  const separateTranslateKeys = role === 'translate' && !isWindowsPlatform()
+  const stopKeys = keys.slice(0, 1)
+  const switchKeys =
+    role === 'translate' && hotkeys.switchLanguage ? bindingKeys(hotkeys.switchLanguage) : null
+  const canSwitch =
+    translation.targets.length >= 2 &&
+    !!switchKeys &&
+    !(orderedStop && switchKeys.length === 1 && switchKeys[0] === stopKeys[0])
   const target = translation.active_target
   const language = targetLanguageLabel(target, t)
 
@@ -214,8 +222,10 @@ function ExerciseCard({
 
   return (
     <div className="flex flex-col gap-3">
-      {id === 'speakTranslate' || (id === 'selectionTranslate' && !holdMode) ? (
+      {(id === 'speakTranslate' || (id === 'selectionTranslate' && !holdMode)) &&
+      (separateTranslateKeys || orderedStop) ? (
         <TranslateLegend
+          ordered={orderedStop}
           keys={keys}
           stopKeys={stopKeys}
           switchKeys={switchKeys}
@@ -224,7 +234,11 @@ function ExerciseCard({
         />
       ) : (
         <p className="m-0 text-center text-[13px] leading-[1.9] text-text-secondary">
-          <KeyText text={t(instructionKey(id, holdMode), KEY_TOKENS)} keys={{ key: keys }} />
+          <KeyText
+            text={t(instructionKey(id, holdMode), KEY_TOKENS)}
+            keys={{ key: keys, stop: orderedStop ? stopKeys : keys }}
+            orderedKey={orderedKey}
+          />
         </p>
       )}
 
@@ -317,10 +331,12 @@ function ExerciseCard({
         hidden={run.awaitingSelectionApply}
       >
         <ResultLine
-          view={view}
           role={role}
+          view={view}
+          separateTranslateKeys={separateTranslateKeys || orderedStop}
           exercise={exercise}
           keys={keys}
+          orderedKey={orderedKey}
           stopKeys={stopKeys}
           switchKeys={canSwitch ? switchKeys : null}
           holdMode={holdMode}
@@ -344,6 +360,7 @@ function instructionKey(id: ExerciseId, holdMode: boolean): string {
 
 /** Translate exercise 1: "<keys> Start · <switch> Switch language · <first key> Stop". */
 function TranslateLegend({
+  ordered,
   keys,
   stopKeys,
   switchKeys,
@@ -355,6 +372,7 @@ function TranslateLegend({
   switchKeys: string[] | null
   canSwitch: boolean
   twoLanguages: boolean
+  ordered: boolean
 }) {
   const { t } = useTranslation()
   const separator = (
@@ -370,17 +388,21 @@ function TranslateLegend({
   return (
     <p className="tutorial-legend" data-testid="translate-legend">
       <span className="tutorial-legend-item">
-        <KeyCaps keys={keys} /> {t('onboarding.exercises.legend.start')}
+        <KeyCaps keys={keys} ordered={ordered} /> {t('onboarding.exercises.legend.start')}
       </span>
       {separator}
-      <span
-        className={`tutorial-legend-item ${canSwitch ? '' : 'tutorial-legend-off'}`}
-        title={switchTitle}
-        data-testid="legend-switch"
-      >
-        <KeyCaps keys={switchKeys ?? ['—']} /> {t('onboarding.exercises.legend.switch')}
-      </span>
-      {separator}
+      {(!ordered || switchKeys) && (
+        <>
+          <span
+            className={`tutorial-legend-item ${canSwitch ? '' : 'tutorial-legend-off'}`}
+            title={switchTitle}
+            data-testid="legend-switch"
+          >
+            <KeyCaps keys={switchKeys ?? ['—']} /> {t('onboarding.exercises.legend.switch')}
+          </span>
+          {separator}
+        </>
+      )}
       <span className="tutorial-legend-item">
         <KeyCaps keys={stopKeys} /> {t('onboarding.exercises.legend.stop')}
       </span>
@@ -424,10 +446,12 @@ function ResultChange({
 }
 
 function ResultLine({
-  view,
   role,
+  view,
+  separateTranslateKeys,
   exercise,
   keys,
+  orderedKey,
   stopKeys,
   switchKeys,
   holdMode,
@@ -435,10 +459,12 @@ function ResultLine({
   showTranslationResult,
   onRetry,
 }: {
-  view: ExerciseView
   role: ShortcutRole
+  view: ExerciseView
+  separateTranslateKeys: boolean
   exercise: Exercise
   keys: string[]
+  orderedKey: boolean
   stopKeys: string[]
   /** The Switch language key, when switching is possible now. */
   switchKeys: string[] | null
@@ -453,7 +479,7 @@ function ResultLine({
       return exercise.kind === 'selection' ? <>{t('onboarding.exercises.highlighted')}</> : null
     case 'listening': {
       const key =
-        role === 'translate' && !holdMode
+        separateTranslateKeys && !holdMode
           ? switchKeys
             ? 'onboarding.exercises.listeningTranslate'
             : 'onboarding.exercises.listeningStop'
@@ -464,6 +490,7 @@ function ResultLine({
         <KeyText
           text={t(key, KEY_TOKENS)}
           keys={{ key: keys, stop: stopKeys, switch: switchKeys ?? [] }}
+          orderedKey={orderedKey}
         />
       )
     }

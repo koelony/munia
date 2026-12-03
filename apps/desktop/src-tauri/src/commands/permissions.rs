@@ -25,6 +25,7 @@ pub enum PermissionStatus {
 
 /// Maps `AVAuthorizationStatus` (an Objective-C `NSInteger`) to our status.
 /// 0 = not determined, 1 = restricted (parental controls / MDM), 2 = denied, 3 = authorized.
+#[cfg(any(target_os = "macos", test))]
 fn microphone_status_from_av(value: isize) -> PermissionStatus {
     match value {
         3 => PermissionStatus::Granted,
@@ -36,6 +37,7 @@ fn microphone_status_from_av(value: isize) -> PermissionStatus {
 /// Maps an Apple Event permission result (`OSStatus`) to our status.
 /// 0 = allowed, -1743 (`errAEEventNotPermitted`) = the user said no,
 /// -1744 (`errAEEventWouldRequireUserConsent`) = not asked yet, -600 = System Events not running.
+#[cfg(any(target_os = "macos", test))]
 fn automation_status_from_os_status(value: i32) -> PermissionStatus {
     match value {
         0 => PermissionStatus::Granted,
@@ -47,6 +49,7 @@ fn automation_status_from_os_status(value: i32) -> PermissionStatus {
 /// Maps the result of the probe AppleScript. `osascript` prints the Apple Event error number
 /// in its error text, for example `execution error: Not authorized to send Apple events to
 /// System Events. (-1743)`.
+#[cfg(any(target_os = "macos", test))]
 fn automation_status_from_osascript(success: bool, stderr: &str) -> PermissionStatus {
     if success {
         PermissionStatus::Granted
@@ -184,6 +187,219 @@ mod mac {
     }
 }
 
+#[cfg(any(target_os = "windows", test))]
+fn microphone_status_from_consent_values(
+    machine: Option<&str>,
+    user: Option<&str>,
+    desktop: Option<&str>,
+    application: Option<&str>,
+    application_used_microphone: bool,
+) -> PermissionStatus {
+    let matches = |value: Option<&str>, expected: &str| {
+        value.is_some_and(|value| value.eq_ignore_ascii_case(expected))
+    };
+    if [machine, user, desktop, application]
+        .iter()
+        .any(|value| matches(*value, "Deny"))
+    {
+        PermissionStatus::Denied
+    } else if matches(desktop, "Allow")
+        && (matches(application, "Allow") || application_used_microphone)
+    {
+        PermissionStatus::Granted
+    } else {
+        PermissionStatus::NotDetermined
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod win {
+    use super::PermissionStatus;
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr;
+    use std::sync::Mutex;
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{
+        RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_QWORD,
+    };
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    const CONSENT_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
+    const NONPACKAGED_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged";
+
+    // Shared by the level meter and every recording mode. CPAL queues WASAPI Start,
+    // so its asynchronous privacy error must take precedence over a successful enqueue.
+    pub(crate) struct MicrophoneAccess(Mutex<PermissionStatus>);
+    pub(crate) static MICROPHONE_ACCESS: MicrophoneAccess =
+        MicrophoneAccess(Mutex::new(PermissionStatus::NotDetermined));
+
+    impl MicrophoneAccess {
+        pub(crate) fn start_stream(
+            &self,
+            play: impl FnOnce() -> Result<(), cpal::PlayStreamError>,
+        ) -> Result<(), cpal::PlayStreamError> {
+            let mut observed = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            play()?;
+            *observed = PermissionStatus::Granted;
+            Ok(())
+        }
+
+        pub(crate) fn note_error(&self, message: &str) {
+            // CPAL 0.15 formats WASAPI failures with either windows::Error or
+            // io::Error. Both preserve the code even when the message is localized.
+            let message = message.to_ascii_lowercase();
+            let denied = [
+                "0x80070005", // E_ACCESSDENIED
+                "(os error -2147024891)",
+                "(os error 5)",
+                "0x800704ec", // HRESULT_FROM_WIN32(ERROR_ACCESS_DISABLED_BY_POLICY)
+                "(os error -2147023636)",
+                "(os error 1260)",
+            ]
+            .iter()
+            .any(|code| message.contains(code));
+            if denied {
+                *self.0.lock().unwrap_or_else(|e| e.into_inner()) = PermissionStatus::Denied;
+            }
+        }
+
+        fn status(&self, consent: PermissionStatus) -> PermissionStatus {
+            let mut observed = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            if consent == PermissionStatus::Denied {
+                // A live policy block supersedes older access. Re-read it on each poll so
+                // changing Windows Settings can unblock Welcome in the same session.
+                *observed = PermissionStatus::NotDetermined;
+                PermissionStatus::Denied
+            } else if *observed == PermissionStatus::NotDetermined {
+                consent
+            } else {
+                *observed
+            }
+        }
+
+        fn retry_if_denied(&self) {
+            let mut observed = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            if *observed == PermissionStatus::Denied {
+                *observed = PermissionStatus::NotDetermined;
+            }
+        }
+    }
+
+    pub(super) fn microphone_status() -> PermissionStatus {
+        let machine = crate::platform::read_reg_sz(HKEY_LOCAL_MACHINE, CONSENT_KEY, "Value");
+        let user = crate::platform::read_reg_sz(HKEY_CURRENT_USER, CONSENT_KEY, "Value");
+        let desktop = crate::platform::read_reg_sz(HKEY_CURRENT_USER, NONPACKAGED_KEY, "Value");
+        // Windows tracks classic desktop access by executable path in ConsentStore.
+        // Global Allow values alone don't show that this copy of Munia has accessed the mic.
+        let app_key = std::env::current_exe().ok().and_then(|exe| {
+            let exe = exe.to_str()?.trim_start_matches(r"\\?\");
+            Some(format!(r"{NONPACKAGED_KEY}\{}", exe.replace('\\', "#")))
+        });
+        let application = app_key
+            .as_deref()
+            .and_then(|key| crate::platform::read_reg_sz(HKEY_CURRENT_USER, key, "Value"));
+        let consent = super::microphone_status_from_consent_values(
+            machine.as_deref(),
+            user.as_deref(),
+            desktop.as_deref(),
+            application.as_deref(),
+            app_key.as_deref().is_some_and(has_microphone_activity),
+        );
+        MICROPHONE_ACCESS.status(consent)
+    }
+
+    fn has_microphone_activity(key: &str) -> bool {
+        let key: Vec<u16> = key.encode_utf16().chain(std::iter::once(0)).collect();
+        let mut started = 0_u64;
+        let mut size = std::mem::size_of_val(&started) as u32;
+        let result = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                windows_sys::w!("LastUsedTimeStart"),
+                RRF_RT_REG_QWORD,
+                ptr::null_mut(),
+                (&mut started as *mut u64).cast(),
+                &mut size,
+            )
+        };
+        result == ERROR_SUCCESS && started != 0
+    }
+
+    pub(super) fn open_privacy_settings(pane: &str) -> Result<(), String> {
+        // TODO(windows): Windows has no global Accessibility/Automation permission pane; only microphone maps to Settings (elevated targets are constrained by UIPI).
+        if pane != "microphone" {
+            return Ok(());
+        }
+        let uri: Vec<u16> = OsStr::new("ms-settings:privacy-microphone")
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let op: Vec<u16> = OsStr::new("open")
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let rc = unsafe {
+            ShellExecuteW(
+                ptr::null_mut(),
+                op.as_ptr(),
+                uri.as_ptr(),
+                ptr::null(),
+                ptr::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if (rc as isize) > 32 {
+            // Allow a new attempt after visiting Settings even if WASAPI denied access
+            // without publishing a corresponding consent entry.
+            MICROPHONE_ACCESS.retry_if_denied();
+            Ok(())
+        } else {
+            Err(format!(
+                "Failed to open Windows microphone privacy settings (ShellExecuteW={})",
+                rc as isize
+            ))
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use PermissionStatus::{Denied, Granted, NotDetermined};
+
+        #[test]
+        fn level_meter_and_recording_report_stream_access() {
+            let access = MicrophoneAccess(Mutex::new(NotDetermined));
+            assert_eq!(access.status(NotDetermined), NotDetermined);
+            assert!(access
+                .start_stream(|| Err(cpal::PlayStreamError::DeviceNotAvailable))
+                .is_err());
+            access.note_error("device unavailable");
+            assert_eq!(access.status(NotDetermined), NotDetermined);
+            access.start_stream(|| Ok(())).unwrap();
+            assert_eq!(access.status(NotDetermined), Granted);
+            for error in [
+                "Zugriff verweigert (0x80070005)".to_string(),
+                std::io::Error::from_raw_os_error(0x80070005_u32 as i32).to_string(),
+                "Blocked by policy (0x800704EC)".to_string(),
+            ] {
+                access.note_error(&error);
+                assert_eq!(access.status(Granted), Denied);
+                access.retry_if_denied();
+                assert_eq!(access.status(NotDetermined), NotDetermined);
+            }
+            access.start_stream(|| Ok(())).unwrap();
+            assert_eq!(access.status(Denied), Denied);
+            assert_eq!(access.status(NotDetermined), NotDetermined);
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) use win::MICROPHONE_ACCESS;
+
 /// Current Microphone permission, without prompting.
 #[tauri::command]
 pub fn get_microphone_permission() -> PermissionStatus {
@@ -191,7 +407,11 @@ pub fn get_microphone_permission() -> PermissionStatus {
     {
         mac::microphone_status()
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        win::microphone_status()
+    }
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     {
         PermissionStatus::Granted
     }
@@ -205,7 +425,11 @@ pub async fn request_microphone_permission() -> PermissionStatus {
     {
         mac::request_microphone().await
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        win::microphone_status()
+    }
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     {
         PermissionStatus::Granted
     }
@@ -222,6 +446,7 @@ pub async fn get_automation_permission() -> PermissionStatus {
     }
     #[cfg(not(target_os = "macos"))]
     {
+        // Windows and Linux do not require macOS-style Automation approval for normal windows.
         PermissionStatus::Granted
     }
 }
@@ -276,7 +501,12 @@ pub fn open_privacy_settings(pane: String) -> Result<(), String> {
             Err(format!("open exited with {status}"))
         }
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        let _ = url;
+        win::open_privacy_settings(&pane)
+    }
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     {
         let _ = url;
         Ok(())
@@ -352,5 +582,48 @@ mod tests {
             serde_json::to_string(&PermissionStatus::NotDetermined).unwrap(),
             "\"not_determined\""
         );
+    }
+
+    #[test]
+    fn windows_consent_store_requires_evidence_for_this_desktop_app() {
+        let allow = Some("Allow");
+        let deny = Some("deny");
+        for (machine, user, desktop, app, used, expected) in [
+            (
+                None,
+                None,
+                None,
+                None,
+                false,
+                PermissionStatus::NotDetermined,
+            ),
+            (
+                allow,
+                allow,
+                allow,
+                None,
+                false,
+                PermissionStatus::NotDetermined,
+            ),
+            (
+                allow,
+                allow,
+                None,
+                allow,
+                true,
+                PermissionStatus::NotDetermined,
+            ),
+            (allow, allow, allow, allow, false, PermissionStatus::Granted),
+            (None, None, allow, None, true, PermissionStatus::Granted),
+            (deny, allow, allow, None, true, PermissionStatus::Denied),
+            (allow, deny, allow, None, true, PermissionStatus::Denied),
+            (allow, allow, deny, allow, true, PermissionStatus::Denied),
+            (allow, allow, allow, deny, true, PermissionStatus::Denied),
+        ] {
+            assert_eq!(
+                microphone_status_from_consent_values(machine, user, desktop, app, used),
+                expected
+            );
+        }
     }
 }
