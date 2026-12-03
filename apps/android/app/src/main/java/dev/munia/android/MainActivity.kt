@@ -42,6 +42,8 @@ import android.widget.Switch
 import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import android.view.accessibility.AccessibilityNodeInfo
+import android.text.TextUtils
 
 class MainActivity : Activity() {
     internal enum class Screen(val tabTitle: String? = null, val tabIcon: Int = 0, val filledTabIcon: Int = 0) {
@@ -545,33 +547,86 @@ class MainActivity : Activity() {
         page.gap(10)
     }
 
-    private fun relayAccountCard() {
+    private fun relayAccountEntry() {
         val signedIn = accountPrefs.contains("token")
-        val copy = AccountRelayCopy.forSession(signedIn)
-        val account = card("Koel Cloud")
-        account.addView(label(copy.title, 15f, strong = true))
-        account.gap(4)
-        account.addView(label(copy.help, 14f, brand.soft))
-        account.gap(9)
-        account.addView(button(copy.action, Emphasis.SECONDARY) { display(Screen.ACCOUNT) })
-        if (signedIn) {
-            account.gap(7)
-            account.addView(button("Request pairing", Emphasis.SECONDARY) { display(Screen.ACCOUNT_PAIRING) })
-            if (accountPrefs.contains("approved-host")) {
-                account.gap(8)
-                account.addView(Switch(this).apply {
-                    text = "Force relay"
-                    minHeight = dp(MIN_TOUCH_DP)
-                    isChecked = accountPrefs.getBoolean("force", false)
-                    setOnCheckedChangeListener { _, enabled ->
-                        accountPrefs.edit().putBoolean("force", enabled).apply()
-                        setup.relayCheck = null
-                        val offset = scroll.scrollY
-                        display(Screen.SETTINGS)
-                        scroll.post { scroll.scrollTo(0, offset) }
-                    }
-                })
+        val expired = accountPrefs.getBoolean("expired", false)
+        if (!signedIn || expired) {
+            val hero = card(null)
+            hero.addView(displayLabel("Koel Cloud", 24f).apply { isAccessibilityHeading = true })
+            hero.gap(5)
+            hero.addView(label("Connect your devices from anywhere.", 15f, brand.soft))
+            if (expired) {
+                hero.gap(8)
+                hero.addView(label("Session expired", 13f, brand.warning, strong = true))
             }
+            hero.gap(12)
+            hero.addView(button(if (expired) "Sign in again" else "Sign in", Emphasis.PRIMARY) {
+                display(Screen.ACCOUNT)
+            })
+            page.gap(13)
+            return
+        }
+
+        val account = accountPrefs.getString("username", null).orEmpty()
+        val status = if (account.isBlank()) "Connected" else "Connected · $account"
+        page.addView(row().apply {
+            minimumHeight = dp(58)
+            setPaddingRelative(dp(14), dp(8), dp(13), dp(8))
+            background = RippleDrawable(
+                ColorStateList.valueOf((brand.ink and 0x00ffffff) or 0x22000000),
+                rounded(brand.surface, 16, brand.line),
+                null,
+            )
+            isFocusable = true
+            contentDescription = "Koel Cloud, $status"
+            accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.className = Button::class.java.name
+                }
+            }
+            setOnClickListener { display(Screen.ACCOUNT) }
+            addView(ImageView(this@MainActivity).apply {
+                setImageResource(R.drawable.ic_cloud)
+                imageTintList = ColorStateList.valueOf(brand.soft)
+                inaccessibleDecoration()
+            }, LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(12) })
+            weighted(column().apply {
+                addView(label("Koel Cloud", 15f, strong = true).apply { inaccessibleDecoration() })
+                gap(3)
+                addView(label(status, 13f, brand.success).apply {
+                    isSingleLine = true
+                    ellipsize = TextUtils.TruncateAt.END
+                    inaccessibleDecoration()
+                })
+            })
+            addView(ImageView(this@MainActivity).apply {
+                setImageResource(R.drawable.ic_settings_chevron)
+                imageTintList = ColorStateList.valueOf(brand.soft)
+                inaccessibleDecoration()
+            }, LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginStart = dp(8) })
+        }, LinearLayout.LayoutParams(-1, -2))
+        page.gap(13)
+        relayAccountActions()
+    }
+
+    private fun relayAccountActions() {
+        val actions = card(null)
+        actions.addView(button("Request pairing", Emphasis.SECONDARY) { display(Screen.ACCOUNT_PAIRING) })
+        if (accountPrefs.contains("approved-host")) {
+            actions.gap(8)
+            actions.addView(Switch(this).apply {
+                text = "Force relay"
+                minHeight = dp(MIN_TOUCH_DP)
+                isChecked = accountPrefs.getBoolean("force", false)
+                setOnCheckedChangeListener { _, enabled ->
+                    accountPrefs.edit().putBoolean("force", enabled).apply()
+                    setup.relayCheck = null
+                    val offset = scroll.scrollY
+                    display(Screen.SETTINGS)
+                    scroll.post { scroll.scrollTo(0, offset) }
+                }
+            })
         }
         page.gap(13)
     }
@@ -719,7 +774,7 @@ class MainActivity : Activity() {
     }
 
     private fun showRelay() {
-        if (BuildConfig.DEBUG) relayAccountCard()
+        if (BuildConfig.DEBUG) relayAccountEntry()
         val saved = setup.relay
         if (saved != null) {
             pairedRelayCard(saved, setup.relayCheck)
