@@ -45,6 +45,7 @@ import android.window.OnBackInvokedDispatcher
 import android.view.accessibility.AccessibilityNodeInfo
 import android.text.TextUtils
 import android.view.Gravity
+import android.widget.ImageButton
 
 class MainActivity : Activity() {
     internal enum class Screen(val tabTitle: String? = null, val tabIcon: Int = 0, val filledTabIcon: Int = 0) {
@@ -514,33 +515,39 @@ class MainActivity : Activity() {
         translation.gap(9)
         translation.addView(button("Translation languages", Emphasis.SECONDARY) { display(Screen.LANGUAGES) })
         page.gap(25)
-        settingsSection("Appearance")
-        val options = if (resources.configuration.run { screenWidthDp / fontScale < 300 }) column() else row()
-        options.apply {
-            background = rounded(brand.surface, 16, brand.line)
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            Appearance.entries.forEach { appearance ->
-                val selected = appearance == preferences.appearance
-                val icon = when (appearance) {
-                    Appearance.SYSTEM -> R.drawable.ic_appearance_system
-                    Appearance.LIGHT -> R.drawable.ic_appearance_light
-                    Appearance.DARK -> R.drawable.ic_appearance_dark
-                }
-                val choice = button(appearance.title, if (selected) Emphasis.SELECTED else Emphasis.SEGMENT) {
-                    if (!selected) {
-                        preferences.appearance = appearance
-                        recreate()
+        page.addView(row().apply {
+            weighted(displayLabel("Appearance", 21f).apply { isAccessibilityHeading = true })
+            addView(row().apply {
+                background = rounded(brand.surface2, 26)
+                Appearance.entries.forEach { appearance ->
+                    val selected = appearance == preferences.appearance
+                    val (outline, filled) = when (appearance) {
+                        Appearance.SYSTEM -> R.drawable.ic_appearance_system to R.drawable.ic_appearance_system_filled
+                        Appearance.LIGHT -> R.drawable.ic_appearance_light to R.drawable.ic_appearance_light_filled
+                        Appearance.DARK -> R.drawable.ic_appearance_dark to R.drawable.ic_appearance_dark_filled
                     }
-                }.apply {
-                    setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
-                    compoundDrawableTintList = ColorStateList.valueOf(currentTextColor)
-                    compoundDrawablePadding = dp(5)
+                    addView(ImageButton(this@MainActivity).apply {
+                        setImageResource(if (selected) filled else outline)
+                        imageTintList = ColorStateList.valueOf(if (selected) brand.ink else brand.soft)
+                        background = RippleDrawable(
+                            ColorStateList.valueOf((brand.ink and 0x00ffffff) or 0x22000000),
+                            null,
+                            rounded(brand.surface2, 24),
+                        )
+                        scaleType = ImageView.ScaleType.CENTER
+                        contentDescription = appearance.title
+                        tooltipText = appearance.title
+                        isSelected = selected
+                        setOnClickListener {
+                            if (!selected) {
+                                preferences.appearance = appearance
+                                recreate()
+                            }
+                        }
+                    }, LinearLayout.LayoutParams(dp(MIN_TOUCH_DP), dp(MIN_TOUCH_DP)))
                 }
-                if (orientation == LinearLayout.VERTICAL) addView(choice, LinearLayout.LayoutParams(-1, -2))
-                else weighted(choice)
-            }
-        }
-        page.addView(options)
+            }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+        })
     }
 
     private fun settingsSection(title: String) {
