@@ -73,7 +73,7 @@ class MainActivity : Activity() {
     private var keyboardInset = 0
     private val parentScreen: Screen
         get() = when (screen) {
-            Screen.PAIR, Screen.ACCOUNT_PAIRING, Screen.LANGUAGES -> Screen.SETTINGS
+            Screen.PAIR, Screen.ACCOUNT_PAIRING -> Screen.SETTINGS
             else -> Screen.HOME
         }
     /** The request-to-connect attempt on the PAIR screen; its token lives only here, in memory. */
@@ -291,8 +291,8 @@ class MainActivity : Activity() {
     private fun toolbar() = column().apply {
         setPadding(dp(20), dp(4), dp(20), dp(10))
         val parent = when (screen) {
-            Screen.PAIR, Screen.ACCOUNT_PAIRING, Screen.LANGUAGES -> "Settings"
-            Screen.KEYBOARD_GUIDE -> "Home"
+            Screen.PAIR, Screen.ACCOUNT_PAIRING -> "Settings"
+            Screen.KEYBOARD_GUIDE, Screen.LANGUAGES -> "Home"
             else -> null
         }
         if (parent != null) {
@@ -347,6 +347,7 @@ class MainActivity : Activity() {
                 root.requestFocus()
             },
             openSetup = { display(Screen.SETTINGS) },
+            openLanguages = { display(Screen.LANGUAGES) },
         ) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC) }
         voicePanel = panel
         card.addView(panel.view)
@@ -509,11 +510,6 @@ class MainActivity : Activity() {
         page.gap(25)
         settingsSection("Keyboard")
         keyboardSetup()
-        page.gap(25)
-        val translation = card("Translation")
-        translation.addView(label("Default target · ${preferences.target.title}", 14f, brand.soft))
-        translation.gap(9)
-        translation.addView(button("Translation languages", Emphasis.SECONDARY) { display(Screen.LANGUAGES) })
         page.gap(25)
         page.addView(row().apply {
             weighted(displayLabel("Appearance", 21f).apply { isAccessibilityHeading = true })
