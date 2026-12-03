@@ -1,15 +1,4 @@
-# Builds Munia for macOS (Apple Silicon) and creates a DRAFT GitHub release.
-# See docs/releasing.md.
-#
-# - Push a tag `vX.Y.Z`: builds the DMG and ZIP, writes SHA256SUMS.txt and creates a draft
-#   release named after the tag. A maintainer reviews the draft and publishes it by hand.
-# - Run it by hand (Actions → Release → Run workflow): a dry run. Same build, but the files are
-#   uploaded as a workflow artifact and no release is created.
-#
-# The app is signed with the project's own certificate (secrets APPLE_CERTIFICATE and
-# APPLE_CERTIFICATE_PASSWORD; docs/releasing.md, "Signing"), not an Apple one, and it is not
-# notarised: Gatekeeper still warns on the first launch, but macOS's Accessibility grant
-# survives updates because every build carries the same signer.
+# A tag collects both platform builds into one draft. Manual runs only upload artifacts.
 name: Release
 
 on:
@@ -18,14 +7,16 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write # create the draft release
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  build:
+  macos:
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     runs-on: macos-15 # Apple Silicon
     timeout-minutes: 90
     env:
@@ -90,7 +81,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
 
@@ -140,30 +131,60 @@ jobs:
           node scripts/updater-manifest.mjs "$VERSION" "dist-release/$PACKAGE.sig" \
             "https://github.com/${{ github.repository }}/releases/download/v${VERSION}/$PACKAGE" \
             > dist-release/latest.json
-          cd dist-release
-          shasum -a 256 *.dmg *.zip *.app.tar.gz > SHA256SUMS.txt
-          cat SHA256SUMS.txt
-
-      - name: Release notes
-        run: node scripts/release-notes.mjs '${{ steps.version.outputs.version }}' > dist-release/notes.md
-
-      - name: Upload (dry run)
-        if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7
         with:
-          name: munia-${{ steps.version.outputs.version }}-dry-run
+          name: munia-macos
           path: apps/desktop/dist-release/
+          if-no-files-found: error
           retention-days: 7
 
+  windows:
+    uses: ./.github/workflows/windows.yml
+    with:
+      release: true
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+  collect:
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.macos.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: munia-*
+          path: assets
+          merge-multiple: true
+      - name: Complete updater manifest and checksum every release asset
+        working-directory: assets
+        run: |
+          setup="Munia_${VERSION}_x64-setup.exe"
+          test -s "$setup"
+          test -s "$setup.sig"
+          test -s "Munia-${VERSION}-windows-x64.zip"
+          jq --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/$setup" \
+             --arg signature "$(cat "$setup.sig")" \
+             '.platforms["windows-x86_64"] = {$url, $signature}' latest.json > manifest.tmp
+          mv manifest.tmp latest.json
+          sha256sum * > ../SHA256SUMS.txt
+          mv ../SHA256SUMS.txt .
+      - name: Generate release notes
+        run: node apps/desktop/scripts/release-notes.mjs "$VERSION" > notes.md
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: munia-${{ env.VERSION }}-dry-run
+          path: |
+            assets/
+            notes.md
+          retention-days: 7
       - name: Create draft release
         if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          cd dist-release
-          gh release create "$GITHUB_REF_NAME" \
-            --draft \
-            --verify-tag \
-            --title "${PRODUCT_NAME} ${{ steps.version.outputs.version }}" \
-            --notes-file notes.md \
-            ./*.dmg ./*.zip ./*.app.tar.gz ./*.app.tar.gz.sig latest.json SHA256SUMS.txt
+        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Munia $VERSION" --notes-file notes.md assets/*
