@@ -232,6 +232,103 @@ body,
     border-left: 1px solid var(--color-hairline);
   }
 
+  /* The Account and Relay pages share the Android card palette and edge weights. */
+  .cloud-content {
+    --color-content: var(--koel-surface);
+    --color-bg-elevated: var(--koel-paper);
+    --cloud-card-edge: #c7beaf;
+    --cloud-button-edge: #d7d0c3;
+  }
+
+  :root.dark .cloud-content,
+  :root[data-theme='dark'] .cloud-content {
+    --cloud-card-edge: #55524d;
+    --cloud-button-edge: #474540;
+  }
+
+  .cloud-content :is(.cloud-card, .row-group) {
+    border: solid var(--cloud-card-edge);
+    border-width: 1px 2px 2px 1px;
+    border-radius: 12px;
+    background: var(--koel-paper);
+    box-shadow: none;
+  }
+
+  .cloud-content .relay-host-option:has(:checked) {
+    outline: 1px solid var(--color-text-secondary);
+  }
+
+  .onboarding-relay-engines.option-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .onboarding-relay-engines .option-card[aria-selected='true'] {
+    background: var(--color-bg-elevated);
+    box-shadow: 0 0 0 1px var(--color-text-secondary);
+  }
+
+  .cloud-content .btn-secondary {
+    background: var(--koel-surface-2);
+    box-shadow: 1px 1.5px 0 var(--cloud-button-edge);
+  }
+
+  .cloud-content .btn-secondary:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--koel-surface-2) 92%, var(--koel-ink));
+  }
+
+  .cloud-content .btn-secondary:active:not(:disabled) {
+    translate: 1px 1px;
+    box-shadow: none;
+  }
+
+  .cloud-content .page-scroll:has(> .account-sign-in-pane) {
+    padding-bottom: 0;
+  }
+
+  .cloud-account-link {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 48px;
+    padding: 10px 14px;
+    color: var(--color-text-primary);
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .cloud-account-link svg {
+    flex: none;
+    color: var(--color-text-secondary);
+  }
+
+  .cloud-content .cloud-account-link:hover {
+    background: color-mix(in srgb, var(--koel-paper) 93%, var(--koel-slate));
+  }
+
+  .google-sign-in {
+    max-width: 100%;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+
+  .google-sign-in img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+  }
+
+  .google-sign-in:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .cloud-account-link:focus-visible,
+  .google-sign-in:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 3px;
+  }
+
   /* Sidebar navigation item. */
   .nav-item {
     display: flex;
