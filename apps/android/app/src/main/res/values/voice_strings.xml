@@ -1,4 +1,7 @@
 <resources>
+    <string name="home_setup_allow">Allow</string>
+    <string name="home_setup_connect">Connect</string>
+    <string name="home_setup_keyboard">Set up</string>
     <string name="voice_open_setup">Device settings ›</string>
     <string name="cursor_pad">◀   Drag to move cursor   ▶</string>
     <string name="cursor_pad_description">Cursor trackpad. Drag left or right to move the cursor.</string>
