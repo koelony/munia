@@ -27,7 +27,7 @@ Munia’s Mac keyboard listener uses an active Accessibility event tap. The audi
 | Microphone access for desktop apps | Records your voice | Welcome checks Windows privacy settings. The setup meter or first recording tries the device | All voice input | No recording. An administrator’s policy can also block the mic | Settings → Privacy & security → Microphone → Let desktop apps access your microphone (affects other desktop apps too) |
 | Startup entry | Starts Munia at sign-in | When you enable Launch at login. Off on a fresh Windows installation | Optional | Open Munia manually | Munia Settings → System → Launch at login, or Windows Settings → Apps → Startup |
 | Credential Manager | Saves and retrieves service keys for your Windows user | When configuring or using a keyed provider, normally without a prompt | Optional | The provider cannot authenticate without its key | Remove the key in Munia or its entry in Credential Manager |
-| Network | Fetches models and updates, contacts selected services or fetches Ask search results | On download, update check or feature use. No Munia internet-permission dialog | Optional after local model setup | Online features or downloads fail | Select a built-in connection, turn off update checks, or restrict traffic in Windows Firewall |
+| Network | Fetches models, contacts selected services or fetches Ask search results | On download or feature use. No Munia internet-permission dialog | Optional after local model setup | Online features or downloads fail | Select a built-in connection or restrict traffic in Windows Firewall |
 
 Windows uses native keyboard input, clipboard and foreground-window APIs without macOS-style Accessibility or Automation grants. Windows can block input into an elevated app. Use manual copy/paste in that case.
 
@@ -47,7 +47,7 @@ Android grants no notification permission to these builds. Recording indicators 
 
 ## Privacy
 
-With built-in desktop engines, speech recognition and polishing run on your computer. Model downloads and update checks use the internet. If you choose a remote speech engine it receives audio. A remote polishing engine receives text, even if recognition was local. Ask web search sends a search query and fetches result pages. Android Relay sends recordings to the approved computer for processing and returns text. The host’s engine choices apply there too. The direct route can use LAN or a configured tailnet. The cloud development stack also has an account-backed route in debug builds.
+With built-in desktop engines, speech recognition and polishing run on your computer. Model downloads and Mac update checks use the internet. If you choose a remote speech engine it receives audio. A remote polishing engine receives text, even if recognition was local. Ask web search sends a search query and fetches result pages. Android Relay sends recordings to the approved computer for processing and returns text. The host’s engine choices apply there too. The direct route can use LAN or a configured tailnet. The cloud development stack also has an account-backed route in debug builds.
 
 ## Desktop app-internal permissions
 
