@@ -1,302 +1,372 @@
 package dev.munia.android
 
-import android.app.Activity
-import android.app.Instrumentation.ActivityMonitor
+import android.Manifest
+import android.animation.ValueAnimator
 import android.content.ComponentName
 import android.content.Intent
+import android.content.SharedPreferences
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowInsets
-import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
-import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.TextView
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.net.InetAddress
-import java.net.ServerSocket
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
 
 class AccountNavigationUiTest {
     private val runner = InstrumentationRegistry.getInstrumentation()
+    private val arguments = InstrumentationRegistry.getArguments()
     private val context get() = runner.targetContext
-    private val prefs get() = context.getSharedPreferences("account-dev", Activity.MODE_PRIVATE)
-    private var originalToken: String? = null
-    private var originalExpired: Boolean? = null
-    private var main: Activity? = null
-    private var account: Activity? = null
+    private val account get() = prefs("account-dev")
+    private val navigation get() = prefs("main-navigation")
+    private val component get() = ComponentName(context, MuniaKeyboard::class.java).flattenToShortString()
+    private var activity: MainActivity? = null
+    private val originalPreferences = mutableMapOf<SharedPreferences, Map<String, *>>()
 
-    @Before fun signOutFixture() {
-        originalToken = prefs.getString("token", null)
-        originalExpired = prefs.all["expired"] as? Boolean
-        prefs.edit().remove("token").remove("expired").commit()
+    @Before fun resetFixtures() {
+        for (store in listOf(account, navigation, prefs("speech_setup"), prefs("voice_preferences"))) {
+            originalPreferences[store] = store.all
+            store.edit().clear().commit()
+        }
     }
 
-    @After fun restore() {
-        runner.runOnMainSync {
-            account?.finish()
-            main?.finish()
+    @After fun restoreFixtures() {
+        finishActivity()
+        for ((store, original) in originalPreferences) {
+            val edits = store.edit().clear()
+            for ((key, value) in original) {
+                when (value) {
+                    is Boolean -> edits.putBoolean(key, value)
+                    is Float -> edits.putFloat(key, value)
+                    is Int -> edits.putInt(key, value)
+                    is Long -> edits.putLong(key, value)
+                    is String -> edits.putString(key, value)
+                    is Set<*> -> edits.putStringSet(key, value.filterIsInstance<String>().toSet())
+                }
+            }
+            edits.commit()
         }
-        prefs.edit().putString("token", originalToken).apply {
-            val expired = originalExpired
-            if (expired == null) remove("expired") else putBoolean("expired", expired)
-        }.commit()
     }
 
-    @Test fun settingsOpensAccountAndReturnsToSettings() {
-        val home = launch()
-        click(home, "Settings")
-        assertText(home, "Open speech setup")
-        withAccount(home, "Account") { page ->
-            assertText(page, "Sign in to Koelony")
-            click(page, "Settings")
+    @Test fun bottomTabsKeepOrderAccessibilityAndSelectionAcrossRelaunch() {
+        val first = launch()
+        onMain {
+            val nav = views(first).filterIsInstance<BottomNavigation>().single()
+            val tabs = descendants(nav).filter { it.isClickable && it.contentDescription != null }
+            assertEquals(listOf("Home", "Account", "Settings", "About"), tabs.map { it.contentDescription.toString() }.toList())
+            for (tab in tabs) {
+                assertEquals(tab.contentDescription, tab.tooltipText)
+                assertTrue(tab.isFocusable)
+                assertTrue(tab.minimumHeight >= first.dp(MIN_TOUCH_DP))
+            }
+            assertTrue(tabs.first().isSelected)
         }
-        assertText(home, "Open speech setup")
+        click(first, "About")
+        assertText(first, "About Munia")
+        val reopened = launch()
+        assertText(reopened, "About Munia")
+        onMain { assertTrue(requireNotNull(find(reopened, "About")).isSelected) }
+        click(reopened, "Account")
+        assertText(reopened, "Account · Koel Cloud")
+        onMain { assertTrue(requireNotNull(find(reopened, "Account")).isSelected) }
     }
 
-    @Test fun relayOffersBothAccountActionsAndReturnsToRelay() {
-        val relay = launch(MainActivity.OPEN_SPEECH_SETUP)
-        assertText(relay, "Use Koel Cloud for seamless relay")
-        withAccount(relay, "Open Account") { page ->
-            assertText(page, "Account")
-            click(page, "Relay devices")
+    @Test fun googleIsAlwaysOfferedAndPasswordsRequireTheAgentFlag() {
+        val expectedAgentLogin = arguments.getString("expectedAgentLogin")?.toBooleanStrict() ?: false
+        assertEquals(expectedAgentLogin, BuildConfig.AGENT_TEST_LOGIN)
+        val current = launch("ACCOUNT")
+        assertText(current, "Account · Koel Cloud")
+        assertText(current, "Connect your devices from anywhere")
+        onMain {
+            assertTrue(find(current, "Sign in with Google") is ImageButton)
+            for (copy in listOf("Username", "Password", "Test login (agents)", "Sign in with password", "Create a test account")) {
+                assertEquals(copy, expectedAgentLogin, find(current, copy) != null)
+            }
+            for (old in listOf("Advanced", "API URL", "Relay URL", "Save URLs", "Import relay CA certificate")) {
+                assertNull(old, find(current, old))
+            }
         }
-        assertText(relay, "Open Account")
+        if (expectedAgentLogin) {
+            click(current, "Create a test account")
+            click(current, "Create test account")
+            assertText(current, "Use 1–64 lowercase letters, digits, _ or -.")
+            click(current, "Back to test sign-in")
+            assertText(current, "Sign in with password")
+        }
+    }
 
-        // Only the Relay card reads this stand-in token. Intercept the launch before any RPC.
-        prefs.edit().putString("token", "fixture").commit()
-        runner.runOnMainSync { relay.finish() }
+    @Test fun devicesRoutesSignedOutAndConnectedCloudActionsToTheAccountTab() {
+        var current = launch("SETTINGS")
+        assertText(current, "Koel Cloud")
+        click(current, "Sign in")
+        assertText(current, "Account · Koel Cloud")
+        onMain { assertTrue(requireNotNull(find(current, "Account")).isSelected) }
+        account.edit().putBoolean("expired", true).commit()
+        await("Account attention state") {
+            find(current, "Account")?.stateDescription == "Sign in again"
+        }
+        click(current, "Settings")
+        assertText(current, "Sign in again")
+
+        account.edit().clear().putString("session-origin", BuildConfig.KOEL_API_URL)
+            .putString("token", "offline-fixture").putString("username", "fixture-user").commit()
+        current = launch("SETTINGS")
+        assertText(current, "Connected · fixture-user")
+        assertText(current, "Request pairing")
+        onMain {
+            val connected = requireNotNull(find(current, "Koel Cloud, Connected · fixture-user"))
+            // Exercise the stored callback with a signed-out fixture so opening Account makes no RPC.
+            account.edit().clear().commit()
+            assertTrue(connected.performClick())
+        }
+        assertText(current, "Account · Koel Cloud")
+        assertText(current, "Sign in with Google")
+    }
+
+    @Test fun settingsSectionsKeepPairingCollapsedAndAppearanceOnOneRow() {
+        val settings = launch("SETTINGS")
+        for (title in listOf("Devices", "Keyboard", "Appearance", "Scan QR code", "Pair a device")) {
+            assertText(settings, title)
+        }
+        onMain {
+            for (removed in listOf("Open speech setup", "Model download", "Download model", "Open Account", "Get Tailscale")) {
+                assertNull(removed, find(settings, removed))
+            }
+            val options = listOf("System", "Light", "Dark").map { requireNotNull(find(settings, it)) }
+            assertTrue(options.all { it is ImageButton && it.parent === options.first().parent })
+            assertEquals(listOf(true, false, false), options.map { it.isSelected })
+        }
+        val current = click(settings, "Pair manually  ▾")
+        assertText(current, "IP address and port (optional)")
+        assertText(current, "Pairing code")
+        assertText(current, "Copy this device’s Endpoint ID")
+        click(current, "Pair manually  ▴")
+        onMain {
+            assertNull(find(current, "Pairing code"))
+            assertEquals("Collapsed", find(current, "Pair manually  ▾")?.stateDescription)
+        }
+    }
+
+    @Test fun checklistRequiresMicrophoneConnectionAndKeyboardBeforeShowingTry() {
+        val inputMethod = context.getSystemService(InputMethodManager::class.java)
+        val wasEnabled = inputMethod.enabledInputMethodList.any { it.id == component }
+        val previousIme = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+        try {
+            shell("ime disable $component")
+            var home = launch("HOME")
+            assertGate(home)
+            await("checklist layout") { (find(home, "Connect")?.width ?: 0) > 0 }
+            onMain {
+                val connect = requireNotNull(find(home, "Connect"))
+                val keyboard = requireNotNull(find(home, "Set up"))
+                assertEquals(connect.width, keyboard.width)
+                assertEquals(boundsX(connect), boundsX(keyboard))
+            }
+
+            val config = SpeechSetup(context)
+            val pairing = RelayDevice("10.254.254.254:48123", "ab".repeat(32), "Fixture device")
+            config.relay = pairing
+            assertEquals(pairing, config.relay)
+            home = launch("HOME")
+            assertGate(home)
+            onMain { assertEquals("Connect a device, complete", find(home, "Connect a device")?.contentDescription) }
+
+            shell("ime enable $component")
+            if (arguments.getString("expectMicrophonePrompt") == "true") {
+                assertFalse("Reset the test app's microphone grant before this run", context.canRecord())
+            }
+            if (!context.canRecord()) {
+                await("only microphone remains") { find(home, "Enable Munia Keyboard, complete") != null }
+                assertGate(home)
+                runner.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
+            }
+            home = launch("HOME")
+            assertText(home, "Try voice input")
+            assertText(home, "Translate")
+            onMain {
+                assertNull(find(home, "Set up first"))
+                val link = requireNotNull(find(home, "Language settings")) as TextView
+                assertTrue(link.paintFlags and Paint.UNDERLINE_TEXT_FLAG != 0)
+            }
+            click(home, "Language settings")
+            assertText(home, "Translation languages")
+
+            shell("ime disable $component")
+            home = launch("HOME")
+            assertGate(home)
+            assertText(home, "Enable Munia Keyboard")
+        } finally {
+            if (wasEnabled) shell("ime enable $component")
+            previousIme?.takeIf { it.matches(Regex("[a-zA-Z0-9_./]+")) }?.let { shell("ime set $it") }
+            if (!wasEnabled) shell("ime disable $component")
+        }
+    }
+
+    @Test fun buildConfigSuppliesOriginsAndTheOptionalRelayCa() {
+        val expectedApi = arguments.getString("expectedApi") ?: "https://api-dev.koelony.com"
+        val expectedRelay = arguments.getString("expectedRelay") ?: "https://relay-dev.koelony.com"
+        val expectsCa = arguments.getString("expectedRelayCa") == "true"
+        assertEquals(expectedApi, AccountService(context).api)
+        assertEquals(expectedRelay, BuildConfig.KOEL_RELAY_URL)
+        assertEquals(expectsCa, BuildConfig.KOEL_RELAY_CA)
+        account.edit().putString("session-origin", expectedApi).putString("token", "offline-fixture")
+            .putString("approved-host", "ab".repeat(32)).putBoolean("force", true).commit()
+        assertEquals(expectedRelay, SpeechSetup(context).relay?.locator)
+        val bundled = bundledRelayCa(context)
+        if (expectsCa) {
+            val certificate = CertificateFactory.getInstance("X.509")
+                .generateCertificate(requireNotNull(bundled).inputStream()) as X509Certificate
+            assertTrue(certificate.basicConstraints >= 0)
+        } else {
+            assertNull(bundled)
+        }
+    }
+
+    @Test fun migrationKeepsSameOriginSessionsAndClearsDifferentOriginSessions() {
+        val speech = prefs("speech_setup")
+        account.edit().putString("api", BuildConfig.KOEL_API_URL + "/")
+            .putString("relay", "https://old-relay.example.invalid")
+            .putString("token", "offline-fixture").commit()
+        speech.edit().putString("relay_check", "ok:relay").commit()
+        val migrated = accountPreferences(context)
+        assertEquals("offline-fixture", migrated.getString("token", null))
+        assertEquals(BuildConfig.KOEL_API_URL, migrated.getString("session-origin", null))
+        assertFalse(migrated.contains("api"))
+        assertFalse(migrated.contains("relay"))
+        assertFalse(speech.contains("relay_check"))
+
+        account.edit().clear().putString("api", "https://old-api.example.invalid")
+            .putString("token", "offline-fixture").putString("iv", "fixture-iv").commit()
+        speech.edit().putString("relay_check", "ok:relay").commit()
+        val expired = accountPreferences(context)
+        assertTrue(expired.getBoolean("expired", false))
+        for (obsolete in listOf("api", "token", "iv", "session-origin")) assertFalse(expired.contains(obsolete))
+        assertFalse(speech.contains("relay_check"))
+    }
+
+    @Test fun reducedMotionStopsTheFlockAndKeepsTheHeaderArt() {
+        val previousScale = shell("settings get global animator_duration_scale").trim()
+        try {
+            shell("settings put global animator_duration_scale 1")
+            val home = launch("HOME")
+            val flock = onMain { views(home).filterIsInstance<BackgroundFlock>().single() }
+            val header = onMain { views(home).filterIsInstance<MuniaScene>().single() }
+            await("visible flock with animations on") { paints(flock) }
+            shell("settings put global animator_duration_scale 0")
+            await("flock fully disappears at animator scale zero") {
+                ValueAnimator.getDurationScale() == 0f && !paints(flock)
+            }
+            onMain { assertTrue(paints(header)) }
+        } finally {
+            if (previousScale.toFloatOrNull() == null) shell("settings delete global animator_duration_scale")
+            else shell("settings put global animator_duration_scale $previousScale")
+        }
+    }
+
+    private fun assertGate(home: MainActivity) {
+        assertText(home, "Set up first")
+        onMain {
+            for (copy in listOf("Try voice input", "Dictate", "Translate", "Language settings")) {
+                assertNull(copy, find(home, copy))
+            }
+        }
+    }
+
+    private fun launch(tab: String? = null): MainActivity {
+        finishActivity()
+        if (tab != null) navigation.edit().putString("tab", tab).commit()
+        val intent = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        return (runner.startActivitySync(intent) as MainActivity).also { activity = it }
+    }
+
+    private fun finishActivity() {
+        activity?.let { current -> onMain { current.finish() } }
         runner.waitForIdleSync()
-        val signedInRelay = launch(MainActivity.OPEN_SPEECH_SETUP)
-        assertText(signedInRelay, "Koel Cloud connected")
-        assertText(signedInRelay, "Request pairing")
-        runner.runOnMainSync { assertNull(text(signedInRelay.window.decorView, "Open Account")) }
-        val monitor = ActivityMonitor("dev.munia.android.AccountActivity", null, true)
-        runner.addMonitor(monitor)
-        try {
-            click(signedInRelay, "Manage account")
-            assertEquals(1, monitor.hits)
-        } finally {
-            runner.removeMonitor(monitor)
-        }
+        activity = null
     }
 
-    @Test fun savingUrlsFromTheKeyboardUpdatesAnExistingPairing() {
-        val originalApi = prefs.getString("api", null)
-        val originalRelay = prefs.getString("relay", null)
-        val originalHost = prefs.getString("approved-host", null)
-        val originalForce = prefs.all["force"] as? Boolean
-        val setup = SpeechSetup(context)
-        val originalCheck = setup.relayCheck
-        // Use a visible IME even when the emulator's selected automation IME is headless.
-        val component = ComponentName(context, MuniaKeyboard::class.java).flattenToShortString()
-        val originalIme = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
-        val alreadyEnabled = context.getSystemService(InputMethodManager::class.java)
-            .enabledInputMethodList.any { it.id == component }
-        fun ime(command: String) = ParcelFileDescriptor.AutoCloseInputStream(
-            runner.uiAutomation.executeShellCommand("ime $command")
-        ).bufferedReader().use { it.readText() }
-        try {
-            ime("enable $component")
-            ime("set $component")
-            prefs.edit().remove("api").remove("relay").commit()
-            val origin = launch()
-            click(origin, "Settings")
-            withAccount(origin, "Account") { page ->
-                click(page, "Advanced  ▾")
-                fun relayField() = text(page.window.decorView, "Relay URL") as EditText
-                val local = "https://10.0.2.2:8443"
-                val remote = "https://relay-dev.koelony.com"
-                runner.runOnMainSync {
-                    assertEquals(remote, relayField().text.toString())
-                    relayField().setText(local)
-                }
-                click(page, "Save URLs")
-                assertText(page, "Saved")
-                assertEquals(local, prefs.getString("relay", null))
-
-                // Insert an already-approved fixture without starting an account service request.
-                val host = "ab".repeat(32)
-                prefs.edit().putString("approved-host", host).putBoolean("force", true)
-                    .putString("token", "fixture").commit()
-                assertEquals(local, setup.relay?.locator)
-                setup.relayCheck = RelayCheck(null, "relay")
-                runner.runOnMainSync {
-                    val field = relayField()
-                    field.requestFocus()
-                    field.setText(remote)
-                    page.window.insetsController!!.show(WindowInsets.Type.ime())
-                }
-                waitForKeyboard(page, visible = true)
-                runner.runOnMainSync {
-                    assertEquals(EditorInfo.IME_ACTION_DONE, relayField().imeOptions and EditorInfo.IME_MASK_ACTION)
-                    relayField().onEditorAction(EditorInfo.IME_ACTION_DONE)
-                }
-                waitForKeyboard(page, visible = false)
-                assertText(page, "Saved")
-                assertEquals(remote, prefs.getString("relay", null))
-                assertEquals(RelayDevice(remote, host, "Koelony relay"), setup.relay)
-                assertNull(setup.relayCheck)
-            }
-        } finally {
-            if (originalIme != component && ComponentName.unflattenFromString(originalIme) != null)
-                ime("set $originalIme")
-            if (!alreadyEnabled) ime("disable $component")
-            prefs.edit().putString("api", originalApi).putString("relay", originalRelay)
-                .putString("approved-host", originalHost).remove("token").apply {
-                    if (originalForce == null) remove("force") else putBoolean("force", originalForce)
-                }.commit()
-            setup.relayCheck = originalCheck
-        }
-    }
-
-    private fun waitForKeyboard(page: Activity, visible: Boolean) {
-        val deadline = SystemClock.uptimeMillis() + 5_000L
-        var showing = !visible
-        while (showing != visible && SystemClock.uptimeMillis() < deadline) {
-            runner.runOnMainSync {
-                showing = page.window.decorView.rootWindowInsets.isVisible(WindowInsets.Type.ime())
-            }
-            if (showing != visible) SystemClock.sleep(25)
-        }
-        assertEquals("Keyboard visibility", visible, showing)
-    }
-
-    @Test fun createFormValidatesAndShowsAccountResponses() {
-        val responseStatus = AtomicInteger(400)
-        val paths = LinkedBlockingQueue<String>()
-        ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).use { server ->
-            val thread = Thread {
-                while (!server.isClosed) {
-                    val socket = runCatching { server.accept() }.getOrNull() ?: break
-                    socket.use {
-                        it.soTimeout = 5_000
-                        val reader = it.getInputStream().bufferedReader()
-                        val path = reader.readLine().split(' ')[1]
-                        var length = 0
-                        while (true) {
-                            val line = reader.readLine() ?: break
-                            if (line.isEmpty()) break
-                            if (line.startsWith("Content-Length:", ignoreCase = true)) {
-                                length = line.substringAfter(':').trim().toInt()
-                            }
-                        }
-                        repeat(length) { reader.read() }
-                        paths.put(path)
-                        val response = "HTTP/1.1 ${responseStatus.get()} Fixture\r\n" +
-                            "Content-Length: 2\r\nConnection: close\r\n\r\n{}"
-                        it.getOutputStream().write(response.toByteArray())
-                    }
-                }
-            }.apply { isDaemon = true; start() }
-            val originalApi = prefs.getString("api", null)
-            prefs.edit().putString("api", "http://127.0.0.1:${server.localPort}").commit()
-            try {
-                val origin = launch()
-                click(origin, "Settings")
-                withAccount(origin, "Account") { page ->
-                    click(page, "Create account")
-                    assertText(page, "Continue with Google")
-                    fillAuth(page, "INVALID", "fixture-passphrase")
-                    click(page, "Create account")
-                    assertText(page, "Use 1–64 lowercase letters, digits, _ or -.")
-                    assertNull(paths.poll())
-
-                    fillAuth(page, "demo", "fixture-passphrase")
-                    val messages = listOf(
-                        400 to "Invalid username or password.",
-                        409 to "Username unavailable",
-                        429 to "Too many attempts. Try again in five minutes.",
-                    )
-                    for ((status, message) in messages) {
-                        responseStatus.set(status)
-                        click(page, "Create account")
-                        assertEquals("/koel.cloud.v1.AuthService/Register", paths.poll(5, TimeUnit.SECONDS))
-                        waitForText(page, message)
-                    }
-
-                    click(page, "Back to sign in")
-                    responseStatus.set(401)
-                    fillAuth(page, "demo", "fixture-passphrase")
-                    click(page, "Sign in to Koelony")
-                    assertEquals("/koel.cloud.v1.AuthService/SignInWithPassword", paths.poll(5, TimeUnit.SECONDS))
-                    waitForText(page, "Invalid credentials")
-                }
-            } finally {
-                prefs.edit().putString("api", originalApi).commit()
-                server.close()
-                thread.join(5_000)
-            }
-        }
-    }
-
-    private fun fillAuth(page: Activity, username: String, password: String) {
-        runner.runOnMainSync {
-            val tree = page.window.decorView
-            (text(tree, "Username") as EditText).setText(username)
-            (text(tree, "Password") as EditText).setText(password)
-        }
-    }
-
-    private fun waitForText(page: Activity, copy: String) {
-        val deadline = SystemClock.uptimeMillis() + 5_000L
-        while (SystemClock.uptimeMillis() < deadline) {
-            var found = false
-            runner.runOnMainSync { found = text(page.window.decorView, copy) != null }
-            if (found) return
-            SystemClock.sleep(25)
-        }
-        assertText(page, copy)
-    }
-
-    private fun launch(route: String? = null): Activity {
-        val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (route != null) intent.putExtra(MainActivity.EXTRA_OPEN, route)
-        return runner.startActivitySync(intent).also { main = it }
-    }
-
-    private fun withAccount(origin: Activity, link: String, check: (Activity) -> Unit) {
-        val monitor = runner.addMonitor("dev.munia.android.AccountActivity", null, false)
-        try {
-            click(origin, link)
-            val page = requireNotNull(runner.waitForMonitorWithTimeout(monitor, 5_000))
-            account = page
-            runner.waitForIdleSync()
-            check(page)
-            runner.waitForIdleSync()
-        } finally {
-            runner.removeMonitor(monitor)
-        }
-    }
-
-    private fun click(activity: Activity, copy: String) {
-        runner.runOnMainSync { requireNotNull(text(activity.window.decorView, copy, clickable = true)).performClick() }
+    private fun click(current: MainActivity, copy: String): MainActivity {
+        onMain { assertTrue("Tap $copy", requireNotNull(find(current, copy, clickable = true)).performClick()) }
         runner.waitForIdleSync()
+        return current
     }
 
-    private fun assertText(activity: Activity, copy: String) {
-        runner.runOnMainSync { assertNotNull(copy, text(activity.window.decorView, copy)) }
+    private fun assertText(current: MainActivity, copy: String) {
+        onMain { assertNotNull(copy, find(current, copy)) }
     }
 
-    private fun text(view: View, copy: String, clickable: Boolean = false): TextView? {
-        if (view is TextView && (!clickable || view.isClickable) &&
-            (view.text.toString() == copy || (view is EditText && view.contentDescription == copy))
-        ) return view
+    private fun find(current: MainActivity, copy: String, clickable: Boolean = false) =
+        views(current).firstOrNull {
+            it.isShown && (!clickable || it.isClickable) &&
+                (it.contentDescription?.toString() == copy || (it as? TextView)?.text?.toString() == copy)
+        }
+
+    private fun views(current: MainActivity) = descendants(current.window.decorView)
+
+    private fun descendants(view: View): Sequence<View> = sequence {
+        yield(view)
         if (view is ViewGroup) {
-            repeat(view.childCount) { index ->
-                text(view.getChildAt(index), copy, clickable)?.let { return it }
-            }
+            repeat(view.childCount) { yieldAll(descendants(view.getChildAt(it))) }
         }
-        return null
     }
+
+    private fun boundsX(view: View): Int {
+        val location = IntArray(2)
+        view.getLocationOnScreen(location)
+        return location[0]
+    }
+
+    private fun paints(view: View): Boolean {
+        if (view.width == 0 || view.height == 0) return false
+        val w = maxOf(1, view.width / 4)
+        val h = maxOf(1, view.height / 4)
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        return try {
+            val canvas = Canvas(bitmap)
+            canvas.scale(.25f, .25f)
+            view.draw(canvas)
+            val pixels = IntArray(w * h)
+            bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+            pixels.any { it != 0 }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun await(description: String, condition: () -> Boolean) {
+        val deadline = SystemClock.uptimeMillis() + 6_000
+        do {
+            if (onMain(condition)) return
+            SystemClock.sleep(40)
+        } while (SystemClock.uptimeMillis() < deadline)
+        error("Timed out waiting for $description")
+    }
+
+    private fun <T> onMain(block: () -> T): T {
+        var result: Result<T>? = null
+        runner.runOnMainSync { result = runCatching(block) }
+        return checkNotNull(result).getOrThrow()
+    }
+
+    private fun prefs(name: String) = context.getSharedPreferences(name, 0)
+
+    private fun shell(command: String) =
+        ParcelFileDescriptor.AutoCloseInputStream(runner.uiAutomation.executeShellCommand(command))
+            .bufferedReader().use { it.readText() }
 }
