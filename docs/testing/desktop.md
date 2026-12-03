@@ -10,7 +10,7 @@ npm run test:coverage
 cd src-tauri
 rustup component add llvm-tools-preview
 cargo install --locked cargo-llvm-cov --version 0.9.2
-cargo llvm-cov --locked --lib --tests --lcov --output-path desktop.lcov
+cargo llvm-cov --locked --lib --tests --lcov --output-path desktop.lcov -- --test-threads=1
 cargo llvm-cov report --summary-only
 ```
 
@@ -41,7 +41,7 @@ Test names below are relative to `apps/desktop`. Frontend component suites live 
 
 Reuse `src/test-utils/deferred.ts` to hold an IPC reply while checking busy controls. `src/test-utils/i18nMock.ts` resolves English labels and `speechHardware.ts` supplies synthetic capabilities. Keep new cross-platform tests independent of the host's keyboard and devices. Mock the Tauri bridge or pass an explicit platform fixture when a test exercises an OS-specific UI.
 
-`src-tauri/tests/support/mod.rs` sends JSON requests to a mock webview. For data tests, use an in-memory SQLite database or a store under a temporary directory. The HTTP provider example in `src-tauri/src/pipeline/offline_tests.rs` creates a Wiremock server on an ephemeral loopback port, disables proxies on its client, and scripts both responses. It requires no models or credentials.
+`src-tauri/tests/support/mod.rs` sends JSON requests to a mock webview. For data tests, use an in-memory SQLite database or a store under a temporary directory. The HTTP provider example in `src-tauri/src/pipeline/offline_tests.rs` creates a Wiremock server on an ephemeral loopback port, disables proxies on its client, and scripts both responses. It requires no models or credentials. Voice-activity tests load the fixed benchmark WAVs in `benchmarks/runtime/fixtures` so the same short, quiet utterances run on every OS. The coverage gate serializes Rust tests because some existing tests share process-level logging state.
 
 ## Measured coverage
 
@@ -50,8 +50,8 @@ Local macOS results. Counts include passing tests only. Frontend lines use Vites
 | Revision | Frontend passing | Frontend lines | Rust passing | Rust lines |
 | --- | ---: | ---: | ---: | ---: |
 | Main at 7ebea6a | 880 | 5,092 / 5,872 (86.71%) | 1,151 | 38,825 / 53,021 (73.23%) |
-| Common suite | 1,031 | 5,153 / 5,901 (87.32%) | 1,158 | 38,983 / 53,051 (73.48%) |
-| macOS stack | 1,035 | 5,156 / 5,902 (87.36%) | 1,168 | 39,286 / 53,288 (73.72%) |
+| Common suite | 1,031 | 5,144 / 5,901 (87.17%) | 1,158 | 38,965 / 53,027 (73.48%) |
+| macOS stack | 1,035 | 5,156 / 5,902 (87.36%) | 1,168 | 39,267 / 53,264 (73.72%) |
 
 The Rust baseline used the documented library gate. The original opt-in schedule tests referenced two removed APIs and prevented a full integration-target build. The common suite updates those references. Its full Rust run includes 31 ignored cases. Frontend totals include one contract test per invoke call site.
 
