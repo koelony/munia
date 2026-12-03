@@ -80,7 +80,7 @@
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE0MkI4QzUwMDVCNEVGQ0MKUldUTTc3UUZVSXdyRkd3TzV1d2VWZnk1ejVvYmVEZHo1aCtvTnEzb3FMMUFmdGYrSkZYbzB6SXYK",
-      "endpoints": ["https://github.com/sennett-lau/oratype/releases/latest/download/latest.json"]
+      "endpoints": ["https://github.com/koelony/munia/releases/latest/download/latest.json"]
     }
   },
   "bundle": {

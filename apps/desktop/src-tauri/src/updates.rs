@@ -47,8 +47,9 @@ pub fn self_updatable() -> bool {
     }
     #[cfg(target_os = "windows")]
     {
-        // TODO(windows): enable Windows self-updater (`latest.json` `windows-x86_64` NSIS/MSI target + Authenticode signing + `uninstall`/install-dir writeability check) instead of unconditionally disabling updater off macOS.
-        false
+        std::env::current_exe()
+            .ok()
+            .is_some_and(|exe| exe.with_file_name("uninstall.exe").is_file())
     }
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     {
@@ -65,7 +66,11 @@ fn bundle_replaceable() -> bool {
         return false;
     };
     // <folder>/OraType.app/Contents/MacOS/oratype
-    let Some(folder) = exe.ancestors().nth(4) else {
+    #[cfg(target_os = "windows")]
+    let folder = exe.parent();
+    #[cfg(not(target_os = "windows"))]
+    let folder = exe.ancestors().nth(4);
+    let Some(folder) = folder else {
         return false;
     };
     let probe = folder.join(".oratype-update-check");
