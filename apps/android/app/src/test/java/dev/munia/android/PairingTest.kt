@@ -84,7 +84,7 @@ class PairingTest {
     @Test fun deviceNameIsTrimmedBoundedAndFallsBack() {
         assertEquals("Xperia 1 VII", pairingDeviceName("  Xperia 1 VII \n", "XQ-FS72"))
         assertEquals("XQ-FS72", pairingDeviceName("\t ", "XQ-FS72"))
-        assertEquals("Android phone", pairingDeviceName(null, null))
+        assertEquals("Mobile device", pairingDeviceName(null, null))
         val long = "😀".repeat(70)
         assertEquals(64, pairingDeviceName(long, null).let { it.codePointCount(0, it.length) })
     }
