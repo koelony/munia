@@ -116,6 +116,10 @@ class MainActivity : Activity() {
     private var keyboardState: TextView? = null
     private var enableKeyboard: Button? = null
     private var chooseKeyboard: Button? = null
+    private var floatingBubbleStatus: TextView? = null
+    private var floatingMicGap: View? = null
+    private var floatingMicButton: Button? = null
+    private var floatingShowToggle: Switch? = null
     private var practice: EditText? = null
     private var updateGuide: ((Boolean, Boolean) -> Unit)? = null
     private val guideTimer = Handler(Looper.getMainLooper())
@@ -130,6 +134,11 @@ class MainActivity : Activity() {
         override fun onChange(selfChange: Boolean) {
             refreshKeyboard()
             refreshHome()
+        }
+    }
+    private val accessibilityObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            refreshFloatingBubble()
         }
     }
 
@@ -204,6 +213,12 @@ class MainActivity : Activity() {
         contentResolver.registerContentObserver(
             Settings.Secure.getUriFor(Settings.Secure.ENABLED_INPUT_METHODS), false, keyboardObserver,
         )
+        contentResolver.registerContentObserver(
+            Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES), false, accessibilityObserver,
+        )
+        contentResolver.registerContentObserver(
+            Settings.Secure.getUriFor(Settings.Secure.ACCESSIBILITY_ENABLED), false, accessibilityObserver,
+        )
         if (BuildConfig.DEBUG) accountPrefs.registerOnSharedPreferenceChangeListener(accountListener)
         updateAccountAttention()
     }
@@ -216,6 +231,7 @@ class MainActivity : Activity() {
         refreshHome()
         observeHomeHealth()
         refreshKeyboard()
+        refreshFloatingBubble()
     }
 
     private fun observeHomeHealth() {
@@ -239,13 +255,17 @@ class MainActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus && ::setup.isInitialized) refreshKeyboard()
+        if (hasFocus && ::setup.isInitialized) {
+            refreshKeyboard()
+            refreshFloatingBubble()
+        }
     }
 
     override fun onStop() {
         super.onStop()
         voicePanel?.discard()
         contentResolver.unregisterContentObserver(keyboardObserver)
+        contentResolver.unregisterContentObserver(accessibilityObserver)
         if (BuildConfig.DEBUG) accountPrefs.unregisterOnSharedPreferenceChangeListener(accountListener)
     }
 
@@ -279,6 +299,10 @@ class MainActivity : Activity() {
         keyboardState = null
         enableKeyboard = null
         chooseKeyboard = null
+        floatingBubbleStatus = null
+        floatingMicGap = null
+        floatingMicButton = null
+        floatingShowToggle = null
         voicePanel?.discard()
         voicePanel = null
         relayError = null
@@ -489,6 +513,78 @@ class MainActivity : Activity() {
         refreshKeyboard()
     }
 
+    private fun floatingBubbleSetup() {
+        val bubbleCard = card(null)
+        val status = label("", 13f, brand.soft, strong = true).apply {
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        floatingBubbleStatus = status
+        bubbleCard.addView(row().apply {
+            weighted(label(getString(R.string.floating_settings_title), 19f, strong = true).apply {
+                isAccessibilityHeading = true
+            })
+            addView(status, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+        })
+        bubbleCard.gap(7)
+        bubbleCard.addView(label(getString(R.string.floating_settings_summary), 14f, brand.soft))
+        bubbleCard.gap(11)
+        bubbleCard.addView(button(getString(R.string.floating_settings_open_accessibility), Emphasis.SECONDARY) {
+            openAccessibilitySettings()
+        })
+        floatingMicGap = View(this).also { bubbleCard.addView(it, LinearLayout.LayoutParams(1, dp(7))) }
+        floatingMicButton = button(getString(R.string.floating_settings_allow_mic), Emphasis.SECONDARY) {
+            allowMicrophone()
+        }.also(bubbleCard::addView)
+        bubbleCard.gap(8)
+        floatingShowToggle = Switch(this).apply {
+            text = getString(R.string.floating_settings_show_toggle)
+            textSize = 14f
+            setTextColor(brand.ink)
+            minHeight = dp(MIN_TOUCH_DP)
+            isChecked = preferences.floatingBubbleEnabled
+            setOnCheckedChangeListener { _, enabled ->
+                preferences.floatingBubbleEnabled = enabled
+            }
+        }.also { bubbleCard.addView(it, LinearLayout.LayoutParams(-1, -2)) }
+        refreshFloatingBubble()
+    }
+
+    private fun floatingBubbleServiceEnabled(): Boolean {
+        if (MuniaFloatingService.isConnected) return true
+        val accessibilityOn = Settings.Secure.getInt(contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1
+        return accessibilityOn && MuniaFloatingService.isServiceEnabled(this)
+    }
+
+    private fun refreshFloatingBubble() {
+        val serviceEnabled = floatingBubbleServiceEnabled()
+        floatingBubbleStatus?.apply {
+            text = getString(
+                if (serviceEnabled) R.string.floating_settings_status_enabled
+                else R.string.floating_settings_status_off,
+            )
+            setTextColor(if (serviceEnabled) brand.success else brand.soft)
+            background = rounded(
+                if (serviceEnabled) (brand.success and 0x00ffffff) or 0x22000000 else brand.surface2,
+                10,
+            )
+        }
+        val needsMic = !canRecord()
+        floatingMicGap?.visibility = if (needsMic) View.VISIBLE else View.GONE
+        floatingMicButton?.visibility = if (needsMic) View.VISIBLE else View.GONE
+        val showEnabled = preferences.floatingBubbleEnabled
+        floatingShowToggle?.let { toggle ->
+            if (toggle.isChecked != showEnabled) toggle.isChecked = showEnabled
+        }
+    }
+
+    private fun openAccessibilitySettings() {
+        runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            .onFailure {
+                runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+            }
+    }
+
     private fun addVoicePractice(card: LinearLayout, onSettingsActionChanged: (Boolean) -> Unit) {
         val panel = VoicePanel(
             this, capture,
@@ -655,6 +751,7 @@ class MainActivity : Activity() {
             if (grants.isNotEmpty()) navigation.edit().putBoolean("microphone-denied", !granted).apply()
             voicePanel?.permissionResult(granted)
             refreshHome()
+            refreshFloatingBubble()
         }
     }
 
@@ -665,6 +762,9 @@ class MainActivity : Activity() {
         page.gap(25)
         settingsSection("Keyboard")
         keyboardSetup()
+        page.gap(25)
+        settingsSection(getString(R.string.floating_settings_section))
+        floatingBubbleSetup()
         page.gap(25)
         page.addView(row().apply {
             weighted(displayLabel("Appearance", 21f).apply { isAccessibilityHeading = true })
