@@ -678,7 +678,7 @@ class MainActivity : Activity() {
             return
         }
 
-        val account = accountPrefs.getString("username", null).orEmpty()
+        val account = accountLabel(accountPrefs)
         val status = if (account.isBlank()) "Connected" else "Connected · $account"
         page.addView(row().apply {
             minimumHeight = dp(58)
@@ -722,10 +722,19 @@ class MainActivity : Activity() {
     }
 
     private fun relayAccountActions() {
-        val actions = card(null)
-        actions.addView(button("Request pairing", Emphasis.SECONDARY) { display(Screen.ACCOUNT_PAIRING) })
-        if (accountPrefs.contains("approved-host")) {
-            actions.gap(8)
+        if (!accountPrefs.getBoolean("registered", false)) {
+            val actions = card(null)
+            actions.addView(button("Register this device", Emphasis.SECONDARY) { display(Screen.ACCOUNT) })
+        } else {
+            accountPage.renderHostPicker(page) {
+                setup.relayCheck = null
+                val offset = scroll.scrollY
+                display(Screen.SETTINGS)
+                scroll.post { scroll.scrollTo(0, offset) }
+            }
+        }
+        if (selectedAccountRelay(this) != null) {
+            val actions = card(null)
             actions.addView(Switch(this).apply {
                 text = "Force relay"
                 minHeight = dp(MIN_TOUCH_DP)
@@ -733,11 +742,14 @@ class MainActivity : Activity() {
                 setOnCheckedChangeListener { _, enabled ->
                     accountPrefs.edit().putBoolean("force", enabled).apply()
                     setup.relayCheck = null
-                    val offset = scroll.scrollY
-                    display(Screen.SETTINGS)
-                    scroll.post { scroll.scrollTo(0, offset) }
                 }
             })
+            setup.localRelay?.let { local ->
+                actions.addView(button("Use local pairing", Emphasis.SECONDARY) {
+                    setup.relay = local
+                    display(Screen.SETTINGS)
+                })
+            }
         }
         page.gap(13)
     }
