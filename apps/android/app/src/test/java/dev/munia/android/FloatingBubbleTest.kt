@@ -532,7 +532,7 @@ class FloatingBubbleTest {
     @Test fun parsesEnabledAccessibilityServicesSettingAccurately() {
         assertEquals("voice_preferences", FloatingBubbleContract.PREFS_NAME)
         assertEquals("floating_bubble_enabled", FloatingBubbleContract.KEY_ENABLED)
-        assertTrue(FloatingBubbleContract.DEFAULT_ENABLED)
+        assertFalse(FloatingBubbleContract.DEFAULT_ENABLED)
 
         val pkg = "dev.munia.android"
         val isolatedPkg = "dev.munia.android.clouddev"

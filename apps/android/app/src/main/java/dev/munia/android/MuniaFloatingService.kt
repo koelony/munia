@@ -3,12 +3,10 @@ package dev.munia.android
 import android.accessibilityservice.AccessibilityService
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
-import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.content.res.Configuration
@@ -89,7 +87,6 @@ class MuniaFloatingService : AccessibilityService() {
     private var overlayAttached = false
     private var noticeAction = NoticeAction.DISMISS
 
-    private var debugReceiverRegistered = false
     private var prefsRegistered = false
     private var pendingClipboardRestore: Runnable? = null
 
@@ -157,76 +154,6 @@ class MuniaFloatingService : AccessibilityService() {
         }
     }
 
-    private val debugReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            if (!BuildConfig.DEBUG || intent == null) return
-            when (intent.action) {
-                ACTION_DEBUG_INSERT_TEXT -> {
-                    val text = intent.getStringExtra(EXTRA_TEXT).orEmpty()
-                    val outcome = deliverTranscript(text)
-                    MuniaLog.i("Floating debug insert: chars=${text.length}, outcome=$outcome")
-                    when (outcome) {
-                        DeliveryOutcome.INSERTED -> {
-                            if (stateMachine.isVisible) {
-                                stateMachine.dismissNotice()
-                                renderOverlay()
-                            }
-                        }
-                        DeliveryOutcome.COPIED -> {
-                            if (!stateMachine.isVisible) stateMachine.show()
-                            if (stateMachine.isBusy) {
-                                stateMachine.finishCopied(getString(R.string.floating_bubble_copied))
-                            } else {
-                                stateMachine.fail(getString(R.string.floating_bubble_copied))
-                            }
-                            noticeAction = NoticeAction.DISMISS
-                            renderOverlay()
-                            scheduleNoticeDismiss(COPIED_NOTICE_MS)
-                        }
-                        DeliveryOutcome.PASSWORD_BLOCKED -> {
-                            showTransientError(getString(R.string.floating_bubble_password_blocked))
-                        }
-                        DeliveryOutcome.EMPTY -> Unit
-                    }
-                }
-                ACTION_DEBUG_TOGGLE_RECORDING -> {
-                    MuniaLog.i("Floating debug toggle: state=${stateMachine.state}")
-                    when (stateMachine.state) {
-                        FloatingBubbleState.RECORDING -> stopRecording()
-                        FloatingBubbleState.PROCESSING -> cancelActiveSession(resetToIdle = true)
-                        FloatingBubbleState.HIDDEN -> {
-                            if (isBubbleEnabled()) {
-                                stateMachine.show()
-                                renderOverlay()
-                                onBubbleTapped()
-                            }
-                        }
-                        else -> onBubbleTapped()
-                    }
-                }
-                ACTION_DEBUG_DUMP_STATE -> {
-                    val node = findFocusedInputNode()
-                    val params = overlayParams
-                    val root = overlayRoot
-                    val w = root?.width ?: 0
-                    val h = root?.height ?: 0
-                    val cx = (params?.x ?: 0) + w / 2
-                    val cy = (params?.y ?: 0) + h / 2
-                    val stopCenter = viewScreenCenter(stopButton)
-                    val cancelCenter = viewScreenCenter(cancelButton)
-                    MuniaLog.i(
-                        "Floating state: state=${stateMachine.state} attached=$overlayAttached " +
-                            "enabled=${isBubbleEnabled()} edge=$dockedEdge pos=(${params?.x},${params?.y}) " +
-                            "size=(${w}x${h}) center=($cx,$cy) " +
-                            "stop=$stopCenter cancel=$cancelCenter " +
-                            "focusedEditable=${node?.isEditable == true} focusedPassword=${node?.let(::isNodePassword) == true} " +
-                            "fgsRunning=${FloatingMicForegroundService.running}",
-                    )
-                }
-            }
-        }
-    }
-
     override fun onServiceConnected() {
         super.onServiceConnected()
         isConnected = true
@@ -238,7 +165,6 @@ class MuniaFloatingService : AccessibilityService() {
             prefs.registerOnSharedPreferenceChangeListener(prefsListener)
             prefsRegistered = true
         }
-        registerDebugReceiverIfNeeded()
         MuniaLog.i("MuniaFloatingService connected (enabled=${isBubbleEnabled()})")
         refreshFocusAndVisibility()
     }
@@ -292,28 +218,9 @@ class MuniaFloatingService : AccessibilityService() {
             runCatching { prefs.unregisterOnSharedPreferenceChangeListener(prefsListener) }
             prefsRegistered = false
         }
-        if (debugReceiverRegistered) {
-            runCatching { unregisterReceiver(debugReceiver) }
-            debugReceiverRegistered = false
-        }
         lastEditableNode = null
         focusedIsPassword = false
         stateMachine.hide(force = true)
-    }
-
-    private fun registerDebugReceiverIfNeeded() {
-        if (!BuildConfig.DEBUG || debugReceiverRegistered) return
-        val filter = IntentFilter().apply {
-            addAction(ACTION_DEBUG_INSERT_TEXT)
-            addAction(ACTION_DEBUG_TOGGLE_RECORDING)
-            addAction(ACTION_DEBUG_DUMP_STATE)
-        }
-        runCatching {
-            registerReceiver(debugReceiver, filter, Context.RECEIVER_EXPORTED)
-            debugReceiverRegistered = true
-        }.onFailure { error ->
-            MuniaLog.i("Floating debug receiver registration failed (${error.javaClass.simpleName})")
-        }
     }
 
     private fun isBubbleEnabled(): Boolean =
@@ -1234,16 +1141,6 @@ class MuniaFloatingService : AccessibilityService() {
         }
     }
 
-    private fun viewScreenCenter(view: View?): String {
-        if (view == null || view.visibility != View.VISIBLE || view.width <= 0 || view.height <= 0) {
-            return "none"
-        }
-        val loc = IntArray(2)
-        view.getLocationOnScreen(loc)
-        return "(${loc[0] + view.width / 2},${loc[1] + view.height / 2})"
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
     private fun createDragTouchListener(enableTapClick: Boolean) = View.OnTouchListener { view, event ->
         val params = overlayParams ?: return@OnTouchListener false
         when (event.actionMasked) {
@@ -1323,12 +1220,6 @@ class MuniaFloatingService : AccessibilityService() {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
             AccessibilityEvent.TYPE_WINDOWS_CHANGED,
         )
-
-        /** Debug-only ADB verification broadcast actions (`BuildConfig.DEBUG` guarded). */
-        internal const val ACTION_DEBUG_INSERT_TEXT = "dev.munia.android.debug.FLOATING_INSERT_TEXT"
-        internal const val ACTION_DEBUG_TOGGLE_RECORDING = "dev.munia.android.debug.FLOATING_TOGGLE_RECORDING"
-        internal const val ACTION_DEBUG_DUMP_STATE = "dev.munia.android.debug.FLOATING_DUMP_STATE"
-        internal const val EXTRA_TEXT = "text"
 
         /** Live in-process flag indicating whether Android currently has this service bound. */
         @Volatile
