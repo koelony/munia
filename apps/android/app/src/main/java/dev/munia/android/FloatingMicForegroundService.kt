@@ -20,9 +20,17 @@ import android.os.Looper
  * recording ends or is cancelled.
  */
 class FloatingMicForegroundService : Service() {
+    private var activeRequest = 0
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val request = intent?.getIntExtra(EXTRA_REQUEST, 0) ?: 0
+        if (request == 0 || request != generation || onUnexpectedStop == null) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        activeRequest = request
         if (!canRecord()) {
             MuniaLog.i("FloatingMicFGS: RECORD_AUDIO missing; refusing foreground start")
             running = false
@@ -61,11 +69,13 @@ class FloatingMicForegroundService : Service() {
     }
 
     override fun onDestroy() {
-        running = false
-        val release = onUnexpectedStop
-        onUnexpectedStop = null
-        release?.invoke()
-        notifyWaiters(false)
+        if (activeRequest == generation) {
+            running = false
+            val release = onUnexpectedStop
+            onUnexpectedStop = null
+            notifyWaiters(false)
+            release?.invoke()
+        }
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         MuniaLog.i("FloatingMicFGS: stopped")
         super.onDestroy()
@@ -107,6 +117,8 @@ class FloatingMicForegroundService : Service() {
     }
 
     companion object {
+        private const val EXTRA_REQUEST = "request"
+        private var generation = 0
         private const val CHANNEL_ID = "munia_floating_mic"
         private const val NOTIFICATION_ID = 4107
         private const val START_TIMEOUT_MS = 2_000L
@@ -131,67 +143,44 @@ class FloatingMicForegroundService : Service() {
                 main.post { onReady(false) }
                 return
             }
-            onUnexpectedStop = onStopped
-            if (running) {
-                main.post { onReady(running) }
-                return
-            }
             val app = context.applicationContext
-            main.post {
-                if (running) {
-                    onReady(true)
-                    return@post
-                }
-                val wasEmpty = waiters.isEmpty()
-                waiters += onReady
-                if (!wasEmpty) return@post
-
-                timeoutRunnable?.let(main::removeCallbacks)
-                val timeout = Runnable {
-                    timeoutRunnable = null
-                    if (waiters.isNotEmpty() && !running) {
-                        MuniaLog.i("FloatingMicFGS: start timed out")
-                        notifyWaiters(false)
-                    }
-                }
-                timeoutRunnable = timeout
-                main.postDelayed(timeout, START_TIMEOUT_MS)
-
-                val started = runCatching {
-                    app.startForegroundService(Intent(app, FloatingMicForegroundService::class.java))
-                    true
-                }.onFailure { error ->
-                    MuniaLog.i("FloatingMicFGS: startForegroundService failed (${error.javaClass.simpleName})")
-                }.getOrDefault(false)
-
-                if (!started) {
+            val request = ++generation
+            onUnexpectedStop = onStopped
+            waiters += onReady
+            val timeout = Runnable {
+                if (generation == request && !running) {
+                    MuniaLog.i("FloatingMicFGS: start timed out")
                     notifyWaiters(false)
                 }
+            }
+            timeoutRunnable = timeout
+            main.postDelayed(timeout, START_TIMEOUT_MS)
+            runCatching {
+                app.startForegroundService(
+                    Intent(app, FloatingMicForegroundService::class.java).putExtra(EXTRA_REQUEST, request),
+                )
+            }.onFailure {
+                MuniaLog.i("FloatingMicFGS: startForegroundService failed (${it.javaClass.simpleName})")
+                notifyWaiters(false)
             }
         }
 
         /** Stops the foreground service immediately once recording finishes or cancels. */
         internal fun stop(context: Context) {
             val app = context.applicationContext
+            generation++
             onUnexpectedStop = null
             running = false
-            main.post {
-                notifyWaiters(false)
-                runCatching {
-                    app.stopService(Intent(app, FloatingMicForegroundService::class.java))
-                }
-            }
+            notifyWaiters(false)
+            runCatching { app.stopService(Intent(app, FloatingMicForegroundService::class.java)) }
         }
 
         private fun notifyWaiters(started: Boolean) {
-            main.post {
-                timeoutRunnable?.let(main::removeCallbacks)
-                timeoutRunnable = null
-                if (waiters.isEmpty()) return@post
-                val snapshot = waiters.toList()
-                waiters.clear()
-                snapshot.forEach { it(started) }
-            }
+            timeoutRunnable?.let(main::removeCallbacks)
+            timeoutRunnable = null
+            val snapshot = waiters.toList()
+            waiters.clear()
+            snapshot.forEach { it(started) }
         }
     }
 }
