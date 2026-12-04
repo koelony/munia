@@ -30,7 +30,7 @@ internal fun filterLanguages(languages: List<TranslationLanguage>, query: String
 }
 
 internal class VoicePreferences(context: Context) {
-    private val prefs = context.getSharedPreferences("voice_preferences", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences(FloatingBubbleContract.PREFS_NAME, Context.MODE_PRIVATE)
 
     var appearance: Appearance
         get() = Appearance.entries.firstOrNull { it.name == prefs.getString("appearance", null) } ?: Appearance.SYSTEM
@@ -40,6 +40,10 @@ internal class VoicePreferences(context: Context) {
         get() = TranslationLanguage.entries.firstOrNull { it.tag == prefs.getString("target", null) }
             ?: TranslationLanguage.ENGLISH
         set(value) { prefs.edit().putString("target", value.tag).apply() }
+
+    var floatingBubbleEnabled: Boolean
+        get() = prefs.getBoolean(FloatingBubbleContract.KEY_ENABLED, FloatingBubbleContract.DEFAULT_ENABLED)
+        set(value) { prefs.edit().putBoolean(FloatingBubbleContract.KEY_ENABLED, value).apply() }
 
     val favorites: Set<String> get() = prefs.getStringSet("favorites", emptySet()).orEmpty()
 
