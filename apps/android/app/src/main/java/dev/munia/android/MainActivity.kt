@@ -678,9 +678,34 @@ class MainActivity : Activity() {
             return
         }
 
-        val account = accountLabel(accountPrefs)
-        val status = if (account.isBlank()) "Connected" else "Connected · $account"
+        fun accountStatus(): String {
+            val account = accountLabel(accountPrefs)
+            return if (account.isBlank()) "Connected" else "Connected · $account"
+        }
+        val statusLabel = label(accountStatus(), 13f, brand.success).apply {
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            inaccessibleDecoration()
+        }
         page.addView(row().apply {
+            val accountEntry = this
+            fun refreshLabel() {
+                val status = accountStatus()
+                statusLabel.text = status
+                accountEntry.contentDescription = "Koel Cloud, $status"
+            }
+            val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                if (key == "display-name" || key == "email" || key == "username") post { refreshLabel() }
+            }
+            addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {
+                    accountPrefs.registerOnSharedPreferenceChangeListener(listener)
+                    refreshLabel()
+                }
+                override fun onViewDetachedFromWindow(v: View) {
+                    accountPrefs.unregisterOnSharedPreferenceChangeListener(listener)
+                }
+            })
             minimumHeight = dp(58)
             setPaddingRelative(dp(14), dp(8), dp(13), dp(8))
             background = RippleDrawable(
@@ -689,7 +714,7 @@ class MainActivity : Activity() {
                 null,
             )
             isFocusable = true
-            contentDescription = "Koel Cloud, $status"
+            refreshLabel()
             accessibilityDelegate = object : View.AccessibilityDelegate() {
                 override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                     super.onInitializeAccessibilityNodeInfo(host, info)
@@ -705,11 +730,7 @@ class MainActivity : Activity() {
             weighted(column().apply {
                 addView(label("Koel Cloud", 15f, strong = true).apply { inaccessibleDecoration() })
                 gap(3)
-                addView(label(status, 13f, brand.success).apply {
-                    isSingleLine = true
-                    ellipsize = TextUtils.TruncateAt.END
-                    inaccessibleDecoration()
-                })
+                addView(statusLabel)
             })
             addView(ImageView(this@MainActivity).apply {
                 setImageResource(R.drawable.ic_settings_chevron)
