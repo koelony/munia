@@ -125,6 +125,7 @@ class MainActivity : Activity() {
     private var draft = ""
     private var relayError: TextView? = null
     private var relayStatus: TextView? = null
+    private var accountHostOffline = false
     private val inputMethod get() = getSystemService(InputMethodManager::class.java)
     private val keyboardObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
@@ -266,6 +267,7 @@ class MainActivity : Activity() {
         voicePanel = null
         relayError = null
         relayStatus = null
+        accountHostOffline = false
         pairingTick.removeCallbacksAndMessages(null)
         if (screen == Screen.PAIR && next != Screen.PAIR) endPairing()
         inputMethod.hideSoftInputFromWindow(root.windowToken, 0)
@@ -678,7 +680,10 @@ class MainActivity : Activity() {
             return
         }
 
+        var cloudOffline = false
         fun accountStatus(): String {
+            if (accountPrefs.getBoolean("expired", false)) return "Sign in again"
+            if (cloudOffline) return "Offline"
             val account = accountLabel(accountPrefs)
             return if (account.isBlank()) "Connected" else "Connected · $account"
         }
@@ -687,20 +692,27 @@ class MainActivity : Activity() {
             ellipsize = TextUtils.TruncateAt.END
             inaccessibleDecoration()
         }
-        page.addView(row().apply {
+        fun refreshLabel(entry: View) {
+            val status = accountStatus()
+            statusLabel.text = status
+            statusLabel.setTextColor(when {
+                accountPrefs.getBoolean("expired", false) -> brand.warning
+                cloudOffline -> brand.soft
+                else -> brand.success
+            })
+            entry.contentDescription = "Koel Cloud, $status"
+        }
+        val accountRow = row().apply {
             val accountEntry = this
-            fun refreshLabel() {
-                val status = accountStatus()
-                statusLabel.text = status
-                accountEntry.contentDescription = "Koel Cloud, $status"
-            }
             val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-                if (key == "display-name" || key == "email" || key == "username") post { refreshLabel() }
+                if (key == "display-name" || key == "email" || key == "username" || key == "expired") {
+                    post { refreshLabel(accountEntry) }
+                }
             }
             addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
                 override fun onViewAttachedToWindow(v: View) {
                     accountPrefs.registerOnSharedPreferenceChangeListener(listener)
-                    refreshLabel()
+                    refreshLabel(accountEntry)
                 }
                 override fun onViewDetachedFromWindow(v: View) {
                     accountPrefs.unregisterOnSharedPreferenceChangeListener(listener)
@@ -714,7 +726,7 @@ class MainActivity : Activity() {
                 null,
             )
             isFocusable = true
-            refreshLabel()
+            refreshLabel(accountEntry)
             accessibilityDelegate = object : View.AccessibilityDelegate() {
                 override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                     super.onInitializeAccessibilityNodeInfo(host, info)
@@ -737,17 +749,29 @@ class MainActivity : Activity() {
                 imageTintList = ColorStateList.valueOf(brand.soft)
                 inaccessibleDecoration()
             }, LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginStart = dp(8) })
-        }, LinearLayout.LayoutParams(-1, -2))
+        }
+        page.addView(accountRow, LinearLayout.LayoutParams(-1, -2))
         page.gap(13)
-        relayAccountActions()
+        relayAccountActions { online ->
+            cloudOffline = !online
+            refreshLabel(accountRow)
+        }
     }
 
-    private fun relayAccountActions() {
+    private fun relayAccountActions(onServiceAvailabilityChanged: (Boolean) -> Unit) {
         if (!accountPrefs.getBoolean("registered", false)) {
             val actions = card(null)
             actions.addView(button("Register this device", Emphasis.SECONDARY) { display(Screen.ACCOUNT) })
         } else {
-            accountPage.renderHostPicker(page) {
+            accountPage.renderHostPicker(page, onAvailabilityChanged = { online, available ->
+                onServiceAvailabilityChanged(online)
+                val selected = selectedAccountRelay(this)
+                val offline = !available
+                if (selected != null && accountHostOffline != offline) {
+                    accountHostOffline = offline
+                    relayStatus?.let { showCheck(it, selected, null) }
+                }
+            }) {
                 setup.relayCheck = null
                 val offset = scroll.scrollY
                 display(Screen.SETTINGS)
@@ -755,6 +779,7 @@ class MainActivity : Activity() {
             }
         }
         if (selectedAccountRelay(this) != null) {
+            page.gap(13)
             val actions = card(null)
             actions.addView(Switch(this).apply {
                 text = "Force relay"
@@ -931,15 +956,21 @@ class MainActivity : Activity() {
     }
 
     private fun pairedRelayCard(saved: RelayDevice, check: RelayCheck?) {
-        val panel = card("Paired device")
+        val accountHost = selectedAccountRelay(this) == saved
+        val panel = card(if (accountHost) "Selected host" else "Paired device")
         if (!RelayNative.available) {
             panel.addView(label("Relay connections need a 64-bit ARM device.", 14f, brand.redText))
             panel.gap(10)
         }
         panel.addView(label(saved.title, 19f, strong = true))
-        if (saved.hostName != null) panel.addView(label(saved.locator, 14f, brand.soft))
+        if (!accountHost && saved.hostName != null) panel.addView(label(saved.locator, 14f, brand.soft))
         panel.gap(4)
-        panel.addView(label("Voice input uses the paired device.", 14f, brand.slate, strong = true))
+        panel.addView(label(
+            if (accountHost) "Voice input uses the selected host." else "Voice input uses the paired device.",
+            14f,
+            brand.slate,
+            strong = true,
+        ))
         panel.gap(9)
         val status = label("", 14f, brand.soft, strong = true).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -963,7 +994,7 @@ class MainActivity : Activity() {
                         if (status.isAttachedToWindow) status.postDelayed(this, 5_000)
                         return
                     }
-                    if (!test.isEnabled) {
+                    if (accountHostOffline || !test.isEnabled) {
                         status.postDelayed(this, 5_000)
                         return
                     }
@@ -1079,18 +1110,18 @@ class MainActivity : Activity() {
 
     private fun showCheck(status: TextView, device: RelayDevice, check: RelayCheck?) {
         val failure = check?.failure
+        val accountHost = selectedAccountRelay(this) == device
         status.text = when {
-            check == null -> "Saved · not tested yet"
+            accountHost && accountHostOffline -> "Offline"
+            check == null -> if (accountHost) "Checking connection…" else "Saved · not tested yet"
             failure == null && check.path == "relay" -> "Connected via Koelony relay"
-            failure == null && check.path == "tailscale" -> "Connected via Tailscale · this device is approved"
-            failure == null -> "Connected · this device is approved" + when (check.path) {
-                "relay" -> " (relay)"
-                "direct" -> " (direct LAN)"
-                else -> ""
-            }
-            else -> "${failure.title()}\n${failure.advice(this, device)}"
+            failure == null && check.path == "tailscale" -> "Connected via Tailscale"
+            failure == null && check.path == "direct" -> "Connected · Same network"
+            failure == null -> "Connected"
+            else -> "${failure.title(device)}\n${failure.advice(this, device)}"
         }
         status.setTextColor(when {
+            accountHost && accountHostOffline -> brand.soft
             check == null -> brand.soft
             failure == null -> brand.success
             else -> brand.redText
@@ -1121,8 +1152,8 @@ class MainActivity : Activity() {
                         } else setup.relayCheck = check
                     }
                     if (status.isAttachedToWindow) {
-                        if (observing && check?.failure?.hostMayReturn == true) {
-                            status.text = "Reconnecting…\n" + check.failure.advice(this, device)
+                        if (observing && !accountHostOffline && check?.failure?.hostMayReturn == true) {
+                            status.text = "Offline · Reconnecting…"
                             status.setTextColor(brand.ink)
                         }
                         else showCheck(status, device, check)

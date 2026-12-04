@@ -267,7 +267,7 @@ internal class VoicePanel(
                 val failure = translation.failure
                 if (failure != null || source.isBlank()) {
                     sending = false
-                    idle(failure?.title() ?: "No speech recognised", failure?.advice(context, device)
+                    idle(failure?.title(device) ?: "No speech recognised", failure?.advice(context, device)
                         ?: "The paired device returned no text.", error = failure != null)
                     return
                 }
@@ -287,7 +287,7 @@ internal class VoicePanel(
                             sending = false
                             if (event.failure == RelayFailure.HOST_FAILED) idle("Translation failed",
                                 "Check the AI preset and translation support on the paired device.", error = true)
-                            else idle(event.failure.title(), event.failure.advice(context, device), error = true)
+                            else idle(event.failure.title(device), event.failure.advice(context, device), error = true)
                         }
                         else -> Unit
                     }
@@ -413,7 +413,7 @@ internal class VoicePanel(
         if (device == null) return "Pair a device" to "Dictate and Translate use a paired device over Relay."
         if (!RelayNative.available)
             return RelayFailure.UNAVAILABLE.title() to RelayFailure.UNAVAILABLE.advice(context, device)
-        if (setup.relayCheck?.failure == RelayFailure.NOT_APPROVED)
+        if (selectedAccountRelay(context) != device && setup.relayCheck?.failure == RelayFailure.NOT_APPROVED)
             return "${device.title} hasn't approved this device" to "Open Settings to request approval again."
         return null
     }
