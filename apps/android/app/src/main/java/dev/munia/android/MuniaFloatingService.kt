@@ -59,7 +59,7 @@ class MuniaFloatingService : AccessibilityService() {
     private var stopAt = 0L
     private var recordedMs = 0L
     private var insertedAny = false
-    private val pendingParts = mutableListOf<String>()
+    private val result = BubbleResult()
     private var destination: BubbleDestination<AccessibilityNodeInfo>? = null
 
     private var editableFocused = false
@@ -354,7 +354,7 @@ class MuniaFloatingService : AccessibilityService() {
     private fun beginCapture(token: Int, relay: RelayDevice?) {
         val activeCapture = capture ?: Capture(this).also { capture = it }
         insertedAny = false
-        pendingParts.clear()
+        result.clear()
         recordedMs = 0L
 
         val onStarted: (Long, Int) -> Unit = { started, limitSeconds ->
@@ -503,10 +503,7 @@ class MuniaFloatingService : AccessibilityService() {
             gaps.firstOrNull { it.second == RelayFailure.NOT_APPROVED }?.let {
                 rememberRelayCheck(device, RelayCheck(it.second, ""))
             }
-            if (text.isNotBlank()) {
-                if (pendingParts.isEmpty() && deliverTranscript(text)) insertedAny = true
-                else pendingParts.add(text)
-            }
+            if (result.deliver(text, ::deliverTranscript)) insertedAny = true
             if (!last) {
                 detailLabel?.text = getString(R.string.floating_bubble_recording)
                 redockOverlay()
@@ -517,7 +514,7 @@ class MuniaFloatingService : AccessibilityService() {
             dictation = null
             destination = null
             when {
-                pendingParts.isNotEmpty() -> {
+                result.pending -> {
                     stateMachine.finishPending()
                     renderOverlay()
                 }
@@ -580,14 +577,14 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun clearPendingResult() {
-        pendingParts.clear()
+        result.clear()
         statusLabel?.text = ""
     }
 
     private fun copyPendingResult() {
-        if (stateMachine.state != FloatingBubbleState.RESULT_PENDING || pendingParts.isEmpty()) return
+        if (stateMachine.state != FloatingBubbleState.RESULT_PENDING || !result.pending) return
         val clipboard = getSystemService(ClipboardManager::class.java) ?: return
-        val clip = ClipData.newPlainText("Munia", stitch(pendingParts))
+        val clip = ClipData.newPlainText("Munia", result.text)
         clip.description.extras = android.os.PersistableBundle().apply {
             putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
         }
@@ -868,7 +865,7 @@ class MuniaFloatingService : AccessibilityService() {
                 levelMeter?.visibility = View.GONE
                 statusLabel?.visibility = View.VISIBLE
                 statusLabel?.setTextColor(colors.success)
-                statusLabel?.text = stitch(pendingParts)
+                statusLabel?.text = result.text
                 cancelButton?.visibility = View.GONE
                 stopButton?.visibility = View.GONE
                 detailLabel?.visibility = View.GONE
