@@ -186,7 +186,7 @@ class FloatingBubbleTest {
         assertTrue(FloatingTextInsertion.needsSpaceBetween('a', 'b'))
     }
 
-    @Test fun blankTranscriptReturnsEmptySpliceAndRefusedPlan() {
+    @Test fun blankTranscriptLeavesFieldUntouched() {
         val spliced = FloatingTextInsertion.splice("Keep me", 4, 4, "   \t\n ")
         assertEquals("Keep me", spliced.fullText)
         assertEquals("", spliced.insertedText)
@@ -272,9 +272,9 @@ class FloatingBubbleTest {
         // RECORDING -> PROCESSING -> RESULT_PENDING -> IDLE.
         assertTrue(sm.startRecording())
         assertTrue(sm.stopRecording())
-        assertTrue(sm.finishPending("Copied to clipboard"))
+        assertTrue(sm.finishPending())
         assertEquals(FloatingBubbleState.RESULT_PENDING, sm.state)
-        assertEquals("Copied to clipboard", sm.statusMessage)
+        assertNull(sm.statusMessage)
         assertTrue(sm.isExpanded)
         assertFalse(sm.isBusy)
         assertTrue(sm.dismissNotice())
@@ -306,7 +306,7 @@ class FloatingBubbleTest {
         assertEquals(FloatingBubbleState.IDLE, sm.state)
 
         assertTrue(sm.startRecording())
-        assertTrue(sm.finishPending("Copied"))
+        assertTrue(sm.finishPending())
         assertEquals(FloatingBubbleState.RESULT_PENDING, sm.state)
         assertTrue(sm.startRecording())
         assertEquals(FloatingBubbleState.RECORDING, sm.state)

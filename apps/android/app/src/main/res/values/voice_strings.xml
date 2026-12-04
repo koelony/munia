@@ -38,7 +38,6 @@
     <string name="floating_bubble_description">Munia floating voice button. Tap to dictate, or drag to move.</string>
     <string name="floating_bubble_recording">Listening…</string>
     <string name="floating_bubble_processing">Transcribing…</string>
-    <string name="floating_bubble_copied">Copied to clipboard</string>
     <string name="floating_bubble_password_blocked">Voice input is unavailable in password fields.</string>
     <string name="floating_bubble_mic_required">Allow microphone access to dictate.</string>
     <string name="floating_bubble_stop">Stop</string>
