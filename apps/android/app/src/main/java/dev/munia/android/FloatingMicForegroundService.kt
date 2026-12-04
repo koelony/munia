@@ -62,6 +62,9 @@ class FloatingMicForegroundService : Service() {
 
     override fun onDestroy() {
         running = false
+        val release = onUnexpectedStop
+        onUnexpectedStop = null
+        release?.invoke()
         notifyWaiters(false)
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         MuniaLog.i("FloatingMicFGS: stopped")
@@ -110,6 +113,7 @@ class FloatingMicForegroundService : Service() {
 
         private val main = Handler(Looper.getMainLooper())
         private val waiters = mutableListOf<(Boolean) -> Unit>()
+        private var onUnexpectedStop: (() -> Unit)? = null
         private var timeoutRunnable: Runnable? = null
 
         @Volatile
@@ -121,14 +125,15 @@ class FloatingMicForegroundService : Service() {
          * [onReady] is always invoked on the main thread with `true` once `startForeground`
          * has completed, or `false` if permission is missing or the system refused startup.
          */
-        internal fun ensureStarted(context: Context, onReady: (Boolean) -> Unit) {
+        internal fun ensureStarted(context: Context, onStopped: () -> Unit, onReady: (Boolean) -> Unit) {
             if (!context.canRecord()) {
                 MuniaLog.i("FloatingMicFGS: skipped start (RECORD_AUDIO not granted)")
                 main.post { onReady(false) }
                 return
             }
+            onUnexpectedStop = onStopped
             if (running) {
-                main.post { onReady(true) }
+                main.post { onReady(running) }
                 return
             }
             val app = context.applicationContext
@@ -168,6 +173,7 @@ class FloatingMicForegroundService : Service() {
         /** Stops the foreground service immediately once recording finishes or cancels. */
         internal fun stop(context: Context) {
             val app = context.applicationContext
+            onUnexpectedStop = null
             running = false
             main.post {
                 notifyWaiters(false)

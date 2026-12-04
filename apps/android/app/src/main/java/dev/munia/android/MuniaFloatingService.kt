@@ -349,10 +349,11 @@ class MuniaFloatingService : AccessibilityService() {
         detailLabel?.text = getString(R.string.voice_opening)
         renderOverlay()
 
-        FloatingMicForegroundService.ensureStarted(this) { ready ->
+        FloatingMicForegroundService.ensureStarted(this, onStopped = {
+            if (token == job) cancelActiveSession(resetToIdle = true)
+        }) { ready ->
             startingFgs = false
             if (token != job) {
-                if (ready) FloatingMicForegroundService.stop(this)
                 return@ensureStarted
             }
             if (!ready) {
@@ -408,9 +409,9 @@ class MuniaFloatingService : AccessibilityService() {
                 onStarted,
                 onLevel,
             ) { result ->
+                if (token != job) return@start
                 FloatingMicForegroundService.stop(this)
                 main.removeCallbacks(tickRunnable)
-                if (token != job) return@start
                 result.fold(
                     { take ->
                         MuniaLog.i("Floating take finished: ${take.milliseconds} ms in chunks, lowInput=${take.lowInput}")
@@ -438,12 +439,12 @@ class MuniaFloatingService : AccessibilityService() {
         // delete the temporary WAV immediately, and guide the user to Settings without faking text.
         MuniaLog.i("Floating DICTATE start: surface=floating backend=UNPAIRED")
         activeCapture.start(RECORDING_LIMIT_SECONDS, onStarted, onLevel) { result ->
-            FloatingMicForegroundService.stop(this)
-            main.removeCallbacks(tickRunnable)
             if (token != job) {
                 result.getOrNull()?.file?.delete()
                 return@start
             }
+            FloatingMicForegroundService.stop(this)
+            main.removeCallbacks(tickRunnable)
             result.fold(
                 { take ->
                     MuniaLog.i("Floating take finished: ${take.milliseconds} ms, lowInput=${take.lowInput} (no paired relay)")
