@@ -1460,6 +1460,7 @@ fn init_logging(file_logging: bool) {
     }
 }
 
+#[cfg(all(feature = "relay-dev", debug_assertions))]
 fn is_isolated_relay_preview(identifier: &str) -> bool {
     const PREVIEW: &str = "dev.oratype.mac.relay-dev.ui-preview";
     identifier == PREVIEW
@@ -1476,7 +1477,10 @@ pub fn run() {
     apply_linux_workarounds();
 
     let context = tauri::generate_context!();
+    #[cfg(all(feature = "relay-dev", debug_assertions))]
     let isolated_preview = is_isolated_relay_preview(&context.config().identifier);
+    #[cfg(not(all(feature = "relay-dev", debug_assertions)))]
+    let isolated_preview = false;
     init_logging(!isolated_preview);
 
     // Move Typelite's folders before anything reads them. Keep the installed bundle path.
