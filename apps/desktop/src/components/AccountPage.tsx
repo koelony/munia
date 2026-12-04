@@ -5,6 +5,7 @@ import {
   accountAuthError,
   accountLabel,
   accountRelayUrl,
+  enrollSignedInDevice,
   accountRpc as rpc,
   registeredDeviceName,
   rememberAccountDeviceName,
@@ -195,6 +196,14 @@ export function AccountPage() {
       setBusy(false)
     }
   }
+  async function enrollAfterSignIn() {
+    const result = await enrollSignedInDevice(name)
+    rememberAccountDeviceName(name)
+    localStorage.setItem('account-host', result.endpoint)
+    setEndpoint(result.endpoint)
+    await refresh()
+  }
+
   function submitAuth() {
     if (!agentTestLogin) return
     if (creating) {
@@ -220,7 +229,7 @@ export function AccountPage() {
       localStorage.setItem('account-user', login)
       useAppStore.setState({ accountWarning: null, accountProfile: session ?? null })
       setUser(login)
-      if (user === login) await refresh()
+      await enrollAfterSignIn()
     })
   }
 
@@ -232,7 +241,7 @@ export function AccountPage() {
       localStorage.setItem('account-user', session.username)
       useAppStore.setState({ accountWarning: null, accountProfile: session })
       setUser(session.username)
-      if (user === session.username) await refresh()
+      await enrollAfterSignIn()
     })
   }
 

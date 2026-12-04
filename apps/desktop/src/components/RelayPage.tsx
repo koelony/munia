@@ -1,4 +1,5 @@
 import { useAppStore } from '../stores/appStore'
+import { openSettingsPane } from '../lib/router'
 import { AccountHostDevices, AccountRelay } from './AccountPage'
 import { RelayClientCard } from './RelayClientCard'
 import { openUrl } from '@tauri-apps/plugin-opener'
@@ -368,9 +369,20 @@ export function RelayPage() {
             </div>
           )}
           {(error || status?.error) && (
-            <p role="alert" className="text-[12px] text-error">
-              {error || status?.error}
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p role="alert" className="text-[12px] text-error">
+                {error || status?.error}
+              </p>
+              {error === 'Set up a Speech preset before hosting' && (
+                <button
+                  className="btn-secondary"
+                  type="button"
+                  onClick={() => openSettingsPane('stt')}
+                >
+                  Open Speech settings
+                </button>
+              )}
+            </div>
           )}
         </section>
 

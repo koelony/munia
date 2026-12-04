@@ -1460,6 +1460,15 @@ fn init_logging(file_logging: bool) {
     }
 }
 
+fn is_isolated_relay_preview(identifier: &str) -> bool {
+    const PREVIEW: &str = "dev.oratype.mac.relay-dev.ui-preview";
+    identifier == PREVIEW
+        || identifier
+            .strip_prefix(PREVIEW)
+            .and_then(|suffix| suffix.strip_prefix('.'))
+            .is_some_and(|suffix| !suffix.is_empty())
+}
+
 pub fn run() {
     #[cfg(target_os = "linux")]
     let xinitthreads_status = linux_x11::init_xlib_threads();
@@ -1467,7 +1476,7 @@ pub fn run() {
     apply_linux_workarounds();
 
     let context = tauri::generate_context!();
-    let isolated_preview = context.config().identifier == "dev.oratype.mac.relay-dev.ui-preview";
+    let isolated_preview = is_isolated_relay_preview(&context.config().identifier);
     init_logging(!isolated_preview);
 
     // Move Typelite's folders before anything reads them. Keep the installed bundle path.
@@ -1528,7 +1537,7 @@ pub fn run() {
                 return Err(anyhow::anyhow!("Relay Dev requires its own bundle ID").into());
             }
             #[cfg(all(feature = "relay-dev", debug_assertions))]
-            if app.config().identifier == "dev.oratype.mac.relay-dev.ui-preview" {
+            if is_isolated_relay_preview(&app.config().identifier) {
                 credentials::isolate_preview_credentials();
             }
             // Open devtools only when the "devtools" feature is explicitly enabled

@@ -3,6 +3,7 @@ import {
   accountLabel,
   accountOrigin,
   accountRelayUrl,
+  enrollSignedInDevice,
   accountRpc,
   registeredDeviceName,
   rememberAccountDeviceName,
@@ -164,6 +165,10 @@ export function useOnboardingRelay(active: boolean, mockHosts?: MockRelayHosts) 
       useAppStore.setState({ accountWarning: null, accountProfile: session })
       if (signal.aborted) return
       setUser(session.username)
+      const registration = await enrollSignedInDevice(name)
+      if (signal.aborted) return
+      rememberAccountDeviceName(name)
+      setLocalDevice({ endpoint: registration.endpoint, name, role: 'client' })
       setRevision((value) => value + 1)
     })
   }

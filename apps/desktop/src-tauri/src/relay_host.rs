@@ -562,10 +562,13 @@ pub async fn set_relay_enabled(
         let preset = cfg
             .speech_presets
             .iter()
-            .filter(|preset| resolve_relay_speech_backend(preset).is_ok())
+            .filter(|preset| relay_speech_preset_ready(preset))
             .max_by_key(|preset| preset.verified_at)
-            .ok_or_else(|| "Choose a local Speech preset before hosting".to_string())?;
+            .ok_or_else(|| "Set up a Speech preset before hosting".to_string())?;
         cfg.active_speech_preset_id = preset.id.clone();
+    }
+    if enabled && !relay_speech_preset_ready(cfg.active_speech_preset()) {
+        return Err("Set up a Speech preset before hosting".to_string());
     }
     let status = relay
         .set_enabled(enabled, bind, &cfg)
@@ -765,6 +768,22 @@ fn resolve_relay_speech_backend(preset: &SpeechPreset) -> Result<RelaySpeechBack
         _ => Err(anyhow!(
             "Select a Built-in or OpenAI-compatible Speech preset in Settings first"
         )),
+    }
+}
+
+fn relay_speech_preset_ready(preset: &SpeechPreset) -> bool {
+    let Ok(backend) = resolve_relay_speech_backend(preset) else {
+        return false;
+    };
+    let installed = |file: &str| crate::stt::builtin::engine().model_path(file).is_ok();
+    match backend {
+        RelaySpeechBackend::OpenaiCompatible(_) => preset.verified_at.is_some(),
+        RelaySpeechBackend::BuiltinLlamaAsr(model) => {
+            crate::llm::builtin::speech_server().binary_available()
+                && installed(&model.model_file)
+                && installed(&model.projector_file)
+        }
+        RelaySpeechBackend::BuiltinWhisper(model) => installed(&model.model_file),
     }
 }
 
