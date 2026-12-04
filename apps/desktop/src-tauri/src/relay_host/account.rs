@@ -163,9 +163,14 @@ impl Client {
             request = request.bearer_auth(self.token.as_ref().ok_or(MissingSession)?);
         }
         let response = request.send().await?;
-        if method == "DeviceService/Register" && response.status() == reqwest::StatusCode::CONFLICT
-        {
-            anyhow::bail!("This device is registered to another account");
+        if method == "DeviceService/Register" {
+            match response.status() {
+                reqwest::StatusCode::CONFLICT => {
+                    anyhow::bail!("This device is registered to another account")
+                }
+                reqwest::StatusCode::FORBIDDEN => anyhow::bail!("This device has been revoked"),
+                _ => {}
+            }
         }
         let response = response.error_for_status()?;
         ensure!(
@@ -513,19 +518,8 @@ fn speech_ready(settings: &Settings, config: &AppConfig) -> bool {
     if settings.enabled != Some(true) || settings.bind.is_none() {
         return false;
     }
-    let Ok((preset, backend)) = resolve_active_speech_preset(config) else {
-        return false;
-    };
-    let installed = |file: &str| crate::stt::builtin::engine().model_path(file).is_ok();
-    match backend {
-        RelaySpeechBackend::OpenaiCompatible(_) => preset.verified_at.is_some(),
-        RelaySpeechBackend::BuiltinLlamaAsr(model) => {
-            crate::llm::builtin::speech_server().binary_available()
-                && installed(&model.model_file)
-                && installed(&model.projector_file)
-        }
-        RelaySpeechBackend::BuiltinWhisper(model) => installed(&model.model_file),
-    }
+    let preset = config.active_speech_preset();
+    preset.id == config.active_speech_preset_id && relay_speech_preset_ready(preset)
 }
 
 /// Account commands and the monitor serialize through account_lock. LAN operations can continue during RPCs.

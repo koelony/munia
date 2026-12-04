@@ -63,3 +63,16 @@ export function accountAuthError(error: unknown) {
       return 'Account request failed. Try again.'
   }
 }
+
+/** Enroll after successful sign-in. A revoked identity is never reused. */
+export async function enrollSignedInDevice(name: string) {
+  const displayName = name.trim() || 'This device'
+  const fields = { name: displayName, relay: accountRelayUrl() }
+  try {
+    return await accountRpc<{ endpoint: string }>('register', fields)
+  } catch (error) {
+    if (!String(error).includes('This device has been revoked')) throw error
+    await accountRpc('newAccountKey')
+    return accountRpc<{ endpoint: string }>('register', fields)
+  }
+}
