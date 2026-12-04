@@ -39,7 +39,7 @@ pub const DEFAULT_RELAY_URL: &str = match option_env!("VITE_KOEL_RELAY_URL") {
     _ => "https://relay-dev.koelony.com",
 };
 const CLIENT_SETTINGS_FILE: &str = "relay-client.json";
-const CLIENT_IDENTITY_FILE: &str = "relay-client.key";
+pub(crate) const CLIENT_IDENTITY_FILE: &str = "relay-client.key";
 const LOCATORS_REQUEST: &[u8] = br#"{"v":1,"kind":"locators"}"#;
 
 static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
@@ -117,6 +117,28 @@ pub struct ClientSettings {
     pub direct_locators: Vec<SocketAddr>,
     pub last_path: Option<ClientPath>,
     pub last_tested_at: Option<i64>,
+    manual: Option<ManualRoute>,
+}
+
+pub(crate) const LOCAL_RELAY: &str = "lan";
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+struct ManualRoute {
+    host: EndpointId,
+    locators: Vec<SocketAddr>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ManualPairingCode {
+    version: u8,
+    transport: String,
+    locator: SocketAddr,
+    #[serde(default)]
+    extra_locators: Vec<SocketAddr>,
+    host_endpoint_id: String,
+    pairing_token: Option<String>,
+    host_name: Option<String>,
 }
 
 impl ClientSettings {
@@ -196,14 +218,12 @@ struct LocatorReply {
 pub struct RelayClient {
     data_dir: PathBuf,
     settings_file: PathBuf,
-    identity_file: PathBuf,
     state: Mutex<ClientSettings>,
 }
 
 impl RelayClient {
     pub fn new(data_dir: PathBuf) -> Self {
         let settings_file = data_dir.join(CLIENT_SETTINGS_FILE);
-        let identity_file = data_dir.join(CLIENT_IDENTITY_FILE);
         let settings = ClientSettings::load(&settings_file).unwrap_or_else(|error| {
             tracing::warn!(%error, "Could not read saved Relay client settings; using defaults");
             ClientSettings::default()
@@ -211,7 +231,6 @@ impl RelayClient {
         Self {
             data_dir,
             settings_file,
-            identity_file,
             state: Mutex::new(settings),
         }
     }
@@ -221,7 +240,7 @@ impl RelayClient {
         settings: &ClientSettings,
         config: &crate::storage::AppConfig,
     ) -> Result<RelayClientStatus> {
-        let key = load_or_create_identity(&self.identity_file)?;
+        let key = account_key(&self.data_dir)?;
         let client_id = key.public();
         let active = config.active_speech_preset();
         let using_for_speech = active.id == RELAY_SPEECH_PRESET_ID && active.is_relay();
@@ -243,6 +262,44 @@ impl RelayClient {
             using_for_speech,
             speech_verified,
         })
+    }
+
+    pub(crate) async fn remember_account_device(
+        &self,
+        endpoint: EndpointId,
+        api: String,
+        relay: String,
+        name: String,
+    ) -> Result<()> {
+        let mut settings = self.state.lock().await;
+        settings.api_origin = Some(api);
+        settings.relay_url = Some(relay);
+        settings.registered_endpoint = Some(endpoint);
+        settings.device_name = Some(name);
+        settings.save(&self.settings_file)
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) async fn account_relay_url(&self) -> String {
+        self.state.lock().await.effective_relay_url()
+    }
+
+    pub(crate) async fn clear_account_route(&self) -> Result<()> {
+        let mut settings = self.state.lock().await;
+        settings.pending_host_id = None;
+        settings.pending_pairing_id = None;
+        settings.approved_host_id = None;
+        settings.approved_host_name = None;
+        settings.direct_locators.clear();
+        settings.last_path = None;
+        settings.last_tested_at = None;
+        settings.save(&self.settings_file)
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) async fn legacy_registered_device(&self) -> Option<(EndpointId, String)> {
+        let settings = self.state.lock().await;
+        Some((settings.registered_endpoint?, settings.device_name.clone()?))
     }
 
     /// Called when the desktop registers as a Host or signs out of Koel Cloud.
@@ -325,6 +382,17 @@ pub fn load_or_create_identity(path: &Path) -> Result<SecretKey> {
     }
 }
 
+pub(crate) const ACCOUNT_IDENTITY_FILE: &str = "relay-account.key";
+
+fn account_key(data_dir: &Path) -> Result<SecretKey> {
+    let path = data_dir.join(ACCOUNT_IDENTITY_FILE);
+    if path.try_exists()? {
+        read_identity(&path)
+    } else {
+        load_or_create_identity(&data_dir.join(CLIENT_IDENTITY_FILE))
+    }
+}
+
 fn map_relay_error(error: RelayError, relay_url: Option<&str>) -> anyhow::Error {
     match error {
         RelayError::Unauthorized => {
@@ -348,12 +416,15 @@ struct AccountRpcClient {
 }
 
 impl AccountRpcClient {
-    fn from_vault(api: &str) -> Result<Self> {
+    async fn from_vault(api: &str) -> Result<Self> {
         let origin = parse_api_origin(api)?;
-        let token = SystemCredentialVault
-            .get_secret("account-dev", &origin)?
-            .filter(|value| !value.is_empty())
-            .context("Sign in again")?;
+        let provider = origin.clone();
+        let token = crate::credentials::relay_credential(move || {
+            SystemCredentialVault.get_secret("account-dev", &provider)
+        })
+        .await?
+        .filter(|value| !value.is_empty())
+        .context("Sign in again")?;
         Self::with_token(origin, token)
     }
 
@@ -417,7 +488,7 @@ impl AccountRpcClient {
     async fn request_pairing(&self, host: EndpointId) -> Result<String> {
         let resp = self
             .rpc(
-                "PairingService/Request",
+                "PairingService/SelectHost",
                 json!({ "host": host.to_string() }),
             )
             .await?;
@@ -732,7 +803,7 @@ pub async fn transcribe_pcm_for_preset(
         None => data_dir()?,
     };
     let settings = ClientSettings::load(&dir.join(CLIENT_SETTINGS_FILE)).unwrap_or_default();
-    let key = load_or_create_identity(&dir.join(CLIENT_IDENTITY_FILE))?;
+    let key = account_key(&dir)?;
     let matches_saved_host = settings.approved_host_id == Some(host_id);
     let direct_locators = if matches_saved_host {
         settings.direct_locators.as_slice()
@@ -751,15 +822,19 @@ pub async fn transcribe_pcm_for_preset(
     };
 
     let started = Instant::now();
-    let (node, mut session, path) = connect_session(
-        &dir,
-        key,
-        host_id,
-        effective_relay,
-        direct_locators,
-        force_relay,
-    )
-    .await?;
+    let (node, mut session, path) = if relay_url == LOCAL_RELAY {
+        connect_manual(&dir, host_id, &settings).await?
+    } else {
+        connect_session(
+            &dir,
+            key,
+            host_id,
+            effective_relay,
+            direct_locators,
+            force_relay,
+        )
+        .await?
+    };
 
     let result = transcribe_pcm_on_session(&mut session, pcm, probe).await;
     drop(session);
@@ -775,7 +850,7 @@ pub async fn transcribe_pcm_for_preset(
                 "Relay client speech request completed"
             );
             if let Some(api_origin) = settings.api_origin.as_deref() {
-                if let Ok(rpc) = AccountRpcClient::from_vault(api_origin) {
+                if let Ok(rpc) = AccountRpcClient::from_vault(api_origin).await {
                     let _ = rpc.heartbeat(path).await;
                 }
             }
@@ -798,7 +873,7 @@ pub async fn test_preset_connection(preset: &SpeechPreset) -> Result<TestConnect
     let host_id = parse_endpoint_id(&preset.model)?;
     let dir = data_dir()?;
     let settings = ClientSettings::load(&dir.join(CLIENT_SETTINGS_FILE)).unwrap_or_default();
-    let key = load_or_create_identity(&dir.join(CLIENT_IDENTITY_FILE))?;
+    let key = account_key(&dir)?;
     let matches_saved_host = settings.approved_host_id == Some(host_id);
     let direct_locators = if matches_saved_host {
         settings.direct_locators.as_slice()
@@ -815,12 +890,146 @@ pub async fn test_preset_connection(preset: &SpeechPreset) -> Result<TestConnect
     } else {
         Some(DEFAULT_RELAY_URL)
     };
-    let (node, mut session, path) =
-        connect_session(&dir, key, host_id, relay_url, direct_locators, force_relay).await?;
+    let (node, mut session, path) = if preset.base_url == LOCAL_RELAY {
+        connect_manual(&dir, host_id, &settings).await?
+    } else {
+        connect_session(&dir, key, host_id, relay_url, direct_locators, force_relay).await?
+    };
     let result = probe_session(&mut session, host_id, path).await;
     drop(session);
     node.close().await;
     result
+}
+
+async fn connect_manual(
+    dir: &Path,
+    host: EndpointId,
+    settings: &ClientSettings,
+) -> Result<(Node, Session, ClientPath)> {
+    let route = settings
+        .manual
+        .as_ref()
+        .filter(|route| route.host == host)
+        .context("Pair with this device again")?;
+    let key = load_or_create_identity(&dir.join(CLIENT_IDENTITY_FILE))?;
+    connect_session(dir, key, host, None, &route.locators, false).await
+}
+
+async fn request_manual_pairing(
+    node: &Node,
+    host: EndpointId,
+    locators: &[SocketAddr],
+    token: &str,
+    device_name: &str,
+) -> Result<()> {
+    for address in locators {
+        let Ok(conn) = node
+            .connect_pairing(EndpointAddr::new(host).with_ip_addr(*address))
+            .await
+        else {
+            continue;
+        };
+        let (mut send, mut recv) = conn.open_bi().await?;
+        let body = serde_json::to_vec(&json!({
+            "token": token, "deviceName": device_name, "platform": client_platform(),
+        }))?;
+        send.write_all(&(body.len() as u32).to_be_bytes()).await?;
+        send.write_all(&body).await?;
+        send.finish()?;
+        let frame =
+            tokio::time::timeout(std::time::Duration::from_secs(65), recv.read_to_end(1024))
+                .await??;
+        let size: [u8; 4] = frame
+            .get(..4)
+            .context("Incomplete pairing reply")?
+            .try_into()?;
+        ensure!(
+            u32::from_be_bytes(size) as usize == frame.len() - 4,
+            "Incomplete pairing reply"
+        );
+        let reply: Value = serde_json::from_slice(&frame[4..])?;
+        ensure!(
+            reply["status"] == "approved",
+            "Pairing was not approved. Try a new code."
+        );
+        return Ok(());
+    }
+    bail!("Could not reach this device over Wi-Fi or Tailscale")
+}
+
+#[tauri::command]
+pub async fn relay_client_pair_local(
+    app: tauri::AppHandle,
+    client: tauri::State<'_, RelayClient>,
+    config: tauri::State<'_, ConfigManager>,
+    code: String,
+) -> Result<TestConnectionResult, String> {
+    let action = async {
+        ensure!(code.len() <= 1024, "Invalid pairing code");
+        let offer: ManualPairingCode =
+            serde_json::from_str(code.trim()).context("Invalid pairing code")?;
+        ensure!(
+            matches!(offer.version, 1 | 2) && offer.transport == "lan",
+            "Invalid pairing code"
+        );
+        let host = parse_endpoint_id(&offer.host_endpoint_id)?;
+        let mut locators = vec![offer.locator];
+        locators.extend(offer.extra_locators);
+        ensure!(locators.len() <= 8 && locators.iter().all(|address| {
+            matches!(address.ip(), IpAddr::V4(ip) if ip.is_private() || is_tailscale_ip(IpAddr::V4(ip))) && address.port() != 0
+        }), "Pairing requires a Wi-Fi or Tailscale address");
+        let key = load_or_create_identity(&client.data_dir.join(CLIENT_IDENTITY_FILE))?;
+        if offer.version == 2 {
+            let token = offer
+                .pairing_token
+                .as_deref()
+                .filter(|token| token.len() == 22)
+                .context("Invalid pairing code")?;
+            let name = client
+                .state
+                .lock()
+                .await
+                .device_name
+                .clone()
+                .unwrap_or_else(|| "This device".into());
+            let node = Node::bind(
+                key.clone(),
+                Transport::Lan {
+                    bind: ([0, 0, 0, 0], 0).into(),
+                },
+            )
+            .await?;
+            let result = request_manual_pairing(&node, host, &locators, token, &name).await;
+            node.close().await;
+            result?;
+        }
+        let (node, mut session, path) =
+            connect_session(&client.data_dir, key, host, None, &locators, false).await?;
+        let result = probe_session(&mut session, host, path).await;
+        drop(session);
+        node.close().await;
+        let result = result?;
+        let mut cfg = config.load().await?;
+        let mut settings = client.state.lock().await;
+        settings.manual = Some(ManualRoute { host, locators });
+        settings.save(&client.settings_file)?;
+        let display_name = offer
+            .host_name
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| "Paired device".into());
+        cfg.upsert_relay_speech_preset(
+            &display_name,
+            LOCAL_RELAY,
+            &host.to_string(),
+            Some(chrono::Utc::now().timestamp_millis() as u64),
+        );
+        config.save(&cfg).await?;
+        emit_speech_presets_patch(&app, &cfg);
+        Ok(result)
+    };
+    action
+        .await
+        .map_err(|error: anyhow::Error| error.to_string())
 }
 
 fn emit_speech_presets_patch(app: &tauri::AppHandle, config: &crate::storage::AppConfig) {
@@ -864,21 +1073,14 @@ pub async fn relay_client_register(
         .to_string()
         .trim_end_matches('/')
         .to_string();
-    let rpc = AccountRpcClient::from_vault(&api).map_err(|e| e.to_string())?;
-    let key = load_or_create_identity(&client.identity_file).map_err(|e| e.to_string())?;
+    let rpc = AccountRpcClient::from_vault(&api)
+        .await
+        .map_err(|e| e.to_string())?;
+    let key = account_key(&client.data_dir).map_err(|e| e.to_string())?;
 
-    // Clear any host cloud registration on this desktop before binding this session to the
-    // dedicated client identity so the host monitor stops polling host-only RPCs.
-    #[cfg(debug_assertions)]
-    {
-        if let Err(error) =
-            crate::relay_host::account::clear_host_cloud_registration(&relay_host).await
-        {
-            tracing::warn!(%error, "Could not clear previous host cloud registration");
-        }
+    if relay_host.is_hosting().await {
+        return Err("Turn off hosting before choosing a host".into());
     }
-    #[cfg(not(debug_assertions))]
-    let _ = &relay_host;
 
     rpc.register_client(&key, trimmed_name)
         .await
@@ -906,12 +1108,18 @@ pub async fn relay_client_request_pairing(
     app: tauri::AppHandle,
     client: tauri::State<'_, RelayClient>,
     config: tauri::State<'_, ConfigManager>,
+    relay: tauri::State<'_, crate::relay_host::RelayHost>,
     api: String,
     host_endpoint_id: String,
     host_name: String,
 ) -> Result<RelayClientStatus, String> {
+    if relay.is_hosting().await {
+        return Err("Turn off hosting before choosing a host".into());
+    }
     let host_id = parse_endpoint_id(&host_endpoint_id).map_err(|e| e.to_string())?;
-    let rpc = AccountRpcClient::from_vault(&api).map_err(|e| e.to_string())?;
+    let rpc = AccountRpcClient::from_vault(&api)
+        .await
+        .map_err(|e| e.to_string())?;
     let request_id = rpc
         .request_pairing(host_id)
         .await
@@ -920,13 +1128,18 @@ pub async fn relay_client_request_pairing(
     let cfg = config.load().await.map_err(|e| e.to_string())?;
     let mut settings = client.state.lock().await;
     settings.api_origin = Some(rpc.origin);
-    settings.pending_pairing_id = Some(request_id);
-    settings.pending_host_id = Some(host_id);
-    settings.pending_host_name = {
-        let trimmed = host_name.trim();
-        (!trimmed.is_empty()).then(|| trimmed.to_string())
-    };
-    settings.decision = Some("pending".to_string());
+    let _ = request_id;
+    if settings.approved_host_id != Some(host_id) {
+        settings.last_path = None;
+        settings.last_tested_at = None;
+        settings.direct_locators.clear();
+    }
+    settings.pending_pairing_id = None;
+    settings.pending_host_id = None;
+    settings.pending_host_name = None;
+    settings.approved_host_id = Some(host_id);
+    settings.approved_host_name = Some(host_name);
+    settings.decision = Some("approved".to_string());
     settings
         .save(&client.settings_file)
         .map_err(|e| e.to_string())?;
@@ -952,7 +1165,9 @@ pub async fn relay_client_check_pairing(
             .clone()
             .ok_or_else(|| "No pending pairing request".to_string())?
     };
-    let rpc = AccountRpcClient::from_vault(&api).map_err(|e| e.to_string())?;
+    let rpc = AccountRpcClient::from_vault(&api)
+        .await
+        .map_err(|e| e.to_string())?;
     let (decision, host_from_reply) = rpc
         .get_pairing(&pending_id)
         .await
@@ -1015,6 +1230,7 @@ pub async fn relay_client_test_connection(
     client: tauri::State<'_, RelayClient>,
     config: tauri::State<'_, ConfigManager>,
     api: String,
+    observe: Option<bool>,
 ) -> Result<TestConnectionResult, String> {
     let (host_id, relay_url, direct_locators, force_relay, host_name) = {
         let settings = client.state.lock().await;
@@ -1032,7 +1248,7 @@ pub async fn relay_client_test_connection(
                 .unwrap_or_else(|| "Koelony Relay".to_string()),
         )
     };
-    let key = load_or_create_identity(&client.identity_file).map_err(|e| e.to_string())?;
+    let key = account_key(&client.data_dir).map_err(|e| e.to_string())?;
     let (node, mut session, path) = connect_session(
         &client.data_dir,
         key,
@@ -1048,6 +1264,10 @@ pub async fn relay_client_test_connection(
     node.close().await;
     let result = probe.map_err(|e| e.to_string())?;
 
+    if observe.unwrap_or(false) {
+        return Ok(result);
+    }
+
     let now_ms = chrono::Utc::now().timestamp_millis();
     {
         let mut settings = client.state.lock().await;
@@ -1061,7 +1281,7 @@ pub async fn relay_client_test_connection(
             .map_err(|e| e.to_string())?;
     }
 
-    if let Ok(rpc) = AccountRpcClient::from_vault(&api) {
+    if let Ok(rpc) = AccountRpcClient::from_vault(&api).await {
         let _ = rpc.heartbeat(result.path).await;
     }
 
@@ -1186,6 +1406,7 @@ mod tests {
             direct_locators: vec![locator],
             last_path: Some(ClientPath::Relay),
             last_tested_at: Some(1_700_000_000_000),
+            manual: None,
         };
         settings.save(&file).unwrap();
         let loaded = ClientSettings::load(&file).unwrap();

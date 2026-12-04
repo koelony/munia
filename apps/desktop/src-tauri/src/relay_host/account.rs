@@ -3,10 +3,8 @@ use crate::credentials::{CredentialSecretReader, CredentialVault};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 
-const OFFLINE_GRACE_SECS: i64 = 7 * 24 * 60 * 60;
 const SIGN_IN: &str = "Sign in again";
-const OFFLINE: &str =
-    "Account service offline. Cached approvals expire seven days after their last check.";
+const OFFLINE: &str = "Offline";
 
 #[derive(Clone, Copy, Default, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -35,9 +33,30 @@ pub(super) struct Registration {
 }
 
 pub(super) struct CloudHost {
-    pub(super) host: Host,
+    relay: Option<Host>,
+    direct: Option<Host>,
     clients: HashSet<EndpointId>,
     speech_preset_id: String,
+    token: Option<String>,
+}
+
+impl CloudHost {
+    pub(super) async fn shutdown(self) -> Result<()> {
+        let relay = async {
+            if let Some(host) = self.relay {
+                host.shutdown().await?;
+            }
+            Ok::<_, anyhow::Error>(())
+        };
+        let direct = async {
+            if let Some(host) = self.direct {
+                host.shutdown().await?;
+            }
+            Ok::<_, anyhow::Error>(())
+        };
+        let (relay, direct) = tokio::join!(relay, direct);
+        relay.and(direct)
+    }
 }
 
 const MONITOR_BASE_SECS: u64 = 5;
@@ -66,6 +85,7 @@ pub(crate) fn host_platform() -> &'static str {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Client {
     origin: String,
     http: reqwest::Client,
@@ -121,8 +141,12 @@ impl Client {
         })
     }
 
-    fn load_session(&mut self) -> Result<()> {
-        self.token = SystemCredentialVault.get_secret("account-dev", &self.origin)?;
+    async fn load_session(&mut self) -> Result<()> {
+        let origin = self.origin.clone();
+        self.token = crate::credentials::relay_credential(move || {
+            SystemCredentialVault.get_secret("account-dev", &origin)
+        })
+        .await?;
         Ok(())
     }
 
@@ -132,10 +156,18 @@ impl Client {
             .post(format!("{}/koel.cloud.v1.{}", self.origin, method))
             .header("Connect-Protocol-Version", "1")
             .json(&body);
+        if method == "PairingService/AuthorizeClient" {
+            request = request.timeout(Duration::from_secs(4));
+        }
         if authenticated {
             request = request.bearer_auth(self.token.as_ref().ok_or(MissingSession)?);
         }
-        let response = request.send().await?.error_for_status()?;
+        let response = request.send().await?;
+        if method == "DeviceService/Register" && response.status() == reqwest::StatusCode::CONFLICT
+        {
+            anyhow::bail!("This device is registered to another account");
+        }
+        let response = response.error_for_status()?;
         ensure!(
             response.status().is_success(),
             "Unexpected account service redirect"
@@ -156,7 +188,7 @@ impl Client {
         })
     }
 
-    async fn register(&self, key: &SecretKey, name: &str) -> Result<()> {
+    async fn prove(&self, key: &SecretKey) -> Result<Value> {
         let endpoint = key.public().to_string();
         let response = self
             .rpc(
@@ -168,15 +200,50 @@ impl Client {
         let challenge = response["challenge"]
             .as_str()
             .context("Missing challenge")?;
+        Ok(json!({
+            "endpoint": endpoint,
+            "challenge": challenge,
+            "signature": STANDARD.encode(key.sign(challenge.as_bytes()).to_bytes()),
+        }))
+    }
+
+    async fn register(&self, key: &SecretKey, name: &str, is_host: bool) -> Result<()> {
+        let mut proof = self.prove(key).await?;
+        proof["name"] = json!(name);
+        proof["platform"] = json!(host_platform());
+        proof["role"] = json!(if is_host { "host" } else { "client" });
+        self.rpc("DeviceService/Register", proof, true).await?;
+        Ok(())
+    }
+
+    async fn consolidate(&self, key: &SecretKey) -> Result<()> {
+        let proof = self.prove(key).await?;
+        self.rpc("DeviceService/Consolidate", proof, true).await?;
+        Ok(())
+    }
+
+    async fn set_role(&self, host: bool) -> Result<()> {
         self.rpc(
-            "DeviceService/Register",
-            json!({"endpoint":endpoint,"challenge":challenge,
-            "signature":STANDARD.encode(key.sign(challenge.as_bytes()).to_bytes()),
-            "name":name,"platform":host_platform(),"role":"host"}),
+            "DeviceService/SetRole",
+            json!({"role": if host {"host"} else {"client"}}),
             true,
         )
         .await?;
         Ok(())
+    }
+
+    pub(super) async fn authorize(
+        &self,
+        peer: EndpointId,
+    ) -> std::result::Result<(), HandlerError> {
+        self.rpc(
+            "PairingService/AuthorizeClient",
+            json!({"client": peer.to_string()}),
+            true,
+        )
+        .await
+        .map(|_| ())
+        .map_err(|_| HandlerError)
     }
 
     async fn validate(&self, registration: &Registration, speech_ready: bool) -> Result<Approved> {
@@ -255,14 +322,12 @@ impl Registration {
         let mut active = false;
         let warning = match result {
             Validation::Online(directory) if directory.username == self.username => {
-                self.grants.retain(|client, id| {
-                    directory.requests.iter().any(|r| {
-                        r.client == *client
-                            && r.id == *id
-                            && r.host == self.host
-                            && r.status == "approved"
-                    })
-                });
+                self.grants = directory
+                    .requests
+                    .into_iter()
+                    .filter(|row| row.host == self.host && row.status == "approved")
+                    .map(|row| (row.client, row.id))
+                    .collect();
                 self.awaiting_validation.clear();
                 // Persist at most once per minute. Rounding down only shortens the offline lease.
                 self.checked_at = Some(now - now.rem_euclid(60));
@@ -270,23 +335,7 @@ impl Registration {
                 active = true;
                 None
             }
-            Validation::Offline => {
-                active = !self.suspended
-                    && self.checked_at.is_some_and(|checked| {
-                        now.checked_sub(checked)
-                            .is_some_and(|age| (0..OFFLINE_GRACE_SECS).contains(&age))
-                    });
-                if !active && !self.suspended {
-                    self.checked_at = None;
-                }
-                Some(if self.suspended {
-                    SIGN_IN
-                } else if active {
-                    OFFLINE
-                } else {
-                    "Account service offline. Cached approvals are unavailable until this device can check them."
-                })
-            }
+            Validation::Offline => Some(if self.suspended { SIGN_IN } else { OFFLINE }),
             Validation::Expired => {
                 self.suspended = true;
                 Some(SIGN_IN)
@@ -310,17 +359,50 @@ impl Registration {
 }
 
 fn identity(relay: &RelayHost, settings: &Settings) -> Result<SecretKey> {
-    load_or_create_identity(
-        &settings
+    let path = relay
+        .data_dir
+        .join(crate::relay_client::ACCOUNT_IDENTITY_FILE);
+    if path.try_exists()? {
+        return read_identity(&path);
+    }
+    if let Some(registration) = &settings.account {
+        let lan_path = settings
             .identity
             .clone()
-            .unwrap_or_else(|| relay.data_dir.join("relay-host.key")),
-    )
+            .unwrap_or_else(|| relay.data_dir.join("relay-host.key"));
+        let key = read_identity(&lan_path)?;
+        ensure!(
+            key.public() == registration.host,
+            "This device’s saved account key does not match"
+        );
+        return persist_account_key(&path, &key);
+    }
+    let legacy_path = relay
+        .data_dir
+        .join(crate::relay_client::CLIENT_IDENTITY_FILE);
+    if legacy_path.try_exists()? {
+        return persist_account_key(&path, &read_identity(&legacy_path)?);
+    }
+    load_or_create_identity(&path)
+}
+
+fn persist_account_key(path: &Path, key: &SecretKey) -> Result<SecretKey> {
+    let mut file =
+        tempfile::NamedTempFile::new_in(path.parent().context("Account identity directory")?)?;
+    file.write_all(&key.to_bytes())?;
+    file.as_file().sync_all()?;
+    match file.persist_noclobber(path) {
+        Ok(_) => Ok(key.clone()),
+        Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
+            read_identity(path)
+        }
+        Err(error) => Err(error.into()),
+    }
 }
 
 async fn stop_cloud(rt: &mut Runtime) -> Result<()> {
     if let Some(cloud) = rt.cloud.take() {
-        cloud.host.shutdown().await?;
+        cloud.shutdown().await?;
     }
     Ok(())
 }
@@ -330,9 +412,12 @@ async fn update_host(
     rt: &mut Runtime,
     config: &AppConfig,
     clients: HashSet<EndpointId>,
+    access: &Client,
 ) -> Result<()> {
     if rt.cloud.as_ref().is_some_and(|h| {
-        h.clients == clients && h.speech_preset_id == config.active_speech_preset_id
+        h.clients == clients
+            && h.speech_preset_id == config.active_speech_preset_id
+            && h.token == access.token
     }) {
         return Ok(());
     }
@@ -350,34 +435,76 @@ async fn update_host(
         key.public() == account.host,
         "Host identity changed. Register this device again."
     );
-    let url = account.relay_url.parse()?;
-    let node = match fs::read(relay.data_dir.join("relay-ca.der")) {
-        Ok(ca) => Node::bind_dev_relay(key, url, ca)
-            .await
-            .with_context(|| format!("Could not connect to relay {}", account.relay_url))?,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            Node::bind(key, Transport::RelayOnly { url })
-                .await
-                .with_context(|| format!("Could not connect to relay {}", account.relay_url))?
-        }
-        Err(err) => return Err(err).context("Could not read configured relay CA"),
+    let mut direct_settings = rt.settings.clone();
+    let bind = direct_settings
+        .bind
+        .context("Configure this device’s Wi-Fi address")?;
+    let port = bind
+        .port()
+        .checked_add(1)
+        .context("Choose a different UDP port")?;
+    let direct_bind = SocketAddr::new(bind.ip(), port);
+    direct_settings.bind = Some(direct_bind);
+    let wildcard = rt.tailnet().is_some();
+    let direct_result = async {
+        let node = Node::bind(
+            key.clone(),
+            Transport::Lan {
+                bind: listener_address(direct_bind, wildcard)?,
+            },
+        )
+        .await?;
+        bind_host(
+            &relay.data_dir,
+            &direct_settings,
+            wildcard,
+            rt.tailscale.subscribe(),
+            config,
+            Arc::new(RwLock::new(clients.clone())),
+            rt.pairing.clone(),
+            rt.last_path.clone(),
+            Some(node),
+            Some(access.clone()),
+        )
+        .await
+    }
+    .await;
+    let relay_result = async {
+        let url = account.relay_url.parse()?;
+        let node = match fs::read(relay.data_dir.join("relay-ca.der")) {
+            Ok(ca) => Node::bind_dev_relay(key, url, ca).await?,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                Node::bind(key, Transport::RelayOnly { url }).await?
+            }
+            Err(err) => return Err(err).context("Could not read configured relay CA"),
+        };
+        bind_host(
+            &relay.data_dir,
+            &direct_settings,
+            wildcard,
+            rt.tailscale.subscribe(),
+            config,
+            Arc::new(RwLock::new(clients.clone())),
+            rt.pairing.clone(),
+            rt.last_path.clone(),
+            Some(node),
+            Some(access.clone()),
+        )
+        .await
+    }
+    .await;
+    let (relay, direct) = match (relay_result, direct_result) {
+        (Ok(relay), Ok(direct)) => (Some(relay), Some(direct)),
+        (Ok(relay), Err(_)) => (Some(relay), None),
+        (Err(_), Ok(direct)) => (None, Some(direct)),
+        (Err(error), Err(_)) => return Err(error).context("Could not start Koel Cloud relay"),
     };
-    let host = bind_host(
-        &relay.data_dir,
-        &rt.settings,
-        rt.tailnet().is_some(),
-        rt.tailscale.subscribe(),
-        config,
-        Arc::new(RwLock::new(clients.clone())),
-        rt.pairing.clone(),
-        rt.last_path.clone(),
-        Some(node),
-    )
-    .await?;
     rt.cloud = Some(CloudHost {
-        host,
+        relay,
+        direct,
         clients,
         speech_preset_id: config.active_speech_preset_id.clone(),
+        token: access.token.clone(),
     });
     Ok(())
 }
@@ -407,7 +534,7 @@ pub(super) async fn reconcile(
     config: &AppConfig,
     client: &Client,
 ) -> Result<()> {
-    let (mut registration, speech_ready) = {
+    let (mut registration, hosting, speech_ready) = {
         let rt = relay.runtime.lock().await;
         let Some(mut account) = rt.settings.account.clone() else {
             return Ok(());
@@ -416,9 +543,32 @@ pub(super) async fn reconcile(
         if let Some(path) = *rt.last_path.borrow() {
             account.last_path = path;
         }
-        (account, speech_ready(&rt.settings, config))
+        (
+            account,
+            rt.settings.enabled == Some(true),
+            rt.host.is_some() && speech_ready(&rt.settings, config),
+        )
     };
-    let result = Validation::from_result(client.validate(&registration, speech_ready).await);
+    let validation = async {
+        client.set_role(hosting).await?;
+        if hosting {
+            client.validate(&registration, speech_ready).await
+        } else {
+            client
+                .rpc(
+                    "DeviceService/Heartbeat",
+                    json!({"path":registration.last_path}),
+                    true,
+                )
+                .await?;
+            Ok(Approved {
+                username: registration.username.clone(),
+                requests: Vec::new(),
+            })
+        }
+    }
+    .await;
+    let result = Validation::from_result(validation);
     let (clients, warning) = registration.validate(result, chrono::Utc::now().timestamp());
     let mut rt = relay.runtime.lock().await;
     rt.cloud_warning = warning.map(str::to_owned);
@@ -439,7 +589,29 @@ pub(super) async fn reconcile(
         }
         rt.account_save_pending = false;
     }
-    update_host(relay, &mut rt, config, clients).await
+    update_host(relay, &mut rt, config, clients, client).await
+}
+
+pub(super) async fn refresh_role(app: &tauri::AppHandle) -> Result<()> {
+    let relay = app.state::<RelayHost>();
+    let Some(origin) = relay
+        .runtime
+        .lock()
+        .await
+        .settings
+        .account
+        .as_ref()
+        .map(|account| account.origin.clone())
+    else {
+        return Ok(());
+    };
+    let mut client = Client::new(&origin)?;
+    client.load_session().await?;
+    let _operation = relay.account_lock.lock().await;
+    let config = app.state::<ConfigManager>().load().await?;
+    reconcile(&relay, &config, &client).await?;
+    let _ = app.emit("relay-pairing-changed", ());
+    Ok(())
 }
 
 pub(super) fn start_monitor(app: tauri::AppHandle) {
@@ -450,7 +622,6 @@ pub(super) fn start_monitor(app: tauri::AppHandle) {
             let mut failed = false;
             let mut state_changed = false;
             {
-                let _operation = relay.account_lock.lock().await;
                 let (origin, prev_cloud_running, prev_grants) = {
                     let rt = relay.runtime.lock().await;
                     (
@@ -466,7 +637,8 @@ pub(super) fn start_monitor(app: tauri::AppHandle) {
                 if let Some(origin) = origin {
                     let result: Result<()> = async {
                         let mut client = Client::new(&origin)?;
-                        client.load_session()?;
+                        client.load_session().await?;
+                        let _operation = relay.account_lock.lock().await;
                         let config = app.state::<ConfigManager>().load().await?;
                         reconcile(&relay, &config, &client).await
                     }
@@ -511,7 +683,8 @@ pub async fn cloud_account(
     action: String,
     fields: Value,
 ) -> Result<Value, Value> {
-    let result = run(&config, &relay, &api, &action, fields)
+    let client_device = app.state::<crate::relay_client::RelayClient>();
+    let result = run(&config, &relay, &client_device, &api, &action, fields)
         .await
         .map_err(|e| match e.downcast_ref::<AuthResponseStatus>() {
             Some(status) => json!({ "status": status.0 }),
@@ -520,14 +693,12 @@ pub async fn cloud_account(
     if result.is_ok()
         && matches!(
             action.as_str(),
-            "approve" | "revoke" | "register" | "signout"
+            "approve" | "revoke" | "remove" | "register" | "signout" | "newAccountKey"
         )
     {
-        if matches!(action.as_str(), "register" | "signout") {
+        if matches!(action.as_str(), "signout" | "newAccountKey") {
             if let Some(client) = app.try_state::<crate::relay_client::RelayClient>() {
-                let _ = client
-                    .on_host_account_change(action.as_str() == "signout")
-                    .await;
+                let _ = client.on_host_account_change(true).await;
             }
         }
         let _ = app.emit("relay-pairing-changed", ());
@@ -559,6 +730,8 @@ fn account_status_value(rt: &Runtime) -> Value {
         "expired": rt.settings.account.as_ref().is_some_and(|a| a.suspended),
         "hostEndpoint": host_endpoint,
         "cloudRunning": rt.cloud.is_some(),
+        "cloudRelay": rt.cloud.as_ref().is_some_and(|host| host.relay.is_some()),
+        "cloudDirect": rt.cloud.as_ref().is_some_and(|host| host.direct.is_some()),
         "approvedClients": approved_clients,
     })
 }
@@ -566,6 +739,7 @@ fn account_status_value(rt: &Runtime) -> Value {
 async fn run(
     manager: &ConfigManager,
     relay: &RelayHost,
+    client_device: &crate::relay_client::RelayClient,
     api: &str,
     action: &str,
     fields: Value,
@@ -581,29 +755,30 @@ async fn run(
         "pending" => Some("PairingService/ListPending"),
         _ => None,
     } {
-        client.load_session()?;
+        client.load_session().await?;
         let mut result = client.rpc(method, fields, true).await?;
         if action == "list" {
             let rt = relay.runtime.lock().await;
-            let path = rt
-                .settings
-                .identity
-                .clone()
-                .unwrap_or_else(|| relay.data_dir.join("relay-host.key"));
-            if path.try_exists()? {
-                result["localEndpoint"] = json!(read_identity(&path)?.public());
+            if let Some(registration) = &rt.settings.account {
+                result["localEndpoint"] = json!(registration.host);
+            } else if let Some((endpoint, _)) = client_device.legacy_registered_device().await {
+                result["localEndpoint"] = json!(endpoint);
             }
         }
         return Ok(result);
     }
-    let _operation = relay.account_lock.lock().await;
+    if !matches!(action, "signin" | "google" | "createAccount") {
+        client.load_session().await?;
+    }
+    let _operation = if matches!(action, "signin" | "google" | "linkGoogle" | "signout") {
+        None
+    } else {
+        Some(relay.account_lock.lock().await)
+    };
     ensure!(
         relay.runtime.lock().await.readable,
         "Could not read the saved Relay settings"
     );
-    if !matches!(action, "signin" | "google" | "createAccount") {
-        client.load_session()?;
-    }
     match action {
         "createAccount" => {
             return client.auth_rpc("AuthService/Register", fields).await;
@@ -652,14 +827,27 @@ async fn run(
                 .as_str()
                 .context("Missing session")?
                 .to_owned();
-            let old = relay.runtime.lock().await.settings.account.clone();
+            let origin = client.origin.clone();
+            let stored_token = token.clone();
+            crate::credentials::relay_credential(move || {
+                SystemCredentialVault.set_secret("account-dev", &origin, &stored_token)
+            })
+            .await?;
+            let _operation = relay.account_lock.lock().await;
+            let (old, hosting) = {
+                let rt = relay.runtime.lock().await;
+                (
+                    rt.settings.account.clone(),
+                    rt.settings.enabled == Some(true),
+                )
+            };
             if let Some(old) = old {
                 if old.origin == client.origin && old.username == user {
                     client.token = Some(token.clone());
                     let key = identity(relay, &relay.runtime.lock().await.settings)?;
                     if key.public() != old.host {
                         clear_registration(relay).await?;
-                    } else if let Err(err) = client.register(&key, &old.name).await {
+                    } else if let Err(err) = client.register(&key, &old.name, hosting).await {
                         // A revoked host may still use Account to manage its other devices.
                         if err
                             .downcast_ref::<reqwest::Error>()
@@ -675,8 +863,58 @@ async fn run(
                     clear_registration(relay).await?;
                 }
             }
-            SystemCredentialVault.set_secret("account-dev", &client.origin, &token)?;
             client.token = Some(token);
+            let current_registration = relay.runtime.lock().await.settings.account.clone();
+            if current_registration.is_none() {
+                if let Some((endpoint, name)) = client_device.legacy_registered_device().await {
+                    let saved_relay = client_device.account_relay_url().await;
+                    let mut rt = relay.runtime.lock().await;
+                    let key = identity(relay, &rt.settings)?;
+                    if key.public() == endpoint {
+                        drop(rt);
+                        if client.register(&key, &name, hosting).await.is_ok() {
+                            rt = relay.runtime.lock().await;
+                            rt.settings.account = Some(Registration {
+                                origin: client.origin.clone(),
+                                username: user.clone(),
+                                host: endpoint,
+                                name,
+                                relay_url: saved_relay,
+                                grants: HashMap::new(),
+                                awaiting_validation: HashSet::new(),
+                                last_path: PresencePath::Unknown,
+                                checked_at: None,
+                                suspended: false,
+                            });
+                            rt.settings.save(&relay.settings_file)?;
+                        }
+                    }
+                }
+            } else if let Some(registration) = current_registration {
+                let canonical = registration.host;
+                if let Some((legacy, _)) = client_device.legacy_registered_device().await {
+                    if canonical != legacy {
+                        let key = read_identity(
+                            &relay
+                                .data_dir
+                                .join(crate::relay_client::CLIENT_IDENTITY_FILE),
+                        )?;
+                        ensure!(
+                            key.public() == legacy,
+                            "The previous device key does not match"
+                        );
+                        client.consolidate(&key).await?;
+                        client_device
+                            .remember_account_device(
+                                canonical,
+                                client.origin.clone(),
+                                registration.relay_url,
+                                registration.name,
+                            )
+                            .await?;
+                    }
+                }
+            }
             reconcile(relay, &manager.load().await?, &client).await?;
             return Ok(json!({
                 "username": user,
@@ -685,23 +923,50 @@ async fn run(
             }));
         }
         "signout" => {
-            clear_registration(relay).await?;
-            SystemCredentialVault.remove_secret("account-dev", &client.origin)?;
-            client.rpc("AuthService/SignOut", json!({}), true).await?;
+            {
+                let _operation = relay.account_lock.lock().await;
+                clear_registration(relay).await?;
+                client.rpc("AuthService/SignOut", json!({}), true).await?;
+            }
+            let origin = client.origin.clone();
+            crate::credentials::relay_credential(move || {
+                SystemCredentialVault.remove_secret("account-dev", &origin)
+            })
+            .await?;
         }
         "register" => {
             let name = fields["name"].as_str().context("Missing name")?;
             let relay_url = fields["relay"]
                 .as_str()
                 .unwrap_or(crate::relay_client::DEFAULT_RELAY_URL);
-            let key = identity(relay, &relay.runtime.lock().await.settings)?;
+            let (key, hosting) = {
+                let rt = relay.runtime.lock().await;
+                (
+                    identity(relay, &rt.settings)?,
+                    rt.settings.enabled == Some(true),
+                )
+            };
             let session = client
                 .rpc("AuthService/GetSession", json!({}), true)
                 .await?;
             let username = session["username"]
                 .as_str()
                 .context("Missing account name")?;
-            client.register(&key, name).await?;
+            client.register(&key, name, hosting).await?;
+            if let Some((legacy, _)) = client_device.legacy_registered_device().await {
+                if legacy != key.public() {
+                    let old_key = read_identity(
+                        &relay
+                            .data_dir
+                            .join(crate::relay_client::CLIENT_IDENTITY_FILE),
+                    )?;
+                    ensure!(
+                        old_key.public() == legacy,
+                        "The previous device key does not match"
+                    );
+                    client.consolidate(&old_key).await?;
+                }
+            }
             let mut rt = relay.runtime.lock().await;
             if rt
                 .settings
@@ -734,9 +999,29 @@ async fn run(
             }
             rt.settings.save(&relay.settings_file)?;
             drop(rt);
+            client_device
+                .remember_account_device(
+                    key.public(),
+                    client.origin.clone(),
+                    relay_url.into(),
+                    name.into(),
+                )
+                .await?;
             reconcile(relay, &manager.load().await?, &client).await?;
             return Ok(json!({"endpoint":key.public()}));
         }
+        "newAccountKey" => {
+            clear_registration(relay).await?;
+            let path = relay
+                .data_dir
+                .join(crate::relay_client::ACCOUNT_IDENTITY_FILE);
+            let key = SecretKey::generate();
+            let mut file = tempfile::NamedTempFile::new_in(&relay.data_dir)?;
+            file.write_all(&key.to_bytes())?;
+            file.as_file().sync_all()?;
+            file.persist(path)?;
+        }
+        "remove" => return client.rpc("DeviceService/Remove", fields, true).await,
         "rename" => {
             let name = fields["name"]
                 .as_str()
@@ -853,11 +1138,6 @@ async fn clear_registration(relay: &RelayHost) -> Result<()> {
     rt.settings.save(&relay.settings_file)
 }
 
-pub(crate) async fn clear_host_cloud_registration(relay: &RelayHost) -> Result<()> {
-    let _operation = relay.account_lock.lock().await;
-    clear_registration(relay).await
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -922,14 +1202,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn restart_restores_only_the_same_pairing_and_identity() {
+    async fn restart_restores_the_current_server_authorized_selection() {
         let f = Fixture::new();
         assert_eq!(
             f.restart(f.online("pair-1"), 660).await,
             (HashSet::from([f.phone]), None)
         );
-        assert!(f.restart(f.online("replacement"), 720).await.0.is_empty());
-        assert!(f.restart(f.online("pair-1"), 780).await.0.is_empty());
+        assert_eq!(
+            f.restart(f.online("replacement"), 720).await.0,
+            HashSet::from([f.phone])
+        );
+        assert!(f.restart(Validation::Offline, 780).await.0.is_empty());
     }
 
     #[tokio::test]
@@ -944,7 +1227,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn interrupted_approval_preserves_other_cached_grants() {
+    async fn interrupted_approval_cannot_enable_cached_grants() {
         let f = Fixture::new();
         let relay = RelayHost::new(f.dir.path().into(), None);
         let mut rt = relay.runtime.lock().await;
@@ -954,26 +1237,20 @@ mod tests {
         account.awaiting_validation.insert(new);
         rt.settings.save(&relay.settings_file).unwrap();
         drop(rt);
-        assert_eq!(
-            f.restart(Validation::Offline, 661).await.0,
-            HashSet::from([f.phone])
-        );
+        assert_eq!(f.restart(Validation::Offline, 661).await.0, HashSet::new());
     }
 
     #[tokio::test]
-    async fn offline_restarts_cannot_extend_seven_day_grace() {
+    async fn account_connections_pause_offline_and_recover_after_revalidation() {
         let f = Fixture::new();
         assert_eq!(
-            f.restart(Validation::Offline, 600 + OFFLINE_GRACE_SECS - 1)
-                .await,
-            (HashSet::from([f.phone]), Some(OFFLINE))
+            f.restart(Validation::Offline, 660).await,
+            (HashSet::new(), Some(OFFLINE))
         );
-        assert!(f
-            .restart(Validation::Offline, 600 + OFFLINE_GRACE_SECS)
-            .await
-            .0
-            .is_empty());
-        assert!(f.restart(Validation::Offline, 599).await.0.is_empty());
+        assert_eq!(
+            f.restart(f.online("pair-1"), 661).await,
+            (HashSet::from([f.phone]), None)
+        );
     }
 
     #[tokio::test]
@@ -1077,7 +1354,7 @@ mod tests {
         let mut client = Client::new(&server.uri()).unwrap();
         client.token = Some("test-session-token".into());
         let key = SecretKey::generate();
-        client.register(&key, "Desktop Host").await.unwrap();
+        client.register(&key, "Desktop Host", true).await.unwrap();
 
         let requests = server.received_requests().await.unwrap();
         let register_req = requests

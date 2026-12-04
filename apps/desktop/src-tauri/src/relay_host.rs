@@ -261,7 +261,7 @@ impl Runtime {
         self.pairing.clear();
         #[cfg(debug_assertions)]
         if let Some(cloud) = self.cloud.take() {
-            cloud.host.shutdown().await?;
+            cloud.shutdown().await?;
         }
         if let Some(host) = self.host.take() {
             host.shutdown()
@@ -282,6 +282,8 @@ impl Runtime {
             self.pairing.clone(),
             #[cfg(debug_assertions)]
             self.last_path.clone(),
+            None,
+            #[cfg(debug_assertions)]
             None,
         )
         .await
@@ -335,6 +337,10 @@ impl RelayHost {
         }
     }
 
+    pub(crate) async fn is_hosting(&self) -> bool {
+        self.runtime.lock().await.settings.enabled == Some(true)
+    }
+
     async fn set_enabled(&self, enable: bool, bind: String, config: &AppConfig) -> Result<Status> {
         let mut runtime = self.runtime.lock().await;
         ensure!(runtime.readable, "Could not read the saved Relay settings");
@@ -360,6 +366,8 @@ impl RelayHost {
                 runtime.pairing.clone(),
                 #[cfg(debug_assertions)]
                 runtime.last_path.clone(),
+                None,
+                #[cfg(debug_assertions)]
                 None,
             )
             .await
@@ -539,19 +547,53 @@ pub async fn relay_status(relay: tauri::State<'_, RelayHost>) -> Result<Status, 
 
 #[tauri::command]
 pub async fn set_relay_enabled(
+    app: tauri::AppHandle,
     relay: tauri::State<'_, RelayHost>,
     config: tauri::State<'_, ConfigManager>,
     enabled: bool,
     bind: String,
 ) -> Result<Status, String> {
-    let config = config
+    let mut cfg = config
         .load()
         .await
         .map_err(|_| "Could not read Speech settings")?;
-    relay
-        .set_enabled(enabled, bind, &config)
+    let switching_from_relay = enabled && cfg.active_speech_preset().is_relay();
+    if switching_from_relay {
+        let preset = cfg
+            .speech_presets
+            .iter()
+            .filter(|preset| resolve_relay_speech_backend(preset).is_ok())
+            .max_by_key(|preset| preset.verified_at)
+            .ok_or_else(|| "Choose a local Speech preset before hosting".to_string())?;
+        cfg.active_speech_preset_id = preset.id.clone();
+    }
+    let status = relay
+        .set_enabled(enabled, bind, &cfg)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    if switching_from_relay && status.running {
+        config.save(&cfg).await.map_err(|error| error.to_string())?;
+        let _ = app.emit(
+            "config:patch",
+            serde_json::json!({
+                "active_speech_preset_id": cfg.active_speech_preset_id
+            }),
+        );
+    }
+    #[cfg(debug_assertions)]
+    {
+        if status.running {
+            app.state::<crate::relay_client::RelayClient>()
+                .clear_account_route()
+                .await
+                .map_err(|error| error.to_string())?;
+        }
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = account::refresh_role(&handle).await;
+        });
+    }
+    Ok(status)
 }
 
 #[tauri::command]
@@ -746,6 +788,7 @@ async fn bind_host(
     pairing: Arc<pairing::Pairing>,
     #[cfg(debug_assertions)] last_path: tokio::sync::watch::Sender<Option<account::PresencePath>>,
     relay_node: Option<Node>,
+    #[cfg(debug_assertions)] account_access: Option<account::Client>,
 ) -> Result<Host> {
     let bind = settings
         .bind
@@ -762,8 +805,11 @@ async fn bind_host(
     let api_key = if preset.kind == SpeechProviderKind::Builtin {
         String::new()
     } else {
-        resolve_stt_config_secret(config, &SystemCredentialVault)
-            .map_err(|_| anyhow!("Unable to read the Relay Dev Speech credential"))?
+        let config = config.clone();
+        crate::credentials::relay_credential(move || {
+            resolve_stt_config_secret(&config, &SystemCredentialVault)
+        })
+        .await?
     };
     let stt_config = SttConfig {
         api_key,
@@ -807,6 +853,8 @@ async fn bind_host(
     };
     let handler = move |peer, wav: Vec<u8>| {
         #[cfg(debug_assertions)]
+        let account_access = account_access.clone();
+        #[cfg(debug_assertions)]
         let last_path = last_path.clone();
         let tailnet = tailnet.clone();
         let admission = Arc::clone(&admission);
@@ -828,115 +876,137 @@ async fn bind_host(
             {
                 return Err(HandlerError);
             }
-            #[cfg(debug_assertions)]
-            last_path.send_replace(Some(observed));
-            let pcm = match request {
-                Request::Locators => {
-                    let extra_locators = tailnet
-                        .borrow()
-                        .as_ref()
-                        .filter(|_| wildcard)
-                        .map(|net| SocketAddr::new(net.ip.into(), primary.port()))
-                        .into_iter()
-                        .collect();
-                    return serde_json::to_vec(&ConnectionConfig {
-                        version: 1,
-                        transport: "lan",
-                        locator: primary,
-                        extra_locators,
-                        host_endpoint_id: host_id.to_string(),
-                    })
-                    .map_err(|_| HandlerError);
-                }
-                Request::Speech(pcm) => pcm,
-                Request::Translate { text, target } => {
-                    return tokio::time::timeout(
-                        SPEECH_JOB_TIMEOUT,
-                        crate::pipeline::relay_translate(&config, &store, client, &text, target),
-                    )
-                    .await
-                    .map_err(|_| HandlerError)?
-                    .map(String::into_bytes)
-                    .ok_or(HandlerError);
-                }
-            };
-            let probe = UploadProbe::default();
-            let mut provider: Box<dyn SttProvider> = match speech_backend.as_ref() {
-                RelaySpeechBackend::OpenaiCompatible(cfg) => Box::new(
-                    WhisperCompatProvider::with_client(cfg.clone(), client)
-                        .with_relay_timeout(SPEECH_HTTP_TIMEOUT),
-                ),
-                RelaySpeechBackend::BuiltinLlamaAsr(cfg) => {
-                    Box::new(LlamaAsrProvider::new(cfg.clone()))
-                }
-                RelaySpeechBackend::BuiltinWhisper(cfg) => {
-                    Box::new(BuiltinProvider::new(cfg.clone()))
-                }
-            };
-            provider.set_upload_probe(probe.clone());
-            if let Err(error) = provider.connect(&stt_config).await {
-                tracing::warn!(
-                    %peer,
-                    backend = provider.name(),
-                    error = %error,
-                    "Relay speech connect failed"
-                );
-                return Err(HandlerError);
-            }
-            if let Err(error) = provider.send_audio(pcm).await {
-                tracing::warn!(
-                    %peer,
-                    backend = provider.name(),
-                    error = %error,
-                    "Relay speech audio buffer failed"
-                );
-                return Err(HandlerError);
-            }
-            let answer = tokio::time::timeout(SPEECH_JOB_TIMEOUT, provider.disconnect())
-                .await
-                .map_err(|_| {
-                    tracing::warn!(%peer, backend = provider.name(), "Relay speech timed out");
-                    HandlerError
-                })?;
-            let marks = probe.snapshot();
-            if let (Some(start), Some(end)) = (marks.started_at, marks.finished_at) {
-                tracing::info!(
-                    %peer,
-                    backend = provider.name(),
-                    wav_bytes = marks.wav_bytes,
-                    upload_ms = end.saturating_duration_since(start).as_millis(),
-                    success = answer.is_ok(),
-                    transcript_bytes = answer.as_ref().ok().and_then(Option::as_ref).map_or(0, String::len),
-                    "Relay Speech response"
-                );
-            }
-            let detected_language = provider.detected_language();
-            let answered_as_qwen3_asr = provider.answered_as_qwen3_asr();
-            match answer {
-                Ok(text) => {
-                    let text = text.unwrap_or_default();
-                    let text = if answered_as_qwen3_asr && !text.is_empty() {
-                        crate::pipeline::transcript_in_language_script(
-                            &config,
-                            Some(&store),
-                            &text,
-                            detected_language.as_deref(),
+            let serve = async {
+                #[cfg(debug_assertions)]
+                last_path.send_replace(Some(observed));
+                let pcm = match request {
+                    Request::Locators => {
+                        let extra_locators = tailnet
+                            .borrow()
+                            .as_ref()
+                            .filter(|_| wildcard)
+                            .map(|net| SocketAddr::new(net.ip.into(), primary.port()))
+                            .into_iter()
+                            .collect();
+                        return serde_json::to_vec(&ConnectionConfig {
+                            version: 1,
+                            transport: "lan",
+                            locator: primary,
+                            extra_locators,
+                            host_endpoint_id: host_id.to_string(),
+                        })
+                        .map_err(|_| HandlerError);
+                    }
+                    Request::Speech(pcm) => pcm,
+                    Request::Translate { text, target } => {
+                        let translated = tokio::time::timeout(
+                            SPEECH_JOB_TIMEOUT,
+                            crate::pipeline::relay_translate(
+                                &config, &store, client, &text, target,
+                            ),
                         )
-                    } else {
-                        text
-                    };
-                    Ok(text.into_bytes())
-                }
-                Err(error) => {
+                        .await
+                        .map_err(|_| HandlerError)?
+                        .map(String::into_bytes)
+                        .ok_or(HandlerError)?;
+                        return Ok(translated);
+                    }
+                };
+                let probe = UploadProbe::default();
+                let mut provider: Box<dyn SttProvider> = match speech_backend.as_ref() {
+                    RelaySpeechBackend::OpenaiCompatible(cfg) => Box::new(
+                        WhisperCompatProvider::with_client(cfg.clone(), client)
+                            .with_relay_timeout(SPEECH_HTTP_TIMEOUT),
+                    ),
+                    RelaySpeechBackend::BuiltinLlamaAsr(cfg) => {
+                        Box::new(LlamaAsrProvider::new(cfg.clone()))
+                    }
+                    RelaySpeechBackend::BuiltinWhisper(cfg) => {
+                        Box::new(BuiltinProvider::new(cfg.clone()))
+                    }
+                };
+                provider.set_upload_probe(probe.clone());
+                if let Err(error) = provider.connect(&stt_config).await {
                     tracing::warn!(
                         %peer,
                         backend = provider.name(),
                         error = %error,
-                        "Relay speech failed"
+                        "Relay speech connect failed"
                     );
-                    Err(HandlerError)
+                    return Err(HandlerError);
                 }
+                if let Err(error) = provider.send_audio(pcm).await {
+                    tracing::warn!(
+                        %peer,
+                        backend = provider.name(),
+                        error = %error,
+                        "Relay speech audio buffer failed"
+                    );
+                    return Err(HandlerError);
+                }
+                let answer = tokio::time::timeout(SPEECH_JOB_TIMEOUT, provider.disconnect())
+                    .await
+                    .map_err(|_| {
+                        tracing::warn!(%peer, backend = provider.name(), "Relay speech timed out");
+                        HandlerError
+                    })?;
+                let marks = probe.snapshot();
+                if let (Some(start), Some(end)) = (marks.started_at, marks.finished_at) {
+                    tracing::info!(
+                        %peer,
+                        backend = provider.name(),
+                        wav_bytes = marks.wav_bytes,
+                        upload_ms = end.saturating_duration_since(start).as_millis(),
+                        success = answer.is_ok(),
+                        transcript_bytes = answer.as_ref().ok().and_then(Option::as_ref).map_or(0, String::len),
+                        "Relay Speech response"
+                    );
+                }
+                let detected_language = provider.detected_language();
+                let answered_as_qwen3_asr = provider.answered_as_qwen3_asr();
+                match answer {
+                    Ok(text) => {
+                        let text = text.unwrap_or_default();
+                        let text = if answered_as_qwen3_asr && !text.is_empty() {
+                            crate::pipeline::transcript_in_language_script(
+                                &config,
+                                Some(&store),
+                                &text,
+                                detected_language.as_deref(),
+                            )
+                        } else {
+                            text
+                        };
+                        Ok(text.into_bytes())
+                    }
+                    Err(error) => {
+                        tracing::warn!(
+                            %peer,
+                            backend = provider.name(),
+                            error = %error,
+                            "Relay speech failed"
+                        );
+                        Err(HandlerError)
+                    }
+                }
+            };
+            #[cfg(debug_assertions)]
+            if let Some(access) = account_access {
+                access.authorize(peer).await?;
+                let invalidated = async {
+                    loop {
+                        tokio::time::sleep(Duration::from_secs(2)).await;
+                        access.authorize(peer).await?;
+                    }
+                };
+                let result = tokio::select! {
+                    result = serve => result,
+                    error = invalidated => error,
+                }?;
+                access.authorize(peer).await?;
+                return Ok(result);
             }
+            serve.await
         }
     };
     let host = if cloud {
