@@ -163,7 +163,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             )
         }
         if (signedIn) {
-            if (pairing) renderHostPicker(body, ::render) else signedIn()
+            if (pairing) renderHostPicker(body, onSelected = ::render) else signedIn()
             drafts.remove("Password")
         } else {
             body.addView(column().apply {
@@ -295,9 +295,23 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
     private fun finishSignIn(username: String, result: JSONObject) {
         service.saveSession(username, result.getString("token"), result)
         refresh()
-        devices().find {
-            it.optString("endpoint") == PhoneIdentity.accountId(this) && !it.optBoolean("revoked")
-        }?.let { register(it.getString("name")) }
+        val endpoint = PhoneIdentity.accountId(this)
+        val name = devices().find { it.optString("endpoint") == endpoint }?.optString("name")
+            ?.takeIf { it.isNotBlank() }
+            ?: prefs.getString("name", null)?.takeIf { it.isNotBlank() }
+            ?: pairingDeviceName(
+                android.provider.Settings.Global.getString(contentResolver, "device_name"),
+                android.os.Build.MODEL,
+            )
+        try {
+            register(name)
+        } catch (_: DeviceRevoked) {
+            // This is a fresh, successful account sign-in. The revoked key remains revoked.
+            PhoneIdentity.replaceAccountKey(this)
+            prefs.edit().remove("selected-host").remove("approved-host").remove("pending").apply()
+            register(name)
+        }
+        refresh()
     }
 
     private fun devices(): List<JSONObject> {
@@ -310,7 +324,11 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
     private fun detail(device: JSONObject, own: Boolean = false): String {
         val seen = device.optLong("seen") * 1000
         return listOfNotNull(
-                if (device.optString("role") == "host") "Desktop" else "Mobile",
+                when (device.optString("platform").trim().lowercase()) {
+                    "android", "ios" -> "Mobile"
+                    "macos", "windows", "linux" -> "Desktop"
+                    else -> "Device"
+                },
                 if (own && !device.optBoolean("revoked")) "Registered" else null,
                 when {
                     device.optBoolean("revoked") -> "Revoked"
@@ -520,7 +538,11 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         prefs.edit().putBoolean("registered", true).putString("name", deviceName).apply()
     }
 
-    fun renderHostPicker(container: LinearLayout, onSelected: () -> Unit) {
+    fun renderHostPicker(
+        container: LinearLayout,
+        onAvailabilityChanged: (serviceOnline: Boolean, hostAvailable: Boolean) -> Unit = { _, _ -> },
+        onSelected: () -> Unit,
+    ) {
         val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
         val panel = brandCard("Choose a host")
         container.addView(panel)
@@ -534,10 +556,20 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             hosts.removeAllViews()
             val selected = prefs.getString("selected-host", null) ?: prefs.getString("approved-host", null)
             val candidates = rows.filter { it.optString("role") == "host" && !it.optBoolean("revoked") }
-            status.text = if (candidates.isEmpty()) "No hosts available" else ""
+            val selectedName = prefs.getString("selected-host-name", null)
+            val now = System.currentTimeMillis() / 1000
+            onAvailabilityChanged(true, candidates.any {
+                it.optString("endpoint") == selected && now - it.optLong("seen") < 60 && it.optBoolean("speechReady")
+            })
+            status.text = when {
+                selectedName != null && candidates.none { it.optString("endpoint") == selected } ->
+                    "$selectedName · Offline"
+                candidates.isEmpty() -> "No hosts available"
+                else -> ""
+            }
             candidates.forEach { device ->
                 val endpoint = device.getString("endpoint")
-                val online = System.currentTimeMillis() / 1000 - device.optLong("seen") < 60
+                val online = now - device.optLong("seen") < 60
                 val ready = online && device.optBoolean("speechReady")
                 val detail = when {
                     !online -> "Offline"
@@ -581,6 +613,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                             result.onSuccess(::showRows).onFailure {
                                 status.text = "Offline"
                                 hosts.removeAllViews()
+                                onAvailabilityChanged(false, false)
                             }
                             panel.postDelayed(this, 5_000)
                         }

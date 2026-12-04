@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.security.KeyStore
@@ -120,11 +121,16 @@ internal class AccountService(context: Context) {
                 error("This Google account is not allowed.")
             if (auth && conn.responseCode == 401) {
                 if (session == prefs.getString("token", null)) clearSession(expired = true)
-                error("Your session ended. Sign in again to check this device’s registration.")
+                throw AccountSessionEnded()
             }
             val status = conn.responseCode
             if (method == "DeviceService/Register" && status == 409)
                 throw DeviceOwnedByAnotherAccount()
+            if (method == "DeviceService/Register" && status == 403) {
+                val message = conn.errorStream?.bufferedReader()?.use { it.readText() }
+                val problem = message?.let { runCatching { JSONObject(it).optString("message") }.getOrNull() }
+                if (problem?.endsWith("This device has been revoked") == true) throw DeviceRevoked()
+            }
             if (!auth || status == 429) accountAuthError(status)?.let { error(it) }
             check(status == 200) { "Account service returned HTTP $status" }
             return JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
@@ -173,7 +179,24 @@ internal class AccountService(context: Context) {
     }
 }
 
+internal class DeviceRevoked : IllegalStateException("This device has been revoked")
+
 internal class DeviceOwnedByAnotherAccount : IllegalStateException("This device is registered to another account")
+
+private class AccountSessionEnded :
+    IllegalStateException("Your session ended. Sign in again to check this device’s registration.")
+
+internal fun requireAccountRelaySession(context: Context) {
+    val service = AccountService(context)
+    val token = service.prefs.getString("token", null) ?: throw RelayException("account-session: sign in again")
+    try {
+        service.rpc("AuthService/GetSession", expectedToken = token)
+    } catch (_: AccountSessionEnded) {
+        throw RelayException("account-session: sign in again")
+    } catch (_: IOException) {
+        throw RelayException("account-offline: could not reach Koel Cloud")
+    }
+}
 
 internal fun selectedAccountRelay(context: Context): RelayDevice? {
     val settings = accountPreferences(context).all
