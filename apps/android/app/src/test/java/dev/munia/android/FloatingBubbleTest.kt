@@ -192,125 +192,27 @@ class FloatingBubbleTest {
         assertEquals("", spliced.insertedText)
         assertEquals(4, spliced.cursorPosition)
 
-        val plan = FloatingTextInsertion.plan(InsertionTarget(text = "Keep me"), "   ")
-        assertFalse(plan.allowed)
-        assertEquals(InsertionStrategy.REFUSED, plan.strategy)
-        assertEquals(InsertionRefusalReason.EMPTY_TRANSCRIPT, plan.refusalReason)
-        assertEquals("", plan.fullText)
-        assertEquals("", plan.pasteText)
-        assertEquals("", plan.clipboardText)
-        assertEquals(0, plan.cursorPosition)
     }
-
-    // --- FloatingTextInsertion: password refusal & strategy routing ---
 
     @Test fun refusesAllPasswordFieldVariantsStrictly() {
-        val passwordTargets = listOf(
-            InsertionTarget(isPassword = true),
-            InsertionTarget(
-                inputType = FloatingTextInsertion.TYPE_CLASS_TEXT or
-                    FloatingTextInsertion.TYPE_TEXT_VARIATION_PASSWORD,
-            ),
-            InsertionTarget(
-                inputType = FloatingTextInsertion.TYPE_CLASS_TEXT or
-                    FloatingTextInsertion.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
-            ),
-            InsertionTarget(
-                inputType = FloatingTextInsertion.TYPE_CLASS_TEXT or
-                    FloatingTextInsertion.TYPE_TEXT_VARIATION_WEB_PASSWORD,
-            ),
-            InsertionTarget(
-                inputType = FloatingTextInsertion.TYPE_CLASS_NUMBER or
-                    FloatingTextInsertion.TYPE_NUMBER_VARIATION_PASSWORD,
-            ),
-        )
-        for (target in passwordTargets) {
-            assertTrue("Expected password guard for $target", FloatingTextInsertion.isPasswordField(target))
-            val plan = FloatingTextInsertion.plan(target, "secret123")
-            assertFalse(plan.allowed)
-            assertEquals(InsertionStrategy.REFUSED, plan.strategy)
-            assertEquals(InsertionRefusalReason.PASSWORD_FIELD, plan.refusalReason)
-            assertEquals("", plan.fullText)
-            assertEquals("", plan.pasteText)
-            assertEquals("", plan.clipboardText)
-            assertEquals(0, plan.cursorPosition)
+        with(FloatingTextInsertion) {
+            assertTrue(isPasswordField(true))
+            for (variation in listOf(TYPE_TEXT_VARIATION_PASSWORD, TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, TYPE_TEXT_VARIATION_WEB_PASSWORD)) {
+                assertTrue(isPasswordField(false, TYPE_CLASS_TEXT or variation))
+            }
+            assertTrue(isPasswordField(false, TYPE_CLASS_NUMBER or TYPE_NUMBER_VARIATION_PASSWORD))
+            assertFalse(isPasswordField(false, TYPE_CLASS_TEXT))
         }
-
-        // Ordinary text & number fields must NOT be flagged as password fields.
-        assertFalse(FloatingTextInsertion.isPasswordField(false, FloatingTextInsertion.TYPE_CLASS_TEXT))
-        assertFalse(FloatingTextInsertion.isPasswordField(false, FloatingTextInsertion.TYPE_CLASS_NUMBER))
-        assertFalse(FloatingTextInsertion.isPasswordField(false, 0))
     }
 
-    @Test fun routesInsertionStrategiesAndFallbacks() {
-        // 1. Editable + SET_TEXT supported -> SET_TEXT.
-        val setTextPlan = FloatingTextInsertion.plan(
-            InsertionTarget(text = "Hi", selectionStart = 2, selectionEnd = 2, supportsSetText = true, supportsPaste = true),
-            "there",
-        )
-        assertTrue(setTextPlan.allowed)
-        assertEquals(InsertionStrategy.SET_TEXT, setTextPlan.strategy)
-        assertEquals("Hi there", setTextPlan.fullText)
-        assertEquals(" there", setTextPlan.pasteText)
-        assertEquals("there", setTextPlan.clipboardText)
-        assertEquals(8, setTextPlan.cursorPosition)
-        assertNull(setTextPlan.refusalReason)
-
-        // 2. Editable + SET_TEXT unsupported + paste supported -> PASTE_FALLBACK.
-        val pastePlan = FloatingTextInsertion.plan(
-            InsertionTarget(text = "Hi", selectionStart = 2, selectionEnd = 2, supportsSetText = false, supportsPaste = true),
-            "there",
-        )
-        assertTrue(pastePlan.allowed)
-        assertEquals(InsertionStrategy.PASTE_FALLBACK, pastePlan.strategy)
-        assertEquals(" there", pastePlan.pasteText)
-        assertEquals("there", pastePlan.clipboardText)
-
-        // 3. Editable + neither SET_TEXT nor paste -> CLIPBOARD_ONLY.
-        val clipboardOnlyEditable = FloatingTextInsertion.plan(
-            InsertionTarget(text = "Hi", supportsSetText = false, supportsPaste = false),
-            "there",
-        )
-        assertTrue(clipboardOnlyEditable.allowed)
-        assertEquals(InsertionStrategy.CLIPBOARD_ONLY, clipboardOnlyEditable.strategy)
-        assertEquals("there", clipboardOnlyEditable.clipboardText)
-
-        // 4. Non-editable field -> CLIPBOARD_ONLY.
-        val nonEditable = FloatingTextInsertion.plan(
-            InsertionTarget(text = "Read only", isEditable = false, supportsSetText = true, supportsPaste = true),
-            "copied text",
-        )
-        assertTrue(nonEditable.allowed)
-        assertEquals(InsertionStrategy.CLIPBOARD_ONLY, nonEditable.strategy)
-        assertEquals("copied text", nonEditable.clipboardText)
-
-        // 5. Null target -> CLIPBOARD_ONLY.
-        val nullTarget = FloatingTextInsertion.plan(null, "  standalone  ")
-        assertTrue(nullTarget.allowed)
-        assertEquals(InsertionStrategy.CLIPBOARD_ONLY, nullTarget.strategy)
-        assertEquals("standalone", nullTarget.clipboardText)
-
-        // 6. Runtime SET_TEXT failure fallback routing.
-        assertEquals(
-            InsertionStrategy.PASTE_FALLBACK,
-            FloatingTextInsertion.fallbackAfterFailure(InsertionStrategy.SET_TEXT, supportsPaste = true),
-        )
-        assertEquals(
-            InsertionStrategy.CLIPBOARD_ONLY,
-            FloatingTextInsertion.fallbackAfterFailure(InsertionStrategy.SET_TEXT, supportsPaste = false),
-        )
-        assertEquals(
-            InsertionStrategy.CLIPBOARD_ONLY,
-            FloatingTextInsertion.fallbackAfterFailure(InsertionStrategy.PASTE_FALLBACK, supportsPaste = true),
-        )
-        assertEquals(
-            InsertionStrategy.CLIPBOARD_ONLY,
-            FloatingTextInsertion.fallbackAfterFailure(InsertionStrategy.CLIPBOARD_ONLY, supportsPaste = true),
-        )
-        assertEquals(
-            InsertionStrategy.REFUSED,
-            FloatingTextInsertion.fallbackAfterFailure(InsertionStrategy.REFUSED, supportsPaste = true),
-        )
+    @Test fun focusLossPermanentlyInvalidatesTheOriginalDestination() {
+        val start = BubbleField(1, "editor", 12)
+        for (other in listOf(null, start.copy(window = 2), start.copy(owner = "other"), start.copy(node = 13))) {
+            val destination = BubbleDestination(start)
+            assertTrue(destination.accepts(start.copy()))
+            assertFalse(destination.accepts(other))
+            assertFalse(destination.accepts(start))
+        }
     }
 
     // --- FloatingBubbleStateMachine ---
@@ -330,7 +232,7 @@ class FloatingBubbleTest {
         assertFalse(sm.hide())
         assertFalse(sm.fail("ignored"))
         assertFalse(sm.finishInserted())
-        assertFalse(sm.finishCopied())
+        assertFalse(sm.finishPending())
         assertFalse(sm.dismissNotice())
 
         // HIDDEN -> IDLE.
@@ -367,11 +269,11 @@ class FloatingBubbleTest {
         assertFalse(sm.isBusy)
         assertFalse(sm.isExpanded)
 
-        // RECORDING -> PROCESSING -> RESULT_COPIED -> IDLE.
+        // RECORDING -> PROCESSING -> RESULT_PENDING -> IDLE.
         assertTrue(sm.startRecording())
         assertTrue(sm.stopRecording())
-        assertTrue(sm.finishCopied("Copied to clipboard"))
-        assertEquals(FloatingBubbleState.RESULT_COPIED, sm.state)
+        assertTrue(sm.finishPending("Copied to clipboard"))
+        assertEquals(FloatingBubbleState.RESULT_PENDING, sm.state)
         assertEquals("Copied to clipboard", sm.statusMessage)
         assertTrue(sm.isExpanded)
         assertFalse(sm.isBusy)
@@ -390,7 +292,7 @@ class FloatingBubbleTest {
         assertEquals(FloatingBubbleState.RECORDING, sm.state)
         assertNull(sm.statusMessage)
 
-        // Cancel returns RECORDING, PROCESSING, RESULT_COPIED, and ERROR to IDLE.
+        // Cancel returns RECORDING, PROCESSING, RESULT_PENDING, and ERROR to IDLE.
         assertTrue(sm.cancel())
         assertEquals(FloatingBubbleState.IDLE, sm.state)
         assertTrue(sm.startRecording())
@@ -398,14 +300,14 @@ class FloatingBubbleTest {
         assertTrue(sm.cancel())
         assertEquals(FloatingBubbleState.IDLE, sm.state)
 
-        // Direct finishInserted / finishCopied from RECORDING (before stopRecording).
+        // Direct finishInserted / finishPending from RECORDING (before stopRecording).
         assertTrue(sm.startRecording())
         assertTrue(sm.finishInserted())
         assertEquals(FloatingBubbleState.IDLE, sm.state)
 
         assertTrue(sm.startRecording())
-        assertTrue(sm.finishCopied("Copied"))
-        assertEquals(FloatingBubbleState.RESULT_COPIED, sm.state)
+        assertTrue(sm.finishPending("Copied"))
+        assertEquals(FloatingBubbleState.RESULT_PENDING, sm.state)
         assertTrue(sm.startRecording())
         assertEquals(FloatingBubbleState.RECORDING, sm.state)
         assertNull(sm.statusMessage)

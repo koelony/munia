@@ -11,7 +11,7 @@ internal enum class FloatingBubbleState {
     IDLE,
     RECORDING,
     PROCESSING,
-    RESULT_COPIED,
+    RESULT_PENDING,
     ERROR,
 }
 
@@ -114,7 +114,7 @@ internal class FloatingBubbleStateMachine(
     val isExpanded: Boolean
         get() = state == FloatingBubbleState.RECORDING ||
             state == FloatingBubbleState.PROCESSING ||
-            state == FloatingBubbleState.RESULT_COPIED ||
+            state == FloatingBubbleState.RESULT_PENDING ||
             state == FloatingBubbleState.ERROR
 
     /** Shows the bubble when currently hidden; never interrupts an active session. */
@@ -140,7 +140,7 @@ internal class FloatingBubbleStateMachine(
     /** Enters [FloatingBubbleState.RECORDING] from an idle or transient-notice state. */
     fun startRecording(): Boolean {
         if (state != FloatingBubbleState.IDLE &&
-            state != FloatingBubbleState.RESULT_COPIED &&
+            state != FloatingBubbleState.RESULT_PENDING &&
             state != FloatingBubbleState.ERROR
         ) return false
         state = FloatingBubbleState.RECORDING
@@ -171,10 +171,10 @@ internal class FloatingBubbleStateMachine(
         return true
     }
 
-    /** Completes an in-flight dictation whose text fell back to clipboard copy. */
-    fun finishCopied(message: String? = null): Boolean {
+    /** Completes an in-flight dictation whose text is waiting for a user copy or dismiss action. */
+    fun finishPending(message: String? = null): Boolean {
         if (!isBusy) return false
-        state = FloatingBubbleState.RESULT_COPIED
+        state = FloatingBubbleState.RESULT_PENDING
         statusMessage = message
         return true
     }
@@ -187,9 +187,9 @@ internal class FloatingBubbleStateMachine(
         return true
     }
 
-    /** Returns from transient [FloatingBubbleState.RESULT_COPIED] or [FloatingBubbleState.ERROR] to IDLE. */
+    /** Returns from transient [FloatingBubbleState.RESULT_PENDING] or [FloatingBubbleState.ERROR] to IDLE. */
     fun dismissNotice(): Boolean {
-        if (state != FloatingBubbleState.RESULT_COPIED && state != FloatingBubbleState.ERROR) return false
+        if (state != FloatingBubbleState.RESULT_PENDING && state != FloatingBubbleState.ERROR) return false
         state = FloatingBubbleState.IDLE
         statusMessage = null
         return true

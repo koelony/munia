@@ -1,44 +1,17 @@
 package dev.munia.android
 
-/**
- * Delivery strategy chosen for inserting a transcript into the currently focused field.
- */
-internal enum class InsertionStrategy {
-    /** Replace the full node text via ACTION_SET_TEXT and advance the caret via ACTION_SET_SELECTION. */
-    SET_TEXT,
-    /** Copy the context-spaced chunk to clipboard, invoke ACTION_PASTE, and restore the prior clipboard. */
-    PASTE_FALLBACK,
-    /** Do not mutate the target node; copy the clean transcript to clipboard for manual paste. */
-    CLIPBOARD_ONLY,
-    /** Strictly refuse insertion (for example, password/secure fields or blank transcripts). */
-    REFUSED,
-}
+/** Android node equality compares the source node ID and window ID. */
+internal data class BubbleField<T>(val window: Int, val owner: String, val node: T)
 
-/**
- * Why [FloatingTextInsertion.plan] refused insertion.
- */
-internal enum class InsertionRefusalReason {
-    PASSWORD_FIELD,
-    EMPTY_TRANSCRIPT,
-}
+/** Once the original field loses focus, later chunks from this take stay in the bubble. */
+internal class BubbleDestination<T>(field: BubbleField<T>) {
+    private var original: BubbleField<T>? = field
 
-/**
- * Snapshot of the active input field extracted from an `AccessibilityNodeInfo`.
- *
- * When [isShowingHintText] is true, Android populates `AccessibilityNodeInfo.text` with the hint
- * placeholder rather than user text, so [FloatingTextInsertion] treats the field as empty.
- */
-internal data class InsertionTarget(
-    val text: String = "",
-    val isShowingHintText: Boolean = false,
-    val selectionStart: Int = -1,
-    val selectionEnd: Int = -1,
-    val isEditable: Boolean = true,
-    val isPassword: Boolean = false,
-    val inputType: Int = 0,
-    val supportsSetText: Boolean = true,
-    val supportsPaste: Boolean = true,
-)
+    fun accepts(current: BubbleField<T>?): Boolean {
+        if (original != current) original = null
+        return original != null
+    }
+}
 
 /**
  * Result of splicing a transcript into existing field text at the active cursor/selection range.
@@ -51,24 +24,6 @@ internal data class SpliceResult(
     /** New caret index immediately after the dictated text (before any auto-added trailing space). */
     val cursorPosition: Int,
 )
-
-/**
- * Complete insertion decision and payload produced by [FloatingTextInsertion.plan].
- */
-internal data class InsertionPlan(
-    val strategy: InsertionStrategy,
-    /** Full field text for [InsertionStrategy.SET_TEXT]; empty when refused. */
-    val fullText: String,
-    /** Context-spaced text for [InsertionStrategy.PASTE_FALLBACK]; empty when refused. */
-    val pasteText: String,
-    /** Clean trimmed transcript for [InsertionStrategy.CLIPBOARD_ONLY]; empty when refused. */
-    val clipboardText: String,
-    /** Target caret offset after [InsertionStrategy.SET_TEXT]; 0 when refused. */
-    val cursorPosition: Int,
-    val refusalReason: InsertionRefusalReason? = null,
-) {
-    val allowed: Boolean get() = strategy != InsertionStrategy.REFUSED
-}
 
 /**
  * Pure-Kotlin cursor-aware text insertion planner and password-field guard for the floating voice
@@ -113,81 +68,6 @@ internal object FloatingTextInsertion {
         }
     }
 
-    fun isPasswordField(target: InsertionTarget): Boolean =
-        isPasswordField(target.isPassword, target.inputType)
-
-    /**
-     * Plans how to insert [transcript] into [target] (or null if no focused field is available).
-     *
-     * Routing priority:
-     * 1. Blank transcript -> [InsertionStrategy.REFUSED] (`EMPTY_TRANSCRIPT`).
-     * 2. Password/secure field -> [InsertionStrategy.REFUSED] (`PASSWORD_FIELD`).
-     * 3. Null or non-editable target -> [InsertionStrategy.CLIPBOARD_ONLY].
-     * 4. Editable target supporting `ACTION_SET_TEXT` -> [InsertionStrategy.SET_TEXT].
-     * 5. Editable target supporting `ACTION_PASTE` -> [InsertionStrategy.PASTE_FALLBACK].
-     * 6. Otherwise -> [InsertionStrategy.CLIPBOARD_ONLY].
-     */
-    fun plan(target: InsertionTarget?, transcript: String): InsertionPlan {
-        val clean = transcript.trim()
-        if (clean.isEmpty()) {
-            return InsertionPlan(
-                strategy = InsertionStrategy.REFUSED,
-                fullText = "",
-                pasteText = "",
-                clipboardText = "",
-                cursorPosition = 0,
-                refusalReason = InsertionRefusalReason.EMPTY_TRANSCRIPT,
-            )
-        }
-        if (target == null) {
-            return InsertionPlan(
-                strategy = InsertionStrategy.CLIPBOARD_ONLY,
-                fullText = clean,
-                pasteText = clean,
-                clipboardText = clean,
-                cursorPosition = clean.length,
-            )
-        }
-        if (isPasswordField(target)) {
-            return InsertionPlan(
-                strategy = InsertionStrategy.REFUSED,
-                fullText = "",
-                pasteText = "",
-                clipboardText = "",
-                cursorPosition = 0,
-                refusalReason = InsertionRefusalReason.PASSWORD_FIELD,
-            )
-        }
-        if (!target.isEditable) {
-            return InsertionPlan(
-                strategy = InsertionStrategy.CLIPBOARD_ONLY,
-                fullText = clean,
-                pasteText = clean,
-                clipboardText = clean,
-                cursorPosition = clean.length,
-            )
-        }
-        val spliced = splice(
-            existingText = target.text,
-            selectionStart = target.selectionStart,
-            selectionEnd = target.selectionEnd,
-            transcript = clean,
-            isShowingHintText = target.isShowingHintText,
-        )
-        val strategy = when {
-            target.supportsSetText -> InsertionStrategy.SET_TEXT
-            target.supportsPaste -> InsertionStrategy.PASTE_FALLBACK
-            else -> InsertionStrategy.CLIPBOARD_ONLY
-        }
-        return InsertionPlan(
-            strategy = strategy,
-            fullText = spliced.fullText,
-            pasteText = spliced.insertedText,
-            clipboardText = clean,
-            cursorPosition = spliced.cursorPosition,
-        )
-    }
-
     /**
      * Splices [transcript] into [existingText] at `[selectionStart, selectionEnd]` using smart
      * spacing. Invalid negative selections fall back to appending at the end; reversed selections
@@ -218,16 +98,6 @@ internal object FloatingTextInsertion {
         val full = "$prefix$inserted$suffix"
         val cursor = prefix.length + leading.length + clean.length
         return SpliceResult(fullText = full, insertedText = inserted, cursorPosition = cursor)
-    }
-
-    /**
-     * Selects the fallback strategy when executing [failed] returned false at runtime.
-     */
-    fun fallbackAfterFailure(failed: InsertionStrategy, supportsPaste: Boolean): InsertionStrategy = when (failed) {
-        InsertionStrategy.SET_TEXT -> if (supportsPaste) InsertionStrategy.PASTE_FALLBACK else InsertionStrategy.CLIPBOARD_ONLY
-        InsertionStrategy.PASTE_FALLBACK -> InsertionStrategy.CLIPBOARD_ONLY
-        InsertionStrategy.CLIPBOARD_ONLY -> InsertionStrategy.CLIPBOARD_ONLY
-        InsertionStrategy.REFUSED -> InsertionStrategy.REFUSED
     }
 
     /**
