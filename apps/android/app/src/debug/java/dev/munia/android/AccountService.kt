@@ -1,6 +1,7 @@
 package dev.munia.android
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -43,6 +44,19 @@ internal fun bundledRelayCa(context: Context): ByteArray? =
     if (BuildConfig.KOEL_RELAY_CA)
         context.resources.openRawResource(R.raw.koel_relay_ca).use { it.readBytes() }
     else null
+
+internal fun accountLabel(prefs: SharedPreferences, includeEmail: Boolean = false): String {
+    val name = prefs.getString("display-name", "").orEmpty()
+    val email = prefs.getString("email", "").orEmpty()
+    val username = prefs.getString("username", "").orEmpty()
+    return when {
+        name.isNotBlank() && email.isNotBlank() && includeEmail -> "$name · $email"
+        name.isNotBlank() -> name
+        email.isNotBlank() -> email
+        username.startsWith("google-") -> "Google account"
+        else -> username
+    }
+}
 
 internal class AccountService(context: Context) {
     val prefs = accountPreferences(context)
@@ -109,6 +123,8 @@ internal class AccountService(context: Context) {
                 error("Your session ended. Sign in again to check this device’s registration.")
             }
             val status = conn.responseCode
+            if (method == "DeviceService/Register" && status == 409)
+                throw DeviceOwnedByAnotherAccount()
             if (!auth || status == 429) accountAuthError(status)?.let { error(it) }
             check(status == 200) { "Account service returned HTTP $status" }
             return JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
@@ -117,17 +133,35 @@ internal class AccountService(context: Context) {
         }
     }
 
-    fun saveSession(username: String, token: String) {
+    fun saveSession(username: String, token: String, result: JSONObject) {
         val (c, key) = cipher()
         c.init(Cipher.ENCRYPT_MODE, key)
         prefs
             .edit()
+            .apply {
+                if (prefs.getString("username", null) != username) clear()
+            }
             .remove("expired")
+            .putBoolean("registered", false)
+            .putString("display-name", result.optString("displayName"))
+            .putString("email", result.optString("email"))
             .putString("iv", encode(c.iv))
             .putString("token", encode(c.doFinal(token.toByteArray())))
             .putString(SESSION_ORIGIN, api)
             .putString("username", username)
             .apply()
+    }
+
+    fun refreshProfile() {
+        val token = prefs.getString("token", null) ?: return
+        val result = rpc("AuthService/GetSession", expectedToken = token)
+        if (prefs.getString("token", null) == token &&
+            prefs.getString("username", null) == result.optString("username")) {
+            prefs.edit()
+                .putString("display-name", result.optString("displayName"))
+                .putString("email", result.optString("email"))
+                .apply()
+        }
     }
 
     fun clearSession(expired: Boolean = false) {
@@ -139,11 +173,27 @@ internal class AccountService(context: Context) {
     }
 }
 
+internal class DeviceOwnedByAnotherAccount : IllegalStateException("This device is registered to another account")
+
 internal fun selectedAccountRelay(context: Context): RelayDevice? {
     val settings = accountPreferences(context).all
-    val host = settings["approved-host"] as? String ?: return null
-    if (settings["force"] != true || settings["token"] == null) return null
-    return RelayDevice(BuildConfig.KOEL_RELAY_URL, host, "Koelony relay")
+    val host = settings["selected-host"] as? String ?: settings["approved-host"] as? String ?: return null
+    if (settings["use-account-host"] == false || settings["token"] == null) return null
+    if (settings["selected-host"] == null && settings["force"] != true) return null
+    return RelayDevice(BuildConfig.KOEL_RELAY_URL, host, settings["selected-host-name"] as? String ?: "Koelony relay")
+}
+
+internal fun accountDirectLocators(context: Context, host: String): String? {
+    val prefs = accountPreferences(context)
+    if (prefs.getBoolean("force", false) || prefs.getString("account-locator-host", null) != host) return null
+    return prefs.getString("account-direct-locators", null)
+}
+
+internal fun rememberAccountLocators(context: Context, device: RelayDevice) {
+    if (selectedAccountRelay(context)?.hostEndpointId == device.hostEndpointId) {
+        accountPreferences(context).edit().putString("account-locator-host", device.hostEndpointId)
+            .putString("account-direct-locators", device.nativeLocators).apply()
+    }
 }
 
 internal object AccountPresence {

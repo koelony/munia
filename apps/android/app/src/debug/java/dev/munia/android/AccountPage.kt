@@ -30,6 +30,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
     private lateinit var body: LinearLayout
     private var scroll: ScrollView? = null
     private var pairing = false
+    private var registrationConflict = false
     private var creating = false
     private var showInactive = false
     private var busy = false
@@ -118,6 +119,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                     if (host.isDestroyed || host.isFinishing) return@runOnUiThread
                     busy = false
                     offline = error is java.io.IOException
+                    registrationConflict = error is DeviceOwnedByAnotherAccount
                     notice =
                         when {
                             offline && prefs.contains("devices-refreshed") ->
@@ -144,7 +146,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         val expired = prefs.getBoolean("expired", false)
         body.brandPageHeading(
             "Account",
-            if (signedIn) "Signed in as " + prefs.getString("username", "") else null,
+            if (signedIn) "Signed in as " + accountLabel(prefs, includeEmail = true) else null,
             titleSuffix = "Koel Cloud",
         )
         val message =
@@ -161,7 +163,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             )
         }
         if (signedIn) {
-            signedIn(pairing)
+            if (pairing) renderHostPicker(body, ::render) else signedIn()
             drafts.remove("Password")
         } else {
             body.addView(column().apply {
@@ -182,7 +184,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             }, LinearLayout.LayoutParams(-1, -2, 1f))
             if (BuildConfig.AGENT_TEST_LOGIN) testLoginForm()
         }
-        if (signedIn) {
+        if (signedIn && !pairing) {
             body.gap(13)
             body.addView(control("Link Google account", Color.TRANSPARENT, brand.slate) { google(true) })
             body.addView(
@@ -278,30 +280,24 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         check(credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) { "Unexpected Google credential." }
         val token = GoogleIdTokenCredential.createFrom(credential.data).idToken
         val result = service.rpc("AuthService/SignInWithGoogle", data("nonce" to nonce, "idToken" to token), auth = link)
-        finishSignIn(result.getString("username"), result.getString("token"))
+        finishSignIn(result.getString("username"), result)
     }
 
     private fun signIn(username: String, password: String) {
-        val token =
-            service
-                .rpc(
-                    "AuthService/SignInWithPassword",
-                    data("username" to username, "password" to password),
-                    auth = false,
-                )
-                .getString("token")
-        finishSignIn(username, token)
+        val result = service.rpc(
+            "AuthService/SignInWithPassword",
+            data("username" to username, "password" to password),
+            auth = false,
+        )
+        finishSignIn(username, result)
     }
 
-    private fun finishSignIn(username: String, token: String) {
-        service.saveSession(username, token)
+    private fun finishSignIn(username: String, result: JSONObject) {
+        service.saveSession(username, result.getString("token"), result)
         refresh()
-        devices()
-            .find {
-                it.optString("endpoint") == PhoneIdentity.accountId(this) &&
-                    !it.optBoolean("revoked")
-            }
-            ?.let { register(it.getString("name")) }
+        devices().find {
+            it.optString("endpoint") == PhoneIdentity.accountId(this) && !it.optBoolean("revoked")
+        }?.let { register(it.getString("name")) }
     }
 
     private fun devices(): List<JSONObject> {
@@ -335,7 +331,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
     private fun deviceSectionHeading(title: String) =
         label(title, 19f, strong = true).apply { isAccessibilityHeading = true }
 
-    private fun signedIn(pairing: Boolean) {
+    private fun signedIn() {
         val rows = devices()
         val id = PhoneIdentity.accountId(this)
         val own = rows.find { it.optString("endpoint") == id }
@@ -350,7 +346,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         }
         if (revoked) {
             page.gap(7)
-            caption("Create a new account key, register it, and request pairing approval again.")
+            caption("Create a new account key to register this device again.")
             action("Create new account key", primary = true, enabled = !offline) {
                 AlertDialog.Builder(host)
                     .setMessage(
@@ -365,6 +361,8 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                             .remove("pending")
                             .remove("decision")
                             .remove("approved-host")
+                            .remove("selected-host")
+                            .remove("selected-host-name")
                             .remove("force")
                             .remove("presence-path")
                             .apply()
@@ -388,6 +386,31 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                     register(own.getString("name"))
                     refresh()
                 }
+            }
+        }
+        if (own != null && !revoked) {
+            val rename = field("Device name", own.getString("name"))
+            action("Rename", enabled = !offline) {
+                val value = rename.text.toString().trim()
+                task("Renaming…") {
+                    service.rpc("DeviceService/Rename", data("endpoint" to id, "name" to value))
+                    prefs.edit().putString("name", value).apply()
+                    refresh()
+                }
+            }
+        }
+        if (registrationConflict) {
+            action("Use a new Koel Cloud device key") {
+                AlertDialog.Builder(host)
+                    .setMessage("Create a new Koel Cloud key? Local pairings are kept.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Create") { _, _ ->
+                        PhoneIdentity.replaceAccountKey(this)
+                        prefs.edit().remove("registered").remove("selected-host").remove("approved-host").apply()
+                        registrationConflict = false
+                        notice = ""
+                        render()
+                    }.show()
             }
         }
         body.gap(13)
@@ -422,47 +445,25 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                             addView(label(detail(d), 14f, brand.soft))
                         }
                     )
-                    if (!d.optBoolean("revoked"))
-                        addView(
-                            control("Revoke", Color.TRANSPARENT, brand.ink) {
-                                    AlertDialog.Builder(host)
-                                        .setMessage("Revoke " + d.getString("name") + "?")
-                                        .setNegativeButton("Cancel", null)
-                                        .setPositiveButton("Revoke") { _, _ ->
-                                            task("Revoking…") {
-                                                service.rpc(
-                                                    "DeviceService/Revoke",
-                                                    data("endpoint" to endpoint),
-                                                )
-                                                refresh()
-                                            }
-                                        }
-                                        .show()
+                    val revokedDevice = d.optBoolean("revoked")
+                    val action = if (revokedDevice) "Remove" else "Revoke"
+                    addView(control(action, Color.TRANSPARENT, brand.ink) {
+                        AlertDialog.Builder(host)
+                            .setMessage("$action " + d.getString("name") + "?")
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton(action) { _, _ ->
+                                task(if (revokedDevice) "Removing…" else "Revoking…") {
+                                    service.rpc("DeviceService/$action", data("endpoint" to endpoint))
+                                    refresh()
                                 }
-                                .apply {
-                                    isEnabled = !offline && !busy
-                                    if (!isEnabled) alpha = 0.5f
-                                }
-                        )
+                            }.show()
+                    }.apply {
+                        isEnabled = !offline && !busy
+                        if (!isEnabled) alpha = 0.5f
+                    })
                 }
             )
-            if (
-                pairing &&
-                    !revoked &&
-                    prefs.getBoolean("registered", false) &&
-                    d.getString("role") == "host" &&
-                    !d.optBoolean("revoked")
-            ) {
-                action("Request pairing", enabled = !offline) {
-                    task("Requesting…") {
-                        val request =
-                            service
-                                .rpc("PairingService/Request", data("host" to endpoint))
-                                .getString("id")
-                        prefs.edit().putString("pending", request).remove("decision").apply()
-                    }
-                }
-            }
+
         }
         active.forEach { deviceRow(it) }
         if (hidden.isNotEmpty()) {
@@ -485,15 +486,6 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                     }
             )
             if (showInactive) hidden.forEach { deviceRow(it) }
-        }
-        if (
-            !revoked &&
-                (prefs.contains("pending") ||
-                    prefs.contains("approved-host") ||
-                    prefs.contains("decision"))
-        ) {
-            section("Pairing")
-            pairingStatus()
         }
     }
 
@@ -528,44 +520,86 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         prefs.edit().putBoolean("registered", true).putString("name", deviceName).apply()
     }
 
-    private fun pairingStatus() {
-        prefs
-            .getString("decision", null)
-            ?.takeIf { it != "pending" }
-            ?.let { caption(it.replaceFirstChar(Char::uppercase)) }
-        prefs.getString("pending", null)?.let { id ->
-            caption("Waiting for host approval")
-            fun checkApproval() {
-                task("Checking…") {
-                    val result =
-                        service.rpc("PairingService/Get", data("id" to id)).getJSONObject("request")
-                    val status = result.getString("status")
-                    val edit = prefs.edit().putString("decision", status)
-                    if (status != "pending") edit.remove("pending")
-                    if (status == "approved")
-                        edit.putString("approved-host", result.getString("host"))
-                    edit.apply()
+    fun renderHostPicker(container: LinearLayout, onSelected: () -> Unit) {
+        val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val panel = brandCard("Choose a host")
+        container.addView(panel)
+        val status = label("Checking hosts…", 14f, brand.soft)
+        panel.addView(status)
+        val hosts = column()
+        panel.addView(hosts)
+        var selecting = false
+
+        fun showRows(rows: List<JSONObject>) {
+            hosts.removeAllViews()
+            val selected = prefs.getString("selected-host", null) ?: prefs.getString("approved-host", null)
+            val candidates = rows.filter { it.optString("role") == "host" && !it.optBoolean("revoked") }
+            status.text = if (candidates.isEmpty()) "No hosts available" else ""
+            candidates.forEach { device ->
+                val endpoint = device.getString("endpoint")
+                val online = System.currentTimeMillis() / 1000 - device.optLong("seen") < 60
+                val ready = online && device.optBoolean("speechReady")
+                val detail = when {
+                    !online -> "Offline"
+                    !ready -> "Speech host unavailable"
+                    endpoint == selected && prefs.getBoolean("use-account-host", true) -> "Selected · Ready for speech"
+                    else -> "Online · Ready for speech"
+                }
+                hosts.addView(button(device.getString("name") + " · " + detail, Emphasis.SECONDARY) {
+                    if (selecting) return@button
+                    selecting = true
+                    status.text = "Selecting host…"
+                    worker.execute {
+                        val result = runCatching {
+                            val token = checkNotNull(prefs.getString("token", null))
+                            service.rpc("PairingService/SelectHost", data("host" to endpoint), expectedToken = token)
+                            if (prefs.getString("token", null) == token) prefs.edit()
+                                .putString("selected-host", endpoint)
+                                .putString("selected-host-name", device.getString("name"))
+                                .putBoolean("use-account-host", true)
+                                .apply()
+                        }
+                        panel.post {
+                            if (panel.isAttachedToWindow) {
+                                selecting = false
+                                if (result.isSuccess) onSelected()
+                                else status.text = "Could not choose this host. Try again."
+                            }
+                        }
+                    }
+                }.apply { isEnabled = ready && (endpoint != selected || !prefs.getBoolean("use-account-host", true)) })
+            }
+        }
+
+        val observer = object : Runnable {
+            override fun run() {
+                if (!panel.isAttachedToWindow) return
+                worker.execute {
+                    val result = runCatching { refresh(); devices() }
+                    panel.post {
+                        if (panel.isAttachedToWindow) {
+                            result.onSuccess(::showRows).onFailure {
+                                status.text = "Offline"
+                                hosts.removeAllViews()
+                            }
+                            panel.postDelayed(this, 5_000)
+                        }
+                    }
                 }
             }
-            val card = page
-            card.postDelayed(
-                {
-                    if (
-                        !busy &&
-                            card.isAttachedToWindow &&
-                            host.hasWindowFocus() &&
-                            !host.isDestroyed &&
-                            !host.isFinishing
-                    )
-                        checkApproval()
-                },
-                3000,
-            )
-            action("Check approval", onClick = ::checkApproval)
         }
+        panel.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) { panel.post(observer) }
+            override fun onViewDetachedFromWindow(v: View) {
+                panel.removeCallbacks(observer)
+                worker.shutdown()
+            }
+        })
+        if (panel.isAttachedToWindow) panel.post(observer)
     }
 
     private fun refresh() {
+        service.refreshProfile()
         val devices = service.rpc("DeviceService/List")
         val rows = devices.optJSONArray("devices")
         val endpoint = PhoneIdentity.accountId(this)

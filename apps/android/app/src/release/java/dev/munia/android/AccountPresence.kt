@@ -15,3 +15,12 @@ internal fun accountPreferences(context: Context) =
 
 @Suppress("UNUSED_PARAMETER")
 internal fun bundledRelayCa(context: Context): ByteArray? = null
+
+@Suppress("UNUSED_PARAMETER")
+internal fun accountLabel(prefs: android.content.SharedPreferences, includeEmail: Boolean = false): String = ""
+
+@Suppress("UNUSED_PARAMETER")
+internal fun accountDirectLocators(context: Context, host: String): String? = null
+
+@Suppress("UNUSED_PARAMETER")
+internal fun rememberAccountLocators(context: Context, device: RelayDevice) = Unit

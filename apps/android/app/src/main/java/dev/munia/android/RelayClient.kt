@@ -95,7 +95,11 @@ internal object RelayClient {
                         open = {
                             if (setup.relay != device || (keepFile && wave?.exists() == false))
                                 throw RelayException("invalid-pairing: job or host changed")
-                            RelayNative.openCloud(seed, device.hostEndpointId, device.locator, ca)
+                            val direct = accountDirectLocators(app, device.hostEndpointId)
+                            val handle = direct?.let {
+                                runCatching { RelayNative.open(seed, device.hostEndpointId, it) }.getOrNull()
+                            }
+                            handle ?: RelayNative.openCloud(seed, device.hostEndpointId, device.locator, ca)
                         },
                     )
                 } else RelayNative.open(PhoneIdentity.seed(app), device.hostEndpointId, device.nativeLocators)
@@ -103,11 +107,19 @@ internal object RelayClient {
                 if (BuildConfig.DEBUG) AccountPresence.observed(app, path)
                 if (bytes == null) {
                     // Older hosts reject this optional request after successful admission.
-                    val updated = if (device.locator.startsWith("https://")) null else try {
+                    val updated = try {
                         val request = """{"v":1,"kind":"locators"}""".toByteArray()
                         val reply = RelayDevice.parse(RelayNative.request(handle, request))
-                        reply.takeIf { it.hostEndpointId == device.hostEndpointId }?.copy(hostName = device.hostName)
-                    } catch (_: RelayException) { null } catch (_: IllegalArgumentException) { null }
+                        val discovered = reply.takeIf { it.hostEndpointId == device.hostEndpointId }
+                            ?.copy(hostName = device.hostName)
+                        if (device.locator.startsWith("https://")) {
+                            discovered?.let { rememberAccountLocators(app, it) }
+                            null
+                        } else discovered
+                    } catch (error: RelayException) {
+                        if (device.locator.startsWith("https://")) throw error
+                        null
+                    } catch (_: IllegalArgumentException) { null }
                     RelayEvent.Connected(path, updated)
                 } else {
                     if (BuildConfig.DEBUG && device.locator.startsWith("https://") &&
