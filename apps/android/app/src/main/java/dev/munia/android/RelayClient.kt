@@ -86,6 +86,7 @@ internal object RelayClient {
             var handle = 0L
             val event = try {
                 handle = if (BuildConfig.DEBUG && device.locator.startsWith("https://")) {
+                    requireAccountRelaySession(app)
                     val seed = PhoneIdentity.accountSeed(app)
                     val ca = bundledRelayCa(app)
                     val setup = SpeechSetup(app)
@@ -97,7 +98,12 @@ internal object RelayClient {
                                 throw RelayException("invalid-pairing: job or host changed")
                             val direct = accountDirectLocators(app, device.hostEndpointId)
                             val handle = direct?.let {
-                                runCatching { RelayNative.open(seed, device.hostEndpointId, it) }.getOrNull()
+                                try {
+                                    RelayNative.open(seed, device.hostEndpointId, it)
+                                } catch (error: RelayException) {
+                                    if (!RelayFailure.of(error).hostMayReturn) throw error
+                                    null
+                                }
                             }
                             handle ?: RelayNative.openCloud(seed, device.hostEndpointId, device.locator, ca)
                         },

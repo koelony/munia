@@ -27,13 +27,25 @@ internal class SpeechSetup(private val context: Context) {
 
     /** The outcome of the last connection test with the saved device, or null before one. */
     var relayCheck: RelayCheck?
-        get() = prefs.getString("relay_check", null)?.let { saved ->
-            if (saved.startsWith("ok:")) RelayCheck(null, saved.removePrefix("ok:"))
-            else RelayCheck(RelayFailure.entries.firstOrNull { it.kind == saved } ?: RelayFailure.OTHER, "")
+        get() {
+            val host = selectedAccountRelay(context)?.hostEndpointId
+            val saved = if (host == null) {
+                prefs.getString("relay_check", null)
+            } else if (prefs.getString("account_check_host", null) == host) {
+                prefs.getString("account_check", null)
+            } else null
+            return saved?.let {
+                if (it.startsWith("ok:")) RelayCheck(null, it.removePrefix("ok:"))
+                else RelayCheck(RelayFailure.entries.firstOrNull { failure -> failure.kind == it } ?: RelayFailure.OTHER, "")
+            }
         }
         set(value) {
             val saved = value?.let { it.failure?.kind ?: "ok:${it.path}" }
-            prefs.edit().putString("relay_check", saved).apply()
+            val host = selectedAccountRelay(context)?.hostEndpointId
+            val edit = prefs.edit()
+            if (host == null) edit.putString("relay_check", saved)
+            else edit.putString("account_check_host", host).putString("account_check", saved)
+            edit.apply()
         }
 }
 

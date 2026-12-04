@@ -8,6 +8,10 @@ import android.widget.ScrollView
 @Suppress("UNUSED_PARAMETER")
 internal class AccountPage(host: Activity) {
     fun attach(container: LinearLayout, scroll: ScrollView, pairing: Boolean) = Unit
-    fun renderHostPicker(container: LinearLayout, onSelected: () -> Unit) = Unit
+    fun renderHostPicker(
+        container: LinearLayout,
+        onAvailabilityChanged: (serviceOnline: Boolean, hostAvailable: Boolean) -> Unit,
+        onSelected: () -> Unit,
+    ) = Unit
     fun detach() = Unit
 }

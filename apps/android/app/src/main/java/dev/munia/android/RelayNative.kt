@@ -49,10 +49,11 @@ internal class RelayException(message: String) : IOException(message) {
 internal enum class RelayFailure(val kind: String) {
     NOT_APPROVED("not-approved"), UNREACHABLE("unreachable"), TIMEOUT("timeout"), BUSY("busy"),
     TOO_LARGE("too-large"), HOST_FAILED("host-failed"), INVALID_PAIRING("invalid-pairing"),
-    BAD_RESPONSE("bad-response"), NETWORK("network"), UNAVAILABLE("unavailable"), OTHER("other");
+    BAD_RESPONSE("bad-response"), NETWORK("network"), UNAVAILABLE("unavailable"), OTHER("other"),
+    ACCOUNT_SESSION("account-session"), ACCOUNT_OFFLINE("account-offline");
 
-    fun title(): String = when (this) {
-        NOT_APPROVED -> "This device isn't approved yet"
+    fun title(device: RelayDevice? = null): String = when (this) {
+        NOT_APPROVED -> if (device?.locator?.startsWith("https://") == true) "Offline" else "This device isn't approved yet"
         UNREACHABLE -> "Can't reach the other device"
         TIMEOUT -> "The other device didn't answer in time"
         BUSY -> "The other device is busy"
@@ -63,12 +64,15 @@ internal enum class RelayFailure(val kind: String) {
         NETWORK -> "The connection dropped"
         UNAVAILABLE -> "Relay isn't available on this device"
         OTHER -> "Relay failed"
+        ACCOUNT_SESSION -> "Sign in again"
+        ACCOUNT_OFFLINE -> "Koel Cloud is offline"
     }
 
     fun advice(context: android.content.Context, device: RelayDevice): String {
+        if (this == ACCOUNT_SESSION || this == ACCOUNT_OFFLINE) return advice(device.locator)
         if (BuildConfig.DEBUG && device.locator.startsWith("https://")) {
             return if (hostMayReturn) "Check that the other device is running. Open Account to check this device’s registration."
-            else "Open Account to check this device’s registration and pairing status."
+            else "Open Account to check this device’s registration."
         }
         if (this != UNREACHABLE && this != TIMEOUT && this != NETWORK) return advice(device.locator)
         val state = TailnetState.detect(context)
@@ -88,6 +92,8 @@ internal enum class RelayFailure(val kind: String) {
         NETWORK -> "Try again."
         UNAVAILABLE -> "This build supports 64-bit ARM devices."
         OTHER -> "Try again."
+        ACCOUNT_SESSION -> "Open Account to check this device’s registration."
+        ACCOUNT_OFFLINE -> "The connection will return when Koel Cloud is available."
     }
 
     companion object {

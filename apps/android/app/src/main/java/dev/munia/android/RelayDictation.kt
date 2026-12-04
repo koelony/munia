@@ -131,4 +131,5 @@ internal class RelayDictation(
 /** Whether sending the same chunk again could succeed. */
 internal val RelayFailure.retryable: Boolean
     get() = this != RelayFailure.NOT_APPROVED && this != RelayFailure.UNAVAILABLE &&
-        this != RelayFailure.INVALID_PAIRING && this != RelayFailure.TOO_LARGE
+        this != RelayFailure.INVALID_PAIRING && this != RelayFailure.TOO_LARGE &&
+        this != RelayFailure.ACCOUNT_SESSION
