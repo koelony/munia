@@ -205,6 +205,17 @@ class FloatingBubbleTest {
         }
     }
 
+    @Test fun failedInsertKeepsRemainingChunksInOrderUntilDismissed() {
+        val result = BubbleResult()
+        assertTrue(result.deliver("Already inserted") { true })
+        assertFalse(result.deliver("Still here") { false })
+        assertFalse(result.deliver("too") { error("Cannot redirect later chunks") })
+        assertEquals("Still here too", result.text)
+        result.clear()
+        assertFalse(result.pending)
+        assertEquals("", result.text)
+    }
+
     @Test fun focusLossPermanentlyInvalidatesTheOriginalDestination() {
         val start = BubbleField(1, "editor", 12)
         for (other in listOf(null, start.copy(window = 2), start.copy(owner = "other"), start.copy(node = 13))) {

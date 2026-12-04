@@ -1,5 +1,21 @@
 package dev.munia.android
 
+/** Keep undelivered chunks together until the user copies or dismisses this take. */
+internal class BubbleResult {
+    private val parts = mutableListOf<String>()
+    val pending get() = parts.isNotEmpty()
+    val text get() = stitch(parts)
+
+    fun deliver(chunk: String, insert: (String) -> Boolean): Boolean {
+        if (chunk.isBlank()) return false
+        if (!pending && insert(chunk)) return true
+        parts.add(chunk)
+        return false
+    }
+
+    fun clear() = parts.clear()
+}
+
 /** Android node equality compares the source node ID and window ID. */
 internal data class BubbleField<T>(val window: Int, val owner: String, val node: T)
 
