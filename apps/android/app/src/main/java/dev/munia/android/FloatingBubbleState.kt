@@ -70,7 +70,7 @@ internal object FloatingBubbleContract {
     const val KEY_ENABLED = "floating_bubble_enabled"
 
     /** Default value for [KEY_ENABLED] when unset. */
-    const val DEFAULT_ENABLED = true
+    const val DEFAULT_ENABLED = false
 
     /** Fully qualified class name of the AccessibilityService registered in AndroidManifest.xml. */
     const val SERVICE_CLASS_NAME = "dev.munia.android.MuniaFloatingService"
