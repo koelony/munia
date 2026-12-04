@@ -169,6 +169,9 @@ class MuniaFloatingService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED) {
+            destination?.accepts(event.source?.fieldIdentity())
+        }
         if (event.eventType in TRACKED_EVENT_TYPES) {
             refreshFocusAndVisibility()
         }
@@ -233,29 +236,20 @@ class MuniaFloatingService : AccessibilityService() {
         }
 
         val focused = findFocusedInputNode()
-        destination?.accepts(focused?.fieldIdentity())
-        editableFocused = focused?.fieldIdentity() != null
+        val field = focused?.fieldIdentity()
+        destination?.accepts(field)
+        editableFocused = field != null
         focusedIsPassword = focused?.let(::isNodePassword) == true
         if (stateMachine.state == FloatingBubbleState.RESULT_PENDING) return
-        if (focused != null) {
-            if (isNodePassword(focused)) {
-                main.removeCallbacks(hideRunnable)
-                focusedIsPassword = true
-                editableFocused = false
-                if (!stateMachine.isBusy && stateMachine.state != FloatingBubbleState.ERROR) {
-                    hideOverlay(force = false)
-                }
-                return
-            }
-            if (focused.isEditable) {
-                main.removeCallbacks(hideRunnable)
-                focusedIsPassword = false
-                editableFocused = true
-                if (stateMachine.show() || !overlayAttached) {
-                    renderOverlay()
-                }
-                return
-            }
+        if (focusedIsPassword) {
+            main.removeCallbacks(hideRunnable)
+            if (!stateMachine.isBusy && stateMachine.state != FloatingBubbleState.ERROR) hideOverlay(force = false)
+            return
+        }
+        if (editableFocused) {
+            main.removeCallbacks(hideRunnable)
+            if (stateMachine.show() || !overlayAttached) renderOverlay()
+            return
         }
 
         if (!stateMachine.isBusy && stateMachine.state != FloatingBubbleState.ERROR &&
@@ -293,10 +287,7 @@ class MuniaFloatingService : AccessibilityService() {
             showTransientError(getString(R.string.floating_bubble_password_blocked))
             return
         }
-        if (currentFocused != null && currentFocused.isEditable) {
-            focusedIsPassword = false
-            editableFocused = true
-        }
+        val field = currentFocused?.fieldIdentity() ?: return
 
         if (!canRecord()) {
             MuniaLog.i("Floating bubble: microphone permission missing")
@@ -322,7 +313,6 @@ class MuniaFloatingService : AccessibilityService() {
             return
         }
 
-        val field = currentFocused?.fieldIdentity() ?: return
         destination = BubbleDestination(field)
         startRecordingWithForegroundService(relay)
     }
@@ -348,6 +338,7 @@ class MuniaFloatingService : AccessibilityService() {
             }
             if (!ready) {
                 destination = null
+                FloatingMicForegroundService.stop(this)
                 MuniaLog.i("Floating bubble: mic foreground service failed to start")
                 showTransientError(
                     if (!canRecord()) getString(R.string.floating_bubble_mic_required)

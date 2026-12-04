@@ -172,10 +172,10 @@ internal class FloatingBubbleStateMachine(
     }
 
     /** Completes an in-flight dictation whose text is waiting for a user copy or dismiss action. */
-    fun finishPending(message: String? = null): Boolean {
+    fun finishPending(): Boolean {
         if (!isBusy) return false
         state = FloatingBubbleState.RESULT_PENDING
-        statusMessage = message
+        statusMessage = null
         return true
     }
 
