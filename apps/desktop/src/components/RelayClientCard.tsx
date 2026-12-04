@@ -51,22 +51,24 @@ export function RelayClientCard() {
         ])
         if (!active) return
         setStatus(current)
-        setHosts(
-          directory.devices?.filter(
-            (device) =>
-              device.role === 'host' &&
-              !device.revoked &&
-              device.endpoint !== current.clientEndpointId,
-          ) ?? [],
+        const availableHosts = (directory.devices ?? []).filter(
+          (device) =>
+            device.role === 'host' &&
+            !device.revoked &&
+            device.endpoint !== current.clientEndpointId,
         )
+        setHosts(availableHosts)
         setOffline(false)
-        if (current.approvedHostId) {
+        const selectedHost = availableHosts.find((host) => host.endpoint === current.approvedHostId)
+        if (selectedHost?.speechReady && online(selectedHost)) {
           try {
             const result = await testRelayClientConnection(accountOrigin(), true)
             if (active) setConnected(result.pathLabel)
           } catch {
             if (active) setConnected('')
           }
+        } else {
+          setConnected('')
         }
       } catch {
         if (active) setOffline(true)
@@ -157,7 +159,7 @@ export function RelayClientCard() {
           <Row
             label={selected?.name ?? status.approvedHostName ?? 'Selected host'}
             help={
-              offline || !selected || !online(selected)
+              offline || !selected?.speechReady || !online(selected)
                 ? 'Offline'
                 : connected || 'Ready to connect'
             }
@@ -165,7 +167,7 @@ export function RelayClientCard() {
             <button
               type="button"
               className="btn-secondary"
-              disabled={busy || offline || !selected}
+              disabled={busy || offline || !selected?.speechReady || !online(selected)}
               onClick={() => void connect()}
             >
               Test connection
