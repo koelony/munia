@@ -15,12 +15,15 @@ import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 internal class SpeechSetup(private val context: Context) {
     private val prefs = context.getSharedPreferences("speech_setup", Context.MODE_PRIVATE)
 
+    val localRelay: RelayDevice?
+        get() = prefs.getString("relay", null)?.let { runCatching { RelayDevice.parse(it) }.getOrNull() }
+
     var relay: RelayDevice?
-        get() {
-            selectedAccountRelay(context)?.let { return it }
-            return prefs.getString("relay", null)?.let { runCatching { RelayDevice.parse(it) }.getOrNull() }
+        get() = selectedAccountRelay(context) ?: localRelay
+        set(value) {
+            prefs.edit().putString("relay", value?.toJson()).remove("relay_check").apply()
+            if (value != null) accountPreferences(context).edit().putBoolean("use-account-host", false).apply()
         }
-        set(value) { prefs.edit().putString("relay", value?.toJson()).remove("relay_check").apply() }
 
     /** The outcome of the last connection test with the saved device, or null before one. */
     var relayCheck: RelayCheck?
