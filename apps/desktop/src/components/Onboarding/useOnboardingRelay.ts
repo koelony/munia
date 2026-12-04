@@ -10,9 +10,7 @@ import {
   type AccountProfile,
 } from '../../lib/cloudAccount'
 import {
-  checkRelayClientPairing,
   getRelayClientStatus,
-  registerRelayClient,
   requestRelayClientPairing,
   testRelayClientConnection,
 } from '../../lib/relayClient'
@@ -172,15 +170,20 @@ export function useOnboardingRelay(active: boolean, mockHosts?: MockRelayHosts) 
 
   // Keep a name for future registration. Rename an existing device when possible,
   // without making cloud access a prerequisite for continuing model setup.
-  function saveName() {
-    if (!signedIn || !validName || mock) return
+  async function registerThisDevice() {
+    if (!signedIn || !validName || mock || localDevice) return
     const displayName = name.trim()
+    const registration = await accountRpc<{ endpoint: string }>('register', {
+      name: displayName,
+      relay: accountRelayUrl(),
+    })
     rememberAccountDeviceName(displayName)
-    if (localDevice && localDevice.name !== displayName) {
-      void accountRpc('rename', { endpoint: localDevice.endpoint, name: displayName })
-        .then(() => setLocalDevice({ ...localDevice, name: displayName }))
-        .catch(() => {})
-    }
+    setLocalDevice({ endpoint: registration.endpoint, name: displayName, role: 'client' })
+  }
+
+  function saveName() {
+    if (!signedIn || !validName || mock || localDevice) return
+    rememberAccountDeviceName(name.trim())
   }
 
   function useHost(
@@ -193,38 +196,28 @@ export function useOnboardingRelay(active: boolean, mockHosts?: MockRelayHosts) 
         await onVerified(device, true)
         return
       }
-      const api = accountOrigin()
       setNotice('Connecting…')
-      const displayName = name.trim()
-      let client = await registerRelayClient(api, displayName, accountRelayUrl())
+      const api = accountOrigin()
+      await registerThisDevice()
       if (signal.aborted) return
-      rememberAccountDeviceName(displayName)
-      setLocalDevice({ endpoint: client.clientEndpointId, name: displayName, role: 'client' })
-      if (client.approvedHostId !== device.endpoint) {
-        if (client.pendingHostId !== device.endpoint || !client.pendingPairingId) {
-          client = await requestRelayClientPairing(api, device.endpoint, device.name)
-        }
-        if (signal.aborted) return
-        setNotice(`Approve the pairing request on ${device.name}.`)
-        while (client.pendingHostId === device.endpoint && client.pendingPairingId) {
-          await new Promise<void>((resolve) => window.setTimeout(resolve, 3000))
-          if (signal.aborted) return
-          client = await checkRelayClientPairing(api)
-          if (signal.aborted) return
-        }
-      }
-      if (client.approvedHostId !== device.endpoint) {
-        setError('Pairing was not approved. Try again or continue model setup.')
-        return
-      }
-      setNotice('Checking the connection…')
-      const connection = await testRelayClientConnection(api)
+      await requestRelayClientPairing(api, device.endpoint, device.name)
       if (signal.aborted) return
-      if (!connection.connected || connection.hostEndpointId !== device.endpoint) {
-        setError('Could not connect to the selected device.')
-        return
-      }
-      await onVerified(device, false)
+      const deadline = Date.now() + 15_000
+      do {
+        try {
+          const result = await testRelayClientConnection(api)
+          if (signal.aborted) return
+          if (result.connected && result.hostEndpointId === device.endpoint) {
+            await onVerified(device, false)
+            return
+          }
+        } catch (error) {
+          if (signal.aborted) return
+          if (Date.now() >= deadline) throw error
+        }
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 1500))
+      } while (!signal.aborted && Date.now() < deadline)
+      if (!signal.aborted) setError('Could not connect to the selected device.')
     })
   }
 
@@ -253,6 +246,11 @@ export function useOnboardingRelay(active: boolean, mockHosts?: MockRelayHosts) 
     name,
     setName,
     validName,
+    registered: Boolean(localDevice),
+    register: () =>
+      void run(async () => {
+        await registerThisDevice()
+      }),
     hosts,
     rows,
     loading: loading && !mock,

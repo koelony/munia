@@ -111,7 +111,9 @@ pub fn build_relay_config(
     let host_endpoint_id = crate::relay_client::parse_endpoint_id(&preset.model)
         .map_err(|error| error.to_string())?
         .to_string();
-    let relay_url = if preset.base_url.trim().is_empty() {
+    let relay_url = if preset.base_url == crate::relay_client::LOCAL_RELAY {
+        preset.base_url.clone()
+    } else if preset.base_url.trim().is_empty() {
         crate::relay_client::DEFAULT_RELAY_URL.to_string()
     } else {
         crate::relay_client::validate_relay_url(&preset.base_url)

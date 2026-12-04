@@ -1425,7 +1425,7 @@ fn open_log_file(path: &std::path::Path) -> Option<std::fs::File> {
 }
 
 /// Log to stderr and to the log file. `RUST_LOG` still overrides the default levels.
-fn init_logging() {
+fn init_logging(file_logging: bool) {
     use tracing_subscriber::layer::SubscriberExt;
     use tracing_subscriber::util::SubscriberInitExt;
 
@@ -1439,7 +1439,9 @@ fn init_logging() {
             "info,oratype_lib=debug,hyper_util=warn,reqwest=warn,tao=warn,whisper_rs=warn",
         )
     });
-    let file_layer = log_file_path()
+    let log_path = file_logging.then(log_file_path).flatten();
+    let file_layer = log_path
+        .clone()
         .and_then(|path| open_log_file(&path))
         .map(|file| {
             tracing_subscriber::fmt::layer()
@@ -1453,7 +1455,7 @@ fn init_logging() {
         .with(file_layer)
         .init();
 
-    if let Some(path) = log_file_path() {
+    if let Some(path) = log_path {
         tracing::info!("Logging to {}", path.display());
     }
 }
@@ -1464,7 +1466,9 @@ pub fn run() {
 
     apply_linux_workarounds();
 
-    init_logging();
+    let context = tauri::generate_context!();
+    let isolated_preview = context.config().identifier == "dev.oratype.mac.relay-dev.ui-preview";
+    init_logging(!isolated_preview);
 
     // Move Typelite's folders before anything reads them. Keep the installed bundle path.
     if !cfg!(feature = "relay-dev") {
@@ -1522,6 +1526,10 @@ pub fn run() {
             #[cfg(feature = "relay-dev")]
             if !relay_host::is_relay_dev_bundle_id(&app.config().identifier) {
                 return Err(anyhow::anyhow!("Relay Dev requires its own bundle ID").into());
+            }
+            #[cfg(all(feature = "relay-dev", debug_assertions))]
+            if app.config().identifier == "dev.oratype.mac.relay-dev.ui-preview" {
+                credentials::isolate_preview_credentials();
             }
             // Open devtools only when the "devtools" feature is explicitly enabled
             #[cfg(feature = "devtools")]
@@ -1963,6 +1971,7 @@ pub fn run() {
             relay_client::relay_client_register,
             #[cfg(feature = "relay-dev")]
             relay_client::relay_client_request_pairing,
+            relay_client::relay_client_pair_local,
             #[cfg(feature = "relay-dev")]
             relay_client::relay_client_check_pairing,
             #[cfg(feature = "relay-dev")]
@@ -2108,7 +2117,7 @@ pub fn run() {
             speed_stats::reset_speed_stats,
             speed_stats::dismiss_typing_nudge,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(|_app, _event| {
             if let tauri::RunEvent::Exit = _event {

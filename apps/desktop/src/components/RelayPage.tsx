@@ -1,4 +1,5 @@
-import { AccountRelay } from './AccountPage'
+import { useAppStore } from '../stores/appStore'
+import { AccountHostDevices, AccountRelay } from './AccountPage'
 import { RelayClientCard } from './RelayClientCard'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
@@ -183,6 +184,12 @@ function DeviceRow({
 
 export function RelayPage() {
   const { t } = useTranslation()
+  const speechName = useAppStore(
+    (state) =>
+      state.config.speech_presets.find(
+        (preset) => preset.id === state.config.active_speech_preset_id,
+      )?.name ?? 'Speech',
+  )
   const [status, setStatus] = useState<RelayStatus>()
   const [error, setError] = useState('')
   const [bindDraft, setBindDraft] = useState<string | null>(null)
@@ -273,12 +280,11 @@ export function RelayPage() {
     <PageFrame title={t('nav.relay')} subtitle={t('relay.subtitle')}>
       <div className="max-w-[660px] space-y-5">
         <AccountRelay />
-        <RelayClientCard />
         <section aria-labelledby="relay-host" className="space-y-3 cloud-card p-4">
           <div className="flex items-center justify-between gap-4">
             <div>
               <h2 id="relay-host" className="text-[14px] font-semibold">
-                {t('relay.host')}
+                Use this device as host
               </h2>
               <div
                 className="mt-1 flex items-center gap-1.5 text-[12px] text-text-secondary"
@@ -294,7 +300,7 @@ export function RelayPage() {
             </div>
             <Toggle
               checked={running}
-              label={t('relay.host')}
+              label="Use this device as host"
               hideLabel
               disabled={!status || pending || (!running && !bind.trim())}
               onChange={(enabled) =>
@@ -307,41 +313,43 @@ export function RelayPage() {
               }
             />
           </div>
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <p className="text-[13px] font-medium">{t('relay.tailnet')}</p>
-              <p className="mt-1 text-[12px] text-text-secondary">
-                {status?.tailscale
-                  ? t(status.allowTailscale ? 'relay.tailnetOn' : 'relay.tailnetOff')
-                  : t('relay.noTailnet')}
-              </p>
-              {status?.tailscale && (
-                <p className="text-[12px] text-text-secondary">
-                  {[status.tailscale.ip, status.tailscale.dns].filter(Boolean).join(' · ')}
+          {running && (
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <p className="text-[13px] font-medium">{t('relay.tailnet')}</p>
+                <p className="mt-1 text-[12px] text-text-secondary">
+                  {status?.tailscale
+                    ? t(status.allowTailscale ? 'relay.tailnetOn' : 'relay.tailnetOff')
+                    : t('relay.noTailnet')}
                 </p>
-              )}
-              {status && !status.tailscale && (
-                <button
-                  type="button"
-                  className="text-[12px] underline"
-                  onClick={() =>
-                    void openUrl('https://tailscale.com/download').catch(() =>
-                      setError(t('relay.changeError')),
-                    )
-                  }
-                >
-                  {t('relay.getTailnet')}
-                </button>
-              )}
+                {status?.tailscale && (
+                  <p className="text-[12px] text-text-secondary">
+                    {[status.tailscale.ip, status.tailscale.dns].filter(Boolean).join(' · ')}
+                  </p>
+                )}
+                {status && !status.tailscale && (
+                  <button
+                    type="button"
+                    className="text-[12px] underline"
+                    onClick={() =>
+                      void openUrl('https://tailscale.com/download').catch(() =>
+                        setError(t('relay.changeError')),
+                      )
+                    }
+                  >
+                    {t('relay.getTailnet')}
+                  </button>
+                )}
+              </div>
+              <Toggle
+                checked={!!status?.allowTailscale}
+                disabled={!status?.tailscale || pending}
+                label={t('relay.tailnet')}
+                hideLabel
+                onChange={(choice) => void apply(() => refreshRelayNetwork(choice))}
+              />
             </div>
-            <Toggle
-              checked={!!status?.allowTailscale}
-              disabled={!status?.tailscale || pending}
-              label={t('relay.tailnet')}
-              hideLabel
-              onChange={(choice) => void apply(() => refreshRelayNetwork(choice))}
-            />
-          </div>
+          )}
           {!running && (
             <div>
               <label htmlFor="relay-bind" className="block text-[12px] font-medium">
@@ -366,91 +374,106 @@ export function RelayPage() {
           )}
         </section>
 
-        {pairingConfig ? (
-          <ConnectionCard
-            key={pairingConfig}
-            payload={pairingConfig}
-            bind={status?.bind ?? null}
-            renew={() => void apply(refreshRelayPairing)}
-          />
-        ) : (
-          running && (
+        {!running && <RelayClientCard />}
+        {running && (
+          <>
             <section className="cloud-card p-4">
-              <h2 className="text-[14px] font-semibold">{t('relay.connect')}</h2>
-              <button
-                type="button"
-                className="btn-secondary mt-2"
-                onClick={() => void apply(refreshRelayPairing)}
+              <h2 className="text-[14px] font-semibold">Devices using this host</h2>
+              <p className="text-[13px] text-text-secondary">
+                Serving {speechName} · Same Wi-Fi{status?.allowTailscale ? ' · Tailscale' : ''}
+              </p>
+              <AccountHostDevices />
+              <section
+                aria-labelledby="relay-approved"
+                className="mt-4 border-t border-hairline pt-3"
               >
-                {t('relay.newQr')}
-              </button>
+                <h2 id="relay-approved" className="text-[14px] font-semibold">
+                  Paired directly
+                </h2>
+                {status &&
+                  (status.approvedDevices.length ? (
+                    <ul className="cloud-card mt-3 divide-y divide-hairline">
+                      {status.approvedDevices.map((device) => (
+                        <DeviceRow
+                          key={device.endpointId}
+                          device={device}
+                          disabled={pending}
+                          remove={() => void apply(() => removeRelayClient(device.endpointId))}
+                        />
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-2 text-[12px] text-text-secondary">{t('relay.noDevices')}</p>
+                  ))}
+                <details className="cloud-card mt-3 p-2.5">
+                  <summary className="cursor-pointer text-[13px] font-medium">
+                    {t('relay.advanced')}
+                  </summary>
+                  <p className="mt-2 text-[12px] leading-relaxed text-text-secondary">
+                    {t('relay.approveHelp')}
+                  </p>
+                  {status?.connectionConfig && (
+                    <button
+                      type="button"
+                      className="btn-secondary mt-2"
+                      onClick={() => {
+                        const config = status.connectionConfig
+                        if (config)
+                          void writeText(config).catch(() => setError(t('relay.copyError')))
+                      }}
+                    >
+                      {t('relay.copyLegacy')}
+                    </button>
+                  )}
+                  <form className="mt-3" onSubmit={approve}>
+                    <label htmlFor="relay-peer-id" className="block text-[12px] font-medium">
+                      {t('relay.peerId')}
+                    </label>
+                    <div className="mt-1 flex flex-wrap gap-2">
+                      <input
+                        id="relay-peer-id"
+                        className={`${fieldClass} min-w-[180px] flex-1`}
+                        value={endpointId}
+                        onChange={(event) => setEndpointId(event.target.value)}
+                        autoComplete="off"
+                        spellCheck={false}
+                        disabled={!status || pending}
+                      />
+                      <button
+                        className="btn-secondary"
+                        type="submit"
+                        disabled={!status || pending || !endpointId.trim()}
+                      >
+                        {t('relay.approve')}
+                      </button>
+                    </div>
+                  </form>
+                </details>
+              </section>
             </section>
-          )
-        )}
-
-        <section aria-labelledby="relay-approved" className="border-t border-hairline pt-4">
-          <h2 id="relay-approved" className="text-[14px] font-semibold">
-            {t('relay.approvedDevices')}
-          </h2>
-          {status &&
-            (status.approvedDevices.length ? (
-              <ul className="cloud-card mt-3 divide-y divide-hairline">
-                {status.approvedDevices.map((device) => (
-                  <DeviceRow
-                    key={device.endpointId}
-                    device={device}
-                    disabled={pending}
-                    remove={() => void apply(() => removeRelayClient(device.endpointId))}
-                  />
-                ))}
-              </ul>
+            {pairingConfig ? (
+              <ConnectionCard
+                key={pairingConfig}
+                payload={pairingConfig}
+                bind={status?.bind ?? null}
+                renew={() => void apply(refreshRelayPairing)}
+              />
             ) : (
-              <p className="mt-2 text-[12px] text-text-secondary">{t('relay.noDevices')}</p>
-            ))}
-          <details className="cloud-card mt-3 p-2.5">
-            <summary className="cursor-pointer text-[13px] font-medium">
-              {t('relay.advanced')}
-            </summary>
-            <p className="mt-2 text-[12px] leading-relaxed text-text-secondary">
-              {t('relay.approveHelp')}
-            </p>
-            {status?.connectionConfig && (
-              <button
-                type="button"
-                className="btn-secondary mt-2"
-                onClick={() => {
-                  const config = status.connectionConfig
-                  if (config) void writeText(config).catch(() => setError(t('relay.copyError')))
-                }}
-              >
-                {t('relay.copyLegacy')}
-              </button>
+              running && (
+                <section className="cloud-card p-4">
+                  <h2 className="text-[14px] font-semibold">{t('relay.connect')}</h2>
+                  <button
+                    type="button"
+                    className="btn-secondary mt-2"
+                    onClick={() => void apply(refreshRelayPairing)}
+                  >
+                    {t('relay.newQr')}
+                  </button>
+                </section>
+              )
             )}
-            <form className="mt-3" onSubmit={approve}>
-              <label htmlFor="relay-peer-id" className="block text-[12px] font-medium">
-                {t('relay.peerId')}
-              </label>
-              <div className="mt-1 flex flex-wrap gap-2">
-                <input
-                  id="relay-peer-id"
-                  className={`${fieldClass} min-w-[180px] flex-1`}
-                  value={endpointId}
-                  onChange={(event) => setEndpointId(event.target.value)}
-                  autoComplete="off"
-                  spellCheck={false}
-                  disabled={!status || pending}
-                />
-                <button
-                  className="btn-secondary"
-                  type="submit"
-                  disabled={!status || pending || !endpointId.trim()}
-                >
-                  {t('relay.approve')}
-                </button>
-              </div>
-            </form>
-          </details>
-        </section>
+          </>
+        )}
       </div>
     </PageFrame>
   )

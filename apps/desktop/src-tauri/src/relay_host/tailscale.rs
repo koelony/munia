@@ -116,7 +116,9 @@ async fn output(command: &str, args: &[&str]) -> Option<Vec<u8>> {
 pub(super) async fn detect() -> Option<Tailnet> {
     for command in tailscale_commands() {
         if let Some(bytes) = output(command, &["status", "--json"]).await {
-            return cli_status(&bytes);
+            if let Some(tailnet) = cli_status(&bytes) {
+                return Some(tailnet);
+            }
         }
     }
     #[cfg(not(target_os = "windows"))]

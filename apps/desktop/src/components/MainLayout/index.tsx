@@ -1,5 +1,5 @@
 import { accountRpc, type AccountProfile } from '../../lib/cloudAccount'
-import { useState, useEffect } from 'react'
+import { useEffect } from 'react'
 import { Home, Settings, BookOpen, Radio, Info, CircleUserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useRoute, type Route } from '../../lib/router'
@@ -135,7 +135,6 @@ export function MainLayout({ children }: Props) {
   const { route, navigate } = useRoute()
   const accountDev = useAppStore((s) => s.platformCapabilities?.accountDev)
   const accountWarning = useAppStore((s) => s.accountWarning)
-  const [pendingCount, setPendingCount] = useState(0)
   useEffect(() => {
     if (!accountDev) return
     let active = true
@@ -143,7 +142,6 @@ export function MainLayout({ children }: Props) {
       const user = localStorage.getItem('account-user')
       if (!user) {
         if (active) {
-          setPendingCount(0)
           useAppStore.setState({ accountWarning: null, accountProfile: null })
         }
         return
@@ -153,16 +151,10 @@ export function MainLayout({ children }: Props) {
         if (!active) return
         if (status.warning) {
           useAppStore.setState({ accountWarning: status.warning })
-          setPendingCount(0)
           return
         }
-        const host = !!localStorage.getItem('account-host')
-        const [profile, pending] = await Promise.all([
-          accountRpc<AccountProfile>('session'),
-          host ? accountRpc<{ requests?: unknown[] }>('pending') : null,
-        ])
+        const profile = await accountRpc<AccountProfile>('session')
         if (active && localStorage.getItem('account-user') === user) {
-          setPendingCount(pending?.requests?.length ?? 0)
           useAppStore.setState({
             accountWarning: null,
             accountProfile: profile?.username === user ? profile : null,
@@ -170,9 +162,10 @@ export function MainLayout({ children }: Props) {
         }
       } catch (error) {
         if (active) {
-          setPendingCount(0)
           if (/401|Sign in again/.test(String(error)))
             useAppStore.setState({ accountWarning: 'Sign in again' })
+          else if (!/credential access/i.test(String(error)))
+            useAppStore.setState({ accountWarning: 'Offline' })
         }
       }
     }
@@ -206,15 +199,7 @@ export function MainLayout({ children }: Props) {
             <NavButton key={item.id} item={item} active={route === item.id} onSelect={navigate} />
           ))}
           {relayAvailable && (
-            <NavButton
-              item={
-                pendingCount
-                  ? { ...relayNavItem, labelKey: `Relay (${pendingCount})` }
-                  : relayNavItem
-              }
-              active={route === 'relay'}
-              onSelect={navigate}
-            />
+            <NavButton item={relayNavItem} active={route === 'relay'} onSelect={navigate} />
           )}
           {accountDev && (
             <NavButton

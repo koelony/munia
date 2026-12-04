@@ -57,8 +57,11 @@ export function setRelayClientForceRelay(forceRelay: boolean): Promise<RelayClie
   return invoke('relay_client_set_force_relay', { forceRelay })
 }
 
-export function testRelayClientConnection(api: string): Promise<TestConnectionResult> {
-  return invoke('relay_client_test_connection', { api })
+export function testRelayClientConnection(
+  api: string,
+  observe = false,
+): Promise<TestConnectionResult> {
+  return invoke('relay_client_test_connection', { api, observe })
 }
 
 export function setRelayClientUseForSpeech(enabled: boolean): Promise<RelayClientStatus> {
@@ -67,4 +70,8 @@ export function setRelayClientUseForSpeech(enabled: boolean): Promise<RelayClien
 
 export function clearRelayClient(): Promise<RelayClientStatus> {
   return invoke('relay_client_clear')
+}
+
+export function pairLocalRelay(code: string): Promise<TestConnectionResult> {
+  return invoke('relay_client_pair_local', { code })
 }

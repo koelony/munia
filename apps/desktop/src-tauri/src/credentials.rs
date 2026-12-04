@@ -37,6 +37,37 @@ const LEGACY_SERVICE_NAME: &str = SERVICE_NAME;
 const API_KEY_ACCOUNT_SUFFIX: &str = "api_key";
 const STORED_CREDENTIAL_VERSION: u8 = 1;
 
+#[cfg(all(feature = "relay-dev", debug_assertions))]
+static PREVIEW_CREDENTIALS: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, String>>,
+> = std::sync::OnceLock::new();
+
+#[cfg(all(feature = "relay-dev", debug_assertions))]
+pub(crate) fn isolate_preview_credentials() {
+    PREVIEW_CREDENTIALS.get_or_init(Default::default);
+}
+
+#[cfg(feature = "relay-dev")]
+pub(crate) async fn relay_credential<T: Send + 'static>(
+    operation: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
+    static ACCESS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    const HINT: &str =
+        "Waiting for credential access. Check for a system permission prompt, then try again.";
+    let permit = tokio::time::timeout(std::time::Duration::from_secs(1), ACCESS.lock())
+        .await
+        .map_err(|_| anyhow!(HINT))?;
+    tokio::time::timeout(
+        std::time::Duration::from_secs(4),
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            operation()
+        }),
+    )
+    .await
+    .map_err(|_| anyhow!(HINT))??
+}
+
 pub trait CredentialVault {
     fn set_secret(&self, namespace: &str, provider: &str, secret: &str) -> Result<()>;
 }
@@ -131,6 +162,14 @@ fn legacy_entry(account: &str) -> Result<keyring::Entry> {
 
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 fn write_system_secret(account: &str, secret: &str) -> Result<()> {
+    #[cfg(all(feature = "relay-dev", debug_assertions))]
+    if let Some(preview) = PREVIEW_CREDENTIALS.get() {
+        let mut preview = preview
+            .lock()
+            .map_err(|_| anyhow!("Preview credential store unavailable"))?;
+        preview.insert(account.into(), secret.into());
+        return Ok(());
+    }
     system_entry(account)?
         .set_password(secret)
         .with_context(|| format!("write system credential vault {account}"))
@@ -145,6 +184,13 @@ fn write_system_secret(_account: &str, _secret: &str) -> Result<()> {
 
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 fn read_system_secret(account: &str) -> Result<Option<String>> {
+    #[cfg(all(feature = "relay-dev", debug_assertions))]
+    if let Some(preview) = PREVIEW_CREDENTIALS.get() {
+        let preview = preview
+            .lock()
+            .map_err(|_| anyhow!("Preview credential store unavailable"))?;
+        return Ok(preview.get(account).cloned());
+    }
     match system_entry(account)?.get_password() {
         Ok(secret) => Ok(Some(secret)),
         #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -180,6 +226,14 @@ fn read_system_secret(_account: &str) -> Result<Option<String>> {
 
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 fn delete_system_secret(account: &str) -> Result<()> {
+    #[cfg(all(feature = "relay-dev", debug_assertions))]
+    if let Some(preview) = PREVIEW_CREDENTIALS.get() {
+        let mut preview = preview
+            .lock()
+            .map_err(|_| anyhow!("Preview credential store unavailable"))?;
+        preview.remove(account);
+        return Ok(());
+    }
     // A removed key must not come back from Typelite's copy.
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     if let Ok(legacy) = legacy_entry(account) {

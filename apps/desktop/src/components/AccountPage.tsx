@@ -4,7 +4,6 @@ import { useRoute } from '../lib/router'
 import {
   accountAuthError,
   accountLabel,
-  accountOrigin as origin,
   accountRelayUrl,
   accountRpc as rpc,
   registeredDeviceName,
@@ -13,12 +12,7 @@ import {
   validateAccountRegistration,
   type AccountProfile,
 } from '../lib/cloudAccount'
-import {
-  getRelayClientStatus,
-  registerRelayClient,
-  requestRelayClientPairing,
-  type RelayClientStatus,
-} from '../lib/relayClient'
+import { getRelayClientStatus, type RelayClientStatus } from '../lib/relayClient'
 import { useAppStore } from '../stores/appStore'
 import { Group, Row } from './ui/Group'
 import { PageFrame } from './PageFrame'
@@ -33,7 +27,6 @@ type Device = {
   seen?: number
   path?: string
 }
-type Pending = { id: string; client: string }
 type ApprovedCloudClient = {
   endpoint: string
   pairingId: string
@@ -43,7 +36,8 @@ type AccountHostStatus = {
   warning?: string | null
   expired?: boolean
   hostEndpoint?: string | null
-  cloudRunning?: boolean
+  cloudRelay?: boolean
+  cloudDirect?: boolean
   approvedClients?: ApprovedCloudClient[]
 }
 
@@ -105,7 +99,6 @@ function description(d: Device, own: boolean, offline: boolean) {
 }
 export function AccountPage() {
   const agentTestLogin = import.meta.env.VITE_AGENT_TEST_LOGIN === '1'
-  const { navigate } = useRoute()
   const warning = useAppStore((s) => s.accountWarning)
   const profile = useAppStore((s) => s.accountProfile)
   const relayClientAvailable = useAppStore((s) =>
@@ -255,7 +248,6 @@ export function AccountPage() {
       : undefined
   const ownHost = devices.find((d) => d.endpoint === endpoint)
   const own = ownClient ?? ownHost
-  const ownIsClient = Boolean(ownClient)
   const others = devices.filter(
     (d) =>
       d.endpoint !== (own?.endpoint ?? endpoint) && d.endpoint !== clientStatus?.clientEndpointId,
@@ -273,58 +265,24 @@ export function AccountPage() {
       setEndpoint(host.endpoint)
       await refresh()
     })
-  const registerAsClient = (deviceName: string) =>
-    void run('Registering client…', async () => {
-      const next = await registerRelayClient(origin(), deviceName, accountRelayUrl())
-      rememberAccountDeviceName(deviceName)
-      localStorage.removeItem('account-host')
-      setClientStatus(next)
-      await refresh()
-    })
   function deviceRow(d: Device) {
-    const canPairAsClient =
-      relayClientAvailable && clientStatus?.registered && d.role === 'host' && !d.revoked
-    const isPairedHost = canPairAsClient && clientStatus?.approvedHostId === d.endpoint
-    const isPendingHost = canPairAsClient && clientStatus?.pendingHostId === d.endpoint
+    const action = d.revoked ? 'Remove' : 'Revoke'
     return (
       <Row key={d.endpoint} label={d.name} help={description(d, false, offline)}>
-        {canPairAsClient &&
-          (isPairedHost ? (
-            <button type="button" className="btn-secondary" onClick={() => navigate('relay')}>
-              Paired
-            </button>
-          ) : isPendingHost ? (
-            <span className="text-[12px] text-text-secondary">Waiting for approval…</span>
-          ) : (
-            <button
-              type="button"
-              className="btn-secondary"
-              disabled={offline}
-              onClick={() =>
-                void run('Requesting pairing…', async () => {
-                  const next = await requestRelayClientPairing(origin(), d.endpoint, d.name)
-                  setClientStatus(next)
-                })
-              }
-            >
-              Request pairing
-            </button>
-          ))}
-        {!d.revoked && (
-          <button
-            className="btn-secondary"
-            disabled={offline}
-            onClick={() => {
-              if (window.confirm('Revoke ' + d.name + '?'))
-                void run('Revoking…', async () => {
-                  await rpc('revoke', { endpoint: d.endpoint })
-                  await refresh()
-                })
-            }}
-          >
-            Revoke
-          </button>
-        )}
+        <button
+          className="btn-secondary"
+          disabled={offline}
+          onClick={() => {
+            if (window.confirm(`${action} ${d.name}?`)) {
+              void run(d.revoked ? 'Removing…' : 'Revoking…', async () => {
+                await rpc(action.toLowerCase(), { endpoint: d.endpoint })
+                await refresh()
+              })
+            }
+          }}
+        >
+          {action}
+        </button>
       </Row>
     )
   }
@@ -415,6 +373,29 @@ export function AccountPage() {
         className="account-pane min-w-0 max-w-[660px] text-[13px] [&_.group-label]:mx-0"
       >
         {status}
+        {(own?.revoked || message.includes('registered to another account')) && (
+          <Group label="Device key">
+            <Row help="Local pairings stay available when you create a new Koel Cloud key.">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  if (window.confirm('Create a new Koel Cloud device key?')) {
+                    void run('Creating device key…', async () => {
+                      await rpc('newAccountKey')
+                      localStorage.removeItem('account-host')
+                      localStorage.removeItem('account-endpoint')
+                      setEndpoint(null)
+                      await refresh()
+                    })
+                  }
+                }}
+              >
+                Use a new Koel Cloud device key
+              </button>
+            </Row>
+          </Group>
+        )}
         <Group label="This device">
           {own ? (
             <Row label={own.name} help={description(own, true, offline)}>
@@ -427,12 +408,7 @@ export function AccountPage() {
                   Rename
                 </button>
               )}
-              {!own.revoked && ownIsClient && (
-                <button type="button" className="btn-secondary" onClick={() => navigate('relay')}>
-                  Open Relay
-                </button>
-              )}
-              {!own.revoked && !ownIsClient && !localStorage.getItem('account-host') && (
+              {!own.revoked && !clientStatus?.registered && (
                 <button
                   className="btn-secondary"
                   disabled={offline}
@@ -461,16 +437,6 @@ export function AccountPage() {
                 <button className="btn-accent" disabled={offline || !name.trim()}>
                   Register this device
                 </button>
-                {relayClientAvailable && (
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    disabled={offline || !name.trim()}
-                    onClick={() => registerAsClient(name.trim())}
-                  >
-                    Register as Relay Client
-                  </button>
-                )}
               </form>
             </Row>
           )}
@@ -560,202 +526,96 @@ export function AccountPage() {
 export function AccountRelay() {
   const { navigate } = useRoute()
   const available = useAppStore((s) => s.platformCapabilities?.accountDev)
-  const [requests, setRequests] = useState<Pending[]>([])
-  const [approvedClients, setApprovedClients] = useState<ApprovedCloudClient[]>([])
-  const [cloudRunning, setCloudRunning] = useState(false)
-  const [directory, setDirectory] = useState<Device[]>([])
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
   const warning = useAppStore((s) => s.accountWarning)
   const profile = useAppStore((s) => s.accountProfile)
   const user = username()
+  if (!available) return null
   const connected = Boolean(user) && warning !== 'Sign in again'
-  const activeRef = useRef(true)
+  return (
+    <button
+      type="button"
+      className="cloud-card cloud-account-link"
+      onClick={() => navigate('account')}
+    >
+      <Cloud size={18} aria-hidden="true" />
+      <span className="min-w-0 flex-1 break-words">
+        {connected ? (
+          <>
+            Koel Cloud ·{' '}
+            {warning === 'Offline' ? (
+              'Offline'
+            ) : (
+              <>
+                Connected · <bdi>{accountLabel(user, profile)}</bdi>
+              </>
+            )}
+          </>
+        ) : (
+          'Koel Cloud · Sign in'
+        )}
+      </span>
+      <ChevronRight size={16} aria-hidden="true" />
+    </button>
+  )
+}
 
-  const refresh = useCallback(async () => {
-    if (!available || !connected) return
-    const savedHost = localStorage.getItem('account-host')
-    let status: AccountHostStatus | null = null
-    try {
-      status = await rpc<AccountHostStatus>('status')
-    } catch (e) {
-      if (!activeRef.current) return
-      if (savedHost) setError(String(e))
-      return
-    }
-    if (!activeRef.current) return
-    const hostEndpoint = status?.hostEndpoint || savedHost
-    if (status?.hostEndpoint) {
-      localStorage.setItem('account-host', status.hostEndpoint)
-    }
-    setApprovedClients(status?.approvedClients ?? [])
-    setCloudRunning(Boolean(status?.cloudRunning))
-    if (!hostEndpoint) {
-      setRequests([])
-      setError('')
-      return
-    }
-    try {
-      const [pendingResult, listResult] = await Promise.all([
-        rpc<{ requests?: Pending[] }>('pending'),
-        rpc<{ devices?: Device[] }>('list').catch(() => null),
-      ])
-      if (!activeRef.current) return
-      setRequests(pendingResult.requests ?? [])
-      if (listResult?.devices) setDirectory(listResult.devices)
-      setError('')
-    } catch (e) {
-      if (activeRef.current) setError(String(e))
-    }
-  }, [available, connected])
+export function AccountHostDevices() {
+  const available = useAppStore((s) => s.platformCapabilities?.accountDev)
+  const signedIn = Boolean(username())
+  const [devices, setDevices] = useState<Device[]>([])
+  const [paths, setPaths] = useState('')
+  const [offline, setOffline] = useState(false)
 
   useEffect(() => {
-    activeRef.current = true
-    if (!available || !connected) return
+    if (!available || !signedIn) return
+    let current = true
+    let timer: number
+    async function refresh() {
+      try {
+        const [status, list] = await Promise.all([
+          rpc<AccountHostStatus>('status'),
+          rpc<{ devices?: Device[] }>('list'),
+        ])
+        if (!current) return
+        setPaths(
+          [status.cloudDirect && 'Local network', status.cloudRelay && 'Koelony relay']
+            .filter(Boolean)
+            .join(' · '),
+        )
+        setOffline(status.warning === 'Offline')
+        const clients = new Set(
+          status.approvedClients
+            ?.filter((device) => device.validated)
+            .map((device) => device.endpoint),
+        )
+        setDevices(
+          list.devices?.filter((device) => clients.has(device.endpoint) && !device.revoked) ?? [],
+        )
+      } catch {
+        if (current) {
+          setOffline(true)
+          setPaths('')
+          setDevices([])
+        }
+      } finally {
+        if (current) timer = window.setTimeout(() => void refresh(), 3500)
+      }
+    }
     void refresh()
-    const timer = setInterval(() => void refresh(), 5000)
     return () => {
-      activeRef.current = false
-      clearInterval(timer)
+      current = false
+      window.clearTimeout(timer)
     }
-  }, [available, connected, user, refresh])
+  }, [available, signedIn])
 
-  if (!available) return null
-
-  const directoryByEndpoint = new Map(directory.map((device) => [device.endpoint, device]))
-
-  async function decide(action: string, id: string) {
-    setBusy(true)
-    setError('')
-    try {
-      await rpc(action, {
-        id,
-        relay: accountRelayUrl(),
-      })
-      setRequests((rows) => rows.filter((row) => row.id !== id))
-      await refresh()
-    } catch (e) {
-      setError(String(e))
-    } finally {
-      if (activeRef.current) setBusy(false)
-    }
-  }
-
-  async function revoke(label: string, endpoint: string) {
-    if (!window.confirm('Revoke ' + label + '?')) return
-    setBusy(true)
-    setError('')
-    try {
-      await rpc('revoke', { endpoint })
-      await refresh()
-    } catch (e) {
-      setError(String(e))
-    } finally {
-      if (activeRef.current) setBusy(false)
-    }
-  }
+  if (!available || !signedIn) return null
 
   return (
-    <section aria-label="Koel Cloud" className="account-relay space-y-3">
-      <button
-        type="button"
-        className="cloud-card cloud-account-link"
-        onClick={() => navigate('account')}
-      >
-        <Cloud size={18} aria-hidden="true" />
-        <span className="min-w-0 flex-1 break-words">
-          {connected ? (
-            <>
-              Connected · <bdi>{accountLabel(user, profile)}</bdi>
-            </>
-          ) : (
-            'Koel Cloud · Sign in'
-          )}
-        </span>
-        <ChevronRight size={16} aria-hidden="true" />
-      </button>
-      {((connected && (requests.length > 0 || approvedClients.length > 0)) || error) && (
-        <Group flush>
-          {connected &&
-            requests.map((r) => {
-              const device = directoryByEndpoint.get(r.client)
-              return (
-                <Row
-                  key={r.id}
-                  label={device?.name ? `Pairing request · ${device.name}` : 'Pairing request'}
-                  help={
-                    device ? (
-                      <span>
-                        {formatPlatform(device.platform, device.role)} ·{' '}
-                        <code className="break-all" title={r.client}>
-                          {r.client.slice(0, 12)}
-                        </code>
-                      </span>
-                    ) : (
-                      <code className="break-all">{r.client}</code>
-                    )
-                  }
-                >
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    disabled={busy}
-                    onClick={() => void decide('approve', r.id)}
-                  >
-                    Approve
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    disabled={busy}
-                    onClick={() => void decide('deny', r.id)}
-                  >
-                    Deny
-                  </button>
-                </Row>
-              )
-            })}
-          {connected &&
-            approvedClients.map((client) => {
-              const device = directoryByEndpoint.get(client.endpoint)
-              const label = device?.name || 'Paired device'
-              const stateLabel = client.validated
-                ? cloudRunning
-                  ? 'Approved via Koel Cloud · Active'
-                  : 'Approved via Koel Cloud'
-                : 'Approved via Koel Cloud · Validating…'
-              return (
-                <Row
-                  key={client.endpoint}
-                  label={label}
-                  help={
-                    <span className="flex flex-wrap items-center gap-x-1.5">
-                      <span>{formatPlatform(device?.platform, device?.role ?? 'client')}</span>
-                      <span>·</span>
-                      <code title={client.endpoint}>{client.endpoint.slice(0, 12)}</code>
-                      <span>·</span>
-                      <span>{stateLabel}</span>
-                    </span>
-                  }
-                >
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    disabled={busy}
-                    onClick={() => void revoke(label, client.endpoint)}
-                  >
-                    Revoke
-                  </button>
-                </Row>
-              )
-            })}
-          {error && (
-            <Row>
-              <p role="status">{error}</p>
-            </Row>
-          )}
-        </Group>
-      )}
-    </section>
+    <Group label="Koel Cloud">
+      <Row help={offline ? 'Offline' : paths || 'Waiting for devices to connect'} />
+      {devices.map((device) => (
+        <Row key={device.endpoint} label={device.name} help="Account device" />
+      ))}
+    </Group>
   )
 }

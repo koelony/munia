@@ -139,22 +139,34 @@ export function KoelCloudStep({
               Signed in as <bdi>{relay.label}</bdi>
             </p>
           )}
-          <div className="cloud-card px-4 py-3">
-            <label htmlFor={nameId} className="block text-[13px] font-medium">
-              This device’s name
-            </label>
-            <input
-              id={nameId}
-              className="field mt-2 w-full"
-              value={relay.name}
-              maxLength={80}
-              disabled={relay.busy || applying}
-              onChange={(event) => relay.setName(event.target.value)}
-            />
-            {!relay.validName && (
-              <p className="mt-1 text-[12px] text-error">Enter a shorter device name.</p>
-            )}
-          </div>
+          {!relay.registered && (
+            <div className="cloud-card px-4 py-3">
+              <label htmlFor={nameId} className="block text-[13px] font-medium">
+                This device’s name
+              </label>
+              <input
+                id={nameId}
+                className="field mt-2 w-full"
+                value={relay.name}
+                maxLength={80}
+                disabled={relay.busy || applying}
+                onChange={(event) => relay.setName(event.target.value)}
+              />
+              {!relay.validName && (
+                <p className="mt-1 text-[12px] text-error">Enter a shorter device name.</p>
+              )}
+            </div>
+          )}
+          {!relay.registered && !relay.mock && relay.hosts.length === 0 && (
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={relay.busy || !relay.validName}
+              onClick={relay.register}
+            >
+              Register this device
+            </button>
+          )}
           <RelayHostPicker
             relay={relay}
             selected={selected}
