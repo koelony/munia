@@ -26,7 +26,6 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import android.view.accessibility.AccessibilityWindowInfo
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -41,7 +40,6 @@ import kotlin.math.roundToInt
  * Gboard or any other active keyboard with zero IME switching and zero keyboard dismissal.
  */
 class MuniaFloatingService : AccessibilityService() {
-    private enum class DeliveryOutcome { INSERTED, COPIED, PASSWORD_BLOCKED, EMPTY }
     private enum class NoticeAction { DISMISS, REQUEST_MIC, OPEN_SETTINGS }
 
     private val stateMachine = FloatingBubbleStateMachine(FloatingBubbleState.HIDDEN)
@@ -61,10 +59,10 @@ class MuniaFloatingService : AccessibilityService() {
     private var stopAt = 0L
     private var recordedMs = 0L
     private var insertedAny = false
-    private var copiedAny = false
-    private var passwordBlockedAny = false
+    private val pendingParts = mutableListOf<String>()
+    private var destination: BubbleDestination<AccessibilityNodeInfo>? = null
 
-    private var lastEditableNode: AccessibilityNodeInfo? = null
+    private var editableFocused = false
     private var focusedIsPassword = false
 
     private var dockedEdge = BubbleEdge.RIGHT
@@ -88,7 +86,7 @@ class MuniaFloatingService : AccessibilityService() {
     private var noticeAction = NoticeAction.DISMISS
 
     private var prefsRegistered = false
-    private var pendingClipboardRestore: Runnable? = null
+    private var copyButton: TextView? = null
 
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == FloatingBubbleContract.KEY_ENABLED || key == null) {
@@ -107,16 +105,16 @@ class MuniaFloatingService : AccessibilityService() {
     private val hideRunnable = Runnable {
         val node = findFocusedInputNode()
         if (node != null && node.isEditable && !isNodePassword(node)) {
-            lastEditableNode = node
+            editableFocused = true
             focusedIsPassword = false
             return@Runnable
         }
         if (node != null && isNodePassword(node)) {
             focusedIsPassword = true
-            lastEditableNode = null
+            editableFocused = false
         } else {
             focusedIsPassword = false
-            if (!stateMachine.isBusy) lastEditableNode = null
+            if (!stateMachine.isBusy) editableFocused = false
         }
         if (!stateMachine.isBusy) {
             hideOverlay(force = false)
@@ -126,7 +124,7 @@ class MuniaFloatingService : AccessibilityService() {
     private val noticeDismissRunnable = Runnable {
         if (stateMachine.dismissNotice()) {
             noticeAction = NoticeAction.DISMISS
-            if (!isBubbleEnabled() || focusedIsPassword || lastEditableNode == null) {
+            if (!isBubbleEnabled() || focusedIsPassword || !editableFocused) {
                 hideOverlay(force = false)
             } else {
                 renderOverlay()
@@ -172,7 +170,7 @@ class MuniaFloatingService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         if (event.eventType in TRACKED_EVENT_TYPES) {
-            refreshFocusAndVisibility(event)
+            refreshFocusAndVisibility()
         }
     }
 
@@ -205,8 +203,6 @@ class MuniaFloatingService : AccessibilityService() {
         main.removeCallbacks(hideRunnable)
         main.removeCallbacks(noticeDismissRunnable)
         main.removeCallbacks(tickRunnable)
-        pendingClipboardRestore?.let(main::removeCallbacks)
-        pendingClipboardRestore = null
         snapAnimator?.cancel()
         snapAnimator = null
         cancelActiveSession(resetToIdle = false)
@@ -218,7 +214,7 @@ class MuniaFloatingService : AccessibilityService() {
             runCatching { prefs.unregisterOnSharedPreferenceChangeListener(prefsListener) }
             prefsRegistered = false
         }
-        lastEditableNode = null
+        editableFocused = false
         focusedIsPassword = false
         stateMachine.hide(force = true)
     }
@@ -229,19 +225,23 @@ class MuniaFloatingService : AccessibilityService() {
     private fun themedContext(): Context =
         ContextThemeWrapper(withVoiceAppearance(), R.style.Theme_Munia)
 
-    private fun refreshFocusAndVisibility(event: AccessibilityEvent? = null) {
+    private fun refreshFocusAndVisibility() {
         if (!isBubbleEnabled()) {
             main.removeCallbacks(hideRunnable)
             if (!stateMachine.isBusy) hideOverlay(force = false)
             return
         }
 
-        val focused = findFocusedInputNode() ?: event?.source?.takeIf { it.isFocused && isCandidateInputNode(it) }
+        val focused = findFocusedInputNode()
+        destination?.accepts(focused?.fieldIdentity())
+        editableFocused = focused?.fieldIdentity() != null
+        focusedIsPassword = focused?.let(::isNodePassword) == true
+        if (stateMachine.state == FloatingBubbleState.RESULT_PENDING) return
         if (focused != null) {
             if (isNodePassword(focused)) {
                 main.removeCallbacks(hideRunnable)
                 focusedIsPassword = true
-                lastEditableNode = null
+                editableFocused = false
                 if (!stateMachine.isBusy && stateMachine.state != FloatingBubbleState.ERROR) {
                     hideOverlay(force = false)
                 }
@@ -250,7 +250,7 @@ class MuniaFloatingService : AccessibilityService() {
             if (focused.isEditable) {
                 main.removeCallbacks(hideRunnable)
                 focusedIsPassword = false
-                lastEditableNode = focused
+                editableFocused = true
                 if (stateMachine.show() || !overlayAttached) {
                     renderOverlay()
                 }
@@ -259,7 +259,7 @@ class MuniaFloatingService : AccessibilityService() {
         }
 
         if (!stateMachine.isBusy && stateMachine.state != FloatingBubbleState.ERROR &&
-            stateMachine.state != FloatingBubbleState.RESULT_COPIED
+            stateMachine.state != FloatingBubbleState.RESULT_PENDING
         ) {
             main.removeCallbacks(hideRunnable)
             main.postDelayed(hideRunnable, HIDE_DEBOUNCE_MS)
@@ -267,28 +267,16 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun findFocusedInputNode(): AccessibilityNodeInfo? {
-        val direct = runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
-        if (direct != null && isCandidateInputNode(direct)) return direct
-
-        val interactiveWindows = runCatching { windows }.getOrNull().orEmpty()
-        val appWindows = interactiveWindows
-            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-            .sortedByDescending { it.isFocused }
-        for (window in appWindows) {
-            val root = runCatching { window.root }.getOrNull() ?: continue
-            val focused = runCatching { root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
-            if (focused != null && isCandidateInputNode(focused)) return focused
+        val root = rootInActiveWindow ?: return null
+        return root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf {
+            it.windowId == root.windowId && it.refresh() && it.isFocused
         }
-
-        val activeRoot = runCatching { rootInActiveWindow }.getOrNull()
-        val fallback = runCatching { activeRoot?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
-        if (fallback != null && isCandidateInputNode(fallback)) return fallback
-
-        return direct ?: fallback
     }
 
-    private fun isCandidateInputNode(node: AccessibilityNodeInfo): Boolean =
-        node.isEditable || isNodePassword(node)
+    private fun AccessibilityNodeInfo.fieldIdentity(): BubbleField<AccessibilityNodeInfo>? {
+        if (!isFocused || !isEditable || isNodePassword(this)) return null
+        return BubbleField(windowId, packageName?.toString() ?: return null, this)
+    }
 
     private fun isNodePassword(node: AccessibilityNodeInfo): Boolean =
         FloatingTextInsertion.isPasswordField(node.isPassword, node.inputType)
@@ -300,14 +288,14 @@ class MuniaFloatingService : AccessibilityService() {
         val currentFocused = findFocusedInputNode()
         if (currentFocused != null && isNodePassword(currentFocused)) {
             focusedIsPassword = true
-            lastEditableNode = null
+            editableFocused = false
             MuniaLog.i("Floating bubble blocked: password field")
             showTransientError(getString(R.string.floating_bubble_password_blocked))
             return
         }
         if (currentFocused != null && currentFocused.isEditable) {
             focusedIsPassword = false
-            lastEditableNode = currentFocused
+            editableFocused = true
         }
 
         if (!canRecord()) {
@@ -334,6 +322,8 @@ class MuniaFloatingService : AccessibilityService() {
             return
         }
 
+        val field = currentFocused?.fieldIdentity() ?: return
+        destination = BubbleDestination(field)
         startRecordingWithForegroundService(relay)
     }
 
@@ -357,6 +347,7 @@ class MuniaFloatingService : AccessibilityService() {
                 return@ensureStarted
             }
             if (!ready) {
+                destination = null
                 MuniaLog.i("Floating bubble: mic foreground service failed to start")
                 showTransientError(
                     if (!canRecord()) getString(R.string.floating_bubble_mic_required)
@@ -372,8 +363,7 @@ class MuniaFloatingService : AccessibilityService() {
     private fun beginCapture(token: Int, relay: RelayDevice?) {
         val activeCapture = capture ?: Capture(this).also { capture = it }
         insertedAny = false
-        copiedAny = false
-        passwordBlockedAny = false
+        pendingParts.clear()
         recordedMs = 0L
 
         val onStarted: (Long, Int) -> Unit = { started, limitSeconds ->
@@ -473,6 +463,8 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun cancelActiveSession(resetToIdle: Boolean) {
+        destination = null
+        clearPendingResult()
         job++
         startingFgs = false
         main.removeCallbacks(tickRunnable)
@@ -485,7 +477,7 @@ class MuniaFloatingService : AccessibilityService() {
         if (resetToIdle) {
             stateMachine.cancel()
             noticeAction = NoticeAction.DISMISS
-            if (isBubbleEnabled() && !focusedIsPassword && lastEditableNode != null) {
+            if (isBubbleEnabled() && !focusedIsPassword && editableFocused) {
                 renderOverlay()
             } else {
                 hideOverlay(force = false)
@@ -520,49 +512,35 @@ class MuniaFloatingService : AccessibilityService() {
             gaps.firstOrNull { it.second == RelayFailure.NOT_APPROVED }?.let {
                 rememberRelayCheck(device, RelayCheck(it.second, ""))
             }
-            val outcome = if (text.isNotBlank()) deliverTranscript(text) else DeliveryOutcome.EMPTY
-            when (outcome) {
-                DeliveryOutcome.INSERTED -> insertedAny = true
-                DeliveryOutcome.COPIED -> copiedAny = true
-                DeliveryOutcome.PASSWORD_BLOCKED -> passwordBlockedAny = true
-                DeliveryOutcome.EMPTY -> Unit
+            if (text.isNotBlank()) {
+                if (pendingParts.isEmpty() && deliverTranscript(text)) insertedAny = true
+                else pendingParts.add(text)
             }
-            MuniaLog.i("Floating dictation commit: ${text.length} chars, gaps=${gaps.size}, last=$last, outcome=$outcome")
-
             if (!last) {
-                detailLabel?.text = when (outcome) {
-                    DeliveryOutcome.INSERTED -> getString(R.string.relay_part_inserted)
-                    DeliveryOutcome.COPIED -> getString(R.string.floating_bubble_copied)
-                    DeliveryOutcome.PASSWORD_BLOCKED -> getString(R.string.floating_bubble_password_blocked)
-                    DeliveryOutcome.EMPTY -> getString(R.string.floating_bubble_recording)
-                }
+                detailLabel?.text = getString(R.string.floating_bubble_recording)
                 redockOverlay()
                 return
             }
 
             sending = false
             dictation = null
+            destination = null
             when {
-                passwordBlockedAny -> {
-                    showTransientError(getString(R.string.floating_bubble_password_blocked))
+                pendingParts.isNotEmpty() -> {
+                    stateMachine.finishPending()
+                    renderOverlay()
                 }
-                !insertedAny && !copiedAny && gaps.isNotEmpty() -> {
+                !insertedAny && gaps.isNotEmpty() -> {
                     val failure = gaps.first().second
                     showTransientError(
                         failure.title(),
                         action = if (failure == RelayFailure.NOT_APPROVED) NoticeAction.OPEN_SETTINGS else NoticeAction.DISMISS,
                     )
                 }
-                copiedAny -> {
-                    stateMachine.finishCopied(getString(R.string.floating_bubble_copied))
-                    noticeAction = NoticeAction.DISMISS
-                    renderOverlay()
-                    scheduleNoticeDismiss(COPIED_NOTICE_MS)
-                }
                 insertedAny -> {
                     stateMachine.finishInserted()
                     noticeAction = NoticeAction.DISMISS
-                    if (focusedIsPassword || lastEditableNode == null) {
+                    if (focusedIsPassword || !editableFocused) {
                         hideOverlay(force = false)
                     } else {
                         renderOverlay()
@@ -580,92 +558,15 @@ class MuniaFloatingService : AccessibilityService() {
         if (setup.relay == device) setup.relayCheck = check
     }
 
-    /**
-     * Resolves the active focused field, plans safe cursor-aware insertion through
-     * [FloatingTextInsertion], executes `ACTION_SET_TEXT` + `ACTION_SET_SELECTION`, and falls back
-     * to `ACTION_PASTE` (with clipboard restore) or `CLIPBOARD_ONLY` while strictly refusing
-     * password fields.
-     */
-    private fun deliverTranscript(transcript: String): DeliveryOutcome {
-        val liveNode = findFocusedInputNode()
-        val node = when {
-            liveNode != null -> {
-                liveNode.refresh()
-                if (isNodePassword(liveNode)) {
-                    focusedIsPassword = true
-                    lastEditableNode = null
-                } else if (liveNode.isEditable) {
-                    focusedIsPassword = false
-                    lastEditableNode = liveNode
-                }
-                liveNode
-            }
-            focusedIsPassword -> null
-            else -> lastEditableNode?.takeIf { runCatching { it.refresh() }.getOrDefault(false) && it.isEditable }
-        }
-
-        val target = when {
-            node != null -> node.toInsertionTarget()
-            focusedIsPassword -> InsertionTarget(isEditable = true, isPassword = true)
-            else -> null
-        }
-
-        val plan = FloatingTextInsertion.plan(target, transcript)
-        if (!plan.allowed) {
-            return when (plan.refusalReason) {
-                InsertionRefusalReason.PASSWORD_FIELD -> {
-                    MuniaLog.i("Floating insert refused: password")
-                    DeliveryOutcome.PASSWORD_BLOCKED
-                }
-                InsertionRefusalReason.EMPTY_TRANSCRIPT, null -> DeliveryOutcome.EMPTY
-            }
-        }
-
-        var strategy = plan.strategy
-        val supportsPaste = target?.supportsPaste == true
-
-        if (strategy == InsertionStrategy.SET_TEXT && node != null) {
-            if (performSetText(node, plan.fullText, plan.cursorPosition)) {
-                MuniaLog.i("Floating insert ok: strategy=SET_TEXT chars=${plan.clipboardText.length} cursor=${plan.cursorPosition}")
-                return DeliveryOutcome.INSERTED
-            }
-            MuniaLog.i("Floating insert SET_TEXT failed; falling back")
-            strategy = FloatingTextInsertion.fallbackAfterFailure(InsertionStrategy.SET_TEXT, supportsPaste)
-        }
-
-        if (strategy == InsertionStrategy.PASTE_FALLBACK && node != null) {
-            if (performPasteFallback(node, plan.pasteText)) {
-                MuniaLog.i("Floating insert ok: strategy=PASTE_FALLBACK chars=${plan.pasteText.length}")
-                return DeliveryOutcome.INSERTED
-            }
-            MuniaLog.i("Floating insert PASTE_FALLBACK failed; copying to clipboard")
-            strategy = FloatingTextInsertion.fallbackAfterFailure(InsertionStrategy.PASTE_FALLBACK, supportsPaste = false)
-        }
-
-        if (strategy == InsertionStrategy.CLIPBOARD_ONLY) {
-            copyToClipboard(plan.clipboardText)
-            MuniaLog.i("Floating insert fallback: strategy=CLIPBOARD_ONLY chars=${plan.clipboardText.length}")
-            return DeliveryOutcome.COPIED
-        }
-
-        return DeliveryOutcome.EMPTY
-    }
-
-    private fun AccessibilityNodeInfo.toInsertionTarget(): InsertionTarget {
-        val actions = actionList
-        val supportsSetText = actions.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }
-        val supportsPaste = actions.any { it.id == AccessibilityNodeInfo.ACTION_PASTE }
-        return InsertionTarget(
-            text = text?.toString().orEmpty(),
-            isShowingHintText = isShowingHintText,
-            selectionStart = textSelectionStart,
-            selectionEnd = textSelectionEnd,
-            isEditable = isEditable,
-            isPassword = isPassword,
-            inputType = inputType,
-            supportsSetText = supportsSetText,
-            supportsPaste = supportsPaste,
+    private fun deliverTranscript(transcript: String): Boolean {
+        val node = findFocusedInputNode()
+        if (destination?.accepts(node?.fieldIdentity()) != true || node == null) return false
+        if (node.actionList.none { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }) return false
+        val result = FloatingTextInsertion.splice(
+            node.text?.toString().orEmpty(), node.textSelectionStart, node.textSelectionEnd,
+            transcript, node.isShowingHintText,
         )
+        return performSetText(node, result.fullText, result.cursorPosition)
     }
 
     private fun performSetText(node: AccessibilityNodeInfo, fullText: String, cursorPosition: Int): Boolean {
@@ -687,47 +588,23 @@ class MuniaFloatingService : AccessibilityService() {
         return true
     }
 
-    private fun performPasteFallback(node: AccessibilityNodeInfo, pasteText: String): Boolean {
-        val clipboard = getSystemService(ClipboardManager::class.java) ?: return false
-        pendingClipboardRestore?.let(main::removeCallbacks)
-        pendingClipboardRestore = null
-        val previous = runCatching { clipboard.primaryClip }.getOrNull()
-        val copied = runCatching {
-            clipboard.setPrimaryClip(ClipData.newPlainText(CLIP_LABEL, pasteText))
-            true
-        }.getOrDefault(false)
-        if (!copied) return false
-
-        val pasted = runCatching { node.performAction(AccessibilityNodeInfo.ACTION_PASTE) }.getOrDefault(false)
-        if (!pasted) return false
-
-        val restore = Runnable {
-            pendingClipboardRestore = null
-            runCatching {
-                val current = clipboard.primaryClip
-                val matchesTemp = current != null && current.itemCount > 0 &&
-                    current.getItemAt(0).text?.toString() == pasteText
-                if (matchesTemp) {
-                    if (previous != null) clipboard.setPrimaryClip(previous)
-                    else clipboard.clearPrimaryClip()
-                }
-            }
-        }
-        pendingClipboardRestore = restore
-        main.postDelayed(restore, CLIPBOARD_RESTORE_DELAY_MS)
-        return true
+    private fun clearPendingResult() {
+        pendingParts.clear()
+        statusLabel?.text = ""
     }
 
-    private fun copyToClipboard(text: String) {
+    private fun copyPendingResult() {
+        if (stateMachine.state != FloatingBubbleState.RESULT_PENDING || pendingParts.isEmpty()) return
         val clipboard = getSystemService(ClipboardManager::class.java) ?: return
-        pendingClipboardRestore?.let(main::removeCallbacks)
-        pendingClipboardRestore = null
-        runCatching {
-            clipboard.setPrimaryClip(ClipData.newPlainText(CLIP_LABEL, text))
+        val clip = ClipData.newPlainText("Munia", stitch(pendingParts))
+        clip.description.extras = android.os.PersistableBundle().apply {
+            putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
         }
+        if (runCatching { clipboard.setPrimaryClip(clip) }.isSuccess) onNoticeTapped()
     }
 
     private fun showTransientError(message: String, action: NoticeAction = NoticeAction.DISMISS) {
+        destination = null
         main.removeCallbacks(noticeDismissRunnable)
         if (!stateMachine.isVisible) stateMachine.show()
         stateMachine.fail(message)
@@ -742,11 +619,12 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun onNoticeTapped() {
+        clearPendingResult()
         val action = noticeAction
         main.removeCallbacks(noticeDismissRunnable)
         noticeAction = NoticeAction.DISMISS
         if (stateMachine.dismissNotice()) {
-            if (isBubbleEnabled() && !focusedIsPassword && lastEditableNode != null) renderOverlay()
+            if (isBubbleEnabled() && !focusedIsPassword && editableFocused) renderOverlay()
             else hideOverlay(force = false)
         }
         when (action) {
@@ -886,6 +764,11 @@ class MuniaFloatingService : AccessibilityService() {
             setOnClickListener { stopRecording() }
         }
 
+        val copy = ui.label(getString(android.R.string.copy), 14f, colors.ink, strong = true).apply {
+            setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8))
+            setOnClickListener { copyPendingResult() }
+        }
+        copyButton = copy
         val primaryRow = ui.row().apply {
             addView(dot, LinearLayout.LayoutParams(ui.dp(10), ui.dp(10)).apply { marginEnd = ui.dp(6) })
             addView(spinner, LinearLayout.LayoutParams(ui.dp(18), ui.dp(18)).apply { marginEnd = ui.dp(8) })
@@ -894,6 +777,7 @@ class MuniaFloatingService : AccessibilityService() {
             addView(meter, LinearLayout.LayoutParams(ui.dp(60), ui.dp(22)).apply { marginEnd = ui.dp(8) })
             addView(status, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = ui.dp(8) })
             addView(cancel, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = ui.dp(6) })
+            addView(copy, LinearLayout.LayoutParams(-2, -2))
             addView(stop, LinearLayout.LayoutParams(-2, -2))
         }
 
@@ -905,7 +789,7 @@ class MuniaFloatingService : AccessibilityService() {
             addView(detail, LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.dp(4) })
             isClickable = true
             setOnClickListener {
-                if (stateMachine.state == FloatingBubbleState.RESULT_COPIED ||
+                if (stateMachine.state == FloatingBubbleState.RESULT_PENDING ||
                     stateMachine.state == FloatingBubbleState.ERROR
                 ) {
                     onNoticeTapped()
@@ -953,6 +837,7 @@ class MuniaFloatingService : AccessibilityService() {
         compactBubble?.visibility = if (state == FloatingBubbleState.IDLE) View.VISIBLE else View.GONE
         expandedPill?.visibility = if (stateMachine.isExpanded) View.VISIBLE else View.GONE
 
+        copyButton?.visibility = if (state == FloatingBubbleState.RESULT_PENDING) View.VISIBLE else View.GONE
         when (state) {
             FloatingBubbleState.RECORDING -> {
                 recordingDot?.visibility = View.VISIBLE
@@ -984,7 +869,7 @@ class MuniaFloatingService : AccessibilityService() {
                 stopButton?.visibility = View.GONE
                 detailLabel?.visibility = View.GONE
             }
-            FloatingBubbleState.RESULT_COPIED -> {
+            FloatingBubbleState.RESULT_PENDING -> {
                 recordingDot?.visibility = View.GONE
                 processingSpinner?.visibility = View.GONE
                 noticeIcon?.visibility = View.VISIBLE
@@ -992,7 +877,7 @@ class MuniaFloatingService : AccessibilityService() {
                 levelMeter?.visibility = View.GONE
                 statusLabel?.visibility = View.VISIBLE
                 statusLabel?.setTextColor(colors.success)
-                statusLabel?.text = stateMachine.statusMessage ?: getString(R.string.floating_bubble_copied)
+                statusLabel?.text = stitch(pendingParts)
                 cancelButton?.visibility = View.GONE
                 stopButton?.visibility = View.GONE
                 detailLabel?.visibility = View.GONE
@@ -1210,11 +1095,8 @@ class MuniaFloatingService : AccessibilityService() {
         private const val DEFAULT_VERTICAL_FRACTION = 0.42f
         private const val UNSET_Y = -1
         private const val HIDE_DEBOUNCE_MS = 350L
-        private const val COPIED_NOTICE_MS = 2_800L
         private const val ERROR_NOTICE_MS = 3_500L
-        private const val CLIPBOARD_RESTORE_DELAY_MS = 350L
         private const val SNAP_ANIMATION_MS = 180L
-        private const val CLIP_LABEL = "Munia"
         private val TRACKED_EVENT_TYPES = setOf(
             AccessibilityEvent.TYPE_VIEW_FOCUSED,
             AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED,
