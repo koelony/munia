@@ -5,6 +5,8 @@
     "polishModel": "润色模型",
     "modelsRunOn": "模型运行位置",
     "modelsRunOnHelp": "适用于语音识别、润色和搜索。",
+    "manageInRelay": "在 Relay 中管理设备",
+    "connectInRelay": "在 Relay 中连接设备",
     "thisDevice": "此设备",
     "hostLocked": "此设备正在作为主机。关闭托管后即可更改模型。",
     "openRelay": "打开中继",

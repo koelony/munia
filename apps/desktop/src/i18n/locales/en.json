@@ -5,6 +5,8 @@
     "polishModel": "Polish model",
     "modelsRunOn": "Models run on",
     "modelsRunOnHelp": "Used for Speech, Polish and Search.",
+    "manageInRelay": "Manage devices in Relay",
+    "connectInRelay": "Connect a device in Relay",
     "thisDevice": "This device",
     "hostLocked": "This device is a host. Turn off hosting to change its models.",
     "openRelay": "Open Relay",

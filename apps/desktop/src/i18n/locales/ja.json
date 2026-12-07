@@ -5,6 +5,8 @@
     "polishModel": "推敲モデル",
     "modelsRunOn": "モデルの実行先",
     "modelsRunOnHelp": "音声認識、文章の推敲、検索に使用します。",
+    "manageInRelay": "Relay でデバイスを管理",
+    "connectInRelay": "Relay でデバイスを接続",
     "thisDevice": "このデバイス",
     "hostLocked": "このデバイスはホストです。モデルを変更するにはホスト機能をオフにしてください。",
     "openRelay": "リレーを開く",

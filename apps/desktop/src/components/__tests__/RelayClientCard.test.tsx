@@ -183,6 +183,10 @@ it('can choose a directly paired host from Speech while signed out', async () =>
   const picker = await screen.findByRole('combobox', { name: 'Models run on' })
   expect(picker).toHaveValue('this-device')
   expect(screen.getByRole('option', { name: 'Workstation' })).toBeVisible()
+  expect(screen.getByRole('link', { name: 'Manage devices in Relay' })).toHaveAttribute(
+    'href',
+    '#/relay',
+  )
   expect(screen.queryByText('Relay Host · Workstation')).toBeNull()
   fireEvent.change(picker, { target: { value: 'local' } })
   await waitFor(() =>
@@ -190,14 +194,63 @@ it('can choose a directly paired host from Speech while signed out', async () =>
   )
 })
 
-it('hides the picker when signed out without a paired host', async () => {
+it.each([SttPane, LlmPane, SearchPane])(
+  'links to Relay when signed out with only this device',
+  async (Pane) => {
+    enableRelayDev()
+    window.location.hash = '#/settings'
+    vi.mocked(invoke).mockImplementation(async (cmd) =>
+      cmd === 'relay_status' ? { running: false } : null,
+    )
+    render(<Pane />)
+    const picker = await screen.findByRole('combobox', { name: 'Models run on' })
+    expect(within(picker).getAllByRole('option')).toHaveLength(1)
+    expect(picker).toHaveValue('this-device')
+    const link = screen.getByRole('link', { name: 'Connect a device in Relay' })
+    expect(link.parentElement).toHaveTextContent(
+      'Used for Speech, Polish and Search. Connect a device in Relay',
+    )
+    fireEvent.click(link)
+    await waitFor(() => expect(window.location.hash).toBe('#/relay'))
+  },
+)
+
+it('uses the manage link when an account host is in the picker', async () => {
   enableRelayDev()
-  vi.mocked(invoke).mockImplementation(async (cmd) =>
-    cmd === 'relay_status' ? { running: false } : null,
-  )
+  localStorage.setItem('account-user', 'demo')
+  vi.mocked(invoke).mockImplementation(async (cmd) => {
+    if (cmd === 'relay_status') return { running: false }
+    if (cmd === 'relay_client_status') return baseStatus({ registered: true })
+    if (cmd === 'cloud_account') {
+      return {
+        devices: [
+          {
+            endpoint: HOST_ID,
+            name: 'Workstation',
+            role: 'host',
+            seen: Date.now() / 1000,
+            speechReady: true,
+          },
+        ],
+      }
+    }
+    return null
+  })
   render(<SttPane />)
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith('relay_status'))
+  const picker = await screen.findByRole('combobox', { name: 'Models run on' })
+  expect(await within(picker).findByRole('option', { name: 'Workstation' })).toBeVisible()
+  expect(screen.queryByRole('link', { name: 'Connect a device in Relay' })).toBeNull()
+  fireEvent.click(screen.getByRole('link', { name: 'Manage devices in Relay' }))
+  await waitFor(() => expect(window.location.hash).toBe('#/relay'))
+})
+
+it('hides the picker and links when Relay is unavailable', () => {
+  enableRelayDev()
+  const capabilities = useAppStore.getState().platformCapabilities!
+  useAppStore.setState({ platformCapabilities: { ...capabilities, relayDev: false } })
+  render(<SttPane />)
   expect(screen.queryByRole('combobox', { name: 'Models run on' })).toBeNull()
+  expect(screen.queryByRole('link', { name: /device.*in Relay/ })).toBeNull()
   expect(screen.getByRole('combobox', { name: 'Spoken language' })).toBeEnabled()
 })
 
@@ -219,6 +272,7 @@ it.each([
   render(<Pane />)
   expect(await screen.findByText(name)).toBeVisible()
   expect(screen.queryByRole('combobox', { name: 'Models run on' })).toBeNull()
+  expect(screen.queryByRole('link', { name: /device.*in Relay/ })).toBeNull()
   expect(screen.queryByRole('combobox', { name: 'Spoken language' })).toBeNull()
   expect(screen.getByRole('button', { name: 'Open Relay' })).toBeVisible()
 })

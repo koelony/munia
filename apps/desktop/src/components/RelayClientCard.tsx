@@ -142,12 +142,13 @@ export function RelayClientCard({
     }
   }
 
-  if (!signedIn && !direct) return null
+  if (!compact && !signedIn && !direct) return null
   const selected = remote && active.base_url !== 'lan' ? active.model : null
   if (compact) {
     const cloudOffline = offline || warning === 'Offline'
     const shown = pending ?? (active.id === direct?.id ? 'local' : (selected ?? 'this-device'))
     const fallback = selected && !hosts.some((host) => host.endpoint === selected)
+    const hasAnotherDevice = direct || fallback || (signedIn && hosts.length > 0)
     const online =
       remoteModels &&
       !remoteModels.offline &&
@@ -161,7 +162,14 @@ export function RelayClientCard({
       <Group>
         <Row
           label={t('deviceRows.modelsRunOn')}
-          help={t('deviceRows.modelsRunOnHelp')}
+          help={
+            <>
+              {t('deviceRows.modelsRunOnHelp')}{' '}
+              <a className="link-button inline-block max-w-full" href="#/relay">
+                {t(hasAnotherDevice ? 'deviceRows.manageInRelay' : 'deviceRows.connectInRelay')}
+              </a>
+            </>
+          }
           htmlFor="models-run-on"
         >
           {pending ? (

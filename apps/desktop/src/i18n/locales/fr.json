@@ -5,6 +5,8 @@
     "polishModel": "Modèle de reformulation",
     "modelsRunOn": "Exécuter les modèles sur",
     "modelsRunOnHelp": "Utilisé pour la reconnaissance vocale, la reformulation et la recherche.",
+    "manageInRelay": "Gérer les appareils dans Relay",
+    "connectInRelay": "Connecter un appareil dans Relay",
     "thisDevice": "Cet appareil",
     "hostLocked": "Cet appareil est un hôte. Désactivez le partage pour modifier ses modèles.",
     "openRelay": "Ouvrir Relay",

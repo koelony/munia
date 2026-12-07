@@ -5,6 +5,8 @@
     "polishModel": "潤飾模型",
     "modelsRunOn": "模型執行位置",
     "modelsRunOnHelp": "適用於語音辨識、潤飾同搜尋。",
+    "manageInRelay": "喺 Relay 管理裝置",
+    "connectInRelay": "喺 Relay 連接裝置",
     "thisDevice": "呢部裝置",
     "hostLocked": "呢部裝置正用作主機。關閉主機功能後先可以更改模型。",
     "openRelay": "開啟轉送設定",

@@ -5,6 +5,8 @@
     "polishModel": "Modelo de pulido",
     "modelsRunOn": "Ejecutar modelos en",
     "modelsRunOnHelp": "Se usa para voz, pulido y búsqueda.",
+    "manageInRelay": "Gestionar dispositivos en Relay",
+    "connectInRelay": "Conectar un dispositivo en Relay",
     "thisDevice": "Este dispositivo",
     "hostLocked": "Este dispositivo es un anfitrión. Desactiva el alojamiento para cambiar sus modelos.",
     "openRelay": "Abrir Relay",
