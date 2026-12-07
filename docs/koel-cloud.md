@@ -42,8 +42,7 @@ from `relay-ca.der` in the Relay Dev app data directory.
 
 ## Build against hosted dev
 
-1. On desktop, use the matching sibling KoelRelay checkout and the debug build in the
-   [Munia Dev Relay build guide](relay-xperia-dev.md#build-and-open). On Android, use JDK 17,
+1. On desktop, use the debug build in the [Munia Dev Relay build guide](relay-xperia-dev.md#build-and-open). On Android, use JDK 17,
    SDK Platform 36, NDK 27.1.12297006 and Rust with the `aarch64-linux-android` target. Run
    `./gradlew :app:assembleDebug` from `apps/android` on a supported macOS or Linux build host.
 2. Leave the origins and CA at their defaults. Use the approved Google sign-in on each device.
@@ -53,6 +52,23 @@ from `relay-ca.der` in the Relay Dev app data directory.
    connection and, separately, a relay connection where direct connectivity is unavailable.
    Ask the relay operator to admit the registered test endpoints if needed. A relay health
    check alone cannot prove that a device can connect.
+
+## Work on Munia and KoelRelay together
+
+Cargo fetches the [public KoelRelay repository](https://github.com/koelony/koel-relay) at the
+revision pinned in the desktop Cargo manifest. For local changes to both projects, put this
+in a local TOML file outside the Munia checkout and substitute your local KoelRelay path.
+
+```toml
+[patch."https://github.com/koelony/koel-relay"]
+koel-relay = { path = "/absolute/path/to/koel-relay" }
+```
+
+From `apps/desktop/src-tauri`, run
+`cargo --config /path/to/local-koel-relay.toml check --features relay-dev`.
+The override can update `Cargo.lock` to use the local source. Run the check again without
+the override before committing and verify that the lockfile points to the pinned Git
+revision. Keep the local config outside the commit.
 
 ## Build against a local Worker and relay
 
@@ -111,9 +127,6 @@ covers operator access, credentials, backups, migration recovery and infrastruct
 - Desktop account features currently require debug assertions and `relay-dev`. Android account
   features currently ship only in debug. Add release support before pointing either release at
   a production service.
-- Desktop uses a private sibling KoelRelay checkout. CI needs its pinned revision and read-only
-  access. Fork workflows do not receive the deploy credential. Android's JNI bridge uses iroh
-  directly and does not need the sibling checkout.
 - Android has no configured release signing key in these workflows. The maintainer needs to
   provision the signing identity, register its certificate for Google sign-in and verify an
   upgrade with the signed release APK.

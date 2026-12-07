@@ -16,12 +16,12 @@ listener starts. Restart the listener after changing them.
 
 ## Build and open
 
-From the repository root, build in the desktop directory with the sibling KoelRelay checkout at
-`1bbf688` on `feat/short-pairing`. The Speech protocol remains
-compatible with the original Android POC.
+Cargo fetches the public KoelRelay dependency at the revision pinned in the desktop
+manifest. See [the local override](koel-cloud.md#work-on-munia-and-koelrelay-together)
+when working on both projects. The Speech protocol remains compatible with the original
+Android POC.
 
 ```sh
-test "$(git -C ../koel-relay rev-parse HEAD)" = 1bbf6887a8949f8010314faa554f3101f6261d81
 cd apps/desktop
 npm ci
 npm exec -- tauri build --debug --bundles app --features relay-dev \

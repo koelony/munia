@@ -7,12 +7,12 @@ to Munia's desktop app, preferences, Keychain, or cloud providers.
 
 ## Build and prepare identities
 
-Use the sibling `../koel-relay` checkout at `1bbf688` on `feat/short-pairing`.
+Cargo fetches the pinned public KoelRelay dependency for the example.
+If you need to build the separate KoelRelay CLI below, clone it into `../koel-relay`
+and check out the revision in Munia's desktop Cargo manifest.
 Use a Rust toolchain compatible with both repositories.
 
 ```sh
-test "$(git -C ../koel-relay rev-parse HEAD)" = 1bbf6887a8949f8010314faa554f3101f6261d81
-test -z "$(git -C ../koel-relay status --porcelain)"
 cargo build --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --features relay-poc --example relay_poc
 cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --features relay-poc --example relay_poc
 ```
