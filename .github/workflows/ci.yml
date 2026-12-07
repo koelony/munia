@@ -23,6 +23,16 @@ jobs:
         working-directory: apps/desktop
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Prepare Koel Cloud build
+        uses: ./.github/actions/koel-cloud-build
+        with:
+          platform: desktop
+          mode: 'test'
+          api-url: ${{ vars.KOEL_API_URL }}
+          relay-url: ${{ vars.KOEL_RELAY_URL }}
+          relay-deploy-key: ${{ secrets.KOEL_RELAY_DEPLOY_KEY }}
 
       - name: Rust toolchain (from rust-toolchain.toml)
         run: |
