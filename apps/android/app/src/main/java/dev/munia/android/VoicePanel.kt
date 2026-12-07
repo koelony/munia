@@ -41,7 +41,8 @@ internal class VoicePanel(
     private var job = 0
     private var sending = false
     private var dictation: RelayDictation? = null
-    private var polish: PolishAttempt? = null
+    private var sections: DictationSections? = null
+    private val polishing get() = sections?.polishing == true
     private var connectionNotice: HealthNotice? = null
     private var mayShowConnection = true
     private var selectableResult = false
@@ -49,9 +50,7 @@ internal class VoicePanel(
         mayShowConnection = true
         if (connectionNotice != null) refreshConnectionNotice()
     }
-    private var finishPolish: ((String?, RawDictationReason?) -> Unit)? = null
     private val polishHandler = Handler(Looper.getMainLooper())
-    private val polishDeadline = Runnable { updatePolishDeadline() }
     private var sessionStartedAt = 0L
     private var hinted = false
     private var recordedMs = 0L
@@ -191,7 +190,7 @@ internal class VoicePanel(
 
     private fun rawTextControl() =
         context.control(context.getString(R.string.relay_use_raw_text), Color.TRANSPARENT, colors.slate) {
-            finishPolish?.invoke(null, RawDictationReason.CANCELLED)
+            sections?.useRawText()
         }.apply {
             setPaddingRelative(0, paddingTop, paddingEnd, paddingBottom)
             visibility = View.GONE
@@ -330,7 +329,7 @@ internal class VoicePanel(
                 { take ->
                     MuniaLog.i("Take finished: ${take.milliseconds} ms in chunks, lowInput=${take.lowInput}")
                     sending = true
-                    if (polish == null) busy(context.getString(R.string.relay_finishing)) else showPolishing()
+                    if (!polishing) busy(context.getString(R.string.relay_finishing)) else showPolishing()
                     session.recordingEnded()
                 },
                 {
@@ -344,8 +343,6 @@ internal class VoicePanel(
         }
     }
 
-    private data class DictationSection(val text: String, val gaps: List<Pair<ChunkSpan, RelayFailure>>, val last: Boolean)
-
     /** Shows chunk progress and commits completed sections in recording order. */
     private fun dictationListener(
         device: RelayDevice,
@@ -355,19 +352,18 @@ internal class VoicePanel(
         route: DictationRoute?,
         origin: HealthTarget,
     ) = object : RelayDictation.Listener {
-        private val sections = ArrayDeque<DictationSection>()
         private val gapsSoFar = mutableListOf<Pair<ChunkSpan, RelayFailure>>()
 
         private fun sameRoute() = route?.isCurrent() == true
 
         override fun reconnecting() {
-            if (token != job || polish != null) return
+            if (token != job || polishing) return
             detail.text = "Reconnecting…"
             detail.visibility = View.VISIBLE
         }
 
         override fun progress(done: Int, pending: Int) {
-            if (token != job || polish != null) return
+            if (token != job || polishing) return
             val line = when {
                 pending > 0 -> context.resources.getQuantityString(R.plurals.relay_parts_pending, pending, pending)
                 done > 0 -> context.resources.getQuantityString(R.plurals.relay_parts_done, done, done)
@@ -417,35 +413,10 @@ internal class VoicePanel(
                 }
                 return
             }
-            sections.addLast(DictationSection(text, gaps, last))
-            drainSections()
-        }
-
-        private fun drainSections() {
-            while (token == job && polish == null && sections.isNotEmpty()) {
-                val section = sections.removeFirst()
-                val raw = section.text
-                val rawReason = when {
-                    raw.isBlank() -> null
-                    section.gaps.isNotEmpty() -> RawDictationReason.TRANSCRIPTION_GAP
-                    !sameRoute() -> RawDictationReason.HOST_CHANGED
-                    else -> null
-                }
-                if (raw.isBlank() || rawReason != null) {
-                    deliver(section, DictationResult(raw, rawReason))
-                    continue
-                }
-                val payload = polishPayload(raw)
-                if (payload == null) {
-                    deliver(section, DictationResult(raw, RawDictationReason.TOO_LONG))
-                    continue
-                }
-                polishSection(device, raw, payload, ::sameRoute, origin) { result ->
-                    if (token != job) return@polishSection
-                    deliver(section, result)
-                    drainSections()
-                }
-            }
+            val pipeline = sections ?: DictationSections(
+                context, device, origin, ::sameRoute, ::showPolishing, ::hidePolishing, ::deliver,
+            ).also { sections = it }
+            pipeline.add(text, gaps, last)
         }
 
         private fun deliver(section: DictationSection, result: DictationResult) {
@@ -473,6 +444,7 @@ internal class VoicePanel(
             }
             sending = false
             dictation = null
+            sections = null
             val length = clock(((recordedMs + 500) / 1000).toInt())
             if (insert != null) {
                 when {
@@ -499,51 +471,6 @@ internal class VoicePanel(
         }
     }
 
-    private fun polishSection(
-        device: RelayDevice,
-        raw: String,
-        request: PolishRequest,
-        sameRoute: () -> Boolean,
-        origin: HealthTarget,
-        deliver: (DictationResult) -> Unit,
-    ) {
-        val attempt = PolishAttempt(raw, request.timeoutMillis, SystemClock::elapsedRealtime, sameRoute)
-        polish = attempt
-        fun finish(answer: String?, reason: RawDictationReason?) {
-            val result = attempt.complete(answer, reason) ?: return
-            discardPolish()
-            deliver(result)
-        }
-        finishPolish = ::finish
-        showPolishing()
-        updatePolishDeadline()
-        RelayClient.polish(context, device, request.payload, attempt) { event ->
-            if (polish !== attempt) return@polish
-            when (event) {
-                RelayEvent.Sending -> updatePolishDeadline()
-                is RelayEvent.Transcript -> {
-                    val reply = readPolishResponse(event.text)
-                    if (reply.text != null && sameRoute()) RelayHealth.report(origin, null, ServiceHealthKind.POLISH)
-                    finish(reply.text, reply.failure)
-                }
-                is RelayEvent.Failed -> finish(null, when (event.failure) {
-                    RelayFailure.TIMEOUT -> RawDictationReason.TIMED_OUT
-                    RelayFailure.HOST_FAILED -> RawDictationReason.UPDATE_HOST
-                    RelayFailure.ACCOUNT_ACCESS, RelayFailure.ACCOUNT_SESSION -> RawDictationReason.HOST_CHANGED
-                    else -> RawDictationReason.POLISH_FAILED
-                })
-                else -> Unit
-            }
-        }
-    }
-
-    private fun updatePolishDeadline() {
-        val remaining = polish?.timeLeftMillis() ?: return
-        polishHandler.removeCallbacks(polishDeadline)
-        if (remaining > 0) polishHandler.postDelayed(polishDeadline, remaining)
-        else finishPolish?.invoke(null, RawDictationReason.TIMED_OUT)
-    }
-
     private fun showPolishing() {
         if (capture.active) {
             detail.setTextColor(colors.soft)
@@ -559,30 +486,19 @@ internal class VoicePanel(
     }
 
     private fun discardPolish() {
-        polish?.abandon()
-        polish = null
-        finishPolish = null
-        polishHandler.removeCallbacks(polishDeadline)
+        sections?.discard()
+        sections = null
+        hidePolishing()
+    }
+
+    private fun hidePolishing() {
         useRawText.visibility = View.GONE
         useRawWhileRecording?.visibility = View.GONE
     }
 
     private fun showPolishNotice(reason: RawDictationReason?, inserted: Boolean) {
         if (reason == null) return
-        val message = when (reason) {
-            RawDictationReason.POLISH_FAILED -> R.string.relay_raw_failed
-            RawDictationReason.TIMED_OUT -> R.string.relay_raw_timeout
-            RawDictationReason.TOO_LONG -> R.string.relay_raw_too_long
-            RawDictationReason.CANCELLED -> R.string.relay_raw_cancelled
-            RawDictationReason.HOST_CHANGED -> R.string.relay_raw_route_changed
-            RawDictationReason.TRANSCRIPTION_GAP -> R.string.relay_raw_gap
-            RawDictationReason.UPDATE_HOST -> R.string.relay_raw_update_host
-            RawDictationReason.NOT_CONFIGURED -> R.string.relay_raw_not_configured
-            RawDictationReason.HOST_BUSY -> R.string.relay_raw_host_busy
-        }
-        polishNotice.text = context.getString(message, context.getString(
-            if (inserted) R.string.relay_raw_inserted else R.string.relay_raw_kept,
-        ))
+        polishNotice.text = rawDictationNotice(context, reason, inserted)
         polishNotice.visibility = View.VISIBLE
     }
 
@@ -677,7 +593,7 @@ internal class VoicePanel(
     }
 
     private fun refreshConnectionNotice() {
-        if (!mayShowConnection || capture.active || sending || polish != null) return
+        if (!mayShowConnection || capture.active || sending || polishing) return
         val notice = connectionNotice
         showIdleActions(notice?.error == true)
         if (selectableResult) return
