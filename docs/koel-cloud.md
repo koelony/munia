@@ -1,0 +1,121 @@
+# Koel Cloud setup and deployment
+
+Koel Cloud is optional. You can use Munia locally or pair directly without signing in.
+
+- **The account API** signs users in, registers devices, lists hosts and checks which devices can use
+  a host. It runs as a Cloudflare Worker with a D1 database.
+- **The relay** forwards encrypted traffic when devices cannot connect directly. The selected host
+  runs Speech, Polish and Search. Signing in does not give Koelony a copy of your provider keys.
+
+## Environments
+
+Hosted dev is the only live Koel Cloud environment. Its account API and HTTPS relay answer
+`/healthz`. The dev relay restricts connections to an operator-managed list. Staging and production
+have health-only account Worker entry points, no attached account hostname and no deployed relay.
+Local development runs a separate account Worker and TLS relay with disposable state. Keep local
+tests separate from hosted dev accounts and device registrations.
+
+## Build settings
+
+Set these before building. The origins are public configuration embedded in the builds. They do
+not belong in an app secret. Never put a credential in a URL or pass a private key to the client
+build. The client app does not ship with a server secret. User sessions and device keys are created
+at runtime. The optional relay CA certificate is public trust material, not its signing key.
+
+| App | Setting | Default | Example and where it is read |
+| --- | --- | --- | --- |
+| Desktop | Cargo feature and build profile | Account disabled | Use `--debug --features relay-dev`. The native account capability requires both `relay-dev` and debug assertions. Use the Relay Dev Tauri bundle configuration to keep settings separate. |
+| Desktop | `VITE_KOEL_API_URL` | `https://api-dev.koelony.com` | `http://localhost:8787` for a local Worker. Vite compiles it into `cloudAccount.ts`; the frontend sends it to the native account command. |
+| Desktop | `VITE_KOEL_RELAY_URL` | `https://relay-dev.koelony.com` | `https://localhost:8443` for a local TLS relay. Vite reads it in `cloudAccount.ts`, and Rust reads it at compile time as the relay fallback in `relay_client.rs`. Export it for both builds. |
+| Desktop | `VITE_AGENT_TEST_LOGIN` | Unset | Set to `1` to expose the password test forms in `AccountPage.tsx`. Leave it unset for Google sign-in. |
+| Android | Debug build | Release APK omits Koel Cloud account support | Use `:app:assembleDebug`. Gradle supplies the public endpoints only to the debug source set and enables the JNI `cloud-dev` feature only for that build. |
+| Android | `KOEL_API_URL` | `https://api-dev.koelony.com` | `-PKOEL_API_URL=http://10.0.2.2:8787` for the emulator's host. Gradle writes `BuildConfig.KOEL_API_URL`. Use HTTPS for hosted origins. The loopback and emulator-host HTTP origins are for local tests. |
+| Android | `KOEL_RELAY_URL` | `https://relay-dev.koelony.com` | `-PKOEL_RELAY_URL=https://10.0.2.2:8443` for the local TLS relay. Gradle writes `BuildConfig.KOEL_RELAY_URL`. A relay origin must use HTTPS. |
+| Android | `KOEL_RELAY_CA` | Unset; use WebPKI | `-PKOEL_RELAY_CA=/path/to/test-ca.der`. Gradle bundles the public X.509 CA in the debug resources. PEM and DER are accepted. Hostname checks remain enabled. |
+| Android | `isolatedCloudApp` | Absent; application ID `dev.munia.android` | `-PisolatedCloudApp=true` adds the debug suffix `.clouddev`. Gradle checks for the property's presence. This app has separate data and a separate Google client registration. |
+| Android | `agentTestLogin` | False | `-PagentTestLogin=true` exposes password test forms through `BuildConfig.AGENT_TEST_LOGIN` in the debug account screen. |
+
+An Android `-P` setting takes precedence over the corresponding environment variable for the three
+`KOEL_*` settings. The settings are read in Android's `apps/android/app/build.gradle.kts`. Rebuild
+to change an origin or an Android CA. Desktop can read a private test relay's public CA at runtime
+from `relay-ca.der` in the Relay Dev app data directory.
+
+## Build against hosted dev
+
+1. On desktop, use the matching sibling KoelRelay checkout and the debug build in the
+   [Munia Dev Relay build guide](relay-xperia-dev.md#build-and-open). On Android, use JDK 17,
+   SDK Platform 36, NDK 27.1.12297006 and Rust with the `aarch64-linux-android` target. Run
+   `./gradlew :app:assembleDebug` from `apps/android` on a supported macOS or Linux build host.
+2. Leave the origins and CA at their defaults. Use the approved Google sign-in on each device.
+   Register the devices, configure the host's Speech preset and turn on hosting. Use names
+   that distinguish the test devices without exposing account details.
+3. Select the host from the other device and check a synthetic dictation. Confirm a direct
+   connection and, separately, a relay connection where direct connectivity is unavailable.
+   Ask the relay operator to admit the registered test endpoints if needed. A relay health
+   check alone cannot prove that a device can connect.
+
+## Build against a local Worker and relay
+
+This setup needs access to the private Koel Cloud checkout and Docker.
+
+1. In Koel Cloud run `bun install --frozen-lockfile`. Prepare and seed disposable login data as
+   shown in the [local account README](https://github.com/koelony/koel-cloud/blob/main/services/account/README.md).
+   From `services/account`, run `bunx wrangler dev --env local --local --port 8787`.
+2. Run the [TLS Compose setup](https://github.com/koelony/koel-cloud/blob/main/services/relay/README.md#local-account-integration)
+   with an operator-provided test certificate and machine credential. Set `RELAY_ACCESS_TOKEN`
+   for Compose and in the Worker's ignored local variables file. Leave `RELAY_ENDPOINT_IDS`
+   unset for a test of registered-device admission. Start from `services/relay` with
+   `docker compose -f compose.yaml -f compose.tls.yaml up --build --wait`. The certificate must
+   cover the names or loopback addresses the clients use. Match ports to the Compose and Worker
+   settings if the example ports are in use.
+3. For desktop, export `VITE_KOEL_API_URL=http://localhost:8787`,
+   `VITE_KOEL_RELAY_URL=https://localhost:8443` and `VITE_AGENT_TEST_LOGIN=1`. Put a copy of the
+   public CA in DER format in the isolated Relay Dev data directory as `relay-ca.der`. Build the
+   debug app and sign in under **Test login (agents)**.
+4. For an Android emulator, build from `apps/android` with
+   `./gradlew :app:assembleDebug -PisolatedCloudApp=true -PagentTestLogin=true -PKOEL_API_URL=http://10.0.2.2:8787 -PKOEL_RELAY_URL=https://10.0.2.2:8443 -PKOEL_RELAY_CA=/path/to/test-ca.der`.
+   This uses the emulator host's loopback services. An actual device needs a reachable HTTPS
+   service with matching TLS. Use disposable accounts and keep private material outside Git.
+5. Verify the same smoke test as for hosted dev. Also revoke a disposable client and confirm that
+   it cannot use the host. Bring down the test services when done.
+
+## Google sign-in
+
+The account operator needs a Google OAuth desktop client, a Web client audience for Android ID
+tokens and an Android OAuth registration for each actual package and signing certificate. Desktop
+opens the system browser and exchanges a one-time authorization code with PKCE through the Worker.
+Android gets a Google ID token using the Web audience returned by the Worker. The Worker verifies
+the nonce and audience. Operator-only Google credentials and the dev account allowlist belong on
+the server. A future release APK needs an Android OAuth registration for its package and its own
+signing certificate fingerprint, separate from the debug certificate. For a Play-distributed
+build use the certificate that signs the installed app.
+[Android app signing](https://developer.android.com/studio/publish/app-signing)
+
+## Deploy, verify and roll back
+
+| Piece | Deploy | Verify and roll back |
+| --- | --- | --- |
+| Account API | Review the infrastructure plan and back up D1 before applying migrations. The main deployment workflow applies infrastructure, migrates dev D1 and deploys the dev Worker. | Check `/healthz`, sign-in, registration, host selection and revocation. Roll back the Worker to the last compatible version. D1 migrations have their own recovery procedure. |
+| Relay | An operator rolls out the pinned relay image on the relay host and manages admission. | Check public TLS health, an allowed relayed request and rejection of a revoked or unlisted device. Restore the last working image and config if needed. |
+| Clients | Build against the intended public service origins and sign with the platform's release identity. | Smoke-test a signed artifact with a disposable account before publication. If a build is bad, follow the platform's signed-release recovery process and avoid reusing a published version. |
+
+The [private deployment guide](https://github.com/koelony/koel-cloud/blob/main/docs/deployment.md)
+covers operator access, credentials, backups, migration recovery and infrastructure details.
+
+## What still blocks a public release with Koel Cloud
+
+- A production account API with its own domain, database, OAuth setup and supported rollout is
+  still needed. A health-only Worker does not provide sign-in or device APIs.
+- A production relay with TLS, monitoring and account-driven admission is still needed. Hosted
+  dev uses a manual list, even for devices registered with the account API.
+- Desktop account features currently require debug assertions and `relay-dev`. Android account
+  features currently ship only in debug. Add release support before pointing either release at
+  a production service.
+- Desktop uses a private sibling KoelRelay checkout. CI needs its pinned revision and read-only
+  access. Fork workflows do not receive the deploy credential. Android's JNI bridge uses iroh
+  directly and does not need the sibling checkout.
+- Android has no configured release signing key in these workflows. The maintainer needs to
+  provision the signing identity, register its certificate for Google sign-in and verify an
+  upgrade with the signed release APK.
+- Before opening registration, verify account admission and revocation, quotas, monitoring and
+  outage recovery with an end-to-end staging smoke test.

@@ -89,6 +89,9 @@ The [brand and rename checklist](docs/dev/rebrand.md) covers product metadata, i
 
 ### The offline gate
 
+For Koel Cloud development builds and account/relay test environments, see the
+[Koel Cloud setup and deployment guide](docs/koel-cloud.md).
+
 Every pull request must pass the offline gate with no warnings. Run these commands from the
 repository root after building the frontend with `npm --prefix apps/desktop run build`.
 

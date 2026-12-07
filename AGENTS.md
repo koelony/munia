@@ -79,6 +79,9 @@ MIT. Keep the required copyright and permission notices in `LICENSE` and
 
 ## Testing and logs
 
+- For Koel Cloud build settings, service environments and local tests, read [Koel Cloud setup
+  and deployment](docs/koel-cloud.md).
+
 - Run the [offline gate](CONTRIBUTING.md#the-offline-gate) from the repository root.
 - End-to-end against real servers: `bash apps/desktop/scripts/e2e.sh` (whisper.cpp + an OpenAI-compatible
   chat server; set `ORATYPE_E2E_AI_URL` etc., see `apps/desktop/src-tauri/tests/e2e_services.rs`). Speech
