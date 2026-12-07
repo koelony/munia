@@ -21,7 +21,9 @@ it('offers sign-in again for the saved account and retains the host registration
   vi.mocked(invoke).mockImplementation(async (_cmd, args) =>
     (args as { action?: string } | undefined)?.action === 'google'
       ? { username: 'demo' }
-      : { devices: [{ endpoint: 'host-key', name: 'Studio', role: 'host' }] },
+      : (args as { action?: string })?.action === 'register'
+        ? { endpoint: 'host-key' }
+        : { devices: [{ endpoint: 'host-key', name: 'Studio', role: 'host' }] },
   )
   render(<AccountPage />)
   expect(screen.getByText(/Your session ended/)).toBeVisible()

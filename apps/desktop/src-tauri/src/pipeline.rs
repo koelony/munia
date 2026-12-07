@@ -518,7 +518,8 @@ pub(crate) async fn relay_translate(
         &intent,
         None,
     );
-    let response = llm::create_provider(Some(client))
+    use llm::LlmProvider;
+    let response = llm::openai::OpenAiProvider::for_relay_translation(client)
         .polish(&settings, &req, None)
         .await
         .ok()?;

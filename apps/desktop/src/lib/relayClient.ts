@@ -72,6 +72,6 @@ export function clearRelayClient(): Promise<RelayClientStatus> {
   return invoke('relay_client_clear')
 }
 
-export function pairLocalRelay(code: string): Promise<TestConnectionResult> {
-  return invoke('relay_client_pair_local', { code })
+export function pairLocalRelay(code: string, locator?: string): Promise<TestConnectionResult> {
+  return invoke('relay_client_pair_local', { code, locator })
 }

@@ -61,125 +61,62 @@ function baseStatus(overrides: Partial<RelayClientStatus> = {}): RelayClientStat
   }
 }
 
-it('walks through client registration, host pairing, force relay, test connection, and Speech selection', async () => {
-  enableRelayDev('macos')
+it('opens Account for registration and selects a ready host without per-pairing approval', async () => {
+  enableRelayDev()
   localStorage.setItem('account-user', 'demo')
-
+  let admit!: () => void
+  const admission = new Promise<void>((resolve) => {
+    admit = resolve
+  })
   let state = baseStatus()
-  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
-    const payload = (args ?? {}) as Record<string, unknown>
+  vi.mocked(invoke).mockImplementation(async (cmd) => {
     if (cmd === 'relay_client_status') return state
-    if (cmd === 'cloud_account' && payload.action === 'list') {
+    if (cmd === 'cloud_account')
       return {
         devices: [
           {
             endpoint: HOST_ID,
             name: 'Workstation',
-            platform: 'Windows',
             role: 'host',
-            seen: Math.floor(Date.now() / 1000),
+            seen: Date.now() / 1000,
+            speechReady: true,
           },
-          ...(state.registered
-            ? [
-                {
-                  endpoint: CLIENT_ID,
-                  name: state.deviceName ?? 'This device',
-                  platform: 'macOS',
-                  role: 'client',
-                  seen: Math.floor(Date.now() / 1000),
-                },
-              ]
-            : []),
+          { endpoint: CLIENT_ID, name: 'Second client', role: 'client', seen: Date.now() / 1000 },
         ],
       }
-    }
-    if (cmd === 'relay_client_register') {
-      state = { ...state, registered: true, deviceName: String(payload.name) }
-      return state
-    }
     if (cmd === 'relay_client_request_pairing') {
-      state = {
-        ...state,
-        pendingPairingId: 'pair-1',
-        pendingHostId: String(payload.hostEndpointId),
-        pendingHostName: String(payload.hostName),
-        decision: 'pending',
-      }
-      return state
-    }
-    if (cmd === 'relay_client_check_pairing') {
-      state = {
-        ...state,
-        pendingPairingId: null,
-        pendingHostId: null,
-        pendingHostName: null,
-        decision: 'approved',
-        approvedHostId: HOST_ID,
-        approvedHostName: 'Workstation',
-      }
-      return state
-    }
-    if (cmd === 'relay_client_set_force_relay') {
-      state = { ...state, forceRelay: Boolean(payload.forceRelay) }
+      state = { ...state, approvedHostId: HOST_ID, approvedHostName: 'Workstation' }
       return state
     }
     if (cmd === 'relay_client_test_connection') {
-      state = {
-        ...state,
-        lastPath: 'relay',
-        lastPathLabel: 'Connected via Koelony relay',
-      }
-      return {
-        connected: true,
-        path: 'relay',
-        pathLabel: 'Connected via Koelony relay',
-        latencyMs: 142,
-        hostEndpointId: HOST_ID,
-        discoveredLocators: ['192.168.1.20:42179'],
-      }
+      await admission
+      return { hostEndpointId: HOST_ID, pathLabel: 'Connected via Koelony relay' }
     }
-    if (cmd === 'relay_client_use_for_speech') {
-      state = {
-        ...state,
-        usingForSpeech: Boolean(payload.enabled),
-        speechVerified: Boolean(payload.enabled),
-      }
-      return state
-    }
-    return {}
+    if (cmd === 'relay_client_use_for_speech')
+      return { ...state, usingForSpeech: true, speechVerified: true }
+    throw Error(String(cmd))
   })
-
+  const first = render(<RelayClientCard />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Register this device' }))
+  expect(window.location.hash).toBe('#/account')
+  first.unmount()
+  state = baseStatus({ registered: true })
   render(<RelayClientCard />)
-
-  // 1. Register as Relay Client
-  expect(await screen.findByDisplayValue('This device')).toBeVisible()
-  fireEvent.click(screen.getByRole('button', { name: 'Register as Relay Client' }))
-  expect(await screen.findByText('Workstation')).toBeVisible()
-  expect(screen.getByText(/Windows · Online/)).toBeVisible()
-
-  // 2. Request pairing -> Waiting for approval…
-  fireEvent.click(screen.getByRole('button', { name: 'Request pairing' }))
-  expect((await screen.findAllByText('Waiting for approval…')).length).toBeGreaterThan(0)
-
-  // 3. Check approval -> Approved
-  fireEvent.click(screen.getByRole('button', { name: 'Check approval' }))
-  expect(await screen.findByRole('button', { name: 'Test connection' })).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Unpair' })).toBeVisible()
-
-  // 4. Toggle Force relay ON
-  const forceToggle = screen.getByRole('switch', { name: 'Force relay' })
-  fireEvent.click(forceToggle)
-  await waitFor(() => expect(forceToggle).toHaveAttribute('aria-checked', 'true'))
-
-  // 5. Test connection -> Connected via Koelony relay · 142 ms
+  fireEvent.click(await screen.findByRole('button', { name: 'Use this host' }))
+  expect(await screen.findByRole('status')).toHaveTextContent(/^Connecting…$/)
+  expect(screen.queryByText('Selected')).toBeNull()
+  expect(invoke).not.toHaveBeenCalledWith('relay_client_use_for_speech', { enabled: true })
+  admit()
+  expect(await screen.findByText('Selected')).toBeVisible()
+  expect(screen.queryByText('Second client')).toBeNull()
+  expect(screen.queryByRole('switch', { name: 'Force relay' })).toBeNull()
+  expect(invoke).toHaveBeenCalledWith(
+    'relay_client_request_pairing',
+    expect.objectContaining({ hostEndpointId: HOST_ID }),
+  )
+  expect(invoke).toHaveBeenCalledWith('relay_client_use_for_speech', { enabled: true })
   fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
-  expect(await screen.findByText('Connected via Koelony relay · 142 ms')).toBeVisible()
-
-  // 6. Enable paired Host for Speech
-  const speechToggle = screen.getByRole('switch', { name: 'Use paired Host for Speech' })
-  fireEvent.click(speechToggle)
-  await waitFor(() => expect(speechToggle).toHaveAttribute('aria-checked', 'true'))
-  expect(screen.getByText('Active Speech source · Ready for dictation.')).toBeVisible()
+  await waitFor(() => expect(screen.getByText('Connected via Koelony relay')).toBeVisible())
 })
 
 it('shows active Relay Host status in Speech settings and supports Test connection', async () => {
@@ -227,58 +164,28 @@ it('shows active Relay Host status in Speech settings and supports Test connecti
   expect(window.location.hash).toBe('#/relay')
 })
 
-it('supports registering as a Relay Client and requesting pairing directly from AccountPage', async () => {
-  enableRelayDev('macos')
+it('registers the edited device name from Account and lists it as this device', async () => {
+  enableRelayDev()
   localStorage.setItem('account-user', 'demo')
-
-  let clientState = baseStatus()
+  let name = ''
   vi.mocked(invoke).mockImplementation(async (cmd, args) => {
-    const payload = (args ?? {}) as Record<string, unknown>
-    if (cmd === 'relay_client_status') return clientState
-    if (cmd === 'relay_client_register') {
-      clientState = { ...clientState, registered: true, deviceName: String(payload.name) }
-      return clientState
+    if (cmd === 'relay_client_status') return baseStatus({ registered: Boolean(name) })
+    const payload = args as { action: string; fields: { name: string } }
+    if (payload.action === 'register') {
+      name = payload.fields.name
+      return { endpoint: CLIENT_ID }
     }
-    if (cmd === 'relay_client_request_pairing') {
-      clientState = {
-        ...clientState,
-        pendingPairingId: 'pair-2',
-        pendingHostId: HOST_ID,
-        pendingHostName: 'Workstation',
-        decision: 'pending',
-      }
-      return clientState
+    return {
+      localEndpoint: CLIENT_ID,
+      devices: name ? [{ endpoint: CLIENT_ID, role: 'client', name }] : [],
     }
-    if (cmd === 'cloud_account' && payload.action === 'list') {
-      return {
-        devices: [
-          {
-            endpoint: HOST_ID,
-            name: 'Workstation',
-            platform: 'Windows',
-            role: 'host',
-            seen: Math.floor(Date.now() / 1000),
-          },
-          ...(clientState.registered
-            ? [
-                {
-                  endpoint: CLIENT_ID,
-                  name: clientState.deviceName ?? 'This device',
-                  platform: 'macOS',
-                  role: 'client',
-                  seen: Math.floor(Date.now() / 1000),
-                },
-              ]
-            : []),
-        ],
-      }
-    }
-    return {}
   })
-
   render(<AccountPage />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Register as Relay Client' }))
-  expect(await screen.findByRole('button', { name: 'Open Relay' })).toBeVisible()
-  fireEvent.click(screen.getByRole('button', { name: 'Request pairing' }))
-  expect(await screen.findByText('Waiting for approval…')).toBeVisible()
+  fireEvent.change(await screen.findByLabelText('Device name'), {
+    target: { value: 'Studio device' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Register this device' }))
+  expect(await screen.findByText('Studio device')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Register this device' })).toBeNull()
+  expect(localStorage.getItem('account-endpoint')).toBe(CLIENT_ID)
 })

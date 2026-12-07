@@ -1975,6 +1975,8 @@ pub fn run() {
             #[cfg(feature = "relay-dev")]
             relay_host::refresh_relay_pairing,
             #[cfg(feature = "relay-dev")]
+            relay_host::stop_relay_pairing,
+            #[cfg(feature = "relay-dev")]
             relay_host::relay_pairing_prompt,
             #[cfg(feature = "relay-dev")]
             relay_host::decide_relay_pairing,
@@ -1984,6 +1986,7 @@ pub fn run() {
             relay_client::relay_client_register,
             #[cfg(feature = "relay-dev")]
             relay_client::relay_client_request_pairing,
+            #[cfg(feature = "relay-dev")]
             relay_client::relay_client_pair_local,
             #[cfg(feature = "relay-dev")]
             relay_client::relay_client_check_pairing,

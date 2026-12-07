@@ -207,22 +207,13 @@ export function useOnboardingRelay(active: boolean, mockHosts?: MockRelayHosts) 
       if (signal.aborted) return
       await requestRelayClientPairing(api, device.endpoint, device.name)
       if (signal.aborted) return
-      const deadline = Date.now() + 15_000
-      do {
-        try {
-          const result = await testRelayClientConnection(api)
-          if (signal.aborted) return
-          if (result.connected && result.hostEndpointId === device.endpoint) {
-            await onVerified(device, false)
-            return
-          }
-        } catch (error) {
-          if (signal.aborted) return
-          if (Date.now() >= deadline) throw error
-        }
-        await new Promise<void>((resolve) => window.setTimeout(resolve, 1500))
-      } while (!signal.aborted && Date.now() < deadline)
-      if (!signal.aborted) setError('Could not connect to the selected device.')
+      const result = await testRelayClientConnection(api)
+      if (signal.aborted) return
+      if (result.connected && result.hostEndpointId === device.endpoint) {
+        await onVerified(device, false)
+      } else {
+        setError('Could not connect to the selected device.')
+      }
     })
   }
 

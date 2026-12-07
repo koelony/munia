@@ -15,7 +15,7 @@ use tokio::{
 };
 
 pub(super) const CHANGED: &str = "relay-pairing-changed";
-const TOKEN_TTL: Duration = Duration::from_secs(300);
+const TOKEN_TTL: Duration = Duration::from_secs(120);
 const DECISION_TTL: Duration = Duration::from_secs(60);
 const PROMPT_INTERVAL: Duration = Duration::from_secs(3);
 const MAX_FRAME: usize = 1024;
@@ -150,11 +150,23 @@ impl Pairing {
     pub fn offer(&self) -> Option<(String, u64)> {
         let state = self.state.lock().unwrap();
         let token = state.token.as_ref()?;
-        let remaining = token.expires.checked_duration_since(Instant::now())?;
+        let remaining = token.expires.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return None;
+        }
         Some((
             URL_SAFE_NO_PAD.encode(token.value),
             remaining.as_millis() as u64,
         ))
+    }
+
+    pub fn has_expired_offer(&self) -> bool {
+        self.state
+            .lock()
+            .unwrap()
+            .token
+            .as_ref()
+            .is_some_and(|token| token.expires <= Instant::now())
     }
 
     pub fn prompt(&self) -> Option<Prompt> {
@@ -560,6 +572,45 @@ mod tests {
             pairing.begin(host, peer, request(new_token)).unwrap_err(),
             Outcome::Expired
         );
+    }
+
+    #[test]
+    fn stop_cancels_pending_and_invalidates_code() {
+        let pairing = Pairing::new(None);
+        let host = SecretKey::generate().public();
+        let peer = SecretKey::generate().public();
+        pairing.refresh();
+        let (token, remaining) = pairing.offer().unwrap();
+        assert!((119_000..=120_000).contains(&remaining));
+        let request = || Request {
+            token: token.clone(),
+            device_name: "Fixture device".into(),
+            platform: "desktop".into(),
+        };
+        let (id, _, mut pending) = pairing.begin(host, peer, request()).unwrap();
+        pairing.clear();
+        assert_eq!(pending.try_recv().unwrap(), Outcome::Expired);
+        assert!(pairing.offer().is_none());
+        assert!(!pairing.has_expired_offer());
+        assert!(pairing
+            .decide(id, true, |_, _, _| panic!("Stopped code cannot approve"))
+            .is_err());
+        assert_eq!(
+            pairing.begin(host, peer, request()).unwrap_err(),
+            Outcome::InvalidToken
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn offers_expire_after_two_minutes() {
+        let pairing = Pairing::new(None);
+        pairing.refresh();
+        tokio::time::advance(Duration::from_secs(119)).await;
+        assert!(!pairing.has_expired_offer());
+        assert!(pairing.offer().is_some());
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert!(pairing.has_expired_offer());
+        assert!(pairing.offer().is_none());
     }
 
     #[test]

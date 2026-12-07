@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { invoke } from '@tauri-apps/api/core'
 import { afterEach, expect, it, vi } from 'vitest'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
@@ -9,6 +9,7 @@ import { useAppStore } from '../../stores/appStore'
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   useAppStore.setState(useAppStore.getInitialState())
   localStorage.clear()
   window.location.hash = ''
@@ -38,28 +39,28 @@ it('shows the exact same server payload in the text field, QR and clipboard', as
     locator: off.bind,
     hostEndpointId: 'a'.repeat(64),
     pairingToken: 'A'.repeat(22),
-    hostName: 'Mac',
+    hostName: 'Fixture host',
   })
-  vi.mocked(relay.refreshRelayPairing).mockResolvedValue(off)
+  vi.mocked(relay.refreshRelayNetwork).mockResolvedValue(off)
   vi.mocked(relay.onRelayPairingChanged).mockResolvedValue(() => {})
   vi.mocked(relay.setRelayEnabled)
     .mockResolvedValueOnce({
       ...off,
       running: true,
       pairingConfig: payload,
-      pairingExpiresInMs: 300_000,
+      pairingExpiresInMs: 120_000,
     })
     .mockResolvedValueOnce(off)
   vi.mocked(relay.encodeRelayQr).mockResolvedValue('data:image/png;base64,AA==')
 
   render(<RelayPage />)
   await screen.findByText('Off')
-  const toggle = screen.getByRole('switch', { name: 'Relay Host' })
+  const toggle = screen.getByRole('switch', { name: 'Use this device as host' })
   fireEvent.click(toggle)
   expect(await screen.findByLabelText('Connection configuration')).toHaveValue(payload)
   expect(await screen.findByRole('img')).toHaveAttribute('src', 'data:image/png;base64,AA==')
   expect(relay.encodeRelayQr).toHaveBeenCalledWith(payload)
-  fireEvent.click(screen.getByRole('button', { name: 'Copy configuration' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Copy pairing code' }))
   expect(writeText).toHaveBeenCalledWith(payload)
 
   fireEvent.click(toggle)
@@ -72,28 +73,28 @@ it('lists paired device metadata and removes an approved device', async () => {
   const state: relay.RelayStatus = {
     tailscale: null,
     allowTailscale: false,
-    running: false,
+    running: true,
     error: null,
     bind: null,
     connectionConfig: null,
     pairingConfig: null,
     pairingExpiresInMs: null,
     approvedDevices: [
-      { endpointId, deviceName: 'Test Phone', platform: 'android', approvedAt: 1_700_000_000 },
+      { endpointId, deviceName: 'Fixture client', platform: 'android', approvedAt: 1_700_000_000 },
     ],
   }
-  vi.mocked(relay.refreshRelayPairing).mockResolvedValue(state)
+  vi.mocked(relay.refreshRelayNetwork).mockResolvedValue(state)
   vi.mocked(relay.onRelayPairingChanged).mockResolvedValue(() => {})
   vi.mocked(relay.removeRelayClient).mockResolvedValue({ ...state, approvedDevices: [] })
   render(<RelayPage />)
-  await screen.findByText('Test Phone')
+  await screen.findByText('Fixture client')
   expect(screen.getByText('Android')).toBeInTheDocument()
   expect(screen.getByText(endpointId.slice(0, 12))).toBeInTheDocument()
   expect(screen.getByText(/Approved on/)).toBeInTheDocument()
   expect(screen.getByLabelText('Device public Endpoint ID').closest('details')).not.toHaveAttribute(
     'open',
   )
-  fireEvent.click(screen.getByRole('button', { name: 'Remove Test Phone' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Fixture client' }))
   expect(relay.removeRelayClient).toHaveBeenCalledWith(endpointId)
   expect(
     await screen.findByText('Scan the QR code on the other device and approve the request here.'),
@@ -101,14 +102,14 @@ it('lists paired device metadata and removes an approved device', async () => {
 })
 
 it.each([
-  [null, false, 'both devices must be on the same Wi-Fi', true],
+  [null, false, 'Tailscale not detected', true],
   [{ ip: '100.64.0.10', dns: null }, false, 'Turn on to connect', false],
-  [{ ip: '100.64.0.10', dns: null }, true, 'The other device also needs Tailscale', false],
+  [{ ip: '100.64.0.10', dns: null }, true, 'Tailscale', false],
 ] as const)('explains the available route', async (tailscale, allowTailscale, hint, download) => {
-  vi.mocked(relay.refreshRelayPairing).mockResolvedValue({
+  vi.mocked(relay.refreshRelayNetwork).mockResolvedValue({
     tailscale,
     allowTailscale,
-    running: false,
+    running: true,
     bind: null,
     error: null,
     approvedDevices: [],
@@ -118,14 +119,14 @@ it.each([
   })
   vi.mocked(relay.onRelayPairingChanged).mockResolvedValue(() => {})
   render(<RelayPage />)
-  await screen.findByText('Off')
-  await screen.findByText(new RegExp(hint))
+  await screen.findByText('Devices using this host')
+  await screen.findAllByText(new RegExp(hint))
   expect(!!screen.queryByRole('button', { name: 'Get Tailscale' })).toBe(download)
 })
 
 it.each([
   { user: '', warning: null, label: 'Koel Cloud · Sign in' },
-  { user: 'demo', warning: null, label: 'Connected · Example account' },
+  { user: 'demo', warning: null, label: 'Koel Cloud · Connected · Example account' },
   { user: 'demo', warning: 'Sign in again', label: 'Koel Cloud · Sign in' },
 ])('opens Account from the $label row', async ({ user, warning, label }) => {
   if (user) localStorage.setItem('account-user', user)
@@ -148,7 +149,7 @@ it.each([
   expect(window.location.hash).toBe('#/account')
 })
 
-it('lists Koel Cloud approved devices immediately after approving a pairing request', async () => {
+it('shows same-account clients using the host without an approval prompt', async () => {
   const hostEndpoint = '1'.repeat(64)
   const phoneEndpoint = '2'.repeat(64)
   localStorage.setItem('account-user', 'demo')
@@ -162,7 +163,7 @@ it('lists Koel Cloud approved devices immediately after approving a pairing requ
       accountDev: true,
     },
   })
-  vi.mocked(relay.refreshRelayPairing).mockResolvedValue({
+  vi.mocked(relay.refreshRelayNetwork).mockResolvedValue({
     tailscale: null,
     allowTailscale: false,
     running: true,
@@ -175,7 +176,7 @@ it('lists Koel Cloud approved devices immediately after approving a pairing requ
   })
   vi.mocked(relay.onRelayPairingChanged).mockResolvedValue(() => {})
 
-  let approved = false
+  const approved = true
   vi.mocked(invoke).mockImplementation(async (_cmd, args) => {
     const { action } = args as { action: string }
     if (action === 'status') {
@@ -183,7 +184,7 @@ it('lists Koel Cloud approved devices immediately after approving a pairing requ
         warning: null,
         expired: false,
         hostEndpoint,
-        cloudRunning: approved,
+        cloudRelay: approved,
         approvedClients: approved
           ? [{ endpoint: phoneEndpoint, pairingId: 'pair-1', validated: true }]
           : [],
@@ -198,22 +199,98 @@ it('lists Koel Cloud approved devices immediately after approving a pairing requ
       return {
         devices: [
           { endpoint: hostEndpoint, name: 'Workstation', platform: 'Windows', role: 'host' },
-          { endpoint: phoneEndpoint, name: 'Test Phone', platform: 'android', role: 'client' },
+          { endpoint: phoneEndpoint, name: 'Fixture client', platform: 'android', role: 'client' },
         ],
       }
-    }
-    if (action === 'approve') {
-      approved = true
-      return {}
     }
     return {}
   })
 
   render(<RelayPage />)
-  expect(await screen.findByText('Pairing request · Test Phone')).toBeVisible()
-  fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
-  expect(await screen.findByText('Approved via Koel Cloud · Active')).toBeVisible()
-  expect(screen.getByText('Test Phone')).toBeVisible()
-  expect(screen.getByText('Mobile')).toBeVisible()
-  expect(screen.getByText(phoneEndpoint.slice(0, 12))).toBeVisible()
+  expect(await screen.findByText('Fixture client')).toBeVisible()
+  expect(screen.getByText('Account device')).toBeVisible()
+  expect(screen.queryByText(/Pairing request/)).not.toBeInTheDocument()
+})
+
+const hosting: relay.RelayStatus = {
+  tailscale: null,
+  allowTailscale: false,
+  running: true,
+  error: null,
+  bind: '192.168.1.20:42179',
+  approvedDevices: [],
+  connectionConfig: null,
+  pairingConfig: 'fixture-offer',
+  pairingExpiresInMs: 120_000,
+}
+
+it('counts down and hides both QR and manual code on expiry', async () => {
+  vi.useFakeTimers()
+  vi.mocked(relay.refreshRelayNetwork).mockResolvedValue(hosting)
+  vi.mocked(relay.onRelayPairingChanged).mockResolvedValue(() => {})
+  vi.mocked(relay.encodeRelayQr).mockResolvedValue('data:image/png;base64,AA==')
+  await act(async () => {
+    render(<RelayPage />)
+  })
+  expect(screen.getByText('Expires in 2:00')).toBeVisible()
+  await act(async () => {
+    vi.advanceTimersByTime(1_000)
+  })
+  expect(screen.getByText('Expires in 1:59')).toBeVisible()
+  await act(async () => {
+    vi.advanceTimersByTime(119_000)
+  })
+  expect(screen.getByText('Pairing code expired.')).toBeVisible()
+  expect(screen.queryByRole('img')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Connection configuration')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Generate new code' })).toBeVisible()
+})
+
+it('stops the offer with the host command and generates only on request', async () => {
+  vi.mocked(relay.refreshRelayNetwork).mockResolvedValue(hosting)
+  vi.mocked(relay.onRelayPairingChanged).mockResolvedValue(() => {})
+  vi.mocked(relay.stopRelayPairing).mockResolvedValue({
+    ...hosting,
+    pairingConfig: null,
+    pairingExpiresInMs: null,
+  })
+  vi.mocked(relay.refreshRelayPairing).mockClear().mockResolvedValue(hosting)
+  render(<RelayPage />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Stop' }))
+  expect(relay.stopRelayPairing).toHaveBeenCalledTimes(1)
+  expect(relay.refreshRelayPairing).not.toHaveBeenCalled()
+  const generate = await screen.findByRole('button', { name: 'Generate new code' })
+  expect(screen.queryByLabelText('Connection configuration')).not.toBeInTheDocument()
+  fireEvent.click(generate)
+  expect(await screen.findByLabelText('Connection configuration')).toHaveValue('fixture-offer')
+})
+
+it('hides cloud client controls while signed out and validates manual pairing', async () => {
+  vi.mocked(relay.refreshRelayNetwork).mockResolvedValue({ ...hosting, running: false })
+  vi.mocked(relay.onRelayPairingChanged).mockResolvedValue(() => {})
+  vi.mocked(invoke).mockResolvedValue({ pathLabel: 'Same Wi-Fi' })
+  render(<RelayPage />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Pair manually' }))
+  expect(screen.queryByText('Choose a host')).not.toBeInTheDocument()
+  const ip = screen.getByLabelText('IP address')
+  const port = screen.getByLabelText('Port')
+  const submit = screen.getByRole('button', { name: 'Pair' })
+  fireEvent.change(ip, { target: { value: '999.1.1.1' } })
+  fireEvent.click(submit)
+  expect(screen.getByRole('alert')).toHaveTextContent('Enter a valid IPv4 address.')
+  fireEvent.change(ip, { target: { value: '192.168.1.20' } })
+  fireEvent.change(port, { target: { value: '65536' } })
+  fireEvent.click(submit)
+  expect(screen.getByRole('alert')).toHaveTextContent('Enter a port from 1 to 65535.')
+  fireEvent.change(port, { target: { value: '42179' } })
+  fireEvent.click(submit)
+  expect(screen.getByRole('alert')).toHaveTextContent('Paste the pairing code')
+  expect(invoke).not.toHaveBeenCalledWith('relay_client_pair_local', expect.anything())
+  fireEvent.change(screen.getByLabelText('Pairing code'), { target: { value: 'fixture offer' } })
+  fireEvent.click(submit)
+  expect(invoke).toHaveBeenCalledWith('relay_client_pair_local', {
+    code: 'fixture offer',
+    locator: '192.168.1.20:42179',
+  })
+  expect(await screen.findByText('Same Wi-Fi')).toBeVisible()
 })

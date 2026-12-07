@@ -19,6 +19,7 @@ export interface RelayStatus {
   connectionConfig: string | null
   pairingConfig: string | null
   pairingExpiresInMs: number | null
+  pairingExpired?: boolean
 }
 
 export function getRelayStatus(): Promise<RelayStatus> {
@@ -50,6 +51,10 @@ export interface RelayPairingPrompt {
 
 export function refreshRelayPairing(): Promise<RelayStatus> {
   return invoke('refresh_relay_pairing')
+}
+
+export function stopRelayPairing(): Promise<RelayStatus> {
+  return invoke('stop_relay_pairing')
 }
 
 export function getRelayPairingPrompt(): Promise<RelayPairingPrompt | null> {

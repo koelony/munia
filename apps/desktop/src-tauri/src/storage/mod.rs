@@ -1187,6 +1187,9 @@ pub struct AppConfig {
     /// Saved speech-to-text endpoints. Never empty after `normalize_values`.
     pub speech_presets: Vec<SpeechPreset>,
     pub active_speech_preset_id: String,
+    /// Preset to restore when the user leaves a paired host.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speech_preset_before_relay: Option<String>,
     /// Saved chat (AI polish) endpoints. Never empty after `normalize_values`.
     pub ai_presets: Vec<AiPreset>,
     pub active_ai_preset_id: String,
@@ -1315,6 +1318,7 @@ impl Default for AppConfig {
         Self {
             speech_presets: SpeechPreset::builtin_templates(),
             active_speech_preset_id: BUILTIN_SPEECH_PRESET_ID.to_string(),
+            speech_preset_before_relay: None,
             ai_presets: AiPreset::builtin_templates(),
             active_ai_preset_id: BUILTIN_AI_PRESET_ID.to_string(),
             polish_enabled: true,
@@ -1559,6 +1563,9 @@ impl AppConfig {
         host_endpoint_id: &str,
         verified_at: Option<u64>,
     ) -> SpeechPreset {
+        if !self.active_speech_preset().is_relay() {
+            self.speech_preset_before_relay = Some(self.active_speech_preset_id.clone());
+        }
         let mut fresh = SpeechPreset::relay(host_name, relay_url, host_endpoint_id);
         fresh.verified_at = verified_at;
         let preset = match self
@@ -1585,6 +1592,15 @@ impl AppConfig {
         };
         self.active_speech_preset_id = preset.id.clone();
         preset
+    }
+
+    pub fn restore_speech_preset_after_relay(&mut self) {
+        let previous = self.speech_preset_before_relay.take();
+        if self.active_speech_preset().is_relay() {
+            self.active_speech_preset_id = previous
+                .filter(|id| self.speech_presets.iter().any(|p| p.id == *id && !p.is_relay()))
+                .unwrap_or_else(|| BUILTIN_SPEECH_PRESET_ID.to_owned());
+        }
     }
 
     /// Plan `quick-speech-setup`: adds (or updates) the "Built-in (on-device)" preset for an

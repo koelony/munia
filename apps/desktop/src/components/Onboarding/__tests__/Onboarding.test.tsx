@@ -692,7 +692,7 @@ describe('Optional Koel Cloud step', () => {
           ],
         }
       }
-      if (command === 'relay_client_register') return { clientEndpointId: 'this-client' }
+      if ((args as { action?: string })?.action === 'register') return { endpoint: 'this-client' }
       if (command === 'relay_client_request_pairing') return { approvedHostId: 'ready-host' }
       if (command === 'relay_client_test_connection') {
         return { connected: true, hostEndpointId: 'ready-host' }
@@ -719,8 +719,11 @@ describe('Optional Koel Cloud step', () => {
     expect(await screen.findByText('AI step')).toBeVisible()
     expect(layout()).toHaveAttribute('data-total-steps', '15')
     expect(invoke).toHaveBeenCalledWith(
-      'relay_client_register',
-      expect.objectContaining({ name: 'Editing station' }),
+      'cloud_account',
+      expect.objectContaining({
+        action: 'register',
+        fields: expect.objectContaining({ name: 'Editing station' }),
+      }),
     )
     expect(invoke).toHaveBeenCalledWith(
       'relay_client_request_pairing',

@@ -10,6 +10,7 @@ use super::{
 
 pub struct OpenAiProvider {
     client: Client,
+    max_retries: u32,
 }
 
 impl Default for OpenAiProvider {
@@ -20,13 +21,22 @@ impl Default for OpenAiProvider {
 
 impl OpenAiProvider {
     pub fn new() -> Self {
-        Self {
-            client: Client::new(),
-        }
+        Self::with_client(Client::new())
     }
 
     pub fn with_client(client: Client) -> Self {
-        Self { client }
+        Self {
+            client,
+            max_retries: 2,
+        }
+    }
+
+    #[cfg(feature = "relay-dev")]
+    pub fn for_relay_translation(client: Client) -> Self {
+        Self {
+            client,
+            max_retries: 0,
+        }
     }
 }
 
@@ -128,7 +138,7 @@ impl LlmProvider for OpenAiProvider {
                     if status.is_success() {
                         response = Some(resp);
                         break;
-                    } else if status.as_u16() >= 500 && attempt < 2 {
+                    } else if status.as_u16() >= 500 && attempt < self.max_retries {
                         let body_text = resp.text().await.unwrap_or_default();
                         tracing::warn!(
                             "LLM server error {} (attempt {}/3), retrying",
@@ -162,7 +172,7 @@ impl LlmProvider for OpenAiProvider {
                         });
                     }
                 }
-                Err(e) if e.is_timeout() && attempt < 2 => {
+                Err(e) if e.is_timeout() && attempt < self.max_retries => {
                     tracing::warn!(
                         "LLM connection timeout (attempt {}/3), retrying",
                         attempt + 1
@@ -175,7 +185,7 @@ impl LlmProvider for OpenAiProvider {
                     .await;
                     continue;
                 }
-                Err(e) if e.is_connect() && attempt < 2 => {
+                Err(e) if e.is_connect() && attempt < self.max_retries => {
                     tracing::warn!(
                         "LLM connection failed (attempt {}/3), retrying",
                         attempt + 1

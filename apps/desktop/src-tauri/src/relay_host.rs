@@ -121,6 +121,7 @@ pub struct Status {
     connection_config: Option<String>,
     pairing_config: Option<String>,
     pairing_expires_in_ms: Option<u64>,
+    pairing_expired: bool,
 }
 
 #[derive(Serialize)]
@@ -255,6 +256,7 @@ impl Runtime {
             connection_config,
             pairing_config,
             pairing_expires_in_ms,
+            pairing_expired: self.host.is_some() && self.pairing.has_expired_offer(),
         }
     }
 
@@ -637,6 +639,13 @@ pub async fn refresh_relay_pairing(relay: tauri::State<'_, RelayHost>) -> Result
 }
 
 #[tauri::command]
+pub async fn stop_relay_pairing(relay: tauri::State<'_, RelayHost>) -> Result<Status, String> {
+    let runtime = relay.runtime.lock().await;
+    runtime.pairing.clear();
+    Ok(runtime.status())
+}
+
+#[tauri::command]
 pub async fn relay_pairing_prompt(
     relay: tauri::State<'_, RelayHost>,
 ) -> Result<Option<pairing::Prompt>, String> {
@@ -841,6 +850,11 @@ async fn bind_host(
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|_| anyhow!("Unable to prepare Speech HTTP client"))?;
+    // Bound connection setup separately from inference on a reachable AI service.
+    let translation_client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(std::time::Duration::from_secs(2))
+        .build()?;
     let cloud = relay_node.is_some();
     let node = match relay_node {
         Some(node) => node,
@@ -872,6 +886,7 @@ async fn bind_host(
         account::PresencePath::Lan
     };
     let handler = move |peer, wav: Vec<u8>| {
+        let translation_client = translation_client.clone();
         #[cfg(debug_assertions)]
         let account_access = account_access.clone();
         #[cfg(debug_assertions)]
@@ -922,7 +937,7 @@ async fn bind_host(
                         let translated = tokio::time::timeout(
                             SPEECH_JOB_TIMEOUT,
                             crate::pipeline::relay_translate(
-                                &config, &store, client, &text, target,
+                                &config, &store, translation_client, &text, target,
                             ),
                         )
                         .await
@@ -1030,13 +1045,7 @@ async fn bind_host(
         }
     };
     let host = if cloud {
-        node.serve(
-            admitted
-                .read()
-                .map_err(|_| anyhow!("Admission unavailable"))?
-                .clone(),
-            handler,
-        )
+        node.serve_with_clients(admitted, handler)
     } else {
         node.serve_with_pairing(admitted, router, handler)?
     };

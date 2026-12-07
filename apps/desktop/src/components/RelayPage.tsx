@@ -1,7 +1,7 @@
 import { useAppStore } from '../stores/appStore'
 import { openSettingsPane } from '../lib/router'
 import { AccountHostDevices, AccountRelay } from './AccountPage'
-import { RelayClientCard } from './RelayClientCard'
+import { LocalRelayPairing, RelayClientCard } from './RelayClientCard'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
@@ -17,6 +17,7 @@ import {
   removeRelayClient,
   type RelayDevice,
   setRelayEnabled,
+  stopRelayPairing,
   type RelayStatus,
 } from '../lib/relay'
 import { PageFrame } from './PageFrame'
@@ -28,18 +29,39 @@ const fieldClass =
 function ConnectionCard({
   payload,
   bind,
+  remaining,
+  expired,
+  pending,
   renew,
+  stop,
 }: {
-  payload: string
+  payload: string | null
   bind: string | null
+  remaining: number | null
+  expired: boolean
+  pending: boolean
   renew: () => void
+  stop: () => void
 }) {
   const { t } = useTranslation()
   const [qr, setQr] = useState<string>()
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle')
   const [qrFailed, setQrFailed] = useState(false)
+  const [seconds, setSeconds] = useState(() => Math.ceil((remaining ?? 0) / 1000))
 
   useEffect(() => {
+    if (remaining === null) return
+    const deadline = performance.now() + remaining
+    function tick() {
+      setSeconds(Math.max(0, Math.ceil((deadline - performance.now()) / 1000)))
+    }
+    tick()
+    const timer = window.setInterval(tick, 250)
+    return () => window.clearInterval(timer)
+  }, [remaining])
+
+  useEffect(() => {
+    if (!payload) return
     let active = true
     encodeRelayQr(payload).then(
       (image) => {
@@ -54,7 +76,22 @@ function ConnectionCard({
     }
   }, [payload])
 
+  if (!payload || seconds === 0) {
+    return (
+      <section className="cloud-card p-4">
+        <h2 className="text-[14px] font-semibold">{t('relay.connect')}</h2>
+        {(expired || payload) && <p role="status">{t('relay.codeExpired')}</p>}
+        <button type="button" className="btn-secondary mt-2" onClick={renew} disabled={pending}>
+          {t('relay.generateCode')}
+        </button>
+      </section>
+    )
+  }
+
+  const countdown = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+
   async function copy() {
+    if (!payload) return
     try {
       await writeText(payload)
       setCopyState('copied')
@@ -74,7 +111,15 @@ function ConnectionCard({
           <p className="text-[12px] leading-relaxed text-text-secondary">
             {t('relay.connectHelp')}
           </p>
-          <button type="button" className="btn-secondary" onClick={() => void copy()}>
+          <p className="text-[12px] tabular-nums text-text-secondary">
+            {t('relay.codeCountdown', { time: countdown })}
+          </p>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => void copy()}
+            disabled={pending}
+          >
             {copyState === 'copied' ? (
               <Check size={13} aria-hidden="true" />
             ) : (
@@ -82,8 +127,8 @@ function ConnectionCard({
             )}
             {t(copyState === 'copied' ? 'relay.copied' : 'relay.copy')}
           </button>
-          <button type="button" className="btn-secondary ml-2" onClick={renew}>
-            {t('relay.newQr')}
+          <button type="button" className="btn-secondary ml-2" onClick={stop} disabled={pending}>
+            {t('relay.stopCode')}
           </button>
           <div className="sr-only" role="status">
             {copyState === 'copied' ? t('relay.copied') : ''}
@@ -214,11 +259,7 @@ export function RelayPage() {
     }
     const subscription = onRelayPairingChanged(() => sync(getRelayStatus))
     const load = () => {
-      if (active)
-        sync(async () => {
-          await refreshRelayNetwork()
-          return refreshRelayPairing()
-        })
+      if (active) sync(() => refreshRelayNetwork())
     }
     void subscription.then(load, load)
     return () => {
@@ -229,16 +270,6 @@ export function RelayPage() {
       )
     }
   }, [t])
-
-  const pairingConfig = status?.pairingConfig
-  const expiresIn = status?.pairingExpiresInMs
-  useEffect(() => {
-    if (!pairingConfig || expiresIn == null) return
-    const timeout = window.setTimeout(() => {
-      void getRelayStatus().then(setStatus, () => setError(t('relay.statusError')))
-    }, expiresIn + 50)
-    return () => window.clearTimeout(timeout)
-  }, [pairingConfig, expiresIn, t])
 
   const bind = bindDraft ?? status?.bind ?? ''
   const running = status?.running ?? false
@@ -386,7 +417,12 @@ export function RelayPage() {
           )}
         </section>
 
-        {!running && <RelayClientCard />}
+        {!running && (
+          <>
+            <RelayClientCard />
+            <LocalRelayPairing />
+          </>
+        )}
         {running && (
           <>
             <section className="cloud-card p-4">
@@ -463,27 +499,16 @@ export function RelayPage() {
                 </details>
               </section>
             </section>
-            {pairingConfig ? (
-              <ConnectionCard
-                key={pairingConfig}
-                payload={pairingConfig}
-                bind={status?.bind ?? null}
-                renew={() => void apply(refreshRelayPairing)}
-              />
-            ) : (
-              running && (
-                <section className="cloud-card p-4">
-                  <h2 className="text-[14px] font-semibold">{t('relay.connect')}</h2>
-                  <button
-                    type="button"
-                    className="btn-secondary mt-2"
-                    onClick={() => void apply(refreshRelayPairing)}
-                  >
-                    {t('relay.newQr')}
-                  </button>
-                </section>
-              )
-            )}
+            <ConnectionCard
+              key={status?.pairingConfig ?? 'no-offer'}
+              payload={status?.pairingConfig ?? null}
+              bind={status?.bind ?? null}
+              remaining={status?.pairingExpiresInMs ?? null}
+              expired={status?.pairingExpired ?? false}
+              pending={pending}
+              renew={() => void apply(refreshRelayPairing)}
+              stop={() => void apply(stopRelayPairing)}
+            />
           </>
         )}
       </div>

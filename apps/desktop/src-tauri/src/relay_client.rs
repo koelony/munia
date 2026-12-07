@@ -17,6 +17,7 @@ use std::{
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
+use futures_util::{stream, StreamExt};
 use koel_connect::{
     EndpointAddr, EndpointId, Error as RelayError, Node, Path as NetworkPath, RelayUrl, SecretKey,
     Session, Transport,
@@ -29,7 +30,7 @@ use tokio::sync::Mutex;
 use crate::{
     credentials::{CredentialSecretReader, SystemCredentialVault},
     relay_wav::{canonical_pcm, read_identity, MAX_PCM_BYTES, SAMPLE_RATE},
-    storage::{ConfigManager, SpeechPreset, BUILTIN_SPEECH_PRESET_ID, RELAY_SPEECH_PRESET_ID},
+    storage::{ConfigManager, SpeechPreset, RELAY_SPEECH_PRESET_ID},
     stt::whisper_compat::WhisperCompatProvider,
     timing::UploadProbe,
 };
@@ -244,7 +245,11 @@ impl RelayClient {
         let client_id = key.public();
         let active = config.active_speech_preset();
         let using_for_speech = active.id == RELAY_SPEECH_PRESET_ID && active.is_relay();
-        let speech_verified = using_for_speech && active.verified_at.is_some();
+        let speech_verified = using_for_speech
+            && active.verified_at.is_some()
+            && settings
+                .approved_host_id
+                .is_some_and(|host| host.to_string() == active.model);
         Ok(RelayClientStatus {
             client_endpoint_id: client_id.to_string(),
             registered: settings.registered_endpoint == Some(client_id),
@@ -396,9 +401,11 @@ fn account_key(data_dir: &Path) -> Result<SecretKey> {
 fn map_relay_error(error: RelayError, relay_url: Option<&str>) -> anyhow::Error {
     match error {
         RelayError::Unauthorized => {
-            anyhow!("The host has not approved this client yet")
+            anyhow::Error::new(error).context("The host has not approved this client yet")
         }
-        RelayError::Busy => anyhow!("The host is busy with another session"),
+        RelayError::Busy => {
+            anyhow::Error::new(error).context("The host is busy with another session")
+        }
         RelayError::Timeout => match relay_url {
             Some(url) => anyhow!("Could not reach the paired host via {url} (timed out)"),
             None => anyhow!("Could not reach the paired host (timed out)"),
@@ -452,6 +459,11 @@ impl AccountRpcClient {
             .await?;
         if response.status() == reqwest::StatusCode::UNAUTHORIZED {
             bail!("Sign in again");
+        }
+        if method == "PairingService/Get"
+            && matches!(response.status().as_u16(), 400 | 403 | 404 | 412)
+        {
+            bail!("Select an available host");
         }
         let response = response.error_for_status()?;
         ensure!(
@@ -567,11 +579,95 @@ fn is_usable_direct_locator(addr: &SocketAddr) -> bool {
     !addr.ip().is_unspecified() && !addr.ip().is_multicast() && addr.port() != 0
 }
 
-/// Opens an authenticated `koel-relay` session to `host`, respecting `force_relay`.
-///
-/// When `force_relay` is false and `direct_locators` are known, direct LAN/Tailscale sockets
-/// are attempted first; on network/timeout failure, falls back to `relay_url` if present.
-/// When `force_relay` is true, direct IP transports are disabled (`Transport::RelayOnly`).
+type RoutedSession = (Node, Session, ClientPath);
+
+fn admission_refused(error: &anyhow::Error) -> bool {
+    matches!(
+        error.downcast_ref::<RelayError>(),
+        Some(RelayError::Unauthorized)
+    )
+}
+
+// Cancelling a competing handshake must close its endpoint even if admission has started.
+struct ConnectingNode(Option<Node>);
+
+impl Drop for ConnectingNode {
+    fn drop(&mut self) {
+        if let Some(node) = self.0.take() {
+            tokio::spawn(node.close());
+        }
+    }
+}
+
+async fn admit_route(node: Node, peer: EndpointAddr) -> Result<(Node, Session), RelayError> {
+    let mut pending = ConnectingNode(Some(node));
+    let session = pending
+        .0
+        .as_ref()
+        .expect("pending node")
+        .connect(peer)
+        .await?;
+    Ok((pending.0.take().expect("admitted node"), session))
+}
+
+async fn connect_direct(
+    key: &SecretKey,
+    host: EndpointId,
+    locators: &[SocketAddr],
+) -> Result<RoutedSession> {
+    // A host can advertise Wi-Fi from a different network and a reachable tailnet address.
+    // Give each its own socket so the winning path can be reported accurately.
+    let mut attempts = stream::iter(locators.iter().copied().filter(is_usable_direct_locator))
+        .map(|locator| async move {
+            let bind: SocketAddr = if locator.is_ipv4() {
+                ([0; 4], 0).into()
+            } else {
+                ([0u16; 8], 0).into()
+            };
+            let node = Node::bind(key.clone(), Transport::Lan { bind }).await?;
+            let (node, session) =
+                admit_route(node, EndpointAddr::new(host).with_ip_addr(locator)).await?;
+            let path = if is_tailscale_ip(locator.ip()) {
+                ClientPath::Tailscale
+            } else {
+                ClientPath::Lan
+            };
+            Ok((node, session, path))
+        })
+        .buffer_unordered(2);
+    let mut last = anyhow!("No direct host address is configured");
+    while let Some(result) = attempts.next().await {
+        match result {
+            Ok(session) => return Ok(session),
+            Err(error @ RelayError::Unauthorized) => return Err(map_relay_error(error, None)),
+            Err(error) => last = map_relay_error(error, None),
+        }
+    }
+    Err(last)
+}
+
+async fn connect_via_relay(
+    data_dir: &Path,
+    key: SecretKey,
+    host: EndpointId,
+    raw_relay: &str,
+) -> Result<RoutedSession> {
+    let url = validate_relay_url(raw_relay)?;
+    let node = bind_relay_node(data_dir, key, url.clone()).await?;
+    let (node, session) = admit_route(node, EndpointAddr::new(host).with_relay_url(url))
+        .await
+        .map_err(|error| map_relay_error(error, Some(raw_relay)))?;
+    if session.selected_path() != Some(NetworkPath::Relay) {
+        let path = session.selected_path();
+        drop(session);
+        node.close().await;
+        bail!("Expected relay transport path, got {path:?}");
+    }
+    Ok((node, session, ClientPath::Relay))
+}
+
+/// Prefer direct transport. Start a relay attempt after a short head start, while slow
+/// direct handshakes continue. Each session retries the advertised direct routes.
 pub async fn connect_session(
     data_dir: &Path,
     key: SecretKey,
@@ -579,72 +675,49 @@ pub async fn connect_session(
     relay_url: Option<&str>,
     direct_locators: &[SocketAddr],
     force_relay: bool,
-) -> Result<(Node, Session, ClientPath)> {
-    let mut direct_error: Option<anyhow::Error> = None;
+) -> Result<RoutedSession> {
+    let relay_url = relay_url.map(str::trim).filter(|url| !url.is_empty());
+    if force_relay || direct_locators.is_empty() {
+        return connect_via_relay(
+            data_dir,
+            key,
+            host,
+            relay_url.context("No relay URL is configured")?,
+        )
+        .await;
+    }
+    let direct = connect_direct(&key, host, direct_locators);
+    let Some(url) = relay_url else {
+        return direct.await;
+    };
+    prefer_direct(direct, connect_via_relay(data_dir, key.clone(), host, url)).await
+}
 
-    if !force_relay {
-        for locator in direct_locators
-            .iter()
-            .filter(|a| is_usable_direct_locator(a))
-        {
-            let bind = match locator {
-                SocketAddr::V4(_) => SocketAddr::from(([0, 0, 0, 0], 0)),
-                SocketAddr::V6(_) => SocketAddr::from(([0u16; 8], 0)),
-            };
-            let node = match Node::bind(key.clone(), Transport::Lan { bind }).await {
-                Ok(node) => node,
-                Err(error) => {
-                    direct_error = Some(map_relay_error(error, None));
-                    continue;
-                }
-            };
-            match node
-                .connect(EndpointAddr::new(host).with_ip_addr(*locator))
-                .await
-            {
-                Ok(session) => {
-                    let path = if is_tailscale_ip(locator.ip()) {
-                        ClientPath::Tailscale
-                    } else {
-                        ClientPath::Lan
-                    };
-                    return Ok((node, session, path));
-                }
-                Err(error) => {
-                    node.close().await;
-                    let fatal = matches!(error, RelayError::Unauthorized | RelayError::Busy);
-                    let mapped = map_relay_error(error, None);
-                    if fatal {
-                        return Err(mapped);
-                    }
-                    direct_error = Some(mapped);
-                }
+async fn prefer_direct<T>(
+    direct: impl std::future::Future<Output = Result<T>>,
+    relay: impl std::future::Future<Output = Result<T>>,
+) -> Result<T> {
+    tokio::pin!(direct, relay);
+    if let Ok(result) = tokio::time::timeout(Duration::from_secs(3), &mut direct).await {
+        return match result {
+            Err(error) if !admission_refused(&error) => relay.await,
+            other => other,
+        };
+    }
+    let first = tokio::select! {
+        biased;
+        result = &mut direct => (result, true),
+        result = &mut relay => (result, false),
+    };
+    match first {
+        (Err(error), direct_finished) if !admission_refused(&error) => {
+            if direct_finished {
+                relay.await
+            } else {
+                direct.await
             }
         }
-    }
-
-    let Some(raw_relay) = relay_url.map(str::trim).filter(|s| !s.is_empty()) else {
-        return Err(direct_error
-            .unwrap_or_else(|| anyhow!("No relay URL or direct host address is configured")));
-    };
-    let url = validate_relay_url(raw_relay)?;
-    let node = bind_relay_node(data_dir, key, url.clone()).await?;
-    match node
-        .connect(EndpointAddr::new(host).with_relay_url(url.clone()))
-        .await
-    {
-        Ok(session) => {
-            ensure!(
-                session.selected_path() == Some(NetworkPath::Relay),
-                "Expected relay transport path, got {:?}",
-                session.selected_path()
-            );
-            Ok((node, session, ClientPath::Relay))
-        }
-        Err(error) => {
-            node.close().await;
-            Err(map_relay_error(error, Some(raw_relay)))
-        }
+        (result, _) => result,
     }
 }
 
@@ -803,38 +876,9 @@ pub async fn transcribe_pcm_for_preset(
         None => data_dir()?,
     };
     let settings = ClientSettings::load(&dir.join(CLIENT_SETTINGS_FILE)).unwrap_or_default();
-    let key = account_key(&dir)?;
-    let matches_saved_host = settings.approved_host_id == Some(host_id);
-    let direct_locators = if matches_saved_host {
-        settings.direct_locators.as_slice()
-    } else {
-        &[]
-    };
-    let force_relay = if matches_saved_host {
-        settings.force_relay
-    } else {
-        true
-    };
-    let effective_relay = if !relay_url.trim().is_empty() {
-        Some(relay_url.trim())
-    } else {
-        settings.relay_url.as_deref()
-    };
-
     let started = Instant::now();
-    let (node, mut session, path) = if relay_url == LOCAL_RELAY {
-        connect_manual(&dir, host_id, &settings).await?
-    } else {
-        connect_session(
-            &dir,
-            key,
-            host_id,
-            effective_relay,
-            direct_locators,
-            force_relay,
-        )
-        .await?
-    };
+    let (node, mut session, path) =
+        connect_saved_preset(&dir, host_id, relay_url, &settings).await?;
 
     let result = transcribe_pcm_on_session(&mut session, pcm, probe).await;
     drop(session);
@@ -873,32 +917,198 @@ pub async fn test_preset_connection(preset: &SpeechPreset) -> Result<TestConnect
     let host_id = parse_endpoint_id(&preset.model)?;
     let dir = data_dir()?;
     let settings = ClientSettings::load(&dir.join(CLIENT_SETTINGS_FILE)).unwrap_or_default();
-    let key = account_key(&dir)?;
-    let matches_saved_host = settings.approved_host_id == Some(host_id);
-    let direct_locators = if matches_saved_host {
-        settings.direct_locators.as_slice()
-    } else {
-        &[]
-    };
-    let force_relay = if matches_saved_host {
-        settings.force_relay
-    } else {
-        true
-    };
-    let relay_url = if !preset.base_url.trim().is_empty() {
-        Some(preset.base_url.as_str())
-    } else {
-        Some(DEFAULT_RELAY_URL)
-    };
-    let (node, mut session, path) = if preset.base_url == LOCAL_RELAY {
-        connect_manual(&dir, host_id, &settings).await?
-    } else {
-        connect_session(&dir, key, host_id, relay_url, direct_locators, force_relay).await?
-    };
+    let (node, mut session, path) =
+        connect_saved_preset(&dir, host_id, &preset.base_url, &settings).await?;
     let result = probe_session(&mut session, host_id, path).await;
     drop(session);
     node.close().await;
     result
+}
+
+async fn connect_saved_preset(
+    dir: &Path,
+    host: EndpointId,
+    url: &str,
+    settings: &ClientSettings,
+) -> Result<RoutedSession> {
+    if url == LOCAL_RELAY {
+        return connect_manual(dir, host, settings).await;
+    }
+    ensure!(
+        settings.approved_host_id == Some(host),
+        "Sign in and select this host again"
+    );
+    let effective = settings.effective_relay_url();
+    let url = if url.trim().is_empty() {
+        &effective
+    } else {
+        url.trim()
+    };
+    let key = account_key(dir)?;
+    wait_for_account_admission(
+        || {
+            connect_session(
+                dir,
+                key.clone(),
+                host,
+                Some(url),
+                &settings.direct_locators,
+                settings.force_relay,
+            )
+        },
+        || async {
+            let saved = ClientSettings::load(&dir.join(CLIENT_SETTINGS_FILE))?;
+            ensure!(
+                saved.approved_host_id == Some(host),
+                "The selected host changed"
+            );
+            let origin = saved.api_origin.as_deref().context("Sign in again")?;
+            let rpc = AccountRpcClient::from_vault(origin).await?;
+            let (status, current_host) = rpc.get_pairing("").await?;
+            ensure!(
+                status == "approved" && current_host == Some(host),
+                "Select an available host"
+            );
+            Ok(())
+        },
+    )
+    .await
+}
+
+fn transient_grant_read(error: &anyhow::Error) -> bool {
+    if error.is::<tokio::time::error::Elapsed>() {
+        return true;
+    }
+    error.downcast_ref::<reqwest::Error>().is_some_and(|e| {
+        e.is_timeout()
+            || e.is_connect()
+            || e.is_body()
+            || e.is_request()
+            || e.status()
+                .is_some_and(|s| s.is_server_error() || matches!(s.as_u16(), 408 | 429))
+    })
+}
+
+/// Each read constructs its own HTTP client. Keep the first connection alive while the
+/// second tries another socket. A transient transport error cannot overrule a definitive reply.
+async fn read_current_grant<Checking>(validate: &impl Fn() -> Checking) -> Result<()>
+where
+    Checking: std::future::Future<Output = Result<()>>,
+{
+    let first = validate();
+    tokio::pin!(first);
+    if let Ok(reply) = tokio::time::timeout(Duration::from_millis(1200), &mut first).await {
+        return reply;
+    }
+    let second = validate();
+    tokio::pin!(second);
+    tokio::select! {
+        reply = &mut first => match reply {
+            Err(e) if transient_grant_read(&e) => second.await,
+            result => result,
+        },
+        reply = &mut second => match reply {
+            Err(e) if transient_grant_read(&e) => first.await,
+            result => result,
+        },
+    }
+}
+
+async fn confirm_current_grant<Checking>(validate: &impl Fn() -> Checking) -> Result<()>
+where
+    Checking: std::future::Future<Output = Result<()>>,
+{
+    tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            let result = tokio::time::timeout(Duration::from_secs(5), read_current_grant(validate))
+                .await
+                .context("Koel Cloud is offline")
+                .and_then(|reply| reply);
+            match result {
+                Err(e) if transient_grant_read(&e) => {
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+                other => return other,
+            }
+        }
+    })
+    .await
+    .context("Koel Cloud is offline")?
+}
+
+/// A same-account selection can reach the directory one monitor tick before the host.
+/// Retry only admission, only while the directory still grants this client that host.
+async fn wait_for_account_admission<T, Open, Opening, Check, Checking>(
+    mut open: Open,
+    validate: Check,
+) -> Result<T>
+where
+    Open: FnMut() -> Opening,
+    Opening: std::future::Future<Output = Result<T>>,
+    Check: Fn() -> Checking,
+    Checking: std::future::Future<Output = Result<()>>,
+{
+    // A host can be rebinding when a freshly selected or revoked client starts its handshake.
+    // Check a slow attempt even if the peer never gets far enough to return its admission status.
+    async fn checked_open<T, Checking>(
+        opening: impl std::future::Future<Output = Result<T>>,
+        validate: &impl Fn() -> Checking,
+    ) -> Result<T>
+    where
+        Checking: std::future::Future<Output = Result<()>>,
+    {
+        tokio::pin!(opening);
+        loop {
+            tokio::select! {
+                result = &mut opening => return result,
+                _ = tokio::time::sleep(Duration::from_millis(750)) => {
+                    confirm_current_grant(validate).await?;
+                }
+            }
+        }
+    }
+    match checked_open(open(), &validate).await {
+        Err(error) if admission_refused(&error) => {}
+        result => return result,
+    }
+    tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            confirm_current_grant(&validate).await?;
+            tokio::time::sleep(Duration::from_millis(350)).await;
+            match checked_open(open(), &validate).await {
+                Err(error) if admission_refused(&error) => continue,
+                result => return result,
+            }
+        }
+    })
+    .await
+    .context("Could not connect to the selected device")?
+}
+
+#[cfg(debug_assertions)]
+pub(crate) async fn clear_account_speech_presets(
+    app: &tauri::AppHandle,
+    config: &ConfigManager,
+) -> Result<()> {
+    let mut cfg = config.load().await?;
+    if remove_account_speech_presets(&mut cfg) {
+        config.save(&cfg).await?;
+        emit_speech_presets_patch(app, &cfg);
+    }
+    Ok(())
+}
+
+#[cfg(any(debug_assertions, test))]
+fn remove_account_speech_presets(cfg: &mut crate::storage::AppConfig) -> bool {
+    let is_account_preset = |p: &SpeechPreset| p.is_relay() && p.base_url != LOCAL_RELAY;
+    if !cfg.speech_presets.iter().any(is_account_preset) {
+        return false;
+    }
+    if is_account_preset(cfg.active_speech_preset()) || !cfg.active_speech_preset().is_relay() {
+        cfg.restore_speech_preset_after_relay();
+    }
+    cfg.speech_presets.retain(|p| !is_account_preset(p));
+    true
 }
 
 async fn connect_manual(
@@ -948,10 +1158,12 @@ async fn request_manual_pairing(
             "Incomplete pairing reply"
         );
         let reply: Value = serde_json::from_slice(&frame[4..])?;
-        ensure!(
-            reply["status"] == "approved",
-            "Pairing was not approved. Try a new code."
-        );
+        match reply["status"].as_str() {
+            Some("approved") => {}
+            Some("expired" | "invalid_token") => bail!("This pairing code expired or was stopped. Generate a new code on the other device."),
+            Some("busy") => bail!("The other device is handling a pairing request. Wait a moment and try again."),
+            _ => bail!("Pairing was not approved. Try a new code."),
+        }
         return Ok(());
     }
     bail!("Could not reach this device over Wi-Fi or Tailscale")
@@ -963,6 +1175,7 @@ pub async fn relay_client_pair_local(
     client: tauri::State<'_, RelayClient>,
     config: tauri::State<'_, ConfigManager>,
     code: String,
+    locator: Option<String>,
 ) -> Result<TestConnectionResult, String> {
     let action = async {
         ensure!(code.len() <= 1024, "Invalid pairing code");
@@ -973,8 +1186,15 @@ pub async fn relay_client_pair_local(
             "Invalid pairing code"
         );
         let host = parse_endpoint_id(&offer.host_endpoint_id)?;
-        let mut locators = vec![offer.locator];
-        locators.extend(offer.extra_locators);
+        let locators = if let Some(locator) = locator {
+            vec![locator
+                .parse()
+                .context("Enter a valid IPv4 address and port")?]
+        } else {
+            let mut locators = vec![offer.locator];
+            locators.extend(offer.extra_locators);
+            locators
+        };
         ensure!(locators.len() <= 8 && locators.iter().all(|address| {
             matches!(address.ip(), IpAddr::V4(ip) if ip.is_private() || is_tailscale_ip(IpAddr::V4(ip))) && address.port() != 0
         }), "Pairing requires a Wi-Fi or Tailscale address");
@@ -1232,33 +1452,19 @@ pub async fn relay_client_test_connection(
     api: String,
     observe: Option<bool>,
 ) -> Result<TestConnectionResult, String> {
-    let (host_id, relay_url, direct_locators, force_relay, host_name) = {
-        let settings = client.state.lock().await;
-        let host_id = settings
-            .approved_host_id
-            .ok_or_else(|| "Pair with a Relay Host before testing the connection".to_string())?;
-        (
-            host_id,
-            settings.effective_relay_url(),
-            settings.direct_locators.clone(),
-            settings.force_relay,
-            settings
-                .approved_host_name
-                .clone()
-                .unwrap_or_else(|| "Koelony Relay".to_string()),
-        )
-    };
-    let key = account_key(&client.data_dir).map_err(|e| e.to_string())?;
-    let (node, mut session, path) = connect_session(
-        &client.data_dir,
-        key,
-        host_id,
-        Some(&relay_url),
-        &direct_locators,
-        force_relay,
-    )
-    .await
-    .map_err(|e| e.to_string())?;
+    let settings = client.state.lock().await.clone();
+    let host_id = settings
+        .approved_host_id
+        .ok_or_else(|| "Choose a host first".to_string())?;
+    let relay_url = settings.effective_relay_url();
+    let host_name = settings
+        .approved_host_name
+        .clone()
+        .unwrap_or_else(|| "Koelony Relay".into());
+    let (node, mut session, path) =
+        connect_saved_preset(&client.data_dir, host_id, &relay_url, &settings)
+            .await
+            .map_err(|e| e.to_string())?;
     let probe = probe_session(&mut session, host_id, path).await;
     drop(session);
     node.close().await;
@@ -1271,6 +1477,9 @@ pub async fn relay_client_test_connection(
     let now_ms = chrono::Utc::now().timestamp_millis();
     {
         let mut settings = client.state.lock().await;
+        if settings.approved_host_id != Some(host_id) {
+            return Err("The selected host changed".into());
+        }
         if !result.discovered_locators.is_empty() {
             settings.direct_locators = result.discovered_locators.clone();
         }
@@ -1321,7 +1530,7 @@ pub async fn relay_client_use_for_speech(
             .and_then(|ms| u64::try_from(ms).ok());
         cfg.upsert_relay_speech_preset(host_name, &relay_url, &host_id.to_string(), verified_at);
     } else if cfg.active_speech_preset().is_relay() {
-        cfg.active_speech_preset_id = BUILTIN_SPEECH_PRESET_ID.to_string();
+        cfg.restore_speech_preset_after_relay();
     }
 
     config.save(&cfg).await.map_err(|e| e.to_string())?;
@@ -1341,7 +1550,7 @@ pub async fn relay_client_clear(
 ) -> Result<RelayClientStatus, String> {
     let mut cfg = config.load().await.map_err(|e| e.to_string())?;
     if cfg.active_speech_preset().is_relay() {
-        cfg.active_speech_preset_id = BUILTIN_SPEECH_PRESET_ID.to_string();
+        cfg.restore_speech_preset_after_relay();
         config.save(&cfg).await.map_err(|e| e.to_string())?;
         emit_speech_presets_patch(&app, &cfg);
     }
@@ -1370,7 +1579,7 @@ pub async fn relay_client_clear(
 mod tests {
     use std::{
         collections::HashSet,
-        io::{BufRead, BufReader, Read, Write as _},
+        io::{BufRead, BufReader, Read},
         net::{Ipv4Addr, TcpListener},
         sync::Arc,
     };
@@ -1383,6 +1592,128 @@ mod tests {
         silence::pcm_tone,
         SttConfig, SttProvider,
     };
+
+    #[test]
+    fn signing_out_restores_the_saved_api_preset_across_host_switches() {
+        use crate::storage::{AppConfig, BUILTIN_SPEECH_PRESET_ID};
+        let mut cfg = AppConfig::default();
+        let api = SpeechPreset::elevenlabs("my-api", "My API", "https://speech.invalid", "model");
+        cfg.speech_presets.push(api);
+        cfg.active_speech_preset_id = "my-api".into();
+        cfg.upsert_relay_speech_preset("A", "https://relay.invalid", "a", None);
+        cfg.upsert_relay_speech_preset("B", "https://relay.invalid", "b", None);
+        let saved = serde_json::to_vec(&cfg).unwrap();
+        assert!(remove_account_speech_presets(&mut cfg));
+        assert_eq!(cfg.active_speech_preset_id, "my-api");
+        assert!(!cfg.speech_presets.iter().any(SpeechPreset::is_relay));
+        assert!(cfg.speech_preset_before_relay.is_none());
+
+        let mut missing: AppConfig = serde_json::from_slice(&saved).unwrap();
+        missing.speech_presets.retain(|p| p.id != "my-api");
+        assert!(remove_account_speech_presets(&mut missing));
+        assert_eq!(missing.active_speech_preset_id, BUILTIN_SPEECH_PRESET_ID);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn admission_waits_only_for_the_current_account_grant() {
+        use std::cell::Cell;
+        let attempts = Cell::new(0);
+        let open = || {
+            attempts.set(attempts.get() + 1);
+            std::future::ready(if attempts.get() < 3 {
+                Err(map_relay_error(RelayError::Unauthorized, None))
+            } else {
+                Ok(())
+            })
+        };
+        wait_for_account_admission(open, || async { Ok(()) })
+            .await
+            .unwrap();
+        assert_eq!(attempts.get(), 3);
+        attempts.set(0);
+        let error = wait_for_account_admission(open, || async { bail!("Revoked") })
+            .await
+            .unwrap_err();
+        assert_eq!(attempts.get(), 1);
+        assert_eq!(error.to_string(), "Revoked");
+        let started = tokio::time::Instant::now();
+        let error = wait_for_account_admission(
+            || std::future::pending::<Result<()>>(),
+            || async { bail!("Sign in again") },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.to_string(), "Sign in again");
+        assert_eq!(started.elapsed(), Duration::from_millis(750));
+        let started = tokio::time::Instant::now();
+        let error = wait_for_account_admission(
+            || async { Err::<(), _>(map_relay_error(RelayError::Unauthorized, None)) },
+            || async { Ok(()) },
+        )
+        .await
+        .unwrap_err();
+        assert!(error.to_string().contains("Could not connect"));
+        assert_eq!(started.elapsed(), Duration::from_secs(8));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_slow_grant_read_remains_eligible_and_a_denial_is_final() {
+        let reads = std::cell::Cell::new(0);
+        let validate = || {
+            let n = reads.get();
+            reads.set(n + 1);
+            async move {
+                tokio::time::sleep(Duration::from_secs(if n == 0 { 3 } else { 10 })).await;
+                Ok(())
+            }
+        };
+        let start = tokio::time::Instant::now();
+        confirm_current_grant(&validate).await.unwrap();
+        assert_eq!(reads.get(), 2);
+        assert_eq!(start.elapsed(), Duration::from_secs(3));
+        let start = tokio::time::Instant::now();
+        let denied = confirm_current_grant(&|| async { bail!("Sign in again") })
+            .await
+            .unwrap_err();
+        assert_eq!(denied.to_string(), "Sign in again");
+        assert_eq!(start.elapsed(), Duration::ZERO);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn busy_relay_does_not_cancel_pending_direct_admission() {
+        let direct = async {
+            tokio::time::sleep(Duration::from_secs(4)).await;
+            Ok("direct")
+        };
+        let relay = async { Err(map_relay_error(RelayError::Busy, None)) };
+        assert_eq!(prefer_direct(direct, relay).await.unwrap(), "direct");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn slow_direct_remains_available_after_the_relay_starts() {
+        let direct = async {
+            tokio::time::sleep(Duration::from_secs(4)).await;
+            Ok("tailnet")
+        };
+        let relay = async { Err(anyhow!("Relay unavailable")) };
+        assert_eq!(prefer_direct(direct, relay).await.unwrap(), "tailnet");
+    }
+
+    #[tokio::test]
+    async fn stale_account_preset_requires_a_new_host_selection() {
+        let dir = tempfile::tempdir().unwrap();
+        let result = connect_saved_preset(
+            dir.path(),
+            SecretKey::generate().public(),
+            DEFAULT_RELAY_URL,
+            &ClientSettings::default(),
+        )
+        .await;
+        assert!(
+            matches!(result, Err(error) if error.to_string().contains("select this host again"))
+        );
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
 
     #[test]
     fn settings_round_trip_and_path_labels_match_contract() {

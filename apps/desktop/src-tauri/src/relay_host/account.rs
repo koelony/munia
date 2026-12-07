@@ -35,8 +35,19 @@ pub(super) struct Registration {
 pub(super) struct CloudHost {
     relay: Option<Host>,
     direct: Option<Host>,
-    clients: HashSet<EndpointId>,
-    speech_preset_id: String,
+    clients: ApprovedClients,
+    settings: CloudListenerSettings,
+}
+
+#[derive(PartialEq, Eq)]
+struct CloudListenerSettings {
+    origin: String,
+    relay_url: String,
+    direct_bind: SocketAddr,
+    wildcard: bool,
+    host: EndpointId,
+    speech: SpeechPreset,
+    ai: crate::storage::AiPreset,
     token: Option<String>,
 }
 
@@ -419,27 +430,17 @@ async fn update_host(
     clients: HashSet<EndpointId>,
     access: &Client,
 ) -> Result<()> {
-    if rt.cloud.as_ref().is_some_and(|h| {
-        h.clients == clients
-            && h.speech_preset_id == config.active_speech_preset_id
-            && h.token == access.token
-    }) {
-        return Ok(());
-    }
-    stop_cloud(rt).await?;
-    if clients.is_empty() || rt.settings.enabled != Some(true) {
-        return Ok(());
+    if rt.settings.enabled != Some(true)
+        || rt.cloud_warning.is_some()
+        || (clients.is_empty() && rt.cloud.is_none())
+    {
+        return stop_cloud(rt).await;
     }
     let account = rt
         .settings
         .account
         .as_ref()
         .context("Register this device")?;
-    let key = identity(relay, &rt.settings)?;
-    ensure!(
-        key.public() == account.host,
-        "Host identity changed. Register this device again."
-    );
     let mut direct_settings = rt.settings.clone();
     let bind = direct_settings
         .bind
@@ -451,6 +452,39 @@ async fn update_host(
     let direct_bind = SocketAddr::new(bind.ip(), port);
     direct_settings.bind = Some(direct_bind);
     let wildcard = rt.tailnet().is_some();
+    let settings = CloudListenerSettings {
+        origin: access.origin.clone(),
+        relay_url: account.relay_url.clone(),
+        direct_bind,
+        wildcard,
+        host: account.host,
+        speech: config.active_speech_preset().clone(),
+        ai: config.active_ai_preset().clone(),
+        token: access.token.clone(),
+    };
+    if let Some(cloud) = rt.cloud.as_ref().filter(|cloud| cloud.settings == settings) {
+        if *cloud
+            .clients
+            .read()
+            .map_err(|_| anyhow!("Admission unavailable"))?
+            != clients
+        {
+            for host in cloud.direct.iter().chain(&cloud.relay) {
+                host.replace_clients(&clients);
+            }
+        }
+        return Ok(());
+    }
+    stop_cloud(rt).await?;
+    if clients.is_empty() {
+        return Ok(());
+    }
+    let key = identity(relay, &rt.settings)?;
+    ensure!(
+        key.public() == settings.host,
+        "Host identity changed. Register this device again."
+    );
+    let clients = Arc::new(RwLock::new(clients));
     let direct_result = async {
         let node = Node::bind(
             key.clone(),
@@ -465,7 +499,7 @@ async fn update_host(
             wildcard,
             rt.tailscale.subscribe(),
             config,
-            Arc::new(RwLock::new(clients.clone())),
+            clients.clone(),
             rt.pairing.clone(),
             rt.last_path.clone(),
             Some(node),
@@ -475,7 +509,7 @@ async fn update_host(
     }
     .await;
     let relay_result = async {
-        let url = account.relay_url.parse()?;
+        let url = settings.relay_url.parse()?;
         let node = match fs::read(relay.data_dir.join("relay-ca.der")) {
             Ok(ca) => Node::bind_dev_relay(key, url, ca).await?,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
@@ -489,7 +523,7 @@ async fn update_host(
             wildcard,
             rt.tailscale.subscribe(),
             config,
-            Arc::new(RwLock::new(clients.clone())),
+            clients.clone(),
             rt.pairing.clone(),
             rt.last_path.clone(),
             Some(node),
@@ -508,8 +542,7 @@ async fn update_host(
         relay,
         direct,
         clients,
-        speech_preset_id: config.active_speech_preset_id.clone(),
-        token: access.token.clone(),
+        settings,
     });
     Ok(())
 }
@@ -691,9 +724,13 @@ pub async fn cloud_account(
         )
     {
         if matches!(action.as_str(), "signout" | "newAccountKey") {
-            if let Some(client) = app.try_state::<crate::relay_client::RelayClient>() {
-                let _ = client.on_host_account_change(true).await;
-            }
+            client_device
+                .on_host_account_change(true)
+                .await
+                .map_err(|e| json!(e.to_string()))?;
+            crate::relay_client::clear_account_speech_presets(&app, &config)
+                .await
+                .map_err(|e| json!(e.to_string()))?;
         }
         let _ = app.emit("relay-pairing-changed", ());
     }

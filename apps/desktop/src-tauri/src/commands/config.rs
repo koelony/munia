@@ -240,6 +240,8 @@ pub async fn update_config(
 ) -> Result<(), String> {
     let previous = state.load().await.map_err(|e| e.to_string())?;
     let mut config = prepare_config_for_save(config)?;
+    // The saved return preset belongs to the backend, including for older frontend snapshots.
+    config.speech_preset_before_relay = previous.speech_preset_before_relay.clone();
     #[cfg(target_os = "windows")]
     {
         config.show_in_dock = previous.show_in_dock;
