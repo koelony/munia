@@ -65,6 +65,12 @@
     </plurals>
     <string name="floating_bubble_target">to %1$s</string>
     <string name="floating_bubble_hint_settings">Settings</string>
+    <string name="floating_settings_size">Size</string>
+    <string name="floating_settings_small">Small</string>
+    <string name="floating_settings_large">Large</string>
+    <string name="floating_settings_side">Side</string>
+    <string name="floating_settings_left">Left</string>
+    <string name="floating_settings_right">Right</string>
     <string name="floating_bubble_dictate">Dictate</string>
     <string name="floating_bubble_translate">Translate</string>
     <string name="floating_bubble_translating">Translating to %1$s…</string>

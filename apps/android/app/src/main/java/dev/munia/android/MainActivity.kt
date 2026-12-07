@@ -7,11 +7,13 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ComponentName
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.database.ContentObserver
 import android.graphics.Color
 import android.animation.ValueAnimator
 import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
@@ -43,6 +45,7 @@ import android.widget.ProgressBar
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.window.OnBackInvokedCallback
@@ -121,6 +124,16 @@ class MainActivity : Activity() {
     private var chooseKeyboard: Button? = null
     private var awaitingBubbleAccess = false
     private var floatingShowToggle: Switch? = null
+    private var floatingOptions: LinearLayout? = null
+    private var floatingSize: SeekBar? = null
+    private var floatingSide: RadioGroup? = null
+    private var floatingSideIds: Map<BubbleEdge, Int> = emptyMap()
+    private val floatingPrefs by lazy { getSharedPreferences(FloatingBubbleContract.PREFS_NAME, MODE_PRIVATE) }
+    private val floatingStyleObserver = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == FloatingBubbleContract.KEY_SIDE || key == FloatingBubbleContract.KEY_SIZE) {
+            refreshFloatingBubbleStyle()
+        }
+    }
     private var practice: EditText? = null
     private var updateGuide: ((Boolean, Boolean) -> Unit)? = null
     private val guideTimer = Handler(Looper.getMainLooper())
@@ -216,6 +229,7 @@ class MainActivity : Activity() {
             Settings.Secure.getUriFor(Settings.Secure.ENABLED_INPUT_METHODS), false, keyboardObserver,
         )
         if (BuildConfig.FLOATING_BUBBLE) {
+            floatingPrefs.registerOnSharedPreferenceChangeListener(floatingStyleObserver)
             contentResolver.registerContentObserver(
                 Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES), false, accessibilityObserver,
             )
@@ -273,7 +287,10 @@ class MainActivity : Activity() {
         super.onStop()
         voicePanel?.discard()
         contentResolver.unregisterContentObserver(keyboardObserver)
-        if (BuildConfig.FLOATING_BUBBLE) contentResolver.unregisterContentObserver(accessibilityObserver)
+        if (BuildConfig.FLOATING_BUBBLE) {
+            contentResolver.unregisterContentObserver(accessibilityObserver)
+            floatingPrefs.unregisterOnSharedPreferenceChangeListener(floatingStyleObserver)
+        }
         if (BuildConfig.DEBUG) accountPrefs.unregisterOnSharedPreferenceChangeListener(accountListener)
     }
 
@@ -309,6 +326,10 @@ class MainActivity : Activity() {
         enableKeyboard = null
         chooseKeyboard = null
         floatingShowToggle = null
+        floatingOptions = null
+        floatingSize = null
+        floatingSide = null
+        floatingSideIds = emptyMap()
         voicePanel?.discard()
         voicePanel = null
         relayError = null
@@ -528,22 +549,76 @@ class MainActivity : Activity() {
             minHeight = dp(MIN_TOUCH_DP)
         }.also { bubbleCard.addView(it, LinearLayout.LayoutParams(-1, -2)) }
         bubbleCard.addView(label(getString(R.string.floating_settings_summary), 14f, brand.soft))
-        bubbleCard.gap(12)
-        bubbleCard.addView(label(getString(R.string.floating_settings_tap_action), 14f, strong = true))
+        val options = column().apply { visibility = View.GONE }
+        floatingOptions = options
+        options.gap(12)
+        options.addView(label(getString(R.string.floating_settings_size), 14f, strong = true))
+        val slider = SeekBar(this).apply {
+            min = BUBBLE_SIZE_MIN_DP
+            max = BUBBLE_SIZE_MAX_DP
+            progress = preferences.floatingBubbleSize
+            minHeight = dp(MIN_TOUCH_DP)
+            progressTintList = ColorStateList.valueOf(brand.slate)
+            thumbTintList = ColorStateList.valueOf(brand.slate)
+            contentDescription = getString(R.string.floating_settings_size)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(view: SeekBar, progress: Int, fromUser: Boolean) {
+                    if (fromUser) preferences.floatingBubbleSize = progress
+                }
+
+                override fun onStartTrackingTouch(view: SeekBar) = Unit
+                override fun onStopTrackingTouch(view: SeekBar) = Unit
+            })
+        }
+        floatingSize = slider
+        options.addView(row().apply {
+            addView(label(getString(R.string.floating_settings_small), 12f, brand.soft))
+            addView(slider, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(label(getString(R.string.floating_settings_large), 12f, brand.soft))
+        })
+        options.gap(8)
+        options.addView(label(getString(R.string.floating_settings_side), 14f, strong = true))
+        val sides = RadioGroup(this).apply { orientation = LinearLayout.HORIZONTAL }
+        floatingSide = sides
+        floatingSideIds = BubbleEdge.entries.associateWith { edge ->
+            val choice = RadioButton(this).apply {
+                id = View.generateViewId()
+                setText(if (edge == BubbleEdge.LEFT) R.string.floating_settings_left else R.string.floating_settings_right)
+                styleBubbleOption()
+                setOnClickListener { preferences.floatingBubbleSide = edge }
+            }
+            sides.addView(choice, RadioGroup.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
+            choice.id
+        }
+        options.addView(sides)
+        options.gap(8)
+        options.addView(label(getString(R.string.floating_settings_tap_action), 14f, strong = true))
         val modes = RadioGroup(this).apply { orientation = LinearLayout.HORIZONTAL }
         for (mode in VoiceMode.entries) {
             val choice = RadioButton(this).apply {
                 id = View.generateViewId()
                 text = mode.title
-                setTextColor(brand.ink)
-                minHeight = dp(MIN_TOUCH_DP)
+                styleBubbleOption()
             }
-            modes.addView(choice, RadioGroup.LayoutParams(0, -2, 1f))
+            modes.addView(choice, RadioGroup.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
             if (preferences.floatingBubbleTapMode == mode) modes.check(choice.id)
             choice.setOnClickListener { preferences.floatingBubbleTapMode = mode }
         }
-        bubbleCard.addView(modes)
+        options.addView(modes)
+        bubbleCard.addView(options)
         refreshFloatingBubble()
+    }
+
+    private fun RadioButton.styleBubbleOption() {
+        val checked = intArrayOf(android.R.attr.state_checked)
+        buttonDrawable = null
+        minHeight = dp(MIN_TOUCH_DP)
+        gravity = Gravity.CENTER
+        setTextColor(ColorStateList(arrayOf(checked, intArrayOf()), intArrayOf(brand.paper, brand.ink)))
+        background = StateListDrawable().apply {
+            addState(checked, rounded(brand.ink, 9))
+            addState(intArrayOf(), rounded(brand.surface, 9, brand.cardEdge))
+        }
     }
 
     private fun floatingBubbleServiceEnabled(): Boolean =
@@ -554,14 +629,22 @@ class MainActivity : Activity() {
         val toggle = floatingShowToggle ?: return
         toggle.setOnCheckedChangeListener(null)
         toggle.isChecked = preferences.floatingBubbleEnabled && floatingBubbleServiceEnabled()
+        floatingOptions?.visibility = if (toggle.isChecked) View.VISIBLE else View.GONE
+        refreshFloatingBubbleStyle()
         toggle.setOnCheckedChangeListener { _, enabled ->
             if (!enabled || floatingBubbleServiceEnabled()) {
                 preferences.floatingBubbleEnabled = enabled
+                floatingOptions?.visibility = if (enabled) View.VISIBLE else View.GONE
             } else {
                 refreshFloatingBubble()
                 explainFloatingBubbleAccess()
             }
         }
+    }
+
+    private fun refreshFloatingBubbleStyle() {
+        floatingSize?.progress = preferences.floatingBubbleSize
+        floatingSideIds[preferences.floatingBubbleSide]?.let { floatingSide?.check(it) }
     }
 
     private fun explainFloatingBubbleAccess() {
