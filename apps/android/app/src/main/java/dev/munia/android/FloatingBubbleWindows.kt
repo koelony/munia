@@ -1,0 +1,51 @@
+package dev.munia.android
+
+import android.graphics.PixelFormat
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+
+/** A transparent drawing surface, plus bounds-limited controls in separate windows. */
+internal class FloatingBubbleWindows(private val manager: WindowManager) {
+    private val attached = mutableMapOf<View, WindowManager.LayoutParams>()
+
+    fun contains(view: View?) = view in attached
+
+    fun place(view: View, x: Int, y: Int, width: Int, height: Int, touchable: Boolean = true) {
+        val current = attached[view]
+        if (current != null) {
+            if (current.x == x && current.y == y && current.width == width && current.height == height) return
+            current.x = x
+            current.y = y
+            current.width = width
+            current.height = height
+            runCatching { manager.updateViewLayout(view, current) }
+            return
+        }
+        val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+        val params = WindowManager.LayoutParams(
+            width, height, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            flags or if (touchable) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.LEFT
+            this.x = x
+            this.y = y
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+            setFitInsetsTypes(0)
+        }
+        runCatching { manager.addView(view, params) }
+            .onSuccess { attached[view] = params }
+            .onFailure { MuniaLog.i("Floating overlay addView failed (${it.javaClass.simpleName})") }
+    }
+
+    fun remove(view: View?) {
+        if (view == null || attached.remove(view) == null) return
+        runCatching { manager.removeViewImmediate(view) }
+            .onFailure { runCatching { manager.removeView(view) } }
+    }
+}
