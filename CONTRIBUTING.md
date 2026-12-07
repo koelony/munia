@@ -29,7 +29,7 @@ TypeScript:
 
 You need:
 
-- **Rust.** Install [rustup](https://rustup.rs/). The repository's `rust-toolchain.toml` selects
+- **Rust 1.98 or newer.** Install [rustup](https://rustup.rs/). The repository's `rust-toolchain.toml` selects
   the stable toolchain with `rustfmt` and `clippy`, so `cargo` inside the repository uses it
   automatically.
 - **Node.js** 22.12 or later, with npm.

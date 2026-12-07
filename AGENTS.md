@@ -181,7 +181,7 @@ MIT. Keep the required copyright and permission notices in `LICENSE` and
   about 13 tokens per second, plus the transcript's tokens, so a ten-minute dictation needs
   `--ctx-size 12288`.
 - Only Command Line Tools are installed on this Mac. `xcodebuild` needs full Xcode.
-- The global Rust default is pinned to 1.85.0 on purpose. Use `rustup override set stable` per
-  project instead of changing the default.
+- The desktop app requires Rust 1.98 or newer. The repository selects stable. Use
+  `cargo +1.98.0` when checking the minimum without changing the machine's default.
 - Windows auto-creates "block" firewall rules for a new listening exe the first time it runs.
   They override allow rules, so check for them.
