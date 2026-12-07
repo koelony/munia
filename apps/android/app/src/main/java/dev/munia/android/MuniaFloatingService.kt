@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.database.ContentObserver
+import android.graphics.Color
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.Handler
@@ -89,7 +90,11 @@ class MuniaFloatingService : AccessibilityService() {
     private var targetLabel: TextView? = null
     private var statusLabel: TextView? = null
     private var detailLabel: TextView? = null
-    private var actionsRow: LinearLayout? = null
+    private var pillRow: LinearLayout? = null
+    private var feedbackCard: LinearLayout? = null
+    private var feedbackTitle: TextView? = null
+    private var feedbackAdvice: TextView? = null
+    private var copyPreviewLabel: TextView? = null
     private val overlayAttached: Boolean get() = ::windows.isInitialized && windows.contains(compactBubble)
 
     private var noticeAction = NoticeAction.DISMISS
@@ -166,7 +171,7 @@ class MuniaFloatingService : AccessibilityService() {
             focusedIsPassword = false
             if (!stateMachine.isBusy) editableFocused = false
         }
-        if (!stateMachine.isBusy) {
+        if (!stateMachine.isBusy && stateMachine.state != FloatingBubbleState.RESULT_PENDING) {
             hideOverlay(force = false)
         }
     }
@@ -231,8 +236,13 @@ class MuniaFloatingService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
+        var passwordFocus = false
         when (event.eventType) {
-            AccessibilityEvent.TYPE_VIEW_FOCUSED -> destination?.accepts(event.source?.fieldIdentity())
+            AccessibilityEvent.TYPE_VIEW_FOCUSED -> {
+                val source = event.source
+                passwordFocus = event.isPassword || source?.let(::isNodePassword) == true
+                destination?.accepts(source?.fieldIdentity())
+            }
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED, AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED -> {
                 val anchor = editorAnchor
                 if (anchor != null) {
@@ -243,7 +253,7 @@ class MuniaFloatingService : AccessibilityService() {
             }
         }
         if (event.eventType in TRACKED_EVENT_TYPES) {
-            refreshFocusAndVisibility()
+            refreshFocusAndVisibility(passwordFocus)
         }
     }
 
@@ -312,7 +322,7 @@ class MuniaFloatingService : AccessibilityService() {
         else if (stateMachine.state == FloatingBubbleState.RECORDING) stopRecording()
     }
 
-    private fun refreshFocusAndVisibility() {
+    private fun refreshFocusAndVisibility(passwordFocus: Boolean = false) {
         if (ownKeyboard) {
             detachOverlay()
             return
@@ -326,12 +336,12 @@ class MuniaFloatingService : AccessibilityService() {
         val focused = findFocusedInputNode()
         val field = focused?.fieldIdentity()
         destination?.accepts(field)
-        editableFocused = field != null
-        focusedIsPassword = focused?.let(::isNodePassword) == true
-        if (stateMachine.state == FloatingBubbleState.RESULT_PENDING ||
-            stateMachine.state == FloatingBubbleState.RESULT_NOTICE
-        ) {
-            if (!overlayAttached) renderOverlay()
+        focusedIsPassword = passwordFocus || focused?.let(::isNodePassword) == true
+        editableFocused = field != null && !focusedIsPassword
+        val copyPending = stateMachine.state == FloatingBubbleState.RESULT_PENDING
+        if (copyPending || stateMachine.state == FloatingBubbleState.RESULT_NOTICE) {
+            val previewChanged = copyPending && (copyPreviewLabel?.visibility == View.VISIBLE) != editableFocused
+            if (!overlayAttached || previewChanged) renderOverlay()
             return
         }
         if (focusedIsPassword) {
@@ -764,6 +774,7 @@ class MuniaFloatingService : AccessibilityService() {
     private fun clearPendingResult() {
         result.clear()
         noticeDetail = ""
+        copyPreviewLabel?.text = null
         statusLabel?.text = ""
     }
 
@@ -865,46 +876,69 @@ class MuniaFloatingService : AccessibilityService() {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         val detail = ui.label("", 12f, colors.soft).apply { maxLines = 4 }
-
-        fun action(text: String, click: () -> Unit) = ui.label(text, 13f, colors.slate, strong = true).apply {
-            minHeight = ui.dp(MIN_TOUCH_DP)
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(ui.dp(6), 0, ui.dp(6), 0)
-            setOnClickListener { click() }
-        }
-        val copy = action(getString(android.R.string.copy), ::copyPendingResult)
-        val raw = action(getString(R.string.relay_use_raw_text)) { dispatchAction(BubbleAction.USE_RAW) }.apply {
+        val raw = ui.control(getString(R.string.relay_use_raw_text), Color.TRANSPARENT, colors.slate) {
+            dispatchAction(BubbleAction.USE_RAW)
+        }.apply {
+            textSize = 13f
+            includeFontPadding = false
+            setPadding(ui.dp(8), 0, 0, 0)
             setOnTouchListener(bubbleTouchListener())
         }
-        val settings = action(getString(R.string.voice_open_setup), ::onNoticeTapped).apply {
-            setTextColor(colors.white)
-            gravity = Gravity.CENTER
-            background = ui.rounded(colors.red, 11)
-        }
-        val dismiss = action(getString(R.string.floating_bubble_dismiss), ::dismissNotice)
-        copyButton = copy
-        rawButton = raw
-        settingsButton = settings
-        dismissButton = dismiss
-
         val primaryRow = ui.row().apply {
+            setBaselineAligned(false)
             addView(meter, LinearLayout.LayoutParams(ui.dp(48), ui.dp(17)).apply { marginEnd = ui.dp(8) })
             addView(timer, LinearLayout.LayoutParams(-2, -2))
             addView(target, LinearLayout.LayoutParams(-2, -2).apply { marginStart = ui.dp(6) })
             addView(status, LinearLayout.LayoutParams(-2, -2))
+            addView(raw, LinearLayout.LayoutParams(-2, -2))
         }
-        val actions = ui.row().apply { addView(raw); addView(copy); addView(settings); addView(dismiss) }
+
+        val title = ui.label("", 14f, colors.ink, strong = true).apply {
+            isAccessibilityHeading = true
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        val preview = ui.label("", 14f, colors.ink).apply {
+            maxLines = 3
+            ellipsize = TextUtils.TruncateAt.END
+            importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO
+            if (Build.VERSION.SDK_INT >= 34) {
+                setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
+            }
+        }
+        val advice = ui.label("", 13f, colors.soft)
+        val copy = ui.button(getString(android.R.string.copy), Emphasis.SECONDARY, ::copyPendingResult)
+        val settings = ui.button(getString(R.string.voice_open_setup), Emphasis.PRIMARY, ::onNoticeTapped)
+        val dismiss = ui.button(getString(R.string.floating_bubble_dismiss), Emphasis.SEGMENT, ::dismissNotice)
+        val card = ui.brandCard().apply {
+            fun addRow(view: View, gap: Int) {
+                addView(view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(gap) })
+            }
+            addRow(title, 0)
+            addRow(preview, 8)
+            addRow(advice, 8)
+            addRow(copy, 12)
+            addRow(settings, 12)
+            addRow(dismiss, 4)
+        }
+
+        copyButton = copy
+        rawButton = raw
+        settingsButton = settings
+        dismissButton = dismiss
+        feedbackTitle = title
+        copyPreviewLabel = preview
+        feedbackAdvice = advice
+        feedbackCard = card
+        pillRow = primaryRow
         expandedPill = ui.column().apply {
-            background = ui.rounded(colors.surface, 19, colors.cardEdge)
-            elevation = ui.dp(6).toFloat()
+            gravity = Gravity.CENTER_VERTICAL
             addView(primaryRow)
             addView(detail)
-            addView(actions)
+            addView(card)
             accessibilityDelegate = bubbleAccessibility
             setOnClickListener { dispatchGesture(BubbleGestureOutcome.TAP) }
             setOnTouchListener(bubbleTouchListener())
         }
-        actionsRow = actions
         timerLabel = timer
         levelMeter = meter
         targetLabel = target
@@ -980,56 +1014,62 @@ class MuniaFloatingService : AccessibilityService() {
         val polishing = sections?.polishing == true
         val raw = working && polishing
         val showDetail = when {
-            error || copy -> noticeDetail
             recording && startingFgs -> getString(R.string.voice_opening)
             recording && polishing -> getString(R.string.relay_polishing_section)
             recording -> recordingNote.orEmpty()
             else -> ""
         }
         val status = when {
-            error || state == FloatingBubbleState.RESULT_NOTICE -> stateMachine.statusMessage.orEmpty()
-            copy -> getString(R.string.floating_bubble_copy_ready)
             working && polishing -> getString(R.string.relay_polishing)
             working -> statusLabel?.text?.takeIf { it.isNotBlank() }?.toString()
                 ?: getString(R.string.floating_bubble_processing)
             else -> ""
         }
 
-        timerLabel?.visibility = if (recording && !startingFgs) View.VISIBLE else View.GONE
+        val recordingActive = recording && !startingFgs
+        timerLabel?.visibility = if (recordingActive) View.VISIBLE else View.GONE
         levelMeter?.apply {
-            visibility = if (recording && !startingFgs) View.VISIBLE else View.GONE
+            visibility = if (recordingActive) View.VISIBLE else View.GONE
             setLevelColor(if (voiceMode == VoiceMode.DICTATE) colors.red else colors.slate)
         }
         targetLabel?.apply {
             val title = targetTitle
-            visibility = if (recording && !startingFgs && title != null) View.VISIBLE else View.GONE
-            text = title?.let { getString(R.string.floating_bubble_target, it) }
+            visibility = if (recordingActive && title != null) View.VISIBLE else View.GONE
+            text = if (recordingActive) title?.let { getString(R.string.floating_bubble_target, it) } else null
         }
         statusLabel?.apply {
-            visibility = if (status.isBlank()) View.GONE else View.VISIBLE
-            if (text.toString() != status) text = status
-            setTextColor(if (error) colors.redText else colors.ink)
+            visibility = if (working) View.VISIBLE else View.GONE
+            if (working && text.toString() != status) text = status
         }
         detailLabel?.apply {
             visibility = if (showDetail.isBlank()) View.GONE else View.VISIBLE
             text = showDetail
         }
-        copyButton?.visibility = if (copy) View.VISIBLE else View.GONE
-        rawButton?.visibility = if (raw) View.VISIBLE else View.GONE
-        settingsButton?.apply {
-            visibility = if (settings) View.VISIBLE else View.GONE
-            setText(if (noticeAction == NoticeAction.REQUEST_MIC) R.string.floating_settings_allow_mic else R.string.voice_open_setup)
-        }
-        dismissButton?.visibility = if (copy || settings) View.VISIBLE else View.GONE
-        actionsRow?.visibility = if (raw || copy || settings) View.VISIBLE else View.GONE
-        pill.isClickable = recording
-        pill.isScreenReaderFocusable = stateMachine.isBusy
-        pill.minimumHeight = ui.dp(if (card) 44 else 38)
-        pill.setPadding(ui.dp(12), ui.dp(if (card) 10 else 6), ui.dp(12), ui.dp(if (card) 10 else 6))
+
         val gap = dp(11) + dp(voicePrefs.floatingBubbleSize) / 2f
         val inwardEnd = if (dockedEdge == BubbleEdge.RIGHT) cx - gap else bounds.screenWidth - cx - gap
         val maxWidth = (inwardEnd.roundToInt() - dp(12)).coerceAtLeast(dp(48))
         val widthLimit = if (card) minOf(maxWidth, dp(216)) else maxWidth
+        val padding = if (card) 0 else ui.dp(12)
+
+        renderFeedbackCard(card, copy, error, settings)
+        rawButton?.visibility = if (raw) View.VISIBLE else View.GONE
+        val wrapPolish = raw && !polishFitsInline(widthLimit - padding * 2)
+        pillRow?.apply {
+            visibility = if (recordingActive || working) View.VISIBLE else View.GONE
+            orientation = if (wrapPolish) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            gravity = if (wrapPolish) Gravity.START else Gravity.CENTER_VERTICAL
+            rawButton?.setPaddingRelative(if (wrapPolish) 0 else ui.dp(8), 0, 0, 0)
+        }
+
+        pill.isClickable = recording
+        pill.isScreenReaderFocusable = stateMachine.isBusy
+        pill.minimumHeight = if (card) 0 else ui.dp(38)
+        pill.gravity = Gravity.CENTER_VERTICAL
+        pill.background = if (card) null else ui.rounded(colors.surface, 19, colors.cardEdge)
+        pill.elevation = if (card) 0f else ui.dp(6).toFloat()
+        val verticalPadding = if (card || (raw && !wrapPolish)) 0 else ui.dp(6)
+        pill.setPadding(padding, verticalPadding, padding, verticalPadding)
         pill.measure(
             View.MeasureSpec.makeMeasureSpec(widthLimit, if (card) View.MeasureSpec.EXACTLY else View.MeasureSpec.AT_MOST),
             View.MeasureSpec.makeMeasureSpec(bounds.screenHeight, View.MeasureSpec.AT_MOST),
@@ -1048,6 +1088,41 @@ class MuniaFloatingService : AccessibilityService() {
             pill.translationX = dockedEdge.outward * dp(16).toFloat()
             pill.animate().alpha(1f).scaleX(1f).scaleY(1f).translationX(0f).setDuration(200).start()
         }
+    }
+
+    private fun polishFitsInline(availableWidth: Int): Boolean {
+        val status = checkNotNull(statusLabel)
+        val raw = checkNotNull(rawButton)
+        raw.setPaddingRelative(dp(8), 0, 0, 0)
+        val natural = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        status.measure(natural, natural)
+        raw.measure(natural, natural)
+        return status.measuredWidth + raw.measuredWidth <= availableWidth
+    }
+
+    private fun renderFeedbackCard(card: Boolean, copy: Boolean, error: Boolean, settings: Boolean) {
+        feedbackCard?.visibility = if (card) View.VISIBLE else View.GONE
+        feedbackTitle?.apply {
+            text = if (copy) getString(R.string.floating_bubble_copy_ready) else stateMachine.statusMessage.orEmpty()
+            setTextColor(if (error) context.brand.redText else context.brand.ink)
+        }
+        feedbackAdvice?.apply {
+            val advice = noticeDetail.takeIf { error || copy }.orEmpty()
+            text = advice
+            visibility = if (advice.isBlank()) View.GONE else View.VISIBLE
+        }
+        copyPreviewLabel?.apply {
+            // Recheck focus before exposing any pending text in the overlay.
+            val show = copy && !focusedIsPassword && findFocusedInputNode()?.fieldIdentity() != null
+            text = if (show) result.text else null
+            visibility = if (show) View.VISIBLE else View.GONE
+        }
+        copyButton?.visibility = if (copy) View.VISIBLE else View.GONE
+        settingsButton?.apply {
+            visibility = if (settings) View.VISIBLE else View.GONE
+            setText(if (noticeAction == NoticeAction.REQUEST_MIC) R.string.floating_settings_allow_mic else R.string.voice_open_setup)
+        }
+        dismissButton?.visibility = if (copy || settings) View.VISIBLE else View.GONE
     }
 
     private fun hideOverlay(force: Boolean) {
@@ -1069,6 +1144,8 @@ class MuniaFloatingService : AccessibilityService() {
         completion = false
         touching = false
         if (::touchTracker.isInitialized) touchTracker.cancel()
+        copyPreviewLabel?.text = null
+        copyPreviewLabel?.visibility = View.GONE
         if (::windows.isInitialized) {
             windows.remove(compactBubble)
             expandedPill?.animate()?.cancel()
