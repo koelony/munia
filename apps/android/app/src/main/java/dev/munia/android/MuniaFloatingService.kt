@@ -136,6 +136,7 @@ class MuniaFloatingService : AccessibilityService() {
         override fun onReceive(context: Context, intent: Intent) {
             screenOff = intent.action == Intent.ACTION_SCREEN_OFF
             if (screenOff) {
+                cancelFocusRetry()
                 main.removeCallbacks(hideRunnable)
                 cancelPendingTap()
                 stopRecording()
@@ -157,6 +158,7 @@ class MuniaFloatingService : AccessibilityService() {
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == FloatingBubbleContract.KEY_ENABLED || key == null) {
             if (!isBubbleEnabled()) {
+                cancelFocusRetry()
                 cancelActiveSession(resetToIdle = false)
                 hideOverlay(force = true)
             } else {
@@ -173,22 +175,25 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private val hideRunnable = Runnable {
-        val node = findFocusedInputNode()
-        if (node != null && node.isEditable && !isNodePassword(node)) {
-            editableFocused = true
-            focusedIsPassword = false
-            return@Runnable
+        refreshFocusAndVisibility(deferHide = false)
+    }
+
+    private var focusRetryAttempt = 0
+    private val focusRetry = object : Runnable {
+        override fun run() {
+            if (ownKeyboard || screenOff || !isBubbleEnabled()) return
+            val focused = findFocusedInputNode()
+            if (focused != null) {
+                refreshFocusAndVisibility(focused = focused)
+            } else if (focusRetryAttempt < FOCUS_RETRY_DELAYS.size) {
+                main.postDelayed(this, FOCUS_RETRY_DELAYS[focusRetryAttempt++])
+            }
         }
-        if (node != null && isNodePassword(node)) {
-            focusedIsPassword = true
-            editableFocused = false
-        } else {
-            focusedIsPassword = false
-            if (!stateMachine.isBusy) editableFocused = false
-        }
-        if (!stateMachine.isBusy && stateMachine.state != FloatingBubbleState.RESULT_PENDING) {
-            hideOverlay(force = false)
-        }
+    }
+
+    private fun cancelFocusRetry() {
+        main.removeCallbacks(focusRetry)
+        focusRetryAttempt = 0
     }
 
     private val noticeDismissRunnable = Runnable {
@@ -272,7 +277,15 @@ class MuniaFloatingService : AccessibilityService() {
             }
         }
         if (event.eventType in TRACKED_EVENT_TYPES) {
-            refreshFocusAndVisibility(passwordFocus)
+            val focused = findFocusedInputNode()
+            refreshFocusAndVisibility(focused, passwordFocus)
+            if (event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED) {
+                cancelFocusRetry()
+                // Chrome may deliver a focus event before findFocus sees its editable node.
+                if (focused == null && !passwordFocus && !ownKeyboard && isBubbleEnabled()) {
+                    main.postDelayed(focusRetry, FOCUS_RETRY_DELAYS[focusRetryAttempt++])
+                }
+            }
         }
     }
 
@@ -302,6 +315,7 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun tearDown() {
+        cancelFocusRetry()
         main.removeCallbacks(hideRunnable)
         main.removeCallbacks(noticeDismissRunnable)
         main.removeCallbacks(tickRunnable)
@@ -334,6 +348,7 @@ class MuniaFloatingService : AccessibilityService() {
         val selected = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
         ownKeyboard = selected?.let(ComponentName::unflattenFromString) == ComponentName(this, MuniaKeyboard::class.java)
         if (!ownKeyboard) return
+        cancelFocusRetry()
         cancelPendingTap()
         destination = null
         editorAnchor = null
@@ -341,7 +356,11 @@ class MuniaFloatingService : AccessibilityService() {
         else if (stateMachine.state == FloatingBubbleState.RECORDING) stopRecording()
     }
 
-    private fun refreshFocusAndVisibility(passwordFocus: Boolean = false) {
+    private fun refreshFocusAndVisibility(
+        focused: AccessibilityNodeInfo? = findFocusedInputNode(),
+        passwordFocus: Boolean = false,
+        deferHide: Boolean = true,
+    ) {
         if (ownKeyboard || screenOff) {
             detachOverlay()
             return
@@ -352,7 +371,7 @@ class MuniaFloatingService : AccessibilityService() {
             return
         }
 
-        val focused = findFocusedInputNode()
+        if (focused != null || passwordFocus) cancelFocusRetry()
         val field = focused?.fieldIdentity()
         destination?.accepts(field)
         focusedIsPassword = passwordFocus || focused?.let(::isNodePassword) == true
@@ -378,12 +397,13 @@ class MuniaFloatingService : AccessibilityService() {
             stateMachine.state != FloatingBubbleState.RESULT_PENDING
         ) {
             main.removeCallbacks(hideRunnable)
-            main.postDelayed(hideRunnable, HIDE_DEBOUNCE_MS)
+            if (deferHide) main.postDelayed(hideRunnable, HIDE_DEBOUNCE_MS)
+            else hideOverlay(force = false)
         }
     }
 
     private fun findFocusedInputNode(): AccessibilityNodeInfo? {
-        val root = rootInActiveWindow ?: return null
+        val root = getRootInActiveWindow(0) ?: return null
         return root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf {
             it.windowId == root.windowId && it.refresh() && it.isFocused
         }
@@ -1331,6 +1351,7 @@ class MuniaFloatingService : AccessibilityService() {
     companion object {
         private const val TAP_CHECK_GRACE_MS = 150L
         private const val HIDE_DEBOUNCE_MS = 350L
+        private val FOCUS_RETRY_DELAYS = longArrayOf(80L, 220L, 600L, 900L)
         private const val ERROR_NOTICE_MS = 3_500L
         private val TRACKED_EVENT_TYPES = setOf(
             AccessibilityEvent.TYPE_VIEW_FOCUSED,
