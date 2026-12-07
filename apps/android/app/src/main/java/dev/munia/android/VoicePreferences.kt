@@ -45,6 +45,24 @@ internal class VoicePreferences(context: Context) {
         get() = prefs.getBoolean(FloatingBubbleContract.KEY_ENABLED, FloatingBubbleContract.DEFAULT_ENABLED)
         set(value) { prefs.edit().putBoolean(FloatingBubbleContract.KEY_ENABLED, value).apply() }
 
+    var floatingBubbleSize: Int
+        get() = bubbleSize(prefs.getInt(FloatingBubbleContract.KEY_SIZE, BUBBLE_SIZE_DEFAULT_DP))
+        set(value) { prefs.edit().putInt(FloatingBubbleContract.KEY_SIZE, bubbleSize(value)).apply() }
+
+    var floatingBubbleSide: BubbleEdge
+        get() = BubbleEdge.entries.firstOrNull { it.name == prefs.getString(FloatingBubbleContract.KEY_SIDE, null) }
+            ?: BubbleEdge.RIGHT
+        set(value) { prefs.edit().putString(FloatingBubbleContract.KEY_SIDE, value.name).apply() }
+
+    val floatingBubbleHeight: Float
+        get() = prefs.getFloat(FloatingBubbleContract.KEY_HEIGHT, BUBBLE_DEFAULT_HEIGHT)
+            .takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: BUBBLE_DEFAULT_HEIGHT
+
+    fun saveFloatingBubbleDock(side: BubbleEdge, height: Float) {
+        prefs.edit().putString(FloatingBubbleContract.KEY_SIDE, side.name)
+            .putFloat(FloatingBubbleContract.KEY_HEIGHT, height.coerceIn(0f, 1f)).apply()
+    }
+
     var floatingBubbleTapMode: VoiceMode
         get() = VoiceMode.entries.firstOrNull { it.name == prefs.getString("floating_bubble_tap_mode", null) }
             ?: VoiceMode.DICTATE

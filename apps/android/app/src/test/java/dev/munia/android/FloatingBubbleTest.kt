@@ -463,6 +463,40 @@ class FloatingBubbleTest {
         assertEquals(BubbleGestureOutcome.NONE, tracker.onUp(50f, 50f, 800))
     }
 
+    @Test fun visualSizeRespectsTheRangeWhileItsSmallTouchTargetsStayAtLeast48Dp() {
+        assertEquals(38, bubbleSize(0))
+        assertEquals(46, bubbleSize(BUBBLE_SIZE_DEFAULT_DP))
+        assertEquals(64, bubbleSize(100))
+        assertEquals(48, bubbleTouchDp(38))
+        assertEquals(48, bubbleTouchDp(46))
+        assertEquals(64, bubbleTouchDp(64))
+    }
+
+    @Test fun mirroredDockAndTuckRespectTheBackStripWithoutAnUntouchableVisualCenter() {
+        val margin = 12
+        val touch = 48
+        val tuck = 13
+        val inset = bubbleEdgeInset(0, 24, margin, tuck, 2)
+        assertEquals(0, bubbleEdgeInset(0, 0, margin, tuck, 2))
+        val bounds = BubbleBounds(400, 800, touch, touch, margin, safeLeft = inset, safeRight = inset)
+        val left = BubbleGeometry.defaultPosition(bounds, BubbleEdge.LEFT, .6f)
+        val right = BubbleGeometry.defaultPosition(bounds, BubbleEdge.RIGHT, .6f)
+        assertEquals(left.y, right.y)
+        assertEquals(400, left.x + touch + right.x)
+        assertEquals(26, bubbleHitX(left, bounds, tuck))
+        assertEquals(400 - 26 - touch, bubbleHitX(right, bounds, tuck))
+    }
+
+    @Test fun swipeFeedbackResistsAndMirrorsOnlyTheInwardDirection() {
+        val right = bubbleResistedOffset(-92f, 2f, 1f, BubbleEdge.RIGHT, idle = true)
+        val left = bubbleResistedOffset(92f, 2f, 1f, BubbleEdge.LEFT, idle = true)
+        assertEquals(right.x, -left.x, .001f)
+        assertEquals(right.y, left.y, .001f)
+        assertTrue(kotlin.math.abs(right.x) < 46f)
+        val outward = bubbleResistedOffset(92f, 2f, 1f, BubbleEdge.RIGHT, idle = true)
+        assertTrue(outward.x < left.x / 2)
+    }
+
     @Test fun idleGesturesUseTheDefaultModeAndOpenSettingsOnlyInward() {
         val machine = FloatingBubbleStateMachine(FloatingBubbleState.IDLE)
         fun action(gesture: BubbleGestureOutcome, mode: VoiceMode = VoiceMode.DICTATE, edge: BubbleEdge = BubbleEdge.RIGHT) =
