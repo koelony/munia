@@ -255,6 +255,8 @@ Android has separate version metadata and tags. When Android is present, use the
 [Android release workflow](../.github/workflows/android-release.yml). A manual run assembles,
 signs and verifies the ARM64 APK, then uploads the APK and its checksum as workflow artifacts.
 A manual run on a branch without Android skips the build. Tags without the app fail with a message.
+Create the `release` environment and restrict it to approved dry-run branches and protected
+`android-v*` tags before adding the signing secrets.
 
 Before tagging, increase `versionName` and `versionCode` in `apps/android/app/build.gradle.kts`,
 match the JNI package and lockfile version, and add a `## X.Y.Z` entry to
