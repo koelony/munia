@@ -1,3 +1,4 @@
+import groovy.json.JsonSlurper
 import java.net.URI
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
@@ -50,7 +51,26 @@ val bundleKoelRelayCa = tasks.register<BundleKoelRelayCa>("bundleKoelRelayCa") {
     outputDirectory.set(layout.buildDirectory.dir("generated/res/koelRelayCa"))
 }
 
+val featureFile = rootProject.layout.projectDirectory.file("../../features.json")
+val featureText = providers.fileContents(featureFile).asText.getOrElse("{}")
+val features = try {
+    JsonSlurper().parseText(featureText) as? Map<*, *>
+} catch (error: Exception) {
+    throw GradleException("features.json must contain a JSON object of feature names and booleans.", error)
+} ?: throw GradleException("features.json must contain a JSON object of feature names and booleans.")
+val knownFeatures = setOf("floatingBubble")
+features.forEach { (name, value) ->
+    require(name in knownFeatures) { "Unknown feature '$name' in features.json." }
+    require(value is Boolean) { "Feature '$name' in features.json must be true or false." }
+}
+val floatingBubble = features["floatingBubble"] == true
+
 androidComponents {
+    onVariants { variant ->
+        if (floatingBubble) {
+            variant.sources.manifests.addStaticManifestFile("src/floatingBubble/AndroidManifest.xml")
+        }
+    }
     onVariants(selector().withBuildType("debug")) { variant ->
         variant.sources.res?.addGeneratedSourceDirectory(bundleKoelRelayCa, BundleKoelRelayCa::outputDirectory)
     }
@@ -66,6 +86,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        buildConfigField("boolean", "FLOATING_BUBBLE", floatingBubble.toString())
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The KoelRelay JNI bridge is built for 64-bit ARM phones and Apple Silicon emulators.
         ndk { abiFilters += "arm64-v8a" }

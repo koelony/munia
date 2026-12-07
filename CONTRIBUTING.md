@@ -138,6 +138,17 @@ created). A plan explains what is built and why; it is not a to-do list. Read
 change a feature. Refer to plans by their slug, for example "plan `quick-speech-setup`", in
 code comments, tests and commit messages. A small fix needs no plan.
 
+### Build-time feature flags
+
+Use the root `features.json` to gate features that are ready to merge but still need review.
+It maps feature names to JSON booleans. Omitting a flag turns it off. The build rejects
+unknown names and values that aren't booleans. Feature flags are read when building.
+
+To add a flag, add its name to `knownFeatures` in Android's `app/build.gradle.kts` and
+wire the build constant to the user entry points. Keep feature-specific Android components and
+permissions in an optional manifest. Build and check both values. Only Android reads this file
+so far.
+
 ### Commits and pull requests
 
 - Keep commits small and separate: one change each (a plan, a feature step, its tests, docs), with
