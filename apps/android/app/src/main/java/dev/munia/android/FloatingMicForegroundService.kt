@@ -8,7 +8,6 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -25,57 +24,32 @@ class FloatingMicForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val request = intent?.getIntExtra(EXTRA_REQUEST, 0) ?: 0
-        if (request == 0 || request != generation || onUnexpectedStop == null) {
-            stopSelf(startId)
-            return START_NOT_STICKY
-        }
-        activeRequest = request
-        if (!canRecord()) {
-            MuniaLog.i("FloatingMicFGS: RECORD_AUDIO missing; refusing foreground start")
-            running = false
-            notifyWaiters(false)
-            stopSelf(startId)
-            return START_NOT_STICKY
-        }
-        val started = runCatching {
-            ensureNotificationChannel()
-            val notification = buildNotification()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        startup.onStartCommand(request, promote = {
+            runCatching {
+                ensureNotificationChannel()
+                // Android needs this call even for a cancelled start or a permission revoked
+                // after enqueueing it. If promotion is refused, never grant microphone access.
                 startForeground(
                     NOTIFICATION_ID,
-                    notification,
+                    buildNotification(),
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
                 )
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
-            }
-            true
-        }.onFailure { error ->
-            MuniaLog.i("FloatingMicFGS: startForeground failed (${error.javaClass.simpleName})")
-        }.getOrDefault(false)
-
-        if (!started) {
-            running = false
-            notifyWaiters(false)
+                canRecord()
+            }.onFailure { error ->
+                MuniaLog.i("FloatingMicFGS: startForeground failed (${error.javaClass.simpleName})")
+            }.getOrDefault(false)
+        }, stop = {
             stopSelf(startId)
-            return START_NOT_STICKY
-        }
-
-        running = true
-        MuniaLog.i("FloatingMicFGS: foreground active (microphone)")
-        notifyWaiters(true)
+        }, onActive = {
+            activeRequest = request
+            MuniaLog.i("FloatingMicFGS: foreground active (microphone)")
+        })
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
-        if (activeRequest == generation) {
-            running = false
-            val release = onUnexpectedStop
-            onUnexpectedStop = null
-            notifyWaiters(false)
-            release?.invoke()
-        }
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        startup.destroyed(activeRequest)
         MuniaLog.i("FloatingMicFGS: stopped")
         super.onDestroy()
     }
@@ -117,19 +91,13 @@ class FloatingMicForegroundService : Service() {
 
     companion object {
         private const val EXTRA_REQUEST = "request"
-        private var generation = 0
         private const val CHANNEL_ID = "munia_floating_mic"
         private const val NOTIFICATION_ID = 4107
         private const val START_TIMEOUT_MS = 2_000L
 
         private val main = Handler(Looper.getMainLooper())
-        private val waiters = mutableListOf<(Boolean) -> Unit>()
-        private var onUnexpectedStop: (() -> Unit)? = null
-        private var timeoutRunnable: Runnable? = null
-
-        @Volatile
-        internal var running: Boolean = false
-            private set
+        private val startup = FloatingMicStartup()
+        internal val running: Boolean get() = startup.running
 
         /**
          * Ensures the microphone foreground service is active before opening [Capture].
@@ -142,44 +110,93 @@ class FloatingMicForegroundService : Service() {
                 main.post { onReady(false) }
                 return
             }
-            val app = context.applicationContext
-            val request = ++generation
-            onUnexpectedStop = onStopped
-            waiters += onReady
-            val timeout = Runnable {
-                if (generation == request && !running) {
-                    MuniaLog.i("FloatingMicFGS: start timed out")
-                    notifyWaiters(false)
-                }
+            lateinit var timeout: Runnable
+            val request = startup.begin(onStopped) { ready ->
+                main.removeCallbacks(timeout)
+                onReady(ready)
             }
-            timeoutRunnable = timeout
+            if (request == null) {
+                main.post { onReady(false) }
+                return
+            }
+            timeout = Runnable { startup.timeout(request) }
             main.postDelayed(timeout, START_TIMEOUT_MS)
+            val app = context.applicationContext
             runCatching {
-                app.startForegroundService(
+                checkNotNull(app.startForegroundService(
                     Intent(app, FloatingMicForegroundService::class.java).putExtra(EXTRA_REQUEST, request),
-                )
+                ))
             }.onFailure {
                 MuniaLog.i("FloatingMicFGS: startForegroundService failed (${it.javaClass.simpleName})")
-                notifyWaiters(false)
+                startup.launchFailed(request)
             }
         }
 
-        /** Stops the foreground service immediately once recording finishes or cancels. */
-        internal fun stop(context: Context) {
-            val app = context.applicationContext
-            generation++
-            onUnexpectedStop = null
-            running = false
-            notifyWaiters(false)
-            runCatching { app.stopService(Intent(app, FloatingMicForegroundService::class.java)) }
-        }
+        internal fun stop() = startup.cancel()
+    }
+}
 
-        private fun notifyWaiters(started: Boolean) {
-            timeoutRunnable?.let(main::removeCallbacks)
-            timeoutRunnable = null
-            val snapshot = waiters.toList()
-            waiters.clear()
-            snapshot.forEach { it(started) }
+/** Main-thread state for one Android foreground start, including a cancelled start in flight. */
+internal class FloatingMicStartup {
+    private class Request(
+        val id: Int,
+        var onStopped: (() -> Unit)?,
+        var onReady: ((Boolean) -> Unit)?,
+        var stop: (() -> Unit)? = null,
+    )
+
+    private var nextId = 0
+    private var current: Request? = null
+    val running: Boolean get() = current?.stop != null
+
+    fun begin(onStopped: () -> Unit, onReady: (Boolean) -> Unit): Int? {
+        if (current != null) return null
+        return (++nextId).also { current = Request(it, onStopped, onReady) }
+    }
+
+    fun onStartCommand(id: Int, promote: () -> Boolean, stop: () -> Unit, onActive: () -> Unit) {
+        val promoted = promote()
+        val request = current?.takeIf { it.id == id }
+        val ready = request?.onReady
+        if (request == null || !promoted || ready == null) {
+            if (request != null) current = null
+            stop()
+            ready?.invoke(false)
+            return
         }
+        request.onReady = null
+        request.stop = stop
+        onActive()
+        ready(true)
+    }
+
+    fun cancel() {
+        val request = current ?: return
+        val ready = request.onReady
+        request.onReady = null
+        request.onStopped = null
+        // Only a service that has handled onStartCommand may stop. Keep the cancelled request
+        // until then so a second tap cannot start another Android service request over it.
+        request.stop?.let { stop ->
+            current = null
+            stop()
+        }
+        ready?.invoke(false)
+    }
+
+    fun timeout(id: Int) {
+        if (current?.id == id && !running) cancel()
+    }
+
+    fun launchFailed(id: Int) {
+        val request = current?.takeIf { it.id == id } ?: return
+        current = null
+        request.onReady?.invoke(false)
+    }
+
+    fun destroyed(id: Int) {
+        val request = current?.takeIf { it.id == id } ?: return
+        current = null
+        request.onStopped?.invoke()
     }
 }
