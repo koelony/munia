@@ -5,24 +5,17 @@ import { BlockList, isIP } from 'node:net'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const manifests = {
-  desktop: 'apps/desktop/src-tauri/Cargo.toml',
-  android: 'apps/android/native/Cargo.toml',
-}
-
 export function buildSettings(root, platform) {
-  if (!Object.hasOwn(manifests, platform)) throw new Error('Choose desktop or android.')
+  if (platform !== 'desktop' && platform !== 'android') throw new Error('Choose desktop or android.')
   const read = (file) => {
     const path = join(root, file)
     return existsSync(path) ? readFileSync(path, 'utf8') : ''
   }
   const config = JSON.parse(read('.github/koel-cloud.json'))
-  if (!/^[a-f0-9]{40}$/.test(config.relayRevision) ||
-      typeof config.release?.[platform] !== 'boolean') {
-    throw new Error('Set a full KoelRelay commit and a boolean for each platform in .github/koel-cloud.json.')
+  if (typeof config.release?.[platform] !== 'boolean') {
+    throw new Error('Set a release boolean for each platform in .github/koel-cloud.json.')
   }
 
-  const manifest = read(manifests[platform])
   const desktopCapability = read('apps/desktop/src-tauri/src/commands/misc.rs')
   // Fail closed if the current desktop capability loses its debug-only guard before
   // the release setting is updated. Keep the explicit setting in sync when enabling a build.
@@ -32,11 +25,7 @@ export function buildSettings(root, platform) {
     'apps/android/app/src/release/java/dev/munia/android/AccountService.kt'))
   const releaseEnabled = config.release[platform] ||
     (platform === 'desktop' ? desktopRelease : androidRelease)
-  return {
-    relayRevision: config.relayRevision,
-    needsRelay: /\bpath\s*=\s*["'][^"']*\/koel-relay\/?["']/.test(manifest),
-    releaseEnabled,
-  }
+  return { releaseEnabled }
 }
 
 export function serviceOrigins(env, requireProduction) {
@@ -112,15 +101,10 @@ async function configure() {
   const origins = serviceOrigins(process.env, production)
   if (production) await requirePublicAddresses(origins)
   const prefix = platform === 'desktop' ? 'VITE_' : ''
-  console.log(`Koel Cloud in ${platform} releases: ${settings.releaseEnabled}; sibling KoelRelay required: ${settings.needsRelay}`)
+  console.log(`Koel Cloud in ${platform} releases: ${settings.releaseEnabled}`)
   for (const [name, value] of Object.entries(origins)) {
     appendFileSync(process.env.GITHUB_ENV, `${prefix}${name}=${value}\n`)
   }
-  appendFileSync(process.env.GITHUB_OUTPUT, [
-    `needs-relay=${settings.needsRelay}`,
-    `relay-revision=${settings.relayRevision}`,
-    '',
-  ].join('\n'))
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

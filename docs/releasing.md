@@ -222,7 +222,7 @@ or publishes.
 ### Build configuration and signing inventory
 
 Create the settings in the repository or environment shown. Keep backups of signing keys in
-approved private storage. Use a different key for deployment access and for signing apps.
+approved private storage.
 
 | Name | Where | Purpose and how to set it | What happens without it |
 | --- | --- | --- | --- |
@@ -230,7 +230,6 @@ approved private storage. Use a different key for deployment access and for sign
 | `APPLE_CERTIFICATE_PASSWORD` | Repository secret | Password for that PKCS#12 export. | The certificate cannot be imported if it is password-protected. |
 | `TAURI_SIGNING_PRIVATE_KEY` | Repository secret | Existing desktop updater key. Follow [Updates](#updates) for creation and the matching public key. | Signed desktop updater packaging fails. |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Repository secret | Password for the desktop updater key, when the key uses one. | The signer cannot open a password-protected key. |
-| `KOEL_RELAY_DEPLOY_KEY` | Repository secret | Private half of a dedicated key pair. Add the public half as a **read-only deploy key** on the private KoelRelay repository. | CI cannot resolve the sibling dependency on branches that reference it. Fork pull requests do not receive this secret. Use the offline gate or a trusted branch; never switch to `pull_request_target` to expose the key. |
 | `KOEL_API_URL` | Repository variable | Account API origin issued by the service operator. Use only the public HTTPS production origin in a Koel Cloud release. | A release with Koel Cloud fails validation. Development builds can use app defaults. |
 | `KOEL_RELAY_URL` | Repository variable | TLS relay origin issued by the relay operator. Use only the public HTTPS production origin in a Koel Cloud release. | A release with Koel Cloud fails validation. Development builds can use app defaults. |
 | `ANDROID_KEYSTORE_BASE64` | `release` environment secret | Base64 of the authorized Android release keystore. Follow the [Android signing guide](https://developer.android.com/studio/publish/app-signing). | The Android signing job cannot run. |
@@ -239,8 +238,9 @@ approved private storage. Use a different key for deployment access and for sign
 | `ANDROID_KEY_PASSWORD` | `release` environment secret | Password of the signing entry. Use the keystore password as well if they are the same. | The signer cannot unlock the signing key. |
 | `GITHUB_TOKEN` | Automatic Actions credential | GitHub issues it per job. The publishing jobs request permission to write release contents. | A build cannot create its draft release without the publishing permission. |
 
-[Koel Cloud CI configuration](../.github/koel-cloud.json) pins the private sibling checkout and
-records which platform releases include Koel Cloud. Update the platform's release flag in the same
+[Koel Cloud CI configuration](../.github/koel-cloud.json) records which platform releases
+include Koel Cloud. When the desktop depends on KoelRelay, Cargo fetches the public repository
+at the revision in the desktop manifest. Update the platform's release flag in the same
 change that enables Koel Cloud in the signed application. These flags control validation and do not
 enable an app feature. The workflow also checks for the desktop account debug guard being removed
 and for an Android account service in the release source set. Update those checks if the app's

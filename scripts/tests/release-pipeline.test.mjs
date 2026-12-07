@@ -28,26 +28,21 @@ function fixture(t) {
   return { root, write }
 }
 
-test('main-like source needs neither sibling KoelRelay nor production endpoints', (t) => {
-  const { root, write } = fixture(t)
-  write('apps/desktop/src-tauri/Cargo.toml', '[package]\nname = "oratype"\n')
-  assert.equal(buildSettings(root, 'desktop').needsRelay, false)
+test('main-like source does not require production endpoints', (t) => {
+  const { root } = fixture(t)
+  assert.equal(buildSettings(root, 'desktop').releaseEnabled, false)
   assert.equal(buildSettings(root, 'android').releaseEnabled, false)
   assert.deepEqual(serviceOrigins({}, false), {})
 })
 
-test('detects the optional sibling and release paths on future branches', (t) => {
+test('detects release paths on future branches', (t) => {
   const { root, write } = fixture(t)
-  write('apps/desktop/src-tauri/Cargo.toml', '[dependencies]\nkoel-connect = { path = "../../../../koel-relay", optional = true }')
   const capability = 'apps/desktop/src-tauri/src/commands/misc.rs'
   write(capability, '#[cfg(all(feature = "relay-dev", debug_assertions))]\naccount_dev: true,')
-  assert.equal(buildSettings(root, 'desktop').needsRelay, true)
   assert.equal(buildSettings(root, 'desktop').releaseEnabled, false)
   write(capability, '#[cfg(feature = "relay-dev")]\naccount_dev: true,')
   assert.equal(buildSettings(root, 'desktop').releaseEnabled, true)
-  write('apps/android/native/Cargo.toml', '[dependencies]\niroh = "=1.5.0"')
   write('apps/android/app/src/release/java/dev/munia/android/AccountService.kt', '')
-  assert.equal(buildSettings(root, 'android').needsRelay, false)
   assert.equal(buildSettings(root, 'android').releaseEnabled, true)
 })
 
@@ -70,15 +65,13 @@ test('only exposes the configured platform origins in the workflow environment',
   const { root } = fixture(t)
   for (const [platform, prefix] of [['desktop', 'VITE_'], ['android', '']]) {
     const envFile = join(root, `${platform}.env`)
-    const outputs = join(root, `${platform}.outputs`)
     const result = spawnSync(process.execPath, [script('koel-cloud-build.mjs'), platform, 'test'], {
-      env: { ...process.env, GITHUB_WORKSPACE: root, GITHUB_ENV: envFile, GITHUB_OUTPUT: outputs, ...values },
+      env: { ...process.env, GITHUB_WORKSPACE: root, GITHUB_ENV: envFile, ...values },
       encoding: 'utf8',
     })
     assert.equal(result.status, 0, result.stderr)
     assert.equal(readFileSync(envFile, 'utf8'),
       `${prefix}KOEL_API_URL=${values.KOEL_API_URL}\n${prefix}KOEL_RELAY_URL=${values.KOEL_RELAY_URL}\n`)
-    assert.match(readFileSync(outputs, 'utf8'), /needs-relay=false/)
   }
 })
 
@@ -101,14 +94,6 @@ test('Android preflight checks version and requires release notes only for publi
   assert.equal(releaseVersion(root, 'android'), '0.1.0')
   write('apps/android/app/build.gradle.kts', 'versionCode = 2\nversionName = "0.1.1"\n')
   assert.throws(() => releaseVersion(root, 'android'), /JNI Cargo.toml/)
-})
-
-test('forks receive an actionable error before contacting the private repository', () => {
-  const result = spawnSync('bash', [script('checkout-koel-relay.sh')], {
-    env: { ...process.env, KOEL_RELAY_DEPLOY_KEY: '' }, encoding: 'utf8',
-  })
-  assert.equal(result.status, 1)
-  assert.match(result.stdout, /KOEL_RELAY_DEPLOY_KEY.*Fork PRs/)
 })
 
 test('signing script checks the certificate and stages only a verified APK and checksum', (t) => {

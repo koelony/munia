@@ -115,27 +115,25 @@ async function main() {
     if (typeof value !== 'boolean') throw new Error('Feature flags in features.json must be booleans.')
     console.log(`${name}=${value}`)
   }
-  console.log(`${platform} ${version}, KoelCloudRelease=${settings.releaseEnabled}, needsKoelRelay=${settings.needsRelay}`)
+  console.log(`${platform} ${version}, KoelCloudRelease=${settings.releaseEnabled}`)
   if (metadataOnly) return
 
   const errors = []
   const names = (kind, extra = []) => new Set(
     JSON.parse(gh([kind, 'list', '--repo', repository, '--json', 'name', ...extra])).map(item => item.name),
   )
-  const repoSecrets = names('secret')
-  let signingSecrets = repoSecrets
+  let signingSecrets
   if (platform === 'android') {
     try {
       signingSecrets = names('secret', ['--env', 'release'])
     } catch {
       throw new Error(`Cannot read signing secret names in the release environment. Create that GitHub environment if it is missing, confirm maintainer access and add ${androidSecrets.join(', ')}.`)
     }
+  } else {
+    signingSecrets = names('secret')
   }
   for (const name of platform === 'android' ? androidSecrets : desktopSecrets) {
     if (!signingSecrets.has(name)) errors.push(`Add ${name} to ${platform === 'android' ? 'the release environment' : 'repository secrets'}.`)
-  }
-  if (settings.needsRelay && !repoSecrets.has('KOEL_RELAY_DEPLOY_KEY')) {
-    errors.push('Add KOEL_RELAY_DEPLOY_KEY to repository secrets using read-only KoelRelay access.')
   }
   const repoVariables = names('variable')
   const values = {}
