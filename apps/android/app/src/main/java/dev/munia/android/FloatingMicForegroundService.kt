@@ -15,9 +15,8 @@ import android.os.Looper
 
 /**
  * Lightweight microphone foreground service started immediately before recording from
- * [MuniaFloatingService] so audio capture from the accessibility overlay complies with
- * Android 14–17 (API 34+) microphone foreground-service rules, and stopped immediately when
- * recording ends or is cancelled.
+ * [MuniaFloatingService]. Capture only starts after Android allows foreground microphone access.
+ * The service stops as soon as the recording ends or is cancelled.
  */
 class FloatingMicForegroundService : Service() {
     private var activeRequest = 0

@@ -41,6 +41,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
@@ -763,7 +764,6 @@ class MainActivity : Activity() {
         settingsSection("Keyboard")
         keyboardSetup()
         page.gap(25)
-        settingsSection(getString(R.string.floating_settings_section))
         floatingBubbleSetup()
         page.gap(25)
         page.addView(row().apply {

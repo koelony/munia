@@ -29,6 +29,13 @@ internal class BubbleDestination<T>(field: BubbleField<T>) {
     }
 }
 
+internal data class BubbleEditorSnapshot(val text: String, val start: Int, val end: Int) {
+    fun insertion(current: BubbleEditorSnapshot?, transcript: String): SpliceResult? =
+        if (this == current && start in 0..text.length && end in 0..text.length)
+            FloatingTextInsertion.splice(text, start, end, transcript)
+        else null
+}
+
 /**
  * Result of splicing a transcript into existing field text at the active cursor/selection range.
  */
@@ -66,6 +73,11 @@ internal object FloatingTextInsertion {
 
     private val NO_SPACE_AFTER = setOf('(', '[', '{', '“', '‘', '/', '-')
     private val NO_SPACE_BEFORE = setOf('.', ',', '!', '?', ';', ':', ')', ']', '}', '”', '’')
+
+    /** Custom and virtual editors can expose SET_TEXT without supporting a safe plain rewrite. */
+    fun supportsPlainRewrite(className: CharSequence?, inputType: Int, hasSpans: Boolean): Boolean =
+        className == "android.widget.EditText" && !hasSpans &&
+            inputType and TYPE_MASK_CLASS == TYPE_CLASS_TEXT && !isPasswordField(false, inputType)
 
     /**
      * Returns true when a field represents a password or PIN input and must strictly refuse

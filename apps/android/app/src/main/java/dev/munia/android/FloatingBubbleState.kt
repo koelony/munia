@@ -12,6 +12,7 @@ internal enum class FloatingBubbleState {
     RECORDING,
     PROCESSING,
     RESULT_PENDING,
+    RESULT_NOTICE,
     ERROR,
 }
 
@@ -115,6 +116,7 @@ internal class FloatingBubbleStateMachine(
         get() = state == FloatingBubbleState.RECORDING ||
             state == FloatingBubbleState.PROCESSING ||
             state == FloatingBubbleState.RESULT_PENDING ||
+            state == FloatingBubbleState.RESULT_NOTICE ||
             state == FloatingBubbleState.ERROR
 
     /** Shows the bubble when currently hidden; never interrupts an active session. */
@@ -187,9 +189,15 @@ internal class FloatingBubbleStateMachine(
         return true
     }
 
+    fun note(message: String) {
+        state = FloatingBubbleState.RESULT_NOTICE
+        statusMessage = message
+    }
+
     /** Returns from transient [FloatingBubbleState.RESULT_PENDING] or [FloatingBubbleState.ERROR] to IDLE. */
     fun dismissNotice(): Boolean {
-        if (state != FloatingBubbleState.RESULT_PENDING && state != FloatingBubbleState.ERROR) return false
+        if (state != FloatingBubbleState.RESULT_PENDING && state != FloatingBubbleState.RESULT_NOTICE &&
+            state != FloatingBubbleState.ERROR) return false
         state = FloatingBubbleState.IDLE
         statusMessage = null
         return true
