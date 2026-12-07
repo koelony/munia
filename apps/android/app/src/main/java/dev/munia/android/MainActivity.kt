@@ -764,8 +764,10 @@ class MainActivity : Activity() {
         settingsSection("Keyboard")
         keyboardSetup()
         page.gap(25)
-        floatingBubbleSetup()
-        page.gap(25)
+        if (BuildConfig.FLOATING_BUBBLE) {
+            floatingBubbleSetup()
+            page.gap(25)
+        }
         page.addView(row().apply {
             weighted(displayLabel("Appearance", 21f).apply { isAccessibilityHeading = true })
             addView(row().apply {
