@@ -127,7 +127,7 @@
     "statusError": "Relayの状態を取得できませんでした。",
     "changeError": "Relayを更新できませんでした。",
     "connect": "デバイスを接続",
-    "copyAddress": "{{network}} のリンクをコピー",
+    "copyLink": "{{network}}：リンクをコピー",
     "connectHelp": "もう一方のデバイスで QR コードを読み取るか、リンクをコピーしてください。",
     "qrAlt": "スキャンしてRelay接続を追加",
     "qrError": "表示されたペアリングコードとアドレスを使用してください。",

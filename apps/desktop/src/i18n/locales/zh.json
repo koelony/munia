@@ -127,7 +127,7 @@
     "statusError": "无法读取 Relay 状态。",
     "changeError": "无法更新 Relay。",
     "connect": "连接设备",
-    "copyAddress": "复制 {{network}} 链接",
+    "copyLink": "{{network}}：复制链接",
     "connectHelp": "用另一台设备扫描二维码，或将链接复制到该设备。",
     "qrAlt": "扫描以导入 Relay 连接",
     "qrError": "请使用此处显示的配对码和地址。",

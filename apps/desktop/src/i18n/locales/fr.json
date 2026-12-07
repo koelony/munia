@@ -127,7 +127,7 @@
     "statusError": "Impossible de lire l’état de Relay.",
     "changeError": "Impossible de mettre Relay à jour.",
     "connect": "Connecter un appareil",
-    "copyAddress": "Copier le lien {{network}}",
+    "copyLink": "{{network}} : copier le lien",
     "connectHelp": "Scannez le QR code ou copiez un lien sur l’autre appareil.",
     "qrAlt": "Scannez pour importer cette connexion Relay",
     "qrError": "Utilisez le code et l’adresse affichés ici.",

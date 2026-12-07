@@ -110,46 +110,20 @@ function ConnectionCard({
 
   return (
     <section aria-labelledby="relay-connect" className="cloud-card p-4">
-      <div className="flex flex-wrap items-start gap-x-5 gap-y-4">
-        <div className="min-w-[190px] flex-1 space-y-2">
-          <h2 id="relay-connect" className="text-[14px] font-semibold">
-            {t('relay.connect')}
-          </h2>
-          {code && <p className="select-all font-mono text-lg tracking-wide">{code}</p>}
-          <p className="text-[12px] leading-relaxed text-text-secondary">
-            {t('relay.connectHelp')}
-          </p>
-          <p className="text-[12px] tabular-nums text-text-secondary">
-            {t('relay.codeCountdown', { time: countdown })}
-          </p>
-          {port &&
-            code &&
-            [
-              { ip: bind?.split(':')[0], label: 'Wi-Fi' },
-              { ip: tailnet, label: 'Tailscale' },
-            ]
-              .filter(({ ip }) => ip)
-              .map(({ ip, label }) => {
-                const address = `${ip}:${port}`
-                return (
-                  <button
-                    key={label}
-                    type="button"
-                    className="btn-secondary mr-2"
-                    disabled={pending}
-                    onClick={() => void copy(address)}
-                  >
-                    {copyState === address ? <Check size={13} /> : <Copy size={13} />}
-                    {t(copyState === address ? 'relay.copied' : 'relay.copyAddress', {
-                      network: label,
-                    })}{' '}
-                    · {address}
-                  </button>
-                )
-              })}
-          <button type="button" className="btn-secondary ml-2" onClick={stop} disabled={pending}>
-            {t('relay.stopCode')}
-          </button>
+      <div className="flex flex-wrap items-stretch gap-x-5 gap-y-4">
+        <div className="flex min-w-min flex-1 flex-col gap-3">
+          <div className="space-y-2">
+            <h2 id="relay-connect" className="text-[14px] font-semibold">
+              {t('relay.connect')}
+            </h2>
+            {code && <p className="select-all font-mono text-lg tracking-wide">{code}</p>}
+            <p className="text-[12px] leading-relaxed text-text-secondary">
+              {t('relay.connectHelp')}
+            </p>
+            <p className="text-[12px] tabular-nums text-text-secondary">
+              {t('relay.codeCountdown', { time: countdown })}
+            </p>
+          </div>
           <div className="sr-only" role="status">
             {copyState && copyState !== 'error' ? t('relay.copied') : ''}
           </div>
@@ -158,6 +132,45 @@ function ConnectionCard({
               {t('relay.copyError')}
             </p>
           )}
+          <div className="mt-auto flex items-center gap-2">
+            {port &&
+              code &&
+              [
+                { ip: bind?.split(':')[0], label: 'LAN' },
+                { ip: tailnet, label: 'Tailscale' },
+              ]
+                .filter(({ ip }) => ip)
+                .map(({ ip, label }) => {
+                  const address = `${ip}:${port}`
+                  const copied = copyState === address
+                  return (
+                    <button
+                      key={label}
+                      type="button"
+                      className="btn-secondary shrink-0"
+                      title={address}
+                      aria-label={t('relay.copyLink', { network: label })}
+                      disabled={pending}
+                      onClick={() => void copy(address)}
+                    >
+                      {copied ? (
+                        <Check size={13} aria-hidden="true" />
+                      ) : (
+                        <Copy size={13} aria-hidden="true" />
+                      )}
+                      {label}
+                    </button>
+                  )
+                })}
+            <button
+              type="button"
+              className="btn-secondary shrink-0"
+              onClick={stop}
+              disabled={pending}
+            >
+              {t('relay.stopCode')}
+            </button>
+          </div>
         </div>
         <div className="w-[192px] shrink-0">
           {qr && (

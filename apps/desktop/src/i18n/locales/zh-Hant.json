@@ -133,7 +133,7 @@
     "statusError": "讀取 Relay 狀態失敗。",
     "changeError": "更新 Relay 失敗。",
     "connect": "連接裝置",
-    "copyAddress": "複製 {{network}} 連結",
+    "copyLink": "{{network}}：複製連結",
     "connectHelp": "用另一部裝置掃描 QR 碼，或者複製連結到嗰部裝置。",
     "qrAlt": "掃描以匯入 Relay 連線",
     "qrError": "請用畫面上嘅配對碼同位址。",

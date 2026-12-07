@@ -127,7 +127,7 @@
     "statusError": "No se pudo leer el estado de Relay.",
     "changeError": "No se pudo actualizar Relay.",
     "connect": "Conectar un dispositivo",
-    "copyAddress": "Copiar enlace de {{network}}",
+    "copyLink": "{{network}}: Copiar enlace",
     "connectHelp": "Escanea el código QR o copia un enlace al otro dispositivo.",
     "qrAlt": "Escanea para importar esta conexión de Relay",
     "qrError": "Usa el código y la dirección que se muestran aquí.",

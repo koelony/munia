@@ -133,7 +133,7 @@
     "statusError": "Could not read Relay status.",
     "changeError": "Could not update Relay.",
     "connect": "Connect a device",
-    "copyAddress": "Copy {{network}} link",
+    "copyLink": "{{network}}: Copy link",
     "connectHelp": "Scan the QR code or copy a link to the other device.",
     "qrAlt": "Scan to import this Relay connection",
     "qrError": "Use the pairing code and address shown here.",

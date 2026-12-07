@@ -149,7 +149,10 @@ impl Pairing {
 
     pub fn current_token(&self) -> Option<([u8; 16], Instant)> {
         let state = self.state.lock().unwrap();
-        let token = state.token.as_ref().filter(|t| t.expires > Instant::now())?;
+        let token = state
+            .token
+            .as_ref()
+            .filter(|t| t.expires > Instant::now())?;
         Some((token.value, token.expires))
     }
 

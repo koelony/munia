@@ -570,10 +570,13 @@ async fn apply_network(
     choice: Option<bool>,
     config: impl std::future::Future<Output = Result<AppConfig, String>>,
 ) -> Result<Status, String> {
-    let previous = rt.tailnet().is_some();
-    let next_active = detected.is_some() && choice.or(rt.settings.allow_tailscale).unwrap_or(true);
-    let restart =
-        rt.settings.enabled == Some(true) && (previous != next_active || rt.host.is_none());
+    let previous = rt.tailnet().map(|network| network.ip);
+    let next = detected
+        .as_ref()
+        .filter(|_| choice.or(rt.settings.allow_tailscale).unwrap_or(true))
+        .map(|network| network.ip);
+    let restart = rt.settings.enabled == Some(true)
+        && (previous.is_some() != next.is_some() || rt.host.is_none());
     if let Some(choice) = choice {
         if !rt.readable {
             return Err("Could not read the saved Relay settings".into());
@@ -590,9 +593,10 @@ async fn apply_network(
             Ok(config) => rt.start(&relay.data_dir, &config).await,
             Err(error) => rt.error = Some(error),
         }
-        if rt.host.is_some() {
-            rt.generate_offer().await.map_err(|e| e.to_string())?;
-        }
+    } else if previous != next {
+        // The wildcard listener can keep serving after an IP rotation, but an
+        // existing offer may still point to the former address.
+        rt.stop_offer().await;
     }
     Ok(rt.status())
 }
@@ -1618,6 +1622,8 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires MUNIA_TEST_LAN_IP pointing to this Mac’s private Wi-Fi interface"]
     async fn lan_lifecycle_admission_and_local_speech_chunks() {
+        #[cfg(debug_assertions)]
+        crate::credentials::isolate_preview_credentials();
         let ip: Ipv4Addr = std::env::var("MUNIA_TEST_LAN_IP").unwrap().parse().unwrap();
         let reserved = UdpSocket::bind((ip, 0)).unwrap();
         let bind = reserved.local_addr().unwrap();
@@ -1736,6 +1742,41 @@ mod tests {
                 dns: None,
             })
         };
+        // A live offer ends on each address change, including a rotation that
+        // leaves the main wildcard socket active.
+        let initial =
+            if tailnet.as_ref().map(|network| network.ip) == Some(Ipv4Addr::new(100, 64, 0, 10)) {
+                sample(9)
+            } else {
+                sample(10)
+            };
+        for detected in [initial, sample(11), None] {
+            let mut rt = relay.runtime.lock().await;
+            if rt.short_listener.is_none() {
+                rt.generate_offer().await.unwrap();
+            }
+            let before = rt.status();
+            assert!(before.pairing_config.is_some());
+            let mut short = listener_address(bind, before.allow_tailscale).unwrap();
+            short.set_port(before.short_port.unwrap());
+            assert_eq!(
+                UdpSocket::bind(short).unwrap_err().kind(),
+                io::ErrorKind::AddrInUse
+            );
+            let state = apply_network(&relay, &mut rt, detected, None, async {
+                Ok(config.clone())
+            })
+            .await
+            .unwrap();
+            assert!(state.running, "{:?}", state.error);
+            assert!(state.pairing_config.is_none());
+            assert!(state.pairing_expires_in_ms.is_none());
+            assert!(state.short_code.is_none());
+            assert!(state.short_port.is_none());
+            assert!(!state.pairing_expired);
+            assert!(rt.short_listener.is_none());
+            UdpSocket::bind(short).expect("The old short-code listener must release its socket");
+        }
         for (detected, choice, expected) in [
             (None, None, None),
             (sample(10), None, Some(10)),
@@ -1754,13 +1795,20 @@ mod tests {
             .unwrap();
             assert!(state.running, "{:?}", state.error);
             assert!(rt.admitted.read().unwrap().contains(&client_id));
-            let offer: serde_json::Value =
-                serde_json::from_str(&state.pairing_config.unwrap()).unwrap();
             assert_eq!(
-                offer["extraLocators"][0].as_str().map(str::to_owned),
-                expected.map(|last| format!("100.64.0.{last}:{}", bind.port()))
+                rt.extra_locators(bind),
+                expected
+                    .map(|last| SocketAddr::from(([100, 64, 0, last], bind.port())))
+                    .into_iter()
+                    .collect::<Vec<_>>()
             );
             assert_eq!(state.allow_tailscale, expected.is_some());
+            assert!(state.pairing_config.is_none());
+            assert!(state.pairing_expires_in_ms.is_none());
+            assert!(state.short_code.is_none());
+            assert!(state.short_port.is_none());
+            assert!(!state.pairing_expired);
+            assert!(rt.short_listener.is_none());
         }
         {
             let mut rt = relay.runtime.lock().await;

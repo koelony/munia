@@ -67,10 +67,27 @@ it('shows the short code, copies the correct interface, and encodes the full off
   expect(screen.queryByLabelText('Device public Endpoint ID')).not.toBeInTheDocument()
   expect(await screen.findByRole('img')).toHaveAttribute('src', 'data:image/png;base64,AA==')
   expect(relay.encodeRelayQr).toHaveBeenCalledWith(payload)
-  fireEvent.click(screen.getByRole('button', { name: /Copy Wi-Fi link/ }))
+  const wifi = screen.getByRole('button', { name: 'LAN: Copy link' })
+  const tailscale = screen.getByRole('button', { name: 'Tailscale: Copy link' })
+  const stop = screen.getByRole('button', { name: 'Stop' })
+  expect(wifi).toHaveTextContent(/^LAN$/)
+  expect(tailscale).toHaveTextContent(/^Tailscale$/)
+  expect(wifi).toHaveAttribute('title', '192.168.1.20:49152')
+  expect(tailscale).toHaveAttribute('title', '100.64.1.2:49152')
+  expect(tailscale.parentElement).toBe(wifi.parentElement)
+  expect(stop.parentElement).toBe(wifi.parentElement)
+  fireEvent.click(wifi)
   expect(writeText).toHaveBeenLastCalledWith('192.168.1.20:49152?code=0123-4567-89AB')
-  fireEvent.click(screen.getByRole('button', { name: /Copy Tailscale link/ }))
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Copied'))
+  expect(wifi).toHaveAccessibleName('LAN: Copy link')
+  expect(wifi).toHaveTextContent(/^LAN$/)
+  expect(wifi.querySelector('.lucide-check')).not.toBeNull()
+  fireEvent.click(tailscale)
   expect(writeText).toHaveBeenLastCalledWith('100.64.1.2:49152?code=0123-4567-89AB')
+  await waitFor(() => expect(tailscale.querySelector('.lucide-check')).not.toBeNull())
+  expect(tailscale).toHaveAccessibleName('Tailscale: Copy link')
+  expect(tailscale).toHaveTextContent(/^Tailscale$/)
+  expect(wifi.querySelector('.lucide-copy')).not.toBeNull()
 
   fireEvent.click(toggle)
   await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'))
@@ -240,6 +257,79 @@ const hosting: relay.RelayStatus = {
   shortPort: 49152,
   pairingExpiresInMs: 120_000,
 }
+
+it('shows Wi-Fi and Stop in the action row when Tailscale is unavailable', async () => {
+  vi.mocked(relay.refreshRelayNetwork).mockResolvedValue(hosting)
+  vi.mocked(relay.onRelayPairingChanged).mockResolvedValue(() => {})
+  vi.mocked(relay.encodeRelayQr).mockResolvedValue('data:image/png;base64,AA==')
+  render(<RelayPage />)
+  const wifi = await screen.findByRole('button', { name: 'LAN: Copy link' })
+  const stop = screen.getByRole('button', { name: 'Stop' })
+  expect(wifi.parentElement).toBe(stop.parentElement)
+  expect(wifi.parentElement?.querySelectorAll('button')).toHaveLength(2)
+})
+
+it.each([true, false])(
+  'clears the current offer when Tailscale is switched to %s',
+  async (choice) => {
+    const tailscale = { ip: '100.64.0.10', dns: null }
+    const before = { ...hosting, tailscale, allowTailscale: !choice }
+    vi.mocked(relay.refreshRelayNetwork).mockImplementation(async (next) =>
+      next == null
+        ? before
+        : {
+            ...before,
+            allowTailscale: next,
+            pairingConfig: null,
+            pairingExpiresInMs: null,
+            pairingExpired: false,
+            shortCode: null,
+            shortPort: null,
+          },
+    )
+    vi.mocked(relay.onRelayPairingChanged).mockResolvedValue(() => {})
+    vi.mocked(relay.refreshRelayPairing).mockClear()
+    vi.mocked(relay.encodeRelayQr).mockResolvedValue('data:image/png;base64,AA==')
+    render(<RelayPage />)
+    await screen.findByRole('button', { name: 'Stop' })
+    const toggle = screen.getByRole('switch', { name: 'Allow connections over Tailscale' })
+    fireEvent.click(toggle)
+    expect(await screen.findByRole('button', { name: 'Generate new code' })).toBeVisible()
+    expect(relay.refreshRelayNetwork).toHaveBeenCalledWith(choice)
+    expect(toggle).toHaveAttribute('aria-checked', String(choice))
+    expect(screen.queryByText('0123-4567-89AB')).toBeNull()
+    expect(screen.queryByText('Pairing code expired.')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
+    expect(screen.queryByRole('img')).toBeNull()
+    expect(relay.refreshRelayPairing).not.toHaveBeenCalled()
+  },
+)
+
+it('removes the live offer when an automatic network refresh clears it', async () => {
+  let refresh!: () => void
+  vi.mocked(relay.onRelayPairingChanged).mockImplementation(async (listener) => {
+    refresh = listener
+    return () => {}
+  })
+  vi.mocked(relay.refreshRelayNetwork).mockResolvedValue(hosting)
+  vi.mocked(relay.getRelayStatus).mockResolvedValue({
+    ...hosting,
+    tailscale: { ip: '100.64.0.10', dns: null },
+    allowTailscale: true,
+    pairingConfig: null,
+    pairingExpiresInMs: null,
+    pairingExpired: false,
+    shortCode: null,
+    shortPort: null,
+  })
+  vi.mocked(relay.encodeRelayQr).mockResolvedValue('data:image/png;base64,AA==')
+  render(<RelayPage />)
+  await screen.findByRole('button', { name: 'Stop' })
+  act(() => refresh())
+  expect(await screen.findByRole('button', { name: 'Generate new code' })).toBeVisible()
+  expect(screen.queryByText('Pairing code expired.')).toBeNull()
+  expect(screen.queryByRole('img')).toBeNull()
+})
 
 it('counts down and hides both QR and manual code on expiry', async () => {
   vi.useFakeTimers()
