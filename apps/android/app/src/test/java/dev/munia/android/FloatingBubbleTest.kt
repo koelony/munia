@@ -214,6 +214,19 @@ class FloatingBubbleTest {
             text or FloatingTextInsertion.TYPE_TEXT_VARIATION_WEB_PASSWORD, false))
     }
 
+    @Test fun recognizesChromeTextareaWithoutTreatingOtherMultilineEditorsAsPlain() {
+        val editor = "android.widget.EditText"
+        fun permits(role: String?, multiline: Boolean = true, children: Int = 0, formatting: Boolean = false) =
+            FloatingTextInsertion.supportsPlainRewrite(editor, 0, formatting, role, multiline, children)
+
+        assertTrue(permits("textField"))
+        assertFalse(permits("genericContainer"))
+        assertFalse(permits(null))
+        assertFalse(permits("textField", multiline = false))
+        assertFalse(permits("textField", children = 1))
+        assertFalse(permits("textField", formatting = true))
+    }
+
     @Test fun aLateTranscriptCannotReplaceAPositionOrTextThatChanged() {
         val original = BubbleEditorSnapshot("Alpha beta", 5, 5)
         val result = BubbleResult()

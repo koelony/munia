@@ -25,6 +25,10 @@ import android.provider.Settings
 import android.text.NoCopySpan
 import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.BackgroundColorSpan
+import android.text.style.LocaleSpan
+import android.text.style.SuggestionSpan
+import android.text.style.UnderlineSpan
 import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -68,6 +72,10 @@ class MuniaFloatingService : AccessibilityService() {
     private var stopAt = 0L
     private var insertedAny = false
     private val result = BubbleResult()
+    private data class Delivery(val device: RelayDevice, val section: DictationSection, val outcome: DictationResult)
+    private val deliveries = ArrayDeque<Delivery>()
+    private var readback: InsertReadback? = null
+    private var readbackTask: Runnable? = null
     private var rawReason: RawDictationReason? = null
     private var gapCount = 0
     private var editorAnchor: BubbleEditorSnapshot? = null
@@ -136,7 +144,7 @@ class MuniaFloatingService : AccessibilityService() {
         override fun onReceive(context: Context, intent: Intent) {
             screenOff = intent.action == Intent.ACTION_SCREEN_OFF
             if (screenOff) {
-                cancelFocusRetry()
+                eventFocusedInput = null
                 main.removeCallbacks(hideRunnable)
                 cancelPendingTap()
                 stopRecording()
@@ -158,7 +166,7 @@ class MuniaFloatingService : AccessibilityService() {
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == FloatingBubbleContract.KEY_ENABLED || key == null) {
             if (!isBubbleEnabled()) {
-                cancelFocusRetry()
+                eventFocusedInput = null
                 cancelActiveSession(resetToIdle = false)
                 hideOverlay(force = true)
             } else {
@@ -178,23 +186,7 @@ class MuniaFloatingService : AccessibilityService() {
         refreshFocusAndVisibility(deferHide = false)
     }
 
-    private var focusRetryAttempt = 0
-    private val focusRetry = object : Runnable {
-        override fun run() {
-            if (ownKeyboard || screenOff || !isBubbleEnabled()) return
-            val focused = findFocusedInputNode()
-            if (focused != null) {
-                refreshFocusAndVisibility(focused = focused)
-            } else if (focusRetryAttempt < FOCUS_RETRY_DELAYS.size) {
-                main.postDelayed(this, FOCUS_RETRY_DELAYS[focusRetryAttempt++])
-            }
-        }
-    }
-
-    private fun cancelFocusRetry() {
-        main.removeCallbacks(focusRetry)
-        focusRetryAttempt = 0
-    }
+    private var eventFocusedInput: AccessibilityNodeInfo? = null
 
     private val noticeDismissRunnable = Runnable {
         if (stateMachine.dismissNotice()) {
@@ -260,32 +252,37 @@ class MuniaFloatingService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null || !prefsRegistered || screenOff) return
-        var passwordFocus = false
-        when (event.eventType) {
-            AccessibilityEvent.TYPE_VIEW_FOCUSED -> {
-                val source = event.source
-                passwordFocus = event.isPassword || source?.let(::isNodePassword) == true
-                destination?.accepts(source?.fieldIdentity())
-            }
-            AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED, AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED -> {
-                val anchor = editorAnchor
-                if (anchor != null) {
-                    val current = findFocusedInputNode()
-                    if (destination?.accepts(current?.fieldIdentity()) != true ||
-                        current?.editorSnapshot() != anchor) editorAnchor = null
-                }
-            }
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED && editorAnchor == null && readback == null) return
+        val source = when (event.eventType) {
+            AccessibilityEvent.TYPE_VIEW_FOCUSED,
+            AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED,
+            AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> event.source
+            else -> null
         }
-        if (event.eventType in TRACKED_EVENT_TYPES) {
-            val focused = findFocusedInputNode()
-            refreshFocusAndVisibility(focused, passwordFocus)
-            if (event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED) {
-                cancelFocusRetry()
-                // Chrome may deliver a focus event before findFocus sees its editable node.
-                if (focused == null && !passwordFocus && !ownKeyboard && isBubbleEnabled()) {
-                    main.postDelayed(focusRetry, FOCUS_RETRY_DELAYS[focusRetryAttempt++])
-                }
-            }
+        val passwordFocus = event.isPassword || source?.let(::isNodePassword) == true
+        if (passwordFocus) {
+            eventFocusedInput = null
+            destination?.accepts(null)
+        } else if (event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED) {
+            eventFocusedInput = source?.takeIf { it.fieldIdentity() != null }
+            destination?.accepts(source?.fieldIdentity())
+        } else if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED &&
+            source?.fieldIdentity() != null
+        ) {
+            eventFocusedInput = source
+        }
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ||
+            event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED
+        ) {
+            val current = if (passwordFocus) null else findFocusedInputNode()
+            readback?.observe(current)
+            val anchor = editorAnchor
+            if (anchor != null && (destination?.accepts(current?.fieldIdentity()) != true ||
+                current?.editorSnapshot() != anchor)
+            ) editorAnchor = null
+        }
+        if (passwordFocus || event.eventType in TRACKED_EVENT_TYPES) {
+            refreshFocusAndVisibility(passwordFocus = passwordFocus)
         }
     }
 
@@ -315,7 +312,7 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun tearDown() {
-        cancelFocusRetry()
+        eventFocusedInput = null
         main.removeCallbacks(hideRunnable)
         main.removeCallbacks(noticeDismissRunnable)
         main.removeCallbacks(tickRunnable)
@@ -348,7 +345,7 @@ class MuniaFloatingService : AccessibilityService() {
         val selected = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
         ownKeyboard = selected?.let(ComponentName::unflattenFromString) == ComponentName(this, MuniaKeyboard::class.java)
         if (!ownKeyboard) return
-        cancelFocusRetry()
+        eventFocusedInput = null
         cancelPendingTap()
         destination = null
         editorAnchor = null
@@ -371,7 +368,6 @@ class MuniaFloatingService : AccessibilityService() {
             return
         }
 
-        if (focused != null || passwordFocus) cancelFocusRetry()
         val field = focused?.fieldIdentity()
         destination?.accepts(field)
         focusedIsPassword = passwordFocus || focused?.let(::isNodePassword) == true
@@ -403,10 +399,22 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun findFocusedInputNode(): AccessibilityNodeInfo? {
-        val root = getRootInActiveWindow(0) ?: return null
-        return root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf {
-            it.windowId == root.windowId && it.refresh() && it.isFocused
+        val root = getRootInActiveWindow(0) ?: run {
+            eventFocusedInput = null
+            return null
         }
+        fun isFocusedInRoot(node: AccessibilityNodeInfo): Boolean =
+            node.windowId == root.windowId && node.packageName == root.packageName &&
+                node.refresh() && node.isFocused
+
+        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf(::isFocusedInRoot)
+        if (focused != null) {
+            if (focused != eventFocusedInput) eventFocusedInput = null
+            return focused
+        }
+        // Chrome can return an unfocused container instead of its focused virtual editor.
+        return eventFocusedInput?.takeIf { isFocusedInRoot(it) && it.fieldIdentity() != null }
+            .also { if (it == null) eventFocusedInput = null }
     }
 
     private fun AccessibilityNodeInfo.fieldIdentity(): BubbleField<AccessibilityNodeInfo>? {
@@ -461,7 +469,7 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun startVoice(mode: VoiceMode) {
-        if (ownKeyboard || screenOff || pendingTap != null || stateMachine.isBusy) return
+        if (ownKeyboard || screenOff || focusedIsPassword || pendingTap != null || stateMachine.isBusy) return
         main.removeCallbacks(noticeDismissRunnable)
         val field = findFocusedInputNode()?.fieldIdentity() ?: return
         destination = BubbleDestination(field)
@@ -607,6 +615,7 @@ class MuniaFloatingService : AccessibilityService() {
 
     private fun captureFailed(message: String) {
         ++job
+        keepUnconfirmedDeliveries()
         sections?.recoverUndelivered()?.forEach { result.deliver(it.text) { false } }
         stopVoice()
         if (result.pending) {
@@ -623,6 +632,10 @@ class MuniaFloatingService : AccessibilityService() {
         startingFgs = false
         translating = false
         main.removeCallbacks(tickRunnable)
+        readbackTask?.let(main::removeCallbacks)
+        readbackTask = null
+        readback = null
+        deliveries.clear()
         sections?.discard()
         sections = null
         dictation?.cancel()
@@ -648,9 +661,16 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun cancelActiveSession(resetToIdle: Boolean) {
+        val interruptedWrite = resetToIdle && readback != null
+        if (interruptedWrite) keepUnconfirmedDeliveries()
         job++
         stopVoice()
         main.removeCallbacks(noticeDismissRunnable)
+        if (interruptedWrite && result.pending) {
+            stateMachine.finishPending()
+            renderOverlay()
+            return
+        }
         clearPendingResult()
         if (resetToIdle) {
             stateMachine.cancel()
@@ -737,7 +757,30 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun deliverSection(device: RelayDevice, section: DictationSection, outcome: DictationResult) {
-        val inserted = result.deliver(outcome.text, ::deliverTranscript)
+        deliveries.addLast(Delivery(device, section, outcome))
+        drainDeliveries()
+    }
+
+    private fun drainDeliveries() {
+        while (readback == null && deliveries.isNotEmpty()) {
+            val delivery = deliveries.first()
+            val transcript = delivery.outcome.text
+            if (!result.pending && transcript.isNotBlank() && writeTranscript(transcript)) continue
+            finishDelivery(delivery, inserted = false)
+        }
+    }
+
+    private fun keepUnconfirmedDeliveries() {
+        val confirmed = readback?.matches(findFocusedInputNode()) == true
+        deliveries.forEachIndexed { index, delivery ->
+            if (index != 0 || !confirmed) result.deliver(delivery.outcome.text) { false }
+        }
+    }
+
+    private fun finishDelivery(delivery: Delivery, inserted: Boolean) {
+        deliveries.removeFirst()
+        val (device, section, outcome) = delivery
+        result.deliver(outcome.text) { inserted }
         if (inserted) insertedAny = true
         if (outcome.rawReason != null) rawReason = outcome.rawReason
         gapCount += section.gaps.size
@@ -784,39 +827,119 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun AccessibilityNodeInfo.editorSnapshot(): BubbleEditorSnapshot? {
-        if (fieldIdentity() == null || className != "android.widget.EditText" ||
-            actionList.none { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT } ||
-            actionList.none { it.id == AccessibilityNodeInfo.ACTION_SET_SELECTION }
-        ) return null
+        if (fieldIdentity() == null || !hasAction(AccessibilityNodeInfo.ACTION_SET_TEXT)) return null
         val content = text
-        val hasSpans = content is Spanned && content.getSpans(0, content.length, Any::class.java).any { it !is NoCopySpan }
-        if (!FloatingTextInsertion.supportsPlainRewrite(className, inputType, hasSpans)) return null
-        if (isShowingHintText) return BubbleEditorSnapshot("", 0, 0)
-        val value = content?.toString().orEmpty()
-        return BubbleEditorSnapshot(value, textSelectionStart, textSelectionEnd)
+        val value = if (isShowingHintText) "" else content?.toString().orEmpty()
+        if (value.isEmpty()) {
+            // A rich editor can contain an image or another embedded child with no text.
+            return BubbleEditorSnapshot("", 0, 0).takeIf { childCount == 0 }
+        }
+        if (!hasAction(AccessibilityNodeInfo.ACTION_SET_SELECTION) ||
+            textSelectionStart !in 0..value.length || textSelectionEnd !in 0..value.length ||
+            '\uFFFC' in value
+        ) return null
+
+        val plain = FloatingTextInsertion.supportsPlainRewrite(
+            className, inputType, hasMeaningfulSpans(content),
+            extras.getCharSequence("AccessibilityNodeInfo.chromeRole")?.toString(), isMultiLine, childCount,
+        )
+        return BubbleEditorSnapshot(value, textSelectionStart, textSelectionEnd).takeIf { plain }
     }
 
-    private fun deliverTranscript(transcript: String): Boolean {
+    private fun AccessibilityNodeInfo.hasAction(actionId: Int): Boolean = actionList.any { it.id == actionId }
+
+    private fun hasMeaningfulSpans(content: CharSequence?): Boolean {
+        if (content !is Spanned) return false
+        return content.getSpans(0, content.length, Any::class.java).any { span ->
+            when (span) {
+                is SuggestionSpan, is LocaleSpan -> false
+                is UnderlineSpan, is BackgroundColorSpan -> content.getSpanFlags(span) and Spanned.SPAN_COMPOSING == 0
+                is NoCopySpan -> span is android.text.style.CharacterStyle ||
+                    span is android.text.style.ParagraphStyle
+                else -> span.javaClass.name != "android.text.style.SpellCheckSpan"
+            }
+        }
+    }
+
+    private inner class InsertReadback(
+        private val field: BubbleField<AccessibilityNodeInfo>,
+        private val before: BubbleEditorSnapshot,
+        val edit: SpliceResult,
+    ) {
+        var restoreCaret = true
+            private set
+
+        private fun sameField(node: AccessibilityNodeInfo?): Boolean =
+            !ownKeyboard && !focusedIsPassword && node?.fieldIdentity() == field && destination?.accepts(field) == true
+
+        fun matches(node: AccessibilityNodeInfo?): Boolean =
+            sameField(node) && node?.text?.toString() == edit.fullText
+
+        fun observe(node: AccessibilityNodeInfo?) {
+            if (!sameField(node) || node == null) {
+                restoreCaret = false
+                return
+            }
+            val old = node.editorSnapshot() == before
+            val after = matches(node) && node.textSelectionStart == node.textSelectionEnd &&
+                node.textSelectionEnd in listOf(0, edit.fullText.length, edit.cursorPosition, -1)
+            if (!old && !after) restoreCaret = false
+        }
+    }
+
+    /** Starts one write. The next section waits until we have confirmed it or offered Copy. */
+    private fun writeTranscript(transcript: String): Boolean {
         val node = findFocusedInputNode() ?: return false
-        if (ownKeyboard || destination?.accepts(node.fieldIdentity()) != true) return false
-        val edit = editorAnchor?.insertion(node.editorSnapshot(), transcript) ?: return false
+        val field = node.fieldIdentity() ?: return false
+        if (ownKeyboard || focusedIsPassword || destination?.accepts(field) != true) return false
+        val anchor = editorAnchor ?: return false
+        val edit = anchor.insertion(node.editorSnapshot(), transcript) ?: return false
         val setArgs = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, edit.fullText)
         }
         val accepted = runCatching { node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, setArgs) }.getOrDefault(false)
-        val verified = findFocusedInputNode() ?: return false
-        if (!accepted || destination?.accepts(verified.fieldIdentity()) != true ||
-            verified.editorSnapshot()?.text != edit.fullText) return false
+        if (!accepted) return false
 
-        val selectionArgs = Bundle().apply {
-            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, edit.cursorPosition)
-            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, edit.cursorPosition)
+        val check = InsertReadback(field, anchor, edit)
+        readback = check
+        // Chrome can accept SET_TEXT before the updated value becomes visible to accessibility.
+        val verified = findFocusedInputNode()
+        if (check.matches(verified)) finishReadback(check, verified)
+        else {
+            val token = job
+            val task = Runnable {
+                if (token == job && readback === check) {
+                    val latest = findFocusedInputNode()
+                    check.observe(latest)
+                    finishReadback(check, latest)
+                    drainDeliveries()
+                }
+            }
+            readbackTask = task
+            main.postDelayed(task, 150L)
         }
-        val selected = runCatching {
-            verified.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selectionArgs)
-        }.getOrDefault(false)
-        editorAnchor = if (selected) BubbleEditorSnapshot(edit.fullText, edit.cursorPosition, edit.cursorPosition) else null
         return true
+    }
+
+    private fun finishReadback(check: InsertReadback, node: AccessibilityNodeInfo?) {
+        val edit = check.edit
+        val inserted = node != null && check.matches(node)
+        editorAnchor = null
+        if (inserted && check.restoreCaret) {
+            val selected = if (node.textSelectionStart == edit.cursorPosition &&
+                node.textSelectionEnd == edit.cursorPosition
+            ) true else if (node.hasAction(AccessibilityNodeInfo.ACTION_SET_SELECTION)) {
+                val selectionArgs = Bundle().apply {
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, edit.cursorPosition)
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, edit.cursorPosition)
+                }
+                runCatching { node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selectionArgs) }.getOrDefault(false)
+            } else false
+            if (selected) editorAnchor = BubbleEditorSnapshot(edit.fullText, edit.cursorPosition, edit.cursorPosition)
+        }
+        readback = null
+        readbackTask = null
+        finishDelivery(deliveries.first(), inserted)
     }
 
     private fun clearPendingResult() {
@@ -1363,7 +1486,6 @@ class MuniaFloatingService : AccessibilityService() {
     companion object {
         private const val TAP_CHECK_GRACE_MS = 150L
         private const val HIDE_DEBOUNCE_MS = 350L
-        private val FOCUS_RETRY_DELAYS = longArrayOf(80L, 220L, 600L, 900L)
         private const val ERROR_NOTICE_MS = 3_500L
         private val TRACKED_EVENT_TYPES = setOf(
             AccessibilityEvent.TYPE_VIEW_FOCUSED,

@@ -75,9 +75,21 @@ internal object FloatingTextInsertion {
     private val NO_SPACE_BEFORE = setOf('.', ',', '!', '?', ';', ':', ')', ']', '}', '”', '’')
 
     /** Custom and virtual editors can expose SET_TEXT without supporting a safe plain rewrite. */
-    fun supportsPlainRewrite(className: CharSequence?, inputType: Int, hasSpans: Boolean): Boolean =
-        className == "android.widget.EditText" && !hasSpans &&
-            inputType and TYPE_MASK_CLASS == TYPE_CLASS_TEXT && !isPasswordField(false, inputType)
+    fun supportsPlainRewrite(
+        className: CharSequence?,
+        inputType: Int,
+        hasSpans: Boolean,
+        chromeRole: String? = null,
+        multiline: Boolean = false,
+        childCount: Int = 0,
+    ): Boolean {
+        if (className != "android.widget.EditText" || hasSpans || childCount != 0 ||
+            isPasswordField(false, inputType)
+        ) return false
+        // Chromium exposes textarea as a multiline textField leaf with no Android input type.
+        return inputType and TYPE_MASK_CLASS == TYPE_CLASS_TEXT ||
+            (inputType == 0 && multiline && chromeRole == "textField")
+    }
 
     /**
      * Returns true when a field represents a password or PIN input and must strictly refuse
