@@ -152,9 +152,10 @@ class AccountNavigationUiTest {
             assertEquals(listOf(true, false, false), options.map { it.isSelected })
         }
         val current = click(settings, "Pair manually  ▾")
-        assertText(current, "IP address and port (optional)")
+        assertText(current, "IP address")
+        assertText(current, "Port")
         assertText(current, "Pairing code")
-        assertText(current, "Copy this device’s Endpoint ID")
+        onMain { assertNull(find(current, "Copy this device’s Endpoint ID")) }
         click(current, "Pair manually  ▴")
         onMain {
             assertNull(find(current, "Pairing code"))

@@ -40,7 +40,7 @@ class RelayQrActivity : Activity() {
             addView(button("Cancel", Emphasis.SECONDARY) { finish() })
         })
         root.gap(14)
-        root.addView(label("Point the camera at the pairing code in Munia Desktop.", 15f, brand.soft))
+        root.addView(label(getString(R.string.manual_pair_scan), 15f, brand.soft))
         root.gap(14)
 
         scanner = DecoratedBarcodeView(this).apply {

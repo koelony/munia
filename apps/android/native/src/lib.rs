@@ -9,6 +9,7 @@
 
 mod pair;
 mod speech;
+mod short_pairing;
 
 use std::{
     net::SocketAddr,
@@ -241,6 +242,22 @@ extern "system" fn Java_dev_munia_android_RelayNative_close(
 
 // Request-to-connect pairing. A cancel token outlives its pairing so the UI thread can cancel
 // without touching the worker's handle.
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_munia_android_RelayNative_resolveShortCode(
+    mut env: JNIEnv, _class: JClass, seed: JByteArray, locator: JString, code: JString,
+) -> jstring {
+    guarded(&mut env, std::ptr::null_mut(), |env| {
+        let key = secret(env, &seed)?;
+        let addr = String::from(env.get_string(&locator)?).parse()
+            .map_err(|_| Failure::new("invalid-pairing", "invalid device address"))?;
+        let code = String::from(env.get_string(&code)?);
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()
+            .map_err(|e| Failure::new("internal", e))?;
+        let offer = rt.block_on(short_pairing::resolve(&code, addr, key))?;
+        Ok(env.new_string(offer)?.into_raw())
+    })
+}
 
 #[unsafe(no_mangle)]
 extern "system" fn Java_dev_munia_android_RelayNative_pairToken(mut env: JNIEnv, _class: JClass) -> jlong {

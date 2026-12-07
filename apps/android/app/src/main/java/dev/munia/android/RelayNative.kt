@@ -32,6 +32,7 @@ internal object RelayNative {
     // Request-to-connect pairing (protocol 2). A cancel token may be cancelled from any thread and
     // is dropped once with pairDropToken; a pairOpen handle is used on one worker thread and closed
     // once with pairClose.
+    @JvmStatic external fun resolveShortCode(seed: ByteArray, locator: String, code: String): String
     @JvmStatic external fun pairToken(): Long
     @JvmStatic external fun pairCancel(token: Long)
     @JvmStatic external fun pairDropToken(token: Long)
