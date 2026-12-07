@@ -10,7 +10,7 @@ internal class AccountPage(host: Activity) {
     fun attach(container: LinearLayout, scroll: ScrollView, pairing: Boolean) = Unit
     fun renderHostPicker(
         container: LinearLayout,
-        onAvailabilityChanged: (serviceOnline: Boolean, hostAvailable: Boolean) -> Unit,
+        onServiceAvailabilityChanged: (Boolean) -> Unit,
         onSelected: () -> Unit,
     ) = Unit
     fun detach() = Unit

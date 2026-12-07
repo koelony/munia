@@ -33,6 +33,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
     private var registrationConflict = false
     private var creating = false
     private var showInactive = false
+    private var renaming = false
     private var busy = false
     private var offline = false
     private var notice = ""
@@ -56,6 +57,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         drafts.clear()
         creating = false
         showInactive = false
+        renaming = false
         scroll = null
         if (!busy) notice = ""
     }
@@ -75,6 +77,10 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         body.gap(gap)
         page = brandCard(title).also(body::addView)
         return page
+    }
+
+    private fun deviceSection() = section(gap = 7).apply {
+        setPaddingRelative(paddingStart, dp(4), paddingEnd, dp(4))
     }
 
     private fun caption(copy: String) = page.addView(label(copy, 14f, brand.soft))
@@ -108,7 +114,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         page.addView(control, LinearLayout.LayoutParams(if (primary) -1 else -2, -2))
     }
 
-    private fun task(title: String, work: () -> Unit) {
+    private fun task(title: String, onSuccess: () -> Unit = {}, work: () -> Unit) {
         if (busy) return
         busy = true
         notice = title
@@ -123,13 +129,14 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                     notice =
                         when {
                             offline && prefs.contains("devices-refreshed") ->
-                                "Account service offline. Devices last refreshed " +
+                                "Koel Cloud is offline. Devices last refreshed " +
                                     relative(prefs.getLong("devices-refreshed", 0)) +
                                     "."
-                            offline -> "Account service unavailable. Try again."
+                            offline -> "Koel Cloud is unavailable. Try again."
                             error?.message?.startsWith("Your session ended.") == true -> ""
                             else -> error?.message.orEmpty()
                         }
+                    if (error == null) onSuccess()
                     render()
                 }
             }
@@ -186,7 +193,9 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         }
         if (signedIn && !pairing) {
             body.gap(13)
-            body.addView(control("Link Google account", Color.TRANSPARENT, brand.slate) { google(true) })
+            if (BuildConfig.AGENT_TEST_LOGIN) {
+                body.addView(control("Link Google account", Color.TRANSPARENT, brand.slate) { google(true) })
+            }
             body.addView(
                 control("Sign out", Color.TRANSPARENT, brand.ink) {
                     task("Signing out…") {
@@ -196,7 +205,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                             service.clearSession()
                         }
                     }
-                },
+                }.apply { setPaddingRelative(0, paddingTop, paddingEnd, paddingBottom) },
                 LinearLayout.LayoutParams(-2, -2),
             )
         }
@@ -321,6 +330,12 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         return List(rows.length(), rows::getJSONObject)
     }
 
+    private fun isMobile(device: JSONObject) =
+        device.optString("platform").trim().lowercase() in setOf("android", "ios")
+
+    private fun deviceIcon(device: JSONObject) =
+        if (isMobile(device)) R.drawable.ic_device_mobile else R.drawable.ic_device_desktop
+
     private fun detail(device: JSONObject, own: Boolean = false): String {
         val seen = device.optLong("seen") * 1000
         return listOfNotNull(
@@ -356,11 +371,19 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         val revoked = own?.optBoolean("revoked") == true
         body.gap(13)
         body.addView(deviceSectionHeading("This device"))
-        section(gap = 7)
+        if (own == null || revoked) section(gap = 7) else deviceSection()
         if (own != null) {
-            page.addView(label(own.getString("name"), 17f, strong = true))
-            page.gap(4)
-            caption(detail(own, true))
+            val name = own.getString("name")
+            val rename = if (revoked || renaming) null else control("Rename", Color.TRANSPARENT, brand.slate) {
+                drafts.remove("Device name")
+                renaming = true
+                render()
+            }.apply {
+                contentDescription = "Rename $name"
+                isEnabled = !offline && !busy
+                if (!isEnabled) alpha = 0.5f
+            }
+            page.addView(deviceRow(name, detail(own, true), icon = deviceIcon(own), action = rename))
         }
         if (revoked) {
             page.gap(7)
@@ -406,16 +429,22 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                 }
             }
         }
-        if (own != null && !revoked) {
-            val rename = field("Device name", own.getString("name"))
-            action("Rename", enabled = !offline) {
-                val value = rename.text.toString().trim()
-                task("Renaming…") {
-                    service.rpc("DeviceService/Rename", data("endpoint" to id, "name" to value))
-                    prefs.edit().putString("name", value).apply()
-                    refresh()
-                }
-            }
+        if (own != null && !revoked && renaming) {
+            val name = field("Device name", own.getString("name"))
+            page.addView(row().apply {
+                addView(control("Save", Color.TRANSPARENT, brand.slate) {
+                    val value = name.text.toString().trim()
+                    task("Renaming…", onSuccess = ::closeRename) {
+                        service.rpc("DeviceService/Rename", data("endpoint" to id, "name" to value))
+                        prefs.edit().putString("name", value).apply()
+                        refresh()
+                    }
+                }.apply { isEnabled = !busy && !offline })
+                addView(control("Cancel", Color.TRANSPARENT, brand.ink) {
+                    closeRename()
+                    render()
+                }.apply { isEnabled = !busy })
+            })
         }
         if (registrationConflict) {
             action("Use a new Koel Cloud device key") {
@@ -451,39 +480,33 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                         System.currentTimeMillis() / 1000 - it.optLong("seen") >= 30 * 86_400
                 }
         if (active.isEmpty()) body.addView(label("No other active devices", 14f, brand.soft))
-        fun deviceRow(d: JSONObject) {
-            val endpoint = d.getString("endpoint")
-            section(gap = 7)
-            page.addView(
-                row().apply {
-                    weighted(
-                        column().apply {
-                            addView(label(d.getString("name"), 17f, strong = true))
-                            gap(4)
-                            addView(label(detail(d), 14f, brand.soft))
-                        }
-                    )
-                    val revokedDevice = d.optBoolean("revoked")
-                    val action = if (revokedDevice) "Remove" else "Revoke"
-                    addView(control(action, Color.TRANSPARENT, brand.ink) {
-                        AlertDialog.Builder(host)
-                            .setMessage("$action " + d.getString("name") + "?")
-                            .setNegativeButton("Cancel", null)
-                            .setPositiveButton(action) { _, _ ->
-                                task(if (revokedDevice) "Removing…" else "Revoking…") {
-                                    service.rpc("DeviceService/$action", data("endpoint" to endpoint))
-                                    refresh()
-                                }
-                            }.show()
-                    }.apply {
-                        isEnabled = !offline && !busy
-                        if (!isEnabled) alpha = 0.5f
-                    })
+        fun addDeviceList(devices: List<JSONObject>) {
+            val list = deviceSection()
+            devices.forEachIndexed { index, device ->
+                if (index > 0) list.deviceRowDivider()
+                val endpoint = device.getString("endpoint")
+                val name = device.getString("name")
+                val revoked = device.optBoolean("revoked")
+                val action = if (revoked) "Remove" else "Revoke"
+                val manage = control(action, Color.TRANSPARENT, brand.ink) {
+                    AlertDialog.Builder(host)
+                        .setMessage("$action $name?")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton(action) { _, _ ->
+                            task(if (revoked) "Removing…" else "Revoking…") {
+                                service.rpc("DeviceService/$action", data("endpoint" to endpoint))
+                                refresh()
+                            }
+                        }.show()
+                }.apply {
+                    contentDescription = "$action $name"
+                    isEnabled = !offline && !busy
+                    if (!isEnabled) alpha = 0.5f
                 }
-            )
-
+                list.addView(deviceRow(name, detail(device), icon = deviceIcon(device), action = manage))
+            }
         }
-        active.forEach { deviceRow(it) }
+        if (active.isNotEmpty()) addDeviceList(active)
         if (hidden.isNotEmpty()) {
             body.addView(
                 control(
@@ -503,8 +526,14 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                         stateDescription = if (showInactive) "Expanded" else "Collapsed"
                     }
             )
-            if (showInactive) hidden.forEach { deviceRow(it) }
+            if (showInactive) addDeviceList(hidden)
         }
+    }
+
+    private fun closeRename() {
+        renaming = false
+        inputs.remove("Device name")
+        drafts.remove("Device name")
     }
 
     private fun register(deviceName: String) {
@@ -540,66 +569,123 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
 
     fun renderHostPicker(
         container: LinearLayout,
-        onAvailabilityChanged: (serviceOnline: Boolean, hostAvailable: Boolean) -> Unit = { _, _ -> },
+        onServiceAvailabilityChanged: (Boolean) -> Unit = {},
         onSelected: () -> Unit,
     ) {
         val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
-        val panel = brandCard("Choose a host")
+        val panel = column()
         container.addView(panel)
-        val status = label("Checking hosts…", 14f, brand.soft)
-        panel.addView(status)
+        val prompt = label("Choose a device to transcribe and polish your dictation.", 14f, brand.soft)
+        panel.addView(prompt)
+        panel.gap(4)
         val hosts = column()
         panel.addView(hosts)
-        var selecting = false
+        val status = label("Checking for available devices…", 14f, brand.soft)
+        panel.addView(status)
+        val error = label("", 14f, brand.redText).apply {
+            visibility = View.GONE
+            setPaddingRelative(0, dp(7), 0, 0)
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        panel.addView(error)
+        var connectingEndpoint: String? = null
+        var probing = false
+        var nextProbeAt = 0L
+        var problem: String? = null
+        var latestRows = emptyList<JSONObject>()
 
         fun showRows(rows: List<JSONObject>) {
+            latestRows = rows
             hosts.removeAllViews()
-            val selected = prefs.getString("selected-host", null) ?: prefs.getString("approved-host", null)
-            val candidates = rows.filter { it.optString("role") == "host" && !it.optBoolean("revoked") }
-            val selectedName = prefs.getString("selected-host-name", null)
+            val selected = selectedAccountRelay(this)
             val now = System.currentTimeMillis() / 1000
-            onAvailabilityChanged(true, candidates.any {
-                it.optString("endpoint") == selected && now - it.optLong("seen") < 60 && it.optBoolean("speechReady")
-            })
-            status.text = when {
-                selectedName != null && candidates.none { it.optString("endpoint") == selected } ->
-                    "$selectedName · Offline"
-                candidates.isEmpty() -> "No hosts available"
-                else -> ""
+            val candidates = rows.filter {
+                isAvailableCloudHost(it.optString("role"), it.optBoolean("revoked"),
+                    it.optBoolean("speechReady"), it.optLong("seen"), now)
             }
-            candidates.forEach { device ->
-                val endpoint = device.getString("endpoint")
-                val online = now - device.optLong("seen") < 60
-                val ready = online && device.optBoolean("speechReady")
-                val detail = when {
-                    !online -> "Offline"
-                    !ready -> "Speech host unavailable"
-                    endpoint == selected && prefs.getBoolean("use-account-host", true) -> "Selected · Ready for speech"
-                    else -> "Online · Ready for speech"
-                }
-                hosts.addView(button(device.getString("name") + " · " + detail, Emphasis.SECONDARY) {
-                    if (selecting) return@button
-                    selecting = true
-                    status.text = "Selecting host…"
-                    worker.execute {
-                        val result = runCatching {
-                            val token = checkNotNull(prefs.getString("token", null))
-                            service.rpc("PairingService/SelectHost", data("host" to endpoint), expectedToken = token)
-                            if (prefs.getString("token", null) == token) prefs.edit()
-                                .putString("selected-host", endpoint)
-                                .putString("selected-host-name", device.getString("name"))
-                                .putBoolean("use-account-host", true)
-                                .apply()
+            onServiceAvailabilityChanged(true)
+            prompt.visibility = if (candidates.isEmpty()) View.GONE else View.VISIBLE
+            status.setText(R.string.cloud_no_host_available)
+            status.visibility = if (candidates.isEmpty()) View.VISIBLE else View.GONE
+            error.text = problem.orEmpty()
+            error.visibility = if (problem == null) View.GONE else View.VISIBLE
+            if (selected != null && connectingEndpoint == null && !probing && android.os.SystemClock.elapsedRealtime() >= nextProbeAt &&
+                candidates.any { it.optString("endpoint") == selected.hostEndpointId }
+            ) {
+                // Discover and refresh direct routes without exposing transport controls.
+                probing = true
+                RelayClient.check(this, selected, retry = false) { event ->
+                    if (event is RelayEvent.Connected || event is RelayEvent.Failed) {
+                        probing = false
+                        nextProbeAt = android.os.SystemClock.elapsedRealtime() + 30_000
+                        if (event is RelayEvent.Connected && panel.isAttachedToWindow &&
+                            selectedAccountRelay(this)?.hostEndpointId == selected.hostEndpointId &&
+                            prefs.getString("admitted-host", null) != selected.hostEndpointId) {
+                            prefs.edit().putString("admitted-host", selected.hostEndpointId).apply()
+                            problem = null
+                            showRows(latestRows)
                         }
-                        panel.post {
-                            if (panel.isAttachedToWindow) {
-                                selecting = false
-                                if (result.isSuccess) onSelected()
-                                else status.text = "Could not choose this host. Try again."
+                    }
+                }
+            }
+            fun select(endpoint: String, name: String) {
+                connectingEndpoint = endpoint
+                problem = null
+                showRows(latestRows)
+                worker.execute {
+                    val result = runCatching {
+                        val token = checkNotNull(prefs.getString("token", null))
+                        service.rpc("PairingService/SelectHost", data("host" to endpoint), expectedToken = token)
+                        check(prefs.getString("token", null) == token)
+                        prefs.edit()
+                            .remove("admitted-host")
+                            .putString("selected-host", endpoint)
+                            .putString("selected-host-name", name)
+                            .putBoolean("use-account-host", true)
+                            .apply()
+                    }
+                    panel.post {
+                        if (!panel.isAttachedToWindow) return@post
+                        val device = selectedAccountRelay(this)
+                        if (result.isFailure || device == null || device.hostEndpointId != endpoint) {
+                            connectingEndpoint = null
+                            problem = "Could not choose this device. Try again."
+                            showRows(latestRows)
+                            return@post
+                        }
+                        // Remote selection is stored now, but the new row is in use only
+                        // after Relay admits the connection.
+                        showRows(latestRows)
+                        RelayClient.check(this, device, retry = false) { event ->
+                            if (event !is RelayEvent.Connected && event !is RelayEvent.Failed) return@check
+                            connectingEndpoint = null
+                            if (!panel.isAttachedToWindow || selectedAccountRelay(this) != device) return@check
+                            if (event is RelayEvent.Connected) {
+                                prefs.edit().putString("admitted-host", endpoint).apply()
+                                onSelected()
+                            } else {
+                                problem = (event as RelayEvent.Failed).failure.title(device)
+                                nextProbeAt = android.os.SystemClock.elapsedRealtime() + 5_000
+                                showRows(latestRows)
                             }
                         }
                     }
-                }.apply { isEnabled = ready && (endpoint != selected || !prefs.getBoolean("use-account-host", true)) })
+                }
+            }
+            candidates.forEachIndexed { index, device ->
+                if (index > 0) hosts.deviceRowDivider()
+                val endpoint = device.getString("endpoint")
+                val name = device.getString("name")
+                val chosen = endpoint == selected?.hostEndpointId && endpoint == prefs.getString("admitted-host", null)
+                val choose: (() -> Unit)? = if (chosen || connectingEndpoint != null) null else {
+                    { select(endpoint, name) }
+                }
+                hosts.addView(deviceRow(
+                    name, "Desktop",
+                    inUse = chosen,
+                    connecting = connectingEndpoint == endpoint,
+                    onClick = choose,
+                ))
             }
         }
 
@@ -611,9 +697,10 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                     panel.post {
                         if (panel.isAttachedToWindow) {
                             result.onSuccess(::showRows).onFailure {
-                                status.text = "Offline"
+                                prompt.visibility = View.GONE
+                                status.visibility = View.GONE
                                 hosts.removeAllViews()
-                                onAvailabilityChanged(false, false)
+                                onServiceAvailabilityChanged(false)
                             }
                             panel.postDelayed(this, 5_000)
                         }
@@ -652,3 +739,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             .apply()
     }
 }
+
+
+internal fun isAvailableCloudHost(role: String, revoked: Boolean, ready: Boolean, seen: Long, now: Long): Boolean =
+    role == "host" && !revoked && ready && seen > now - 60

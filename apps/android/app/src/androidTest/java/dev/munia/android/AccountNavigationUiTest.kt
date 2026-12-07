@@ -127,7 +127,8 @@ class AccountNavigationUiTest {
             .putString("token", "offline-fixture").putString("username", "fixture-user").commit()
         current = launch("SETTINGS")
         assertText(current, "Connected · fixture-user")
-        assertText(current, "Request pairing")
+        assertText(current, "Register this device")
+        onMain { assertNull(find(current, "No host available")) }
         onMain {
             val connected = requireNotNull(find(current, "Koel Cloud, Connected · fixture-user"))
             // Exercise the stored callback with a signed-out fixture so opening Account makes no RPC.

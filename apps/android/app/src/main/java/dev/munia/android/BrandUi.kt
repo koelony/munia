@@ -19,6 +19,7 @@ import android.text.style.RelativeSizeSpan
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ImageView
 import android.widget.TextView
 import kotlin.math.roundToInt
 
@@ -141,6 +142,70 @@ internal fun LinearLayout.gap(height: Int) {
 
 internal fun LinearLayout.weighted(view: View) {
     addView(view, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+}
+
+internal fun Context.deviceRow(
+    name: String,
+    detail: String,
+    icon: Int = R.drawable.ic_device_desktop,
+    inUse: Boolean = false,
+    connecting: Boolean = false,
+    action: View? = null,
+    onClick: (() -> Unit)? = null,
+) = deviceRow(
+    name,
+    label(if (connecting) "$detail · Connecting…" else detail, 13f, brand.soft),
+    icon, inUse, action, onClick,
+).apply {
+    if (connecting) accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+}
+
+internal fun Context.deviceRow(
+    name: String,
+    detail: TextView,
+    icon: Int = R.drawable.ic_device_desktop,
+    inUse: Boolean = false,
+    action: View? = null,
+    onClick: (() -> Unit)? = null,
+) = row().apply {
+    minimumHeight = dp(MIN_TOUCH_DP)
+    setPaddingRelative(dp(2), dp(9), dp(2), dp(9))
+    if (onClick != null) {
+        foreground = RippleDrawable(
+            ColorStateList.valueOf((brand.ink and 0x00ffffff) or 0x22000000),
+            null,
+            rounded(Color.WHITE, 0),
+        )
+        isFocusable = true
+        setOnClickListener { onClick() }
+    }
+    addView(ImageView(context).apply {
+        setImageResource(icon)
+        imageTintList = ColorStateList.valueOf(brand.soft)
+        inaccessibleDecoration()
+    }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(12) })
+    weighted(column().apply {
+        if (action != null) isScreenReaderFocusable = true
+        addView(label(name, 15f, strong = true))
+        gap(3)
+        addView(detail)
+    })
+    if (action == null) isScreenReaderFocusable = true
+    if (inUse) {
+        stateDescription = "In use"
+        addView(View(context).apply {
+            background = rounded(brand.success, 4)
+            inaccessibleDecoration()
+        }, LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginStart = dp(12); marginEnd = dp(6) })
+    }
+    if (action != null) addView(action, LinearLayout.LayoutParams(-2, -2))
+}
+
+internal fun LinearLayout.deviceRowDivider() {
+    addView(View(context).apply {
+        setBackgroundColor(context.brand.line)
+        inaccessibleDecoration()
+    }, LinearLayout.LayoutParams(-1, 1))
 }
 
 internal fun View.inaccessibleDecoration() { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
