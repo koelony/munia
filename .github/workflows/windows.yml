@@ -12,6 +12,8 @@ on:
         required: true
         type: boolean
     secrets:
+      KOEL_RELAY_DEPLOY_KEY:
+        required: false
       TAURI_SIGNING_PRIVATE_KEY:
         required: true
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
@@ -38,6 +40,16 @@ jobs:
         working-directory: apps/desktop
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Prepare Koel Cloud build
+        uses: ./.github/actions/koel-cloud-build
+        with:
+          platform: desktop
+          mode: ${{ inputs.release && 'release' || 'test' }}
+          api-url: ${{ vars.KOEL_API_URL }}
+          relay-url: ${{ vars.KOEL_RELAY_URL }}
+          relay-deploy-key: ${{ secrets.KOEL_RELAY_DEPLOY_KEY }}
       - uses: actions/setup-node@v7
         with:
           node-version: 24
