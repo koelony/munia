@@ -19,6 +19,7 @@ use std::{
 };
 
 use anyhow::{anyhow, ensure, Context, Result};
+use koel_connect::short_pairing::{Code, Listener, Offer};
 use koel_connect::{ApprovedClients, EndpointId, HandlerError, Host, Node, SecretKey, Transport};
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager};
@@ -118,10 +119,11 @@ pub struct Status {
     error: Option<String>,
     bind: Option<SocketAddr>,
     approved_devices: Vec<ApprovedDevice>,
-    connection_config: Option<String>,
     pairing_config: Option<String>,
     pairing_expires_in_ms: Option<u64>,
     pairing_expired: bool,
+    short_code: Option<String>,
+    short_port: Option<u16>,
 }
 
 #[derive(Serialize)]
@@ -162,6 +164,7 @@ struct Runtime {
     tailscale: tokio::sync::watch::Sender<Option<Tailnet>>,
     admitted: ApprovedClients,
     pairing: Arc<pairing::Pairing>,
+    short_listener: Option<(Code, Listener)>,
     readable: bool,
     host: Option<Host>,
     #[cfg(debug_assertions)]
@@ -210,20 +213,6 @@ impl Runtime {
                 .cmp(&a.approved_at)
                 .then_with(|| a.endpoint_id.cmp(&b.endpoint_id))
         });
-        let connection_config =
-            self.host
-                .as_ref()
-                .zip(self.settings.bind)
-                .and_then(|(host, locator)| {
-                    serde_json::to_string(&ConnectionConfig {
-                        version: 1,
-                        transport: "lan",
-                        locator,
-                        extra_locators: self.extra_locators(locator),
-                        host_endpoint_id: host.addr().id.to_string(),
-                    })
-                    .ok()
-                });
         let offer = self
             .host
             .as_ref()
@@ -253,15 +242,47 @@ impl Runtime {
             error: self.error.clone(),
             bind: self.settings.bind,
             approved_devices,
-            connection_config,
+            short_code: pairing_config.as_ref().and(self.short_listener.as_ref()).map(|(code, _)| code.grouped()),
+            short_port: pairing_config.as_ref().and(self.short_listener.as_ref()).map(|(_, listener)| listener.port),
             pairing_config,
             pairing_expires_in_ms,
             pairing_expired: self.host.is_some() && self.pairing.has_expired_offer(),
         }
     }
 
-    async fn stop(&mut self) -> Result<()> {
+    async fn stop_offer(&mut self) {
         self.pairing.clear();
+        if let Some((_, listener)) = self.short_listener.take() {
+            listener.close().await;
+        }
+    }
+
+    async fn generate_offer(&mut self) -> Result<()> {
+        self.stop_offer().await;
+        let host = self.host.as_ref().context("Start hosting before pairing")?.addr().id;
+        let main = self.settings.bind.context("Choose a device address")?;
+        let mut bind = listener_address(main, self.tailnet().is_some())?;
+        bind.set_port(0);
+        let code = Code::generate();
+        let pairing = self.pairing.clone();
+        self.pairing.refresh();
+        let (generation, deadline) = pairing.current_token().context("Could not generate a pairing code")?;
+        let listener = Listener::bind(&code, bind, deadline, move || {
+            let (token, _) = pairing.current_token()?;
+            (token == generation).then(|| Offer { host, port: main.port(), token, name: pairing.host_name.clone() })
+        }).await;
+        match listener {
+            Ok(listener) => self.short_listener = Some((code, listener)),
+            Err(error) => {
+                self.pairing.clear();
+                return Err(error.into());
+            }
+        }
+        Ok(())
+    }
+
+    async fn stop(&mut self) -> Result<()> {
+        self.stop_offer().await;
         #[cfg(debug_assertions)]
         if let Some(cloud) = self.cloud.take() {
             cloud.shutdown().await?;
@@ -325,6 +346,7 @@ impl RelayHost {
                 tailscale: tokio::sync::watch::channel(None).0,
                 admitted,
                 pairing: Arc::new(pairing::Pairing::new(app)),
+                short_listener: None,
                 readable,
                 host: None,
                 #[cfg(debug_assertions)]
@@ -378,8 +400,7 @@ impl RelayHost {
                 Ok(host) if next.save(&self.settings_file).is_ok() => {
                     runtime.settings = next;
                     runtime.host = Some(host);
-                    runtime.pairing.refresh();
-                    runtime.error = None;
+                    runtime.error = runtime.generate_offer().await.err().map(|e| e.to_string());
                 }
                 Ok(host) => {
                     let _ = host.shutdown().await;
@@ -528,7 +549,7 @@ async fn apply_network(
             Err(error) => rt.error = Some(error),
         }
         if rt.host.is_some() {
-            rt.pairing.refresh();
+            rt.generate_offer().await.map_err(|e| e.to_string())?;
         }
     }
     Ok(rt.status())
@@ -603,20 +624,6 @@ pub async fn set_relay_enabled(
 }
 
 #[tauri::command]
-pub async fn approve_relay_client(
-    relay: tauri::State<'_, RelayHost>,
-    endpoint_id: String,
-) -> Result<Status, String> {
-    let value = endpoint_id.trim().to_ascii_lowercase();
-    let client = parse_endpoint_id(&value).map_err(|error| error.to_string())?;
-    let mut runtime = relay.runtime.lock().await;
-    relay
-        .approve(&mut runtime, client, None)
-        .map_err(|error| error.to_string())?;
-    Ok(runtime.status())
-}
-
-#[tauri::command]
 pub async fn remove_relay_client(
     relay: tauri::State<'_, RelayHost>,
     endpoint_id: String,
@@ -631,17 +638,17 @@ pub async fn remove_relay_client(
 
 #[tauri::command]
 pub async fn refresh_relay_pairing(relay: tauri::State<'_, RelayHost>) -> Result<Status, String> {
-    let runtime = relay.runtime.lock().await;
+    let mut runtime = relay.runtime.lock().await;
     if runtime.host.is_some() {
-        runtime.pairing.refresh();
+        runtime.generate_offer().await.map_err(|e| e.to_string())?;
     }
     Ok(runtime.status())
 }
 
 #[tauri::command]
 pub async fn stop_relay_pairing(relay: tauri::State<'_, RelayHost>) -> Result<Status, String> {
-    let runtime = relay.runtime.lock().await;
-    runtime.pairing.clear();
+    let mut runtime = relay.runtime.lock().await;
+    runtime.stop_offer().await;
     Ok(runtime.status())
 }
 
@@ -664,7 +671,9 @@ pub async fn decide_relay_pairing(
         .decide(id, allow, |peer, name, platform| {
             relay.approve(&mut runtime, peer, Some((name, platform)))
         })
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    if allow { runtime.stop_offer().await; }
+    Ok(())
 }
 
 fn parse_endpoint_id(value: &str) -> Result<EndpointId> {
@@ -1313,7 +1322,7 @@ mod tests {
             .unwrap();
         assert!(!blocked.running);
         assert!(blocked.error.is_some());
-        assert!(blocked.connection_config.is_none());
+        assert!(blocked.pairing_config.is_none());
         drop(reserved);
 
         let tailnet = std::env::var("MUNIA_TEST_TAILNET_IP")
@@ -1333,21 +1342,27 @@ mod tests {
             .await
             .unwrap();
         assert!(first.running, "{:?}", first.error);
-        let payload = first.connection_config.unwrap();
-        let json: serde_json::Value = serde_json::from_str(&payload).unwrap();
-        assert_eq!(
-            json.as_object().unwrap().len(),
-            if tailnet.is_some() { 5 } else { 4 }
-        );
-        assert_eq!(json["version"], 1);
-        assert_eq!(json["transport"], "lan");
-        assert_eq!(json["locator"], bind.to_string());
-        let host = parse_endpoint_id(json["hostEndpointId"].as_str().unwrap()).unwrap();
+        let pairing: serde_json::Value = serde_json::from_str(&first.pairing_config.unwrap()).unwrap();
+        assert_eq!(pairing["version"], 2);
+        assert_eq!(pairing["transport"], "lan");
+        assert_eq!(pairing["locator"], bind.to_string());
+        assert_eq!(pairing["pairingToken"].as_str().unwrap().len(), 22);
+        assert!(first.short_code.is_some());
+        let host = parse_endpoint_id(pairing["hostEndpointId"].as_str().unwrap()).unwrap();
         let target_addr = if tailnet.is_some() {
-            json["extraLocators"][0].as_str().unwrap().parse().unwrap()
+            pairing["extraLocators"][0].as_str().unwrap().parse().unwrap()
         } else {
             bind
         };
+        let mut expected_locators = serde_json::json!({
+            "version": 1,
+            "transport": "lan",
+            "locator": bind.to_string(),
+            "hostEndpointId": host.to_string(),
+        });
+        if tailnet.is_some() {
+            expected_locators["extraLocators"] = serde_json::json!([target_addr.to_string()]);
+        }
         let target = EndpointAddr::new(host).with_ip_addr(target_addr);
 
         let key = SecretKey::generate();
@@ -1384,10 +1399,6 @@ mod tests {
         );
         assert!(approved.approved_devices[0].device_name.is_none());
         assert!(approved.approved_devices[0].approved_at.is_some());
-        assert_eq!(
-            approved.connection_config.as_deref(),
-            Some(payload.as_str())
-        );
 
         // Installation, explicit opt-out, disconnect, reconnect and address rotation.
         let sample = |last| {
@@ -1437,7 +1448,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             serde_json::from_slice::<serde_json::Value>(&metadata).unwrap(),
-            json
+            expected_locators
         );
         let mut second = client.connect(target.clone()).await.unwrap();
         assert_eq!(session.selected_path(), Some(NetworkPath::Direct));
@@ -1556,7 +1567,8 @@ mod tests {
             .unwrap();
         assert!(!stopped.running);
         assert!(stopped.error.is_none());
-        assert!(stopped.connection_config.is_none());
+        assert!(stopped.pairing_config.is_none());
+        assert!(stopped.short_port.is_none());
         assert_eq!(
             Settings::load(&relay.settings_file).unwrap().enabled,
             Some(false)
@@ -1568,10 +1580,6 @@ mod tests {
             .await
             .unwrap();
         assert!(restarted.running);
-        assert_eq!(
-            restarted.connection_config.as_deref(),
-            Some(payload.as_str())
-        );
         let admitted = client.connect(target).await.unwrap();
         assert_eq!(admitted.selected_path(), Some(NetworkPath::Direct));
         drop(admitted);

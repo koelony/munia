@@ -3,12 +3,11 @@ import { openSettingsPane } from '../lib/router'
 import { AccountHostDevices, AccountRelay } from './AccountPage'
 import { LocalRelayPairing, RelayClientCard } from './RelayClientCard'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import { Check, Copy, Smartphone } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import {
-  approveRelayClient,
   encodeRelayQr,
   getRelayStatus,
   onRelayPairingChanged,
@@ -29,6 +28,9 @@ const fieldClass =
 function ConnectionCard({
   payload,
   bind,
+  tailnet,
+  code,
+  port,
   remaining,
   expired,
   pending,
@@ -37,6 +39,9 @@ function ConnectionCard({
 }: {
   payload: string | null
   bind: string | null
+  tailnet: string | null
+  code: string | null
+  port: number | null
   remaining: number | null
   expired: boolean
   pending: boolean
@@ -45,7 +50,7 @@ function ConnectionCard({
 }) {
   const { t } = useTranslation()
   const [qr, setQr] = useState<string>()
-  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle')
+  const [copyState, setCopyState] = useState<string | null>(null)
   const [qrFailed, setQrFailed] = useState(false)
   const [seconds, setSeconds] = useState(() => Math.ceil((remaining ?? 0) / 1000))
 
@@ -90,11 +95,11 @@ function ConnectionCard({
 
   const countdown = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 
-  async function copy() {
-    if (!payload) return
+  async function copy(address: string) {
+    if (!code) return
     try {
-      await writeText(payload)
-      setCopyState('copied')
+      await writeText(`${address}?code=${code}`)
+      setCopyState(address)
     } catch {
       setCopyState('error')
     }
@@ -107,31 +112,43 @@ function ConnectionCard({
           <h2 id="relay-connect" className="text-[14px] font-semibold">
             {t('relay.connect')}
           </h2>
-          {bind && <p className="font-mono text-[12px] text-text-secondary">{bind}</p>}
+          {code && <p className="select-all font-mono text-lg tracking-wide">{code}</p>}
           <p className="text-[12px] leading-relaxed text-text-secondary">
             {t('relay.connectHelp')}
           </p>
           <p className="text-[12px] tabular-nums text-text-secondary">
             {t('relay.codeCountdown', { time: countdown })}
           </p>
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => void copy()}
-            disabled={pending}
-          >
-            {copyState === 'copied' ? (
-              <Check size={13} aria-hidden="true" />
-            ) : (
-              <Copy size={13} aria-hidden="true" />
-            )}
-            {t(copyState === 'copied' ? 'relay.copied' : 'relay.copy')}
-          </button>
+          {port &&
+            code &&
+            [
+              { ip: bind?.split(':')[0], label: 'Wi-Fi' },
+              { ip: tailnet, label: 'Tailscale' },
+            ]
+              .filter(({ ip }) => ip)
+              .map(({ ip, label }) => {
+                const address = `${ip}:${port}`
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    className="btn-secondary mr-2"
+                    disabled={pending}
+                    onClick={() => void copy(address)}
+                  >
+                    {copyState === address ? <Check size={13} /> : <Copy size={13} />}
+                    {t(copyState === address ? 'relay.copied' : 'relay.copyAddress', {
+                      network: label,
+                    })}{' '}
+                    · {address}
+                  </button>
+                )
+              })}
           <button type="button" className="btn-secondary ml-2" onClick={stop} disabled={pending}>
             {t('relay.stopCode')}
           </button>
           <div className="sr-only" role="status">
-            {copyState === 'copied' ? t('relay.copied') : ''}
+            {copyState && copyState !== 'error' ? t('relay.copied') : ''}
           </div>
           {copyState === 'error' && (
             <p role="alert" className="text-[12px] text-error">
@@ -156,17 +173,6 @@ function ConnectionCard({
           )}
         </div>
       </div>
-      <label htmlFor="relay-payload" className="mt-3 block text-[12px] font-medium">
-        {t('relay.connectionConfig')}
-      </label>
-      <textarea
-        id="relay-payload"
-        rows={3}
-        className={`${fieldClass} mt-1 w-full resize-y break-all`}
-        spellCheck={false}
-        readOnly
-        value={payload}
-      />
     </section>
   )
 }
@@ -239,7 +245,6 @@ export function RelayPage() {
   const [status, setStatus] = useState<RelayStatus>()
   const [error, setError] = useState('')
   const [bindDraft, setBindDraft] = useState<string | null>(null)
-  const [endpointId, setEndpointId] = useState('')
   const [pending, setPending] = useState(false)
   const busy = useRef(false)
 
@@ -298,14 +303,6 @@ export function RelayPage() {
       busy.current = false
       setPending(false)
     }
-  }
-
-  function approve(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    void apply(
-      () => approveRelayClient(endpointId),
-      () => setEndpointId(''),
-    )
   }
 
   return (
@@ -453,56 +450,15 @@ export function RelayPage() {
                   ) : (
                     <p className="mt-2 text-[12px] text-text-secondary">{t('relay.noDevices')}</p>
                   ))}
-                <details className="cloud-card mt-3 p-2.5">
-                  <summary className="cursor-pointer text-[13px] font-medium">
-                    {t('relay.advanced')}
-                  </summary>
-                  <p className="mt-2 text-[12px] leading-relaxed text-text-secondary">
-                    {t('relay.approveHelp')}
-                  </p>
-                  {status?.connectionConfig && (
-                    <button
-                      type="button"
-                      className="btn-secondary mt-2"
-                      onClick={() => {
-                        const config = status.connectionConfig
-                        if (config)
-                          void writeText(config).catch(() => setError(t('relay.copyError')))
-                      }}
-                    >
-                      {t('relay.copyLegacy')}
-                    </button>
-                  )}
-                  <form className="mt-3" onSubmit={approve}>
-                    <label htmlFor="relay-peer-id" className="block text-[12px] font-medium">
-                      {t('relay.peerId')}
-                    </label>
-                    <div className="mt-1 flex flex-wrap gap-2">
-                      <input
-                        id="relay-peer-id"
-                        className={`${fieldClass} min-w-[180px] flex-1`}
-                        value={endpointId}
-                        onChange={(event) => setEndpointId(event.target.value)}
-                        autoComplete="off"
-                        spellCheck={false}
-                        disabled={!status || pending}
-                      />
-                      <button
-                        className="btn-secondary"
-                        type="submit"
-                        disabled={!status || pending || !endpointId.trim()}
-                      >
-                        {t('relay.approve')}
-                      </button>
-                    </div>
-                  </form>
-                </details>
               </section>
             </section>
             <ConnectionCard
               key={status?.pairingConfig ?? 'no-offer'}
               payload={status?.pairingConfig ?? null}
               bind={status?.bind ?? null}
+              tailnet={status?.allowTailscale ? (status.tailscale?.ip ?? null) : null}
+              code={status?.shortCode ?? null}
+              port={status?.shortPort ?? null}
               remaining={status?.pairingExpiresInMs ?? null}
               expired={status?.pairingExpired ?? false}
               pending={pending}

@@ -16,9 +16,10 @@ export interface RelayStatus {
   error: string | null
   bind: string | null
   approvedDevices: RelayDevice[]
-  connectionConfig: string | null
   pairingConfig: string | null
   pairingExpiresInMs: number | null
+  shortCode?: string | null
+  shortPort?: number | null
   pairingExpired?: boolean
 }
 
@@ -28,10 +29,6 @@ export function getRelayStatus(): Promise<RelayStatus> {
 
 export function setRelayEnabled(enabled: boolean, bind: string): Promise<RelayStatus> {
   return invoke('set_relay_enabled', { enabled, bind })
-}
-
-export function approveRelayClient(endpointId: string): Promise<RelayStatus> {
-  return invoke('approve_relay_client', { endpointId })
 }
 
 export function removeRelayClient(endpointId: string): Promise<RelayStatus> {

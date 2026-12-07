@@ -1179,8 +1179,23 @@ pub async fn relay_client_pair_local(
 ) -> Result<TestConnectionResult, String> {
     let action = async {
         ensure!(code.len() <= 1024, "Invalid pairing code");
-        let offer: ManualPairingCode =
-            serde_json::from_str(code.trim()).context("Invalid pairing code")?;
+        let key = load_or_create_identity(&client.data_dir.join(CLIENT_IDENTITY_FILE))?;
+        let mut locator = locator;
+        let offer: ManualPairingCode = if code.trim_start().starts_with('{') {
+            serde_json::from_str(code.trim()).context("Invalid pairing code")?
+        } else {
+            let short = koel_connect::short_pairing::Code::parse(&code).context("Invalid pairing code")?;
+            let address: SocketAddr = locator.take().context("Enter the device IP and port")?.parse().context("Invalid device address")?;
+            ensure!(koel_connect::short_pairing::private_locator(address), "Pairing requires a Wi-Fi or Tailscale address");
+            let offer = koel_connect::short_pairing::resolve(&short, address, key.clone()).await
+                .map_err(|_| anyhow!("Could not connect. Check the device address and current pairing code."))?;
+            ManualPairingCode {
+                version: 2, transport: "lan".into(), locator: SocketAddr::new(address.ip(), offer.port),
+                extra_locators: Vec::new(), host_endpoint_id: offer.host.to_string(),
+                pairing_token: Some(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(offer.token)),
+                host_name: Some(offer.name),
+            }
+        };
         ensure!(
             matches!(offer.version, 1 | 2) && offer.transport == "lan",
             "Invalid pairing code"
@@ -1198,7 +1213,6 @@ pub async fn relay_client_pair_local(
         ensure!(locators.len() <= 8 && locators.iter().all(|address| {
             matches!(address.ip(), IpAddr::V4(ip) if ip.is_private() || is_tailscale_ip(IpAddr::V4(ip))) && address.port() != 0
         }), "Pairing requires a Wi-Fi or Tailscale address");
-        let key = load_or_create_identity(&client.data_dir.join(CLIENT_IDENTITY_FILE))?;
         if offer.version == 2 {
             let token = offer
                 .pairing_token

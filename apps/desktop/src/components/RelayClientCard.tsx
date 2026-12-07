@@ -1,3 +1,4 @@
+import { parsePairingAddress } from '../lib/manualPairing'
 import { useTranslation } from 'react-i18next'
 import { useEffect, useRef, useState } from 'react'
 import { accountOrigin, accountRpc } from '../lib/cloudAccount'
@@ -269,6 +270,18 @@ export function LocalRelayPairing() {
                 {t('relayClient.ip')}
                 <input
                   className="field mt-1 w-full"
+                  onPaste={(event) => {
+                    event.preventDefault()
+                    const pasted = parsePairingAddress(event.clipboardData.getData('text/plain'))
+                    if (!pasted) {
+                      setError(t('relayClient.invalidIp'))
+                      return
+                    }
+                    setError('')
+                    setIp(pasted.ip)
+                    if (pasted.port) setPort(pasted.port)
+                    if (pasted.code) setCode(pasted.code)
+                  }}
                   value={ip}
                   onChange={(event) => setIp(event.target.value)}
                   autoComplete="off"
@@ -288,11 +301,10 @@ export function LocalRelayPairing() {
             </div>
             <label className="block text-[12px]">
               {t('relayClient.code')}
-              <textarea
+              <input
                 className="field mt-1 w-full"
                 value={code}
                 onChange={(event) => setCode(event.target.value)}
-                rows={2}
                 autoComplete="off"
                 spellCheck={false}
               />

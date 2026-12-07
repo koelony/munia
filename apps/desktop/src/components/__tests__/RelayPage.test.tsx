@@ -21,7 +21,7 @@ vi.mock('../../lib/relay')
 vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({ writeText: vi.fn() }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: translate }) }))
 
-it('shows the exact same server payload in the text field, QR and clipboard', async () => {
+it('shows the short code, copies the correct interface, and encodes the full offer in the QR', async () => {
   const off: relay.RelayStatus = {
     tailscale: null,
     allowTailscale: false,
@@ -29,7 +29,6 @@ it('shows the exact same server payload in the text field, QR and clipboard', as
     error: null,
     bind: '192.168.1.20:42179',
     approvedDevices: [],
-    connectionConfig: null,
     pairingConfig: null,
     pairingExpiresInMs: null,
   }
@@ -48,6 +47,10 @@ it('shows the exact same server payload in the text field, QR and clipboard', as
       ...off,
       running: true,
       pairingConfig: payload,
+      shortCode: '0123-4567-89AB',
+      shortPort: 49152,
+      allowTailscale: true,
+      tailscale: { ip: '100.64.1.2', dns: null },
       pairingExpiresInMs: 120_000,
     })
     .mockResolvedValueOnce(off)
@@ -57,15 +60,19 @@ it('shows the exact same server payload in the text field, QR and clipboard', as
   await screen.findByText('Off')
   const toggle = screen.getByRole('switch', { name: 'Use this device as host' })
   fireEvent.click(toggle)
-  expect(await screen.findByLabelText('Connection configuration')).toHaveValue(payload)
+  expect(await screen.findByText('0123-4567-89AB')).toBeVisible()
+  expect(screen.queryByText('Copy v1 configuration')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Device public Endpoint ID')).not.toBeInTheDocument()
   expect(await screen.findByRole('img')).toHaveAttribute('src', 'data:image/png;base64,AA==')
   expect(relay.encodeRelayQr).toHaveBeenCalledWith(payload)
-  fireEvent.click(screen.getByRole('button', { name: 'Copy pairing code' }))
-  expect(writeText).toHaveBeenCalledWith(payload)
+  fireEvent.click(screen.getByRole('button', { name: /Copy Wi-Fi link/ }))
+  expect(writeText).toHaveBeenLastCalledWith('192.168.1.20:49152?code=0123-4567-89AB')
+  fireEvent.click(screen.getByRole('button', { name: /Copy Tailscale link/ }))
+  expect(writeText).toHaveBeenLastCalledWith('100.64.1.2:49152?code=0123-4567-89AB')
 
   fireEvent.click(toggle)
   await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'))
-  expect(screen.queryByLabelText('Connection configuration')).not.toBeInTheDocument()
+  expect(screen.queryByText('0123-4567-89AB')).not.toBeInTheDocument()
 })
 
 it('lists paired device metadata and removes an approved device', async () => {
@@ -76,7 +83,6 @@ it('lists paired device metadata and removes an approved device', async () => {
     running: true,
     error: null,
     bind: null,
-    connectionConfig: null,
     pairingConfig: null,
     pairingExpiresInMs: null,
     approvedDevices: [
@@ -91,9 +97,7 @@ it('lists paired device metadata and removes an approved device', async () => {
   expect(screen.getByText('Android')).toBeInTheDocument()
   expect(screen.getByText(endpointId.slice(0, 12))).toBeInTheDocument()
   expect(screen.getByText(/Approved on/)).toBeInTheDocument()
-  expect(screen.getByLabelText('Device public Endpoint ID').closest('details')).not.toHaveAttribute(
-    'open',
-  )
+  expect(screen.queryByText('Advanced')).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Remove Fixture client' }))
   expect(relay.removeRelayClient).toHaveBeenCalledWith(endpointId)
   expect(
@@ -113,7 +117,6 @@ it.each([
     bind: null,
     error: null,
     approvedDevices: [],
-    connectionConfig: null,
     pairingConfig: null,
     pairingExpiresInMs: null,
   })
@@ -170,7 +173,6 @@ it('shows same-account clients using the host without an approval prompt', async
     error: null,
     bind: '192.168.1.20:42179',
     approvedDevices: [],
-    connectionConfig: null,
     pairingConfig: null,
     pairingExpiresInMs: null,
   })
@@ -219,8 +221,9 @@ const hosting: relay.RelayStatus = {
   error: null,
   bind: '192.168.1.20:42179',
   approvedDevices: [],
-  connectionConfig: null,
   pairingConfig: 'fixture-offer',
+  shortCode: '0123-4567-89AB',
+  shortPort: 49152,
   pairingExpiresInMs: 120_000,
 }
 
@@ -242,7 +245,7 @@ it('counts down and hides both QR and manual code on expiry', async () => {
   })
   expect(screen.getByText('Pairing code expired.')).toBeVisible()
   expect(screen.queryByRole('img')).not.toBeInTheDocument()
-  expect(screen.queryByLabelText('Connection configuration')).not.toBeInTheDocument()
+  expect(screen.queryByText('0123-4567-89AB')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Generate new code' })).toBeVisible()
 })
 
@@ -260,9 +263,9 @@ it('stops the offer with the host command and generates only on request', async 
   expect(relay.stopRelayPairing).toHaveBeenCalledTimes(1)
   expect(relay.refreshRelayPairing).not.toHaveBeenCalled()
   const generate = await screen.findByRole('button', { name: 'Generate new code' })
-  expect(screen.queryByLabelText('Connection configuration')).not.toBeInTheDocument()
+  expect(screen.queryByText('0123-4567-89AB')).not.toBeInTheDocument()
   fireEvent.click(generate)
-  expect(await screen.findByLabelText('Connection configuration')).toHaveValue('fixture-offer')
+  expect(await screen.findByText('0123-4567-89AB')).toBeVisible()
 })
 
 it('hides cloud client controls while signed out and validates manual pairing', async () => {
@@ -293,4 +296,34 @@ it('hides cloud client controls while signed out and validates manual pairing', 
     locator: '192.168.1.20:42179',
   })
   expect(await screen.findByText('Same Wi-Fi')).toBeVisible()
+})
+
+it('splits a pasted address without submitting or clearing earlier fields on invalid input', async () => {
+  vi.mocked(relay.refreshRelayNetwork).mockResolvedValue({ ...hosting, running: false })
+  vi.mocked(relay.onRelayPairingChanged).mockResolvedValue(() => {})
+  render(<RelayPage />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Pair manually' }))
+  const ip = screen.getByLabelText('IP address')
+  const port = screen.getByLabelText('Port')
+  const code = screen.getByLabelText('Pairing code')
+  expect(code.tagName).toBe('INPUT')
+  const paste = (text: string) => fireEvent.paste(ip, { clipboardData: { getData: () => text } })
+  paste(' 192.168.1.2:9876?code=0123-4567 89ab ')
+  expect(ip).toHaveValue('192.168.1.2')
+  expect(port).toHaveValue('9876')
+  expect(code).toHaveValue('0123-4567-89AB')
+  paste('100.64.1.2:7234')
+  paste('10.0.0.8')
+  for (const bad of [
+    'junk',
+    '10.0.0.1:',
+    '10.0.0.1:0',
+    '10.0.0.1:123?code=123',
+    '10.0.0.1:123?code=',
+  ])
+    paste(bad)
+  expect(ip).toHaveValue('10.0.0.8')
+  expect(port).toHaveValue('7234')
+  expect(code).toHaveValue('0123-4567-89AB')
+  expect(invoke).not.toHaveBeenCalledWith('relay_client_pair_local', expect.anything())
 })
