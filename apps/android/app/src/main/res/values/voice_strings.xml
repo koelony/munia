@@ -52,13 +52,21 @@
     <string name="floating_bubble_description">Munia floating voice button. Tap to dictate, or drag to move.</string>
     <string name="floating_bubble_recording">Listening…</string>
     <string name="floating_bubble_processing">Transcribing…</string>
-    <string name="floating_bubble_password_blocked">Voice input is unavailable in password fields.</string>
     <string name="floating_bubble_mic_required">Allow microphone access to dictate.</string>
+    <string name="floating_bubble_mic_failed">Could not start or continue recording. Open Munia to try again.</string>
+    <string name="floating_bubble_route_changed">The selected device changed. Try again.</string>
+    <string name="floating_bubble_no_speech">No speech recognised.</string>
+    <string name="floating_bubble_copy_ready">Text wasn’t inserted</string>
+    <string name="floating_bubble_copy_failed">Couldn’t copy. Try again.</string>
+    <string name="floating_bubble_dismiss">Dismiss</string>
+    <plurals name="floating_bubble_gaps">
+        <item quantity="one">Couldn’t transcribe one part of the recording.</item>
+        <item quantity="other">Couldn’t transcribe %d parts of the recording.</item>
+    </plurals>
     <string name="floating_bubble_stop">Stop</string>
     <string name="floating_bubble_cancel">Cancel</string>
-    <string name="floating_settings_section">Floating bubble</string>
-    <string name="floating_settings_title">Floating bubble (PoC)</string>
-    <string name="floating_settings_summary">Dictate directly over Gboard without switching keyboards.</string>
+    <string name="floating_settings_title">Floating bubble</string>
+    <string name="floating_settings_summary">Dictate over any keyboard.</string>
     <string name="floating_settings_status_enabled">Enabled</string>
     <string name="floating_settings_status_off">Off</string>
     <string name="floating_settings_open_accessibility">Open Accessibility settings</string>

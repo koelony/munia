@@ -205,6 +205,28 @@ class FloatingBubbleTest {
         }
     }
 
+    @Test fun automaticRewriteRejectsRichCustomAndPasswordEditors() {
+        val text = FloatingTextInsertion.TYPE_CLASS_TEXT
+        assertTrue(FloatingTextInsertion.supportsPlainRewrite("android.widget.EditText", text, false))
+        assertFalse(FloatingTextInsertion.supportsPlainRewrite("android.widget.EditText", text, true))
+        assertFalse(FloatingTextInsertion.supportsPlainRewrite("android.webkit.WebView", text, false))
+        assertFalse(FloatingTextInsertion.supportsPlainRewrite("android.widget.EditText",
+            text or FloatingTextInsertion.TYPE_TEXT_VARIATION_WEB_PASSWORD, false))
+    }
+
+    @Test fun aLateTranscriptCannotReplaceAPositionOrTextThatChanged() {
+        val original = BubbleEditorSnapshot("Alpha beta", 5, 5)
+        val result = BubbleResult()
+        for (updated in listOf(original.copy(start = 10, end = 10), original.copy(text = "Alpha gamma"), null)) {
+            assertFalse(result.deliver("dictated words") { original.insertion(updated, it) != null })
+            assertEquals("dictated words", result.text)
+            result.clear()
+        }
+        assertEquals("Alpha dictated words beta", original.insertion(original, "dictated words")!!.fullText)
+        val unknown = original.copy(start = -1, end = -1)
+        assertNull(unknown.insertion(unknown, "dictated words"))
+    }
+
     @Test fun failedInsertKeepsRemainingChunksInOrderUntilDismissed() {
         val result = BubbleResult()
         assertTrue(result.deliver("Already inserted") { true })
