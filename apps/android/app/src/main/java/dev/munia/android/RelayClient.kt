@@ -73,10 +73,10 @@ internal object RelayClient {
         run(context, device, wave, keepFile, route = route, onEvent = onEvent)
 
     fun translate(context: Context, device: RelayDevice, text: String, target: TranslationLanguage,
-        onEvent: (RelayEvent) -> Unit) {
+        route: DictationRoute? = null, onEvent: (RelayEvent) -> Unit) {
         val bytes = translationPayload(text, target)
         if (bytes.size > RELAY_MAX_REQUEST_BYTES) return post(onEvent, RelayEvent.Failed(RelayFailure.TOO_LARGE))
-        run(context, device, null, payload = bytes, onEvent = onEvent)
+        run(context, device, null, payload = bytes, route = route, onEvent = onEvent)
     }
 
     fun polish(context: Context, device: RelayDevice, payload: ByteArray, attempt: PolishAttempt,

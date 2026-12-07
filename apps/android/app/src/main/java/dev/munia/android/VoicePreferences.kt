@@ -45,6 +45,11 @@ internal class VoicePreferences(context: Context) {
         get() = prefs.getBoolean(FloatingBubbleContract.KEY_ENABLED, FloatingBubbleContract.DEFAULT_ENABLED)
         set(value) { prefs.edit().putBoolean(FloatingBubbleContract.KEY_ENABLED, value).apply() }
 
+    var floatingBubbleTapMode: VoiceMode
+        get() = VoiceMode.entries.firstOrNull { it.name == prefs.getString("floating_bubble_tap_mode", null) }
+            ?: VoiceMode.DICTATE
+        set(value) { prefs.edit().putString("floating_bubble_tap_mode", value.name).apply() }
+
     val favorites: Set<String> get() = prefs.getStringSet("favorites", emptySet()).orEmpty()
 
     fun toggleFavorite(language: TranslationLanguage) {

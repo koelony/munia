@@ -422,44 +422,82 @@ class FloatingBubbleTest {
         assertEquals(20 to 40, BubbleGeometry.clamp(50, 50, tiny))
     }
 
-    // --- BubbleTouchTracker: tap vs drag threshold ---
+    @Test fun swipesUseTheReleaseDirectionAndReturningToStartDoesNothing() {
+        val bounds = BubbleBounds(1080, 2400, 160, 160)
+        val tracker = BubbleTouchTracker(10f, 35f, 500)
+        tracker.onDown(100f, 100f, 50, 60, 0, canDrag = true)
+        assertNull(tracker.onMove(106f, 108f, 100, bounds))
+        assertEquals(BubbleGestureOutcome.TAP, tracker.onUp(106f, 108f, 200))
 
-    @Test fun distinguishesTapFromDragUsingTouchSlop() {
-        val bounds = BubbleBounds(screenWidth = 1080, screenHeight = 2400, bubbleWidth = 160, bubbleHeight = 160, horizontalMargin = 16, safeTop = 100, safeBottom = 100)
-        val tracker = BubbleTouchTracker(touchSlop = 10f)
+        tracker.onDown(100f, 100f, 50, 60, 0, canDrag = true)
+        assertNull(tracker.onMove(100f, 160f, 100, bounds))
+        assertNull(tracker.onMove(100f, 100f, 520, bounds))
+        assertEquals(BubbleGestureOutcome.NONE, tracker.onUp(100f, 100f, 550))
 
-        // Small jitter within touchSlop -> TAP.
-        tracker.onDown(rawX = 500f, rawY = 800f, windowX = 800, windowY = 700)
-        assertNull(tracker.onMove(506f, 808f, bounds)) // hypot(6, 8) == 10.0 == touchSlop (not strictly greater)
+        for ((end, gesture) in listOf(
+            (100f to 150f) to BubbleGestureOutcome.DOWN,
+            (100f to 50f) to BubbleGestureOutcome.UP,
+            (150f to 100f) to BubbleGestureOutcome.RIGHT,
+            (50f to 100f) to BubbleGestureOutcome.LEFT,
+        )) {
+            tracker.onDown(100f, 100f, 50, 60, 0, canDrag = true)
+            assertEquals(gesture, tracker.onUp(end.first, end.second, 140))
+        }
+    }
+
+    @Test fun onlyAnIdleLongPressAllowsDraggingAndItSnapsToTheNearestSide() {
+        val bounds = BubbleBounds(400, 800, 60, 60)
+        val tracker = BubbleTouchTracker(10f, 35f, 500)
+        tracker.onDown(50f, 50f, 10, 200, 0, canDrag = true)
+        assertNull(tracker.onMove(51f, 50f, 520, bounds))
+        val (x, y) = tracker.onMove(350f, 90f, 550, bounds)!!
+        assertTrue(tracker.dragging)
+        assertEquals(BubbleGestureOutcome.DRAG, tracker.onUp(350f, 90f, 600))
+        assertEquals(BubblePosition(340, 240, BubbleEdge.RIGHT), BubbleGeometry.snapToNearestEdge(x, y, bounds))
+
+        tracker.onDown(50f, 50f, 10, 200, 0, canDrag = false)
+        assertNull(tracker.onMove(50f, 100f, 700, bounds))
         assertFalse(tracker.dragging)
-        assertEquals(BubbleGestureOutcome.TAP, tracker.onUp(506f, 808f))
-
-        // Diagonal movement exceeding touchSlop -> DRAG, with clamped coordinates.
-        tracker.onDown(rawX = 500f, rawY = 800f, windowX = 800, windowY = 700)
-        val moved = tracker.onMove(508f, 808f, bounds) // hypot(8, 8) ~= 11.31 > 10
-        assertNotNull(moved)
-        assertTrue(tracker.dragging)
-        assertEquals(808 to 708, moved)
-
-        // Moving back to the touch-down point stays a DRAG (hysteresis).
-        val returned = tracker.onMove(500f, 800f, bounds)
-        assertEquals(800 to 700, returned)
-        assertTrue(tracker.dragging)
-        assertEquals(BubbleGestureOutcome.DRAG, tracker.onUp(500f, 800f))
-
-        // Direct jump on UP without MOVE still classifies as DRAG.
-        tracker.onDown(rawX = 100f, rawY = 100f, windowX = 100, windowY = 100)
-        assertEquals(BubbleGestureOutcome.DRAG, tracker.onUp(120f, 100f))
-
-        // Cancel clears active state so stray moves are ignored.
-        tracker.onDown(rawX = 100f, rawY = 100f, windowX = 100, windowY = 100)
+        assertEquals(BubbleGestureOutcome.DOWN, tracker.onUp(50f, 100f, 740))
         tracker.cancel()
-        assertFalse(tracker.dragging)
-        assertNull(tracker.onMove(200f, 200f, bounds))
+        assertEquals(BubbleGestureOutcome.NONE, tracker.onUp(50f, 50f, 800))
+    }
 
-        // Negative touchSlop is rejected up front.
-        val invalid = runCatching { BubbleTouchTracker(-1f) }.exceptionOrNull()
-        assertTrue(invalid is IllegalArgumentException)
+    @Test fun idleGesturesUseTheDefaultModeAndOpenSettingsOnlyInward() {
+        val machine = FloatingBubbleStateMachine(FloatingBubbleState.IDLE)
+        fun action(gesture: BubbleGestureOutcome, mode: VoiceMode = VoiceMode.DICTATE, edge: BubbleEdge = BubbleEdge.RIGHT) =
+            machine.action(gesture, mode, edge)
+
+        assertEquals(BubbleAction.DICTATE, action(BubbleGestureOutcome.TAP))
+        assertEquals(BubbleAction.TRANSLATE, action(BubbleGestureOutcome.TAP, VoiceMode.TRANSLATE))
+        assertEquals(BubbleAction.DICTATE, action(BubbleGestureOutcome.DOWN, VoiceMode.TRANSLATE))
+        assertEquals(BubbleAction.TRANSLATE, action(BubbleGestureOutcome.UP))
+        assertEquals(BubbleAction.SETTINGS, action(BubbleGestureOutcome.LEFT))
+        assertEquals(BubbleAction.SETTINGS, action(BubbleGestureOutcome.RIGHT, edge = BubbleEdge.LEFT))
+        assertNull(action(BubbleGestureOutcome.RIGHT))
+        assertNull(action(BubbleGestureOutcome.LEFT, edge = BubbleEdge.LEFT))
+        assertNull(action(BubbleGestureOutcome.NONE))
+        assertEquals(7, machine.availableActions(polishing = false).size)
+    }
+
+    @Test fun recordingAndWorkingGesturesNeverStartADifferentMode() {
+        val machine = FloatingBubbleStateMachine(FloatingBubbleState.IDLE)
+        fun action(gesture: BubbleGestureOutcome) = machine.action(gesture, VoiceMode.TRANSLATE, BubbleEdge.RIGHT)
+        assertTrue(machine.startRecording())
+        assertEquals(BubbleAction.FINISH, action(BubbleGestureOutcome.TAP))
+        assertEquals(BubbleAction.CANCEL, action(BubbleGestureOutcome.UP))
+        assertEquals(BubbleAction.CANCEL, action(BubbleGestureOutcome.DOWN))
+        assertNull(action(BubbleGestureOutcome.LEFT))
+        assertNull(action(BubbleGestureOutcome.DRAG))
+        assertEquals(listOf(BubbleAction.FINISH, BubbleAction.CANCEL), machine.availableActions(polishing = true))
+
+        assertTrue(machine.stopRecording())
+        assertNull(action(BubbleGestureOutcome.TAP))
+        assertEquals(BubbleAction.CANCEL, action(BubbleGestureOutcome.UP))
+        assertEquals(BubbleAction.CANCEL, action(BubbleGestureOutcome.DOWN))
+        assertNull(action(BubbleGestureOutcome.LEFT))
+        assertEquals(listOf(BubbleAction.CANCEL), machine.availableActions(polishing = false))
+        assertEquals(listOf(BubbleAction.CANCEL, BubbleAction.USE_RAW), machine.availableActions(polishing = true))
     }
 
     // --- FloatingBubbleContract: accessibility service setting parsing & prefs constants ---

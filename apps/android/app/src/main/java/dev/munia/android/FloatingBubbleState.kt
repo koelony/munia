@@ -51,12 +51,10 @@ internal data class BubblePosition(
     val edge: BubbleEdge,
 )
 
-/**
- * Outcome of a completed pointer gesture on the floating bubble.
- */
-internal enum class BubbleGestureOutcome {
-    TAP,
-    DRAG,
+internal enum class BubbleGestureOutcome { NONE, TAP, UP, DOWN, LEFT, RIGHT, DRAG }
+
+internal enum class BubbleAction {
+    DICTATE, TRANSLATE, SETTINGS, FINISH, CANCEL, USE_RAW, MOVE_LEFT, MOVE_RIGHT, MOVE_UP, MOVE_DOWN,
 }
 
 /**
@@ -118,6 +116,36 @@ internal class FloatingBubbleStateMachine(
             state == FloatingBubbleState.RESULT_PENDING ||
             state == FloatingBubbleState.RESULT_NOTICE ||
             state == FloatingBubbleState.ERROR
+
+    fun action(gesture: BubbleGestureOutcome, tapMode: VoiceMode, edge: BubbleEdge): BubbleAction? =
+        when (state) {
+            FloatingBubbleState.IDLE -> when (gesture) {
+                BubbleGestureOutcome.TAP -> if (tapMode == VoiceMode.DICTATE) BubbleAction.DICTATE else BubbleAction.TRANSLATE
+                BubbleGestureOutcome.DOWN -> BubbleAction.DICTATE
+                BubbleGestureOutcome.UP -> BubbleAction.TRANSLATE
+                BubbleGestureOutcome.LEFT -> BubbleAction.SETTINGS.takeIf { edge == BubbleEdge.RIGHT }
+                BubbleGestureOutcome.RIGHT -> BubbleAction.SETTINGS.takeIf { edge == BubbleEdge.LEFT }
+                else -> null
+            }
+            FloatingBubbleState.RECORDING -> when (gesture) {
+                BubbleGestureOutcome.TAP -> BubbleAction.FINISH
+                BubbleGestureOutcome.UP, BubbleGestureOutcome.DOWN -> BubbleAction.CANCEL
+                else -> null
+            }
+            FloatingBubbleState.PROCESSING -> when (gesture) {
+                BubbleGestureOutcome.UP, BubbleGestureOutcome.DOWN -> BubbleAction.CANCEL
+                else -> null
+            }
+            else -> null
+        }
+
+    fun availableActions(polishing: Boolean): List<BubbleAction> = when (state) {
+        FloatingBubbleState.IDLE -> listOf(BubbleAction.DICTATE, BubbleAction.TRANSLATE, BubbleAction.SETTINGS,
+            BubbleAction.MOVE_LEFT, BubbleAction.MOVE_RIGHT, BubbleAction.MOVE_UP, BubbleAction.MOVE_DOWN)
+        FloatingBubbleState.RECORDING -> listOf(BubbleAction.FINISH, BubbleAction.CANCEL)
+        FloatingBubbleState.PROCESSING -> listOf(BubbleAction.CANCEL)
+        else -> emptyList()
+    } + listOfNotNull(BubbleAction.USE_RAW.takeIf { state == FloatingBubbleState.PROCESSING && polishing })
 
     /** Shows the bubble when currently hidden; never interrupts an active session. */
     fun show(): Boolean {
@@ -247,44 +275,47 @@ internal object BubbleGeometry {
     }
 }
 
-/**
- * Pure-Kotlin tap-vs-drag gesture detector using Euclidean distance against `touchSlop`.
- * Once movement exceeds [touchSlop], the gesture stays a drag even if the finger returns near
- * the touch-down point.
- */
-internal class BubbleTouchTracker(private val touchSlop: Float) {
+/** Interprets a single pointer independently of the bubble view. */
+internal class BubbleTouchTracker(
+    private val touchSlop: Float,
+    private val swipeDistance: Float,
+    private val longPressMs: Long,
+) {
     init {
-        require(touchSlop >= 0f) { "touchSlop must be non-negative." }
+        require(touchSlop >= 0f && swipeDistance > touchSlop && longPressMs > 0)
     }
 
     private var downRawX = 0f
     private var downRawY = 0f
     private var startWindowX = 0
     private var startWindowY = 0
+    private var downAt = 0L
+    private var canDrag = false
     private var active = false
+    private var moved = false
 
     var dragging: Boolean = false
         private set
 
-    fun onDown(rawX: Float, rawY: Float, windowX: Int, windowY: Int) {
+    fun onDown(rawX: Float, rawY: Float, windowX: Int, windowY: Int, time: Long, canDrag: Boolean) {
         downRawX = rawX
         downRawY = rawY
         startWindowX = windowX
         startWindowY = windowY
+        downAt = time
+        this.canDrag = canDrag
         dragging = false
+        moved = false
         active = true
     }
 
-    /**
-     * Feeds a MOVE event. Returns clamped `(x, y)` coordinates once dragging has begun, or null
-     * while the pointer remains within [touchSlop] (still a tap candidate).
-     */
-    fun onMove(rawX: Float, rawY: Float, bounds: BubbleBounds): Pair<Int, Int>? {
+    fun onMove(rawX: Float, rawY: Float, time: Long, bounds: BubbleBounds): Pair<Int, Int>? {
         if (!active) return null
         val dx = rawX - downRawX
         val dy = rawY - downRawY
-        if (!dragging && exceedsTouchSlop(dx, dy, touchSlop)) {
-            dragging = true
+        if (!moved && exceedsTouchSlop(dx, dy, touchSlop)) {
+            dragging = canDrag && time - downAt >= longPressMs
+            moved = true
         }
         if (!dragging) return null
         return BubbleGeometry.clamp(
@@ -294,22 +325,29 @@ internal class BubbleTouchTracker(private val touchSlop: Float) {
         )
     }
 
-    /** Finishes the gesture on UP, returning [BubbleGestureOutcome.TAP] or [BubbleGestureOutcome.DRAG]. */
-    fun onUp(rawX: Float, rawY: Float): BubbleGestureOutcome {
-        val wasDragging = active && (dragging || exceedsTouchSlop(rawX - downRawX, rawY - downRawY, touchSlop))
-        reset()
-        return if (wasDragging) BubbleGestureOutcome.DRAG else BubbleGestureOutcome.TAP
+    fun onUp(rawX: Float, rawY: Float, time: Long): BubbleGestureOutcome {
+        val dx = rawX - downRawX
+        val dy = rawY - downRawY
+        val outcome = when {
+            !active -> BubbleGestureOutcome.NONE
+            dragging -> BubbleGestureOutcome.DRAG
+            !moved && !exceedsTouchSlop(dx, dy, touchSlop) && time - downAt < longPressMs -> BubbleGestureOutcome.TAP
+            kotlin.math.abs(dx) >= swipeDistance && kotlin.math.abs(dx) > kotlin.math.abs(dy) ->
+                if (dx > 0) BubbleGestureOutcome.RIGHT else BubbleGestureOutcome.LEFT
+            kotlin.math.abs(dy) >= swipeDistance ->
+                if (dy > 0) BubbleGestureOutcome.DOWN else BubbleGestureOutcome.UP
+            else -> BubbleGestureOutcome.NONE
+        }
+        cancel()
+        return outcome
     }
 
-    fun cancel() = reset()
-
-    private fun reset() {
+    fun cancel() {
         active = false
         dragging = false
     }
 
     companion object {
-        /** Returns true when Euclidean movement strictly exceeds [touchSlop]. */
         fun exceedsTouchSlop(dx: Float, dy: Float, touchSlop: Float): Boolean =
             hypot(dx.toDouble(), dy.toDouble()) > touchSlop.toDouble()
     }
