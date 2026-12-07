@@ -427,6 +427,27 @@ pub async fn search_with_timeout(
     language: Option<&str>,
     timeout: Duration,
 ) -> Result<SearchOutcome, SearchError> {
+    search_resolved(
+        crate::http_client::for_url(client, &config.base_url),
+        config,
+        api_key,
+        query,
+        focus,
+        language,
+        timeout,
+    )
+    .await
+}
+
+async fn search_resolved(
+    client: &reqwest::Client,
+    config: &WebSearchConfig,
+    api_key: &str,
+    query: &str,
+    focus: SearchFocus,
+    language: Option<&str>,
+    timeout: Duration,
+) -> Result<SearchOutcome, SearchError> {
     if !config.is_configured() {
         return Err(SearchError::BadAddress);
     }
@@ -479,6 +500,28 @@ pub async fn search(
     .await
 }
 
+#[cfg(feature = "relay-dev")]
+pub(crate) async fn relay_search(
+    clients: &crate::http_client::Clients,
+    config: &WebSearchConfig,
+    api_key: &str,
+    query: &str,
+    focus: SearchFocus,
+    language: Option<&str>,
+) -> Result<SearchOutcome, SearchError> {
+    let config = config.resolved(clients.network()).await?;
+    search_resolved(
+        clients.for_url(&config.base_url),
+        &config,
+        api_key,
+        query,
+        focus,
+        language,
+        SEARCH_TIMEOUT,
+    )
+    .await
+}
+
 /// Settings → Test: one general search for a fixed word, so the user's own words never leave
 /// the Mac for a test. Returns the number of results.
 pub async fn test_provider(
@@ -492,7 +535,7 @@ pub async fn test_provider(
     let started = Instant::now();
     let config = &config.resolved(client).await?;
     let results = searxng_category(
-        client,
+        crate::http_client::for_url(client, &config.base_url),
         &config.base_url,
         api_key,
         "weather",

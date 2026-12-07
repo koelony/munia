@@ -243,7 +243,7 @@ impl ModelBudget {
 
 pub(crate) async fn completion(
     config: &AppConfig,
-    client: &reqwest::Client,
+    client: &crate::http_client::Clients,
     messages: Vec<Value>,
     max_tokens: u32,
     health: &Check,
@@ -287,7 +287,8 @@ pub(crate) async fn completion(
         false,
         &options,
     );
-    let request = llm::protocol::apply_auth_headers(client.post(url), &settings.api_key);
+    let request =
+        llm::protocol::apply_auth_headers(client.for_url(&url).post(url), &settings.api_key);
     let mut response = request.json(&body).send().await.map_err(|error| {
         if error.is_connect() {
             health.observe(Health::Down);
@@ -321,7 +322,7 @@ pub(crate) async fn completion(
 
 pub(crate) async fn search(
     config: &AppConfig,
-    client: &reqwest::Client,
+    client: &crate::http_client::Clients,
     query: &str,
     focus: Option<Focus>,
     language: Option<&str>,
@@ -337,7 +338,7 @@ pub(crate) async fn search(
     })
     .await
     .map_err(|_| Failure::Failed)?;
-    let result = web_search::search(
+    let result = web_search::relay_search(
         client,
         &config.web_search,
         &api_key,

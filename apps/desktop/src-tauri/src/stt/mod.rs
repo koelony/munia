@@ -154,7 +154,10 @@ pub fn create_provider(
     client: Option<reqwest::Client>,
 ) -> Box<dyn SttProvider> {
     match client {
-        Some(client) => Box::new(WhisperCompatProvider::with_client(config, client)),
+        Some(client) => {
+            let client = crate::http_client::for_url(&client, &config.endpoint).clone();
+            Box::new(WhisperCompatProvider::with_client(config, client))
+        }
         None => Box::new(WhisperCompatProvider::new(config)),
     }
 }

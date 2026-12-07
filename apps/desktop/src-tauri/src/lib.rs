@@ -10,6 +10,7 @@ pub mod dictionary_io;
 pub mod error;
 pub mod hands_free;
 pub mod hotkey;
+mod http_client;
 #[cfg(target_os = "linux")]
 mod linux_x11;
 pub mod llm;
@@ -58,15 +59,8 @@ use tracing_subscriber::EnvFilter;
 
 use std::sync::{Arc, Mutex};
 
-const HTTP_POOL_IDLE_TIMEOUT_SECS: u64 = 10 * 60;
-const HTTP_TCP_KEEPALIVE_SECS: u64 = 60;
-
 fn build_shared_http_client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .pool_max_idle_per_host(2)
-        .pool_idle_timeout(std::time::Duration::from_secs(HTTP_POOL_IDLE_TIMEOUT_SECS))
-        .tcp_keepalive(std::time::Duration::from_secs(HTTP_TCP_KEEPALIVE_SECS))
-        .timeout(std::time::Duration::from_secs(30))
+    http_client::shared_builder()
         .build()
         .expect("Failed to create HTTP client")
 }
@@ -506,15 +500,6 @@ mod tests {
     #[test]
     fn dock_reopen_restores_main_window_even_when_capsule_is_visible() {
         assert!(should_restore_main_window_on_reopen(true));
-    }
-
-    #[test]
-    fn shared_http_pool_survives_normal_gaps_between_dictations() {
-        const {
-            assert!(HTTP_POOL_IDLE_TIMEOUT_SECS >= 10 * 60);
-            assert!(HTTP_TCP_KEEPALIVE_SECS <= HTTP_POOL_IDLE_TIMEOUT_SECS);
-        }
-        let _client = build_shared_http_client();
     }
 
     #[test]

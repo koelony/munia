@@ -978,6 +978,7 @@ async fn wait_until_ready(
     timeout: Duration,
 ) -> Result<(), String> {
     let url = format!("{}/healthz", base_url(port));
+    let client = crate::http_client::for_url(client, &url);
     let deadline = Instant::now() + timeout;
     while Instant::now() < deadline {
         if let Ok(response) = client

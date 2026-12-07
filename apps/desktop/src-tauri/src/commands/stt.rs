@@ -110,7 +110,7 @@ pub async fn test_speech_preset(
     let form = silent_test_form(&preset, &cfg.model)?;
 
     let started = std::time::Instant::now();
-    let mut request = client
+    let mut request = crate::http_client::for_url(&client, &cfg.endpoint)
         .post(&cfg.endpoint)
         .multipart(form)
         .timeout(std::time::Duration::from_secs(15));

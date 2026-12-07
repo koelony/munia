@@ -9,7 +9,7 @@ use super::{
 };
 
 pub struct OpenAiProvider {
-    client: Client,
+    clients: crate::http_client::Clients,
     max_retries: u32,
 }
 
@@ -26,15 +26,15 @@ impl OpenAiProvider {
 
     pub fn with_client(client: Client) -> Self {
         Self {
-            client,
+            clients: crate::http_client::Clients::with_network(client),
             max_retries: 2,
         }
     }
 
     #[cfg(feature = "relay-dev")]
-    pub fn for_relay_translation(client: Client) -> Self {
+    pub(crate) fn for_relay_translation(clients: crate::http_client::Clients) -> Self {
         Self {
-            client,
+            clients,
             max_retries: 0,
         }
     }
@@ -124,7 +124,8 @@ impl LlmProvider for OpenAiProvider {
 
         loop {
             let request = self
-                .client
+                .clients
+                .for_url(&endpoint)
                 .post(&endpoint)
                 .header("Content-Type", "application/json");
             match protocol::apply_auth_headers(request, &config.api_key)

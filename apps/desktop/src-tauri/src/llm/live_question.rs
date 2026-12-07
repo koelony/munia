@@ -318,7 +318,7 @@ async fn ask_classifier(
     timeout: Duration,
 ) -> Result<LiveCheck, String> {
     let url = super::protocol::chat_endpoint(&config.base_url)?;
-    let request = client
+    let request = crate::http_client::for_url(client, &url)
         .post(url)
         .header("Content-Type", "application/json")
         .json(&build_classifier_body(config, question))

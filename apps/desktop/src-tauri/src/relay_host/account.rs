@@ -143,11 +143,14 @@ impl Client {
         );
         Ok(Self {
             origin: url.origin().ascii_serialization(),
-            http: reqwest::Client::builder()
-                .connect_timeout(Duration::from_secs(8))
-                .timeout(Duration::from_secs(15))
-                .redirect(reqwest::redirect::Policy::none())
-                .build()?,
+            http: crate::http_client::scoped(
+                reqwest::Client::builder()
+                    .connect_timeout(Duration::from_secs(8))
+                    .timeout(Duration::from_secs(15))
+                    .redirect(reqwest::redirect::Policy::none()),
+                url.as_str(),
+            )
+            .build()?,
             token: None,
         })
     }

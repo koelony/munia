@@ -1040,15 +1040,22 @@ async fn bind_host(
         sample_rate: SAMPLE_RATE,
         vocabulary: Vec::new(),
     };
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|_| anyhow!("Unable to prepare Speech HTTP client"))?;
+    let speech_endpoint = match &speech_backend {
+        RelaySpeechBackend::OpenaiCompatible(config) => config.endpoint.as_str(),
+        _ => "",
+    };
+    let client = crate::http_client::scoped(
+        reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()),
+        speech_endpoint,
+    )
+    .build()
+    .map_err(|_| anyhow!("Unable to prepare Speech HTTP client"))?;
     // Bound connection setup separately from inference on a reachable AI service.
-    let translation_client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(std::time::Duration::from_secs(2))
-        .build()?;
+    let translation_client = crate::http_client::Clients::build(|| {
+        reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(std::time::Duration::from_secs(2))
+    })?;
     let cloud = relay_node.is_some();
     let node = match relay_node {
         Some(node) => node,

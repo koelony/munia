@@ -1075,7 +1075,7 @@ async fn send_ask_chat(
         return validate_ask_answer(&answer);
     }
     let url = crate::llm::protocol::chat_endpoint(&config.active_ai_preset().base_url)?;
-    let request = client
+    let request = crate::http_client::for_url(client, &url)
         .post(url)
         .header("Content-Type", "application/json")
         .json(body)

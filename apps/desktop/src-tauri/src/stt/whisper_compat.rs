@@ -152,7 +152,9 @@ pub struct WhisperCompatProvider {
 
 impl WhisperCompatProvider {
     pub fn new(provider_config: WhisperCompatConfig) -> Self {
-        Self::with_client(provider_config, reqwest::Client::new())
+        let network = reqwest::Client::new();
+        let client = crate::http_client::for_url(&network, &provider_config.endpoint).clone();
+        Self::with_client(provider_config, client)
     }
 
     pub fn with_client(provider_config: WhisperCompatConfig, client: reqwest::Client) -> Self {

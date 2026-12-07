@@ -137,11 +137,11 @@ impl Target {
         // A preset may have credentials in its query. No request-specific query goes on a probe.
         url.set_query(None);
         url.set_fragment(None);
-        static CLIENT: OnceLock<Option<reqwest::Client>> = OnceLock::new();
-        match CLIENT.get_or_init(|| probe_client().build().ok()) {
+        static CLIENT: OnceLock<Option<crate::http_client::Clients>> = OnceLock::new();
+        match CLIENT.get_or_init(|| crate::http_client::Clients::build(probe_client).ok()) {
             Some(client) => Self::Server {
+                client: client.for_url(url.as_str()).clone(),
                 url,
-                client: client.clone(),
             },
             None => Self::Unknown,
         }

@@ -530,7 +530,7 @@ pub(crate) fn relay_polish_request(
 pub(crate) async fn relay_translate(
     config: &storage::AppConfig,
     store: &llm::language_library::store::LibraryStore,
-    client: reqwest::Client,
+    client: crate::http_client::Clients,
     text: &str,
     target: String,
     health: &crate::relay_health::Check,
@@ -4321,8 +4321,7 @@ impl PipelineHandle {
 
     async fn pre_warm_endpoint(&self, endpoint: &str) {
         tracing::debug!("Pre-warming HTTP connection to {}", endpoint);
-        if let Err(error) = self
-            .shared_client
+        if let Err(error) = crate::http_client::for_url(&self.shared_client, endpoint)
             .head(endpoint)
             .timeout(std::time::Duration::from_secs(5))
             .send()
