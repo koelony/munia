@@ -87,3 +87,7 @@ jobs:
       - name: Performance baseline consistency
         working-directory: .
         run: node scripts/benchmark-baseline.mjs --check
+
+      - name: Release pipeline scripts
+        working-directory: .
+        run: node --test scripts/tests/release-pipeline.test.mjs
