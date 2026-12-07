@@ -24,9 +24,10 @@ internal object RelayNative {
     @JvmStatic private external fun init(context: Context)
     @JvmStatic external fun endpointId(seed: ByteArray): String
     @JvmStatic external fun open(seed: ByteArray, host: String, locators: String): Long
-    @JvmStatic external fun openCloud(seed: ByteArray, host: String, locator: String, ca: ByteArray?): Long
+    @JvmStatic external fun openCloud(seed: ByteArray, host: String, locator: String, ca: ByteArray?, direct: String?): Long
     @JvmStatic external fun path(handle: Long): String
     @JvmStatic external fun request(handle: Long, wave: ByteArray): String
+    @JvmStatic external fun requestTimed(handle: Long, payload: ByteArray, timeoutMs: Long): String
     @JvmStatic external fun close(handle: Long)
 
     // Request-to-connect pairing (protocol 2). A cancel token may be cancelled from any thread and
@@ -49,9 +50,9 @@ internal class RelayException(message: String) : IOException(message) {
 /** User-facing Relay outcomes. The text never includes audio, transcripts or keys. */
 internal enum class RelayFailure(val kind: String) {
     NOT_APPROVED("not-approved"), UNREACHABLE("unreachable"), TIMEOUT("timeout"), BUSY("busy"),
-    TOO_LARGE("too-large"), HOST_FAILED("host-failed"), INVALID_PAIRING("invalid-pairing"),
+    TOO_LARGE("too-large"), HOST_FAILED("host-failed"), TRANSLATION_FAILED("translation-failed"), INVALID_PAIRING("invalid-pairing"),
     BAD_RESPONSE("bad-response"), NETWORK("network"), UNAVAILABLE("unavailable"), OTHER("other"),
-    ACCOUNT_SESSION("account-session"), ACCOUNT_OFFLINE("account-offline");
+    HOST_OFFLINE("host-offline"), ACCOUNT_SESSION("account-session"), ACCOUNT_OFFLINE("account-offline"), ACCOUNT_ACCESS("account-access");
 
     fun title(device: RelayDevice? = null): String = when (this) {
         NOT_APPROVED -> if (device?.locator?.startsWith("https://") == true) "Offline" else "This device isn't approved yet"
@@ -59,18 +60,21 @@ internal enum class RelayFailure(val kind: String) {
         TIMEOUT -> "The other device didn't answer in time"
         BUSY -> "The other device is busy"
         TOO_LARGE -> "Recording too large for Relay"
+        TRANSLATION_FAILED -> "Translation unavailable"
         HOST_FAILED -> "The other device couldn't transcribe this"
         INVALID_PAIRING -> "Pairing details are invalid"
         BAD_RESPONSE -> "Unreadable reply from the other device"
         NETWORK -> "The connection dropped"
         UNAVAILABLE -> "Relay isn't available on this device"
         OTHER -> "Relay failed"
+        HOST_OFFLINE -> "Selected host is offline"
+        ACCOUNT_ACCESS -> "Could not connect to the selected host"
         ACCOUNT_SESSION -> "Sign in again"
         ACCOUNT_OFFLINE -> "Koel Cloud is offline"
     }
 
     fun advice(context: android.content.Context, device: RelayDevice): String {
-        if (this == ACCOUNT_SESSION || this == ACCOUNT_OFFLINE) return advice(device.locator)
+        if (this == TRANSLATION_FAILED || this == ACCOUNT_ACCESS || this == HOST_OFFLINE || this == ACCOUNT_SESSION || this == ACCOUNT_OFFLINE) return advice(device.locator)
         if (BuildConfig.DEBUG && device.locator.startsWith("https://")) {
             return if (hostMayReturn) "Check that the other device is running. Open Account to check this device’s registration."
             else "Open Account to check this device’s registration."
@@ -82,17 +86,20 @@ internal enum class RelayFailure(val kind: String) {
     }
 
     fun advice(locator: String): String = when (this) {
-        NOT_APPROVED -> "Scan or paste the other device’s current pairing code. For a version 1 code, approve this device’s Endpoint ID on the other device."
+        NOT_APPROVED -> "Scan the other device’s QR code or enter its current pairing details. Then allow the request on the other device."
         UNREACHABLE -> "Check that both devices are on the same Wi-Fi or both on Tailscale, and that Munia Relay is running at $locator."
         TIMEOUT -> "Check that both devices are on the same Wi-Fi or both on Tailscale, and that Munia Relay is running at $locator, then try again."
         BUSY -> "Relay is busy. Try again shortly."
         TOO_LARGE -> "Nothing was sent. Record a shorter take."
+        TRANSLATION_FAILED -> "Check the AI service and translation settings on the host, then try again."
         HOST_FAILED -> "Nothing was inserted. Try again."
         INVALID_PAIRING -> "Use the current pairing code from the other device’s Relay page."
         BAD_RESPONSE -> "Nothing was inserted."
         NETWORK -> "Try again."
         UNAVAILABLE -> "This build supports 64-bit ARM devices."
         OTHER -> "Try again."
+        HOST_OFFLINE -> "Choose an available host in Settings or turn the selected host on."
+        ACCOUNT_ACCESS -> "Choose an available host in Settings."
         ACCOUNT_SESSION -> "Open Account to check this device’s registration."
         ACCOUNT_OFFLINE -> "The connection will return when Koel Cloud is available."
     }

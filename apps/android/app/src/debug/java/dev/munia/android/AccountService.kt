@@ -14,9 +14,13 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
 private const val SESSION_ORIGIN = "session-origin"
+private const val CLOUD_ACTION_FAILED = "Koel Cloud couldn’t do this. Try again later."
 private val migrationLock = Any()
 
 internal fun accountPreferences(context: Context) = synchronized(migrationLock) {
@@ -37,6 +41,14 @@ internal fun accountPreferences(context: Context) = synchronized(migrationLock) 
             context.getSharedPreferences("speech_setup", Context.MODE_PRIVATE)
                 .edit().remove("relay_check").apply()
         }
+    }
+    if (prefs.contains("force")) {
+        val edit = prefs.edit().remove("force")
+        // Keep a legacy selection that was previously usable only in forced Relay mode.
+        if (prefs.getBoolean("force", false) && !prefs.contains("selected-host")) {
+            prefs.getString("approved-host", null)?.let { edit.putString("selected-host", it) }
+        }
+        edit.apply()
     }
     prefs
 }
@@ -87,11 +99,37 @@ internal class AccountService(context: Context) {
         return Cipher.getInstance("AES/GCM/NoPadding") to key
     }
 
+    private fun bearer(session: String?, iv: String?): String {
+        val (c, key) = cipher()
+        c.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, decode(checkNotNull(iv))))
+        return "Bearer " + String(c.doFinal(decode(checkNotNull(session))), Charsets.UTF_8)
+    }
+
+    fun gate(method: String, budgetMs: Long = ACCOUNT_GATE_BUDGET_MS): JSONObject {
+        val saved = prefs.all
+        val token = saved["token"] as? String ?: throw RelayException("account-session: sign in again")
+        val request = Request.Builder().url("$api/koel.cloud.v1.$method")
+            .header("Connect-Protocol-Version", "1")
+            .header("Authorization", bearer(token, saved["iv"] as? String))
+            .post("{}".toRequestBody("application/json".toMediaType())).build()
+        val reply = readAccountGate(request, budgetMs) { MuniaLog.i("Account $method: $it") }
+        if (prefs.getString("token", null) != token) throw RelayException("account-session: account changed")
+        if (reply.status == 401) {
+            clearSession(expired = true)
+            throw RelayException("account-session: sign in again")
+        }
+        if (reply.status in listOf(400, 403, 404, 412))
+            throw RelayException("account-access: selection is no longer available")
+        check(reply.status == 200) { CLOUD_ACTION_FAILED }
+        return JSONObject(reply.body)
+    }
+
     fun rpc(
         method: String,
         body: JSONObject = JSONObject(),
         auth: Boolean = true,
         expectedToken: String? = null,
+        timeoutMs: Int = 5000,
     ): JSONObject {
         // Read both pieces of the encrypted credential from a single preference snapshot.
         val saved = prefs.all
@@ -103,27 +141,21 @@ internal class AccountService(context: Context) {
         try {
             conn.instanceFollowRedirects = false
             conn.requestMethod = "POST"
-            conn.connectTimeout = 5000
-            conn.readTimeout = 5000
+            conn.connectTimeout = timeoutMs
+            conn.readTimeout = timeoutMs
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
             conn.setRequestProperty("Connect-Protocol-Version", "1")
-            if (auth) {
-                val (c, key) = cipher()
-                c.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, decode(checkNotNull(iv))))
-                conn.setRequestProperty(
-                    "Authorization",
-                    "Bearer " + String(c.doFinal(decode(checkNotNull(session))), Charsets.UTF_8),
-                )
-            }
+            if (auth) conn.setRequestProperty("Authorization", bearer(session, iv))
             conn.outputStream.use { it.write(body.toString().toByteArray()) }
-            if (method == "AuthService/SignInWithGoogle" && conn.responseCode == 403)
+            val status = conn.responseCode
+            if (status != 200) MuniaLog.i("Account $method: HTTP $status")
+            if (method == "AuthService/SignInWithGoogle" && status == 403)
                 error("This Google account is not allowed.")
-            if (auth && conn.responseCode == 401) {
+            if (auth && status == 401) {
                 if (session == prefs.getString("token", null)) clearSession(expired = true)
                 throw AccountSessionEnded()
             }
-            val status = conn.responseCode
             if (method == "DeviceService/Register" && status == 409)
                 throw DeviceOwnedByAnotherAccount()
             if (method == "DeviceService/Register" && status == 403) {
@@ -132,7 +164,10 @@ internal class AccountService(context: Context) {
                 if (problem?.endsWith("This device has been revoked") == true) throw DeviceRevoked()
             }
             if (!auth || status == 429) accountAuthError(status)?.let { error(it) }
-            check(status == 200) { "Account service returned HTTP $status" }
+            if (method == "PairingService/Get" && status in listOf(400, 403, 404, 412))
+                throw RelayException("account-access: selection is no longer available")
+            if (status in 500..599) throw IOException(CLOUD_ACTION_FAILED)
+            check(status == 200) { CLOUD_ACTION_FAILED }
             return JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
         } finally {
             conn.disconnect()
@@ -186,29 +221,37 @@ internal class DeviceOwnedByAnotherAccount : IllegalStateException("This device 
 private class AccountSessionEnded :
     IllegalStateException("Your session ended. Sign in again to check this device’s registration.")
 
-internal fun requireAccountRelaySession(context: Context) {
-    val service = AccountService(context)
-    val token = service.prefs.getString("token", null) ?: throw RelayException("account-session: sign in again")
-    try {
-        service.rpc("AuthService/GetSession", expectedToken = token)
-    } catch (_: AccountSessionEnded) {
-        throw RelayException("account-session: sign in again")
-    } catch (_: IOException) {
-        throw RelayException("account-offline: could not reach Koel Cloud")
+internal fun requireAvailableAccountHost(context: Context, host: String, budgetMs: Long = ACCOUNT_GATE_BUDGET_MS) {
+    val devices = AccountService(context).gate("DeviceService/List", minOf(ACCOUNT_GATE_BUDGET_MS, budgetMs)).optJSONArray("devices")
+    val now = System.currentTimeMillis() / 1000
+    val available = devices != null && (0 until devices.length()).any { index ->
+        val device = devices.getJSONObject(index)
+        device.optString("endpoint") == host && isAvailableCloudHost(
+            device.optString("role"), device.optBoolean("revoked"), device.optBoolean("speechReady"),
+            device.optLong("seen"), now,
+        )
     }
+    if (!available) throw RelayException("host-offline: selected host unavailable")
+}
+
+/** Re-read the existing grant. A delayed admission may never create or restore a selection. */
+internal fun requireCurrentAccountSelection(context: Context, host: String, budgetMs: Long) {
+    val grant = AccountService(context).gate("PairingService/Get", minOf(budgetMs, ACCOUNT_GATE_BUDGET_MS))
+        .optJSONObject("request")
+    if (grant?.optString("host") != host || grant.optString("status") != "approved")
+        throw RelayException("account-access: selected host changed")
 }
 
 internal fun selectedAccountRelay(context: Context): RelayDevice? {
     val settings = accountPreferences(context).all
-    val host = settings["selected-host"] as? String ?: settings["approved-host"] as? String ?: return null
+    val host = settings["selected-host"] as? String ?: return null
     if (settings["use-account-host"] == false || settings["token"] == null) return null
-    if (settings["selected-host"] == null && settings["force"] != true) return null
     return RelayDevice(BuildConfig.KOEL_RELAY_URL, host, settings["selected-host-name"] as? String ?: "Koelony relay")
 }
 
 internal fun accountDirectLocators(context: Context, host: String): String? {
     val prefs = accountPreferences(context)
-    if (prefs.getBoolean("force", false) || prefs.getString("account-locator-host", null) != host) return null
+    if (prefs.getString("account-locator-host", null) != host) return null
     return prefs.getString("account-direct-locators", null)
 }
 
