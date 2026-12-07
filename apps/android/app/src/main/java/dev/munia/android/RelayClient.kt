@@ -30,6 +30,7 @@ internal sealed interface RelayEvent {
     data object Connecting : RelayEvent
     data object Reconnecting : RelayEvent
     data object Sending : RelayEvent
+    data object CheckCancelled : RelayEvent
     data class Connected(val path: String, val updated: RelayDevice? = null) : RelayEvent
     data class Transcript(val text: String, val path: String) : RelayEvent
     data class Failed(val failure: RelayFailure) : RelayEvent
@@ -54,7 +55,11 @@ internal object RelayClient {
     /** Authenticates the Host and waits for admission without sending audio. */
     fun check(context: Context, device: RelayDevice, retry: Boolean = true, onEvent: (RelayEvent) -> Unit) {
         MuniaLog.i("Relay transport: $RELAY_TRANSPORT_NOTE")
-        run(context, device, null, retry = retry, onEvent = onEvent)
+        RelayProbe.check(context, device, retry, onEvent)
+    }
+
+    fun checkBackground(context: Context, device: RelayDevice, onEvent: (RelayEvent) -> Unit) {
+        RelayProbe.checkBackground(context, device, onEvent)
     }
 
     /**
@@ -81,6 +86,7 @@ internal object RelayClient {
     private fun run(context: Context, device: RelayDevice, wave: File?, keepFile: Boolean = false, payload: ByteArray? = null, retry: Boolean = true,
         polish: PolishAttempt? = null, route: DictationRoute? = null, onEvent: (RelayEvent) -> Unit) {
         val app = context.applicationContext
+        val origin = RelayHealth.origin(app, device)
         val executor = if (polish == null) worker else polishWorker
         executor.execute {
             val bytes = try {
@@ -90,70 +96,51 @@ internal object RelayClient {
             } finally {
                 if (!keepFile) wave?.delete()
             }
-            if (wave != null && bytes == null) return@execute post(onEvent, RelayEvent.Failed(RelayFailure.OTHER))
+            if (bytes == null) return@execute post(onEvent, RelayEvent.Failed(RelayFailure.OTHER))
             if (!RelayNative.available) return@execute post(onEvent, RelayEvent.Failed(RelayFailure.UNAVAILABLE))
-            val job = when {
-                polish != null -> "polish"
-                bytes == null -> "check"
-                else -> "request"
-            }
-            MuniaLog.i("Relay $job start: host=${MuniaLog.short(device.hostEndpointId)} at ${device.locator}, " +
-                "${bytes?.size ?: 0} bytes")
-            val started = android.os.SystemClock.elapsedRealtime()
-            post(onEvent, RelayEvent.Connecting)
-            var handle = 0L
-            fun ensureCurrentRoute() {
-                if (route?.isCurrent() == false) throw RelayException("invalid-pairing: dictation route changed")
-                polish?.remainingMillis()
-            }
-            val event = try {
-                ensureCurrentRoute()
-                handle = if (BuildConfig.DEBUG && device.locator.startsWith("https://")) {
-                    val seed = PhoneIdentity.accountSeed(app)
-                    val ca = bundledRelayCa(app)
-                    val setup = SpeechSetup(app)
-                    fun connect(): Long {
-                        ensureCurrentRoute()
-                        if (setup.relay != device || (keepFile && wave?.exists() == false))
-                            throw RelayException("invalid-pairing: job or host changed")
-                        val direct = accountDirectLocators(app, device.hostEndpointId)
-                        return RelayNative.openCloud(seed, device.hostEndpointId, device.locator, ca, direct)
-                    }
-                    fun accountBudget(budget: Long) = minOf(budget, polish?.remainingMillis() ?: Long.MAX_VALUE)
-                    openAccountHost(
-                        retry = retry,
-                        validateSelection = { requireCurrentAccountSelection(app, device.hostEndpointId, accountBudget(it)) },
-                        reconnecting = { post(onEvent, RelayEvent.Reconnecting) },
-                        open = { admissionDeadline ->
-                            openWhileCheckingAccount(
-                                accountHandshake, { requireAvailableAccountHost(app, device.hostEndpointId, accountBudget(it)) },
-                                ::connect, RelayNative::close,
-                                revalidate = { requireCurrentAccountSelection(app, device.hostEndpointId, accountBudget(it)) },
-                                admissionDeadline = admissionDeadline,
-                            )
-                        },
-                    )
-                } else RelayNative.open(PhoneIdentity.seed(app), device.hostEndpointId, device.nativeLocators)
-                ensureCurrentRoute()
-                val path = RelayNative.path(handle)
-                if (BuildConfig.DEBUG) AccountPresence.observed(app, path)
-                if (bytes == null) {
-                    // Older hosts reject this optional request after successful admission.
-                    val updated = try {
-                        val request = """{"v":1,"kind":"locators"}""".toByteArray()
-                        val reply = RelayDevice.parse(RelayNative.request(handle, request))
-                        val discovered = reply.takeIf { it.hostEndpointId == device.hostEndpointId }
-                            ?.copy(hostName = device.hostName)
-                        if (device.locator.startsWith("https://")) {
-                            discovered?.let { rememberAccountLocators(app, it) }
-                            null
-                        } else discovered
-                    } catch (error: RelayException) {
-                        if (device.locator.startsWith("https://")) throw error
-                        null
-                    } catch (_: IllegalArgumentException) { null }
-                    RelayEvent.Connected(path, updated)
-                } else {
+            RelayProbe.enterForeground()
+            try {
+                val job = if (polish != null) "polish" else "request"
+                MuniaLog.i("Relay $job start: host=${MuniaLog.short(device.hostEndpointId)} at ${device.locator}, " +
+                    "${bytes.size} bytes")
+                val started = android.os.SystemClock.elapsedRealtime()
+                post(onEvent, RelayEvent.Connecting)
+                var handle = 0L
+                fun ensureCurrentRoute() {
+                    if (route?.isCurrent() == false) throw RelayException("invalid-pairing: dictation route changed")
+                    polish?.remainingMillis()
+                }
+                val event = try {
+                    ensureCurrentRoute()
+                    handle = if (BuildConfig.DEBUG && device.locator.startsWith("https://")) {
+                        val seed = PhoneIdentity.accountSeed(app)
+                        val ca = bundledRelayCa(app)
+                        val setup = SpeechSetup(app)
+                        fun connect(): Long {
+                            ensureCurrentRoute()
+                            if (setup.relay != device || (keepFile && wave?.exists() == false))
+                                throw RelayException("invalid-pairing: job or host changed")
+                            val direct = accountDirectLocators(app, device.hostEndpointId)
+                            return RelayNative.openCloud(seed, device.hostEndpointId, device.locator, ca, direct)
+                        }
+                        fun accountBudget(budget: Long) = minOf(budget, polish?.remainingMillis() ?: Long.MAX_VALUE)
+                        openAccountHost(
+                            retry = retry,
+                            validateSelection = { requireCurrentAccountSelection(app, device.hostEndpointId, accountBudget(it)) },
+                            reconnecting = { post(onEvent, RelayEvent.Reconnecting) },
+                            open = { admissionDeadline ->
+                                openWhileCheckingAccount(
+                                    accountHandshake, { requireAvailableAccountHost(app, device.hostEndpointId, accountBudget(it)) },
+                                    ::connect, RelayNative::close,
+                                    revalidate = { requireCurrentAccountSelection(app, device.hostEndpointId, accountBudget(it)) },
+                                    admissionDeadline = admissionDeadline,
+                                )
+                            },
+                        )
+                    } else RelayNative.open(PhoneIdentity.seed(app), device.hostEndpointId, device.nativeLocators)
+                    ensureCurrentRoute()
+                    val path = RelayNative.path(handle)
+                    if (BuildConfig.DEBUG) AccountPresence.observed(app, path)
                     if (BuildConfig.DEBUG && device.locator.startsWith("https://") &&
                         (SpeechSetup(app).relay != device || (keepFile && wave?.exists() == false))) {
                         throw RelayException("invalid-pairing: job or host changed")
@@ -166,28 +153,43 @@ internal object RelayClient {
                     val reply = if (requestTimeout == null) RelayNative.request(handle, bytes)
                         else RelayNative.requestTimed(handle, bytes, requestTimeout)
                     RelayEvent.Transcript(reply, path)
+                } catch (error: Exception) {
+                    MuniaLog.i("Relay error: ${error.javaClass.simpleName} kind=${(error as? RelayException)?.kind ?: "-"}")
+                    val failure = RelayFailure.of(error)
+                    RelayEvent.Failed(if (payload != null && polish == null && failure == RelayFailure.HOST_FAILED)
+                        RelayFailure.TRANSLATION_FAILED else failure)
+                } finally {
+                    if (handle != 0L) RelayNative.close(handle)
                 }
-            } catch (error: Exception) {
-                MuniaLog.i("Relay error: ${error.javaClass.simpleName} kind=${(error as? RelayException)?.kind ?: "-"}")
-                val failure = RelayFailure.of(error)
-                RelayEvent.Failed(if (payload != null && polish == null && failure == RelayFailure.HOST_FAILED)
-                    RelayFailure.TRANSLATION_FAILED else failure)
+                val took = android.os.SystemClock.elapsedRealtime() - started
+                MuniaLog.i(when (event) {
+                    is RelayEvent.Transcript -> "Relay $job done: ${event.path}, $took ms, reply ${event.text.length} chars"
+                    is RelayEvent.Connected -> "Relay $job done: ${event.path}, $took ms, admitted"
+                    is RelayEvent.Failed -> "Relay $job failed: ${event.failure.kind} after $took ms"
+                    else -> "Relay $job ended after $took ms"
+                })
+                main.post {
+                    if (event is RelayEvent.Transcript && polish == null) {
+                        val setup = SpeechSetup(app)
+                        if (setup.relay == device && route?.isCurrent() != false) setup.relayCheck = RelayCheck(null, event.path)
+                    }
+                    if (route?.isCurrent() != false) when (event) {
+                        is RelayEvent.Transcript -> when {
+                            payload == null -> RelayHealth.report(origin, null, ServiceHealthKind.SPEECH)
+                            polish == null && event.text.isNotBlank() -> RelayHealth.report(origin, null, ServiceHealthKind.POLISH)
+                            else -> RelayHealth.admitted(origin)
+                        }
+                        is RelayEvent.Failed -> when {
+                            handle != 0L && event.failure in setOf(RelayFailure.HOST_FAILED, RelayFailure.TRANSLATION_FAILED,
+                                RelayFailure.TIMEOUT, RelayFailure.BAD_RESPONSE) -> RelayHealth.admitted(origin)
+                            else -> RelayHealth.report(origin, event.failure, ServiceHealthKind.SPEECH)
+                        }
+                        else -> Unit
+                    }
+                    onEvent(event)
+                }
             } finally {
-                if (handle != 0L) RelayNative.close(handle)
-            }
-            val took = android.os.SystemClock.elapsedRealtime() - started
-            MuniaLog.i(when (event) {
-                is RelayEvent.Transcript -> "Relay $job done: ${event.path}, $took ms, reply ${event.text.length} chars"
-                is RelayEvent.Connected -> "Relay $job done: ${event.path}, $took ms, admitted"
-                is RelayEvent.Failed -> "Relay $job failed: ${event.failure.kind} after $took ms"
-                else -> "Relay $job ended after $took ms"
-            })
-            main.post {
-                if (event is RelayEvent.Transcript && polish == null) {
-                    val setup = SpeechSetup(app)
-                    if (setup.relay == device && route?.isCurrent() != false) setup.relayCheck = RelayCheck(null, event.path)
-                }
-                onEvent(event)
+                RelayProbe.leaveForeground()
             }
         }
     }
@@ -259,14 +261,14 @@ internal fun confirmSelectionWithin(
 }
 
 /** Retry admission only. Once admitted, a request is sent exactly once. */
-internal fun openAccountHost(
+internal fun <T> openAccountHost(
     retry: Boolean,
     reconnecting: () -> Unit,
-    open: (admissionDeadline: Long?) -> Long,
+    open: (admissionDeadline: Long?) -> T,
     wait: (Long) -> Unit = Thread::sleep,
     now: () -> Long = android.os.SystemClock::elapsedRealtime,
     validateSelection: ((Long) -> Unit)? = null,
-): Long {
+): T {
     val deadline = now() + 120_000
     var delay = 1_000L
     var admissionDeadline: Long? = null

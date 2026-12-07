@@ -150,14 +150,23 @@ internal fun Context.deviceRow(
     icon: Int = R.drawable.ic_device_desktop,
     inUse: Boolean = false,
     connecting: Boolean = false,
+    connectionFailed: Boolean = false,
     action: View? = null,
     onClick: (() -> Unit)? = null,
 ) = deviceRow(
     name,
-    label(if (connecting) "$detail · Connecting…" else detail, 13f, brand.soft),
+    label(if (connecting) "$detail · Connecting…" else detail, 13f, brand.soft).apply {
+        if (connectionFailed) {
+            val prefix = "$detail · "
+            text = SpannableString(prefix + "Can't connect").apply {
+                setSpan(ForegroundColorSpan(brand.redText), prefix.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        if (connecting || connectionFailed) accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    },
     icon, inUse, action, onClick,
 ).apply {
-    if (connecting) accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    if (connectionFailed) stateDescription = "Can't connect"
 }
 
 internal fun Context.deviceRow(
@@ -282,7 +291,8 @@ internal fun Context.brandBack(parent: String, action: () -> Unit) = control(par
 }
 
 
-internal fun LinearLayout.brandPageHeading(title: String, subtitle: String?, titleSuffix: String? = null) {
+internal fun LinearLayout.brandPageHeading(title: String, subtitle: String?, titleSuffix: String? = null): TextView? {
+    val subtitleView = subtitle?.let { context.label(it, 15f, context.brand.soft) }
     addView(context.column().apply {
         id = R.id.brand_page_heading
         addView(context.displayLabel(title, 30f).apply {
@@ -294,10 +304,10 @@ internal fun LinearLayout.brandPageHeading(title: String, subtitle: String?, tit
                 }
             }
         })
-        if (subtitle != null) {
-            gap(6)
-            addView(context.label(subtitle, 15f, context.brand.soft))
+        subtitleView?.let {
+            addView(it, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(6) })
         }
         gap(17)
     })
+    return subtitleView
 }

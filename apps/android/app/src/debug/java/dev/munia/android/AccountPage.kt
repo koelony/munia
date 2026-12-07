@@ -575,7 +575,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
         val panel = column()
         container.addView(panel)
-        val prompt = label("Choose a device to transcribe and polish your dictation.", 14f, brand.soft)
+        val prompt = label("Choose a device as service host", 14f, brand.soft)
         panel.addView(prompt)
         panel.gap(4)
         val hosts = column()
@@ -592,6 +592,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         var probing = false
         var nextProbeAt = 0L
         var problem: String? = null
+        var failedEndpoint: String? = null
         var latestRows = emptyList<JSONObject>()
 
         fun showRows(rows: List<JSONObject>) {
@@ -614,15 +615,32 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             ) {
                 // Discover and refresh direct routes without exposing transport controls.
                 probing = true
-                RelayClient.check(this, selected, retry = false) { event ->
+                RelayClient.checkBackground(this, selected) { event ->
+                    if (event == RelayEvent.CheckCancelled) {
+                        probing = false
+                        nextProbeAt = android.os.SystemClock.elapsedRealtime() + 5_000
+                        return@checkBackground
+                    }
                     if (event is RelayEvent.Connected || event is RelayEvent.Failed) {
                         probing = false
                         nextProbeAt = android.os.SystemClock.elapsedRealtime() + 30_000
-                        if (event is RelayEvent.Connected && panel.isAttachedToWindow &&
-                            selectedAccountRelay(this)?.hostEndpointId == selected.hostEndpointId &&
-                            prefs.getString("admitted-host", null) != selected.hostEndpointId) {
+                        if (!panel.isAttachedToWindow || connectingEndpoint != null ||
+                            selectedAccountRelay(this)?.hostEndpointId != selected.hostEndpointId) return@checkBackground
+                        val oldFailed = failedEndpoint
+                        val oldProblem = problem
+                        val admitted = prefs.getString("admitted-host", null) == selected.hostEndpointId
+                        if (event is RelayEvent.Connected) {
                             prefs.edit().putString("admitted-host", selected.hostEndpointId).apply()
+                            failedEndpoint = null
                             problem = null
+                        } else if (event is RelayEvent.Failed && event.failure != RelayFailure.HOST_FAILED) {
+                            if (event.failure == RelayFailure.ACCOUNT_SESSION || event.failure == RelayFailure.ACCOUNT_OFFLINE) {
+                                problem = event.failure.title()
+                            } else {
+                                failedEndpoint = selected.hostEndpointId
+                            }
+                        }
+                        if (oldFailed != failedEndpoint || oldProblem != problem || (!admitted && event is RelayEvent.Connected)) {
                             showRows(latestRows)
                         }
                     }
@@ -630,6 +648,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             }
             fun select(endpoint: String, name: String) {
                 connectingEndpoint = endpoint
+                failedEndpoint = null
                 problem = null
                 showRows(latestRows)
                 worker.execute {
@@ -649,7 +668,11 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                         val device = selectedAccountRelay(this)
                         if (result.isFailure || device == null || device.hostEndpointId != endpoint) {
                             connectingEndpoint = null
-                            problem = "Could not choose this device. Try again."
+                            when {
+                                prefs.getBoolean("expired", false) -> problem = "Sign in again"
+                                result.exceptionOrNull() is java.io.IOException -> problem = "Koel Cloud is offline"
+                                else -> failedEndpoint = endpoint
+                            }
                             showRows(latestRows)
                             return@post
                         }
@@ -657,16 +680,30 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                         // after Relay admits the connection.
                         showRows(latestRows)
                         RelayClient.check(this, device, retry = false) { event ->
-                            if (event !is RelayEvent.Connected && event !is RelayEvent.Failed) return@check
+                            if (event !is RelayEvent.Connected && event !is RelayEvent.Failed &&
+                                event != RelayEvent.CheckCancelled) return@check
                             connectingEndpoint = null
                             if (!panel.isAttachedToWindow || selectedAccountRelay(this) != device) return@check
-                            if (event is RelayEvent.Connected) {
-                                prefs.edit().putString("admitted-host", endpoint).apply()
-                                onSelected()
-                            } else {
-                                problem = (event as RelayEvent.Failed).failure.title(device)
-                                nextProbeAt = android.os.SystemClock.elapsedRealtime() + 5_000
-                                showRows(latestRows)
+                            when (event) {
+                                is RelayEvent.Connected -> {
+                                    prefs.edit().putString("admitted-host", endpoint).apply()
+                                    onSelected()
+                                }
+                                is RelayEvent.Failed -> {
+                                    val failure = event.failure
+                                    if (failure == RelayFailure.ACCOUNT_SESSION || failure == RelayFailure.ACCOUNT_OFFLINE) {
+                                        problem = failure.title()
+                                    } else {
+                                        failedEndpoint = endpoint
+                                    }
+                                    nextProbeAt = android.os.SystemClock.elapsedRealtime() + 5_000
+                                    showRows(latestRows)
+                                }
+                                RelayEvent.CheckCancelled -> {
+                                    nextProbeAt = android.os.SystemClock.elapsedRealtime() + 5_000
+                                    showRows(latestRows)
+                                }
+                                else -> Unit
                             }
                         }
                     }
@@ -676,7 +713,8 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                 if (index > 0) hosts.deviceRowDivider()
                 val endpoint = device.getString("endpoint")
                 val name = device.getString("name")
-                val chosen = endpoint == selected?.hostEndpointId && endpoint == prefs.getString("admitted-host", null)
+                val chosen = endpoint != failedEndpoint && endpoint == selected?.hostEndpointId &&
+                    endpoint == prefs.getString("admitted-host", null)
                 val choose: (() -> Unit)? = if (chosen || connectingEndpoint != null) null else {
                     { select(endpoint, name) }
                 }
@@ -684,6 +722,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                     name, "Desktop",
                     inUse = chosen,
                     connecting = connectingEndpoint == endpoint,
+                    connectionFailed = failedEndpoint == endpoint,
                     onClick = choose,
                 ))
             }
@@ -700,6 +739,9 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                                 prompt.visibility = View.GONE
                                 status.visibility = View.GONE
                                 hosts.removeAllViews()
+                                error.text = if (prefs.getBoolean("expired", false)) "Sign in again"
+                                    else "Koel Cloud is offline"
+                                error.visibility = View.VISIBLE
                                 onServiceAvailabilityChanged(false)
                             }
                             panel.postDelayed(this, 5_000)

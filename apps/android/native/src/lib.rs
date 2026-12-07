@@ -20,7 +20,7 @@ use std::{
 use jni::{
     JNIEnv,
     objects::{GlobalRef, JByteArray, JClass, JObject, JString},
-    sys::{jbyteArray, jlong, jstring},
+    sys::{jbyteArray, jboolean, jlong, jstring},
 };
 use tokio::sync::Notify;
 use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey};
@@ -160,10 +160,8 @@ extern "system" fn Java_dev_munia_android_RelayNative_open(
     })
 }
 
-#[cfg(feature = "cloud-dev")]
 struct PendingEndpoint(Option<Endpoint>);
 
-#[cfg(feature = "cloud-dev")]
 impl Drop for PendingEndpoint {
     fn drop(&mut self) {
         if let Some(endpoint) = self.0.take() {
@@ -172,7 +170,6 @@ impl Drop for PendingEndpoint {
     }
 }
 
-#[cfg(feature = "cloud-dev")]
 async fn admit(endpoint: Endpoint, peer: EndpointAddr) -> Result<(Endpoint, speech::Session), Failure> {
     let mut pending = PendingEndpoint(Some(endpoint));
     let session = speech::connect(pending.0.as_ref().expect("pending endpoint"), peer).await?;
@@ -213,37 +210,113 @@ extern "system" fn Java_dev_munia_android_RelayNative_openCloud(
 ) -> jlong {
     guarded(&mut env, 0, |env| {
         let key = secret(env, &seed)?;
-        let direct_peer = if direct.is_null() { None } else { Some(peer_addr(env, &host, &direct)?) };
-        let host: EndpointId = String::from(env.get_string(&host)?).parse().map_err(|e| Failure::new("invalid-pairing", e))?;
-        let url: iroh::RelayUrl = String::from(env.get_string(&locator)?).parse().map_err(|e| Failure::new("invalid-pairing", e))?;
-        if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() || url.query().is_some() || url.fragment().is_some() {
-            return Err(Failure::new("invalid-pairing", "Invalid HTTPS relay URL"));
-        }
-        let tls = if ca.is_null() {
-            iroh::tls::CaTlsConfig::default()
-        } else {
-            iroh::tls::CaTlsConfig::custom_roots([env.convert_byte_array(ca)?.into()])
-        };
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e|Failure::new("internal",e))?;
-        let (endpoint, session) = runtime.block_on(async {
-            let relay_key = key.clone();
-            let relay = async move {
-                let endpoint = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
-                    .secret_key(relay_key).transport_config(speech::transport_config()).clear_address_lookup()
-                    .clear_ip_transports().portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
-                    .ca_tls_config(tls)
-                    .relay_mode(iroh::RelayMode::Custom(iroh::RelayConfig::new(url.clone(), None).into()))
-                    .bind().await.map_err(|e| Failure::new("network", e))?;
-                admit(endpoint, EndpointAddr::new(host).with_relay_url(url)).await
-            };
-            if let Some(peer) = direct_peer {
-                let direct = async { admit(speech::bind(key).await?, peer).await };
-                prefer_direct(direct, relay, std::time::Duration::from_millis(750)).await
-            } else {
-                relay.await
-            }
-        })?;
+        let (host, url, tls, direct) = cloud_route(env, &host, &locator, &ca, &direct)?;
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| Failure::new("internal", e))?;
+        let (endpoint, session) = runtime.block_on(cloud_session(key, host, url, tls, direct))?;
         Ok(Box::into_raw(Box::new(Link {runtime, endpoint:Some(endpoint), session:Some(session)})) as jlong)
+    })
+}
+
+#[cfg(feature = "cloud-dev")]
+fn cloud_route(env: &mut JNIEnv, host: &JString, locator: &JString, ca: &JByteArray, direct: &JString)
+    -> Result<(EndpointId, iroh::RelayUrl, iroh::tls::CaTlsConfig, Option<EndpointAddr>), Failure> {
+    let direct_peer = if direct.is_null() { None } else { Some(peer_addr(env, host, direct)?) };
+    let host: EndpointId = String::from(env.get_string(host)?).parse().map_err(|e| Failure::new("invalid-pairing", e))?;
+    let url: iroh::RelayUrl = String::from(env.get_string(locator)?).parse().map_err(|e| Failure::new("invalid-pairing", e))?;
+    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() || url.query().is_some() || url.fragment().is_some() {
+        return Err(Failure::new("invalid-pairing", "Invalid HTTPS relay URL"));
+    }
+    let tls = if ca.is_null() {
+        iroh::tls::CaTlsConfig::default()
+    } else {
+        iroh::tls::CaTlsConfig::custom_roots([env.convert_byte_array(ca)?.into()])
+    };
+    Ok((host, url, tls, direct_peer))
+}
+
+#[cfg(feature = "cloud-dev")]
+async fn cloud_session(
+    key: SecretKey, host: EndpointId, url: iroh::RelayUrl, tls: iroh::tls::CaTlsConfig,
+    direct_peer: Option<EndpointAddr>,
+) -> Result<(Endpoint, speech::Session), Failure> {
+    let relay_key = key.clone();
+    let relay = async move {
+        let endpoint = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+            .secret_key(relay_key).transport_config(speech::transport_config()).clear_address_lookup()
+            .clear_ip_transports().portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
+            .ca_tls_config(tls)
+            .relay_mode(iroh::RelayMode::Custom(iroh::RelayConfig::new(url.clone(), None).into()))
+            .bind().await.map_err(|e| Failure::new("network", e))?;
+        admit(endpoint, EndpointAddr::new(host).with_relay_url(url)).await
+    };
+    if let Some(peer) = direct_peer {
+        let direct = async { admit(speech::bind(key).await?, peer).await };
+        prefer_direct(direct, relay, std::time::Duration::from_millis(750)).await
+    } else {
+        relay.await
+    }
+}
+
+async fn probe_session(
+    cancel: &Notify,
+    connect: impl std::future::Future<Output = Result<(Endpoint, speech::Session), Failure>>,
+    millis: u64,
+    locators: bool,
+    explicit: bool,
+) -> Result<String, Failure> {
+    use std::time::Duration;
+    tokio::select! {
+        biased;
+        _ = cancel.notified() => Err(Failure::new("closed", "probe cancelled")),
+        result = async {
+            let (endpoint, mut session) = if millis == 0 {
+                connect.await?
+            } else {
+                tokio::time::timeout(Duration::from_millis(millis), connect)
+                    .await.map_err(|_| Failure::new("timeout", "probe admission timed out"))??
+            };
+            let path = session.path();
+            let request: &[u8] = if locators { br#"{"v":1,"kind":"locators"}"# }
+                else { br#"{"v":1,"kind":"capabilities"}"# };
+            let response = if explicit {
+                session.request(request).await.ok()
+            } else {
+                tokio::time::timeout(Duration::from_secs(if locators { 3 } else { 4 }), session.request(request)).await
+                    .ok().and_then(Result::ok)
+            };
+            // Admission succeeded even when an older host rejects the optional request.
+            let health = response.and_then(|data| String::from_utf8(data).ok()).unwrap_or_default();
+            drop(session);
+            // Give the transport a chance to unregister without delaying the result.
+            let _ = tokio::time::timeout(Duration::from_millis(100), endpoint.close()).await;
+            Ok(serde_json::json!({"path": path, "reply": health}).to_string())
+        } => result,
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_munia_android_RelayNative_probe(
+    mut env: JNIEnv, _class: JClass, token: jlong, seed: JByteArray, host: JString,
+    locator: JString, ca: JByteArray, direct: JString, millis: jlong, locators: jboolean, explicit: jboolean,
+) -> jstring {
+    guarded(&mut env, std::ptr::null_mut(), |env| {
+        // SAFETY: the caller keeps its token reference until this synchronous call returns.
+        let cancel = unsafe { (token as *const Notify).as_ref() }
+            .ok_or_else(|| Failure::new("closed", "no probe token"))?;
+        let key = secret(env, &seed)?;
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()
+            .map_err(|e| Failure::new("internal", e))?;
+        #[cfg(feature = "cloud-dev")]
+        if String::from(env.get_string(&locator)?).starts_with("https://") {
+            let (host, url, tls, direct) = cloud_route(env, &host, &locator, &ca, &direct)?;
+            let health = runtime.block_on(probe_session(cancel, cloud_session(key, host, url, tls, direct), millis as u64, locators != 0, explicit != 0))?;
+            return Ok(env.new_string(health)?.into_raw());
+        }
+        #[cfg(not(feature = "cloud-dev"))]
+        let _ = (ca, direct);
+        let peer = peer_addr(env, &host, &locator)?;
+        let health = runtime.block_on(probe_session(cancel, async { admit(speech::bind(key).await?, peer).await }, millis as u64, locators != 0, explicit != 0))?;
+        Ok(env.new_string(health)?.into_raw())
     })
 }
 
