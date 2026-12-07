@@ -16,8 +16,8 @@ listener starts. Restart the listener after changing them.
 
 ## Build and open
 
-Cargo fetches the public KoelRelay dependency at the revision pinned in the desktop
-manifest. See [the local override](koel-cloud.md#work-on-munia-and-koelrelay-together)
+The desktop manifest pins public KoelRelay v0.1.0 at `e8b6ee5fc3c4b8784c1200b83558525378f67fb0`.
+See [the local override](koel-cloud.md#work-on-munia-and-koelrelay-together)
 when working on both projects. The Speech protocol remains compatible with the original
 Android POC.
 

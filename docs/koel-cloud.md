@@ -55,9 +55,10 @@ from `relay-ca.der` in the Relay Dev app data directory.
 
 ## Work on Munia and KoelRelay together
 
-Cargo fetches the [public KoelRelay repository](https://github.com/koelony/koel-relay) at the
-revision pinned in the desktop Cargo manifest. For local changes to both projects, put this
-in a local TOML file outside the Munia checkout and substitute your local KoelRelay path.
+Cargo fetches [KoelRelay v0.1.0](https://github.com/koelony/koel-relay/releases/tag/v0.1.0)
+at the revision pinned in the desktop Cargo manifest, `e8b6ee5fc3c4b8784c1200b83558525378f67fb0`.
+For local changes to both projects, put this in a local TOML file outside the Munia checkout
+and substitute your local KoelRelay path.
 
 ```toml
 [patch."https://github.com/koelony/koel-relay"]
