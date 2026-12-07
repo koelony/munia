@@ -1,0 +1,117 @@
+import { invoke } from '@tauri-apps/api/core'
+import { activeSpeechPreset } from '../lib/connectionStatus'
+import type { RelayCapabilities } from '../lib/relayUi'
+import { useEffect, useState } from 'react'
+import { getRelayStatus, onRelayPairingChanged, type RelayStatus } from '../lib/relay'
+import { isRelaySpeech, useAppStore } from '../stores/appStore'
+
+export function useRelaySources() {
+  const capability = useAppStore((state) => state.platformCapabilities)
+  const warning = useAppStore((state) => state.accountWarning)
+  const local = useAppStore((state) =>
+    state.config.speech_presets?.find(
+      (preset) => isRelaySpeech(preset) && preset.base_url === 'lan',
+    ),
+  )
+  const hasAccount = Boolean(capability?.accountDev && localStorage.getItem('account-user'))
+  const signedIn = hasAccount && warning !== 'Sign in again'
+  return {
+    signedIn,
+    cloudConnected: signedIn && !warning,
+    warning,
+    local,
+    relayDev: capability?.relayDev,
+  }
+}
+
+export function useRelayHostStatus() {
+  const relayDev = useAppStore((state) => state.platformCapabilities?.relayDev)
+  const [status, setStatus] = useState<RelayStatus | null>(null)
+  useEffect(() => {
+    if (!relayDev) return
+    let mounted = true
+    let revision = 0
+    const refresh = () => {
+      const current = ++revision
+      void getRelayStatus().then(
+        (status) => {
+          if (mounted && current === revision) setStatus(status)
+        },
+        () => {
+          if (mounted && current === revision) setStatus(null)
+        },
+      )
+    }
+    refresh()
+    const subscription = onRelayPairingChanged(refresh)
+    return () => {
+      mounted = false
+      void subscription.then(
+        (unlisten) => unlisten(),
+        () => {},
+      )
+    }
+  }, [relayDev])
+  return status
+}
+
+export function useRefreshRemoteModels() {
+  const active = useAppStore((s) => activeSpeechPreset(s.savedConfig ?? s.config))
+  const relayDev = useAppStore((s) => s.platformCapabilities?.relayDev)
+  const warning = useAppStore((s) => s.accountWarning)
+  const key = relayModelKey(active)
+  const cloud = active.base_url !== 'lan'
+
+  useEffect(() => {
+    useAppStore.setState({ remoteModels: null })
+    if (!key || !relayDev || (cloud && warning)) return
+    const requestKey = key
+    let active = true
+    let timer: number
+    async function load() {
+      try {
+        const models = await invoke<RelayCapabilities>('relay_client_capabilities')
+        if (active) useAppStore.setState({ remoteModels: { key: requestKey, models } })
+      } catch {
+        if (active) useAppStore.setState({ remoteModels: { key: requestKey, models: null } })
+      } finally {
+        if (active) timer = window.setTimeout(() => void load(), 15000)
+      }
+    }
+    void load()
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [key, relayDev, cloud, warning])
+}
+
+function relayModelKey(preset: ReturnType<typeof activeSpeechPreset>) {
+  return isRelaySpeech(preset) ? JSON.stringify([preset.model, preset.base_url]) : null
+}
+
+export function useRemoteModels() {
+  const preset = useAppStore((s) => activeSpeechPreset(s.savedConfig ?? s.config))
+  const warning = useAppStore((s) => s.accountWarning)
+  const result = useAppStore((s) => s.remoteModels)
+  const key = relayModelKey(preset)
+  if (!key) return null
+  const current = result?.key === key ? result : undefined
+  return {
+    preset,
+    models: current?.models,
+    offline: Boolean(preset.base_url !== 'lan' && warning) || current?.models === null,
+  }
+}
+
+export function useModelPlacement() {
+  const host = useRelayHostStatus()
+  const { signedIn, local } = useRelaySources()
+  const remote = useRemoteModels()
+  return {
+    hosting: host?.running === true,
+    models: host?.models,
+    choose: host?.running === false && Boolean(signedIn || local),
+    remote,
+  }
+}

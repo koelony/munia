@@ -1,3 +1,4 @@
+import type { RelayCapabilities } from '../lib/relayUi'
 import { create } from 'zustand'
 import { MAX_TRANSLATION_TARGETS, canonicalTranslationCode } from '../lib/constants'
 import { compactKeyLabel, fullKeyLabel } from '../lib/keyLabels'
@@ -679,6 +680,7 @@ interface AppState {
   accessibilityTrusted: boolean
   setAccessibilityTrusted: (trusted: boolean) => void
   accountWarning: string | null
+  remoteModels: { key: string; models: RelayCapabilities | null } | null
   accountProfile: AccountProfile | null
   platformCapabilities: PlatformCapabilities | null
   setPlatformCapabilities: (capabilities: PlatformCapabilities | null) => void
@@ -1527,6 +1529,7 @@ export const useAppStore = create<AppState>((set) => ({
   accessibilityTrusted: true,
   setAccessibilityTrusted: (accessibilityTrusted) => set({ accessibilityTrusted }),
   accountWarning: null,
+  remoteModels: null,
   accountProfile: null,
   platformCapabilities: null,
   setPlatformCapabilities: (platformCapabilities) => set({ platformCapabilities }),

@@ -1,3 +1,4 @@
+import { useRefreshRemoteModels, useRemoteModels } from '../../hooks/useRelaySources'
 import { accountRpc, type AccountProfile } from '../../lib/cloudAccount'
 import { useEffect } from 'react'
 import { Home, Settings, BookOpen, Radio, Info, CircleUserRound } from 'lucide-react'
@@ -107,6 +108,11 @@ function ConnectionStatus() {
   const searchHealth = useAppStore((s) => s.searchHealth)
   const speech = activeSpeechPreset(config)
   const ai = activeAiPreset(config)
+  const remote = useRemoteModels()
+  const remoteLabel = (model: 'speech' | 'polish' | 'search') =>
+    remote?.models?.[model] ?? (remote?.offline ? t('relayClient.offline') : t('status.off'))
+  const remoteState = (model: 'speech' | 'polish' | 'search') =>
+    remote?.offline ? 'error' : remote?.models?.[model] ? 'ok' : 'off'
 
   return (
     <div
@@ -116,22 +122,23 @@ function ConnectionStatus() {
       className="mx-1 mt-2 mb-1.5 flex flex-col gap-1.5 border-t border-hairline px-1.5 pt-2.5 pb-1 text-[11.5px] text-text-secondary"
     >
       <StatusLine
-        label={`${t('status.speech')} · ${speech.name || t('presets.unnamed')}`}
-        state={endpointState(speechHealth, speech.id)}
+        label={`${t('status.speech')} · ${remote ? remoteLabel('speech') : speech.name || t('presets.unnamed')}`}
+        state={remote ? remoteState('speech') : endpointState(speechHealth, speech.id)}
       />
       <StatusLine
-        label={`${t('status.ai')} · ${ai.name || t('presets.unnamed')}`}
-        state={endpointState(aiHealth, ai.id)}
+        label={`${t('status.ai')} · ${remote ? remoteLabel('polish') : ai.name || t('presets.unnamed')}`}
+        state={remote ? remoteState('polish') : endpointState(aiHealth, ai.id)}
       />
       <StatusLine
-        label={`${t('status.search')} · ${searchName(config.web_search, t)}`}
-        state={searchState(config, searchHealth)}
+        label={`${t('status.search')} · ${remote ? remoteLabel('search') : searchName(config.web_search, t)}`}
+        state={remote ? remoteState('search') : searchState(config, searchHealth)}
       />
     </div>
   )
 }
 
 export function MainLayout({ children }: Props) {
+  useRefreshRemoteModels()
   const { route, navigate } = useRoute()
   const accountDev = useAppStore((s) => s.platformCapabilities?.accountDev)
   const accountWarning = useAppStore((s) => s.accountWarning)

@@ -1,9 +1,11 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { invoke } from '@tauri-apps/api/core'
 import { afterEach, expect, it, vi } from 'vitest'
 import { AccountPage } from '../AccountPage'
 import { RelayClientCard } from '../RelayClientCard'
-import { SpeechEngineChoice } from '../Speech/SpeechEngineChoice'
+import { SttPane } from '../Settings/SttPane'
+import { LlmPane } from '../Settings/LlmPane'
+import { SearchPane } from '../Settings/SearchPane'
 import { RELAY_SPEECH_PRESET_ID, useAppStore } from '../../stores/appStore'
 import type { RelayClientStatus } from '../../lib/relayClient'
 import { translate } from '../../test-utils/i18nMock'
@@ -92,8 +94,23 @@ it('opens Account for registration and selects a ready host without per-pairing 
       await admission
       return { hostEndpointId: HOST_ID, pathLabel: 'Connected via Koelony relay' }
     }
-    if (cmd === 'relay_client_use_for_speech')
-      return { ...state, usingForSpeech: true, speechVerified: true }
+    if (cmd === 'relay_client_use_for_speech') {
+      state = { ...state, usingForSpeech: true, speechVerified: true }
+      const config = useAppStore.getState().config
+      const preset = {
+        ...config.speech_presets[0],
+        id: RELAY_SPEECH_PRESET_ID,
+        kind: 'relay' as const,
+        name: 'Workstation',
+        model: HOST_ID,
+        base_url: 'https://relay.invalid',
+      }
+      useAppStore.getState().applyPersistedConfigPatch({
+        speech_presets: [...config.speech_presets.filter((p) => p.id !== preset.id), preset],
+        active_speech_preset_id: preset.id,
+      })
+      return state
+    }
     throw Error(String(cmd))
   })
   const first = render(<RelayClientCard />)
@@ -102,12 +119,20 @@ it('opens Account for registration and selects a ready host without per-pairing 
   first.unmount()
   state = baseStatus({ registered: true })
   render(<RelayClientCard />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Use this host' }))
+  fireEvent.click(await screen.findByRole('button', { name: /Workstation/ }))
   expect(await screen.findByRole('status')).toHaveTextContent(/^Connecting…$/)
   expect(screen.queryByText('Selected')).toBeNull()
   expect(invoke).not.toHaveBeenCalledWith('relay_client_use_for_speech', { enabled: true })
   admit()
-  expect(await screen.findByText('Selected')).toBeVisible()
+  await waitFor(() =>
+    expect(
+      within(screen.getByRole('button', { name: /Workstation/ })).getByRole('img', {
+        name: 'In use',
+      }),
+    ).toBeVisible(),
+  )
+  expect(screen.getAllByRole('button', { name: /Workstation/ })).toHaveLength(1)
+  expect(screen.queryByText('Selected')).toBeNull()
   expect(screen.queryByText('Second client')).toBeNull()
   expect(screen.queryByRole('switch', { name: 'Force relay' })).toBeNull()
   expect(invoke).toHaveBeenCalledWith(
@@ -115,53 +140,87 @@ it('opens Account for registration and selects a ready host without per-pairing 
     expect.objectContaining({ hostEndpointId: HOST_ID }),
   )
   expect(invoke).toHaveBeenCalledWith('relay_client_use_for_speech', { enabled: true })
-  fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
-  await waitFor(() => expect(screen.getByText('Connected via Koelony relay')).toBeVisible())
+  fireEvent.click(screen.getByRole('button', { name: /Workstation/ }))
+  await waitFor(() =>
+    expect(
+      within(screen.getByRole('button', { name: /Workstation/ })).getByRole('img', {
+        name: 'In use',
+      }),
+    ).toBeVisible(),
+  )
+  expect(
+    vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === 'relay_client_test_connection'),
+  ).toHaveLength(2)
 })
 
-it('shows active Relay Host status in Speech settings and supports Test connection', async () => {
+it('can choose a directly paired host from Speech while signed out', async () => {
+  enableRelayDev()
   const initial = useAppStore.getState().config
   const relayPreset = {
     id: RELAY_SPEECH_PRESET_ID,
     name: 'Workstation',
     kind: 'relay' as const,
-    base_url: 'https://relay-dev.koelony.com',
+    base_url: 'lan',
     model: HOST_ID,
     model_file: '',
     language: 'auto',
     builtin: false,
-    verified_at: null,
+    verified_at: 123,
   }
   useAppStore.setState({
     config: {
       ...initial,
       speech_presets: [...initial.speech_presets, relayPreset],
-      active_speech_preset_id: RELAY_SPEECH_PRESET_ID,
-    },
-    savedConfig: {
-      ...initial,
-      speech_presets: [...initial.speech_presets, relayPreset],
-      active_speech_preset_id: RELAY_SPEECH_PRESET_ID,
+      active_speech_preset_id: initial.active_speech_preset_id,
     },
   })
   vi.mocked(invoke).mockImplementation(async (cmd) => {
+    if (cmd === 'relay_status') return { running: false }
     if (cmd === 'test_speech_preset') return 185
-    if (cmd === 'get_speech_hardware') {
-      return { chip: 'Apple Silicon', memoryGb: 16, gpu: 'metal', hasSufficientRam: true }
-    }
-    return []
+    return null
   })
+  render(<SttPane />)
+  const picker = await screen.findByRole('combobox', { name: 'Models run on' })
+  expect(picker).toHaveValue('this-device')
+  expect(screen.getByRole('option', { name: 'Workstation' })).toBeVisible()
+  expect(screen.queryByText('Relay Host · Workstation')).toBeNull()
+  fireEvent.change(picker, { target: { value: 'local' } })
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith('test_speech_preset', { preset: relayPreset, apiKey: '' }),
+  )
+})
 
-  render(<SpeechEngineChoice />)
-  expect(await screen.findByTestId('relay-speech-active')).toBeVisible()
-  expect(screen.getByText('Relay Host · Workstation')).toBeVisible()
-  expect(screen.getByText('Not tested yet')).toBeVisible()
+it('hides the picker when signed out without a paired host', async () => {
+  enableRelayDev()
+  vi.mocked(invoke).mockImplementation(async (cmd) =>
+    cmd === 'relay_status' ? { running: false } : null,
+  )
+  render(<SttPane />)
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('relay_status'))
+  expect(screen.queryByRole('combobox', { name: 'Models run on' })).toBeNull()
+  expect(screen.getByRole('combobox', { name: 'Spoken language' })).toBeEnabled()
+})
 
-  fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
-  expect(await screen.findByText('Connected · 185 ms')).toBeVisible()
-
-  fireEvent.click(screen.getByRole('button', { name: 'Manage in Relay' }))
-  expect(window.location.hash).toBe('#/relay')
+it.each([
+  [SttPane, 'Studio Speech'],
+  [LlmPane, 'Studio AI'],
+  [SearchPane, 'Studio Search'],
+] as const)('shows the current host model read-only while hosting', async (Pane, name) => {
+  enableRelayDev()
+  localStorage.setItem('account-user', 'demo')
+  vi.mocked(invoke).mockImplementation(async (cmd) =>
+    cmd === 'relay_status'
+      ? {
+          running: true,
+          models: { speech: 'Studio Speech', polish: 'Studio AI', search: 'Studio Search' },
+        }
+      : null,
+  )
+  render(<Pane />)
+  expect(await screen.findByText(name)).toBeVisible()
+  expect(screen.queryByRole('combobox', { name: 'Models run on' })).toBeNull()
+  expect(screen.queryByRole('combobox', { name: 'Spoken language' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Open Relay' })).toBeVisible()
 })
 
 it('registers the edited device name from Account and lists it as this device', async () => {

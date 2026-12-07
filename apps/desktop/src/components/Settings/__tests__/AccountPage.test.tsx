@@ -4,6 +4,9 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { useAppStore } from '../../../stores/appStore'
 import { AccountPage } from '../../AccountPage'
 
+import { translate } from '../../../test-utils/i18nMock'
+
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: translate }) }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 
 afterEach(() => {
@@ -290,4 +293,15 @@ it('defaults the registration name to the name of this device', async () => {
   render(<AccountPage />)
   expect(await screen.findByDisplayValue('Example workstation')).toBeVisible()
   expect(screen.getByRole('button', { name: 'Register this device' })).toBeVisible()
+})
+
+it.each(['0', '1'])('shows Link Google account only for agent login (%s)', async (agentLogin) => {
+  vi.stubEnv('VITE_AGENT_TEST_LOGIN', agentLogin)
+  localStorage.setItem('account-user', 'demo')
+  vi.mocked(invoke).mockResolvedValue({ devices: [] })
+  render(<AccountPage />)
+  await screen.findByRole('button', { name: 'Sign out' })
+  expect(Boolean(screen.queryByRole('button', { name: 'Link Google account' }))).toBe(
+    agentLogin === '1',
+  )
 })

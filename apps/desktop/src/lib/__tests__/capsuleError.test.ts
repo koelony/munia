@@ -12,6 +12,14 @@ describe('capsuleErrorKeyFromPayload', () => {
     ).toBe('stt_quota_exceeded')
   })
 
+  it.each(['relay_host_busy', 'relay_host_update'] as const)(
+    'shows a specific capsule message for %s',
+    (code) => {
+      expect(capsuleErrorKeyFromPayload({ code })).toBe(code)
+      expect(setupPaneForError(code)).toBeNull()
+    },
+  )
+
   it('keeps structured LLM quota errors short', () => {
     expect(
       capsuleErrorKeyFromPayload({

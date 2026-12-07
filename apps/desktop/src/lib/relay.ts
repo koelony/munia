@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { toDataURL } from 'qrcode'
+import type { RelayCapabilities } from './relayUi'
 
 export interface RelayDevice {
   endpointId: string
@@ -15,6 +16,8 @@ export interface RelayStatus {
   running: boolean
   error: string | null
   bind: string | null
+  suggestedBind?: string | null
+  models?: RelayCapabilities | null
   approvedDevices: RelayDevice[]
   pairingConfig: string | null
   pairingExpiresInMs: number | null

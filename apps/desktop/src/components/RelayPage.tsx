@@ -1,11 +1,15 @@
-import { useAppStore } from '../stores/appStore'
+import { useRelaySources } from '../hooks/useRelaySources'
+import { parsePairingAddress } from '../lib/manualPairing'
 import { openSettingsPane } from '../lib/router'
-import { AccountHostDevices, AccountRelay } from './AccountPage'
+import { AccountRelay } from './AccountPage'
+import { useAccountHostDevices } from '../hooks/useAccountHostDevices'
+import { DeviceRow } from './DeviceRows'
+import { deviceOnline, type RelayCapabilities } from '../lib/relayUi'
 import { LocalRelayPairing, RelayClientCard } from './RelayClientCard'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { useEffect, useRef, useState } from 'react'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
-import { Check, Copy, Smartphone } from 'lucide-react'
+import { Check, Copy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import {
   encodeRelayQr,
@@ -14,7 +18,6 @@ import {
   refreshRelayPairing,
   refreshRelayNetwork,
   removeRelayClient,
-  type RelayDevice,
   setRelayEnabled,
   stopRelayPairing,
   type RelayStatus,
@@ -177,74 +180,100 @@ function ConnectionCard({
   )
 }
 
-const platformNames: ReadonlyMap<string, string> = new Map([
-  ['android', 'Android'],
-  ['ios', 'iOS'],
-  ['macos', 'macOS'],
-  ['windows', 'Windows'],
-  ['linux', 'Linux'],
-])
+function ServingDetails({ models }: { models?: RelayCapabilities | null }) {
+  const { t } = useTranslation()
+  const rows = [
+    ['speech', models?.speech],
+    ['polish', models?.polish],
+    ['search', models?.search],
+  ] as const
+  return (
+    <section className="border-t border-hairline pt-3 text-[13px]">
+      <h3 className="group-label !mx-0">{t('deviceRows.serving')}</h3>
+      <dl>
+        {rows.map(([label, name]) => (
+          <div key={label} className="flex justify-between gap-3 py-1.5">
+            <dt className="text-text-secondary">{t(`deviceRows.${label}`)}</dt>
+            <dd className="m-0 min-w-0 break-words text-end font-medium">
+              <bdi>{name ?? t('deviceRows.notSetUp')}</bdi>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  )
+}
 
-function DeviceRow({
-  device,
-  disabled,
+function HostedDevices({
+  direct,
+  pending,
   remove,
 }: {
-  device: RelayDevice
-  disabled: boolean
-  remove: () => void
+  direct: RelayStatus['approvedDevices']
+  pending: boolean
+  remove: (endpoint: string) => void
 }) {
-  const { t, i18n } = useTranslation()
-  const name = device.deviceName ?? t('relay.unnamedDevice')
-  const platform = device.platform
-    ? (platformNames.get(device.platform.toLowerCase()) ?? device.platform)
-    : t('relay.unknownPlatform')
-  const approval = device.approvedAt === null ? null : new Date(device.approvedAt * 1000)
-  const date =
-    approval && Number.isFinite(approval.getTime())
-      ? new Intl.DateTimeFormat(i18n?.language, { dateStyle: 'medium' }).format(approval)
-      : null
+  const { t } = useTranslation()
+  const cloud = useAccountHostDevices()
   return (
-    <li className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2.5">
-      <div className="flex min-w-0 items-center gap-2.5">
-        <Smartphone size={17} className="shrink-0 text-text-secondary" aria-hidden="true" />
-        <div className="min-w-0">
-          <p className="break-words text-[13px] font-medium">
-            <bdi>{name}</bdi>
-          </p>
-          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-text-secondary">
-            <span>{platform}</span>
-            <span className="font-mono" title={device.endpointId}>
-              {device.endpointId.slice(0, 12)}
-            </span>
-            <span>{date ? t('relay.approvedOn', { date }) : t('relay.unknownApprovalDate')}</span>
-          </p>
-        </div>
-      </div>
-      <button
-        type="button"
-        className="btn-secondary"
-        aria-label={t('relay.removeNamed', { device: name })}
-        disabled={disabled}
-        onClick={remove}
-      >
-        {t('relay.removeDevice')}
-      </button>
-    </li>
+    <section className="cloud-card p-4" aria-labelledby="relay-hosted-devices">
+      <h2 id="relay-hosted-devices" className="text-[14px] font-semibold">
+        {t('deviceRows.hosted')}
+      </h2>
+      {!cloud.length && !direct.length && (
+        <p className="mt-2 text-[12px] text-text-secondary">{t('deviceRows.noPairedDevices')}</p>
+      )}
+      {cloud.length > 0 && (
+        <section aria-label={t('deviceRows.cloud')} className="mt-3">
+          <h3 className="group-label !mx-0">{t('deviceRows.cloud')}</h3>
+          <ul className="divide-y divide-hairline">
+            {cloud.map((device) => (
+              <li key={device.endpoint}>
+                <DeviceRow
+                  name={device.name}
+                  platform={device.platform}
+                  online={deviceOnline(device.seen)}
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {direct.length > 0 && (
+        <section aria-label={t('deviceRows.direct')} className="mt-3">
+          <h3 className="group-label !mx-0">{t('deviceRows.direct')}</h3>
+          <ul className="divide-y divide-hairline">
+            {direct.map((device) => {
+              const name = device.deviceName ?? t('relay.unnamedDevice')
+              return (
+                <li key={device.endpointId}>
+                  <DeviceRow name={name} platform={device.platform}>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={pending}
+                      aria-label={t('relay.removeNamed', { device: name })}
+                      onClick={() => remove(device.endpointId)}
+                    >
+                      {t('relay.removeDevice')}
+                    </button>
+                  </DeviceRow>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
+    </section>
   )
 }
 
 export function RelayPage() {
   const { t } = useTranslation()
-  const speechName = useAppStore(
-    (state) =>
-      state.config.speech_presets.find(
-        (preset) => preset.id === state.config.active_speech_preset_id,
-      )?.name ?? 'Speech',
-  )
   const [status, setStatus] = useState<RelayStatus>()
   const [error, setError] = useState('')
   const [bindDraft, setBindDraft] = useState<string | null>(null)
+  const { cloudConnected } = useRelaySources()
   const [pending, setPending] = useState(false)
   const busy = useRef(false)
 
@@ -276,18 +305,18 @@ export function RelayPage() {
     }
   }, [t])
 
-  const bind = bindDraft ?? status?.bind ?? ''
+  const bind =
+    bindDraft ?? (status?.suggestedBind === undefined ? status?.bind : status.suggestedBind) ?? ''
   const running = status?.running ?? false
-  const state = pending
-    ? 'working'
-    : error || status?.error
-      ? 'error'
-      : running
-        ? 'running'
-        : status
-          ? 'off'
-          : 'working'
-
+  const address = parsePairingAddress(bind)
+  const [first, second] = address?.ip.split('.').map(Number) ?? []
+  const validBind = Boolean(
+    address?.port &&
+    !address.code &&
+    (first === 10 ||
+      (first === 172 && second >= 16 && second <= 31) ||
+      (first === 192 && second === 168)),
+  )
   async function apply(change: () => Promise<RelayStatus>, complete?: (next: RelayStatus) => void) {
     if (busy.current) return
     busy.current = true
@@ -311,27 +340,14 @@ export function RelayPage() {
         <AccountRelay />
         <section aria-labelledby="relay-host" className="space-y-3 cloud-card p-4">
           <div className="flex items-center justify-between gap-4">
-            <div>
-              <h2 id="relay-host" className="text-[14px] font-semibold">
-                Use this device as host
-              </h2>
-              <div
-                className="mt-1 flex items-center gap-1.5 text-[12px] text-text-secondary"
-                role="status"
-              >
-                <span
-                  className="status-dot"
-                  data-state={state === 'running' ? 'ok' : state === 'error' ? 'error' : 'off'}
-                  aria-hidden="true"
-                />
-                {t(`relay.states.${state}`)}
-              </div>
-            </div>
+            <h2 id="relay-host" className="text-[14px] font-semibold">
+              {t('deviceRows.hostToggle')}
+            </h2>
             <Toggle
               checked={running}
-              label="Use this device as host"
+              label={t('deviceRows.hostToggle')}
               hideLabel
-              disabled={!status || pending || (!running && !bind.trim())}
+              disabled={!status || pending || (!running && !validBind)}
               onChange={(enabled) =>
                 void apply(
                   () => setRelayEnabled(enabled, bind),
@@ -342,44 +358,45 @@ export function RelayPage() {
               }
             />
           </div>
-          {running && (
-            <div className="flex items-center justify-between gap-4">
+          {status && !cloudConnected && (
+            <div className="flex items-center justify-between gap-4 border-t border-hairline pt-3">
               <div>
-                <p className="text-[13px] font-medium">{t('relay.tailnet')}</p>
-                <p className="mt-1 text-[12px] text-text-secondary">
-                  {status?.tailscale
-                    ? t(status.allowTailscale ? 'relay.tailnetOn' : 'relay.tailnetOff')
-                    : t('relay.noTailnet')}
+                <p className="text-[13px] font-medium">Tailscale</p>
+                <p className="text-[12px] text-text-secondary">
+                  {status.tailscale ? (
+                    <>
+                      {t('deviceRows.connected')} · {status.tailscale.ip}
+                    </>
+                  ) : (
+                    <>
+                      {t('deviceRows.notDetected')} ·{' '}
+                      <button
+                        type="button"
+                        className="link-button text-[12px]"
+                        onClick={() =>
+                          void openUrl('https://tailscale.com/download').catch(() =>
+                            setError(t('relay.changeError')),
+                          )
+                        }
+                      >
+                        {t('relay.getTailnet')}
+                      </button>
+                    </>
+                  )}
                 </p>
-                {status?.tailscale && (
-                  <p className="text-[12px] text-text-secondary">
-                    {[status.tailscale.ip, status.tailscale.dns].filter(Boolean).join(' · ')}
-                  </p>
-                )}
-                {status && !status.tailscale && (
-                  <button
-                    type="button"
-                    className="text-[12px] underline"
-                    onClick={() =>
-                      void openUrl('https://tailscale.com/download').catch(() =>
-                        setError(t('relay.changeError')),
-                      )
-                    }
-                  >
-                    {t('relay.getTailnet')}
-                  </button>
-                )}
               </div>
-              <Toggle
-                checked={!!status?.allowTailscale}
-                disabled={!status?.tailscale || pending}
-                label={t('relay.tailnet')}
-                hideLabel
-                onChange={(choice) => void apply(() => refreshRelayNetwork(choice))}
-              />
+              {running && (
+                <Toggle
+                  checked={status.allowTailscale}
+                  disabled={!status.tailscale || pending}
+                  label={t('relay.tailnet')}
+                  hideLabel
+                  onChange={(choice) => void apply(() => refreshRelayNetwork(choice))}
+                />
+              )}
             </div>
           )}
-          {!running && (
+          {status && !running && (!validBind || bindDraft !== null) && (
             <div>
               <label htmlFor="relay-bind" className="block text-[12px] font-medium">
                 {t('relay.lanSocket')}
@@ -392,10 +409,11 @@ export function RelayPage() {
                 placeholder="192.168.1.20:42179"
                 autoComplete="off"
                 spellCheck={false}
-                disabled={!status || pending}
+                disabled={pending}
               />
             </div>
           )}
+          {running && <ServingDetails models={status?.models} />}
           {(error || status?.error) && (
             <div className="flex flex-wrap items-center gap-2">
               <p role="alert" className="text-[12px] text-error">
@@ -407,7 +425,7 @@ export function RelayPage() {
                   type="button"
                   onClick={() => openSettingsPane('stt')}
                 >
-                  Open Speech settings
+                  {t('deviceRows.speechSettings')}
                 </button>
               )}
             </div>
@@ -422,41 +440,18 @@ export function RelayPage() {
         )}
         {running && (
           <>
-            <section className="cloud-card p-4">
-              <h2 className="text-[14px] font-semibold">Devices using this host</h2>
-              <p className="text-[13px] text-text-secondary">
-                Serving {speechName} · Same Wi-Fi{status?.allowTailscale ? ' · Tailscale' : ''}
-              </p>
-              <AccountHostDevices />
-              <section
-                aria-labelledby="relay-approved"
-                className="mt-4 border-t border-hairline pt-3"
-              >
-                <h2 id="relay-approved" className="text-[14px] font-semibold">
-                  Paired directly
-                </h2>
-                {status &&
-                  (status.approvedDevices.length ? (
-                    <ul className="cloud-card mt-3 divide-y divide-hairline">
-                      {status.approvedDevices.map((device) => (
-                        <DeviceRow
-                          key={device.endpointId}
-                          device={device}
-                          disabled={pending}
-                          remove={() => void apply(() => removeRelayClient(device.endpointId))}
-                        />
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="mt-2 text-[12px] text-text-secondary">{t('relay.noDevices')}</p>
-                  ))}
-              </section>
-            </section>
+            <HostedDevices
+              direct={status?.approvedDevices ?? []}
+              pending={pending}
+              remove={(endpoint) => void apply(() => removeRelayClient(endpoint))}
+            />
             <ConnectionCard
               key={status?.pairingConfig ?? 'no-offer'}
               payload={status?.pairingConfig ?? null}
               bind={status?.bind ?? null}
-              tailnet={status?.allowTailscale ? (status.tailscale?.ip ?? null) : null}
+              tailnet={
+                !cloudConnected && status?.allowTailscale ? (status.tailscale?.ip ?? null) : null
+              }
               code={status?.shortCode ?? null}
               port={status?.shortPort ?? null}
               remaining={status?.pairingExpiresInMs ?? null}

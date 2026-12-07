@@ -57,7 +57,9 @@ it('shows the short code, copies the correct interface, and encodes the full off
   vi.mocked(relay.encodeRelayQr).mockResolvedValue('data:image/png;base64,AA==')
 
   render(<RelayPage />)
-  await screen.findByText('Off')
+  await screen.findByText('Tailscale')
+  expect(screen.queryByText('Off')).toBeNull()
+  expect(screen.queryByText('Network settings')).toBeNull()
   const toggle = screen.getByRole('switch', { name: 'Use this device as host' })
   fireEvent.click(toggle)
   expect(await screen.findByText('0123-4567-89AB')).toBeVisible()
@@ -94,21 +96,17 @@ it('lists paired device metadata and removes an approved device', async () => {
   vi.mocked(relay.removeRelayClient).mockResolvedValue({ ...state, approvedDevices: [] })
   render(<RelayPage />)
   await screen.findByText('Fixture client')
-  expect(screen.getByText('Android')).toBeInTheDocument()
-  expect(screen.getByText(endpointId.slice(0, 12))).toBeInTheDocument()
-  expect(screen.getByText(/Approved on/)).toBeInTheDocument()
+  expect(screen.getByText('Mobile')).toBeInTheDocument()
   expect(screen.queryByText('Advanced')).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Remove Fixture client' }))
   expect(relay.removeRelayClient).toHaveBeenCalledWith(endpointId)
-  expect(
-    await screen.findByText('Scan the QR code on the other device and approve the request here.'),
-  ).toBeInTheDocument()
+  expect(await screen.findByText('No devices connected yet.')).toBeInTheDocument()
 })
 
 it.each([
-  [null, false, 'Tailscale not detected', true],
-  [{ ip: '100.64.0.10', dns: null }, false, 'Turn on to connect', false],
-  [{ ip: '100.64.0.10', dns: null }, true, 'Tailscale', false],
+  [null, false, 'Not detected', true],
+  [{ ip: '100.64.0.10', dns: null }, false, 'Connected · 100.64.0.10', false],
+  [{ ip: '100.64.0.10', dns: null }, true, 'Connected · 100.64.0.10', false],
 ] as const)('explains the available route', async (tailscale, allowTailscale, hint, download) => {
   vi.mocked(relay.refreshRelayNetwork).mockResolvedValue({
     tailscale,
@@ -123,14 +121,20 @@ it.each([
   vi.mocked(relay.onRelayPairingChanged).mockResolvedValue(() => {})
   render(<RelayPage />)
   await screen.findByText('Devices using this host')
-  await screen.findAllByText(new RegExp(hint))
+  expect(screen.getByText('Tailscale')).toBeVisible()
+  expect(screen.getByText(hint, { exact: false })).toBeVisible()
+  expect(screen.getByRole('switch', { name: 'Allow connections over Tailscale' })).toHaveAttribute(
+    'aria-checked',
+    String(allowTailscale),
+  )
   expect(!!screen.queryByRole('button', { name: 'Get Tailscale' })).toBe(download)
 })
 
 it.each([
   { user: '', warning: null, label: 'Koel Cloud · Sign in' },
   { user: 'demo', warning: null, label: 'Koel Cloud · Connected · Example account' },
-  { user: 'demo', warning: 'Sign in again', label: 'Koel Cloud · Sign in' },
+  { user: 'demo', warning: 'Sign in again', label: 'Koel Cloud · Sign in again' },
+  { user: 'demo', warning: 'Offline', label: 'Koel Cloud · Offline' },
 ])('opens Account from the $label row', async ({ user, warning, label }) => {
   if (user) localStorage.setItem('account-user', user)
   useAppStore.setState({
@@ -201,7 +205,13 @@ it('shows same-account clients using the host without an approval prompt', async
       return {
         devices: [
           { endpoint: hostEndpoint, name: 'Workstation', platform: 'Windows', role: 'host' },
-          { endpoint: phoneEndpoint, name: 'Fixture client', platform: 'android', role: 'client' },
+          {
+            endpoint: phoneEndpoint,
+            name: 'Fixture client',
+            platform: 'android',
+            role: 'client',
+            seen: Date.now() / 1000,
+          },
         ],
       }
     }
@@ -210,7 +220,11 @@ it('shows same-account clients using the host without an approval prompt', async
 
   render(<RelayPage />)
   expect(await screen.findByText('Fixture client')).toBeVisible()
-  expect(screen.getByText('Account device')).toBeVisible()
+  expect(screen.getByText('Mobile')).toBeVisible()
+  expect(screen.getByRole('img', { name: 'Online' })).toBeVisible()
+  expect(screen.queryByText('Account device')).toBeNull()
+  expect(screen.queryByText('Paired directly')).toBeNull()
+  expect(screen.queryByText(/Local network · Koelony relay/)).toBeNull()
   expect(screen.queryByText(/Pairing request/)).not.toBeInTheDocument()
 })
 

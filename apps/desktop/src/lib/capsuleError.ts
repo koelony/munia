@@ -16,6 +16,8 @@ export type CapsuleErrorKey =
   | 'output_fallback_clipboard'
   | 'output_wayland_unsupported'
   | 'output_wayland_clipboard_copy_only'
+  | 'relay_host_busy'
+  | 'relay_host_update'
   | 'llm_failed'
   | 'llm_quota_exceeded'
   | 'accessibility_required'
@@ -37,6 +39,8 @@ const structuredCapsuleErrorKeys = new Set<CapsuleErrorKey>([
   'output_fallback_clipboard',
   'output_wayland_unsupported',
   'output_wayland_clipboard_copy_only',
+  'relay_host_busy',
+  'relay_host_update',
   'llm_failed',
   'llm_quota_exceeded',
   'accessibility_required',

@@ -1,3 +1,4 @@
+import { useRelayHostStatus, useRemoteModels } from '../../hooks/useRelaySources'
 import { HomeFinch } from './HomeScenery'
 import { useState } from 'react'
 import { ChevronLeft, ChevronRight, Globe, Mic, MessageSquare, type LucideIcon } from 'lucide-react'
@@ -285,6 +286,8 @@ function TourLink() {
 }
 
 export function HomePage() {
+  const hosting = useRelayHostStatus()?.running
+  const remote = useRemoteModels()
   const { t } = useTranslation()
 
   return (
@@ -298,8 +301,12 @@ export function HomePage() {
       subtitle={t('home.subtitle')}
     >
       <UpdateBar />
-      <FinishSetup />
-      <LanguageSetupCard />
+      {!hosting && !remote && (
+        <>
+          <FinishSetup />
+          <LanguageSetupCard />
+        </>
+      )}
       <ShortcutTiles />
       <TourLink />
       <div className="mt-[22px]">

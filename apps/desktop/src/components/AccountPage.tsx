@@ -1,5 +1,7 @@
 import { ChevronRight, Cloud } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { useRoute } from '../lib/router'
 import {
   accountAuthError,
@@ -28,37 +30,23 @@ type Device = {
   seen?: number
   path?: string
 }
-type ApprovedCloudClient = {
-  endpoint: string
-  pairingId: string
-  validated: boolean
-}
-type AccountHostStatus = {
-  warning?: string | null
-  expired?: boolean
-  hostEndpoint?: string | null
-  cloudRelay?: boolean
-  cloudDirect?: boolean
-  approvedClients?: ApprovedCloudClient[]
-}
-
 const DEVICE_TYPES: Record<string, string> = {
-  windows: 'Desktop',
-  macos: 'Desktop',
-  linux: 'Desktop',
-  android: 'Mobile',
-  ios: 'Mobile',
+  windows: 'desktop',
+  macos: 'desktop',
+  linux: 'desktop',
+  android: 'mobile',
+  ios: 'mobile',
 }
 
-function formatPlatform(platform: string | undefined, role: string): string {
-  return (
-    DEVICE_TYPES[platform?.trim().toLowerCase() ?? ''] ?? (role === 'host' ? 'Desktop' : 'Device')
-  )
+function formatPlatform(platform: string | undefined, role: string, t: TFunction): string {
+  const kind =
+    DEVICE_TYPES[platform?.trim().toLowerCase() ?? ''] ?? (role === 'host' ? 'desktop' : 'device')
+  return t(`deviceRows.${kind}`)
 }
 
 const username = () => localStorage.getItem('account-user') || ''
 const DAY = 86400
-function relative(seconds: number) {
+function relative(seconds: number, language: string) {
   const age = Math.max(0, Date.now() / 1000 - seconds)
   const [unit, scale] =
     age < 60
@@ -68,7 +56,7 @@ function relative(seconds: number) {
         : age < DAY
           ? (['hour', 3600] as const)
           : (['day', DAY] as const)
-  return new Intl.RelativeTimeFormat(navigator.language, { style: 'short' }).format(
+  return new Intl.RelativeTimeFormat(language, { style: 'short' }).format(
     -Math.floor(age / scale),
     unit,
   )
@@ -76,22 +64,22 @@ function relative(seconds: number) {
 function inactive(d: Device) {
   return d.revoked || !d.seen || Date.now() / 1000 - d.seen >= 30 * DAY
 }
-function description(d: Device, own: boolean, offline: boolean) {
+function description(d: Device, own: boolean, offline: boolean, t: TFunction, language: string) {
   const path: Record<string, string> = {
-    lan: 'Same Wi-Fi',
+    lan: t('deviceRows.sameWifi'),
     tailscale: 'Tailscale',
-    relay: 'Koelony relay',
+    relay: t('deviceRows.relayTransport'),
   }
   const status = d.revoked
-    ? 'Revoked'
+    ? t('deviceRows.revoked')
     : !d.seen
       ? ''
       : !offline && Date.now() / 1000 - d.seen < 60
-        ? 'Online'
-        : 'Last seen ' + relative(d.seen)
+        ? t('deviceRows.online')
+        : t('deviceRows.lastSeen', { time: relative(d.seen, language) })
   return [
-    formatPlatform(d.platform, d.role),
-    own && !d.revoked && 'Registered',
+    formatPlatform(d.platform, d.role, t),
+    own && !d.revoked && t('deviceRows.registered'),
     status,
     path[d.path || ''],
   ]
@@ -99,6 +87,8 @@ function description(d: Device, own: boolean, offline: boolean) {
     .join(' · ')
 }
 export function AccountPage() {
+  const { t, i18n } = useTranslation()
+  const language = i18n?.language ?? 'en'
   const agentTestLogin = import.meta.env.VITE_AGENT_TEST_LOGIN === '1'
   const warning = useAppStore((s) => s.accountWarning)
   const profile = useAppStore((s) => s.accountProfile)
@@ -275,22 +265,22 @@ export function AccountPage() {
       await refresh()
     })
   function deviceRow(d: Device) {
-    const action = d.revoked ? 'Remove' : 'Revoke'
+    const action = d.revoked ? 'remove' : 'revoke'
     return (
-      <Row key={d.endpoint} label={d.name} help={description(d, false, offline)}>
+      <Row key={d.endpoint} label={d.name} help={description(d, false, offline, t, language)}>
         <button
           className="btn-secondary"
           disabled={offline}
           onClick={() => {
-            if (window.confirm(`${action} ${d.name}?`)) {
-              void run(d.revoked ? 'Removing…' : 'Revoking…', async () => {
-                await rpc(action.toLowerCase(), { endpoint: d.endpoint })
+            if (window.confirm(t(`deviceRows.${action}Confirm`, { device: d.name }))) {
+              void run(t(d.revoked ? 'deviceRows.removing' : 'deviceRows.revoking'), async () => {
+                await rpc(action, { endpoint: d.endpoint })
                 await refresh()
               })
             }
           }}
         >
-          {action}
+          {t(`deviceRows.${action}`)}
         </button>
       </Row>
     )
@@ -298,13 +288,11 @@ export function AccountPage() {
   const signedIn = Boolean(user) && !expired
   const status = (warning || offline || message) && (
     <div className="cloud-card mb-4 px-3 py-2" role="status">
-      {warning && (
-        <p>{expired ? 'Your session ended. Sign in again to manage this device.' : warning}</p>
-      )}
+      {warning && <p>{expired ? t('deviceRows.sessionEnded') : warning}</p>}
       {offline && !expired && (
         <p>
-          {!warning && 'Account service unavailable. '}
-          {seenAt ? 'Devices last refreshed ' + relative(seenAt / 1000) + '.' : ''}
+          {!warning && t('deviceRows.serviceUnavailable')}
+          {seenAt ? t('deviceRows.refreshed', { time: relative(seenAt / 1000, language) }) : ''}
         </p>
       )}
       {message && !offline && message !== warning && <p>{message}</p>}
@@ -312,7 +300,7 @@ export function AccountPage() {
   )
   const title = (
     <h1 className="page-title">
-      Account <span className="text-[0.8em] text-text-secondary">· Koel Cloud</span>
+      {t('nav.account')} <span className="text-[0.8em] text-text-secondary">· Koel Cloud</span>
     </h1>
   )
 
@@ -323,7 +311,7 @@ export function AccountPage() {
           <fieldset disabled={busy} className="mx-auto min-w-0 w-full max-w-[380px]">
             {status}
             <div className="cloud-card flex flex-col items-center gap-4 px-5 py-6 text-center">
-              <p className="text-[15px] text-text-secondary">Connect your devices from anywhere</p>
+              <p className="text-[15px] text-text-secondary">{t('deviceRows.connectAnywhere')}</p>
               <GoogleSignInButton onClick={() => google()} />
             </div>
             {agentTestLogin && (
@@ -334,8 +322,8 @@ export function AccountPage() {
                   submitAuth()
                 }}
               >
-                <Group label="Test login (agents)">
-                  <Row label="Username" htmlFor="account-username" layout="wide">
+                <Group label={t('deviceRows.testLogin')}>
+                  <Row label={t('deviceRows.username')} htmlFor="account-username" layout="wide">
                     <input
                       id="account-username"
                       className="field w-full"
@@ -345,7 +333,7 @@ export function AccountPage() {
                       onChange={(e) => setLogin(e.target.value)}
                     />
                   </Row>
-                  <Row label="Password" htmlFor="account-password" layout="wide">
+                  <Row label={t('deviceRows.password')} htmlFor="account-password" layout="wide">
                     <input
                       id="account-password"
                       className="field w-full"
@@ -359,10 +347,10 @@ export function AccountPage() {
                   <Row>
                     <div className="flex flex-wrap gap-2">
                       <button className="btn-secondary">
-                        {creating ? 'Create test account' : 'Sign in with password'}
+                        {creating ? t('deviceRows.createTest') : t('deviceRows.passwordSignIn')}
                       </button>
                       <button className="btn-secondary" type="button" onClick={toggleAuthMode}>
-                        {creating ? 'Back to test sign-in' : 'Create a test account'}
+                        {creating ? t('deviceRows.backToTest') : t('deviceRows.createTestMode')}
                       </button>
                     </div>
                   </Row>
@@ -376,21 +364,24 @@ export function AccountPage() {
   }
 
   return (
-    <PageFrame title={title} subtitle={`Signed in as ${accountLabel(user, profile, true)}`}>
+    <PageFrame
+      title={title}
+      subtitle={t('deviceRows.signedInAs', { account: accountLabel(user, profile, true) })}
+    >
       <fieldset
         disabled={busy}
         className="account-pane min-w-0 max-w-[660px] text-[13px] [&_.group-label]:mx-0"
       >
         {status}
         {(own?.revoked || message.includes('registered to another account')) && (
-          <Group label="Device key">
-            <Row help="Local pairings stay available when you create a new Koel Cloud key.">
+          <Group label={t('deviceRows.deviceKey')}>
+            <Row help={t('deviceRows.localPairings')}>
               <button
                 type="button"
                 className="btn-secondary"
                 onClick={() => {
-                  if (window.confirm('Create a new Koel Cloud device key?')) {
-                    void run('Creating device key…', async () => {
+                  if (window.confirm(t('deviceRows.keyConfirm'))) {
+                    void run(t('deviceRows.creatingKey'), async () => {
                       await rpc('newAccountKey')
                       localStorage.removeItem('account-host')
                       localStorage.removeItem('account-endpoint')
@@ -405,16 +396,16 @@ export function AccountPage() {
             </Row>
           </Group>
         )}
-        <Group label="This device">
+        <Group label={t('deviceRows.thisDevice')}>
           {own ? (
-            <Row label={own.name} help={description(own, true, offline)}>
+            <Row label={own.name} help={description(own, true, offline, t, language)}>
               {!own.revoked && rename === null && (
                 <button
                   className="btn-secondary"
                   disabled={offline}
                   onClick={() => setRename(registeredDeviceName(own.name) ?? name)}
                 >
-                  Rename
+                  {t('deviceRows.rename')}
                 </button>
               )}
               {!own.revoked && !clientStatus?.registered && (
@@ -423,12 +414,12 @@ export function AccountPage() {
                   disabled={offline}
                   onClick={() => register(registeredDeviceName(own.name) ?? name)}
                 >
-                  Verify this device
+                  {t('deviceRows.verifyDevice')}
                 </button>
               )}
             </Row>
           ) : (
-            <Row label="Unregistered" layout="stacked">
+            <Row label={t('deviceRows.unregistered')} layout="stacked">
               <form
                 className="flex flex-wrap items-stretch gap-2"
                 onSubmit={(e) => {
@@ -438,13 +429,13 @@ export function AccountPage() {
               >
                 <input
                   className="field min-w-0 flex-1"
-                  aria-label="Device name"
+                  aria-label={t('deviceRows.deviceName')}
                   required
                   value={name}
                   onChange={(e) => setNameDraft(e.target.value)}
                 />
                 <button className="btn-accent" disabled={offline || !name.trim()}>
-                  Register this device
+                  {t('deviceRows.register')}
                 </button>
               </form>
             </Row>
@@ -455,7 +446,7 @@ export function AccountPage() {
                 className="flex flex-wrap items-stretch gap-2"
                 onSubmit={(e) => {
                   e.preventDefault()
-                  void run('Renaming…', async () => {
+                  void run(t('deviceRows.renaming'), async () => {
                     const deviceName = rename.trim()
                     await rpc('rename', { endpoint: own.endpoint, name: deviceName })
                     rememberAccountDeviceName(deviceName)
@@ -466,35 +457,35 @@ export function AccountPage() {
               >
                 <input
                   className="field min-w-0 flex-1"
-                  aria-label="New device name"
+                  aria-label={t('deviceRows.newDeviceName')}
                   required
                   maxLength={80}
                   value={rename}
                   onChange={(e) => setRename(e.target.value)}
                 />
                 <button className="btn-accent" disabled={offline || !rename.trim()}>
-                  Save name
+                  {t('deviceRows.saveName')}
                 </button>
                 <button className="btn-secondary" type="button" onClick={() => setRename(null)}>
-                  Cancel
+                  {t('deviceRows.cancel')}
                 </button>
               </form>
             </Row>
           )}
         </Group>
         <Group
-          label="Other devices"
+          label={t('deviceRows.otherDevices')}
           actions={
             <button
               className="btn-secondary normal-case tracking-normal"
-              onClick={() => void run('Refreshing…', refresh)}
+              onClick={() => void run(t('deviceRows.refreshing'), refresh)}
             >
-              Refresh devices
+              {t('deviceRows.refresh')}
             </button>
           }
         >
           {visible.map(deviceRow)}
-          {!visible.length && <Row help="No other active devices" />}
+          {!visible.length && <Row help={t('deviceRows.noOtherDevices')} />}
           {hidden.length > 0 && (
             <Row>
               <button
@@ -502,21 +493,23 @@ export function AccountPage() {
                 aria-expanded={showInactive}
                 onClick={() => setShowInactive(!showInactive)}
               >
-                {showInactive ? '▾' : '▸'} Inactive or revoked ({hidden.length})
+                {showInactive ? '▾' : '▸'} {t('deviceRows.inactive', { count: hidden.length })}
               </button>
             </Row>
           )}
           {showInactive && hidden.map(deviceRow)}
         </Group>
         <div className="mt-[22px] flex flex-wrap gap-2">
-          <button type="button" className="btn-secondary" onClick={() => google(true)}>
-            Link Google account
-          </button>
+          {agentTestLogin && (
+            <button type="button" className="btn-secondary" onClick={() => google(true)}>
+              {t('deviceRows.linkGoogle')}
+            </button>
+          )}
           <button
             type="button"
             className="btn-secondary"
             onClick={() =>
-              void run('Signing out…', async () => {
+              void run(t('deviceRows.signingOut'), async () => {
                 try {
                   await rpc('signout')
                 } finally {
@@ -525,7 +518,7 @@ export function AccountPage() {
               })
             }
           >
-            Sign out
+            {t('deviceRows.signOut')}
           </button>
         </div>
       </fieldset>
@@ -533,6 +526,7 @@ export function AccountPage() {
   )
 }
 export function AccountRelay() {
+  const { t } = useTranslation()
   const { navigate } = useRoute()
   const available = useAppStore((s) => s.platformCapabilities?.accountDev)
   const warning = useAppStore((s) => s.accountWarning)
@@ -550,81 +544,20 @@ export function AccountRelay() {
       <span className="min-w-0 flex-1 break-words">
         {connected ? (
           <>
-            Koel Cloud ·{' '}
+            {t('deviceRows.cloud')} ·{' '}
             {warning === 'Offline' ? (
-              'Offline'
+              t('relayClient.offline')
             ) : (
               <>
-                Connected · <bdi>{accountLabel(user, profile)}</bdi>
+                {t('deviceRows.connected')} · <bdi>{accountLabel(user, profile)}</bdi>
               </>
             )}
           </>
         ) : (
-          'Koel Cloud · Sign in'
+          t(warning === 'Sign in again' ? 'deviceRows.cloudSignInAgain' : 'deviceRows.cloudSignIn')
         )}
       </span>
       <ChevronRight size={16} aria-hidden="true" />
     </button>
-  )
-}
-
-export function AccountHostDevices() {
-  const available = useAppStore((s) => s.platformCapabilities?.accountDev)
-  const signedIn = Boolean(username())
-  const [devices, setDevices] = useState<Device[]>([])
-  const [paths, setPaths] = useState('')
-  const [offline, setOffline] = useState(false)
-
-  useEffect(() => {
-    if (!available || !signedIn) return
-    let current = true
-    let timer: number
-    async function refresh() {
-      try {
-        const [status, list] = await Promise.all([
-          rpc<AccountHostStatus>('status'),
-          rpc<{ devices?: Device[] }>('list'),
-        ])
-        if (!current) return
-        setPaths(
-          [status.cloudDirect && 'Local network', status.cloudRelay && 'Koelony relay']
-            .filter(Boolean)
-            .join(' · '),
-        )
-        setOffline(status.warning === 'Offline')
-        const clients = new Set(
-          status.approvedClients
-            ?.filter((device) => device.validated)
-            .map((device) => device.endpoint),
-        )
-        setDevices(
-          list.devices?.filter((device) => clients.has(device.endpoint) && !device.revoked) ?? [],
-        )
-      } catch {
-        if (current) {
-          setOffline(true)
-          setPaths('')
-          setDevices([])
-        }
-      } finally {
-        if (current) timer = window.setTimeout(() => void refresh(), 3500)
-      }
-    }
-    void refresh()
-    return () => {
-      current = false
-      window.clearTimeout(timer)
-    }
-  }, [available, signedIn])
-
-  if (!available || !signedIn) return null
-
-  return (
-    <Group label="Koel Cloud">
-      <Row help={offline ? 'Offline' : paths || 'Waiting for devices to connect'} />
-      {devices.map((device) => (
-        <Row key={device.endpoint} label={device.name} help="Account device" />
-      ))}
-    </Group>
   )
 }
