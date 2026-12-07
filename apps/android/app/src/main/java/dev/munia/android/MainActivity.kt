@@ -40,6 +40,8 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
@@ -117,9 +119,7 @@ class MainActivity : Activity() {
     private var keyboardState: TextView? = null
     private var enableKeyboard: Button? = null
     private var chooseKeyboard: Button? = null
-    private var floatingBubbleStatus: TextView? = null
-    private var floatingMicGap: View? = null
-    private var floatingMicButton: Button? = null
+    private var awaitingBubbleAccess = false
     private var floatingShowToggle: Switch? = null
     private var practice: EditText? = null
     private var updateGuide: ((Boolean, Boolean) -> Unit)? = null
@@ -150,6 +150,7 @@ class MainActivity : Activity() {
         capture = Capture(this)
         setup = SpeechSetup(this)
         preferences = VoicePreferences(this)
+        awaitingBubbleAccess = savedInstanceState?.getBoolean("awaitingBubbleAccess") == true
         draft = savedInstanceState?.getString("draft").orEmpty()
         screen = restoreScreen(
             savedInstanceState?.getString("screen") ?: navigation.getString("tab", null),
@@ -214,12 +215,14 @@ class MainActivity : Activity() {
         contentResolver.registerContentObserver(
             Settings.Secure.getUriFor(Settings.Secure.ENABLED_INPUT_METHODS), false, keyboardObserver,
         )
-        contentResolver.registerContentObserver(
-            Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES), false, accessibilityObserver,
-        )
-        contentResolver.registerContentObserver(
-            Settings.Secure.getUriFor(Settings.Secure.ACCESSIBILITY_ENABLED), false, accessibilityObserver,
-        )
+        if (BuildConfig.FLOATING_BUBBLE) {
+            contentResolver.registerContentObserver(
+                Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES), false, accessibilityObserver,
+            )
+            contentResolver.registerContentObserver(
+                Settings.Secure.getUriFor(Settings.Secure.ACCESSIBILITY_ENABLED), false, accessibilityObserver,
+            )
+        }
         if (BuildConfig.DEBUG) accountPrefs.registerOnSharedPreferenceChangeListener(accountListener)
         updateAccountAttention()
     }
@@ -232,6 +235,10 @@ class MainActivity : Activity() {
         refreshHome()
         observeHomeHealth()
         refreshKeyboard()
+        if (awaitingBubbleAccess) {
+            awaitingBubbleAccess = false
+            if (!floatingBubbleServiceEnabled()) preferences.floatingBubbleEnabled = false
+        }
         refreshFloatingBubble()
     }
 
@@ -266,7 +273,7 @@ class MainActivity : Activity() {
         super.onStop()
         voicePanel?.discard()
         contentResolver.unregisterContentObserver(keyboardObserver)
-        contentResolver.unregisterContentObserver(accessibilityObserver)
+        if (BuildConfig.FLOATING_BUBBLE) contentResolver.unregisterContentObserver(accessibilityObserver)
         if (BuildConfig.DEBUG) accountPrefs.unregisterOnSharedPreferenceChangeListener(accountListener)
     }
 
@@ -281,6 +288,7 @@ class MainActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("birdLanded", scenery.landed)
+        outState.putBoolean("awaitingBubbleAccess", awaitingBubbleAccess)
         outState.putString("draft", practice?.text?.toString() ?: draft)
         outState.putString("screen", screen.name)
         if (screen == Screen.SETTINGS) outState.putInt("settingsScroll", scroll.scrollY)
@@ -300,9 +308,6 @@ class MainActivity : Activity() {
         keyboardState = null
         enableKeyboard = null
         chooseKeyboard = null
-        floatingBubbleStatus = null
-        floatingMicGap = null
-        floatingMicButton = null
         floatingShowToggle = null
         voicePanel?.discard()
         voicePanel = null
@@ -516,74 +521,62 @@ class MainActivity : Activity() {
 
     private fun floatingBubbleSetup() {
         val bubbleCard = card(null)
-        val status = label("", 13f, brand.soft, strong = true).apply {
-            setPadding(dp(10), dp(4), dp(10), dp(4))
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        }
-        floatingBubbleStatus = status
-        bubbleCard.addView(row().apply {
-            weighted(label(getString(R.string.floating_settings_title), 19f, strong = true).apply {
-                isAccessibilityHeading = true
-            })
-            addView(status, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
-        })
-        bubbleCard.gap(7)
-        bubbleCard.addView(label(getString(R.string.floating_settings_summary), 14f, brand.soft))
-        bubbleCard.gap(11)
-        bubbleCard.addView(button(getString(R.string.floating_settings_open_accessibility), Emphasis.SECONDARY) {
-            openAccessibilitySettings()
-        })
-        floatingMicGap = View(this).also { bubbleCard.addView(it, LinearLayout.LayoutParams(1, dp(7))) }
-        floatingMicButton = button(getString(R.string.floating_settings_allow_mic), Emphasis.SECONDARY) {
-            allowMicrophone()
-        }.also(bubbleCard::addView)
-        bubbleCard.gap(8)
         floatingShowToggle = Switch(this).apply {
-            text = getString(R.string.floating_settings_show_toggle)
-            textSize = 14f
+            setText(R.string.floating_settings_title)
+            textSize = 19f
             setTextColor(brand.ink)
             minHeight = dp(MIN_TOUCH_DP)
-            isChecked = preferences.floatingBubbleEnabled
-            setOnCheckedChangeListener { _, enabled ->
-                preferences.floatingBubbleEnabled = enabled
-            }
         }.also { bubbleCard.addView(it, LinearLayout.LayoutParams(-1, -2)) }
+        bubbleCard.addView(label(getString(R.string.floating_settings_summary), 14f, brand.soft))
+        bubbleCard.gap(12)
+        bubbleCard.addView(label(getString(R.string.floating_settings_tap_action), 14f, strong = true))
+        val modes = RadioGroup(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (mode in VoiceMode.entries) {
+            val choice = RadioButton(this).apply {
+                id = View.generateViewId()
+                text = mode.title
+                setTextColor(brand.ink)
+                minHeight = dp(MIN_TOUCH_DP)
+            }
+            modes.addView(choice, RadioGroup.LayoutParams(0, -2, 1f))
+            if (preferences.floatingBubbleTapMode == mode) modes.check(choice.id)
+            choice.setOnClickListener { preferences.floatingBubbleTapMode = mode }
+        }
+        bubbleCard.addView(modes)
         refreshFloatingBubble()
     }
 
-    private fun floatingBubbleServiceEnabled(): Boolean {
-        if (MuniaFloatingService.isConnected) return true
-        val accessibilityOn = Settings.Secure.getInt(contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1
-        return accessibilityOn && MuniaFloatingService.isServiceEnabled(this)
-    }
+    private fun floatingBubbleServiceEnabled(): Boolean =
+        Settings.Secure.getInt(contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1 &&
+            MuniaFloatingService.isServiceEnabled(this)
 
     private fun refreshFloatingBubble() {
-        val serviceEnabled = floatingBubbleServiceEnabled()
-        floatingBubbleStatus?.apply {
-            text = getString(
-                if (serviceEnabled) R.string.floating_settings_status_enabled
-                else R.string.floating_settings_status_off,
-            )
-            setTextColor(if (serviceEnabled) brand.success else brand.soft)
-            background = rounded(
-                if (serviceEnabled) (brand.success and 0x00ffffff) or 0x22000000 else brand.surface2,
-                10,
-            )
-        }
-        val needsMic = !canRecord()
-        floatingMicGap?.visibility = if (needsMic) View.VISIBLE else View.GONE
-        floatingMicButton?.visibility = if (needsMic) View.VISIBLE else View.GONE
-        val showEnabled = preferences.floatingBubbleEnabled
-        floatingShowToggle?.let { toggle ->
-            if (toggle.isChecked != showEnabled) toggle.isChecked = showEnabled
+        val toggle = floatingShowToggle ?: return
+        toggle.setOnCheckedChangeListener(null)
+        toggle.isChecked = preferences.floatingBubbleEnabled && floatingBubbleServiceEnabled()
+        toggle.setOnCheckedChangeListener { _, enabled ->
+            if (!enabled || floatingBubbleServiceEnabled()) {
+                preferences.floatingBubbleEnabled = enabled
+            } else {
+                refreshFloatingBubble()
+                explainFloatingBubbleAccess()
+            }
         }
     }
 
-    private fun openAccessibilitySettings() {
-        runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-            .onFailure {
-                runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+    private fun explainFloatingBubbleAccess() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.floating_settings_access_title)
+            .setMessage(R.string.floating_settings_access_explanation)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.floating_settings_open_accessibility) { _, _ ->
+                val opened = runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }.isSuccess
+                if (opened) {
+                    awaitingBubbleAccess = true
+                    preferences.floatingBubbleEnabled = true
+                }
             }
+            .show()
     }
 
     private fun addVoicePractice(card: LinearLayout, onSettingsActionChanged: (Boolean) -> Unit) {
