@@ -36,7 +36,6 @@ jobs:
           mode: 'release'
           api-url: ${{ vars.KOEL_API_URL }}
           relay-url: ${{ vars.KOEL_RELAY_URL }}
-          relay-deploy-key: ${{ secrets.KOEL_RELAY_DEPLOY_KEY }}
 
       # The self-signed certificate goes into its own keychain, and codesign may use it
       # without a prompt. It is self-signed, so the runner must also be told to trust it for
@@ -153,7 +152,6 @@ jobs:
     with:
       release: true
     secrets:
-      KOEL_RELAY_DEPLOY_KEY: ${{ secrets.KOEL_RELAY_DEPLOY_KEY }}
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 

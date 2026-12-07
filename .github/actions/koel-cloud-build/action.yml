@@ -1,5 +1,5 @@
 name: Prepare Koel Cloud build
-description: Map public service origins and supply the private sibling crate when Cargo needs it.
+description: Map public service origins for desktop and Android builds.
 inputs:
   platform:
     required: true
@@ -11,17 +11,10 @@ inputs:
     description: Account API origin
   relay-url:
     description: TLS relay origin
-  fetch-relay:
-    description: Fetch the Rust dependency if this job runs Cargo
-    default: "true"
-  relay-deploy-key:
-    required: false
-    description: Read-only KoelRelay deploy key
 runs:
   using: composite
   steps:
-    - id: config
-      run: node scripts/koel-cloud-build.mjs "$BUILD_PLATFORM" "$BUILD_MODE"
+    - run: node scripts/koel-cloud-build.mjs "$BUILD_PLATFORM" "$BUILD_MODE"
       shell: bash
       working-directory: ${{ github.workspace }}
       env:
@@ -29,11 +22,3 @@ runs:
         BUILD_MODE: ${{ inputs.mode }}
         KOEL_API_URL: ${{ inputs.api-url }}
         KOEL_RELAY_URL: ${{ inputs.relay-url }}
-    - name: Fetch pinned KoelRelay
-      if: inputs.fetch-relay == 'true' && steps.config.outputs.needs-relay == 'true'
-      shell: bash
-      working-directory: ${{ github.workspace }}
-      env:
-        KOEL_RELAY_DEPLOY_KEY: ${{ inputs.relay-deploy-key }}
-        KOEL_RELAY_REVISION: ${{ steps.config.outputs.relay-revision }}
-      run: bash scripts/checkout-koel-relay.sh
