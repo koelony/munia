@@ -67,6 +67,9 @@ class MainActivity : Activity() {
     private lateinit var capture: Capture
     private lateinit var preferences: VoicePreferences
     private var voicePanel: VoicePanel? = null
+    private var homeHealth: ((HealthNotice?) -> Unit)? = null
+    private var stopHomeHealth: (() -> Unit)? = null
+    private var resumed = false
     private data class HomeState(
         val microphone: Boolean,
         val connection: Boolean,
@@ -207,13 +210,28 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        resumed = true
         flock.foreground = true
         scenery.foreground = true
         refreshHome()
+        observeHomeHealth()
         refreshKeyboard()
     }
 
+    private fun observeHomeHealth() {
+        if (resumed && screen == Screen.HOME && stopHomeHealth == null) {
+            homeHealth?.let { stopHomeHealth = RelayHealth.observe(this, it) }
+        }
+    }
+
+    private fun stopObservingHome() {
+        stopHomeHealth?.invoke()
+        stopHomeHealth = null
+    }
+
     override fun onPause() {
+        resumed = false
+        stopObservingHome()
         flock.foreground = false
         scenery.foreground = false
         super.onPause()
@@ -249,6 +267,8 @@ class MainActivity : Activity() {
     }
 
     private fun display(next: Screen) {
+        stopObservingHome()
+        homeHealth = null
         if (screen == Screen.ACCOUNT || screen == Screen.ACCOUNT_PAIRING) accountPage.detach()
         draft = practice?.text?.toString() ?: draft
         practice = null
@@ -299,6 +319,7 @@ class MainActivity : Activity() {
         applyBottomInsets()
         updateAccountAttention()
         root.requestFocus()
+        observeHomeHealth()
     }
 
     private fun applyBottomInsets() {
@@ -367,11 +388,15 @@ class MainActivity : Activity() {
         homeState = state
         if (state.ready) {
             page.gap(18)
-            heading("Try voice input", "Record a phrase to try Dictate or Translate.")
+            val prompt = page.brandPageHeading("Try voice input", "Record a phrase to try Dictate or Translate.")
             val tryCard = column().also(page::addView)
-            addVoicePractice(tryCard)
             page.gap(18)
-            page.addKeyboardGuideLink()
+            val guide = page.addKeyboardGuideLink()
+            addVoicePractice(tryCard) { blocked ->
+                val visibility = if (blocked) View.GONE else View.VISIBLE
+                prompt?.visibility = visibility
+                guide.visibility = visibility
+            }
             return
         }
 
@@ -382,20 +407,44 @@ class MainActivity : Activity() {
         steps.gap(10)
         steps.addView(setupStep("Allow microphone", R.string.home_setup_allow, state.microphone, action = ::allowMicrophone))
         steps.gap(4)
-        steps.addView(setupStep("Connect a device", R.string.home_setup_connect, state.connection) { display(Screen.SETTINGS) })
+        val connectionStep = setupStep("Connect a device", R.string.home_setup_connect, state.connection) { display(Screen.SETTINGS) }
+        steps.addView(connectionStep)
+        val connectAction = connectionStep.getChildAt(connectionStep.childCount - 1) as? Button
         steps.gap(4)
         steps.addView(setupStep("Enable Munia Keyboard", R.string.home_setup_keyboard, state.keyboardEnabled) {
             display(Screen.KEYBOARD_GUIDE)
         })
-        if (state.keyboardEnabled) steps.addKeyboardGuideLink()
+        val guide = if (state.keyboardEnabled) steps.addKeyboardGuideLink() else null
+        val noticeTitle = label("", 15f, brand.redText, strong = true).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        val noticeAdvice = label("", 14f, brand.soft)
+        val noticeSetup = button(getString(R.string.voice_open_setup), Emphasis.PRIMARY) {
+            display(Screen.SETTINGS)
+        }.apply { minimumHeight = dp(52) }
+        val warning = column().apply {
+            visibility = View.GONE
+            gap(12)
+            addView(noticeTitle)
+            gap(4)
+            addView(noticeAdvice)
+            addView(noticeSetup, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
+        }
+        steps.addView(warning)
+        homeHealth = { notice ->
+            warning.visibility = if (notice == null) View.GONE else View.VISIBLE
+            noticeTitle.text = notice?.title.orEmpty()
+            noticeSetup.visibility = if (notice?.error == true) View.VISIBLE else View.GONE
+            connectAction?.visibility = if (notice?.error == true) View.GONE else View.VISIBLE
+            guide?.visibility = if (notice?.error == true) View.GONE else View.VISIBLE
+            noticeTitle.setTextColor(if (notice?.error == true) brand.redText else brand.soft)
+            noticeAdvice.text = notice?.advice.orEmpty()
+        }
     }
 
-    private fun LinearLayout.addKeyboardGuideLink() {
-        addView(
-            control("Open keyboard guide", Color.TRANSPARENT, brand.slate) { display(Screen.KEYBOARD_GUIDE) },
-            LinearLayout.LayoutParams(-2, -2),
-        )
-    }
+    private fun LinearLayout.addKeyboardGuideLink() =
+        control("Open keyboard guide", Color.TRANSPARENT, brand.slate) { display(Screen.KEYBOARD_GUIDE) }
+            .also { addView(it, LinearLayout.LayoutParams(-2, -2)) }
 
     private fun setupStep(
         title: String,
@@ -440,7 +489,7 @@ class MainActivity : Activity() {
         refreshKeyboard()
     }
 
-    private fun addVoicePractice(card: LinearLayout) {
+    private fun addVoicePractice(card: LinearLayout, onSettingsActionChanged: (Boolean) -> Unit) {
         val panel = VoicePanel(
             this, capture,
             beforeStart = {
@@ -448,9 +497,11 @@ class MainActivity : Activity() {
                 root.requestFocus()
             },
             openSetup = { display(Screen.SETTINGS) },
+            onSettingsActionChanged = onSettingsActionChanged,
             openLanguages = { display(Screen.LANGUAGES) },
         ) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC) }
         voicePanel = panel
+        homeHealth = panel::connectionNotice
         card.addView(panel.view)
     }
 
@@ -1108,6 +1159,10 @@ class MainActivity : Activity() {
         RelayClient.check(this, device) { event ->
             when (event) {
                 RelayEvent.Reconnecting -> status.text = "Reconnecting…"
+                RelayEvent.CheckCancelled -> {
+                    if (status.isAttachedToWindow) showCheck(status, device, setup.relayCheck)
+                    done()
+                }
                 RelayEvent.Connecting, RelayEvent.Sending -> {
                     status.text = getString(R.string.relay_connecting)
                     status.setTextColor(brand.ink)

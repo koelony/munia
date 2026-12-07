@@ -23,6 +23,7 @@ class MuniaKeyboard : InputMethodService() {
     private lateinit var keyboardFrame: FrameLayout
     private var panel: VoicePanel? = null
     private var voiceAllowed = false
+    private var stopHealth: (() -> Unit)? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -63,6 +64,7 @@ class MuniaKeyboard : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        hideHealth()
         panel?.discard()
         val type = info?.inputType ?: InputType.TYPE_NULL
         val variation = type and InputType.TYPE_MASK_VARIATION
@@ -75,9 +77,30 @@ class MuniaKeyboard : InputMethodService() {
         keyboardFrame.setBackgroundColor(context.brand.surface)
         keyboardFrame.removeAllViews()
         keyboardFrame.addView(keyboard(context), FrameLayout.LayoutParams(-1, -2))
+        showHealth()
+    }
+
+    private fun showHealth() {
+        if (stopHealth == null) panel?.let { stopHealth = RelayHealth.observe(this, it::connectionNotice) }
+    }
+
+    private fun hideHealth() {
+        stopHealth?.invoke()
+        stopHealth = null
+    }
+
+    override fun onWindowShown() {
+        super.onWindowShown()
+        showHealth()
+    }
+
+    override fun onWindowHidden() {
+        hideHealth()
+        super.onWindowHidden()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        hideHealth()
         panel?.discard()
         panel = null
         super.onFinishInputView(finishingInput)
@@ -91,6 +114,8 @@ class MuniaKeyboard : InputMethodService() {
     override fun onEvaluateFullscreenMode(): Boolean = false
 
     override fun onDestroy() {
+        hideHealth()
+        panel?.discard()
         capture.close()
         super.onDestroy()
     }

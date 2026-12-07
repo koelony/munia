@@ -31,6 +31,7 @@ internal class VoicePanel(
     private val insert: ((String) -> Boolean)? = null,
     /** Opens the device pairing section in Settings. */
     private val openSetup: (() -> Unit)? = null,
+    private val onSettingsActionChanged: (Boolean) -> Unit = {},
     /** Shown above the actions while idle, such as the keyboard's cursor trackpad. */
     private val accessory: View? = null,
     private val openLanguages: (() -> Unit)? = null,
@@ -41,6 +42,13 @@ internal class VoicePanel(
     private var sending = false
     private var dictation: RelayDictation? = null
     private var polish: PolishAttempt? = null
+    private var connectionNotice: HealthNotice? = null
+    private var mayShowConnection = true
+    private var selectableResult = false
+    private val showConnectionAfterResult = Runnable {
+        mayShowConnection = true
+        if (connectionNotice != null) refreshConnectionNotice()
+    }
     private var finishPolish: ((String?, RawDictationReason?) -> Unit)? = null
     private val polishHandler = Handler(Looper.getMainLooper())
     private val polishDeadline = Runnable { updatePolishDeadline() }
@@ -70,11 +78,10 @@ internal class VoicePanel(
         minWidth = context.dp(44)
     }
     private val meter = LevelMeter(context)
-    private val setupLink = context.control(context.getString(R.string.voice_open_setup), Color.TRANSPARENT, colors.slate) {
+    private val settingsAction = context.button(context.getString(R.string.voice_open_setup), Emphasis.PRIMARY) {
         openSetup?.invoke()
     }.apply {
-        gravity = Gravity.START or Gravity.CENTER_VERTICAL
-        setPadding(0, paddingTop, context.dp(12), paddingBottom)
+        minimumHeight = context.dp(52)
         visibility = View.GONE
     }
     private val meterRow = context.row().apply {
@@ -107,27 +114,16 @@ internal class VoicePanel(
                 minimumHeight = headline.lineHeight + 2 * detail.lineHeight + context.dp(12)
                 addStatusLines(gap = 6)
             })
-            addSetupLink()
-            addView(FrameLayout(context).apply {
-                addView(meterRow, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL))
-                accessory?.let { addView(it, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL)) }
-                addView(useRawText, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
-            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = context.dp(4) })
-            addView(FrameLayout(context).apply {
-                addView(ready, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
-                addView(recording, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
-            })
+            addView(keyboardControls())
         } else {
             addStatusLines()
             addView(useRawText, LinearLayout.LayoutParams(-2, -2))
-            addSetupLink()
             addView(meterRow, block())
             addView(targetControls, LinearLayout.LayoutParams(if (openLanguages == null) -2 else -1, -2).apply {
                 bottomMargin = context.dp(2)
             })
             accessory?.let { addView(it, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = context.dp(4) }) }
-            addView(ready)
-            addView(recording)
+            addView(actionSlot())
         }
     }
 
@@ -137,8 +133,60 @@ internal class VoicePanel(
         addView(polishNotice, block(gap))
     }
 
-    private fun LinearLayout.addSetupLink() {
-        addView(setupLink, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = context.dp(4) })
+    private fun actionSlot() = FrameLayout(context).apply {
+        addView(ready, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        addView(recording, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        addView(settingsAction, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    private fun keyboardControls() = object : LinearLayout(context) {
+        private val auxiliary = FrameLayout(context).apply {
+            addView(meterRow, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL))
+            accessory?.let { addView(it, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL)) }
+            addView(useRawText, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
+        }
+        private val actions = actionSlot()
+
+        init {
+            orientation = VERTICAL
+            addView(auxiliary, LayoutParams(-1, -2).apply { bottomMargin = context.dp(4) })
+            addView(actions)
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            if (settingsAction.visibility != View.VISIBLE) return
+            // Give the Settings button space from the hidden cursor strip without resizing the IME.
+            val transfer = (context.dp(72) - actions.measuredHeight).coerceIn(0, auxiliary.measuredHeight)
+            if (transfer == 0) return
+            val width = MeasureSpec.makeMeasureSpec(measuredWidth, MeasureSpec.EXACTLY)
+            auxiliary.measure(width, MeasureSpec.makeMeasureSpec(auxiliary.measuredHeight - transfer, MeasureSpec.EXACTLY))
+            actions.measure(width, MeasureSpec.makeMeasureSpec(actions.measuredHeight + transfer, MeasureSpec.EXACTLY))
+        }
+    }
+
+    private fun showIdleActions(blocked: Boolean) {
+        val openSettings = blocked && openSetup != null
+        if ((settingsAction.visibility == View.VISIBLE) != openSettings) {
+            // Keep each gesture with the view it started on. A pending voice click must not
+            // become a click on the replacement button, and vice versa.
+            ready.cancelPendingInputEvents()
+            settingsAction.cancelPendingInputEvents()
+            onSettingsActionChanged(openSettings)
+            if (!targetInHeader) {
+                detail.layoutParams = (detail.layoutParams as LinearLayout.LayoutParams).apply {
+                    bottomMargin = context.dp(if (openSettings) 16 else 10)
+                }
+            }
+        }
+        settingsAction.visibility = if (openSettings) View.VISIBLE else View.GONE
+        accessory?.showControl(!openSettings)
+        ready.visibility = if (openSettings) View.INVISIBLE else View.VISIBLE
+        targetControls.visibility = when {
+            !openSettings -> View.VISIBLE
+            targetInHeader -> View.INVISIBLE
+            else -> View.GONE
+        }
     }
 
     private fun rawTextControl() =
@@ -219,12 +267,11 @@ internal class VoicePanel(
     }
 
     private fun startRecording(choice: VoiceMode) {
-        if (capture.active || sending) return
+        if (capture.active || sending || settingsAction.visibility == View.VISIBLE) return
         val setup = SpeechSetup(context)
         val relay = setup.relay
-        setupProblem(setup, relay)?.let { (title, advice) ->
-            idle(title, advice, error = true)
-            if (openSetup != null) setupLink.visibility = View.VISIBLE
+        setupProblem(relay)?.let { (title, advice) ->
+            idle(title, advice, error = true, needsSetup = true)
             return
         }
         if (relay == null) return
@@ -238,6 +285,10 @@ internal class VoicePanel(
         val language = selected.title
         MuniaLog.i("$choice start: surface=${if (targetInHeader) "keyboard" else "app"} backend=RELAY chunked")
         val token = ++job
+        mayShowConnection = false
+        polishHandler.removeCallbacks(showConnectionAfterResult)
+        RelayHealth.voiceActive(this, true)
+        settingsAction.visibility = View.GONE
         ready.showControl(false)
         accessory?.showControl(false)
         targetControls.visibility = View.GONE
@@ -266,8 +317,9 @@ internal class VoicePanel(
         insertedAny = false
         recordedMs = 0
         val translation = if (choice == VoiceMode.TRANSLATE) TranslationTake(selected) else null
+        val origin = RelayHealth.origin(context, relay)
         val route = if (translation == null) DictationRoute(context, relay) else null
-        val session = RelayDictation(context, relay, dictationListener(relay, token, dictating, translation, route), route)
+        val session = RelayDictation(context, relay, dictationListener(relay, token, dictating, translation, route, origin), route)
         dictation = session
         capture.start(ChunkPolicy.MAX_RECORDING_SECONDS, Chunker(), { piece ->
             recordedMs = piece.endMs
@@ -301,6 +353,7 @@ internal class VoicePanel(
         dictating: String,
         translation: TranslationTake?,
         route: DictationRoute?,
+        origin: HealthTarget,
     ) = object : RelayDictation.Listener {
         private val sections = ArrayDeque<DictationSection>()
         private val gapsSoFar = mutableListOf<Pair<ChunkSpan, RelayFailure>>()
@@ -387,7 +440,7 @@ internal class VoicePanel(
                     deliver(section, DictationResult(raw, RawDictationReason.TOO_LONG))
                     continue
                 }
-                polishSection(device, raw, payload, ::sameRoute) { result ->
+                polishSection(device, raw, payload, ::sameRoute, origin) { result ->
                     if (token != job) return@polishSection
                     deliver(section, result)
                     drainSections()
@@ -451,6 +504,7 @@ internal class VoicePanel(
         raw: String,
         request: PolishRequest,
         sameRoute: () -> Boolean,
+        origin: HealthTarget,
         deliver: (DictationResult) -> Unit,
     ) {
         val attempt = PolishAttempt(raw, request.timeoutMillis, SystemClock::elapsedRealtime, sameRoute)
@@ -469,6 +523,7 @@ internal class VoicePanel(
                 RelayEvent.Sending -> updatePolishDeadline()
                 is RelayEvent.Transcript -> {
                     val reply = readPolishResponse(event.text)
+                    if (reply.text != null && sameRoute()) RelayHealth.report(origin, null, ServiceHealthKind.POLISH)
                     finish(reply.text, reply.failure)
                 }
                 is RelayEvent.Failed -> finish(null, when (event.failure) {
@@ -590,6 +645,8 @@ internal class VoicePanel(
 
     fun discard() {
         job++
+        polishHandler.removeCallbacks(showConnectionAfterResult)
+        RelayHealth.voiceActive(this, false)
         discardPolish()
         polishNotice.visibility = View.GONE
         dictation?.cancel()
@@ -605,18 +662,42 @@ internal class VoicePanel(
     }
 
     /** Why Dictate can't produce text right now, as a title and what to do, or null when it can. */
-    private fun setupProblem(setup: SpeechSetup, device: RelayDevice?): Pair<String, String>? {
+    private fun setupProblem(device: RelayDevice?): Pair<String, String>? {
         if (device == null) return "Pair a device" to "Dictate and Translate use a paired device over Relay."
         if (!RelayNative.available)
             return RelayFailure.UNAVAILABLE.title() to RelayFailure.UNAVAILABLE.advice(context, device)
-        if (selectedAccountRelay(context) != device && setup.relayCheck?.failure == RelayFailure.NOT_APPROVED)
-            return "${device.title} hasn't approved this device" to "Open Settings to request approval again."
         return null
     }
 
-    private fun idle(title: String = "", note: CharSequence = "", error: Boolean = false, transcript: Boolean = false) {
+    fun connectionNotice(notice: HealthNotice?) {
+        if (connectionNotice == notice) return
+        val hadNotice = connectionNotice != null
+        connectionNotice = notice
+        if (notice != null || hadNotice) refreshConnectionNotice()
+    }
+
+    private fun refreshConnectionNotice() {
+        if (!mayShowConnection || capture.active || sending || polish != null) return
+        val notice = connectionNotice
+        showIdleActions(notice?.error == true)
+        if (selectableResult) return
+        if (notice != null) polishNotice.visibility = View.GONE
+        headline.text = notice?.title.orEmpty()
+        headline.setTextColor(if (notice?.error == true) colors.redText else colors.soft)
+        headline.visibility = if (notice == null) View.GONE else View.VISIBLE
+        detail.text = notice?.advice ?: if (targetInHeader) context.getString(R.string.voice_hint) else ""
+        detail.visibility = if (detail.text.isEmpty()) View.GONE else View.VISIBLE
+        detail.setTextColor(colors.soft)
+    }
+
+    private fun idle(title: String = "", note: CharSequence = "", error: Boolean = false,
+        transcript: Boolean = false, needsSetup: Boolean = false) {
         endTimer()
-        setupLink.visibility = View.GONE
+        RelayHealth.voiceActive(this, false)
+        polishHandler.removeCallbacks(showConnectionAfterResult)
+        mayShowConnection = title.isEmpty()
+        selectableResult = transcript
+        if (title.isNotEmpty()) polishHandler.postDelayed(showConnectionAfterResult, 4_000)
         setReadyEnabled(true)
         detail.setTextColor(if (transcript) colors.ink else colors.soft)
         detail.setTextIsSelectable(transcript)
@@ -627,8 +708,8 @@ internal class VoicePanel(
         detail.visibility = if (detail.text.isEmpty()) View.GONE else View.VISIBLE
         meterRow.showControl(false)
         recording.showControl(false)
-        ready.showControl(true)
         accessory?.showControl(true)
-        targetControls.visibility = View.VISIBLE
+        showIdleActions(needsSetup)
+        refreshConnectionNotice()
     }
 }
