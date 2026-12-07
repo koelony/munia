@@ -4,11 +4,13 @@ import android.accessibilityservice.AccessibilityService
 import android.animation.ValueAnimator
 import android.os.Build
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.database.ContentObserver
@@ -17,6 +19,7 @@ import android.graphics.Rect
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.NoCopySpan
@@ -73,6 +76,7 @@ class MuniaFloatingService : AccessibilityService() {
 
     private var editableFocused = false
     private var focusedIsPassword = false
+    private var screenOff = false
 
     private val dockedEdge get() = voicePrefs.floatingBubbleSide
     private var voiceMode = VoiceMode.DICTATE
@@ -105,7 +109,7 @@ class MuniaFloatingService : AccessibilityService() {
     private var rawButton: TextView? = null
     private var settingsButton: TextView? = null
     private var dismissButton: TextView? = null
-    private var keyboardRegistered = false
+    private var systemObserversRegistered = false
     private var ownKeyboard = false
     private val keyboardObserver = object : ContentObserver(main) {
         override fun onChange(selfChange: Boolean) {
@@ -126,6 +130,17 @@ class MuniaFloatingService : AccessibilityService() {
                     translationX = 0f
                 }
             }
+        }
+    }
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            screenOff = intent.action == Intent.ACTION_SCREEN_OFF
+            if (screenOff) {
+                main.removeCallbacks(hideRunnable)
+                cancelPendingTap()
+                stopRecording()
+                detachOverlay()
+            } else refreshFocusAndVisibility()
         }
     }
     private val tuckRunnable = Runnable {
@@ -220,22 +235,26 @@ class MuniaFloatingService : AccessibilityService() {
             prefs.registerOnSharedPreferenceChangeListener(prefsListener)
             prefsRegistered = true
         }
-        if (!keyboardRegistered) {
+        if (!systemObserversRegistered) {
             contentResolver.registerContentObserver(
                 Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD), false, keyboardObserver,
             )
             contentResolver.registerContentObserver(
                 Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, motionObserver,
             )
-            keyboardRegistered = true
+            registerReceiver(screenReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+            }, RECEIVER_NOT_EXPORTED)
+            systemObserversRegistered = true
         }
+        screenOff = !getSystemService(PowerManager::class.java).isInteractive
         updateKeyboard()
         MuniaLog.i("MuniaFloatingService connected (enabled=${isBubbleEnabled()})")
         refreshFocusAndVisibility()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null) return
+        if (event == null || !prefsRegistered || screenOff) return
         var passwordFocus = false
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_FOCUSED -> {
@@ -289,16 +308,16 @@ class MuniaFloatingService : AccessibilityService() {
         cancelActiveSession(resetToIdle = false)
         capture?.close()
         capture = null
-        FloatingMicForegroundService.stop(this)
         detachOverlay()
         if (prefsRegistered) {
             runCatching { prefs.unregisterOnSharedPreferenceChangeListener(prefsListener) }
             prefsRegistered = false
         }
-        if (keyboardRegistered) {
+        if (systemObserversRegistered) {
             contentResolver.unregisterContentObserver(keyboardObserver)
             contentResolver.unregisterContentObserver(motionObserver)
-            keyboardRegistered = false
+            unregisterReceiver(screenReceiver)
+            systemObserversRegistered = false
         }
         editableFocused = false
         focusedIsPassword = false
@@ -323,7 +342,7 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun refreshFocusAndVisibility(passwordFocus: Boolean = false) {
-        if (ownKeyboard) {
+        if (ownKeyboard || screenOff) {
             detachOverlay()
             return
         }
@@ -418,7 +437,7 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun startVoice(mode: VoiceMode) {
-        if (ownKeyboard || pendingTap != null || stateMachine.isBusy) return
+        if (ownKeyboard || screenOff || pendingTap != null || stateMachine.isBusy) return
         main.removeCallbacks(noticeDismissRunnable)
         val field = findFocusedInputNode()?.fieldIdentity() ?: return
         destination = BubbleDestination(field)
@@ -430,7 +449,7 @@ class MuniaFloatingService : AccessibilityService() {
         val proceed = Runnable {
             pendingTap = null
             val current = findFocusedInputNode()?.fieldIdentity()
-            if (ownKeyboard || !isBubbleEnabled() || destination?.accepts(current) != true) {
+            if (ownKeyboard || screenOff || !isBubbleEnabled() || destination?.accepts(current) != true) {
                 destination = null
                 editorAnchor = null
             } else if (!showConnectionProblem(RelayHealth.notice(this))) {
@@ -490,10 +509,14 @@ class MuniaFloatingService : AccessibilityService() {
         }) { ready ->
             if (token != job) return@ensureStarted
             startingFgs = false
-            if (ready && route.isCurrent()) {
+            if (ready && (!overlayAttached || screenOff || !getSystemService(PowerManager::class.java).isInteractive ||
+                    destination?.accepts(findFocusedInputNode()?.fieldIdentity()) != true)
+            ) {
+                cancelActiveSession(resetToIdle = true)
+            } else if (ready && route.isCurrent()) {
                 beginCapture(token, relay, route, origin, translation)
             } else {
-                FloatingMicForegroundService.stop(this)
+                FloatingMicForegroundService.stop()
                 val message = when {
                     ready -> getString(R.string.floating_bubble_route_changed)
                     !canRecord() -> getString(R.string.floating_bubble_mic_required)
@@ -544,7 +567,7 @@ class MuniaFloatingService : AccessibilityService() {
             },
         ) { take ->
             if (token != job) return@start
-            FloatingMicForegroundService.stop(this)
+            FloatingMicForegroundService.stop()
             main.removeCallbacks(tickRunnable)
             take.fold(
                 {
@@ -581,13 +604,14 @@ class MuniaFloatingService : AccessibilityService() {
         dictation?.cancel()
         dictation = null
         capture?.discard()
-        FloatingMicForegroundService.stop(this)
+        FloatingMicForegroundService.stop()
         RelayHealth.voiceActive(this, false)
     }
 
     private fun stopRecording() {
         if (stateMachine.state != FloatingBubbleState.RECORDING) return
         if (startingFgs) {
+            // A second tap during "Opening microphone…" cancels without opening AudioRecord.
             cancelActiveSession(resetToIdle = true)
             return
         }
@@ -965,7 +989,7 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun renderOverlay() {
-        if (ownKeyboard || !stateMachine.isVisible) {
+        if (ownKeyboard || screenOff || !stateMachine.isVisible) {
             detachOverlay()
             return
         }
