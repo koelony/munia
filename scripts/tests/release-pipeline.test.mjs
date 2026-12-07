@@ -96,6 +96,54 @@ test('Android preflight checks version and requires release notes only for publi
   assert.throws(() => releaseVersion(root, 'android'), /JNI Cargo.toml/)
 })
 
+test('Android release checks block an open or unverifiable checklist and dry runs warn', (t) => {
+  const { root, write } = fixture(t)
+  write('apps/android/app/build.gradle.kts', 'versionCode = 1\nversionName = "0.1.0"\n')
+  write('apps/android/CHANGELOG.md', '## 0.1.0\n\nFirst release.\n')
+  write('bin/gh', `#!/usr/bin/env bash
+set -euo pipefail
+[[ "$*" == "api repos/koelony/munia/issues/156 --jq .state" ]]
+[[ "$ISSUE_STATE" != unreachable ]] || exit 1
+printf '%s\n' "$ISSUE_STATE"
+`, 0o755)
+
+  const run = (state, ...args) => spawnSync(process.execPath, [
+    script('release-check.mjs'), 'android', ...args,
+  ], {
+    env: { ...process.env, GITHUB_WORKSPACE: root, PATH: `${join(root, 'bin')}:${process.env.PATH}`, ISSUE_STATE: state },
+    encoding: 'utf8',
+  })
+  const issue = /https:\/\/github\.com\/koelony\/munia\/issues\/156/
+  for (const args of [[], ['--metadata-only']]) {
+    const blocked = run('open', ...args)
+    assert.equal(blocked.status, 1)
+    assert.match(blocked.stderr, issue)
+    assert.match(blocked.stderr, /still open.*--allow-open-android-checklist/)
+  }
+
+  const override = run('open', '--metadata-only', '--allow-open-android-checklist')
+  assert.equal(override.status, 0, override.stderr)
+  assert.match(override.stderr, /Continuing with --allow-open-android-checklist/)
+  const closed = run('closed', '--metadata-only')
+  assert.equal(closed.status, 0, closed.stderr)
+  assert.match(closed.stderr, issue)
+
+  for (const [state, message] of [['unreachable', /Cannot reach GitHub/], ['unexpected', /unknown.*state/]]) {
+    const blocked = run(state, '--metadata-only', '--allow-open-android-checklist')
+    assert.equal(blocked.status, 1)
+    assert.match(blocked.stderr, message)
+    assert.match(blocked.stderr, issue)
+  }
+  for (const [state, message] of [['open', /still open/], ['unreachable', /Cannot reach GitHub/]]) {
+    const dry = run(state, '--print-build-version')
+    assert.equal(dry.status, 0, dry.stderr)
+    assert.equal(dry.stdout, '0.1.0\n')
+    assert.match(dry.stderr, /Warning:/)
+    assert.match(dry.stderr, message)
+    assert.match(dry.stderr, issue)
+  }
+})
+
 test('signing script checks the certificate and stages only a verified APK and checksum', (t) => {
   const { root, write } = fixture(t)
   const cert = createHash('sha256').update('fixture certificate').digest('hex')

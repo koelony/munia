@@ -219,6 +219,15 @@ GitHub secrets or confirm that Google OAuth will accept a new APK certificate. U
 manual dry run and a signed-app smoke test for those checks. The script never creates a tag, pushes
 or publishes.
 
+The Android check and the tagged Android workflow require the
+[first Android release checklist (#156)](https://github.com/koelony/munia/issues/156)
+to be closed. They fail if GitHub is unreachable or the checklist state cannot be verified.
+The manual workflow dry run warns and continues with the build. If a maintainer approves an
+exception for an open checklist, pass `--allow-open-android-checklist` to the local preflight.
+For the tagged workflow, set the `release` environment variable
+`ANDROID_ALLOW_OPEN_RELEASE_CHECKLIST` to `true` for that run and remove it afterward.
+The override still requires a confirmed GitHub response.
+
 ### Build configuration and signing inventory
 
 Create the settings in the repository or environment shown. Keep backups of signing keys in
@@ -232,11 +241,12 @@ approved private storage.
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Repository secret | Password for the desktop updater key, when the key uses one. | The signer cannot open a password-protected key. |
 | `KOEL_API_URL` | Repository variable | Account API origin issued by the service operator. Use only the public HTTPS production origin in a Koel Cloud release. | A release with Koel Cloud fails validation. Development builds can use app defaults. |
 | `KOEL_RELAY_URL` | Repository variable | TLS relay origin issued by the relay operator. Use only the public HTTPS production origin in a Koel Cloud release. | A release with Koel Cloud fails validation. Development builds can use app defaults. |
+| `ANDROID_ALLOW_OPEN_RELEASE_CHECKLIST` | `release` environment variable | Optional maintainer-approved exception. Set to `true` for a tagged Android run with an open checklist. | An open checklist blocks the tagged release. |
 | `ANDROID_KEYSTORE_BASE64` | `release` environment secret | Base64 of the authorized Android release keystore. Follow the [Android signing guide](https://developer.android.com/studio/publish/app-signing). | The Android signing job cannot run. |
 | `ANDROID_KEYSTORE_PASSWORD` | `release` environment secret | Password for that keystore. | The signer cannot open the keystore. |
 | `ANDROID_KEY_ALIAS` | `release` environment secret | Alias of the authorized entry in the keystore. | The signer cannot find the signing key. |
 | `ANDROID_KEY_PASSWORD` | `release` environment secret | Password of the signing entry. Use the keystore password as well if they are the same. | The signer cannot unlock the signing key. |
-| `GITHUB_TOKEN` | Automatic Actions credential | GitHub issues it per job. The publishing jobs request permission to write release contents. | A build cannot create its draft release without the publishing permission. |
+| `GITHUB_TOKEN` | Automatic Actions credential | GitHub issues it per job. The Android build reads the release checklist. The publishing jobs request permission to write release contents. | A build cannot create its draft release without the publishing permission. |
 
 [Koel Cloud CI configuration](../.github/koel-cloud.json) records which platform releases
 include Koel Cloud. When the desktop depends on KoelRelay, Cargo fetches the public repository

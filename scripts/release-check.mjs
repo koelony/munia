@@ -85,25 +85,65 @@ function gh(args) {
   }
 }
 
+function checkAndroidChecklist({ dryRun, allowOpen }) {
+  const path = 'koelony/munia/issues/156'
+  const issue = `https://github.com/${path}`
+  const warnOrFail = (message) => {
+    if (dryRun) console.warn(`Warning: ${message}`)
+    else throw new Error(message)
+  }
+
+  let state
+  try {
+    state = gh(['api', `repos/${path}`, '--jq', '.state']).trim()
+  } catch {
+    warnOrFail(`Cannot reach GitHub to verify the Android release checklist. Check connectivity and GitHub CLI access, then retry. ${issue}`)
+    return
+  }
+  if (state === 'closed') {
+    console.error(`Android release checklist is closed. ${issue}`)
+    return
+  }
+  if (state !== 'open') {
+    warnOrFail(`GitHub returned an unknown Android release checklist state. Retry the check. ${issue}`)
+    return
+  }
+
+  const message = `Android release checklist is still open. ${issue}`
+  if (allowOpen && !dryRun) {
+    console.warn(`Warning: ${message} Continuing with --allow-open-android-checklist.`)
+  } else {
+    warnOrFail(`${message} Complete and close it before releasing, or pass --allow-open-android-checklist if a maintainer approves an exception.`)
+  }
+}
+
 async function main() {
   const [, , platform = 'desktop', ...args] = process.argv
   let repository = 'koelony/munia'
   let expected
   let metadataOnly = false
   let printBuildVersion = false
+  let allowOpenAndroidChecklist = false
   while (args.length) {
     switch (args.shift()) {
       case '--repo': repository = args.shift(); break
       case '--version': expected = args.shift(); if (!semver.test(expected)) throw new Error('Pass --version X.Y.Z.'); break
       case '--metadata-only': metadataOnly = true; break
       case '--print-build-version': printBuildVersion = true; break
-      default: throw new Error('Usage: node scripts/release-check.mjs [desktop|android] [--version X.Y.Z] [--repo OWNER/REPO]')
+      case '--allow-open-android-checklist': allowOpenAndroidChecklist = true; break
+      default: throw new Error('Usage: node scripts/release-check.mjs [desktop|android] [--version X.Y.Z] [--repo OWNER/REPO] [--allow-open-android-checklist]')
     }
   }
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) throw new Error('Pass --repo OWNER/REPO.')
   const root = process.env.GITHUB_WORKSPACE || process.cwd()
   const version = releaseVersion(root, platform, { requireNotes: !printBuildVersion })
   if (expected && expected !== version) throw new Error(`Requested version ${expected} does not match ${version}.`)
+  if (allowOpenAndroidChecklist && platform !== 'android') {
+    throw new Error('--allow-open-android-checklist is only for Android releases.')
+  }
+  if (platform === 'android') {
+    checkAndroidChecklist({ dryRun: printBuildVersion, allowOpen: allowOpenAndroidChecklist })
+  }
   if (printBuildVersion) {
     console.log(version)
     return
