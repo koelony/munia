@@ -161,12 +161,59 @@ extern "system" fn Java_dev_munia_android_RelayNative_open(
 }
 
 #[cfg(feature = "cloud-dev")]
+struct PendingEndpoint(Option<Endpoint>);
+
+#[cfg(feature = "cloud-dev")]
+impl Drop for PendingEndpoint {
+    fn drop(&mut self) {
+        if let Some(endpoint) = self.0.take() {
+            tokio::spawn(async move { endpoint.close().await });
+        }
+    }
+}
+
+#[cfg(feature = "cloud-dev")]
+async fn admit(endpoint: Endpoint, peer: EndpointAddr) -> Result<(Endpoint, speech::Session), Failure> {
+    let mut pending = PendingEndpoint(Some(endpoint));
+    let session = speech::connect(pending.0.as_ref().expect("pending endpoint"), peer).await?;
+    Ok((pending.0.take().expect("admitted endpoint"), session))
+}
+
+// Race admission only. The caller sends its one payload on the winning session.
+#[cfg(feature = "cloud-dev")]
+async fn prefer_direct<T>(
+    direct: impl std::future::Future<Output = Result<T, Failure>>,
+    relay: impl std::future::Future<Output = Result<T, Failure>>,
+    head_start: std::time::Duration,
+) -> Result<T, Failure> {
+    tokio::pin!(direct, relay);
+    if let Ok(result) = tokio::time::timeout(head_start, &mut direct).await {
+        return match result {
+            Err(error) if error.kind != "not-approved" => relay.await,
+            other => other,
+        };
+    }
+    tokio::select! {
+        biased;
+        result = &mut direct => match result {
+            Err(error) if error.kind != "not-approved" => relay.await,
+            other => other,
+        },
+        result = &mut relay => match result {
+            Err(error) if error.kind != "not-approved" => direct.await,
+            other => other,
+        },
+    }
+}
+
+#[cfg(feature = "cloud-dev")]
 #[unsafe(no_mangle)]
 extern "system" fn Java_dev_munia_android_RelayNative_openCloud(
-    mut env: JNIEnv, _class: JClass, seed: JByteArray, host: JString, locator: JString, ca: JByteArray,
+    mut env: JNIEnv, _class: JClass, seed: JByteArray, host: JString, locator: JString, ca: JByteArray, direct: JString,
 ) -> jlong {
     guarded(&mut env, 0, |env| {
         let key = secret(env, &seed)?;
+        let direct_peer = if direct.is_null() { None } else { Some(peer_addr(env, &host, &direct)?) };
         let host: EndpointId = String::from(env.get_string(&host)?).parse().map_err(|e| Failure::new("invalid-pairing", e))?;
         let url: iroh::RelayUrl = String::from(env.get_string(&locator)?).parse().map_err(|e| Failure::new("invalid-pairing", e))?;
         if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() || url.query().is_some() || url.fragment().is_some() {
@@ -178,13 +225,24 @@ extern "system" fn Java_dev_munia_android_RelayNative_openCloud(
             iroh::tls::CaTlsConfig::custom_roots([env.convert_byte_array(ca)?.into()])
         };
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e|Failure::new("internal",e))?;
-        let endpoint = runtime.block_on(iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
-            .secret_key(key).transport_config(speech::transport_config()).clear_address_lookup()
-            .clear_ip_transports().portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
-            .ca_tls_config(tls)
-            .relay_mode(iroh::RelayMode::Custom(iroh::RelayConfig::new(url.clone(), None).into())).bind())
-            .map_err(|e|Failure::new("network",e))?;
-        let session=runtime.block_on(speech::connect(&endpoint,EndpointAddr::new(host).with_relay_url(url)))?;
+        let (endpoint, session) = runtime.block_on(async {
+            let relay_key = key.clone();
+            let relay = async move {
+                let endpoint = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+                    .secret_key(relay_key).transport_config(speech::transport_config()).clear_address_lookup()
+                    .clear_ip_transports().portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
+                    .ca_tls_config(tls)
+                    .relay_mode(iroh::RelayMode::Custom(iroh::RelayConfig::new(url.clone(), None).into()))
+                    .bind().await.map_err(|e| Failure::new("network", e))?;
+                admit(endpoint, EndpointAddr::new(host).with_relay_url(url)).await
+            };
+            if let Some(peer) = direct_peer {
+                let direct = async { admit(speech::bind(key).await?, peer).await };
+                prefer_direct(direct, relay, std::time::Duration::from_millis(750)).await
+            } else {
+                relay.await
+            }
+        })?;
         Ok(Box::into_raw(Box::new(Link {runtime, endpoint:Some(endpoint), session:Some(session)})) as jlong)
     })
 }
@@ -208,20 +266,39 @@ extern "system" fn Java_dev_munia_android_RelayNative_path(
     })
 }
 
+fn request_text(
+    env: &mut JNIEnv, handle: jlong, payload: JByteArray, timeout_ms: Option<u64>,
+) -> Result<jstring, Failure> {
+    let payload = env.convert_byte_array(&payload)?;
+    let link = link(handle)?;
+    let session = link.session.as_mut().ok_or_else(|| Failure::new("closed", "no session"))?;
+    let reply = link.runtime.block_on(async {
+        if let Some(ms) = timeout_ms {
+            tokio::time::timeout(std::time::Duration::from_millis(ms), session.request(&payload))
+                .await
+                .map_err(|_| Failure::new("timeout", "request timed out"))?
+        } else {
+            session.request(&payload).await
+        }
+    })?;
+    let text = String::from_utf8(reply).map_err(|_| Failure::new("bad-response", "reply is not UTF-8"))?;
+    Ok(env.new_string(text)?.into_raw())
+}
+
 #[unsafe(no_mangle)]
 extern "system" fn Java_dev_munia_android_RelayNative_request(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    wave: JByteArray,
+    mut env: JNIEnv, _class: JClass, handle: jlong, payload: JByteArray,
+) -> jstring {
+    guarded(&mut env, std::ptr::null_mut(), |env| request_text(env, handle, payload, None))
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_munia_android_RelayNative_requestTimed(
+    mut env: JNIEnv, _class: JClass, handle: jlong, payload: JByteArray, timeout_ms: jlong,
 ) -> jstring {
     guarded(&mut env, std::ptr::null_mut(), |env| {
-        let wave = env.convert_byte_array(&wave)?;
-        let link = link(handle)?;
-        let session = link.session.as_mut().ok_or_else(|| Failure::new("closed", "no session"))?;
-        let reply = link.runtime.block_on(session.request(&wave))?;
-        let text = String::from_utf8(reply).map_err(|_| Failure::new("bad-response", "reply is not UTF-8"))?;
-        Ok(env.new_string(text)?.into_raw())
+        let timeout_ms = u64::try_from(timeout_ms).map_err(|_| Failure::new("timeout", "request timed out"))?;
+        request_text(env, handle, payload, Some(timeout_ms))
     })
 }
 

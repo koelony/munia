@@ -13,6 +13,7 @@ internal class RelayDictation(
     private val context: Context,
     private val device: RelayDevice,
     private val listener: Listener,
+    private val route: DictationRoute? = null,
 ) {
     interface Listener {
         /** Chunks resolved and still pending across all sessions, for a progress line. */
@@ -33,6 +34,7 @@ internal class RelayDictation(
 
     private val sessions = mutableListOf(Session(0))
     private var rolloverPending = false
+    private var recordingFinished = false
     private var cancelled = false
     private val waiting = mutableMapOf<Int, CapturedChunk>()
 
@@ -64,6 +66,7 @@ internal class RelayDictation(
 
     /** Recording ended without a final chunk (for example nothing after the last cut). */
     fun recordingEnded() {
+        recordingFinished = true
         val session = current
         if (!session.closed) {
             session.closed = true
@@ -86,7 +89,7 @@ internal class RelayDictation(
         if (rejection != null) return resolve(piece, session, null, rejection)
         val started = SystemClock.elapsedRealtime()
         MuniaLog.i("Chunk ${piece.index} send: ${"%.1f".format(seconds)} s, $bytes bytes, attempt $attempt")
-        RelayClient.transcribe(context, device, piece.file, keepFile = true) { event ->
+        RelayClient.transcribe(context, device, piece.file, keepFile = true, route = route) { event ->
             if (cancelled) return@transcribe
             val took = SystemClock.elapsedRealtime() - started
             when (event) {
@@ -117,7 +120,7 @@ internal class RelayDictation(
         // Retries may finish after later sessions. Deliver closed sessions in recording order.
         for (session in sessions) {
             if (session.committed) continue
-            if (!session.closed || !session.ledger.complete) return
+            if (!session.closed || !session.ledger.complete || session.last && !recordingFinished) return
             session.committed = true
             listener.commit(session.ledger.text(), session.ledger.gaps(), session.last)
         }

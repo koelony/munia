@@ -229,6 +229,8 @@ class AccountNavigationUiTest {
         account.edit().putString("session-origin", expectedApi).putString("token", "offline-fixture")
             .putString("approved-host", "ab".repeat(32)).putBoolean("force", true).commit()
         assertEquals(expectedRelay, SpeechSetup(context).relay?.locator)
+        assertEquals("ab".repeat(32), account.getString("selected-host", null))
+        assertFalse(account.contains("force"))
         val bundled = bundledRelayCa(context)
         if (expectsCa) {
             val certificate = CertificateFactory.getInstance("X.509")
