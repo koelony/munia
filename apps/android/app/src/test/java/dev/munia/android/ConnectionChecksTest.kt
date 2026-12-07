@@ -149,4 +149,52 @@ class ConnectionChecksTest {
         checks.report(first) { it.copy(polish = ServiceHealth.OK) }
         assertEquals(HostHealth(speech = ServiceHealth.OK, polish = ServiceHealth.OK), result)
     }
+    @Test fun bubbleTapChecksOnceAndSharesRecoveryWithoutPolling() {
+        checks.update(first)
+        assertTrue(checks.requestOnTap())
+        clock.advance(0)
+        attempts.single().reply(down)
+        assertNull(checks.notice())
+        attempts.last().reply(down)
+        assertTrue(checks.notice()!!.error)
+        assertFalse(checks.requestOnTap())
+        clock.advance(35_000)
+        assertEquals(2, attempts.size)
+        assertTrue(checks.requestOnTap())
+        clock.advance(0)
+        attempts.last().reply(HostHealth(polish = ServiceHealth.DOWN))
+        assertFalse(checks.notice()!!.error)
+        clock.advance(35_000)
+        assertEquals(3, attempts.size)
+    }
+
+    @Test fun bubbleTapWithALocalProblemDoesNotProbeAndVoiceCancelsAnOutstandingTapCheck() {
+        checks.update(first.copy(problem = "No network connection"))
+        assertTrue(checks.notice()!!.error)
+        assertFalse(checks.requestOnTap())
+        checks.update(first)
+        assertTrue(checks.requestOnTap())
+        clock.advance(0)
+        val tapCheck = attempts.single()
+        checks.setBusy(true)
+        assertTrue(tapCheck.cancelled)
+        assertFalse(checks.requestOnTap())
+        tapCheck.reply(down)
+        assertNull(checks.notice())
+        checks.setBusy(false)
+        clock.advance(60_000)
+        assertEquals(1, attempts.size)
+    }
+
+    @Test fun visibleScreenJoinsAnInFlightTapCheck() {
+        checks.update(first)
+        assertTrue(checks.requestOnTap())
+        clock.advance(0)
+        checks.setVisible(true)
+        clock.advance(0)
+        assertEquals(1, attempts.size)
+        attempts.single().reply(HostHealth())
+        assertEquals(HostHealth(), result)
+    }
+
 }
