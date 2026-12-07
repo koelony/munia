@@ -418,6 +418,10 @@ class MuniaFloatingService : AccessibilityService() {
         FloatingTextInsertion.isPasswordField(node.isPassword, node.inputType)
 
     private fun dispatchGesture(gesture: BubbleGestureOutcome) {
+        if (gesture == BubbleGestureOutcome.TAP && (pendingTap != null || startingFgs)) {
+            cancelActiveSession(resetToIdle = true)
+            return
+        }
         stateMachine.action(gesture, voicePrefs.floatingBubbleTapMode, dockedEdge)?.let(::dispatchAction)
     }
 
@@ -1233,6 +1237,7 @@ class MuniaFloatingService : AccessibilityService() {
 
     private fun bubbleTouchListener(): View.OnTouchListener {
         var initialState = FloatingBubbleState.HIDDEN
+        var openingOnDown = false
         var dragPosition: Pair<Int, Int>? = null
         var previousPick = BubbleGestureOutcome.NONE
         val lift = Runnable {
@@ -1246,6 +1251,7 @@ class MuniaFloatingService : AccessibilityService() {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     initialState = stateMachine.state
+                    openingOnDown = pendingTap != null || startingFgs
                     dragPosition = null
                     previousPick = BubbleGestureOutcome.NONE
                     val bounds = currentOverlayBounds()
@@ -1292,7 +1298,13 @@ class MuniaFloatingService : AccessibilityService() {
                     touching = false
                     artwork?.release()
                     val gesture = touchTracker.onUp(event.rawX, event.rawY, event.eventTime)
-                    if (stateMachine.state == initialState) when (gesture) {
+                    if (openingOnDown && (gesture == BubbleGestureOutcome.TAP ||
+                            gesture == BubbleGestureOutcome.UP || gesture == BubbleGestureOutcome.DOWN)
+                    ) {
+                        if (pendingTap != null || stateMachine.state == FloatingBubbleState.RECORDING) {
+                            cancelActiveSession(resetToIdle = true)
+                        }
+                    } else if (stateMachine.state == initialState) when (gesture) {
                         BubbleGestureOutcome.TAP -> view.performClick()
                         BubbleGestureOutcome.DRAG -> dragPosition?.let { (x, y) ->
                             val bounds = currentOverlayBounds()
