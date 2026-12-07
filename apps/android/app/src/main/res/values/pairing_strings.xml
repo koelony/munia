@@ -1,0 +1,10 @@
+<resources>
+    <string name="manual_pair_help">Paste the link in IP address, or enter the device IP, port and pairing code.</string>
+    <string name="manual_pair_ip">IP address</string>
+    <string name="manual_pair_port">Port</string>
+    <string name="manual_pair_code">Pairing code</string>
+    <string name="manual_pair_submit">Pair</string>
+    <string name="manual_pair_invalid">Enter the device IP, port and 12-character pairing code.</string>
+    <string name="manual_pair_failed">Could not connect. Check the device address and current pairing code.</string>
+    <string name="manual_pair_scan">Point the camera at the QR code on the other device.</string>
+</resources>

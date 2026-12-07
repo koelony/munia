@@ -1056,31 +1056,70 @@ class MainActivity : Activity() {
     }
 
     private fun manualPairingFields(panel: LinearLayout) {
-        panel.addView(label("Paste the code copied from Relay on the other device.", 14f, brand.soft))
-        panel.gap(9)
-        val address = entry("IP address and port (optional)", false).apply {
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        panel.addView(label(getString(R.string.manual_pair_help), 14f, brand.soft))
+        val address = entry(getString(R.string.manual_pair_ip), false).apply { setSingleLine() }
+        val port = entry(getString(R.string.manual_pair_port), false).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
             setSingleLine()
         }
-        panel.addView(address)
-        panel.gap(7)
-        val code = entry("Pairing code", true).apply { isSaveEnabled = false }
-        panel.addView(code)
-        panel.gap(9)
-        panel.addView(button("Pair", Emphasis.SECONDARY) {
-            val pasted = code.text.toString().trim()
-            if (pasted.isEmpty()) showRelayError("Paste the pairing code.")
-            else saveRelay(pasted, address.text.toString().trim())
-        })
-        panel.gap(4)
-        panel.addView(control("Copy this device’s Endpoint ID", Color.TRANSPARENT, brand.ink) {
-            runCatching { PhoneIdentity.publicId(this) }.onSuccess { id ->
-                getSystemService(ClipboardManager::class.java)
-                    .setPrimaryClip(ClipData.newPlainText("Munia Endpoint ID", id))
-            }.onFailure {
-                showRelayError(it.message ?: "Could not create this device’s identity.")
+        val code = entry(getString(R.string.manual_pair_code), false).apply {
+            isSaveEnabled = false
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            setSingleLine()
+        }
+        lateinit var pair: Button
+        pair = button(getString(R.string.manual_pair_submit), Emphasis.SECONDARY) {
+            val value = code.text.toString().trim()
+            val ip = address.text.toString().trim()
+            val number = port.text.toString().trim()
+            val locator = if (ip.isEmpty() && number.isEmpty()) null else "$ip:$number"
+            if (value.startsWith("{")) saveRelay(value, locator)
+            else {
+                val short = ManualPairingAddress.normalizeCode(value)
+                if (short == null || locator == null || ManualPairingAddress.parse(locator)?.port == null) {
+                    showRelayError(getString(R.string.manual_pair_invalid))
+                } else if (!RelayNative.available) {
+                    showRelayError(getString(R.string.manual_pair_failed))
+                } else {
+                    if (!pair.isEnabled) return@button
+                    pair.isEnabled = false
+                    relayError?.visibility = View.GONE
+                    val failureMessage = getString(R.string.manual_pair_failed)
+                    Thread({
+                        val resolved = runCatching {
+                            val seed = PhoneIdentity.seed(applicationContext)
+                            try { RelayNative.resolveShortCode(seed, locator, short) } finally { seed.fill(0) }
+                        }
+                        runOnUiThread {
+                            if (panel.isAttachedToWindow) {
+                                pair.isEnabled = true
+                                resolved.onSuccess { saveRelay(it) }.onFailure { showRelayError(failureMessage) }
+                            }
+                        }
+                    }, "munia-pair-lookup").start()
+                }
             }
-        })
+        }
+        address.setOnReceiveContentListener(arrayOf("text/*")) { _, content ->
+            val clip = content.clip
+            val pasted = if (clip.itemCount == 1) {
+                ManualPairingAddress.parse(clip.getItemAt(0).coerceToText(this).toString())
+            } else null
+            if (pasted != null) {
+                address.setText(pasted.ip)
+                address.setSelection(address.length())
+                pasted.port?.let(port::setText)
+                pasted.code?.let(code::setText)
+                relayError?.visibility = View.GONE
+            } else {
+                showRelayError(getString(R.string.manual_pair_invalid))
+            }
+            null
+        }
+        for (view in listOf(address, port, code, pair)) {
+            panel.gap(7)
+            panel.addView(view)
+        }
     }
 
     private fun pairingNetworkHint(): TextView {
@@ -1185,7 +1224,7 @@ class MainActivity : Activity() {
         val payload = try {
             RelayPairingPayload.parse(text, preferredLocator)
         } catch (error: IllegalArgumentException) {
-            showRelayError(error.message ?: "Invalid desktop pairing details.")
+            showRelayError(error.message ?: "Invalid device pairing details.")
             return
         }
         val device = payload.device
