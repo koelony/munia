@@ -123,7 +123,14 @@ async function main() {
     JSON.parse(gh([kind, 'list', '--repo', repository, '--json', 'name', ...extra])).map(item => item.name),
   )
   const repoSecrets = names('secret')
-  const signingSecrets = platform === 'android' ? names('secret', ['--env', 'release']) : repoSecrets
+  let signingSecrets = repoSecrets
+  if (platform === 'android') {
+    try {
+      signingSecrets = names('secret', ['--env', 'release'])
+    } catch {
+      throw new Error(`Cannot read signing secret names in the release environment. Create that GitHub environment if it is missing, confirm maintainer access and add ${androidSecrets.join(', ')}.`)
+    }
+  }
   for (const name of platform === 'android' ? androidSecrets : desktopSecrets) {
     if (!signingSecrets.has(name)) errors.push(`Add ${name} to ${platform === 'android' ? 'the release environment' : 'repository secrets'}.`)
   }
