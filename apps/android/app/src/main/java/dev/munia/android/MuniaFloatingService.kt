@@ -2,6 +2,7 @@ package dev.munia.android
 
 import android.accessibilityservice.AccessibilityService
 import android.animation.ValueAnimator
+import android.os.Build
 import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -9,10 +10,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
-import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.database.ContentObserver
-import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -23,6 +23,7 @@ import android.text.Spanned
 import android.text.TextUtils
 import android.view.ContextThemeWrapper
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -30,11 +31,8 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.TextView
 import kotlin.math.roundToInt
 
@@ -50,7 +48,9 @@ class MuniaFloatingService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
 
     private lateinit var windowManager: WindowManager
+    private lateinit var windows: FloatingBubbleWindows
     private lateinit var prefs: SharedPreferences
+    private val voicePrefs by lazy { VoicePreferences(this) }
     private lateinit var touchTracker: BubbleTouchTracker
 
     private var capture: Capture? = null
@@ -73,24 +73,25 @@ class MuniaFloatingService : AccessibilityService() {
     private var editableFocused = false
     private var focusedIsPassword = false
 
-    private var dockedEdge = BubbleEdge.RIGHT
-    private var dockedY = UNSET_Y
-    private var snapAnimator: ValueAnimator? = null
+    private val dockedEdge get() = voicePrefs.floatingBubbleSide
+    private var voiceMode = VoiceMode.DICTATE
+    private var targetTitle: String? = null
+    private var tucked = false
+    private var touching = false
+    private var completion = false
+    private var recordingNote: String? = null
 
-    private var overlayRoot: FrameLayout? = null
+    private var artwork: FloatingBubbleArtwork? = null
     private var compactBubble: FrameLayout? = null
     private var expandedPill: LinearLayout? = null
-    private var recordingDot: View? = null
-    private var processingSpinner: ProgressBar? = null
-    private var noticeIcon: ImageView? = null
     private var timerLabel: TextView? = null
     private var levelMeter: LevelMeter? = null
+    private var targetLabel: TextView? = null
     private var statusLabel: TextView? = null
     private var detailLabel: TextView? = null
-    private var cancelButton: TextView? = null
-    private var stopButton: View? = null
-    private var overlayParams: WindowManager.LayoutParams? = null
-    private var overlayAttached = false
+    private var actionsRow: LinearLayout? = null
+    private val overlayAttached: Boolean get() = ::windows.isInitialized && windows.contains(compactBubble)
+
     private var noticeAction = NoticeAction.DISMISS
     private var noticeDetail = ""
 
@@ -108,6 +109,31 @@ class MuniaFloatingService : AccessibilityService() {
         }
     }
 
+    private val motionObserver = object : ContentObserver(main) {
+        override fun onChange(selfChange: Boolean) {
+            artwork?.motionChanged()
+            if (!ValueAnimator.areAnimatorsEnabled()) {
+                expandedPill?.apply {
+                    animate().cancel()
+                    alpha = 1f
+                    scaleX = 1f
+                    scaleY = 1f
+                    translationX = 0f
+                }
+            }
+        }
+    }
+    private val tuckRunnable = Runnable {
+        if (overlayAttached && stateMachine.state == FloatingBubbleState.IDLE && !touching && !completion) {
+            tucked = true
+            renderOverlay()
+        }
+    }
+    private val completionRunnable = Runnable {
+        completion = false
+        if (stateMachine.isVisible && !ownKeyboard) renderOverlay()
+    }
+
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == FloatingBubbleContract.KEY_ENABLED || key == null) {
             if (!isBubbleEnabled()) {
@@ -117,8 +143,12 @@ class MuniaFloatingService : AccessibilityService() {
                 refreshFocusAndVisibility()
             }
         }
-        if (key == "appearance" || key == null) {
-            rebuildOverlayForAppearance()
+        if (key == "appearance" || key == null) rebuildOverlayForAppearance()
+        if (key in setOf(FloatingBubbleContract.KEY_SIZE, FloatingBubbleContract.KEY_SIDE, FloatingBubbleContract.KEY_HEIGHT) &&
+            overlayAttached && !touching
+        ) {
+            tucked = false
+            renderOverlay()
         }
     }
 
@@ -176,9 +206,10 @@ class MuniaFloatingService : AccessibilityService() {
         super.onServiceConnected()
         if (!BuildConfig.FLOATING_BUBBLE) return
         windowManager = getSystemService(WindowManager::class.java)
+        windows = FloatingBubbleWindows(windowManager)
         prefs = getSharedPreferences(FloatingBubbleContract.PREFS_NAME, MODE_PRIVATE)
         val slop = ViewConfiguration.get(this).scaledTouchSlop.toFloat()
-        touchTracker = BubbleTouchTracker(slop, maxOf(slop * 2, dp(32).toFloat()), ViewConfiguration.getLongPressTimeout().toLong())
+        touchTracker = BubbleTouchTracker(slop, maxOf(slop * 2, dp(38).toFloat()), BUBBLE_HOLD_MS)
         if (capture == null) capture = Capture(this)
         if (!prefsRegistered) {
             prefs.registerOnSharedPreferenceChangeListener(prefsListener)
@@ -187,6 +218,9 @@ class MuniaFloatingService : AccessibilityService() {
         if (!keyboardRegistered) {
             contentResolver.registerContentObserver(
                 Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD), false, keyboardObserver,
+            )
+            contentResolver.registerContentObserver(
+                Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, motionObserver,
             )
             keyboardRegistered = true
         }
@@ -242,8 +276,6 @@ class MuniaFloatingService : AccessibilityService() {
         main.removeCallbacks(hideRunnable)
         main.removeCallbacks(noticeDismissRunnable)
         main.removeCallbacks(tickRunnable)
-        snapAnimator?.cancel()
-        snapAnimator = null
         cancelActiveSession(resetToIdle = false)
         capture?.close()
         capture = null
@@ -255,6 +287,7 @@ class MuniaFloatingService : AccessibilityService() {
         }
         if (keyboardRegistered) {
             contentResolver.unregisterContentObserver(keyboardObserver)
+            contentResolver.unregisterContentObserver(motionObserver)
             keyboardRegistered = false
         }
         editableFocused = false
@@ -336,7 +369,7 @@ class MuniaFloatingService : AccessibilityService() {
         FloatingTextInsertion.isPasswordField(node.isPassword, node.inputType)
 
     private fun dispatchGesture(gesture: BubbleGestureOutcome) {
-        stateMachine.action(gesture, VoicePreferences(this).floatingBubbleTapMode, dockedEdge)?.let(::dispatchAction)
+        stateMachine.action(gesture, voicePrefs.floatingBubbleTapMode, dockedEdge)?.let(::dispatchAction)
     }
 
     private fun dispatchAction(action: BubbleAction): Boolean {
@@ -354,14 +387,20 @@ class MuniaFloatingService : AccessibilityService() {
             BubbleAction.CANCEL -> cancelActiveSession(resetToIdle = true)
             BubbleAction.USE_RAW -> sections?.useRawText()
             BubbleAction.MOVE_LEFT, BubbleAction.MOVE_RIGHT, BubbleAction.MOVE_UP, BubbleAction.MOVE_DOWN -> {
-                when (action) {
-                    BubbleAction.MOVE_LEFT -> dockedEdge = BubbleEdge.LEFT
-                    BubbleAction.MOVE_RIGHT -> dockedEdge = BubbleEdge.RIGHT
-                    BubbleAction.MOVE_UP -> dockedY -= dp(64)
-                    BubbleAction.MOVE_DOWN -> dockedY += dp(64)
-                    else -> Unit
+                val bounds = currentOverlayBounds()
+                val dock = BubbleGeometry.defaultPosition(bounds, dockedEdge, voicePrefs.floatingBubbleHeight)
+                val side = when (action) {
+                    BubbleAction.MOVE_LEFT -> BubbleEdge.LEFT
+                    BubbleAction.MOVE_RIGHT -> BubbleEdge.RIGHT
+                    else -> dockedEdge
                 }
-                dockedY = dockedY.coerceIn(currentOverlayBounds().minY, currentOverlayBounds().maxY)
+                val y = dock.y + when (action) {
+                    BubbleAction.MOVE_UP -> -dp(64)
+                    BubbleAction.MOVE_DOWN -> dp(64)
+                    else -> 0
+                }
+                saveDock(side, y, bounds)
+                tucked = false
                 renderOverlay()
             }
         }
@@ -418,7 +457,11 @@ class MuniaFloatingService : AccessibilityService() {
     private fun startRecordingWithForegroundService(relay: RelayDevice, mode: VoiceMode) {
         val token = ++job
         val route = DictationRoute(this, relay) { token == job }
-        val translation = if (mode == VoiceMode.TRANSLATE) TranslationTake(VoicePreferences(this).target) else null
+        val translation = if (mode == VoiceMode.TRANSLATE) TranslationTake(voicePrefs.target) else null
+        voiceMode = mode
+        targetTitle = translation?.target?.title
+        completion = false
+        main.removeCallbacks(completionRunnable)
         val origin = RelayHealth.origin(this, relay)
         RelayHealth.voiceActive(this, true)
         startingFgs = true
@@ -427,6 +470,7 @@ class MuniaFloatingService : AccessibilityService() {
         stateMachine.startRecording()
         noticeAction = NoticeAction.DISMISS
         levelMeter?.reset()
+        artwork?.setInputLevel(0f)
         timerLabel?.text = clock(0)
         detailLabel?.text = getString(R.string.voice_opening)
         renderOverlay()
@@ -457,6 +501,7 @@ class MuniaFloatingService : AccessibilityService() {
         val activeCapture = capture ?: Capture(this).also { capture = it }
         insertedAny = false
         rawReason = null
+        recordingNote = null
         gapCount = 0
         result.clear()
         val pipeline = if (translation != null) null else DictationSections(this, relay, origin, route::isCurrent, ::renderOverlay, {}) { section, outcome ->
@@ -481,7 +526,12 @@ class MuniaFloatingService : AccessibilityService() {
                     tickRunnable.run()
                 }
             },
-            { peak -> if (token == job) levelMeter?.push(peak) },
+            { peak ->
+                if (token == job) {
+                    levelMeter?.push(peak)
+                    artwork?.setInputLevel(LevelMeter.normalize(peak))
+                }
+            },
         ) { take ->
             if (token != job) return@start
             FloatingMicForegroundService.stop(this)
@@ -634,8 +684,7 @@ class MuniaFloatingService : AccessibilityService() {
         if (outcome.rawReason != null) rawReason = outcome.rawReason
         gapCount += section.gaps.size
         if (!section.last) {
-            detailLabel?.text = outcome.rawReason?.let { rawDictationNotice(this, it, inserted) }
-                ?: getString(R.string.floating_bubble_recording)
+            if (outcome.rawReason != null) recordingNote = rawDictationNotice(this, outcome.rawReason, inserted)
             statusLabel?.setText(R.string.floating_bubble_processing)
             renderOverlay()
             return
@@ -662,6 +711,9 @@ class MuniaFloatingService : AccessibilityService() {
             }
             insertedAny -> {
                 stateMachine.finishInserted()
+                completion = true
+                main.removeCallbacks(completionRunnable)
+                main.postDelayed(completionRunnable, BUBBLE_COMPLETION_MS)
                 if (noticeDetail.isNotBlank()) {
                     stateMachine.note(noticeDetail)
                     scheduleNoticeDismiss(ERROR_NOTICE_MS)
@@ -786,187 +838,96 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun ensureOverlayViews() {
-        if (overlayRoot != null) return
+        if (compactBubble != null) return
         val ui = themedContext()
         val colors = ui.brand
-
-        val root = FrameLayout(ui).apply {
-            clipChildren = false
-            clipToPadding = false
-            val pad = ui.dp(6)
-            setPadding(pad, pad, pad, pad)
-        }
-
-        val bubble = FrameLayout(ui).apply {
-            background = ui.rounded(colors.surface, 28, colors.cardEdge)
-            elevation = ui.dp(6).toFloat()
+        artwork = FloatingBubbleArtwork(ui)
+        compactBubble = FrameLayout(ui).apply {
             contentDescription = getString(R.string.floating_bubble_description)
-            isClickable = true
-            isFocusable = false
-            addView(
-                ImageView(ui).apply {
-                    setImageResource(R.drawable.desktop_munia)
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                    inaccessibleDecoration()
-                },
-                FrameLayout.LayoutParams(ui.dp(32), ui.dp(27), Gravity.CENTER),
-            )
-            addView(
-                FrameLayout(ui).apply {
-                    background = ui.rounded(colors.red, 10, colors.surface)
-                    elevation = ui.dp(2).toFloat()
-                    inaccessibleDecoration()
-                    addView(
-                        ImageView(ui).apply {
-                            setImageResource(R.drawable.ic_microphone)
-                            imageTintList = ColorStateList.valueOf(colors.white)
-                            inaccessibleDecoration()
-                        },
-                        FrameLayout.LayoutParams(ui.dp(12), ui.dp(12), Gravity.CENTER),
-                    )
-                },
-                FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.BOTTOM or Gravity.END),
-            )
             accessibilityDelegate = bubbleAccessibility
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
             setOnClickListener { dispatchGesture(BubbleGestureOutcome.TAP) }
             setOnTouchListener(bubbleTouchListener())
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                systemGestureExclusionRects = listOf(Rect(0, 0, width, height))
+            }
         }
-
-        val dot = View(ui).apply {
-            background = ui.rounded(colors.red, 5)
-            inaccessibleDecoration()
-        }
-        val spinner = ProgressBar(ui, null, android.R.attr.progressBarStyleSmall).apply {
-            isIndeterminate = true
-            indeterminateTintList = ColorStateList.valueOf(colors.slate)
-            inaccessibleDecoration()
-        }
-        val icon = ImageView(ui).apply {
-            setImageResource(R.drawable.desktop_munia)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            inaccessibleDecoration()
-        }
-        val timer = ui.label(clock(0), 14f, colors.ink, strong = true).apply {
-            setFontFeatureSettings("tnum")
+        val timer = ui.label(clock(0), 13f, colors.ink, strong = true).apply {
+            fontFeatureSettings = "tnum"
             isSingleLine = true
-            minWidth = ui.dp(34)
+            minWidth = ui.dp(32)
         }
-        val meter = LevelMeter(ui)
+        val meter = LevelMeter(ui, bars = 9)
+        val target = ui.label("", 12f, colors.soft).apply { maxLines = 2 }
         val status = ui.label("", 13f, colors.ink, strong = true).apply {
-            maxLines = 2
-            ellipsize = TextUtils.TruncateAt.END
-            maxWidth = ui.dp(200)
-        }
-        val detail = ui.label("", 12f, colors.soft).apply {
             maxLines = 3
             ellipsize = TextUtils.TruncateAt.END
-            maxWidth = ui.dp(260)
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        val cancel = ui.label(getString(R.string.floating_bubble_cancel), 13f, colors.ink, strong = true).apply {
-            gravity = Gravity.CENTER
-            isSingleLine = true
-            minHeight = ui.dp(36)
-            setPaddingRelative(ui.dp(10), ui.dp(6), ui.dp(10), ui.dp(6))
-            background = ui.rounded(colors.surface2, 16, colors.secondaryEdge)
-            contentDescription = getString(R.string.floating_bubble_cancel)
-            isClickable = true
-            setOnClickListener { dispatchAction(BubbleAction.CANCEL) }
-            setOnTouchListener(bubbleTouchListener())
-        }
-        val stop = ui.row().apply {
-            gravity = Gravity.CENTER
-            minimumHeight = ui.dp(36)
-            setPaddingRelative(ui.dp(10), ui.dp(6), ui.dp(12), ui.dp(6))
-            background = ui.rounded(colors.red, 16)
-            contentDescription = getString(R.string.floating_bubble_stop)
-            isClickable = true
-            addView(
-                ImageView(ui).apply {
-                    setImageResource(R.drawable.ic_stop)
-                    imageTintList = ColorStateList.valueOf(colors.white)
-                    inaccessibleDecoration()
-                },
-                LinearLayout.LayoutParams(ui.dp(14), ui.dp(14)).apply { marginEnd = ui.dp(5) },
-            )
-            addView(
-                ui.label(getString(R.string.floating_bubble_stop), 13f, colors.white, strong = true).apply {
-                    isSingleLine = true
-                    inaccessibleDecoration()
-                },
-                LinearLayout.LayoutParams(-2, -2),
-            )
-            setOnClickListener { dispatchAction(BubbleAction.FINISH) }
-            setOnTouchListener(bubbleTouchListener())
-        }
+        val detail = ui.label("", 12f, colors.soft).apply { maxLines = 4 }
 
-        fun action(text: String, click: () -> Unit) = ui.label(text, 14f, colors.ink, strong = true).apply {
+        fun action(text: String, click: () -> Unit) = ui.label(text, 13f, colors.slate, strong = true).apply {
             minHeight = ui.dp(MIN_TOUCH_DP)
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(ui.dp(9), ui.dp(4), ui.dp(9), ui.dp(4))
+            setPadding(ui.dp(6), 0, ui.dp(6), 0)
             setOnClickListener { click() }
         }
         val copy = action(getString(android.R.string.copy), ::copyPendingResult)
         val raw = action(getString(R.string.relay_use_raw_text)) { dispatchAction(BubbleAction.USE_RAW) }.apply {
             setOnTouchListener(bubbleTouchListener())
         }
-        val settings = action(getString(R.string.voice_open_setup), ::onNoticeTapped)
+        val settings = action(getString(R.string.voice_open_setup), ::onNoticeTapped).apply {
+            setTextColor(colors.white)
+            gravity = Gravity.CENTER
+            background = ui.rounded(colors.red, 11)
+        }
         val dismiss = action(getString(R.string.floating_bubble_dismiss), ::dismissNotice)
         copyButton = copy
         rawButton = raw
         settingsButton = settings
         dismissButton = dismiss
-        val primaryRow = ui.row().apply {
-            addView(dot, LinearLayout.LayoutParams(ui.dp(10), ui.dp(10)).apply { marginEnd = ui.dp(6) })
-            addView(spinner, LinearLayout.LayoutParams(ui.dp(18), ui.dp(18)).apply { marginEnd = ui.dp(8) })
-            addView(icon, LinearLayout.LayoutParams(ui.dp(24), ui.dp(20)).apply { marginEnd = ui.dp(8) })
-            addView(timer, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = ui.dp(8) })
-            addView(meter, LinearLayout.LayoutParams(ui.dp(60), ui.dp(22)).apply { marginEnd = ui.dp(8) })
-            addView(status, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = ui.dp(8) })
-            addView(cancel, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = ui.dp(6) })
-            addView(stop, LinearLayout.LayoutParams(-2, -2))
-        }
 
-        val pill = ui.column().apply {
-            background = ui.rounded(colors.surface, 24, colors.cardEdge)
-            elevation = ui.dp(8).toFloat()
-            setPaddingRelative(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8))
-            addView(primaryRow, LinearLayout.LayoutParams(-2, -2))
-            addView(detail, LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.dp(4) })
-            addView(ui.row().apply {
-                addView(raw)
-                addView(copy)
-                addView(settings)
-                addView(dismiss)
-            }, LinearLayout.LayoutParams(-2, -2))
+        val primaryRow = ui.row().apply {
+            addView(meter, LinearLayout.LayoutParams(ui.dp(48), ui.dp(17)).apply { marginEnd = ui.dp(8) })
+            addView(timer, LinearLayout.LayoutParams(-2, -2))
+            addView(target, LinearLayout.LayoutParams(-2, -2).apply { marginStart = ui.dp(6) })
+            addView(status, LinearLayout.LayoutParams(-2, -2))
+        }
+        val actions = ui.row().apply { addView(raw); addView(copy); addView(settings); addView(dismiss) }
+        expandedPill = ui.column().apply {
+            background = ui.rounded(colors.surface, 19, colors.cardEdge)
+            elevation = ui.dp(6).toFloat()
+            addView(primaryRow)
+            addView(detail)
+            addView(actions)
             accessibilityDelegate = bubbleAccessibility
             setOnClickListener { dispatchGesture(BubbleGestureOutcome.TAP) }
             setOnTouchListener(bubbleTouchListener())
         }
-
-        root.addView(bubble, FrameLayout.LayoutParams(ui.dp(BUBBLE_SIZE_DP), ui.dp(BUBBLE_SIZE_DP)))
-        root.addView(pill, FrameLayout.LayoutParams(-2, -2))
-
-        overlayRoot = root
-        compactBubble = bubble
-        expandedPill = pill
-        recordingDot = dot
-        processingSpinner = spinner
-        noticeIcon = icon
+        actionsRow = actions
         timerLabel = timer
         levelMeter = meter
+        targetLabel = target
         statusLabel = status
         detailLabel = detail
-        cancelButton = cancel
-        stopButton = stop
     }
 
     private fun rebuildOverlayForAppearance() {
         val wasVisible = stateMachine.isVisible && overlayAttached
+        val status = statusLabel?.text
+        val detail = detailLabel?.text
+        val timer = timerLabel?.text
         detachOverlay()
-        overlayRoot = null
+        artwork = null
         compactBubble = null
         expandedPill = null
-        if (wasVisible) renderOverlay()
+        if (wasVisible) {
+            ensureOverlayViews()
+            statusLabel?.text = status
+            detailLabel?.text = detail
+            timerLabel?.text = timer ?: clock(0)
+            renderOverlay()
+        }
     }
 
     private fun renderOverlay() {
@@ -975,268 +936,263 @@ class MuniaFloatingService : AccessibilityService() {
             return
         }
         ensureOverlayViews()
-        val ui = themedContext()
+        val bubble = checkNotNull(compactBubble)
+        val scene = checkNotNull(artwork)
+        val bounds = currentOverlayBounds()
+        val dock = BubbleGeometry.defaultPosition(bounds, dockedEdge, voicePrefs.floatingBubbleHeight)
+        val cx = dock.x + bounds.bubbleWidth / 2f
+        val cy = dock.y + bounds.bubbleHeight / 2f
+        val state = stateMachine.state
+        val pose = when {
+            state == FloatingBubbleState.ERROR -> BubblePose.ERROR
+            completion -> BubblePose.DONE
+            state == FloatingBubbleState.PROCESSING -> BubblePose.WORKING
+            state == FloatingBubbleState.RECORDING -> BubblePose.RECORDING
+            else -> BubblePose.IDLE
+        }
+        windows.place(scene, 0, 0, -1, -1, touchable = false)
+        if (!touching) scene.showAt(cx, cy, voicePrefs.floatingBubbleSize, dockedEdge, tucked)
+        scene.stage(pose, voiceMode)
+        bubble.keepScreenOn = state == FloatingBubbleState.RECORDING
+        val tuckOffset = if (tucked) (dp(voicePrefs.floatingBubbleSize) * BUBBLE_TUCK_FRACTION).roundToInt() else 0
+        windows.place(bubble, bubbleHitX(dock, bounds, tuckOffset), dock.y, bounds.bubbleWidth, bounds.bubbleHeight)
+        renderPill(bounds, cx, cy)
+        if (state == FloatingBubbleState.IDLE && !touching && !completion && !tucked) {
+            if (!main.hasCallbacks(tuckRunnable)) main.postDelayed(tuckRunnable, BUBBLE_IDLE_TUCK_MS)
+        } else main.removeCallbacks(tuckRunnable)
+    }
+
+    private fun renderPill(bounds: BubbleBounds, cx: Float, cy: Float) {
+        val pill = checkNotNull(expandedPill)
+        if (!stateMachine.isExpanded) {
+            windows.remove(pill)
+            return
+        }
+        val ui = pill.context
         val colors = ui.brand
         val state = stateMachine.state
-
-        compactBubble?.visibility = if (state == FloatingBubbleState.IDLE) View.VISIBLE else View.GONE
-        expandedPill?.apply {
-            visibility = if (stateMachine.isExpanded) View.VISIBLE else View.GONE
-            isClickable = state == FloatingBubbleState.RECORDING
-            isScreenReaderFocusable = stateMachine.isBusy
+        val recording = state == FloatingBubbleState.RECORDING
+        val working = state == FloatingBubbleState.PROCESSING
+        val copy = state == FloatingBubbleState.RESULT_PENDING
+        val error = state == FloatingBubbleState.ERROR
+        val card = error || copy || state == FloatingBubbleState.RESULT_NOTICE
+        val settings = error && noticeAction != NoticeAction.DISMISS
+        val polishing = sections?.polishing == true
+        val raw = working && polishing
+        val showDetail = when {
+            error || copy -> noticeDetail
+            recording && startingFgs -> getString(R.string.voice_opening)
+            recording && polishing -> getString(R.string.relay_polishing_section)
+            recording -> recordingNote.orEmpty()
+            else -> ""
+        }
+        val status = when {
+            error || state == FloatingBubbleState.RESULT_NOTICE -> stateMachine.statusMessage.orEmpty()
+            copy -> getString(R.string.floating_bubble_copy_ready)
+            working && polishing -> getString(R.string.relay_polishing)
+            working -> statusLabel?.text?.takeIf { it.isNotBlank() }?.toString()
+                ?: getString(R.string.floating_bubble_processing)
+            else -> ""
         }
 
-        val waitingForCopy = state == FloatingBubbleState.RESULT_PENDING
-        val actionRequired = state == FloatingBubbleState.ERROR && noticeAction != NoticeAction.DISMISS
-        val polishing = sections?.polishing == true
-        copyButton?.visibility = if (waitingForCopy) View.VISIBLE else View.GONE
-        rawButton?.visibility = if (state == FloatingBubbleState.PROCESSING && polishing) View.VISIBLE else View.GONE
+        timerLabel?.visibility = if (recording && !startingFgs) View.VISIBLE else View.GONE
+        levelMeter?.apply {
+            visibility = if (recording && !startingFgs) View.VISIBLE else View.GONE
+            setLevelColor(if (voiceMode == VoiceMode.DICTATE) colors.red else colors.slate)
+        }
+        targetLabel?.apply {
+            val title = targetTitle
+            visibility = if (recording && !startingFgs && title != null) View.VISIBLE else View.GONE
+            text = title?.let { getString(R.string.floating_bubble_target, it) }
+        }
+        statusLabel?.apply {
+            visibility = if (status.isBlank()) View.GONE else View.VISIBLE
+            if (text.toString() != status) text = status
+            setTextColor(if (error) colors.redText else colors.ink)
+        }
+        detailLabel?.apply {
+            visibility = if (showDetail.isBlank()) View.GONE else View.VISIBLE
+            text = showDetail
+        }
+        copyButton?.visibility = if (copy) View.VISIBLE else View.GONE
+        rawButton?.visibility = if (raw) View.VISIBLE else View.GONE
         settingsButton?.apply {
-            visibility = if (actionRequired) View.VISIBLE else View.GONE
+            visibility = if (settings) View.VISIBLE else View.GONE
             setText(if (noticeAction == NoticeAction.REQUEST_MIC) R.string.floating_settings_allow_mic else R.string.voice_open_setup)
         }
-        dismissButton?.visibility = if (waitingForCopy || actionRequired) View.VISIBLE else View.GONE
-        when (state) {
-            FloatingBubbleState.RECORDING -> {
-                recordingDot?.visibility = View.VISIBLE
-                processingSpinner?.visibility = View.GONE
-                noticeIcon?.visibility = View.GONE
-                timerLabel?.visibility = View.VISIBLE
-                levelMeter?.visibility = View.VISIBLE
-                statusLabel?.visibility = View.GONE
-                cancelButton?.visibility = View.VISIBLE
-                stopButton?.visibility = View.VISIBLE
-                detailLabel?.visibility = View.VISIBLE
-                detailLabel?.setTextColor(colors.soft)
-                if (polishing) detailLabel?.setText(R.string.relay_polishing_section)
-                else if (detailLabel?.text.isNullOrBlank()) detailLabel?.setText(R.string.floating_bubble_recording)
-            }
-            FloatingBubbleState.PROCESSING -> {
-                recordingDot?.visibility = View.GONE
-                processingSpinner?.visibility = View.VISIBLE
-                noticeIcon?.visibility = View.GONE
-                timerLabel?.visibility = View.GONE
-                levelMeter?.visibility = View.GONE
-                statusLabel?.visibility = View.VISIBLE
-                statusLabel?.setTextColor(colors.ink)
-                if (polishing) statusLabel?.setText(R.string.relay_polishing)
-                else if (statusLabel?.text.isNullOrBlank()) statusLabel?.setText(R.string.floating_bubble_processing)
-                cancelButton?.visibility = if (polishing) View.GONE else View.VISIBLE
-                stopButton?.visibility = View.GONE
-                detailLabel?.visibility = View.GONE
-            }
-            FloatingBubbleState.RESULT_PENDING -> {
-                recordingDot?.visibility = View.GONE
-                processingSpinner?.visibility = View.GONE
-                noticeIcon?.visibility = View.VISIBLE
-                timerLabel?.visibility = View.GONE
-                levelMeter?.visibility = View.GONE
-                statusLabel?.visibility = View.VISIBLE
-                statusLabel?.setTextColor(colors.success)
-                statusLabel?.setText(R.string.floating_bubble_copy_ready)
-                cancelButton?.visibility = View.GONE
-                stopButton?.visibility = View.GONE
-                detailLabel?.visibility = View.GONE
-            }
-            FloatingBubbleState.ERROR, FloatingBubbleState.RESULT_NOTICE -> {
-                recordingDot?.visibility = View.GONE
-                processingSpinner?.visibility = View.GONE
-                noticeIcon?.visibility = View.VISIBLE
-                timerLabel?.visibility = View.GONE
-                levelMeter?.visibility = View.GONE
-                statusLabel?.visibility = View.VISIBLE
-                statusLabel?.setTextColor(if (state == FloatingBubbleState.ERROR) colors.redText else colors.ink)
-                statusLabel?.text = stateMachine.statusMessage.orEmpty()
-                cancelButton?.visibility = View.GONE
-                stopButton?.visibility = View.GONE
-                detailLabel?.visibility = View.GONE
-            }
-            else -> Unit
-        }
-
-        if (state == FloatingBubbleState.ERROR || waitingForCopy) {
-            detailLabel?.visibility = if (noticeDetail.isBlank()) View.GONE else View.VISIBLE
-            detailLabel?.setTextColor(colors.soft)
-            detailLabel?.text = noticeDetail
-        }
-        val root = overlayRoot ?: return
-        root.keepScreenOn = state == FloatingBubbleState.RECORDING
-        val bounds = measureOverlayBounds(root)
-        val position = if (dockedY == UNSET_Y) {
-            BubbleGeometry.defaultPosition(bounds, dockedEdge, DEFAULT_VERTICAL_FRACTION).also {
-                dockedEdge = it.edge
-                dockedY = it.y
-            }
-        } else {
-            BubbleGeometry.positionForEdge(dockedEdge, dockedY, bounds)
-        }
-
-        val params = overlayParams ?: createLayoutParams(position.x, position.y).also { overlayParams = it }
-        params.x = position.x
-        params.y = position.y
-
-        if (!overlayAttached) {
-            runCatching {
-                windowManager.addView(root, params)
-                overlayAttached = true
-            }.onFailure { error ->
-                MuniaLog.i("Floating overlay addView failed (${error.javaClass.simpleName})")
-            }
-        } else {
-            updateOverlayLayout()
+        dismissButton?.visibility = if (copy || settings) View.VISIBLE else View.GONE
+        actionsRow?.visibility = if (raw || copy || settings) View.VISIBLE else View.GONE
+        pill.isClickable = recording
+        pill.isScreenReaderFocusable = stateMachine.isBusy
+        pill.minimumHeight = ui.dp(if (card) 44 else 38)
+        pill.setPadding(ui.dp(12), ui.dp(if (card) 10 else 6), ui.dp(12), ui.dp(if (card) 10 else 6))
+        val gap = dp(11) + dp(voicePrefs.floatingBubbleSize) / 2f
+        val inwardEnd = if (dockedEdge == BubbleEdge.RIGHT) cx - gap else bounds.screenWidth - cx - gap
+        val maxWidth = (inwardEnd.roundToInt() - dp(12)).coerceAtLeast(dp(48))
+        val widthLimit = if (card) minOf(maxWidth, dp(216)) else maxWidth
+        pill.measure(
+            View.MeasureSpec.makeMeasureSpec(widthLimit, if (card) View.MeasureSpec.EXACTLY else View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(bounds.screenHeight, View.MeasureSpec.AT_MOST),
+        )
+        val x = if (dockedEdge == BubbleEdge.RIGHT) cx - gap - pill.measuredWidth else cx + gap
+        val y = (cy - pill.measuredHeight / 2).roundToInt()
+            .coerceIn(bounds.safeTop, (bounds.screenHeight - bounds.safeBottom - pill.measuredHeight).coerceAtLeast(bounds.safeTop))
+        val entering = !windows.contains(pill)
+        windows.place(pill, x.roundToInt(), y, pill.measuredWidth, pill.measuredHeight)
+        if (entering && ValueAnimator.areAnimatorsEnabled()) {
+            pill.pivotX = if (dockedEdge == BubbleEdge.RIGHT) pill.measuredWidth.toFloat() else 0f
+            pill.pivotY = pill.measuredHeight / 2f
+            pill.alpha = 0f
+            pill.scaleX = .86f
+            pill.scaleY = .86f
+            pill.translationX = dockedEdge.outward * dp(16).toFloat()
+            pill.animate().alpha(1f).scaleX(1f).scaleY(1f).translationX(0f).setDuration(200).start()
         }
     }
 
     private fun hideOverlay(force: Boolean) {
-        if (stateMachine.hide(force = force) || (force && overlayAttached)) {
-            main.removeCallbacks(noticeDismissRunnable)
-            noticeAction = NoticeAction.DISMISS
+        if (!stateMachine.hide(force = force) && !force) return
+        main.removeCallbacks(noticeDismissRunnable)
+        noticeAction = NoticeAction.DISMISS
+        if (force) {
             detachOverlay()
+            return
+        }
+        clearOverlayControls()
+        artwork?.hide { windows.remove(artwork) }
+    }
+
+    private fun clearOverlayControls() {
+        main.removeCallbacks(tuckRunnable)
+        main.removeCallbacks(completionRunnable)
+        tucked = false
+        completion = false
+        touching = false
+        if (::touchTracker.isInitialized) touchTracker.cancel()
+        if (::windows.isInitialized) {
+            windows.remove(compactBubble)
+            expandedPill?.animate()?.cancel()
+            windows.remove(expandedPill)
         }
     }
 
     private fun detachOverlay() {
-        snapAnimator?.cancel()
-        snapAnimator = null
-        val root = overlayRoot
-        if (overlayAttached && root != null) {
-            runCatching { windowManager.removeViewImmediate(root) }
-                .onFailure { runCatching { windowManager.removeView(root) } }
-        }
-        overlayAttached = false
-    }
-
-    private fun createLayoutParams(x: Int, y: Int): WindowManager.LayoutParams =
-        WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            this.x = x
-            this.y = y
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-        }
-
-    private fun measureOverlayBounds(root: View): BubbleBounds {
-        val metrics = windowManager.currentWindowMetrics
-        val screen = metrics.bounds
-        val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
-            WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
-        )
-        val margin = dp(EDGE_MARGIN_DP)
-        val maxWidth = (screen.width() - margin * 2).coerceAtLeast(dp(BUBBLE_SIZE_DP))
-        root.measure(
-            View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
-            View.MeasureSpec.makeMeasureSpec(screen.height(), View.MeasureSpec.AT_MOST),
-        )
-        val width = root.measuredWidth.coerceAtLeast(dp(BUBBLE_SIZE_DP))
-        val height = root.measuredHeight.coerceAtLeast(dp(BUBBLE_SIZE_DP))
-        return BubbleBounds(
-            screenWidth = screen.width(),
-            screenHeight = screen.height(),
-            bubbleWidth = width,
-            bubbleHeight = height,
-            horizontalMargin = margin,
-            safeTop = insets.top + margin,
-            safeBottom = insets.bottom + margin,
-        )
+        clearOverlayControls()
+        artwork?.dispose()
+        if (::windows.isInitialized) windows.remove(artwork)
     }
 
     private fun currentOverlayBounds(): BubbleBounds {
-        val root = overlayRoot ?: return BubbleBounds(0, 0, 0, 0)
         val metrics = windowManager.currentWindowMetrics
-        val screen = metrics.bounds
-        val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
+        val bars = metrics.windowInsets.getInsetsIgnoringVisibility(
             WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
         )
-        val margin = dp(EDGE_MARGIN_DP)
-        val width = root.width.takeIf { it > 0 } ?: root.measuredWidth.coerceAtLeast(dp(BUBBLE_SIZE_DP))
-        val height = root.height.takeIf { it > 0 } ?: root.measuredHeight.coerceAtLeast(dp(BUBBLE_SIZE_DP))
-        return BubbleBounds(
-            screenWidth = screen.width(),
-            screenHeight = screen.height(),
-            bubbleWidth = width,
-            bubbleHeight = height,
-            horizontalMargin = margin,
-            safeTop = insets.top + margin,
-            safeBottom = insets.bottom + margin,
+        val gestures = metrics.windowInsets.getInsets(
+            WindowInsets.Type.systemGestures() or WindowInsets.Type.mandatorySystemGestures(),
         )
+        val ime = metrics.windowInsets.getInsets(WindowInsets.Type.ime())
+        val screen = metrics.bounds
+        val touch = dp(bubbleTouchDp(voicePrefs.floatingBubbleSize))
+        val margin = dp(12)
+        val tuck = (dp(voicePrefs.floatingBubbleSize) * BUBBLE_TUCK_FRACTION).roundToInt()
+        return BubbleBounds(screen.width(), screen.height(), touch, touch, margin,
+            safeTop = bars.top + margin, safeBottom = maxOf(bars.bottom, ime.bottom) + margin,
+            safeLeft = bubbleEdgeInset(bars.left, gestures.left, margin, tuck, dp(2)),
+            safeRight = bubbleEdgeInset(bars.right, gestures.right, margin, tuck, dp(2)))
     }
 
-    private fun updateOverlayLayout() {
-        val root = overlayRoot ?: return
-        val params = overlayParams ?: return
-        if (!overlayAttached) return
-        runCatching { windowManager.updateViewLayout(root, params) }
+    private fun saveDock(edge: BubbleEdge, y: Int, bounds: BubbleBounds) {
+        val span = (bounds.maxY - bounds.minY).coerceAtLeast(1)
+        voicePrefs.saveFloatingBubbleDock(edge, (y - bounds.minY).toFloat() / span)
     }
 
     private fun redockOverlay() {
-        if (!overlayAttached || touchTracker.dragging) return
-        val root = overlayRoot ?: return
-        val params = overlayParams ?: return
-        val bounds = measureOverlayBounds(root)
-        val position = BubbleGeometry.positionForEdge(dockedEdge, dockedY, bounds)
-        if (params.x != position.x || params.y != position.y) {
-            params.x = position.x
-            params.y = position.y
-            updateOverlayLayout()
-        }
+        if (overlayAttached && !touching) renderOverlay()
     }
 
     private fun bubbleTouchListener(): View.OnTouchListener {
         var initialState = FloatingBubbleState.HIDDEN
+        var dragPosition: Pair<Int, Int>? = null
+        var previousPick = BubbleGestureOutcome.NONE
+        val lift = Runnable {
+            if (touching && stateMachine.state == initialState && touchTracker.liftIfHeld(SystemClock.uptimeMillis())) {
+                artwork?.lift()
+                compactBubble?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            }
+        }
         return View.OnTouchListener { view, event ->
-            val params = overlayParams ?: return@OnTouchListener false
+            if (!overlayAttached) return@OnTouchListener false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    snapAnimator?.cancel()
                     initialState = stateMachine.state
-                    touchTracker.onDown(event.rawX, event.rawY, params.x, params.y, event.eventTime,
+                    dragPosition = null
+                    previousPick = BubbleGestureOutcome.NONE
+                    val bounds = currentOverlayBounds()
+                    val dock = BubbleGeometry.defaultPosition(bounds, dockedEdge, voicePrefs.floatingBubbleHeight)
+                    tucked = false
+                    renderOverlay()
+                    touching = true
+                    main.removeCallbacks(tuckRunnable)
+                    touchTracker.onDown(event.rawX, event.rawY, dock.x, dock.y, event.eventTime,
                         canDrag = initialState == FloatingBubbleState.IDLE)
-                    view.animate().scaleX(0.95f).scaleY(0.95f).setDuration(80).start()
+                    artwork?.pressed()
+                    if (initialState == FloatingBubbleState.IDLE) main.postDelayed(lift, BUBBLE_HOLD_MS)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (stateMachine.state == initialState) {
-                        touchTracker.onMove(event.rawX, event.rawY, event.eventTime, currentOverlayBounds())?.let { (x, y) ->
-                            params.x = x
-                            params.y = y
-                            updateOverlayLayout()
+                    if (stateMachine.state == initialState &&
+                        (initialState == FloatingBubbleState.IDLE || stateMachine.isBusy)
+                    ) {
+                        val bounds = currentOverlayBounds()
+                        val moving = touchTracker.onMove(event.rawX, event.rawY, event.eventTime, bounds)
+                        if (moving != null) {
+                            if (dragPosition == null) artwork?.lift()
+                            dragPosition = moving
+                            artwork?.dragTo(moving.first + bounds.bubbleWidth / 2f, moving.second + bounds.bubbleHeight / 2f)
+                        } else {
+                            val direction = touchTracker.selection(event.rawX, event.rawY)
+                            val selected = stateMachine.action(direction, voicePrefs.floatingBubbleTapMode, dockedEdge)
+                            val pick = direction.takeIf { selected != null } ?: BubbleGestureOutcome.NONE
+                            if (pick != previousPick && selected != null) {
+                                view.performHapticFeedback(if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_TICK
+                                    else HapticFeedbackConstants.CLOCK_TICK)
+                            }
+                            previousPick = pick
+                            val (dx, dy) = touchTracker.offset(event.rawX, event.rawY)
+                            val idle = initialState == FloatingBubbleState.IDLE
+                            artwork?.gesture(bubbleResistedOffset(dx, dy, resources.displayMetrics.density, dockedEdge, idle),
+                                touchTracker.revealHints(event.rawX, event.rawY), idle, selected, direction)
                         }
                     }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    view.animate().scaleX(1f).scaleY(1f).setDuration(80).start()
+                    main.removeCallbacks(lift)
+                    touching = false
+                    artwork?.release()
                     val gesture = touchTracker.onUp(event.rawX, event.rawY, event.eventTime)
                     if (stateMachine.state == initialState) when (gesture) {
                         BubbleGestureOutcome.TAP -> view.performClick()
-                        BubbleGestureOutcome.DRAG -> settlePosition(params)
+                        BubbleGestureOutcome.DRAG -> dragPosition?.let { (x, y) ->
+                            val bounds = currentOverlayBounds()
+                            saveDock(BubbleGeometry.snapToNearestEdge(x, y, bounds).edge, y, bounds)
+                        }
                         else -> dispatchGesture(gesture)
                     }
+                    if (overlayAttached && stateMachine.state == FloatingBubbleState.IDLE) renderOverlay()
                     true
                 }
                 MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
-                    view.animate().scaleX(1f).scaleY(1f).setDuration(80).start()
-                    if (touchTracker.dragging) settlePosition(params)
+                    main.removeCallbacks(lift)
+                    touching = false
                     touchTracker.cancel()
+                    artwork?.release()
+                    if (overlayAttached && stateMachine.state == FloatingBubbleState.IDLE) renderOverlay()
                     true
                 }
                 else -> true
             }
         }
-    }
-
-    private fun settlePosition(params: WindowManager.LayoutParams) {
-        val snapped = BubbleGeometry.snapToNearestEdge(params.x, params.y, currentOverlayBounds())
-        dockedEdge = snapped.edge
-        dockedY = snapped.y
-        animateSnapTo(snapped.x, snapped.y)
     }
 
     private val bubbleAccessibility = object : View.AccessibilityDelegate() {
@@ -1271,34 +1227,10 @@ class MuniaFloatingService : AccessibilityService() {
         BubbleAction.MOVE_DOWN -> R.id.bubble_move_down to R.string.floating_bubble_move_down
     }
 
-    private fun animateSnapTo(targetX: Int, targetY: Int) {
-        val params = overlayParams ?: return
-        val startX = params.x
-        val startY = params.y
-        if (startX == targetX && startY == targetY) return
-        snapAnimator?.cancel()
-        snapAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = SNAP_ANIMATION_MS
-            interpolator = DecelerateInterpolator()
-            addUpdateListener { anim ->
-                val f = anim.animatedValue as Float
-                params.x = (startX + (targetX - startX) * f).roundToInt()
-                params.y = (startY + (targetY - startY) * f).roundToInt()
-                updateOverlayLayout()
-            }
-            start()
-        }
-    }
-
     companion object {
         private const val TAP_CHECK_GRACE_MS = 150L
-        private const val BUBBLE_SIZE_DP = 56
-        private const val EDGE_MARGIN_DP = 10
-        private const val DEFAULT_VERTICAL_FRACTION = 0.42f
-        private const val UNSET_Y = -1
         private const val HIDE_DEBOUNCE_MS = 350L
         private const val ERROR_NOTICE_MS = 3_500L
-        private const val SNAP_ANIMATION_MS = 180L
         private val TRACKED_EVENT_TYPES = setOf(
             AccessibilityEvent.TYPE_VIEW_FOCUSED,
             AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED,

@@ -146,6 +146,7 @@ kotlin {
 }
 
 dependencies {
+    implementation("androidx.dynamicanimation:dynamicanimation:1.1.0")
     debugImplementation("androidx.credentials:credentials:1.5.0")
     debugImplementation("androidx.credentials:credentials-play-services-auth:1.5.0")
     debugImplementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")

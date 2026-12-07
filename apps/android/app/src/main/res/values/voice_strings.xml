@@ -63,6 +63,8 @@
         <item quantity="one">Couldn’t transcribe one part of the recording.</item>
         <item quantity="other">Couldn’t transcribe %d parts of the recording.</item>
     </plurals>
+    <string name="floating_bubble_target">to %1$s</string>
+    <string name="floating_bubble_hint_settings">Settings</string>
     <string name="floating_bubble_dictate">Dictate</string>
     <string name="floating_bubble_translate">Translate</string>
     <string name="floating_bubble_translating">Translating to %1$s…</string>
