@@ -1,6 +1,9 @@
 package dev.munia.android
 
+import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.hypot
+import kotlin.math.sign
 import kotlin.math.roundToInt
 
 /**
@@ -21,7 +24,9 @@ internal enum class FloatingBubbleState {
  */
 internal enum class BubbleEdge {
     LEFT,
-    RIGHT,
+    RIGHT;
+
+    val outward: Int get() = if (this == RIGHT) 1 else -1
 }
 
 /**
@@ -35,9 +40,11 @@ internal data class BubbleBounds(
     val horizontalMargin: Int = 0,
     val safeTop: Int = 0,
     val safeBottom: Int = 0,
+    val safeLeft: Int = 0,
+    val safeRight: Int = 0,
 ) {
-    val minX: Int get() = horizontalMargin.coerceAtLeast(0)
-    val maxX: Int get() = (screenWidth - bubbleWidth - horizontalMargin).coerceAtLeast(minX)
+    val minX: Int get() = (horizontalMargin + safeLeft).coerceAtLeast(0)
+    val maxX: Int get() = (screenWidth - bubbleWidth - horizontalMargin - safeRight).coerceAtLeast(minX)
     val minY: Int get() = safeTop.coerceAtLeast(0)
     val maxY: Int get() = (screenHeight - bubbleHeight - safeBottom).coerceAtLeast(minY)
 }
@@ -50,6 +57,39 @@ internal data class BubblePosition(
     val y: Int,
     val edge: BubbleEdge,
 )
+
+internal const val BUBBLE_SIZE_MIN_DP = 38
+internal const val BUBBLE_SIZE_MAX_DP = 64
+internal const val BUBBLE_SIZE_DEFAULT_DP = 46
+internal const val BUBBLE_IDLE_TUCK_MS = 3_500L
+internal const val BUBBLE_COMPLETION_MS = 1_100L
+internal const val BUBBLE_HOLD_MS = 380L
+internal const val BUBBLE_DEFAULT_HEIGHT = .42f
+
+internal enum class BubblePose { IDLE, RECORDING, WORKING, DONE, ERROR }
+internal data class BubbleOffset(val x: Float, val y: Float)
+
+internal fun bubbleSize(size: Int): Int = size.coerceIn(BUBBLE_SIZE_MIN_DP, BUBBLE_SIZE_MAX_DP)
+internal fun bubbleTouchDp(size: Int): Int = maxOf(48, bubbleSize(size))
+
+internal const val BUBBLE_TUCK_FRACTION = .28f
+
+/** Keep the hit box outside the Back strip even after shifting toward the edge. */
+internal fun bubbleEdgeInset(barInset: Int, gestureInset: Int, edgeMargin: Int, tuck: Int, clearance: Int): Int {
+    val protected = maxOf(barInset, if (gestureInset > 0) gestureInset + clearance else 0)
+    return if (protected == 0) 0 else (protected + tuck - edgeMargin).coerceAtLeast(0)
+}
+
+internal fun bubbleHitX(dock: BubblePosition, bounds: BubbleBounds, tuck: Int): Int =
+    (dock.x + dock.edge.outward * tuck).coerceIn(0, (bounds.screenWidth - bounds.bubbleWidth).coerceAtLeast(0))
+
+internal fun bubbleResistedOffset(dx: Float, dy: Float, density: Float, edge: BubbleEdge, idle: Boolean): BubbleOffset {
+    val limit = 46f * density
+    fun resist(value: Float) = sign(value) * limit * (1f - exp(-abs(value) / limit))
+    val vertical = abs(dy) >= maxOf(0f, -dx * edge.outward)
+    return BubbleOffset(resist(dx) * if (vertical || !idle) .25f else 1f,
+        resist(dy) * if (vertical) 1f else .25f)
+}
 
 internal enum class BubbleGestureOutcome { NONE, TAP, UP, DOWN, LEFT, RIGHT, DRAG }
 
@@ -70,6 +110,9 @@ internal object FloatingBubbleContract {
 
     /** Default value for [KEY_ENABLED] when unset. */
     const val DEFAULT_ENABLED = false
+    const val KEY_SIZE = "floating_bubble_size"
+    const val KEY_SIDE = "floating_bubble_side"
+    const val KEY_HEIGHT = "floating_bubble_height"
 
     /** Fully qualified class name of the AccessibilityService registered in AndroidManifest.xml. */
     const val SERVICE_CLASS_NAME = "dev.munia.android.MuniaFloatingService"
@@ -309,12 +352,23 @@ internal class BubbleTouchTracker(
         active = true
     }
 
+    fun liftIfHeld(time: Long): Boolean {
+        if (!active || !canDrag || moved || dragging || time - downAt < longPressMs) return false
+        dragging = true
+        return true
+    }
+
+    fun offset(rawX: Float, rawY: Float) = BubbleOffset(rawX - downRawX, rawY - downRawY)
+    fun revealHints(rawX: Float, rawY: Float): Boolean {
+        val (dx, dy) = offset(rawX, rawY)
+        return active && !dragging && (moved || exceedsTouchSlop(dx, dy, touchSlop))
+    }
+
     fun onMove(rawX: Float, rawY: Float, time: Long, bounds: BubbleBounds): Pair<Int, Int>? {
         if (!active) return null
-        val dx = rawX - downRawX
-        val dy = rawY - downRawY
+        val (dx, dy) = offset(rawX, rawY)
         if (!moved && exceedsTouchSlop(dx, dy, touchSlop)) {
-            dragging = canDrag && time - downAt >= longPressMs
+            liftIfHeld(time)
             moved = true
         }
         if (!dragging) return null
@@ -325,18 +379,24 @@ internal class BubbleTouchTracker(
         )
     }
 
+    fun selection(rawX: Float, rawY: Float): BubbleGestureOutcome {
+        val (dx, dy) = offset(rawX, rawY)
+        return when {
+            abs(dx) >= swipeDistance && abs(dx) > abs(dy) ->
+                if (dx > 0) BubbleGestureOutcome.RIGHT else BubbleGestureOutcome.LEFT
+            abs(dy) >= swipeDistance ->
+                if (dy > 0) BubbleGestureOutcome.DOWN else BubbleGestureOutcome.UP
+            else -> BubbleGestureOutcome.NONE
+        }
+    }
+
     fun onUp(rawX: Float, rawY: Float, time: Long): BubbleGestureOutcome {
-        val dx = rawX - downRawX
-        val dy = rawY - downRawY
+        val (dx, dy) = offset(rawX, rawY)
         val outcome = when {
             !active -> BubbleGestureOutcome.NONE
             dragging -> BubbleGestureOutcome.DRAG
             !moved && !exceedsTouchSlop(dx, dy, touchSlop) && time - downAt < longPressMs -> BubbleGestureOutcome.TAP
-            kotlin.math.abs(dx) >= swipeDistance && kotlin.math.abs(dx) > kotlin.math.abs(dy) ->
-                if (dx > 0) BubbleGestureOutcome.RIGHT else BubbleGestureOutcome.LEFT
-            kotlin.math.abs(dy) >= swipeDistance ->
-                if (dy > 0) BubbleGestureOutcome.DOWN else BubbleGestureOutcome.UP
-            else -> BubbleGestureOutcome.NONE
+            else -> selection(rawX, rawY)
         }
         cancel()
         return outcome
