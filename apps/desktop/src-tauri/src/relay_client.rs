@@ -29,8 +29,9 @@ use tokio::sync::Mutex;
 
 use crate::{
     credentials::{CredentialSecretReader, SystemCredentialVault},
+    relay_models::{self, Capabilities, Failure, Reply, SearchReply, TextReply},
     relay_wav::{canonical_pcm, read_identity, MAX_PCM_BYTES, SAMPLE_RATE},
-    storage::{ConfigManager, SpeechPreset, RELAY_SPEECH_PRESET_ID},
+    storage::{ConfigManager, SpeechPreset},
     stt::whisper_compat::WhisperCompatProvider,
     timing::UploadProbe,
 };
@@ -244,7 +245,7 @@ impl RelayClient {
         let key = account_key(&self.data_dir)?;
         let client_id = key.public();
         let active = config.active_speech_preset();
-        let using_for_speech = active.id == RELAY_SPEECH_PRESET_ID && active.is_relay();
+        let using_for_speech = active.is_relay() && active.base_url != LOCAL_RELAY;
         let speech_verified = using_for_speech
             && active.verified_at.is_some()
             && settings
@@ -975,6 +976,160 @@ async fn connect_saved_preset(
     .await
 }
 
+pub(crate) const UPDATE_HOST: &str = "Update Munia on the host to use its AI or Search.";
+pub(crate) const HOST_BUSY: &str = "The host is busy. Try again.";
+const MODEL_UNAVAILABLE: &str = "Couldn't reach the host's models. Try again.";
+
+async fn model_request<T: serde::de::DeserializeOwned>(
+    preset: &SpeechPreset,
+    payload: Value,
+    timeout: Duration,
+) -> Result<T, String> {
+    let dir = data_dir().map_err(|_| MODEL_UNAVAILABLE)?;
+    let host_id = parse_endpoint_id(&preset.model).map_err(|_| MODEL_UNAVAILABLE)?;
+    let settings =
+        ClientSettings::load(&dir.join(CLIENT_SETTINGS_FILE)).map_err(|_| MODEL_UNAVAILABLE)?;
+    let payload = serde_json::to_vec(&payload).map_err(|_| MODEL_UNAVAILABLE)?;
+    if payload.len() > relay_models::JSON_BYTES {
+        return Err("The request is too large for a paired device.".into());
+    }
+    let (node, mut session, _) = connect_saved_preset(&dir, host_id, &preset.base_url, &settings)
+        .await
+        .map_err(|_| MODEL_UNAVAILABLE)?;
+    let response = tokio::time::timeout(timeout, session.request(&payload)).await;
+    drop(session);
+    node.close().await;
+    let response = match response {
+        Ok(Ok(response)) if response.len() <= relay_models::JSON_BYTES => response,
+        Ok(Err(RelayError::HandlerFailed)) => return Err(UPDATE_HOST.into()),
+        Err(_) => return Err("The host took too long to respond.".into()),
+        _ => return Err(MODEL_UNAVAILABLE.into()),
+    };
+    match serde_json::from_slice::<Reply<T>>(&response).map_err(|_| MODEL_UNAVAILABLE)? {
+        Reply::Success(value) => Ok(value),
+        Reply::Failure { error } => Err(match error {
+            Failure::NotConfigured => "This model isn't set up on the host.",
+            Failure::Busy => HOST_BUSY,
+            Failure::Timeout => "The host took too long to respond.",
+            Failure::Failed => "The host couldn't complete the model request.",
+        }
+        .into()),
+    }
+}
+
+pub(crate) async fn chat_for_preset(
+    preset: &SpeechPreset,
+    messages: Vec<Value>,
+) -> Result<String, String> {
+    let checked: Vec<relay_models::Message> =
+        serde_json::from_value(Value::Array(messages.clone()))
+            .map_err(|_| "This request cannot run on a paired device.")?;
+    if !relay_models::valid_messages(&checked) {
+        return Err("This request is too large for a paired device.".into());
+    }
+    let reply: TextReply = model_request(
+        preset,
+        json!({ "v": 1, "kind": "chat", "messages": messages }),
+        relay_models::CHAT_TIMEOUT + Duration::from_secs(3),
+    )
+    .await?;
+    if reply.text.trim().is_empty() || reply.text.len() > relay_models::TEXT_BYTES {
+        return Err(MODEL_UNAVAILABLE.into());
+    }
+    Ok(reply.text)
+}
+
+pub(crate) async fn polish_for_preset(
+    preset: &SpeechPreset,
+    req: &crate::llm::PolishRequest,
+) -> Result<crate::llm::PolishResponse, crate::error::AppError> {
+    let text = chat_for_preset(preset, crate::llm::openai::polish_messages(req))
+        .await
+        .map_err(crate::error::AppError::Config)?;
+    use crate::llm::prompt;
+    let text = prompt::plain_spaces(&text);
+    let has_selection = req
+        .selected_text
+        .as_ref()
+        .is_some_and(|text| !text.trim().is_empty());
+    let polished_text = if prompt::final_period_rule_applies(req.voice_intent.kind, has_selection) {
+        prompt::clean_dictation_output(&text, &req.raw_text, req.context.family)
+    } else {
+        text
+    };
+    Ok(crate::llm::PolishResponse { polished_text })
+}
+
+pub(crate) async fn search_for_preset(
+    preset: &SpeechPreset,
+    query: &str,
+    focus: crate::web_search::SearchFocus,
+    language: Option<&str>,
+) -> Result<crate::web_search::SearchOutcome, String> {
+    if query.trim().is_empty() || query.len() > relay_models::QUERY_BYTES {
+        return Err("This search query is too large for a paired device.".into());
+    }
+    let started = Instant::now();
+    let reply: SearchReply = model_request(
+        preset,
+        json!({ "v": 1, "kind": "search", "query": query, "focus": relay_models::Focus::from(focus), "language": language }),
+        relay_models::SEARCH_TIMEOUT + Duration::from_secs(3),
+    ).await?;
+    let results = reply
+        .results
+        .into_iter()
+        .filter(|row| {
+            crate::web_search::is_openable_link(&row.url)
+                && row.url.len() <= 2048
+                && row.title.chars().count() <= crate::web_search::MAX_TITLE_CHARS
+                && row.snippet.chars().count() <= crate::web_search::MAX_SNIPPET_CHARS
+        })
+        .take(crate::web_search::MAX_RESULTS)
+        .collect();
+    Ok(crate::web_search::SearchOutcome {
+        results,
+        elapsed: started.elapsed(),
+    })
+}
+
+#[derive(Serialize)]
+pub(crate) struct CapabilitiesView {
+    #[serde(flatten)]
+    models: Capabilities,
+    legacy: bool,
+}
+
+#[tauri::command]
+pub(crate) async fn relay_client_capabilities(
+    config: tauri::State<'_, ConfigManager>,
+) -> Result<CapabilitiesView, String> {
+    let cfg = config.load().await.map_err(|_| MODEL_UNAVAILABLE)?;
+    let preset = cfg.active_speech_preset();
+    if !preset.is_relay() {
+        return Err(MODEL_UNAVAILABLE.into());
+    }
+    // Old hosts still provide Speech and the original Translate request.
+    match model_request(
+        preset,
+        json!({ "v": 1, "kind": "capabilities" }),
+        Duration::from_secs(5),
+    )
+    .await
+    {
+        Err(error) if error == UPDATE_HOST => Ok(CapabilitiesView {
+            models: Capabilities {
+                speech: Some("Speech".into()),
+                ..Capabilities::default()
+            },
+            legacy: true,
+        }),
+        result => result.map(|models| CapabilitiesView {
+            models,
+            legacy: false,
+        }),
+    }
+}
+
 fn transient_grant_read(error: &anyhow::Error) -> bool {
     if error.is::<tokio::time::error::Elapsed>() {
         return true;
@@ -1184,15 +1339,31 @@ pub async fn relay_client_pair_local(
         let offer: ManualPairingCode = if code.trim_start().starts_with('{') {
             serde_json::from_str(code.trim()).context("Invalid pairing code")?
         } else {
-            let short = koel_connect::short_pairing::Code::parse(&code).context("Invalid pairing code")?;
-            let address: SocketAddr = locator.take().context("Enter the device IP and port")?.parse().context("Invalid device address")?;
-            ensure!(koel_connect::short_pairing::private_locator(address), "Pairing requires a Wi-Fi or Tailscale address");
-            let offer = koel_connect::short_pairing::resolve(&short, address, key.clone()).await
-                .map_err(|_| anyhow!("Could not connect. Check the device address and current pairing code."))?;
+            let short =
+                koel_connect::short_pairing::Code::parse(&code).context("Invalid pairing code")?;
+            let address: SocketAddr = locator
+                .take()
+                .context("Enter the device IP and port")?
+                .parse()
+                .context("Invalid device address")?;
+            ensure!(
+                koel_connect::short_pairing::private_locator(address),
+                "Pairing requires a Wi-Fi or Tailscale address"
+            );
+            let offer = koel_connect::short_pairing::resolve(&short, address, key.clone())
+                .await
+                .map_err(|_| {
+                    anyhow!("Could not connect. Check the device address and current pairing code.")
+                })?;
             ManualPairingCode {
-                version: 2, transport: "lan".into(), locator: SocketAddr::new(address.ip(), offer.port),
-                extra_locators: Vec::new(), host_endpoint_id: offer.host.to_string(),
-                pairing_token: Some(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(offer.token)),
+                version: 2,
+                transport: "lan".into(),
+                locator: SocketAddr::new(address.ip(), offer.port),
+                extra_locators: Vec::new(),
+                host_endpoint_id: offer.host.to_string(),
+                pairing_token: Some(
+                    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(offer.token),
+                ),
                 host_name: Some(offer.name),
             }
         };

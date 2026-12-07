@@ -28,6 +28,8 @@ pub mod recording_deadline;
 pub mod relay_client;
 #[cfg(feature = "relay-dev")]
 mod relay_host;
+#[cfg(feature = "relay-dev")]
+mod relay_models;
 #[cfg(feature = "relay-poc")]
 pub mod relay_wav;
 pub mod rename_migration;
@@ -1980,6 +1982,8 @@ pub fn run() {
             relay_host::decide_relay_pairing,
             #[cfg(feature = "relay-dev")]
             relay_client::relay_client_status,
+            #[cfg(feature = "relay-dev")]
+            relay_client::relay_client_capabilities,
             #[cfg(feature = "relay-dev")]
             relay_client::relay_client_register,
             #[cfg(feature = "relay-dev")]

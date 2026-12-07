@@ -27,6 +27,7 @@ use tokio::sync::Mutex;
 
 use crate::{
     credentials::{resolve_stt_config_secret, SystemCredentialVault},
+    relay_models::{self, Capabilities, Failure, ModelBudget, TextReply},
     relay_wav::{canonical_pcm, read_identity, SAMPLE_RATE},
     storage::{AppConfig, ConfigManager, SpeechPreset, SpeechProviderKind},
     stt::{
@@ -118,6 +119,8 @@ pub struct Status {
     allow_tailscale: bool,
     error: Option<String>,
     bind: Option<SocketAddr>,
+    suggested_bind: Option<SocketAddr>,
+    models: Option<Capabilities>,
     approved_devices: Vec<ApprovedDevice>,
     pairing_config: Option<String>,
     pairing_expires_in_ms: Option<u64>,
@@ -163,6 +166,8 @@ struct Runtime {
     settings: Settings,
     tailscale: tokio::sync::watch::Sender<Option<Tailnet>>,
     admitted: ApprovedClients,
+    models: Arc<ModelBudget>,
+    model_config: Option<AppConfig>,
     pairing: Arc<pairing::Pairing>,
     short_listener: Option<(Code, Listener)>,
     readable: bool,
@@ -241,9 +246,17 @@ impl Runtime {
             allow_tailscale: self.tailnet().is_some(),
             error: self.error.clone(),
             bind: self.settings.bind,
+            suggested_bind: suggested_lan_socket(self.settings.bind),
+            models: self.model_config.as_ref().map(Capabilities::from_config),
             approved_devices,
-            short_code: pairing_config.as_ref().and(self.short_listener.as_ref()).map(|(code, _)| code.grouped()),
-            short_port: pairing_config.as_ref().and(self.short_listener.as_ref()).map(|(_, listener)| listener.port),
+            short_code: pairing_config
+                .as_ref()
+                .and(self.short_listener.as_ref())
+                .map(|(code, _)| code.grouped()),
+            short_port: pairing_config
+                .as_ref()
+                .and(self.short_listener.as_ref())
+                .map(|(_, listener)| listener.port),
             pairing_config,
             pairing_expires_in_ms,
             pairing_expired: self.host.is_some() && self.pairing.has_expired_offer(),
@@ -259,18 +272,31 @@ impl Runtime {
 
     async fn generate_offer(&mut self) -> Result<()> {
         self.stop_offer().await;
-        let host = self.host.as_ref().context("Start hosting before pairing")?.addr().id;
+        let host = self
+            .host
+            .as_ref()
+            .context("Start hosting before pairing")?
+            .addr()
+            .id;
         let main = self.settings.bind.context("Choose a device address")?;
         let mut bind = listener_address(main, self.tailnet().is_some())?;
         bind.set_port(0);
         let code = Code::generate();
         let pairing = self.pairing.clone();
         self.pairing.refresh();
-        let (generation, deadline) = pairing.current_token().context("Could not generate a pairing code")?;
+        let (generation, deadline) = pairing
+            .current_token()
+            .context("Could not generate a pairing code")?;
         let listener = Listener::bind(&code, bind, deadline, move || {
             let (token, _) = pairing.current_token()?;
-            (token == generation).then(|| Offer { host, port: main.port(), token, name: pairing.host_name.clone() })
-        }).await;
+            (token == generation).then(|| Offer {
+                host,
+                port: main.port(),
+                token,
+                name: pairing.host_name.clone(),
+            })
+        })
+        .await;
         match listener {
             Ok(listener) => self.short_listener = Some((code, listener)),
             Err(error) => {
@@ -283,6 +309,7 @@ impl Runtime {
 
     async fn stop(&mut self) -> Result<()> {
         self.stop_offer().await;
+        self.model_config = None;
         #[cfg(debug_assertions)]
         if let Some(cloud) = self.cloud.take() {
             cloud.shutdown().await?;
@@ -303,6 +330,7 @@ impl Runtime {
             self.tailscale.subscribe(),
             config,
             self.admitted.clone(),
+            self.models.clone(),
             self.pairing.clone(),
             #[cfg(debug_assertions)]
             self.last_path.clone(),
@@ -314,6 +342,7 @@ impl Runtime {
         {
             Ok(host) => {
                 self.host = Some(host);
+                self.model_config = Some(config.clone());
                 self.error = None;
             }
             Err(error) => self.error = Some(error.to_string()),
@@ -324,6 +353,7 @@ impl Runtime {
 pub struct RelayHost {
     data_dir: PathBuf,
     settings_file: PathBuf,
+    pub(crate) config_transition: Mutex<()>,
     #[cfg(debug_assertions)]
     account_lock: Mutex<()>,
     runtime: Mutex<Runtime>,
@@ -339,12 +369,15 @@ impl RelayHost {
         Self {
             data_dir,
             settings_file,
+            config_transition: Mutex::new(()),
             #[cfg(debug_assertions)]
             account_lock: Mutex::new(()),
             runtime: Mutex::new(Runtime {
                 settings,
                 tailscale: tokio::sync::watch::channel(None).0,
                 admitted,
+                models: Arc::new(ModelBudget::new()),
+                model_config: None,
                 pairing: Arc::new(pairing::Pairing::new(app)),
                 short_listener: None,
                 readable,
@@ -388,6 +421,7 @@ impl RelayHost {
                 runtime.tailscale.subscribe(),
                 config,
                 runtime.admitted.clone(),
+                runtime.models.clone(),
                 runtime.pairing.clone(),
                 #[cfg(debug_assertions)]
                 runtime.last_path.clone(),
@@ -400,6 +434,7 @@ impl RelayHost {
                 Ok(host) if next.save(&self.settings_file).is_ok() => {
                     runtime.settings = next;
                     runtime.host = Some(host);
+                    runtime.model_config = Some(config.clone());
                     runtime.error = runtime.generate_offer().await.err().map(|e| e.to_string());
                 }
                 Ok(host) => {
@@ -472,7 +507,10 @@ pub async fn init(app: &tauri::AppHandle, data_dir: PathBuf, config: &AppConfig)
         let mut runtime = relay.runtime.lock().await;
         runtime.tailscale.send_replace(tailscale::detect().await);
         if runtime.settings.enabled == Some(true) {
+            runtime.settings.bind = suggested_lan_socket(runtime.settings.bind);
             runtime.start(&relay.data_dir, config).await;
+            app.state::<ConfigManager>()
+                .set_host_models_locked(runtime.host.is_some());
         }
     }
     app.manage(relay);
@@ -513,12 +551,16 @@ async fn update_tailnet(
     manager: &ConfigManager,
     choice: Option<bool>,
 ) -> Result<Status, String> {
+    let _transition = relay.config_transition.lock().await;
     let mut rt = relay.runtime.lock().await;
     let detected = tailscale::detect().await;
-    apply_network(relay, &mut rt, detected, choice, async {
+    manager.set_host_models_locked(rt.settings.enabled == Some(true));
+    let result = apply_network(relay, &mut rt, detected, choice, async {
         manager.load().await.map_err(|e| e.to_string())
     })
-    .await
+    .await;
+    manager.set_host_models_locked(rt.host.is_some());
+    result
 }
 
 async fn apply_network(
@@ -577,36 +619,67 @@ pub async fn set_relay_enabled(
     enabled: bool,
     bind: String,
 ) -> Result<Status, String> {
-    let mut cfg = config
-        .load()
-        .await
-        .map_err(|_| "Could not read Speech settings")?;
-    let switching_from_relay = enabled && cfg.active_speech_preset().is_relay();
-    if switching_from_relay {
-        let preset = cfg
-            .speech_presets
-            .iter()
-            .filter(|preset| relay_speech_preset_ready(preset))
-            .max_by_key(|preset| preset.verified_at)
-            .ok_or_else(|| "Set up a Speech preset before hosting".to_string())?;
-        cfg.active_speech_preset_id = preset.id.clone();
+    let _transition = relay
+        .config_transition
+        .try_lock()
+        .map_err(|_| "Finish the current model or host change before hosting")?;
+    if enabled {
+        config.set_host_models_locked(true);
     }
-    if enabled && !relay_speech_preset_ready(cfg.active_speech_preset()) {
-        return Err("Set up a Speech preset before hosting".to_string());
+    let change = async {
+        let mut cfg = config
+            .load()
+            .await
+            .map_err(|_| "Could not read Speech settings")?;
+        let switching_from_relay = enabled && cfg.active_speech_preset().is_relay();
+        if switching_from_relay {
+            cfg.restore_speech_preset_after_relay();
+            if !relay_speech_preset_ready(cfg.active_speech_preset()) {
+                let preset = cfg
+                    .speech_presets
+                    .iter()
+                    .filter(|preset| relay_speech_preset_ready(preset))
+                    .max_by_key(|preset| preset.verified_at)
+                    .ok_or("Set up a Speech preset before hosting")?;
+                cfg.active_speech_preset_id = preset.id.clone();
+            }
+        }
+        if enabled && !relay_speech_preset_ready(cfg.active_speech_preset()) {
+            return Err("Set up a Speech preset before hosting".to_string());
+        }
+        let bind = if enabled && bind.is_empty() {
+            suggested_lan_socket(None)
+                .map(|socket| socket.to_string())
+                .unwrap_or_default()
+        } else {
+            bind
+        };
+        let status = relay
+            .set_enabled(enabled, bind, &cfg)
+            .await
+            .map_err(|error| error.to_string())?;
+        if switching_from_relay && status.running {
+            match config.finish_host_speech_transition(&cfg.active_speech_preset_id) {
+                Ok(cfg) => {
+                    let _ = app.emit(
+                        "config:patch",
+                        serde_json::json!({
+                            "active_speech_preset_id": cfg.active_speech_preset_id,
+                        }),
+                    );
+                }
+                Err(error) => {
+                    let _ = relay.set_enabled(false, String::new(), &cfg).await;
+                    return Err(error.to_string());
+                }
+            }
+        }
+        Ok(status)
     }
-    let status = relay
-        .set_enabled(enabled, bind, &cfg)
-        .await
-        .map_err(|error| error.to_string())?;
-    if switching_from_relay && status.running {
-        config.save(&cfg).await.map_err(|error| error.to_string())?;
-        let _ = app.emit(
-            "config:patch",
-            serde_json::json!({
-                "active_speech_preset_id": cfg.active_speech_preset_id
-            }),
-        );
-    }
+    .await;
+    config.set_host_models_locked(relay.runtime.lock().await.host.is_some());
+    let status = change?;
+    let _ = app.emit("relay-pairing-changed", ());
     #[cfg(debug_assertions)]
     {
         if status.running {
@@ -672,7 +745,9 @@ pub async fn decide_relay_pairing(
             relay.approve(&mut runtime, peer, Some((name, platform)))
         })
         .map_err(|error| error.to_string())?;
-    if allow { runtime.stop_offer().await; }
+    if allow {
+        runtime.stop_offer().await;
+    }
     Ok(())
 }
 
@@ -695,6 +770,20 @@ fn parse_lan_socket(value: &str) -> Result<SocketAddr> {
         "Use a private Wi-Fi IPv4 address and a nonzero UDP port"
     );
     Ok(SocketAddr::V4(socket))
+}
+
+fn suggested_lan_socket(saved: Option<SocketAddr>) -> Option<SocketAddr> {
+    // UDP connect asks the kernel which local address it would use. It sends no packet.
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    if let Some(saved) =
+        saved.filter(|addr| std::net::UdpSocket::bind(SocketAddr::new(addr.ip(), 0)).is_ok())
+    {
+        return Some(saved);
+    }
+    socket.connect("192.0.2.1:9").ok()?;
+    let mut addr = socket.local_addr().ok()?;
+    addr.set_port(saved.map_or(42179, |addr| addr.port()));
+    parse_lan_socket(&addr.to_string()).ok()
 }
 
 fn listener_address(primary: SocketAddr, wildcard: bool) -> Result<SocketAddr> {
@@ -726,7 +815,18 @@ fn load_or_create_identity(path: &Path) -> Result<SecretKey> {
 enum Request<'a> {
     Locators,
     Speech(&'a [u8]),
-    Translate { text: String, target: String },
+    Translate {
+        text: String,
+        target: String,
+    },
+    Capabilities,
+    Polish(String),
+    Chat(Vec<relay_models::Message>),
+    Search {
+        query: String,
+        focus: Option<relay_models::Focus>,
+        language: Option<String>,
+    },
 }
 
 fn parse_request(payload: &[u8]) -> Result<Request<'_>, HandlerError> {
@@ -739,14 +839,66 @@ fn parse_request(payload: &[u8]) -> Result<Request<'_>, HandlerError> {
     #[serde(deny_unknown_fields)]
     #[serde(tag = "kind", rename_all = "lowercase")]
     enum Message {
-        Locators { v: u8 },
-        Translate { v: u8, text: String, target: String },
+        Locators {
+            v: u8,
+        },
+        Translate {
+            v: u8,
+            text: String,
+            target: String,
+        },
+        Capabilities {
+            v: u8,
+        },
+        Polish {
+            v: u8,
+            text: String,
+        },
+        Chat {
+            v: u8,
+            messages: Vec<relay_models::Message>,
+        },
+        Search {
+            v: u8,
+            query: String,
+            focus: Option<relay_models::Focus>,
+            language: Option<String>,
+        },
     }
-    if payload.len() > 1024 * 1024 {
+    if payload.len() > relay_models::JSON_BYTES {
         return Err(HandlerError);
     }
     let (text, target) = match serde_json::from_slice(payload).map_err(|_| HandlerError)? {
         Message::Locators { v: 1 } => return Ok(Request::Locators),
+        Message::Capabilities { v: 1 } => return Ok(Request::Capabilities),
+        Message::Polish { v: 1, text }
+            if !text.trim().is_empty() && text.len() <= relay_models::TEXT_BYTES =>
+        {
+            return Ok(Request::Polish(text));
+        }
+        Message::Chat { v: 1, messages } if relay_models::valid_messages(&messages) => {
+            return Ok(Request::Chat(messages));
+        }
+        Message::Search {
+            v: 1,
+            query,
+            focus,
+            language,
+        } if !query.trim().is_empty()
+            && query.len() <= relay_models::QUERY_BYTES
+            && language.as_ref().is_none_or(|code| {
+                code.len() <= 30
+                    && code
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+            }) =>
+        {
+            return Ok(Request::Search {
+                query,
+                focus,
+                language,
+            });
+        }
         Message::Translate { v: 1, text, target } if !text.trim().is_empty() => (text, target),
         _ => return Err(HandlerError),
     };
@@ -790,7 +942,7 @@ fn resolve_relay_speech_backend(preset: &SpeechPreset) -> Result<RelaySpeechBack
     }
 }
 
-fn relay_speech_preset_ready(preset: &SpeechPreset) -> bool {
+pub(crate) fn relay_speech_preset_ready(preset: &SpeechPreset) -> bool {
     let Ok(backend) = resolve_relay_speech_backend(preset) else {
         return false;
     };
@@ -823,6 +975,7 @@ async fn bind_host(
     tailnet: tokio::sync::watch::Receiver<Option<Tailnet>>,
     config: &AppConfig,
     admitted: ApprovedClients,
+    models: Arc<ModelBudget>,
     pairing: Arc<pairing::Pairing>,
     #[cfg(debug_assertions)] last_path: tokio::sync::watch::Sender<Option<account::PresencePath>>,
     relay_node: Option<Node>,
@@ -896,6 +1049,7 @@ async fn bind_host(
     };
     let handler = move |peer, wav: Vec<u8>| {
         let translation_client = translation_client.clone();
+        let models = Arc::clone(&models);
         #[cfg(debug_assertions)]
         let account_access = account_access.clone();
         #[cfg(debug_assertions)]
@@ -911,15 +1065,30 @@ async fn bind_host(
         let client = client.clone();
         async move {
             let request = parse_request(&wav)?;
-            let _job = jobs.try_acquire().map_err(|_| HandlerError)?;
-            let _permit = inference.acquire().await.map_err(|_| HandlerError)?;
-            // Check again after waiting for inference. An already-open session may have been removed.
-            if !admission
-                .read()
-                .is_ok_and(|clients| clients.contains(&peer))
-            {
-                return Err(HandlerError);
-            }
+            let check_admission = || {
+                admission
+                    .read()
+                    .is_ok_and(|clients| clients.contains(&peer))
+                    .then_some(())
+                    .ok_or(HandlerError)
+            };
+            let authorize_model = || async {
+                check_admission().map_err(|_| Failure::Failed)?;
+                #[cfg(debug_assertions)]
+                if let Some(access) = &account_access {
+                    access.authorize(peer).await.map_err(|_| Failure::Failed)?;
+                }
+                Ok(())
+            };
+            #[cfg(debug_assertions)]
+            let uses_model_slot = matches!(
+                &request,
+                Request::Polish(_)
+                    | Request::Chat(_)
+                    | Request::Search { .. }
+                    | Request::Translate { .. }
+            );
+            check_admission()?;
             let serve = async {
                 #[cfg(debug_assertions)]
                 last_path.send_replace(Some(observed));
@@ -942,20 +1111,121 @@ async fn bind_host(
                         .map_err(|_| HandlerError);
                     }
                     Request::Speech(pcm) => pcm,
+                    Request::Capabilities => {
+                        return serde_json::to_vec(&Capabilities::from_config(&config))
+                            .map_err(|_| HandlerError);
+                    }
                     Request::Translate { text, target } => {
-                        let translated = tokio::time::timeout(
-                            SPEECH_JOB_TIMEOUT,
-                            crate::pipeline::relay_translate(
-                                &config, &store, translation_client, &text, target,
-                            ),
-                        )
-                        .await
-                        .map_err(|_| HandlerError)?
-                        .map(String::into_bytes)
-                        .ok_or(HandlerError)?;
-                        return Ok(translated);
+                        return models
+                            .run(peer, false, SPEECH_JOB_TIMEOUT, authorize_model(), async {
+                                crate::pipeline::relay_translate(
+                                    &config,
+                                    &store,
+                                    translation_client,
+                                    &text,
+                                    target,
+                                )
+                                .await
+                                .map(String::into_bytes)
+                                .ok_or(Failure::Failed)
+                            })
+                            .await
+                            .map_err(|_| HandlerError);
+                    }
+                    Request::Polish(text) => {
+                        let result = models
+                            .run(
+                                peer,
+                                false,
+                                relay_models::polish_timeout(text.len()),
+                                authorize_model(),
+                                async {
+                                    let req = crate::pipeline::relay_polish_request(
+                                        &config, &store, &text,
+                                    );
+                                    let messages = crate::llm::openai::polish_messages(&req);
+                                    let answer = relay_models::completion(
+                                        &config,
+                                        &translation_client,
+                                        messages,
+                                        8192,
+                                    )
+                                    .await?;
+                                    let text =
+                                        if crate::llm::output_guard::rejection(&text, &answer)
+                                            .is_some()
+                                        {
+                                            return Err(Failure::Failed);
+                                        } else {
+                                            crate::llm::prompt::clean_dictation_output(
+                                                &crate::llm::prompt::plain_spaces(&answer),
+                                                &text,
+                                                req.context.family,
+                                            )
+                                        };
+                                    if text.trim().is_empty()
+                                        || text.len() > relay_models::TEXT_BYTES
+                                    {
+                                        return Err(Failure::Failed);
+                                    }
+                                    Ok(TextReply { text })
+                                },
+                            )
+                            .await;
+                        return relay_models::reply(result);
+                    }
+                    Request::Chat(messages) => {
+                        let result = models
+                            .run(
+                                peer,
+                                false,
+                                relay_models::CHAT_TIMEOUT,
+                                authorize_model(),
+                                async {
+                                    let messages = messages
+                                        .into_iter()
+                                        .map(serde_json::to_value)
+                                        .collect::<serde_json::Result<Vec<_>>>()
+                                        .map_err(|_| Failure::Failed)?;
+                                    let text = relay_models::completion(
+                                        &config,
+                                        &translation_client,
+                                        messages,
+                                        4096,
+                                    )
+                                    .await?;
+                                    Ok(TextReply { text })
+                                },
+                            )
+                            .await;
+                        return relay_models::reply(result);
+                    }
+                    Request::Search {
+                        query,
+                        focus,
+                        language,
+                    } => {
+                        let result = models
+                            .run(
+                                peer,
+                                true,
+                                relay_models::SEARCH_TIMEOUT,
+                                authorize_model(),
+                                relay_models::search(
+                                    &config,
+                                    &translation_client,
+                                    &query,
+                                    focus,
+                                    language.as_deref(),
+                                ),
+                            )
+                            .await;
+                        return relay_models::reply(result);
                     }
                 };
+                let _job = jobs.try_acquire().map_err(|_| HandlerError)?;
+                let _permit = inference.acquire().await.map_err(|_| HandlerError)?;
+                check_admission()?;
                 let probe = UploadProbe::default();
                 let mut provider: Box<dyn SttProvider> = match speech_backend.as_ref() {
                     RelaySpeechBackend::OpenaiCompatible(cfg) => Box::new(
@@ -1035,11 +1305,14 @@ async fn bind_host(
                 }
             };
             #[cfg(debug_assertions)]
-            if let Some(access) = account_access {
-                access.authorize(peer).await?;
+            if let Some(access) = &account_access {
+                if !uses_model_slot {
+                    access.authorize(peer).await?;
+                }
                 let invalidated = async {
                     loop {
                         tokio::time::sleep(Duration::from_secs(2)).await;
+                        check_admission()?;
                         access.authorize(peer).await?;
                     }
                 };
@@ -1047,10 +1320,22 @@ async fn bind_host(
                     result = serve => result,
                     error = invalidated => error,
                 }?;
+                check_admission()?;
                 access.authorize(peer).await?;
                 return Ok(result);
             }
-            serve.await
+            let invalidated = async {
+                loop {
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                    check_admission()?;
+                }
+            };
+            let result = tokio::select! {
+                result = serve => result,
+                error = invalidated => error,
+            }?;
+            check_admission()?;
+            Ok(result)
         }
     };
     let host = if cloud {
@@ -1181,6 +1466,45 @@ mod tests {
             let mut req: serde_json::Value = serde_json::from_slice(valid).unwrap();
             req[field] = value.into();
             assert!(parse_request(&serde_json::to_vec(&req).unwrap()).is_err());
+        }
+    }
+
+    #[test]
+    fn model_requests_reject_unknown_fields_roles_and_oversize() {
+        use serde_json::json;
+        let payload = |value| serde_json::to_vec(&value).unwrap();
+        let polish = |n| payload(json!({ "v": 1, "kind": "polish", "text": "x".repeat(n) }));
+        for size in [1, relay_models::TEXT_BYTES] {
+            assert!(
+                matches!(parse_request(&polish(size)), Ok(Request::Polish(text)) if text.len() == size)
+            );
+        }
+        for size in [0, relay_models::TEXT_BYTES + 1] {
+            assert!(parse_request(&polish(size)).is_err());
+        }
+        assert!(matches!(
+            parse_request(br#"{"v":1,"kind":"capabilities"}"#),
+            Ok(Request::Capabilities)
+        ));
+        assert!(matches!(
+            parse_request(br#"{"v":1,"kind":"search","query":"weather"}"#),
+            Ok(Request::Search { .. })
+        ));
+        assert!(matches!(
+            parse_request(
+                br#"{"v":1,"kind":"chat","messages":[{"role":"user","content":"hello"}]}"#
+            ),
+            Ok(Request::Chat(_))
+        ));
+        for value in [
+            json!({"v":2,"kind":"capabilities"}),
+            json!({"v":1,"kind":"chat","messages":[{"role":"tool","content":"hello"}]}),
+            json!({"v":1,"kind":"chat","messages":[{"role":"user","content":"hello"}],"model":"other"}),
+            json!({"v":1,"kind":"chat","messages":[{"role":"user","content":"x".repeat(relay_models::CHAT_BYTES + 1)}]}),
+            json!({"v":1,"kind":"search","query":"weather","url":"http://example.org/"}),
+            json!({"v":1,"kind":"search","query":"x".repeat(relay_models::QUERY_BYTES + 1)}),
+        ] {
+            assert!(parse_request(&payload(value)).is_err());
         }
     }
 
@@ -1342,7 +1666,8 @@ mod tests {
             .await
             .unwrap();
         assert!(first.running, "{:?}", first.error);
-        let pairing: serde_json::Value = serde_json::from_str(&first.pairing_config.unwrap()).unwrap();
+        let pairing: serde_json::Value =
+            serde_json::from_str(&first.pairing_config.unwrap()).unwrap();
         assert_eq!(pairing["version"], 2);
         assert_eq!(pairing["transport"], "lan");
         assert_eq!(pairing["locator"], bind.to_string());
@@ -1350,7 +1675,11 @@ mod tests {
         assert!(first.short_code.is_some());
         let host = parse_endpoint_id(pairing["hostEndpointId"].as_str().unwrap()).unwrap();
         let target_addr = if tailnet.is_some() {
-            pairing["extraLocators"][0].as_str().unwrap().parse().unwrap()
+            pairing["extraLocators"][0]
+                .as_str()
+                .unwrap()
+                .parse()
+                .unwrap()
         } else {
             bind
         };

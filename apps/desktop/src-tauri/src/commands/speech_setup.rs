@@ -184,19 +184,22 @@ pub async fn delete_speech_model(
         return Err("This model is being set up right now".to_string());
     }
     let dir = models_dir(&app)?;
-    if let Some(asr) = models::asr_model(&model_id) {
-        // Plan `language-model-suggestions`: stop the speech server first, then delete both files
-        // (and those of an earlier version, plan `faster-cantonese-models`).
-        crate::llm::builtin::speech_server().stop();
-        for file in asr.all_files() {
-            models::delete_model(&dir, &file).map_err(|error| error.to_string())?;
+    state.with_models_editable(|| {
+        if let Some(asr) = models::asr_model(&model_id) {
+            // Plan `language-model-suggestions`: stop the speech server first, then delete both files
+            // (and those of an earlier version, plan `faster-cantonese-models`).
+            crate::llm::builtin::speech_server().stop();
+            for file in asr.all_files() {
+                models::delete_model(&dir, &file).map_err(|error| error.to_string())?;
+            }
+        } else {
+            let model = models::known_model(&model_id).ok_or("Unknown speech model")?;
+            crate::stt::builtin::engine().unload_path(&dir.join(model.file_name));
+            models::delete_model(&dir, model).map_err(|error| error.to_string())?;
         }
-    } else {
-        let model = models::known_model(&model_id).ok_or("Unknown speech model")?;
-        crate::stt::builtin::engine().unload_path(&dir.join(model.file_name));
-        models::delete_model(&dir, model).map_err(|error| error.to_string())?;
-    }
 
+        Ok(())
+    })?;
     let mut config = state.load().await.map_err(|e| e.to_string())?;
     if config.reconcile_builtin_models(&models::installed_pairs(&dir)) {
         state.save(&config).await.map_err(|e| e.to_string())?;
@@ -227,6 +230,8 @@ pub fn start_speech_setup(
     setup: tauri::State<'_, SpeechSetupState>,
     model_id: Option<String>,
 ) -> Result<(), String> {
+    app.state::<storage::ConfigManager>()
+        .with_models_editable(|| Ok(()))?;
     let model_id = model_id
         .filter(|id| !id.trim().is_empty())
         .unwrap_or_else(|| models::DEFAULT_MODEL_ID.to_string());
@@ -336,7 +341,17 @@ async fn run_setup(
     emit(app, &status);
 
     // Create the preset, then test it; select it only when the test passes.
+    #[cfg(feature = "relay-dev")]
+    let hosting = app.try_state::<crate::relay_host::RelayHost>();
+    #[cfg(feature = "relay-dev")]
+    let _transition = match hosting.as_ref() {
+        Some(relay) => Some(relay.config_transition.lock().await),
+        None => None,
+    };
     let config_state = app.state::<storage::ConfigManager>();
+    config_state
+        .with_models_editable(|| Ok(()))
+        .map_err(|reason| DownloadError::Io { reason })?;
     let mut config = config_state
         .load()
         .await

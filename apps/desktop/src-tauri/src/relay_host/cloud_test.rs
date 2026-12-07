@@ -274,3 +274,100 @@ async fn interactive_cloud_host() -> Result<()> {
     }
     anyhow::bail!("Walkthrough expired")
 }
+
+#[tokio::test]
+async fn account_revocation_during_polish_discards_the_reply() -> Result<()> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    crate::credentials::isolate_preview_credentials();
+    let dir = tempfile::tempdir()?;
+    let authority = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let provider = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let mut access = account::Client::new(&format!("http://{}", authority.local_addr()?))?;
+    access.token = Some("local-fixture-token".into());
+    let allowed = Arc::new(AtomicBool::new(true));
+    let authority_task = tokio::spawn({
+        let allowed = Arc::clone(&allowed);
+        async move {
+            while let Ok((mut io, _)) = authority.accept().await {
+                let mut request = [0; 8192];
+                let _ = io.read(&mut request).await;
+                let status = if allowed.load(Ordering::SeqCst) {
+                    "200 OK"
+                } else {
+                    "403 Forbidden"
+                };
+                let reply = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{{}}"
+                );
+                let _ = io.write_all(reply.as_bytes()).await;
+            }
+        }
+    });
+    let mut config = stub_config(provider.local_addr()?)?;
+    config.ai_presets[0].verified_at = Some(1);
+    let (entered, started) = tokio::sync::oneshot::channel();
+    let (complete, release) = tokio::sync::oneshot::channel();
+    let provider_task = tokio::spawn(async move {
+        let (mut io, _) = provider.accept().await?;
+        let mut request = [0; 8192];
+        io.read(&mut request).await?;
+        let _ = entered.send(());
+        let _ = release.await;
+        let body = r#"{"choices":[{"message":{"content":"Fixture text"}}]}"#;
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len()
+        );
+        io.write_all(response.as_bytes()).await
+    });
+
+    let transport = Transport::Lan {
+        bind: "127.0.0.1:0".parse()?,
+    };
+    let host_node = Node::bind(SecretKey::generate(), transport).await?;
+    let client_key = SecretKey::generate();
+    let approved = client_key.public();
+    let client = Node::bind(
+        client_key,
+        Transport::Lan {
+            bind: "127.0.0.1:0".parse()?,
+        },
+    )
+    .await?;
+    let host = bind_host(
+        dir.path(),
+        &Settings {
+            bind: Some("192.168.4.10:49152".parse()?),
+            ..Settings::default()
+        },
+        false,
+        tokio::sync::watch::channel(None).1,
+        &config,
+        Arc::new(RwLock::new(HashSet::from([approved]))),
+        Arc::new(relay_models::ModelBudget::new()),
+        Arc::new(pairing::Pairing::new(None)),
+        tokio::sync::watch::channel(None).0,
+        Some(host_node),
+        Some(access),
+    )
+    .await?;
+    let mut session = client.connect(host.addr().clone()).await?;
+    let request = tokio::spawn(async move {
+        session
+            .request(br#"{"v":1,"kind":"polish","text":"Fixture text"}"#)
+            .await
+    });
+    tokio::time::timeout(Duration::from_secs(5), started).await??;
+    allowed.store(false, Ordering::SeqCst);
+    let _ = complete.send(());
+    assert!(matches!(
+        tokio::time::timeout(Duration::from_secs(5), request).await??,
+        Err(koel_connect::Error::HandlerFailed),
+    ));
+    host.shutdown().await?;
+    client.close().await;
+    authority_task.abort();
+    let _ = provider_task.await;
+    Ok(())
+}

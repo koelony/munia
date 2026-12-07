@@ -635,6 +635,7 @@ pub const BUILTIN_WHISPER_PRESET_ID: &str = "builtin-speech-this-mac";
 
 /// Id of the paired Relay Host speech preset used by Desktop Relay Client (`relay-dev`).
 pub const RELAY_SPEECH_PRESET_ID: &str = "relay-speech-host";
+const DIRECT_SPEECH_PRESET_ID: &str = "relay-speech-direct";
 
 /// How a speech preset turns audio into text.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -768,7 +769,12 @@ impl SpeechPreset {
             name.to_string()
         };
         Self {
-            id: RELAY_SPEECH_PRESET_ID.to_string(),
+            id: if relay_url == "lan" {
+                DIRECT_SPEECH_PRESET_ID
+            } else {
+                RELAY_SPEECH_PRESET_ID
+            }
+            .to_owned(),
             name: display_name,
             kind: SpeechProviderKind::Relay,
             base_url: normalize_preset_base_url(relay_url),
@@ -1542,8 +1548,12 @@ impl AppConfig {
     }
 
     /// AI is ready when the active AI preset passed a Test since it last changed.
+    pub fn uses_relay_models(&self) -> bool {
+        cfg!(feature = "relay-dev") && self.active_speech_preset().is_relay()
+    }
+
     pub fn ai_ready(&self) -> bool {
-        self.active_ai_preset().verified_at.is_some()
+        self.uses_relay_models() || self.active_ai_preset().verified_at.is_some()
     }
 
     /// Marks the stored speech preset with the tested preset's id as verified, but only when
@@ -1566,13 +1576,21 @@ impl AppConfig {
         if !self.active_speech_preset().is_relay() {
             self.speech_preset_before_relay = Some(self.active_speech_preset_id.clone());
         }
+        // Earlier builds used the account preset id for a standalone direct pairing too.
+        // Give that entry its own id before adding an account host alongside it.
+        if let Some(direct) = self.speech_presets.iter_mut().find(|preset| {
+            preset.id == RELAY_SPEECH_PRESET_ID && preset.is_relay() && preset.base_url == "lan"
+        }) {
+            direct.id = DIRECT_SPEECH_PRESET_ID.into();
+            if self.active_speech_preset_id == RELAY_SPEECH_PRESET_ID {
+                self.active_speech_preset_id = DIRECT_SPEECH_PRESET_ID.into();
+            }
+        }
         let mut fresh = SpeechPreset::relay(host_name, relay_url, host_endpoint_id);
         fresh.verified_at = verified_at;
-        let preset = match self
-            .speech_presets
-            .iter_mut()
-            .find(|preset| preset.id == RELAY_SPEECH_PRESET_ID || preset.is_relay())
-        {
+        let preset = match self.speech_presets.iter_mut().find(|preset| {
+            preset.is_relay() && (preset.base_url == "lan") == (fresh.base_url == "lan")
+        }) {
             Some(existing) => {
                 let preserved_verified = if existing.same_connection(&fresh) {
                     verified_at.or(existing.verified_at)
@@ -1598,7 +1616,11 @@ impl AppConfig {
         let previous = self.speech_preset_before_relay.take();
         if self.active_speech_preset().is_relay() {
             self.active_speech_preset_id = previous
-                .filter(|id| self.speech_presets.iter().any(|p| p.id == *id && !p.is_relay()))
+                .filter(|id| {
+                    self.speech_presets
+                        .iter()
+                        .any(|p| p.id == *id && !p.is_relay())
+                })
                 .unwrap_or_else(|| BUILTIN_SPEECH_PRESET_ID.to_owned());
         }
     }
@@ -2774,10 +2796,40 @@ fn stored_presets_need_migration(value: &serde_json::Value) -> bool {
         .is_none_or(|version| version < u64::from(BUILTIN_PRESETS_VERSION))
 }
 
+#[cfg(feature = "relay-dev")]
+pub(crate) const HOST_MODELS_LOCKED: &str =
+    "Turn off hosting before changing this device’s models.";
+
+#[cfg(feature = "relay-dev")]
+fn hosted_model_settings(config: &AppConfig) -> serde_json::Value {
+    serde_json::json!({
+        "speech": config.speech_presets,
+        "speech_id": config.active_speech_preset_id,
+        "ai": config.ai_presets,
+        "ai_id": config.active_ai_preset_id,
+        "search": config.web_search,
+        "polish_enabled": config.polish_enabled,
+        "polish_style": config.polish_style,
+        "polish_prompt": config.polish_custom_prompt,
+        "polish_script": config.polish_chinese_script,
+        "scenes": config.custom_scenes,
+        "active_scene": config.active_scene,
+        "scene_overrides": config.system_scene_overrides,
+        "family_scenes": config.family_scene_assignments,
+        "languages": config.your_languages,
+        "translation": config.translation,
+        "speech_backend": config.builtin_speech_backend,
+        "ai_backend": config.builtin_ai_backend,
+        "ai_slots": config.builtin_ai_language_slots,
+    })
+}
+
 pub struct ConfigManager<R: tauri::Runtime = tauri::Wry> {
     app_handle: tauri::AppHandle<R>,
     settings_path: PathBuf,
     cache: Mutex<Option<AppConfig>>,
+    #[cfg(feature = "relay-dev")]
+    host_models_locked: std::sync::atomic::AtomicBool,
 }
 
 impl<R: tauri::Runtime> ConfigManager<R> {
@@ -2786,12 +2838,15 @@ impl<R: tauri::Runtime> ConfigManager<R> {
             app_handle,
             settings_path: "settings.json".into(),
             cache: Mutex::new(None),
+            #[cfg(feature = "relay-dev")]
+            host_models_locked: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
     pub async fn load(&self) -> Result<AppConfig> {
-        if let Some(config) = self.cache.lock().unwrap_or_else(|e| e.into_inner()).clone() {
-            return Ok(config);
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(config) = cache.as_ref() {
+            return Ok(config.clone());
         }
 
         let mut migrated = false;
@@ -2820,7 +2875,7 @@ impl<R: tauri::Runtime> ConfigManager<R> {
             }
         }
 
-        *self.cache.lock().unwrap_or_else(|e| e.into_inner()) = Some(config.clone());
+        *cache = Some(config.clone());
         Ok(config)
     }
 
@@ -2835,13 +2890,62 @@ impl<R: tauri::Runtime> ConfigManager<R> {
             .unwrap_or(false)
     }
 
+    #[cfg(feature = "relay-dev")]
+    pub(crate) fn set_host_models_locked(&self, locked: bool) {
+        let _cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        self.host_models_locked
+            .store(locked, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Protect side effects (credential writes and deleting model files) that cannot be
+    /// rolled back by rejecting the later config save.
+    pub(crate) fn with_models_editable<T>(
+        &self,
+        edit: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        #[cfg(feature = "relay-dev")]
+        let _cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        #[cfg(feature = "relay-dev")]
+        if self
+            .host_models_locked
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return Err(HOST_MODELS_LOCKED.into());
+        }
+        edit()
+    }
+
+    #[cfg(feature = "relay-dev")]
+    pub(crate) fn finish_host_speech_transition(&self, local_speech_id: &str) -> Result<AppConfig> {
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        let mut config = cache
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("Could not read Speech settings"))?;
+        config.active_speech_preset_id = local_speech_id.into();
+        config.speech_preset_before_relay = None;
+        self.persist_config(&config)?;
+        *cache = Some(config.clone());
+        Ok(config)
+    }
+
     pub async fn save(&self, config: &AppConfig) -> Result<()> {
         let mut config = config.clone();
         config.normalize_values();
-        *self.cache.lock().unwrap_or_else(|e| e.into_inner()) = Some(config.clone());
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+
+        #[cfg(feature = "relay-dev")]
+        if self
+            .host_models_locked
+            .load(std::sync::atomic::Ordering::Relaxed)
+            && cache.as_ref().is_none_or(|current| {
+                hosted_model_settings(current) != hosted_model_settings(&config)
+            })
+        {
+            anyhow::bail!(HOST_MODELS_LOCKED);
+        }
 
         self.persist_config(&config)?;
-
+        *cache = Some(config);
         Ok(())
     }
 
@@ -3212,6 +3316,73 @@ mod tests {
             assert_eq!(manager.load().await.unwrap().auto_start, enabled);
             assert_eq!(std::fs::read(&path).unwrap(), before);
         }
+    }
+
+    #[cfg(feature = "relay-dev")]
+    #[tokio::test]
+    async fn hosting_rejects_model_and_snapshotted_setting_changes_at_the_store() {
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+        let dir = tempfile::tempdir().unwrap();
+        let app = mock_builder()
+            .plugin(tauri_plugin_store::Builder::default().build())
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let manager = ConfigManager {
+            settings_path: dir.path().join("settings.json"),
+            ..ConfigManager::new(app.handle().clone())
+        };
+        let original = manager.load().await.unwrap();
+        manager.set_host_models_locked(true);
+        let mut speech = original.clone();
+        speech.speech_presets[0].language = "fr".into();
+        let mut ai = original.clone();
+        ai.ai_presets[0].name = "New AI".into();
+        let mut search = original.clone();
+        search.web_search.provider = crate::web_search::SearchProviderKind::Searxng;
+        let mut style = original.clone();
+        style.polish_style = "professional".into();
+        for changed in [speech, ai, search, style] {
+            assert_eq!(
+                manager.save(&changed).await.unwrap_err().to_string(),
+                HOST_MODELS_LOCKED
+            );
+        }
+        assert!(manager
+            .with_models_editable::<()>(|| panic!("must not edit credentials"))
+            .is_err());
+        let mut unrelated = original.clone();
+        unrelated.measure_typing_speed = !original.measure_typing_speed;
+        manager.save(&unrelated).await.unwrap();
+        assert_eq!(
+            manager.load().await.unwrap().measure_typing_speed,
+            unrelated.measure_typing_speed
+        );
+        manager.set_host_models_locked(false);
+        unrelated.polish_style = "minimal".into();
+        manager.save(&unrelated).await.unwrap();
+    }
+
+    #[test]
+    fn account_and_direct_hosts_preserve_all_local_models_when_switching_back() {
+        let mut config = AppConfig::new_install_default();
+        let original = config.clone();
+        let direct = config.upsert_relay_speech_preset("Direct", "lan", &"a".repeat(64), Some(1));
+        let cloud = config.upsert_relay_speech_preset(
+            "Cloud",
+            "https://relay.example.invalid",
+            &"b".repeat(64),
+            Some(1),
+        );
+        assert_ne!(direct.id, cloud.id);
+        assert!(config.speech_presets.iter().any(|p| p.id == direct.id));
+        config.active_speech_preset_id = direct.id;
+        config.restore_speech_preset_after_relay();
+        assert_eq!(
+            config.active_speech_preset_id,
+            original.active_speech_preset_id
+        );
+        assert_eq!(config.active_ai_preset_id, original.active_ai_preset_id);
+        assert_eq!(config.web_search, original.web_search);
     }
 
     #[tokio::test]

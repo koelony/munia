@@ -114,7 +114,7 @@ impl WebSearchConfig {
 }
 
 /// One web result, cleaned for the prompt and the panel.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchResult {
     pub title: String,
@@ -252,7 +252,10 @@ pub fn parse_searxng(body: &Value) -> Result<Vec<SearchResult>, SearchError> {
         let Ok(parsed) = url::Url::parse(url) else {
             continue;
         };
-        if !matches!(parsed.scheme(), "http" | "https") {
+        if !matches!(parsed.scheme(), "http" | "https")
+            || !parsed.username().is_empty()
+            || parsed.password().is_some()
+        {
             continue;
         }
         if results.iter().any(|result| result.url == url) {
@@ -386,7 +389,7 @@ async fn searxng_category(
     if !api_key.trim().is_empty() {
         request = request.bearer_auth(api_key.trim());
     }
-    let response = request
+    let mut response = request
         .send()
         .await
         .map_err(|error| map_transport_error(&error))?;
@@ -397,13 +400,19 @@ async fn searxng_category(
     if !status.is_success() {
         return Err(SearchError::Status(status.as_u16()));
     }
-    let body: Value = response
-        .json()
+    const MAX_SEARCH_RESPONSE: usize = 2 * 1024 * 1024;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
         .await
-        .map_err(|error| match map_transport_error(&error) {
-            SearchError::Timeout => SearchError::Timeout,
-            _ => SearchError::NotJson,
-        })?;
+        .map_err(|error| map_transport_error(&error))?
+    {
+        if bytes.len() + chunk.len() > MAX_SEARCH_RESPONSE {
+            return Err(SearchError::NotJson);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let body: Value = serde_json::from_slice(&bytes).map_err(|_| SearchError::NotJson)?;
     parse_searxng(&body)
 }
 

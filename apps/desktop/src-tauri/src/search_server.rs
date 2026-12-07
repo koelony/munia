@@ -1278,6 +1278,15 @@ pub async fn install_builtin_search(
     app: tauri::AppHandle,
     client: tauri::State<'_, reqwest::Client>,
 ) -> Result<BuiltinSearchStatus, String> {
+    #[cfg(feature = "relay-dev")]
+    let hosting = app.try_state::<crate::relay_host::RelayHost>();
+    #[cfg(feature = "relay-dev")]
+    let _transition = match hosting.as_ref() {
+        Some(relay) => Some(relay.config_transition.lock().await),
+        None => None,
+    };
+    app.state::<crate::storage::ConfigManager>()
+        .with_models_editable(|| Ok(()))?;
     let progress = emitter(&app);
     server()
         .install(client.inner(), &progress)
@@ -1298,6 +1307,15 @@ pub async fn update_builtin_search(
     app: tauri::AppHandle,
     client: tauri::State<'_, reqwest::Client>,
 ) -> Result<BuiltinSearchStatus, String> {
+    #[cfg(feature = "relay-dev")]
+    let hosting = app.try_state::<crate::relay_host::RelayHost>();
+    #[cfg(feature = "relay-dev")]
+    let _transition = match hosting.as_ref() {
+        Some(relay) => Some(relay.config_transition.lock().await),
+        None => None,
+    };
+    app.state::<crate::storage::ConfigManager>()
+        .with_models_editable(|| Ok(()))?;
     let progress = emitter(&app);
     server()
         .update(client.inner(), &progress)
@@ -1307,7 +1325,16 @@ pub async fn update_builtin_search(
 }
 
 #[tauri::command]
-pub async fn remove_builtin_search() -> Result<BuiltinSearchStatus, String> {
+pub async fn remove_builtin_search(app: tauri::AppHandle) -> Result<BuiltinSearchStatus, String> {
+    #[cfg(feature = "relay-dev")]
+    let hosting = app.try_state::<crate::relay_host::RelayHost>();
+    #[cfg(feature = "relay-dev")]
+    let _transition = match hosting.as_ref() {
+        Some(relay) => Some(relay.config_transition.lock().await),
+        None => None,
+    };
+    app.state::<crate::storage::ConfigManager>()
+        .with_models_editable(|| Ok(()))?;
     server().remove().await?;
     Ok(server().status())
 }

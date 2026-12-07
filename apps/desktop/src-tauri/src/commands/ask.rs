@@ -888,6 +888,11 @@ fn build_byok_ask_body_for_config(
 ) -> Result<serde_json::Value, String> {
     let question = validate_ask_question(question)?;
     let selected_text = selected_text.and_then(sanitize_selected_text_for_ask);
+    if config.uses_relay_models() {
+        return Ok(serde_json::json!({
+            "messages": ask_messages_from_sanitized(&question, selected_text.as_ref(), language),
+        }));
+    }
     let preset = config.active_ai_preset();
     Ok(crate::llm::protocol::build_chat_body(
         &preset.model,
@@ -968,6 +973,10 @@ fn append_final_transcript(transcript: &Arc<Mutex<String>>, text: &str) -> Strin
 async fn resolved_ai_config(
     config: &storage::AppConfig,
 ) -> Result<(storage::AppConfig, String), AppError> {
+    if config.uses_relay_models() {
+        // send_ask_chat routes the finished messages. Do not read a local key or start a model.
+        return Ok((config.clone(), String::new()));
+    }
     let api_key = resolve_llm_config_secret(config, &SystemCredentialVault)
         .map_err(|e| AppError::Config(e.to_string()))?;
     let active = config.active_ai_preset();
@@ -998,7 +1007,7 @@ async fn answer_question(
     let (config, llm_api_key) = resolved_ai_config(config).await?;
     let config = &config;
 
-    if should_use_byok(config) {
+    if config.uses_relay_models() || should_use_byok(config) {
         let answer = ask_via_byok(
             client,
             config,
@@ -1055,6 +1064,16 @@ async fn send_ask_chat(
     api_key: &str,
     body: &serde_json::Value,
 ) -> Result<String, String> {
+    #[cfg(feature = "relay-dev")]
+    if config.uses_relay_models() {
+        let messages = body["messages"]
+            .as_array()
+            .cloned()
+            .ok_or("No messages to send to the host")?;
+        let answer =
+            crate::relay_client::chat_for_preset(config.active_speech_preset(), messages).await?;
+        return validate_ask_answer(&answer);
+    }
     let url = crate::llm::protocol::chat_endpoint(&config.active_ai_preset().base_url)?;
     let request = client
         .post(url)
@@ -1082,6 +1101,18 @@ async fn check_live_question(
     question: &str,
 ) -> crate::llm::live_question::LiveCheck {
     let started = std::time::Instant::now();
+    if config.uses_relay_models() {
+        // Keyword classification keeps the remote request count down. Answers and searches
+        // still use the selected host. No local model is invoked for classification.
+        let (live, reason) = crate::llm::live_question::keyword_check(question);
+        return crate::llm::live_question::LiveCheck {
+            live,
+            reason,
+            source: crate::llm::live_question::LiveCheckSource::KeywordsAfterError,
+            query: None,
+            language: crate::llm::question_language::detect(question, None),
+        };
+    }
     let llm_config = match resolve_llm_config_secret(config, &SystemCredentialVault) {
         Ok(api_key) => crate::llm::builtin::llm_config(config.active_ai_preset(), api_key)
             .await
@@ -1153,10 +1184,15 @@ fn build_web_answer_body(
     today: &str,
     language: Option<&str>,
 ) -> serde_json::Value {
+    let messages =
+        crate::web_search::answer_messages_with_pages(question, results, pages, today, language);
+    if config.uses_relay_models() {
+        return serde_json::json!({ "messages": messages });
+    }
     let preset = config.active_ai_preset();
     crate::llm::protocol::build_chat_body(
         &preset.model,
-        crate::web_search::answer_messages_with_pages(question, results, pages, today, language),
+        messages,
         WEB_ANSWER_TOKEN_LIMIT,
         0.2,
         false,
@@ -1203,14 +1239,40 @@ async fn answer_from_web(
     } else {
         crate::web_search::SearchFocus::General
     };
-    let outcome = crate::web_search::search(
-        client,
-        &config.web_search,
-        &web_search_key(config),
-        query,
-        focus,
-        language,
-    )
+    let outcome = async {
+        #[cfg(feature = "relay-dev")]
+        if config.uses_relay_models() {
+            return crate::relay_client::search_for_preset(
+                config.active_speech_preset(),
+                query,
+                focus,
+                language,
+            )
+            .await
+            .map_err(|error| {
+                if error == crate::relay_client::HOST_BUSY
+                    || error == crate::relay_client::UPDATE_HOST
+                {
+                    WebAnswerError::Ai(error)
+                } else {
+                    WebAnswerError::Search(LiveSearchState::Failed)
+                }
+            });
+        }
+        crate::web_search::search(
+            client,
+            &config.web_search,
+            &web_search_key(config),
+            query,
+            focus,
+            language,
+        )
+        .await
+        .map_err(|error| {
+            tracing::warn!("Ask web search failed ({})", error.code());
+            WebAnswerError::Search(LiveSearchState::Failed)
+        })
+    }
     .await;
     // The sidebar's Search dot (plan `searxng-setup`): whether a real search worked.
     let _ = app.emit(SEARCH_RESULT_EVENT, outcome.is_ok());
@@ -1218,8 +1280,7 @@ async fn answer_from_web(
         Ok(outcome) => outcome,
         Err(error) => {
             let _ = app.emit(ASK_STAGE_EVENT, "thinking");
-            tracing::warn!("Ask web search failed ({})", error.code());
-            return Err(WebAnswerError::Search(LiveSearchState::Failed));
+            return Err(error);
         }
     };
     tracing::info!(
@@ -1235,7 +1296,12 @@ async fn answer_from_web(
     // Plan `ask-read-pages`: read the top result pages (still "Searching the web…") and keep the
     // passages that fit the question, so the answer does not rest on snippets alone.
     let read_started = std::time::Instant::now();
-    let pages = crate::web_search::pages::fetch_pages(client, &outcome.results).await;
+    let pages = if config.uses_relay_models() {
+        // The relay delivers snippets and sources as data. Keep the client's searches on the host.
+        Vec::new()
+    } else {
+        crate::web_search::pages::fetch_pages(client, &outcome.results).await
+    };
     let passages = crate::web_search::pages::select_passages(
         &pages,
         &outcome.results,
@@ -1266,7 +1332,7 @@ async fn answer_from_web(
     let (config, api_key) = resolved_ai_config(config)
         .await
         .map_err(|error| WebAnswerError::Ai(ask_app_error_message(error)))?;
-    if !should_use_byok(&config) {
+    if !config.uses_relay_models() && !should_use_byok(&config) {
         return Err(WebAnswerError::Ai(
             "Configure an AI provider in Settings to use Ask.".to_string(),
         ));
@@ -2078,7 +2144,8 @@ pub async fn stop_ask_dictation(
             let check = check_live_question(&config, &client, &question).await;
             if check.live {
                 // Plan `ask-web-search`: with a search provider, answer from the web.
-                let live_search = if config.web_search.is_configured() {
+                let live_search = if config.uses_relay_models() || config.web_search.is_configured()
+                {
                     let query = check.query.as_deref().unwrap_or(&question);
                     match answer_from_web(
                         &app,
