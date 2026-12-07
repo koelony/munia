@@ -485,6 +485,17 @@ async fn update_host(
         "Host identity changed. Register this device again."
     );
     let clients = Arc::new(RwLock::new(clients));
+    let checks = rt
+        .model_config
+        .as_ref()
+        .filter(|(host, _)| {
+            host.active_speech_preset() == config.active_speech_preset()
+                && host.active_ai_preset() == config.active_ai_preset()
+        })
+        .map_or_else(
+            || Checks::new(config, rt.app.clone()),
+            |(_, checks)| checks.clone(),
+        );
     let direct_result = async {
         let node = Node::bind(
             key.clone(),
@@ -501,6 +512,7 @@ async fn update_host(
             config,
             clients.clone(),
             rt.models.clone(),
+            checks.clone(),
             rt.pairing.clone(),
             rt.last_path.clone(),
             Some(node),
@@ -526,6 +538,7 @@ async fn update_host(
             config,
             clients.clone(),
             rt.models.clone(),
+            checks.clone(),
             rt.pairing.clone(),
             rt.last_path.clone(),
             Some(node),

@@ -10,6 +10,7 @@
     "thisDevice": "This device",
     "hostLocked": "This device is a host. Turn off hosting to change its models.",
     "openRelay": "Open Relay",
+    "notResponding": "Not responding",
     "notSetUp": "Not set up",
     "notSetUpOn": "Not set up on {{device}}",
     "checkingModels": "Checking models…",

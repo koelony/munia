@@ -533,6 +533,7 @@ pub(crate) async fn relay_translate(
     client: reqwest::Client,
     text: &str,
     target: String,
+    health: &crate::relay_health::Check,
 ) -> Option<String> {
     use crate::voice_intent::{VoiceIntent, VoiceIntentKind, VoiceOutputPlacement};
     if !config.polish_enabled {
@@ -569,10 +570,16 @@ pub(crate) async fn relay_translate(
         None,
     );
     use llm::LlmProvider;
-    let response = llm::openai::OpenAiProvider::for_relay_translation(client)
+    let result = llm::openai::OpenAiProvider::for_relay_translation(client)
         .polish(&settings, &req, None)
-        .await
-        .ok()?;
+        .await;
+    if result
+        .as_ref()
+        .map_or(true, |response| !response.polished_text.trim().is_empty())
+    {
+        health.record(&result);
+    }
+    let response = result.ok()?;
     (!response.polished_text.trim().is_empty()).then_some(response.polished_text)
 }
 

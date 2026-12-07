@@ -10,6 +10,7 @@
     "thisDevice": "Cet appareil",
     "hostLocked": "Cet appareil est un hôte. Désactivez le partage pour modifier ses modèles.",
     "openRelay": "Ouvrir Relay",
+    "notResponding": "Ne répond pas",
     "notSetUp": "Non configuré",
     "notSetUpOn": "Non configuré sur {{device}}",
     "checkingModels": "Vérification des modèles…",

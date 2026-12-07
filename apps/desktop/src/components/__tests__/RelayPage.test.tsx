@@ -94,6 +94,70 @@ it('shows the short code, copies the correct interface, and encodes the full off
   expect(screen.queryByText('0123-4567-89AB')).not.toBeInTheDocument()
 })
 
+it('keeps the Serving warning visible during rechecks and clears it after recovery', async () => {
+  vi.useFakeTimers()
+  const state: relay.RelayStatus = {
+    tailscale: null,
+    allowTailscale: false,
+    running: true,
+    error: null,
+    bind: null,
+    approvedDevices: [],
+    pairingConfig: null,
+    pairingExpiresInMs: null,
+    models: {
+      speech: 'Studio Speech',
+      polish: 'Studio AI',
+      search: null,
+      health: { speech: 'down', polish: 'unknown' },
+    },
+  }
+  let finishRecheck!: (status: relay.RelayStatus) => void
+  vi.mocked(relay.getRelayStatus)
+    .mockClear()
+    .mockResolvedValueOnce(state)
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishRecheck = resolve
+        }),
+    )
+    .mockResolvedValue({
+      ...state,
+      models: {
+        speech: 'Studio Speech',
+        polish: 'Studio AI',
+        search: null,
+        health: { speech: 'ok', polish: 'unknown' },
+      },
+    })
+  vi.mocked(relay.onRelayPairingChanged).mockResolvedValue(() => {})
+  vi.mocked(relay.refreshRelayNetwork).mockResolvedValue(state)
+  const view = render(<RelayPage />)
+  await act(async () => {})
+  const error = screen.getByText(/Not responding/)
+  expect(error).toHaveClass('text-error')
+  expect(error.parentElement).toHaveTextContent('Studio Speech · Not responding')
+  expect(screen.getByText('Studio AI').parentElement).not.toHaveTextContent('Not responding')
+  expect(screen.getByRole('switch', { name: 'Use this device as host' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  )
+  expect(relay.getRelayStatus).toHaveBeenCalledWith(true)
+  await act(() => vi.advanceTimersByTimeAsync(5000))
+  expect(relay.getRelayStatus).toHaveBeenCalledTimes(2)
+  expect(screen.getByText(/Not responding/)).toBe(error)
+  await act(async () => finishRecheck(state))
+  expect(screen.getByText(/Not responding/)).toBe(error)
+  await act(() => vi.advanceTimersByTimeAsync(5000))
+  expect(relay.getRelayStatus).toHaveBeenCalledTimes(3)
+  expect(screen.queryByText(/Not responding/)).toBeNull()
+  view.unmount()
+  await act(() => vi.advanceTimersByTimeAsync(5000))
+  expect(relay.getRelayStatus).toHaveBeenCalledTimes(3)
+  vi.mocked(relay.getRelayStatus).mockReset()
+})
+
 it('lists paired device metadata and removes an approved device', async () => {
   const endpointId = 'b'.repeat(64)
   const state: relay.RelayStatus = {

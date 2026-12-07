@@ -979,6 +979,7 @@ async fn connect_saved_preset(
 pub(crate) const UPDATE_HOST: &str = "Update Munia on the host to use its AI or Search.";
 pub(crate) const HOST_BUSY: &str = "The host is busy. Try again.";
 const MODEL_UNAVAILABLE: &str = "Couldn't reach the host's models. Try again.";
+pub(crate) const CAPABILITIES_TIMEOUT: Duration = Duration::from_secs(5);
 
 async fn model_request<T: serde::de::DeserializeOwned>(
     preset: &SpeechPreset,
@@ -999,6 +1000,12 @@ async fn model_request<T: serde::de::DeserializeOwned>(
     let response = tokio::time::timeout(timeout, session.request(&payload)).await;
     drop(session);
     node.close().await;
+    decode_model_reply(response)
+}
+
+pub(crate) fn decode_model_reply<T: serde::de::DeserializeOwned>(
+    response: Result<Result<Vec<u8>, RelayError>, tokio::time::error::Elapsed>,
+) -> Result<T, String> {
     let response = match response {
         Ok(Ok(response)) if response.len() <= relay_models::JSON_BYTES => response,
         Ok(Err(RelayError::HandlerFailed)) => return Err(UPDATE_HOST.into()),
@@ -1112,7 +1119,7 @@ pub(crate) async fn relay_client_capabilities(
     match model_request(
         preset,
         json!({ "v": 1, "kind": "capabilities" }),
-        Duration::from_secs(5),
+        CAPABILITIES_TIMEOUT,
     )
     .await
     {

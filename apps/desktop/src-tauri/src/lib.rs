@@ -27,6 +27,8 @@ pub mod recording_deadline;
 #[cfg(feature = "relay-dev")]
 pub mod relay_client;
 #[cfg(feature = "relay-dev")]
+mod relay_health;
+#[cfg(feature = "relay-dev")]
 mod relay_host;
 #[cfg(feature = "relay-dev")]
 mod relay_models;

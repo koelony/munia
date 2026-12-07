@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import type { useModelPlacement } from '../../hooks/useRelaySources'
 import { useRoute } from '../../lib/router'
-import type { RelayModel } from '../../lib/relayUi'
+import { modelNotResponding, type RelayModel } from '../../lib/relayUi'
 import { RelayClientCard } from '../RelayClientCard'
 import { Group, Row } from '../ui/Group'
 
@@ -43,6 +43,9 @@ export function ModelPlacement({
               (remote.models
                 ? t('deviceRows.notSetUpOn', { device: remote.preset.name })
                 : t('deviceRows.checkingModels')))}
+        {!remote.offline && modelNotResponding(remote.models, model) && (
+          <span className="text-error"> · {t('deviceRows.notResponding')}</span>
+        )}
       </span>
     </Row>
   )

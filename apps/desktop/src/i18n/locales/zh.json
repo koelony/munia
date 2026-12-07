@@ -10,6 +10,7 @@
     "thisDevice": "此设备",
     "hostLocked": "此设备正在作为主机。关闭托管后即可更改模型。",
     "openRelay": "打开中继",
+    "notResponding": "无响应",
     "notSetUp": "未设置",
     "notSetUpOn": "{{device}} 上未设置",
     "checkingModels": "正在检查模型…",

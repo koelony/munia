@@ -1,10 +1,15 @@
-import { useRefreshRemoteModels, useRemoteModels } from '../../hooks/useRelaySources'
+import {
+  useRefreshRemoteModels,
+  useRelayHostStatus,
+  useRemoteModels,
+} from '../../hooks/useRelaySources'
 import { accountRpc, type AccountProfile } from '../../lib/cloudAccount'
 import { useEffect } from 'react'
 import { Home, Settings, BookOpen, Radio, Info, CircleUserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useRoute, type Route } from '../../lib/router'
 import { useAppStore } from '../../stores/appStore'
+import { modelNotResponding, type RelayModel } from '../../lib/relayUi'
 import {
   activeAiPreset,
   activeSpeechPreset,
@@ -109,10 +114,15 @@ function ConnectionStatus() {
   const speech = activeSpeechPreset(config)
   const ai = activeAiPreset(config)
   const remote = useRemoteModels()
-  const remoteLabel = (model: 'speech' | 'polish' | 'search') =>
+  const host = useRelayHostStatus()
+  const hostedModels = host?.running ? host.models : null
+  const remoteLabel = (model: RelayModel) =>
     remote?.models?.[model] ?? (remote?.offline ? t('relayClient.offline') : t('status.off'))
-  const remoteState = (model: 'speech' | 'polish' | 'search') =>
-    remote?.offline ? 'error' : remote?.models?.[model] ? 'ok' : 'off'
+  const modelState = (model: RelayModel, localState: EndpointState): EndpointState => {
+    if (modelNotResponding(remote ? remote.models : hostedModels, model)) return 'error'
+    if (!remote) return localState
+    return remote.offline ? 'error' : remote.models?.[model] ? 'ok' : 'off'
+  }
 
   return (
     <div
@@ -123,15 +133,15 @@ function ConnectionStatus() {
     >
       <StatusLine
         label={`${t('status.speech')} · ${remote ? remoteLabel('speech') : speech.name || t('presets.unnamed')}`}
-        state={remote ? remoteState('speech') : endpointState(speechHealth, speech.id)}
+        state={modelState('speech', endpointState(speechHealth, speech.id))}
       />
       <StatusLine
         label={`${t('status.ai')} · ${remote ? remoteLabel('polish') : ai.name || t('presets.unnamed')}`}
-        state={remote ? remoteState('polish') : endpointState(aiHealth, ai.id)}
+        state={modelState('polish', endpointState(aiHealth, ai.id))}
       />
       <StatusLine
         label={`${t('status.search')} · ${remote ? remoteLabel('search') : searchName(config.web_search, t)}`}
-        state={remote ? remoteState('search') : searchState(config, searchHealth)}
+        state={modelState('search', searchState(config, searchHealth))}
       />
     </div>
   )

@@ -13,6 +13,7 @@ use tokio::sync::Semaphore;
 use crate::{
     credentials::{resolve_llm_preset_secret, CredentialSecretReader, SystemCredentialVault},
     llm,
+    relay_health::{Check, Health, ModelHealth},
     storage::AppConfig,
     web_search::{self, SearchFocus, SearchProviderKind, SearchResult},
 };
@@ -31,11 +32,13 @@ pub(crate) fn polish_timeout(bytes: usize) -> Duration {
     Duration::from_secs((15 + 8 * bytes.div_ceil(1024) as u64).min(120))
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(crate) struct Capabilities {
     pub speech: Option<String>,
     pub polish: Option<String>,
     pub search: Option<String>,
+    #[serde(default)]
+    pub health: ModelHealth,
 }
 
 pub(crate) fn display_name(name: &str, fallback: &str) -> String {
@@ -63,6 +66,7 @@ impl Capabilities {
                 }
                 .to_owned()
             }),
+            health: ModelHealth::default(),
         }
     }
 }
@@ -242,6 +246,7 @@ pub(crate) async fn completion(
     client: &reqwest::Client,
     messages: Vec<Value>,
     max_tokens: u32,
+    health: &Check,
 ) -> Result<String, Failure> {
     if !config.ai_ready() {
         return Err(Failure::NotConfigured);
@@ -283,11 +288,12 @@ pub(crate) async fn completion(
         &options,
     );
     let request = llm::protocol::apply_auth_headers(client.post(url), &settings.api_key);
-    let mut response = request
-        .json(&body)
-        .send()
-        .await
-        .map_err(|_| Failure::Failed)?;
+    let mut response = request.json(&body).send().await.map_err(|error| {
+        if error.is_connect() {
+            health.observe(Health::Down);
+        }
+        Failure::Failed
+    })?;
     if !response.status().is_success() {
         return Err(Failure::Failed);
     }
@@ -384,6 +390,7 @@ mod tests {
             serde_json::to_value(empty).unwrap(),
             json!({
                 "speech": null, "polish": null, "search": null,
+                "health": {"speech": "unknown", "polish": "unknown"},
             })
         );
         let mut speech = crate::storage::SpeechPreset::server(
@@ -402,6 +409,7 @@ mod tests {
             serde_json::to_value(Capabilities::from_config(&cfg)).unwrap(),
             json!({
                 "speech": "Speech fixture", "polish": null, "search": "SearXNG",
+                "health": {"speech": "unknown", "polish": "unknown"},
             })
         );
         let ai = cfg

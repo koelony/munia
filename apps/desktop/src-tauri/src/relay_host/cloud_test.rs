@@ -346,6 +346,7 @@ async fn account_revocation_during_polish_discards_the_reply() -> Result<()> {
         &config,
         Arc::new(RwLock::new(HashSet::from([approved]))),
         Arc::new(relay_models::ModelBudget::new()),
+        Checks::new(&config, None),
         Arc::new(pairing::Pairing::new(None)),
         tokio::sync::watch::channel(None).0,
         Some(host_node),
@@ -369,5 +370,195 @@ async fn account_revocation_during_polish_discards_the_reply() -> Result<()> {
     client.close().await;
     authority_task.abort();
     let _ = provider_task.await;
+    Ok(())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Grant {
+    Allowed,
+    Revoked,
+    RevokeDuringProbe,
+}
+
+struct CapabilityExchange {
+    elapsed: Duration,
+    account_calls: usize,
+    wire: Option<Value>,
+    decoded: std::result::Result<Capabilities, String>,
+}
+
+async fn account_capability_exchange(
+    delays_ms: [u64; 2],
+    grant: Grant,
+) -> Result<CapabilityExchange> {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
+
+    crate::credentials::isolate_preview_credentials();
+    let dir = tempfile::tempdir()?;
+    let authority = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let mut access = account::Client::new(&format!("http://{}", authority.local_addr()?))?;
+    access.token = Some("capabilities-fixture-token".into());
+    let mut config = stub_config(authority.local_addr()?)?;
+    config.ai_presets[0].verified_at = None;
+    config.speech_presets[0].verified_at = Some(1);
+
+    let revoked = Arc::new(AtomicBool::new(grant == Grant::Revoked));
+    let granted_once = Arc::new(AtomicBool::new(false));
+    let account_calls = Arc::new(AtomicUsize::new(0));
+    let authority_task = tokio::spawn({
+        let revoked = revoked.clone();
+        let granted_once = granted_once.clone();
+        let account_calls = account_calls.clone();
+        async move {
+            for delay in delays_ms {
+                let (socket, _) = authority.accept().await?;
+                let mut request = tokio::io::BufReader::new(socket);
+                let mut line = String::new();
+                request.read_line(&mut line).await?;
+                assert_eq!(
+                    line,
+                    "POST /koel.cloud.v1.PairingService/AuthorizeClient HTTP/1.1\r\n"
+                );
+                let mut length = 0;
+                loop {
+                    line.clear();
+                    ensure!(
+                        request.read_line(&mut line).await? > 0,
+                        "incomplete account request"
+                    );
+                    if line == "\r\n" {
+                        break;
+                    }
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = value.trim().parse()?;
+                    }
+                }
+                request.read_exact(&mut vec![0; length]).await?;
+                account_calls.fetch_add(1, Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(delay)).await;
+                let granted = !revoked.load(Ordering::SeqCst);
+                let status = if granted { "200 OK" } else { "403 Forbidden" };
+                request.get_mut().write_all(format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{{}}"
+                ).as_bytes()).await?;
+                if granted {
+                    granted_once.store(true, Ordering::SeqCst);
+                }
+            }
+            anyhow::Ok(())
+        }
+    });
+
+    let attempts = AtomicUsize::new(0);
+    let mut checks = Checks::new(&config, None);
+    Arc::get_mut(&mut checks).unwrap().speech = relay_health::hanging_check(move || {
+        if attempts.fetch_add(1, Ordering::SeqCst) == 1 && grant == Grant::RevokeDuringProbe {
+            assert!(granted_once.load(Ordering::SeqCst));
+            revoked.store(true, Ordering::SeqCst);
+        }
+    });
+    let transport = Transport::Lan {
+        bind: "127.0.0.1:0".parse()?,
+    };
+    let node = Node::bind(SecretKey::generate(), transport.clone()).await?;
+    let client = Node::bind(SecretKey::generate(), transport).await?;
+    let host = bind_host(
+        dir.path(),
+        &Settings {
+            bind: Some("192.168.4.10:49152".parse()?),
+            ..Settings::default()
+        },
+        false,
+        tokio::sync::watch::channel(None).1,
+        &config,
+        Arc::new(RwLock::new(HashSet::from([client.addr().id]))),
+        Arc::new(ModelBudget::new()),
+        checks,
+        Arc::new(pairing::Pairing::new(None)),
+        tokio::sync::watch::channel(None).0,
+        Some(node),
+        Some(access),
+    )
+    .await?;
+    let mut session = client.connect(host.addr().clone()).await?;
+    let start = Instant::now();
+    let response = tokio::time::timeout(
+        crate::relay_client::CAPABILITIES_TIMEOUT,
+        session.request(br#"{"v":1,"kind":"capabilities"}"#),
+    )
+    .await;
+    let elapsed = start.elapsed();
+    let wire = response
+        .as_ref()
+        .ok()
+        .and_then(|reply| reply.as_ref().ok())
+        .map(|bytes| serde_json::from_slice(bytes))
+        .transpose()?;
+    let decoded = crate::relay_client::decode_model_reply(response);
+    let account_calls = account_calls.load(Ordering::SeqCst);
+    drop(session);
+    client.close().await;
+    host.shutdown().await?;
+    if authority_task.is_finished() {
+        authority_task.await??;
+    } else {
+        authority_task.abort();
+    }
+    Ok(CapabilityExchange {
+        elapsed,
+        account_calls,
+        wire,
+        decoded,
+    })
+}
+
+#[tokio::test]
+async fn account_capabilities_reports_down_with_two_slow_grant_checks() -> Result<()> {
+    let exchange = account_capability_exchange([700, 700], Grant::Allowed).await?;
+    assert_eq!(exchange.account_calls, 2);
+    assert!(
+        exchange.elapsed < Duration::from_millis(3500),
+        "{:?}",
+        exchange.elapsed
+    );
+    let models = exchange.decoded.map_err(|error| anyhow!(error))?;
+    assert_eq!(models.health.speech, relay_health::Health::Down);
+    Ok(())
+}
+
+#[tokio::test]
+async fn account_capabilities_delays_never_signal_a_legacy_host() -> Result<()> {
+    let slow_first = account_capability_exchange([3200, 0], Grant::Allowed).await?;
+    assert_eq!(slow_first.account_calls, 2);
+    let models = slow_first.decoded.map_err(|error| anyhow!(error))?;
+    assert_eq!(models.health.speech, relay_health::Health::Down);
+
+    let slow_final = account_capability_exchange([0, 3400], Grant::Allowed).await?;
+    assert_eq!(slow_final.account_calls, 2);
+    assert!(slow_final.wire.is_none());
+    assert_eq!(
+        slow_final.decoded.unwrap_err(),
+        "The host took too long to respond."
+    );
+
+    let account_timeout = account_capability_exchange([4300, 0], Grant::Allowed).await?;
+    assert_eq!(account_timeout.account_calls, 1);
+    assert_eq!(account_timeout.wire, Some(json!({"error":"failed"})));
+    assert_eq!(
+        account_timeout.decoded.unwrap_err(),
+        "The host couldn't complete the model request."
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn account_capabilities_disclose_no_models_to_revoked_peers() -> Result<()> {
+    for (grant, expected_calls) in [(Grant::Revoked, 1), (Grant::RevokeDuringProbe, 2)] {
+        let exchange = account_capability_exchange([0, 0], grant).await?;
+        assert_eq!(exchange.account_calls, expected_calls);
+        assert_eq!(exchange.wire, Some(json!({"error":"failed"})));
+        assert!(exchange.decoded.is_err());
+    }
     Ok(())
 }

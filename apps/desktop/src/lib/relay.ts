@@ -26,8 +26,8 @@ export interface RelayStatus {
   pairingExpired?: boolean
 }
 
-export function getRelayStatus(): Promise<RelayStatus> {
-  return invoke('relay_status')
+export function getRelayStatus(checkModels = false): Promise<RelayStatus> {
+  return invoke('relay_status', { checkModels })
 }
 
 export function setRelayEnabled(enabled: boolean, bind: string): Promise<RelayStatus> {
@@ -67,6 +67,10 @@ export function decideRelayPairing(id: string, allow: boolean): Promise<void> {
 
 export function onRelayPairingChanged(refresh: () => void) {
   return listen('relay-pairing-changed', refresh)
+}
+
+export function onRelayModelHealthChanged(refresh: () => void) {
+  return listen('relay-model-health-changed', refresh)
 }
 
 export function refreshRelayNetwork(choice: boolean | null = null): Promise<RelayStatus> {

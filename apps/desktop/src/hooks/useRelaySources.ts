@@ -2,7 +2,12 @@ import { invoke } from '@tauri-apps/api/core'
 import { activeSpeechPreset } from '../lib/connectionStatus'
 import type { RelayCapabilities } from '../lib/relayUi'
 import { useEffect, useState } from 'react'
-import { getRelayStatus, onRelayPairingChanged, type RelayStatus } from '../lib/relay'
+import {
+  getRelayStatus,
+  onRelayModelHealthChanged,
+  onRelayPairingChanged,
+  type RelayStatus,
+} from '../lib/relay'
 import { isRelaySpeech, useAppStore } from '../stores/appStore'
 
 export function useRelaySources() {
@@ -43,13 +48,14 @@ export function useRelayHostStatus() {
       )
     }
     refresh()
-    const subscription = onRelayPairingChanged(refresh)
+    const subscriptions = [onRelayPairingChanged(refresh), onRelayModelHealthChanged(refresh)].map(
+      (subscription) => subscription.catch(() => undefined),
+    )
     return () => {
       mounted = false
-      void subscription.then(
-        (unlisten) => unlisten(),
-        () => {},
-      )
+      for (const subscription of subscriptions) {
+        void subscription.then((unlisten) => unlisten?.())
+      }
     }
   }, [relayDev])
   return status

@@ -4,7 +4,7 @@ import { openSettingsPane } from '../lib/router'
 import { AccountRelay } from './AccountPage'
 import { useAccountHostDevices } from '../hooks/useAccountHostDevices'
 import { DeviceRow } from './DeviceRows'
-import { deviceOnline, type RelayCapabilities } from '../lib/relayUi'
+import { deviceOnline, modelNotResponding, type RelayCapabilities } from '../lib/relayUi'
 import { LocalRelayPairing, RelayClientCard } from './RelayClientCard'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { useEffect, useRef, useState } from 'react'
@@ -209,6 +209,9 @@ function ServingDetails({ models }: { models?: RelayCapabilities | null }) {
             <dt className="text-text-secondary">{t(`deviceRows.${label}`)}</dt>
             <dd className="m-0 min-w-0 break-words text-end font-medium">
               <bdi>{name ?? t('deviceRows.notSetUp')}</bdi>
+              {modelNotResponding(models, label) && (
+                <span className="text-error"> · {t('deviceRows.notResponding')}</span>
+              )}
             </dd>
           </div>
         ))}
@@ -321,6 +324,28 @@ export function RelayPage() {
   const bind =
     bindDraft ?? (status?.suggestedBind === undefined ? status?.bind : status.suggestedBind) ?? ''
   const running = status?.running ?? false
+  useEffect(() => {
+    if (!running) return
+    let mounted = true
+    let timer: number
+    const refresh = async () => {
+      try {
+        const next = await getRelayStatus(true)
+        if (mounted && next?.running) {
+          setStatus((current) => (current?.running ? { ...current, models: next.models } : current))
+        }
+      } catch {
+        // A health check is advisory. Leave the Relay controls available.
+      } finally {
+        if (mounted) timer = window.setTimeout(refresh, 5000)
+      }
+    }
+    void refresh()
+    return () => {
+      mounted = false
+      window.clearTimeout(timer)
+    }
+  }, [running])
   const address = parsePairingAddress(bind)
   const [first, second] = address?.ip.split('.').map(Number) ?? []
   const validBind = Boolean(

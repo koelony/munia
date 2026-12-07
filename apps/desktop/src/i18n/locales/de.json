@@ -10,6 +10,7 @@
     "thisDevice": "Dieses Gerät",
     "hostLocked": "Dieses Gerät ist ein Host. Beende das Hosting, um seine Modelle zu ändern.",
     "openRelay": "Relay öffnen",
+    "notResponding": "Antwortet nicht",
     "notSetUp": "Nicht eingerichtet",
     "notSetUpOn": "Auf {{device}} nicht eingerichtet",
     "checkingModels": "Modelle werden geprüft…",

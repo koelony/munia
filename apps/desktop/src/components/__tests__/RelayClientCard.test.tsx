@@ -302,3 +302,48 @@ it('registers the edited device name from Account and lists it as this device', 
   expect(screen.queryByRole('button', { name: 'Register this device' })).toBeNull()
   expect(localStorage.getItem('account-endpoint')).toBe(CLIENT_ID)
 })
+
+it.each([
+  [SttPane, 'speech', 'Studio Speech'],
+  [LlmPane, 'polish', 'Studio AI'],
+] as const)(
+  'shows remote model failures without marking the host offline',
+  async (Pane, model, name) => {
+    enableRelayDev()
+    const { config } = useAppStore.getState()
+    const preset = {
+      ...config.speech_presets[0],
+      id: RELAY_SPEECH_PRESET_ID,
+      kind: 'relay' as const,
+      name: 'Studio',
+      model: HOST_ID,
+      base_url: 'lan',
+    }
+    useAppStore.setState({
+      config: {
+        ...config,
+        speech_presets: [...config.speech_presets, preset],
+        active_speech_preset_id: preset.id,
+      },
+      remoteModels: {
+        key: JSON.stringify([HOST_ID, 'lan']),
+        models: {
+          speech: 'Studio Speech',
+          polish: 'Studio AI',
+          search: null,
+          health: { [model]: 'down' },
+        },
+      },
+    })
+    vi.mocked(invoke).mockImplementation(async (cmd) =>
+      cmd === 'relay_status' ? { running: false } : null,
+    )
+    render(<Pane />)
+    const picker = await screen.findByRole('combobox', { name: 'Models run on' })
+    expect(picker).toHaveDisplayValue('Studio')
+    const error = screen.getByText(/Not responding/)
+    expect(error).toHaveClass('text-error')
+    expect(error.parentElement).toHaveTextContent(`${name} · Not responding`)
+    expect(screen.queryByText('Offline')).toBeNull()
+  },
+)

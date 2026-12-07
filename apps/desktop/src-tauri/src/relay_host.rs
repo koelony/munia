@@ -27,6 +27,7 @@ use tokio::sync::Mutex;
 
 use crate::{
     credentials::{resolve_stt_config_secret, SystemCredentialVault},
+    relay_health::{self, Checks},
     relay_models::{self, Capabilities, Failure, ModelBudget, TextReply},
     relay_wav::{canonical_pcm, read_identity, SAMPLE_RATE},
     storage::{AppConfig, ConfigManager, SpeechPreset, SpeechProviderKind},
@@ -167,7 +168,8 @@ struct Runtime {
     tailscale: tokio::sync::watch::Sender<Option<Tailnet>>,
     admitted: ApprovedClients,
     models: Arc<ModelBudget>,
-    model_config: Option<AppConfig>,
+    model_config: Option<(AppConfig, Arc<Checks>)>,
+    app: Option<tauri::AppHandle>,
     pairing: Arc<pairing::Pairing>,
     short_listener: Option<(Code, Listener)>,
     readable: bool,
@@ -247,7 +249,10 @@ impl Runtime {
             error: self.error.clone(),
             bind: self.settings.bind,
             suggested_bind: suggested_lan_socket(self.settings.bind),
-            models: self.model_config.as_ref().map(Capabilities::from_config),
+            models: self
+                .model_config
+                .as_ref()
+                .map(|(_, checks)| checks.capabilities()),
             approved_devices,
             short_code: pairing_config
                 .as_ref()
@@ -323,6 +328,7 @@ impl Runtime {
     }
 
     async fn start(&mut self, data_dir: &Path, config: &AppConfig) {
+        let checks = Checks::new(config, self.app.clone());
         match bind_host(
             data_dir,
             &self.settings,
@@ -331,6 +337,7 @@ impl Runtime {
             config,
             self.admitted.clone(),
             self.models.clone(),
+            checks.clone(),
             self.pairing.clone(),
             #[cfg(debug_assertions)]
             self.last_path.clone(),
@@ -342,7 +349,7 @@ impl Runtime {
         {
             Ok(host) => {
                 self.host = Some(host);
-                self.model_config = Some(config.clone());
+                self.model_config = Some((config.clone(), checks));
                 self.error = None;
             }
             Err(error) => self.error = Some(error.to_string()),
@@ -378,6 +385,7 @@ impl RelayHost {
                 admitted,
                 models: Arc::new(ModelBudget::new()),
                 model_config: None,
+                app: app.clone(),
                 pairing: Arc::new(pairing::Pairing::new(app)),
                 short_listener: None,
                 readable,
@@ -414,6 +422,7 @@ impl RelayHost {
             next.speech_preset_id = Some(preset.id);
         }
         if enable {
+            let checks = Checks::new(config, runtime.app.clone());
             match bind_host(
                 &self.data_dir,
                 &next,
@@ -422,6 +431,7 @@ impl RelayHost {
                 config,
                 runtime.admitted.clone(),
                 runtime.models.clone(),
+                checks.clone(),
                 runtime.pairing.clone(),
                 #[cfg(debug_assertions)]
                 runtime.last_path.clone(),
@@ -434,7 +444,7 @@ impl RelayHost {
                 Ok(host) if next.save(&self.settings_file).is_ok() => {
                     runtime.settings = next;
                     runtime.host = Some(host);
-                    runtime.model_config = Some(config.clone());
+                    runtime.model_config = Some((config.clone(), checks));
                     runtime.error = runtime.generate_offer().await.err().map(|e| e.to_string());
                 }
                 Ok(host) => {
@@ -611,7 +621,24 @@ pub async fn refresh_relay_network(
 }
 
 #[tauri::command]
-pub async fn relay_status(relay: tauri::State<'_, RelayHost>) -> Result<Status, String> {
+pub async fn relay_status(
+    relay: tauri::State<'_, RelayHost>,
+    check_models: Option<bool>,
+) -> Result<Status, String> {
+    if check_models.unwrap_or(false) {
+        let checks = relay
+            .runtime
+            .lock()
+            .await
+            .model_config
+            .as_ref()
+            .map(|(_, checks)| checks.clone());
+        if let Some(checks) = checks {
+            checks
+                .refresh(tokio::time::Instant::now() + relay_health::PROBE_BUDGET)
+                .await;
+        }
+    }
     Ok(relay.runtime.lock().await.status())
 }
 
@@ -980,6 +1007,7 @@ async fn bind_host(
     config: &AppConfig,
     admitted: ApprovedClients,
     models: Arc<ModelBudget>,
+    checks: Arc<Checks>,
     pairing: Arc<pairing::Pairing>,
     #[cfg(debug_assertions)] last_path: tokio::sync::watch::Sender<Option<account::PresencePath>>,
     relay_node: Option<Node>,
@@ -1054,6 +1082,7 @@ async fn bind_host(
     let handler = move |peer, wav: Vec<u8>| {
         let translation_client = translation_client.clone();
         let models = Arc::clone(&models);
+        let checks = Arc::clone(&checks);
         #[cfg(debug_assertions)]
         let account_access = account_access.clone();
         #[cfg(debug_assertions)]
@@ -1084,6 +1113,26 @@ async fn bind_host(
                 }
                 Ok(())
             };
+            if matches!(request, Request::Capabilities) {
+                let result = async {
+                    check_admission().map_err(|_| Failure::Failed)?;
+                    // Only locally admitted peers reach this point. Check the account grant
+                    // during the probe and again before returning any model data.
+                    tokio::try_join!(authorize_model(), async {
+                        checks
+                            .refresh(tokio::time::Instant::now() + relay_health::PROBE_BUDGET)
+                            .await;
+                        Ok(())
+                    })?;
+                    authorize_model().await?;
+                    Ok(checks.capabilities())
+                }
+                .await;
+                // HandlerFailed is the legacy protocol signal. A current host can return
+                // a generic failure with no model data if the grant cannot be verified.
+                return relay_models::reply(result);
+            }
+            check_admission()?;
             #[cfg(debug_assertions)]
             let uses_model_slot = matches!(
                 &request,
@@ -1092,7 +1141,6 @@ async fn bind_host(
                     | Request::Search { .. }
                     | Request::Translate { .. }
             );
-            check_admission()?;
             let serve = async {
                 #[cfg(debug_assertions)]
                 last_path.send_replace(Some(observed));
@@ -1115,10 +1163,7 @@ async fn bind_host(
                         .map_err(|_| HandlerError);
                     }
                     Request::Speech(pcm) => pcm,
-                    Request::Capabilities => {
-                        return serde_json::to_vec(&Capabilities::from_config(&config))
-                            .map_err(|_| HandlerError);
-                    }
+                    Request::Capabilities => unreachable!("handled before inference"),
                     Request::Translate { text, target } => {
                         return models
                             .run(peer, false, SPEECH_JOB_TIMEOUT, authorize_model(), async {
@@ -1128,6 +1173,7 @@ async fn bind_host(
                                     translation_client,
                                     &text,
                                     target,
+                                    &checks.polish,
                                 )
                                 .await
                                 .map(String::into_bytes)
@@ -1153,6 +1199,7 @@ async fn bind_host(
                                         &translation_client,
                                         messages,
                                         8192,
+                                        &checks.polish,
                                     )
                                     .await?;
                                     let text =
@@ -1172,6 +1219,7 @@ async fn bind_host(
                                     {
                                         return Err(Failure::Failed);
                                     }
+                                    checks.polish.observe(relay_health::Health::Ok);
                                     Ok(TextReply { text })
                                 },
                             )
@@ -1196,8 +1244,10 @@ async fn bind_host(
                                         &translation_client,
                                         messages,
                                         4096,
+                                        &checks.polish,
                                     )
                                     .await?;
+                                    checks.polish.observe(relay_health::Health::Ok);
                                     Ok(TextReply { text })
                                 },
                             )
@@ -1269,6 +1319,9 @@ async fn bind_host(
                         HandlerError
                     })?;
                 let marks = probe.snapshot();
+                if answer.is_err() || marks.started_at.is_some() {
+                    checks.speech.record(&answer);
+                }
                 if let (Some(start), Some(end)) = (marks.started_at, marks.finished_at) {
                     tracing::info!(
                         %peer,
@@ -1377,6 +1430,127 @@ mod tests {
         assert!(!is_relay_dev_bundle_id("dev.oratype.mac"));
         assert!(!is_relay_dev_bundle_id("dev.oratype.mac.relay-dev."));
         assert!(!is_relay_dev_bundle_id("dev.oratype.mac.relay-development"));
+    }
+
+    #[cfg(debug_assertions)]
+    #[tokio::test]
+    async fn real_model_results_update_capabilities_through_the_relay_handler() -> Result<()> {
+        use crate::relay_health::Health;
+
+        crate::credentials::isolate_preview_credentials();
+        let dir = tempfile::tempdir()?;
+        let speech_stub = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        let ai_stub = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let mut speech = SpeechPreset::server(
+            "health-speech-fixture",
+            "Speech fixture",
+            &format!("http://{}/v1", speech_stub.local_addr()?),
+            "test-only",
+        );
+        speech.verified_at = Some(1);
+        speech.language = "en".into();
+        let mut ai = crate::storage::AiPreset::server(
+            "health-ai-fixture",
+            "AI fixture",
+            &format!("http://{}/v1", ai_stub.local_addr()?),
+            "test-only",
+        );
+        ai.verified_at = Some(1);
+        let config = AppConfig {
+            active_speech_preset_id: speech.id.clone(),
+            speech_presets: vec![speech],
+            active_ai_preset_id: ai.id.clone(),
+            ai_presets: vec![ai],
+            ..AppConfig::new_install_default()
+        };
+        let checks = Checks::new(&config, None);
+        assert_eq!(checks.capabilities().health.speech, Health::Unknown);
+        assert_eq!(checks.capabilities().health.polish, Health::Unknown);
+        let transport = Transport::Lan {
+            bind: "127.0.0.1:0".parse()?,
+        };
+        let host_node = Node::bind(SecretKey::generate(), transport.clone()).await?;
+        let client = Node::bind(SecretKey::generate(), transport).await?;
+        let host = bind_host(
+            dir.path(),
+            &Settings {
+                bind: Some("192.168.4.10:49152".parse()?),
+                ..Settings::default()
+            },
+            false,
+            tokio::sync::watch::channel(None).1,
+            &config,
+            Arc::new(RwLock::new(HashSet::from([client.addr().id]))),
+            Arc::new(ModelBudget::new()),
+            checks.clone(),
+            Arc::new(pairing::Pairing::new(None)),
+            tokio::sync::watch::channel(None).0,
+            Some(host_node),
+            None,
+        )
+        .await?;
+        let mut session = client.connect(host.addr().clone()).await?;
+        let speech =
+            tokio::task::spawn_blocking(move || serve_speech_stub(&speech_stub, Duration::ZERO));
+        assert!(!session.request(&synthetic_chunk(8)).await?.is_empty());
+        assert_eq!(speech.await?, 8);
+        let ai = tokio::spawn(async move {
+            use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
+            let (socket, _) = ai_stub.accept().await?;
+            let mut reader = tokio::io::BufReader::new(socket);
+            let mut line = String::new();
+            reader.read_line(&mut line).await?;
+            assert!(line.starts_with("POST /v1/chat/completions "));
+            let mut length = 0;
+            loop {
+                line.clear();
+                ensure!(
+                    reader.read_line(&mut line).await? > 0,
+                    "incomplete HTTP request"
+                );
+                if line == "\r\n" {
+                    break;
+                }
+                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse()?;
+                }
+            }
+            reader.read_exact(&mut vec![0; length]).await?;
+            let body = r#"{"choices":[{"message":{"content":"Fixture reply"}}]}"#;
+            reader.get_mut().write_all(format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len(),
+            ).as_bytes()).await?;
+            anyhow::Ok(())
+        });
+        let chat =
+            br#"{"v":1,"kind":"chat","messages":[{"role":"user","content":"Fixture prompt"}]}"#;
+        let answer = session.request(chat).await?;
+        assert!(String::from_utf8(answer)?.contains("Fixture reply"));
+        ai.await??;
+        let capability_request = br#"{"v":1,"kind":"capabilities"}"#;
+        let first: Capabilities =
+            serde_json::from_slice(&session.request(capability_request).await?)?;
+        assert_eq!(
+            (first.health.speech, first.health.polish),
+            (Health::Ok, Health::Ok)
+        );
+
+        // Both loopback listeners are closed. A cached OK does not gate either real request.
+        assert!(matches!(
+            session.request(&synthetic_chunk(8)).await,
+            Err(Error::HandlerFailed)
+        ));
+        assert!(!String::from_utf8(session.request(chat).await?)?.contains("Fixture reply"));
+        let second: Capabilities =
+            serde_json::from_slice(&session.request(capability_request).await?)?;
+        assert_eq!(
+            (second.health.speech, second.health.polish),
+            (Health::Down, Health::Down)
+        );
+        host.shutdown().await?;
+        client.close().await;
+        Ok(())
     }
 
     #[test]
