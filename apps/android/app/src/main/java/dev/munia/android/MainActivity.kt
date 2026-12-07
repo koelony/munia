@@ -5,8 +5,6 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -43,7 +41,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
-import android.widget.Switch
 import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
@@ -125,7 +122,6 @@ class MainActivity : Activity() {
     private var draft = ""
     private var relayError: TextView? = null
     private var relayStatus: TextView? = null
-    private var accountHostOffline = false
     private val inputMethod get() = getSystemService(InputMethodManager::class.java)
     private val keyboardObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
@@ -267,7 +263,6 @@ class MainActivity : Activity() {
         voicePanel = null
         relayError = null
         relayStatus = null
-        accountHostOffline = false
         pairingTick.removeCallbacksAndMessages(null)
         if (screen == Screen.PAIR && next != Screen.PAIR) endPairing()
         inputMethod.hideSoftInputFromWindow(root.windowToken, 0)
@@ -660,7 +655,7 @@ class MainActivity : Activity() {
         page.gap(10)
     }
 
-    private fun relayAccountEntry() {
+    private fun relayAccountEntry(onHostListChanged: () -> Unit) {
         val signedIn = accountPrefs.contains("token")
         val expired = accountPrefs.getBoolean("expired", false)
         if (!signedIn || expired) {
@@ -718,13 +713,8 @@ class MainActivity : Activity() {
                     accountPrefs.unregisterOnSharedPreferenceChangeListener(listener)
                 }
             })
-            minimumHeight = dp(58)
-            setPaddingRelative(dp(14), dp(8), dp(13), dp(8))
-            background = RippleDrawable(
-                ColorStateList.valueOf((brand.ink and 0x00ffffff) or 0x22000000),
-                brandCardBackground(radius = 16),
-                null,
-            )
+            minimumHeight = dp(MIN_TOUCH_DP)
+            setPaddingRelative(dp(2), dp(6), dp(2), dp(6))
             isFocusable = true
             refreshLabel(accountEntry)
             accessibilityDelegate = object : View.AccessibilityDelegate() {
@@ -738,7 +728,7 @@ class MainActivity : Activity() {
                 setImageResource(R.drawable.ic_cloud)
                 imageTintList = ColorStateList.valueOf(brand.soft)
                 inaccessibleDecoration()
-            }, LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(12) })
+            }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(12) })
             weighted(column().apply {
                 addView(label("Koel Cloud", 15f, strong = true).apply { inaccessibleDecoration() })
                 gap(3)
@@ -750,52 +740,25 @@ class MainActivity : Activity() {
                 inaccessibleDecoration()
             }, LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginStart = dp(8) })
         }
-        page.addView(accountRow, LinearLayout.LayoutParams(-1, -2))
-        page.gap(13)
-        relayAccountActions { online ->
-            cloudOffline = !online
-            refreshLabel(accountRow)
+        val panel = card(null).apply {
+            setPaddingRelative(paddingStart, dp(7), paddingEnd, paddingBottom)
         }
-    }
-
-    private fun relayAccountActions(onServiceAvailabilityChanged: (Boolean) -> Unit) {
-        if (!accountPrefs.getBoolean("registered", false)) {
-            val actions = card(null)
-            actions.addView(button("Register this device", Emphasis.SECONDARY) { display(Screen.ACCOUNT) })
-        } else {
-            accountPage.renderHostPicker(page, onAvailabilityChanged = { online, available ->
-                onServiceAvailabilityChanged(online)
-                val selected = selectedAccountRelay(this)
-                val offline = !available
-                if (selected != null && accountHostOffline != offline) {
-                    accountHostOffline = offline
-                    relayStatus?.let { showCheck(it, selected, null) }
-                }
+        panel.addView(accountRow, LinearLayout.LayoutParams(-1, -2))
+        if (accountPrefs.getBoolean("registered", false)) {
+            panel.deviceRowDivider()
+            panel.gap(8)
+            accountPage.renderHostPicker(panel, onServiceAvailabilityChanged = { online ->
+                cloudOffline = !online
+                refreshLabel(accountRow)
+                onHostListChanged()
             }) {
                 setup.relayCheck = null
                 val offset = scroll.scrollY
                 display(Screen.SETTINGS)
                 scroll.post { scroll.scrollTo(0, offset) }
             }
-        }
-        if (selectedAccountRelay(this) != null) {
-            page.gap(13)
-            val actions = card(null)
-            actions.addView(Switch(this).apply {
-                text = "Force relay"
-                minHeight = dp(MIN_TOUCH_DP)
-                isChecked = accountPrefs.getBoolean("force", false)
-                setOnCheckedChangeListener { _, enabled ->
-                    accountPrefs.edit().putBoolean("force", enabled).apply()
-                    setup.relayCheck = null
-                }
-            })
-            setup.localRelay?.let { local ->
-                actions.addView(button("Use local pairing", Emphasis.SECONDARY) {
-                    setup.relay = local
-                    display(Screen.SETTINGS)
-                })
-            }
+        } else {
+            panel.addView(button("Register this device", Emphasis.PRIMARY) { display(Screen.ACCOUNT) })
         }
         page.gap(13)
     }
@@ -943,78 +906,59 @@ class MainActivity : Activity() {
     }
 
     private fun showRelay() {
-        if (BuildConfig.DEBUG) relayAccountEntry()
-        val saved = setup.relay
-        if (saved != null) {
-            pairedRelayCard(saved, setup.relayCheck)
+        val saved = setup.localRelay
+        val localControls = saved?.let { column() }
+        var localActive: Boolean? = null
+        fun refreshLocalControls() {
+            if (saved == null || localControls == null) return
+            val active = selectedAccountRelay(this) == null
+            if (active == localActive) return
+            localActive = active
+            relayStatus = null
+            localControls.removeAllViews()
+            localPairingControls(localControls, saved, active)
+        }
+        if (BuildConfig.DEBUG) relayAccountEntry(::refreshLocalControls)
+        if (localControls != null) {
+            card("Paired directly").addView(localControls)
+            refreshLocalControls()
             page.gap(13)
         }
         pairingArea()
         page.gap(13)
         page.addView(pairingNetworkHint())
-
     }
 
-    private fun pairedRelayCard(saved: RelayDevice, check: RelayCheck?) {
-        val accountHost = selectedAccountRelay(this) == saved
-        val panel = card(if (accountHost) "Selected host" else "Paired device")
-        if (!RelayNative.available) {
-            panel.addView(label("Relay connections need a 64-bit ARM device.", 14f, brand.redText))
-            panel.gap(10)
-        }
-        panel.addView(label(saved.title, 19f, strong = true))
-        if (!accountHost && saved.hostName != null) panel.addView(label(saved.locator, 14f, brand.soft))
-        panel.gap(4)
-        panel.addView(label(
-            if (accountHost) "Voice input uses the selected host." else "Voice input uses the paired device.",
-            14f,
-            brand.slate,
-            strong = true,
-        ))
-        panel.gap(9)
-        val status = label("", 14f, brand.soft, strong = true).apply {
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-            setLineSpacing(0f, 1.15f)
-        }
-        panel.addView(status)
-        relayStatus = status
-        showCheck(status, saved, check)
-        panel.gap(10)
-        lateinit var test: Button
-        test = button("Test connection", Emphasis.SECONDARY) {
-            val current = setup.relay ?: return@button
-            test.isEnabled = false
-            testRelay(current, status) { test.isEnabled = true }
-        }
-        if (BuildConfig.DEBUG && saved.locator.startsWith("https://")) {
-            // Each check opens a short-lived session. Continue while this Relay card is visible.
-            val observe = object : Runnable {
-                override fun run() {
-                    if (!status.isShown || !hasWindowFocus() || setup.relay != saved) {
-                        if (status.isAttachedToWindow) status.postDelayed(this, 5_000)
-                        return
-                    }
-                    if (accountHostOffline || !test.isEnabled) {
-                        status.postDelayed(this, 5_000)
-                        return
-                    }
-                    test.isEnabled = false
-                    testRelay(saved, status, observing = true) {
-                        test.isEnabled = true
-                        if (status.isAttachedToWindow) status.postDelayed(this, 5_000)
-                    }
-                }
-            }
-            status.postDelayed(observe, 1_000)
-        }
-        panel.addView(test)
-        if (!saved.locator.startsWith("https://")) {
-            panel.gap(7)
-            panel.addView(button("Remove pairing", Emphasis.SECONDARY) {
-                setup.relay = null
+    private fun localPairingControls(panel: LinearLayout, saved: RelayDevice, active: Boolean) {
+        if (!active) {
+            panel.addView(deviceRow(saved.title, "Desktop · Use local pairing") {
+                setup.relay = saved
                 display(Screen.SETTINGS)
             })
+            return
         }
+        val status = label("", 13f, brand.soft).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        panel.addView(deviceRow(saved.title, status, inUse = true))
+        relayStatus = status
+        showCheck(status, saved, setup.relayCheck)
+        lateinit var test: Button
+        test = control("Test connection", Color.TRANSPARENT, brand.slate) {
+            test.isEnabled = false
+            testRelay(saved, status) { test.isEnabled = true }
+        }.apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setPaddingRelative(0, paddingTop, paddingEnd, paddingBottom)
+        }
+        val remove = control("Remove pairing", Color.TRANSPARENT, brand.ink) {
+            setup.relay = null
+            display(Screen.SETTINGS)
+        }.apply { setPaddingRelative(paddingStart, paddingTop, 0, paddingBottom) }
+        panel.addView(row().apply {
+            weighted(test)
+            addView(remove, LinearLayout.LayoutParams(-2, -2))
+        })
     }
 
     private fun pairingArea() {
@@ -1149,30 +1093,22 @@ class MainActivity : Activity() {
 
     private fun showCheck(status: TextView, device: RelayDevice, check: RelayCheck?) {
         val failure = check?.failure
-        val accountHost = selectedAccountRelay(this) == device
         status.text = when {
-            accountHost && accountHostOffline -> "Offline"
-            check == null -> if (accountHost) "Checking connection…" else "Saved · not tested yet"
+            check == null -> "Saved · not tested yet"
             failure == null && check.path == "relay" -> "Connected via Koelony relay"
             failure == null && check.path == "tailscale" -> "Connected via Tailscale"
             failure == null && check.path == "direct" -> "Connected · Same network"
             failure == null -> "Connected"
             else -> "${failure.title(device)}\n${failure.advice(this, device)}"
         }
-        status.setTextColor(when {
-            accountHost && accountHostOffline -> brand.soft
-            check == null -> brand.soft
-            failure == null -> brand.success
-            else -> brand.redText
-        })
+        status.setTextColor(if (failure == null) brand.soft else brand.redText)
     }
 
-    private fun testRelay(device: RelayDevice, status: TextView, observing: Boolean = false, done: () -> Unit) {
-        RelayClient.check(this, device, retry = !observing) { event ->
+    private fun testRelay(device: RelayDevice, status: TextView, done: () -> Unit) {
+        RelayClient.check(this, device) { event ->
             when (event) {
                 RelayEvent.Reconnecting -> status.text = "Reconnecting…"
                 RelayEvent.Connecting, RelayEvent.Sending -> {
-                    if (observing) return@check
                     status.text = getString(R.string.relay_connecting)
                     status.setTextColor(brand.ink)
                 }
@@ -1190,13 +1126,7 @@ class MainActivity : Activity() {
                             if (status.isAttachedToWindow) display(Screen.SETTINGS)
                         } else setup.relayCheck = check
                     }
-                    if (status.isAttachedToWindow) {
-                        if (observing && !accountHostOffline && check?.failure?.hostMayReturn == true) {
-                            status.text = "Offline · Reconnecting…"
-                            status.setTextColor(brand.ink)
-                        }
-                        else showCheck(status, device, check)
-                    }
+                    if (status.isAttachedToWindow) showCheck(status, device, check)
                     done()
                 }
             }
