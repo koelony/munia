@@ -49,12 +49,16 @@ internal fun readPolishResponse(reply: String): PolishResponse {
 internal data class DictationResult(val text: String, val rawReason: RawDictationReason? = null)
 
 /** The route and authenticated account in use when the recording started. */
-internal class DictationRoute(context: Context, private val device: RelayDevice) {
+internal class DictationRoute(
+    context: Context,
+    private val device: RelayDevice,
+    private val active: () -> Boolean = { true },
+) {
     private val app = context.applicationContext
     private val account = if (device.locator.startsWith("https://")) accountPreferences(app) else null
     private val session = account?.getString("token", null)
 
-    fun isCurrent(): Boolean = SpeechSetup(app).relay == device &&
+    fun isCurrent(): Boolean = active() && SpeechSetup(app).relay == device &&
         (account == null || (session != null && account.getString("token", null) == session))
 }
 
