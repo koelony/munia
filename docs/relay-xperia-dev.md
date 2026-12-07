@@ -17,10 +17,11 @@ listener starts. Restart the listener after changing them.
 ## Build and open
 
 From the repository root, build in the desktop directory with the sibling KoelRelay checkout at
-`1086674` on `local/munia-pairing-router`. The Speech protocol remains
+`1bbf688` on `feat/short-pairing`. The Speech protocol remains
 compatible with the original Android POC.
 
 ```sh
+test "$(git -C ../koel-relay rev-parse HEAD)" = 1bbf6887a8949f8010314faa554f3101f6261d81
 cd apps/desktop
 npm ci
 npm exec -- tauri build --debug --bundles app --features relay-dev \
@@ -111,14 +112,10 @@ bidirectional stream. Each direction carries a four-byte big-endian length
   protocol. Send canonical PCM16 mono 16 kHz RIFF/WAVE, up to 30 seconds.
   The outcome contains UTF-8 transcript bytes.
 
-**Advanced** has the original manual Endpoint ID approval and **Copy v1
-configuration**. A v1 object has `version: 1`, `transport: "lan"`, `locator` and
-`hostEndpointId`. Use a previously approved identity for a v1 speech session.
-
-The local development bundle uses the KoelRelay sibling branch
-`local/munia-pairing-router` at `1086674` (based on `2ac02de`). The local branch
-adds the LAN-only pairing ALPN, live allowlist and longer request deadlines
-while keeping the existing Speech framing. A client on the original library can use iroh directly for the bootstrap.
+For manual pairing, paste the short link from **Connect a device** into the IP
+field. The host uses a temporary endpoint for the short code. After approval,
+clients connect to the host's persistent identity. Previously approved devices
+can still use their saved host identity for Speech sessions.
 
 ### Continuous dictation and chunk budgets
 

@@ -7,12 +7,11 @@ to Munia's desktop app, preferences, Keychain, or cloud providers.
 
 ## Build and prepare identities
 
-The checkout needs the sibling `../koel-relay` at
-`1086674` with a clean working tree. Use a Rust
-toolchain compatible with both repositories.
+Use the sibling `../koel-relay` checkout at `1bbf688` on `feat/short-pairing`.
+Use a Rust toolchain compatible with both repositories.
 
 ```sh
-test "$(git -C ../koel-relay rev-parse HEAD)" = 1086674110fe884ad57d5e0ee63d3775bc65212c
+test "$(git -C ../koel-relay rev-parse HEAD)" = 1bbf6887a8949f8010314faa554f3101f6261d81
 test -z "$(git -C ../koel-relay status --porcelain)"
 cargo build --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --features relay-poc --example relay_poc
 cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --features relay-poc --example relay_poc
