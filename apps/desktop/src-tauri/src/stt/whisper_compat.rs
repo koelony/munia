@@ -318,8 +318,17 @@ impl SttProvider for WhisperCompatProvider {
         let verbose = self.provider_config.verbose_json
             && config.language.is_none()
             && !verbose_json_refused(&self.provider_config.endpoint);
+        let upload_timeout = self.request_timeout_for(audio_len_secs);
+        let recovery_deadline = tokio::time::Instant::now() + upload_timeout;
         let mut result = self
-            .upload_wav(&config, &wav_data, verbose, audio_len_secs, max_tokens)
+            .upload_wav(
+                &config,
+                &wav_data,
+                verbose,
+                audio_len_secs,
+                max_tokens,
+                false,
+            )
             .await;
         if verbose {
             if let Err(AppError::Api { status, .. }) = &result {
@@ -330,41 +339,66 @@ impl SttProvider for WhisperCompatProvider {
                     );
                     remember_verbose_json_refused(&self.provider_config.endpoint);
                     result = self
-                        .upload_wav(&config, &wav_data, false, audio_len_secs, max_tokens)
+                        .upload_wav(&config, &wav_data, false, audio_len_secs, max_tokens, false)
                         .await;
                 }
             }
         }
-        let translated_echo = |answer: &Answer| {
+        // llama-server can read its default instruction back on short bursts of noise.
+        let default_instruction_echo = |answer: &Answer| {
             self.provider_config.builtin_llama_server
-                && !answer.qwen3_asr
+                && activity.voiced_ms < super::hallucination::MAX_VOICED_MS
                 && answer.text.as_deref().is_some_and(|text| {
-                    super::vocabulary::is_translated_cantonese_prompt_echo(text, &config.vocabulary)
+                    super::hallucination::normalise(text) == "transcribeaudiototext"
                 })
         };
-        if result.as_ref().is_ok_and(translated_echo) {
-            tracing::info!(
-                "{}: retrying a vocabulary echo without a prompt",
-                self.provider_config.provider_name
-            );
-            let mut retry_config = config.clone();
-            retry_config.vocabulary.clear();
-            result = self
-                .upload_wav(&retry_config, &wav_data, false, audio_len_secs, max_tokens)
-                .await;
+        if let Ok(answer) = &result {
+            if self.provider_config.builtin_llama_server
+                && !answer.language_none
+                && super::vocabulary::speech_prompt(&config.vocabulary).is_some()
+            {
+                let first_is_echo = default_instruction_echo(answer)
+                    || answer.text.as_deref().is_some_and(|text| {
+                        super::vocabulary::is_transcript_prompt_echo(
+                            text,
+                            &config.vocabulary,
+                            answer.hit_output_cap,
+                        )
+                    });
+                // The bundled GGUFs tag regular replies. An untagged reply can be a
+                // paraphrase of the prompt that the exact and prefix guards miss.
+                if !answer.qwen3_asr || first_is_echo {
+                    tracing::info!(
+                        "{}: retrying transcription without vocabulary",
+                        self.provider_config.provider_name
+                    );
+                    let mut retry_config = config.clone();
+                    retry_config.vocabulary.clear();
+                    // Share the initial upload's time budget and make only one recovery request.
+                    let retry = tokio::time::timeout_at(
+                        recovery_deadline,
+                        self.upload_wav(
+                            &retry_config,
+                            &wav_data,
+                            false,
+                            audio_len_secs,
+                            max_tokens,
+                            true,
+                        ),
+                    )
+                    .await
+                    .unwrap_or(Err(AppError::Timeout(upload_timeout)));
+                    // An absent tag alone does not make the original text an echo.
+                    if retry.is_ok() || first_is_echo {
+                        result = retry;
+                    }
+                }
+            }
         }
         if let Some(probe) = &self.upload_probe {
             probe.mark_finished();
         }
         let answer = result?;
-        if translated_echo(&answer) {
-            log_decision(
-                &self.provider_config.provider_name,
-                &activity,
-                Some(NoSpeechGuard::PromptEcho),
-            );
-            return Ok(None);
-        }
         self.detected_language = answer.language.clone();
         self.answered_as_qwen3_asr = answer.qwen3_asr;
         if let Some(language) = &answer.language {
@@ -381,13 +415,7 @@ impl SttProvider for WhisperCompatProvider {
             );
             return Ok(None);
         }
-        // llama-server can read its default instruction back on short bursts of noise.
-        if self.provider_config.builtin_llama_server
-            && activity.voiced_ms < super::hallucination::MAX_VOICED_MS
-            && answer.text.as_deref().is_some_and(|text| {
-                super::hallucination::normalise(text) == "transcribeaudiototext"
-            })
-        {
+        if default_instruction_echo(&answer) {
             log_decision(
                 &self.provider_config.provider_name,
                 &activity,
@@ -422,9 +450,9 @@ impl SttProvider for WhisperCompatProvider {
 }
 
 impl WhisperCompatProvider {
-    /// Sends the WAV file, retrying server errors up to two times. Requests using the default
-    /// timeout policy also retry timeouts. `verbose` asks for `verbose_json`, whose
-    /// `language` field says what the server heard.
+    /// Sends the WAV file. Regular uploads retry server errors up to twice and also retry
+    /// timeouts under the default timeout policy. Vocabulary recovery makes a single attempt.
+    /// `verbose` asks for `verbose_json`, whose `language` field says what the server heard.
     async fn upload_wav(
         &self,
         config: &SttConfig,
@@ -432,6 +460,7 @@ impl WhisperCompatProvider {
         verbose: bool,
         audio_len_secs: f64,
         max_tokens: Option<u32>,
+        single_attempt: bool,
     ) -> Result<Answer, AppError> {
         let timeout = self.request_timeout_for(audio_len_secs);
         let retry_timeouts = !self.uses_scaled_timeout(audio_len_secs);
@@ -542,7 +571,7 @@ impl WhisperCompatProvider {
                             hit_output_cap: cap_hit.is_some(),
                             language_none: false,
                         });
-                    } else if status.as_u16() >= 500 && attempt < 2 {
+                    } else if !single_attempt && status.as_u16() >= 500 && attempt < 2 {
                         let truncate_at = body
                             .char_indices()
                             .take_while(|&(i, _)| i < 200)
@@ -591,7 +620,7 @@ impl WhisperCompatProvider {
                         });
                     }
                 }
-                Err(e) if e.is_timeout() && retry_timeouts && attempt < 2 => {
+                Err(e) if !single_attempt && e.is_timeout() && retry_timeouts && attempt < 2 => {
                     tracing::warn!(
                         "{} timeout (attempt {}/3)",
                         self.provider_config.provider_name,
@@ -1134,166 +1163,274 @@ mod tests {
         assert!(!external_req.contains("name=\"max_tokens\""));
     }
 
-    #[tokio::test]
-    async fn builtin_llama_retries_translated_vocabulary_echo_without_prompt() {
+    // Exercise the real multipart upload path and check every actual request, including
+    // requests unexpectedly retried on HTTP errors.
+    async fn transcribe_with_prompt(
+        builtin: bool,
+        vocabulary: &[&str],
+        first: wiremock::ResponseTemplate,
+        retry: Option<wiremock::ResponseTemplate>,
+        timeout: std::time::Duration,
+    ) -> (Result<Option<String>, AppError>, WhisperCompatProvider) {
         use wiremock::matchers::method;
-        use wiremock::{Mock, MockServer, Request, ResponseTemplate};
+        use wiremock::{Mock, MockServer};
 
+        let vocabulary: Vec<_> = vocabulary.iter().map(|word| word.to_string()).collect();
+        let prompt = super::super::vocabulary::speech_prompt(&vocabulary);
         let server = MockServer::start().await;
-        let prompt_field = b"name=\"prompt\"";
         Mock::given(method("POST"))
-            .and(move |request: &Request| {
+            .and(|request: &wiremock::Request| {
+                let field = b"name=\"prompt\"";
                 request
                     .body
-                    .windows(prompt_field.len())
-                    .any(|value| value == prompt_field)
+                    .windows(field.len())
+                    .any(|value| value == field)
             })
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "text": "Munia, Koelony, KoelRelay, Sennett, 鰂魚涌, Cantonese"
-            })))
+            .respond_with(first.clone())
             .with_priority(1)
-            .expect(1)
+            .expect(u64::from(prompt.is_some()))
             .mount(&server)
             .await;
+        let expected_retry = retry.is_some();
         Mock::given(method("POST"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "text": "language Cantonese<asr_text>記得帶遮"
-            })))
+            .respond_with(retry.unwrap_or(first))
             .with_priority(2)
-            .expect(1)
+            .expect(u64::from(expected_retry || prompt.is_none()))
             .mount(&server)
             .await;
 
         let mut provider = WhisperCompatProvider::new(WhisperCompatConfig {
-            provider_name: "builtin-qwen".into(),
+            provider_name: "test-speech".into(),
             endpoint: format!("{}/v1/audio/transcriptions", server.uri()),
             model: "qwen3-asr-1.7b".into(),
             verbose_json: false,
-            builtin_llama_server: true,
-        });
+            builtin_llama_server: builtin,
+        })
+        .with_request_timeout(timeout)
+        .with_retry_backoff_ms(10);
         provider
             .connect(&SttConfig {
-                vocabulary: [
-                    "Munia",
-                    "Koelony",
-                    "KoelRelay",
-                    "Sennett",
-                    "鰂魚涌",
-                    "廣東話",
-                ]
-                .into_iter()
-                .map(String::from)
-                .collect(),
+                vocabulary,
                 ..SttConfig::default()
             })
             .await
             .unwrap();
         provider.send_audio(&test_audio_2s()).await.unwrap();
+        let result = provider.disconnect().await;
 
-        assert_eq!(
-            provider.disconnect().await.unwrap().as_deref(),
-            Some("記得帶遮")
-        );
-        assert!(provider.answered_as_qwen3_asr());
-        assert_eq!(provider.detected_language().as_deref(), Some("yue"));
         let requests = server.received_requests().await.unwrap();
-        assert_eq!(requests.len(), 2);
-        let first = String::from_utf8_lossy(&requests[0].body);
-        let retry = String::from_utf8_lossy(&requests[1].body);
-        assert!(first.contains("Munia, Koelony, KoelRelay, Sennett, 鰂魚涌, 廣東話"));
-        assert!(!retry.contains("name=\"prompt\""));
-        assert!(retry.contains("name=\"max_tokens\""));
+        assert_eq!(requests.len(), 1 + usize::from(expected_retry));
+        let first_body = String::from_utf8_lossy(&requests[0].body);
+        if let Some(prompt) = prompt {
+            assert!(first_body.contains(&format!("name=\"prompt\"\r\n\r\n{prompt}\r\n")));
+        } else {
+            assert!(!first_body.contains("name=\"prompt\""));
+        }
+        if expected_retry {
+            let retry_body = String::from_utf8_lossy(&requests[1].body);
+            assert!(!retry_body.contains("name=\"prompt\""));
+            assert!(retry_body.contains("name=\"max_tokens\"\r\n\r\n64\r\n"));
+        }
+        (result, provider)
+    }
+
+    fn transcription(text: &str) -> wiremock::ResponseTemplate {
+        wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({ "text": text }))
     }
 
     #[tokio::test]
-    async fn builtin_llama_drops_truncated_prompt_echo_while_external_is_unaffected() {
-        let dictionary = vec![
-            "OraType".to_string(),
-            "Sennett".to_string(),
-            "鰂魚涌".to_string(),
-            "太古坊".to_string(),
-        ];
-        let (echo_url, _) = recording_server(
-            r#"{"text":"language Cantonese<asr_text>OraType, Sennett, 鰂魚","finish_reason":"length"}"#,
-        ).await;
-
-        let mut builtin = WhisperCompatProvider::new(WhisperCompatConfig {
-            provider_name: "builtin-qwen".to_string(),
-            endpoint: echo_url.clone(),
-            model: "qwen3-asr-1.7b".to_string(),
-            verbose_json: false,
-            builtin_llama_server: true,
-        });
-        builtin
-            .connect(&SttConfig {
-                vocabulary: dictionary.clone(),
-                ..SttConfig::default()
-            })
-            .await
-            .unwrap();
-        builtin.send_audio(&test_audio_2s()).await.unwrap();
-        assert_eq!(builtin.disconnect().await.unwrap(), None);
-
-        let mut external = WhisperCompatProvider::new(WhisperCompatConfig {
-            provider_name: "external-whisper".to_string(),
-            endpoint: echo_url,
-            model: "whisper-1".to_string(),
-            verbose_json: false,
-            builtin_llama_server: false,
-        });
-        external
-            .connect(&SttConfig {
-                vocabulary: dictionary.clone(),
-                ..SttConfig::default()
-            })
-            .await
-            .unwrap();
-        external.send_audio(&test_audio_2s()).await.unwrap();
-        assert_eq!(
-            external.disconnect().await.unwrap().as_deref(),
-            Some("OraType, Sennett, 鰂魚")
-        );
-
-        let (completed_url, _) = recording_server(
-            r#"{"text":"language Cantonese<asr_text>OraType, Sennett, 鰂魚","finish_reason":"stop"}"#,
-        ).await;
-        builtin.provider_config.endpoint = completed_url;
-        builtin
-            .connect(&SttConfig {
-                vocabulary: dictionary.clone(),
-                ..SttConfig::default()
-            })
-            .await
-            .unwrap();
-        builtin.send_audio(&test_audio_2s()).await.unwrap();
-        assert_eq!(
-            builtin.disconnect().await.unwrap().as_deref(),
-            Some("OraType, Sennett, 鰂魚")
-        );
-
-        let (speech_url, _) = recording_server(
-            r#"{"text":"language Cantonese<asr_text>我陣間用 OraType 去鰂魚涌開會。","finish_reason":"length"}"#,
+    async fn builtin_llama_retries_untagged_vocabulary_with_any_last_word() {
+        let (result, provider) = transcribe_with_prompt(
+            true,
+            &[
+                "Munia",
+                "Koelony",
+                "KoelRelay",
+                "Sennett",
+                "鰂魚涌",
+                "廣東話",
+            ],
+            transcription("Munia, Koelony, KoelRelay, Sennett, 鰂魚涌, Cantonese"),
+            Some(transcription("language Cantonese<asr_text>記得帶遮")),
+            DEFAULT_REQUEST_TIMEOUT,
         )
         .await;
-        let mut builtin_speech = WhisperCompatProvider::new(WhisperCompatConfig {
-            provider_name: "builtin-qwen".to_string(),
-            endpoint: speech_url,
-            model: "qwen3-asr-1.7b".to_string(),
-            verbose_json: false,
-            builtin_llama_server: true,
-        });
-        builtin_speech
-            .connect(&SttConfig {
-                vocabulary: dictionary,
-                ..SttConfig::default()
-            })
-            .await
-            .unwrap();
-        builtin_speech.send_audio(&test_audio_2s()).await.unwrap();
-        assert_eq!(
-            builtin_speech.disconnect().await.unwrap().as_deref(),
-            Some("我陣間用 OraType 去鰂魚涌開會。")
-        );
+        assert_eq!(result.unwrap().as_deref(), Some("記得帶遮"));
+        assert!(provider.answered_as_qwen3_asr());
+        assert_eq!(provider.detected_language().as_deref(), Some("yue"));
+
+        let (result, provider) = transcribe_with_prompt(
+            true,
+            &["OraType", "鰂魚涌", "九龍"],
+            transcription("OraType, 鰂魚涌, Kowloon"),
+            Some(transcription("聽朝去九龍")),
+            DEFAULT_REQUEST_TIMEOUT,
+        )
+        .await;
+        assert_eq!(result.unwrap().as_deref(), Some("聽朝去九龍"));
+        assert!(!provider.answered_as_qwen3_asr());
+    }
+
+    const ECHO_DICTIONARY: &[&str] = &["OraType", "Sennett", "鰂魚涌", "太古坊"];
+    const TAGGED_ECHO: &str = "language Cantonese<asr_text>OraType, Sennett";
+
+    fn capped_transcription(text: &str) -> wiremock::ResponseTemplate {
+        wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "text": text,
+            "finish_reason": "length",
+        }))
+    }
+
+    #[tokio::test]
+    async fn builtin_llama_recovers_tagged_exact_and_truncated_echoes() {
+        for first in [
+            transcription(TAGGED_ECHO),
+            capped_transcription("language Cantonese<asr_text>OraType, Sennett, 鰂魚"),
+        ] {
+            let (result, _) = transcribe_with_prompt(
+                true,
+                ECHO_DICTIONARY,
+                first,
+                Some(transcription("language Cantonese<asr_text>聽日見")),
+                DEFAULT_REQUEST_TIMEOUT,
+            )
+            .await;
+            assert_eq!(result.unwrap().as_deref(), Some("聽日見"));
+        }
+    }
+
+    #[tokio::test]
+    async fn builtin_llama_drops_echo_and_empty_text_after_one_retry() {
+        for retry in [
+            transcription("OraType, Sennett"),
+            capped_transcription("language Cantonese<asr_text>OraType, Sennett, 鰂魚"),
+            transcription(""),
+        ] {
+            let (result, _) = transcribe_with_prompt(
+                true,
+                ECHO_DICTIONARY,
+                transcription(TAGGED_ECHO),
+                Some(retry),
+                DEFAULT_REQUEST_TIMEOUT,
+            )
+            .await;
+            assert_eq!(result.unwrap(), None);
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_vocabulary_retry_keeps_only_a_first_answer_that_is_not_an_echo() {
+        let retry = wiremock::ResponseTemplate::new(503);
+        let (result, _) = transcribe_with_prompt(
+            true,
+            ECHO_DICTIONARY,
+            transcription("聽日見"),
+            Some(retry.clone()),
+            DEFAULT_REQUEST_TIMEOUT,
+        )
+        .await;
+        assert_eq!(result.unwrap().as_deref(), Some("聽日見"));
+
+        let (result, _) = transcribe_with_prompt(
+            true,
+            ECHO_DICTIONARY,
+            transcription(TAGGED_ECHO),
+            Some(retry),
+            DEFAULT_REQUEST_TIMEOUT,
+        )
+        .await;
+        assert!(matches!(result, Err(AppError::Api { status: 503, .. })));
+    }
+
+    #[tokio::test]
+    async fn vocabulary_retry_uses_remaining_upload_time() {
+        use std::time::Duration;
+
+        let budget = Duration::from_millis(800);
+        let (result, _) = transcribe_with_prompt(
+            true,
+            ECHO_DICTIONARY,
+            transcription(TAGGED_ECHO).set_delay(Duration::from_millis(350)),
+            Some(transcription("聽日見").set_delay(Duration::from_millis(600))),
+            budget,
+        )
+        .await;
+        assert!(matches!(result, Err(AppError::Timeout(duration)) if duration == budget));
+    }
+
+    #[tokio::test]
+    async fn builtin_llama_keeps_tagged_speech_and_no_speech_to_one_request() {
+        for (response, expected) in [
+            (
+                transcription("language Cantonese<asr_text>聽日見"),
+                Some("聽日見"),
+            ),
+            (
+                capped_transcription("language Cantonese<asr_text>我陣間用 OraType 去鰂魚涌開會。"),
+                Some("我陣間用 OraType 去鰂魚涌開會。"),
+            ),
+            (
+                wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "text": "language Cantonese<asr_text>OraType, Sennett, 鰂魚",
+                    "finish_reason": "stop",
+                })),
+                Some("OraType, Sennett, 鰂魚"),
+            ),
+            (
+                transcription("language None<asr_text>OraType, Sennett"),
+                None,
+            ),
+        ] {
+            let (result, _) = transcribe_with_prompt(
+                true,
+                ECHO_DICTIONARY,
+                response,
+                None,
+                DEFAULT_REQUEST_TIMEOUT,
+            )
+            .await;
+            assert_eq!(result.unwrap().as_deref(), expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn external_server_and_builtin_without_a_prompt_do_not_retry_untagged_text() {
+        for (builtin, dictionary, response, expected) in [
+            (
+                true,
+                &[" ", ""][..],
+                transcription("聽日見"),
+                Some("聽日見"),
+            ),
+            (
+                false,
+                ECHO_DICTIONARY,
+                transcription("聽日見"),
+                Some("聽日見"),
+            ),
+            (
+                false,
+                ECHO_DICTIONARY,
+                transcription("OraType, Sennett"),
+                None,
+            ),
+            (
+                false,
+                ECHO_DICTIONARY,
+                capped_transcription("language Cantonese<asr_text>OraType, Sennett, 鰂魚"),
+                Some("OraType, Sennett, 鰂魚"),
+            ),
+        ] {
+            let (result, _) = transcribe_with_prompt(
+                builtin,
+                dictionary,
+                response,
+                None,
+                DEFAULT_REQUEST_TIMEOUT,
+            )
+            .await;
+            assert_eq!(result.unwrap().as_deref(), expected);
+        }
     }
 
     #[tokio::test]

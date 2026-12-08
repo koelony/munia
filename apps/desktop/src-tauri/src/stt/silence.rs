@@ -237,13 +237,9 @@ pub fn accept_transcript_given_with_prefix_echo(
     prefix_aware_echo: bool,
 ) -> Option<String> {
     let text = text.filter(|t| !t.trim().is_empty());
-    let prompt_echo = match &text {
-        Some(text) if prefix_aware_echo => {
-            super::vocabulary::is_prompt_echo_prefix_aware(text, vocabulary)
-        }
-        Some(text) => super::vocabulary::is_prompt_echo(text, vocabulary),
-        None => false,
-    };
+    let prompt_echo = text.as_deref().is_some_and(|text| {
+        super::vocabulary::is_transcript_prompt_echo(text, vocabulary, prefix_aware_echo)
+    });
     match text {
         Some(_) if prompt_echo => {
             log_decision(provider, activity, Some(NoSpeechGuard::PromptEcho));
