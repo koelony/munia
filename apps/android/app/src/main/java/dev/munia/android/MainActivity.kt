@@ -541,18 +541,29 @@ class MainActivity : Activity() {
     }
 
     private fun floatingBubbleSetup() {
-        val bubbleCard = card(null)
-        floatingShowToggle = Switch(this).apply {
-            setText(R.string.floating_settings_title)
-            textSize = 19f
-            setTextColor(brand.ink)
-            minHeight = dp(MIN_TOUCH_DP)
-        }.also { bubbleCard.addView(it, LinearLayout.LayoutParams(-1, -2)) }
-        bubbleCard.addView(label(getString(R.string.floating_settings_summary), 14f, brand.soft))
+        val bubbleCard = card(null).apply {
+            val inset = paddingLeft
+            setPadding(inset, inset, inset, inset)
+        }
+        bubbleCard.addView(row().apply {
+            setBaselineAligned(false)
+            weighted(column().apply {
+                addView(label(getString(R.string.floating_settings_show), 15f, strong = true))
+                gap(4)
+                addView(label(getString(R.string.floating_settings_summary), 14f, brand.soft))
+            })
+            floatingShowToggle = Switch(this@MainActivity).apply {
+                contentDescription = getString(R.string.floating_settings_show)
+                minHeight = dp(MIN_TOUCH_DP)
+            }.also { addView(it, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(12) }) }
+        })
         val options = column().apply { visibility = View.GONE }
         floatingOptions = options
-        options.gap(12)
+        options.gap(14)
+        options.addView(View(this).apply { setBackgroundColor(brand.line) }, LinearLayout.LayoutParams(-1, dp(1)))
+        options.gap(14)
         options.addView(label(getString(R.string.floating_settings_size), 14f, strong = true))
+        options.gap(8)
         val slider = SeekBar(this).apply {
             min = BUBBLE_SIZE_MIN_DP
             max = BUBBLE_SIZE_MAX_DP
@@ -571,13 +582,22 @@ class MainActivity : Activity() {
             })
         }
         floatingSize = slider
+        val small = label(getString(R.string.floating_settings_small), 12f, brand.soft)
+        val large = label(getString(R.string.floating_settings_large), 12f, brand.soft)
+        // Layout the visible labels and track with the other groups, keeping the full seek target.
+        val trackOverhang = (dp(MIN_TOUCH_DP) - maxOf(dp(18), small.lineHeight, large.lineHeight)).coerceAtLeast(0) / 2
         options.addView(row().apply {
-            addView(label(getString(R.string.floating_settings_small), 12f, brand.soft))
-            addView(slider, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(label(getString(R.string.floating_settings_large), 12f, brand.soft))
+            setBaselineAligned(false)
+            addView(small)
+            addView(slider, LinearLayout.LayoutParams(0, dp(MIN_TOUCH_DP), 1f))
+            addView(large)
+        }, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = -trackOverhang
+            bottomMargin = -trackOverhang
         })
-        options.gap(8)
+        options.gap(20)
         options.addView(label(getString(R.string.floating_settings_side), 14f, strong = true))
+        options.gap(8)
         val sides = RadioGroup(this).apply { orientation = LinearLayout.HORIZONTAL }
         floatingSide = sides
         floatingSideIds = BubbleEdge.entries.associateWith { edge ->
@@ -587,13 +607,17 @@ class MainActivity : Activity() {
                 styleBubbleOption()
                 setOnClickListener { preferences.floatingBubbleSide = edge }
             }
-            sides.addView(choice, RadioGroup.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
+            sides.addView(choice, RadioGroup.LayoutParams(0, -2, 1f).apply {
+                if (edge == BubbleEdge.LEFT) marginEnd = dp(8)
+            })
             choice.id
         }
         options.addView(sides)
-        options.addView(label(getString(R.string.floating_settings_move), 13f, brand.soft))
         options.gap(8)
+        options.addView(label(getString(R.string.floating_settings_move), 13f, brand.soft))
+        options.gap(20)
         options.addView(label(getString(R.string.floating_settings_tap_action), 14f, strong = true))
+        options.gap(8)
         val modes = RadioGroup(this).apply { orientation = LinearLayout.HORIZONTAL }
         for (mode in VoiceMode.entries) {
             val choice = RadioButton(this).apply {
@@ -601,7 +625,9 @@ class MainActivity : Activity() {
                 text = mode.title
                 styleBubbleOption()
             }
-            modes.addView(choice, RadioGroup.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
+            modes.addView(choice, RadioGroup.LayoutParams(0, -2, 1f).apply {
+                if (mode == VoiceMode.DICTATE) marginEnd = dp(8)
+            })
             if (preferences.floatingBubbleTapMode == mode) modes.check(choice.id)
             choice.setOnClickListener { preferences.floatingBubbleTapMode = mode }
         }
@@ -842,6 +868,7 @@ class MainActivity : Activity() {
         keyboardSetup()
         page.gap(25)
         if (BuildConfig.FLOATING_BUBBLE) {
+            settingsSection(getString(R.string.floating_settings_title))
             floatingBubbleSetup()
             page.gap(25)
         }
