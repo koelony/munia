@@ -75,6 +75,24 @@ class FloatingBubbleInputTest {
         assertEquals("input_restarted_during_query", next.rejection(sessions, field, beforeQuery))
     }
 
+    @Test fun compareTheSavedWindowAndPaneTitlesWithoutPenalizingMissingTitles() {
+        val sessions = BubbleInputSessions().apply { start(editor(), restarting = false) }
+        val field = BubbleField(4, "example.editor", "compose")
+        val original = BubbleEditorWindow(4, "Messages")
+        val take = BubbleInputDestination(sessions.target, field, field.window, field.owner, original, "First chat")
+        take.observeWindowTitle(original)
+        take.observeWindowTitle(original.copy(title = null))
+        take.observePaneTitle("First chat")
+        assertNull(take.rejection(sessions, field))
+        take.observePaneTitle("Second chat")
+        take.observePaneTitle("First chat")
+        assertEquals("editor_pane_changed", take.rejection(sessions, field))
+
+        val next = BubbleInputDestination(sessions.target, field, field.window, field.owner, original)
+        next.observeWindowTitle(original.copy(title = "Different page"))
+        assertEquals("editor_window_title_changed", next.rejection(sessions, field))
+    }
+
     @Test fun currentSurroundingTextProvidesSpacingAndVerifiesTheCommittedSlice() {
         assertEquals(" draft ", BubbleSurroundingText("AB", 1, 1).space("draft"))
         assertEquals(" draft ", BubbleSurroundingText("AselectedB", 9, 1).space("draft"))

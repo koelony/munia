@@ -103,7 +103,7 @@ class MuniaFloatingService : AccessibilityService() {
     private var voiceMode = VoiceMode.DICTATE
     private var targetTitle: String? = null
     private val keyboardAvoidance = BubbleKeyboardAvoidance()
-    private var inputMethod = ""
+    private var inputMethodPackage: String? = null
     private var previousImeInset: Int? = null
     private var dockDisplay: DockDisplay? = null
     private var dockPosition: BubblePosition? = null
@@ -323,7 +323,7 @@ class MuniaFloatingService : AccessibilityService() {
             if (recordedInput != null) {
                 getWindows().firstOrNull {
                     it.id == event.windowId && it.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
-                        (it.isActive || it.isFocused)
+                        it.isActive
                 }?.let { recordedInput?.observeWindow(editorWindowId(it.id), null) }
             }
         } else if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
@@ -339,14 +339,9 @@ class MuniaFloatingService : AccessibilityService() {
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> event.source
             else -> null
         }
-        if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            val id = editorWindowId(event.windowId)
-            val owner = event.packageName?.toString()
-            if (recordedInput != null && id != null && owner != null && !isKeyboardOrOverlay(id, owner)) {
-                recordedInput?.observeWindow(id, owner)
-                recordedInput?.invalidate("editor_window_state_changed")
-            }
-        }
+        val sourceOwner = source?.packageName?.toString()
+        if (sourceOwner != null && sourceOwner == inputMethodPackage) return
+        if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) observeEditorWindowEvent(event)
         // Observe the event source before querying the current focus. Focus can already have returned
         // to the original editor, and a click can arrive before the editable node reports focus.
         val directEditorEvent = eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
@@ -438,8 +433,10 @@ class MuniaFloatingService : AccessibilityService() {
         ContextThemeWrapper(withVoiceAppearance(), R.style.Theme_Munia)
 
     private fun updateKeyboard() {
-        inputMethod = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
-        ownKeyboard = ComponentName.unflattenFromString(inputMethod) == ComponentName(this, MuniaKeyboard::class.java)
+        val selected = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
+        val component = ComponentName.unflattenFromString(selected)
+        inputMethodPackage = component?.packageName
+        ownKeyboard = component == ComponentName(this, MuniaKeyboard::class.java)
         if (!ownKeyboard) return
         eventFocusedInput = null
         cancelPendingTap()
@@ -496,12 +493,33 @@ class MuniaFloatingService : AccessibilityService() {
 
     private fun editorWindowId(id: Int) = id.takeIf { it in 0 until Int.MAX_VALUE }
 
-    private fun isKeyboardOrOverlay(windowId: Int, owner: String?): Boolean {
-        if (owner != null && owner == ComponentName.unflattenFromString(inputMethod)?.packageName) return true
-        if (windows.ownsAccessibilityWindow(windowId)) return true
-        return getWindows().any {
-            it.id == windowId && (it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD ||
-                it.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY)
+    private fun isKeyboardOrOverlay(windowId: Int, owner: String?, window: AccessibilityWindowInfo?): Boolean =
+        (owner != null && owner == inputMethodPackage) ||
+            windows.ownsAccessibilityWindow(windowId) ||
+            window?.type in NON_EDITOR_WINDOWS
+
+    private fun editorWindow(id: Int?): BubbleEditorWindow? {
+        if (id == null) return null
+        return getWindows().firstOrNull { it.id == id && it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            ?.let { BubbleEditorWindow(it.id, it.title?.toString()?.takeIf(String::isNotBlank)) }
+    }
+
+    private fun observeEditorWindowEvent(event: AccessibilityEvent) {
+        val take = recordedInput ?: return
+        val owner = event.packageName?.toString() ?: return
+        if (owner != take.owner || owner == packageName) return
+        val id = editorWindowId(event.windowId) ?: return
+        val window = getWindows().firstOrNull { it.id == id }
+        if (isKeyboardOrOverlay(id, owner, window)) return
+        if (window?.type == AccessibilityWindowInfo.TYPE_APPLICATION && window.isActive) {
+            take.observeWindow(id, owner)
+        }
+        if (event.contentChangeTypes and PANE_CHANGES != 0) {
+            if (window?.type == AccessibilityWindowInfo.TYPE_APPLICATION) {
+                take.observeWindowTitle(BubbleEditorWindow(window.id, window.title?.toString()))
+            }
+            val pane = event.source?.paneTitle ?: event.text.firstOrNull()
+            take.observePaneTitle(pane?.toString()?.takeIf { it.isNotBlank() })
         }
     }
 
@@ -509,7 +527,9 @@ class MuniaFloatingService : AccessibilityService() {
         if (root == null) return null
         recordedInput?.let { take ->
             val owner = root.packageName?.toString()
-            if (!isKeyboardOrOverlay(root.windowId, owner)) take.observeWindow(editorWindowId(root.windowId), owner)
+            val window = getWindows().firstOrNull { it.id == root.windowId }
+            if (isKeyboardOrOverlay(root.windowId, owner, window)) return null
+            take.observeWindow(editorWindowId(root.windowId), owner)
         }
         fun isFocusedInRoot(node: AccessibilityNodeInfo): Boolean =
             node.windowId == root.windowId && node.packageName == root.packageName &&
@@ -537,7 +557,8 @@ class MuniaFloatingService : AccessibilityService() {
         val session = inputSessions.target
         val owner = session.packageName ?: field?.owner ?: root?.packageName?.toString()
         val windowId = (field?.window ?: root?.windowId)?.let(::editorWindowId)
-        recordedInput = BubbleInputDestination(session, field, windowId, owner).also {
+        val paneTitle = (field?.node?.paneTitle ?: root?.paneTitle)?.toString()
+        recordedInput = BubbleInputDestination(session, field, windowId, owner, editorWindow(windowId), paneTitle).also {
             it.observeField(field)
         }
         return field
@@ -918,6 +939,7 @@ class MuniaFloatingService : AccessibilityService() {
         val original = recordedInput ?: return "input_session_unavailable"
         val focused = findFocusedInputNode()
         if (focused?.let(::isNodePassword) == true) return "password"
+        original.observeWindowTitle(editorWindow(original.windowId))
         return original.rejection(inputSessions, focused?.fieldIdentity(), beforeQuery)
     }
 
@@ -1813,6 +1835,10 @@ class MuniaFloatingService : AccessibilityService() {
         private const val HIDE_DEBOUNCE_MS = 350L
         private const val DOCK_RECHECK_MS = 100L
         private const val ERROR_NOTICE_MS = 3_500L
+        private val NON_EDITOR_WINDOWS = setOf(AccessibilityWindowInfo.TYPE_INPUT_METHOD,
+            AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY, AccessibilityWindowInfo.TYPE_SYSTEM)
+        private const val PANE_CHANGES = AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_TITLE or
+            AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_APPEARED or AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_DISAPPEARED
         private val DOCK_PREFERENCES = setOf(
             FloatingBubbleContract.KEY_SIZE, FloatingBubbleContract.KEY_SIDE,
             FloatingBubbleContract.KEY_PORTRAIT_BOTTOM, FloatingBubbleContract.KEY_LANDSCAPE_BOTTOM,
