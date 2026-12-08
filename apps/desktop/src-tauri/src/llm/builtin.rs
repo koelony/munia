@@ -322,11 +322,17 @@ pub trait Launcher: Send + Sync {
 
 struct Running {
     child: Box<dyn ServerChild>,
+    identity: LaunchIdentity,
+    endpoint: Endpoint,
+}
+
+#[derive(PartialEq, Eq)]
+struct LaunchIdentity {
     model_path: PathBuf,
     projector_path: Option<PathBuf>,
     slots: u32,
     backend_choice: String,
-    endpoint: Endpoint,
+    system_template: bool,
 }
 
 /// Owns one `llama-server` process: the AI server ([`server`]) or the speech server
@@ -336,6 +342,8 @@ pub struct ServerManager {
     launcher: Box<dyn Launcher>,
     /// One start at a time; a second caller waits and then reuses the started server.
     gate: tokio::sync::Mutex<()>,
+    // Recordings can share a running speech server. A settings change waits for them to finish.
+    speech_use: tokio::sync::RwLock<()>,
     running: Mutex<Option<Running>>,
     /// Bumped by `stop`, so a start that was under way when Built-in AI was switched off does
     /// not leave a server behind.
@@ -360,6 +368,7 @@ impl ServerManager {
             role,
             launcher,
             gate: tokio::sync::Mutex::new(()),
+            speech_use: tokio::sync::RwLock::new(()),
             running: Mutex::new(None),
             generation: AtomicU64::new(0),
             models_dir: Mutex::new(None),
@@ -423,11 +432,12 @@ impl ServerManager {
         }
         let wanted_backend = crate::storage::normalize_builtin_backend(backend_choice);
         current
+            .identity
             .model_path
             .file_name()
             .is_some_and(|name| name.to_string_lossy() == model_file)
-            && current.slots == slots.max(1)
-            && current.backend_choice == wanted_backend
+            && current.identity.slots == slots.max(1)
+            && current.identity.backend_choice == wanted_backend
     }
 
     /// The model file the running server serves, if one runs.
@@ -443,28 +453,26 @@ impl ServerManager {
             return None;
         }
         let file = current
+            .identity
             .model_path
             .file_name()
             .map(|name| name.to_string_lossy().to_string())?;
-        Some((file, current.slots))
+        Some((file, current.identity.slots))
     }
 
     /// Returns the address of a server running `model_file`, starting it (or starting it
     /// again) first when needed.
     pub async fn ensure(&self, model_file: &str, alias: &str) -> Result<Endpoint, ServerError> {
-        self.ensure_with(model_file, None, alias).await
+        self.ensure_with(model_file, None, alias, false).await
     }
 
-    /// Like [`ensure`](Self::ensure), with an audio projector file (`--mmproj`) from the same
-    /// models folder, for a speech model.
-    pub async fn ensure_with(
+    fn launch_identity(
         &self,
         model_file: &str,
         projector_file: Option<&str>,
         alias: &str,
-    ) -> Result<Endpoint, ServerError> {
-        let label = self.role.label();
-        let _gate = self.gate.lock().await;
+        system_template: bool,
+    ) -> Result<LaunchIdentity, ServerError> {
         let dir = lock(&self.models_dir)
             .clone()
             .ok_or(ServerError::ModelMissing)?;
@@ -479,20 +487,62 @@ impl ServerManager {
             Some(file) => Some(dir.join(file)),
             None => None,
         };
-        let slots = *lock(&self.slots);
-        let backend_choice = lock(&self.backend_choice).clone();
+        let system_template = system_template
+            && self.role == ServerRole::Speech
+            && uses_qwen3_asr_template(alias, &model_path, projector_path.as_deref());
+        Ok(LaunchIdentity {
+            model_path,
+            projector_path,
+            slots: *lock(&self.slots),
+            backend_choice: self.backend_choice(),
+            system_template,
+        })
+    }
+
+    /// Prevent a preset change from replacing the server before the recording uses it.
+    pub(crate) async fn lease_speech(
+        &self,
+        model_file: &str,
+        projector_file: &str,
+        alias: &str,
+        system_template: bool,
+    ) -> Result<tokio::sync::RwLockReadGuard<'_, ()>, ServerError> {
+        let shared = self.speech_use.read().await;
+        let identity =
+            self.launch_identity(model_file, Some(projector_file), alias, system_template)?;
+        if lock(&self.running).as_mut().is_some_and(|current| {
+            current.identity == identity && current.child.exit_status().is_none()
+        }) {
+            return Ok(shared);
+        }
+        drop(shared);
+        let exclusive = self.speech_idle().await;
+        self.ensure_with(model_file, Some(projector_file), alias, system_template)
+            .await?;
+        Ok(tokio::sync::RwLockWriteGuard::downgrade(exclusive))
+    }
+
+    pub(crate) async fn speech_idle(&self) -> tokio::sync::RwLockWriteGuard<'_, ()> {
+        self.speech_use.write().await
+    }
+
+    /// Speech callers hold a recording lease or the exclusive settings guard.
+    pub(crate) async fn ensure_with(
+        &self,
+        model_file: &str,
+        projector_file: Option<&str>,
+        alias: &str,
+        system_template: bool,
+    ) -> Result<Endpoint, ServerError> {
+        let label = self.role.label();
+        let _gate = self.gate.lock().await;
+        let identity = self.launch_identity(model_file, projector_file, alias, system_template)?;
 
         {
             let mut running = lock(&self.running);
             if let Some(current) = running.as_mut() {
                 match current.child.exit_status() {
-                    None if current.model_path == model_path
-                        && current.projector_path == projector_path
-                        && current.slots == slots
-                        && current.backend_choice == backend_choice =>
-                    {
-                        return Ok(current.endpoint.clone())
-                    }
+                    None if current.identity == identity => return Ok(current.endpoint.clone()),
                     None => {}
                     Some(status) => {
                         tracing::warn!("{label} had stopped ({status}); starting it again")
@@ -512,17 +562,15 @@ impl ServerManager {
         let mut spec = launch_spec_for_with_backend(
             self.role,
             &binary,
-            &model_path,
-            projector_path.as_deref(),
+            &identity.model_path,
+            identity.projector_path.as_deref(),
             alias,
             port,
             &api_key,
-            slots,
-            &backend_choice,
+            identity.slots,
+            &identity.backend_choice,
         );
-        if self.role == ServerRole::Speech
-            && uses_qwen3_asr_template(alias, &model_path, projector_path.as_deref())
-        {
+        if identity.system_template {
             if let Some(dir) = lock(&self.pid_file).as_deref().and_then(Path::parent) {
                 let runtime_dir = dir.join("llama-speech");
                 match stage_qwen3_asr_template(&runtime_dir) {
@@ -547,9 +595,11 @@ impl ServerManager {
             .spawn(&spec)
             .map_err(|error| ServerError::Spawn(error.to_string()))?;
         self.write_pid(Some(child.pid()));
+        let slots = identity.slots;
         tracing::info!(
             "{label} starting: {} on port {port}, {slots} slot{}",
-            model_path
+            identity
+                .model_path
                 .file_name()
                 .map(|name| name.to_string_lossy().to_string())
                 .unwrap_or_default(),
@@ -586,10 +636,7 @@ impl ServerManager {
         };
         *lock(&self.running) = Some(Running {
             child,
-            model_path,
-            projector_path,
-            slots,
-            backend_choice,
+            identity,
             endpoint: endpoint.clone(),
         });
         Ok(endpoint)
@@ -1453,7 +1500,7 @@ mod tests {
                 std::fs::write(speech.dir.join(projector.file_name), b"projector").unwrap();
                 speech
                     .manager
-                    .ensure_with(file.file_name, Some(projector.file_name), file.id)
+                    .ensure_with(file.file_name, Some(projector.file_name), file.id, true)
                     .await
                     .unwrap();
                 let specs = lock(&speech.spawned);
@@ -1479,7 +1526,7 @@ mod tests {
         ] {
             speech
                 .manager
-                .ensure_with(file, Some(projector), family.file.id)
+                .ensure_with(file, Some(projector), family.file.id, true)
                 .await
                 .unwrap();
             let specs = lock(&speech.spawned);
@@ -1495,6 +1542,7 @@ mod tests {
                 family.file.file_name,
                 Some(family.projector.file_name),
                 family.file.id,
+                true,
             )
             .await
             .unwrap();
@@ -1541,6 +1589,7 @@ mod tests {
                 family.file.file_name,
                 Some(family.projector.file_name),
                 family.file.id,
+                true,
             )
             .await
             .unwrap();
@@ -1550,6 +1599,65 @@ mod tests {
             .args
             .iter()
             .any(|arg| matches!(arg.as_str(), "--chat-template-file" | "--reasoning-format")));
+    }
+
+    #[tokio::test]
+    async fn switching_speech_template_waits_for_all_recordings_and_restarts_once() {
+        let speech = setup_for_role(ServerRole::Speech, "template-switch", true, 1, None);
+        let family = &crate::stt::models::ASR_MODELS[0];
+        let file = family.file.file_name;
+        let projector = family.projector.file_name;
+        let alias = family.file.id;
+        std::fs::write(speech.dir.join(file), b"model").unwrap();
+        std::fs::write(speech.dir.join(projector), b"projector").unwrap();
+        let manager = &speech.manager;
+        let auto = manager
+            .lease_speech(file, projector, alias, true)
+            .await
+            .unwrap();
+        let cantonese = manager
+            .lease_speech(file, projector, alias, true)
+            .await
+            .unwrap();
+        assert_eq!(lock(&speech.spawned).len(), 1);
+
+        let switch = async {
+            let _idle = manager.speech_idle().await;
+            manager
+                .ensure_with(file, Some(projector), alias, false)
+                .await
+                .unwrap();
+        };
+        tokio::pin!(switch);
+        assert!(tokio::time::timeout(Duration::from_millis(5), &mut switch)
+            .await
+            .is_err());
+        drop(auto);
+        assert!(tokio::time::timeout(Duration::from_millis(5), &mut switch)
+            .await
+            .is_err());
+        assert!(!lock(&speech.children)[0].killed.load(Ordering::SeqCst));
+        drop(cantonese);
+        switch.await;
+
+        let japanese = manager
+            .lease_speech(file, projector, alias, false)
+            .await
+            .unwrap();
+        let english = manager
+            .lease_speech(file, projector, alias, false)
+            .await
+            .unwrap();
+        assert_eq!(lock(&speech.spawned).len(), 2);
+        assert!(lock(&speech.children)[0].killed.load(Ordering::SeqCst));
+        assert_eq!(lock(&speech.spawned)[1].working_dir, None);
+        drop((japanese, english));
+        let _auto = manager
+            .lease_speech(file, projector, alias, true)
+            .await
+            .unwrap();
+        assert_eq!(lock(&speech.spawned).len(), 3);
+        assert!(lock(&speech.spawned)[2].working_dir.is_some());
     }
 
     #[test]
@@ -1745,16 +1853,16 @@ mod tests {
         let s = setup("projector", true, 1, None);
         assert_eq!(
             s.manager
-                .ensure_with("a.gguf", Some("missing.gguf"), "m")
+                .ensure_with("a.gguf", Some("missing.gguf"), "m", false)
                 .await,
             Err(ServerError::ModelMissing)
         );
         s.manager
-            .ensure_with("a.gguf", Some("b.gguf"), "m")
+            .ensure_with("a.gguf", Some("b.gguf"), "m", false)
             .await
             .unwrap();
         s.manager
-            .ensure_with("a.gguf", Some("b.gguf"), "m")
+            .ensure_with("a.gguf", Some("b.gguf"), "m", false)
             .await
             .unwrap();
         assert_eq!(lock(&s.spawned).len(), 1);

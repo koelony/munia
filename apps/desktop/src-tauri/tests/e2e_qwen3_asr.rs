@@ -26,16 +26,24 @@ const CHUNK_BYTES: usize = (SAMPLE_RATE as usize / 10) * 2;
 
 /// 16 kHz mono PCM of `text` spoken by the macOS voice `voice`.
 fn synthesise(text: &str, voice: &str) -> Vec<u8> {
-    let path = std::env::temp_dir().join(format!("oratype-e2e-asr-{}.wav", std::process::id()));
+    let dir = tempfile::tempdir().expect("create synthetic audio directory");
+    let native = dir.path().join("speech.aiff");
+    let path = dir.path().join("speech.wav");
     let status = Command::new("/usr/bin/say")
         .args(["-v", voice, "-o"])
-        .arg(&path)
-        .args(["--data-format=LEI16@16000", text])
+        .arg(&native)
+        .arg(text)
         .status()
         .expect("`say` must be available (macOS)");
     assert!(status.success(), "`say` failed");
+    let conversion = Command::new("/usr/bin/afconvert")
+        .args(["-f", "WAVE", "-d", "LEI16@16000", "-c", "1"])
+        .arg(&native)
+        .arg(&path)
+        .status()
+        .expect("`afconvert` must be available (macOS)");
+    assert!(conversion.success(), "`afconvert` failed");
     let wav = std::fs::read(&path).expect("read synthesised wav");
-    let _ = std::fs::remove_file(&path);
     let mut i = 12;
     while i + 8 <= wav.len() {
         let size = u32::from_le_bytes(wav[i + 4..i + 8].try_into().unwrap()) as usize;
@@ -64,8 +72,16 @@ async fn builtin_qwen3_asr_keeps_spoken_cantonese() {
         println!("built-in Qwen3-ASR: ORATYPE_E2E_QWEN3_ASR_DIR is not set to the model folder, skipping");
         return;
     };
-    let pid_file = std::env::temp_dir().join(format!("oratype-e2e-asr-{}.pid", std::process::id()));
-    builtin::speech_server().set_paths(dir, pid_file);
+    let runtime = tempfile::tempdir().expect("create isolated Speech runtime");
+    let pid_file = runtime.path().join("speech.pid");
+    builtin::speech_server().set_paths(dir, pid_file.clone());
+    struct StopSpeech;
+    impl Drop for StopSpeech {
+        fn drop(&mut self) {
+            builtin::speech_server().stop();
+        }
+    }
+    let _stop = StopSpeech;
     assert!(
         builtin::speech_server().binary_available(),
         "build llama-server first: bash scripts/build-llama-server.sh"
@@ -104,7 +120,6 @@ async fn builtin_qwen3_asr_keeps_spoken_cantonese() {
     let elapsed = request_started.elapsed();
     let language = provider.detected_language();
     let tagged = provider.answered_as_qwen3_asr();
-    builtin::speech_server().stop();
     println!(
         "built-in Qwen3-ASR: start + setup test {startup:?} ({setup_test_ms} ms), transcription {elapsed:?} -> {text:?} ({language:?})"
     );
@@ -116,4 +131,48 @@ async fn builtin_qwen3_asr_keeps_spoken_cantonese() {
     );
     assert!(tagged, "the answer should count as Qwen3-ASR");
     assert_eq!(language.as_deref(), Some("yue"));
+    let template = runtime.path().join("llama-speech/Qwen3-ASR.jinja");
+    assert!(
+        template.is_file(),
+        "automatic speech should install the template"
+    );
+    let auto_pid = std::fs::read_to_string(&pid_file).expect("read automatic Speech PID");
+
+    // If this launch still uses the system-turn template, the Cantonese vocabulary
+    // can override the Japanese hint and the fine-tuned model then writes Cantonese.
+    let mut fixed = preset;
+    fixed.language = "ja".into();
+    let mut japanese = stt::provider_for_preset(&fixed, None).expect("provider for fixed Japanese");
+    japanese
+        .connect(&SttConfig {
+            language: Some(fixed.language),
+            vocabulary: ["Sennett", "Joe", "Munia", "鰂魚涌", "GitHub"]
+                .map(str::to_string)
+                .to_vec(),
+            ..stt_config
+        })
+        .await
+        .expect("connect Japanese");
+    let pcm = synthesise(
+        "こんにちは。明日の午前中に会議の報告書を送ってください。",
+        "Kyoko",
+    );
+    for chunk in pcm.chunks(CHUNK_BYTES) {
+        japanese
+            .send_audio(chunk)
+            .await
+            .expect("send Japanese audio");
+    }
+    let text = japanese
+        .disconnect()
+        .await
+        .expect("transcribe Japanese")
+        .expect("Japanese text");
+    assert_ne!(
+        auto_pid,
+        std::fs::read_to_string(&pid_file).expect("read fixed Speech PID")
+    );
+    assert!(text.contains("こんにちは"), "{text:?}");
+    assert_eq!(japanese.detected_language().as_deref(), Some("ja"));
+    println!("fixed ja restarted Speech and returned Japanese: {text:?}");
 }
