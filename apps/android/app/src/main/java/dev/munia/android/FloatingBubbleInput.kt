@@ -50,9 +50,10 @@ internal class BubbleInputDestination<T>(
     val windowId: Int?,
     val owner: String?,
     private val window: BubbleEditorWindow? = null,
-    private val paneTitle: String? = null,
+    private val panePath: List<String>? = null,
 ) {
     private var invalid: String? = null
+    val knowsPanePath: Boolean get() = panePath != null
 
     fun invalidate(reason: String) {
         if (invalid == null) invalid = reason
@@ -73,11 +74,9 @@ internal class BubbleInputDestination<T>(
         }
     }
 
-    fun observePaneTitle(current: String?) {
-        if (current == null) return
-        if ((paneTitle != null || window != null) && current != (paneTitle ?: window?.title)) {
-            invalidate("editor_pane_changed")
-        }
+    fun observePanePath(current: List<String>?): String? {
+        if (panePath != null && current != null && current != panePath) invalidate("editor_pane_changed")
+        return invalid
     }
 
     fun observeField(current: BubbleField<T>?) {
