@@ -1,33 +1,82 @@
 package dev.munia.android
 
-/** Input sessions, rather than node IDs, identify the editor that owned a take. */
+internal data class BubbleEditorIdentity(
+    val packageName: String?,
+    val fieldId: Int,
+    val fieldName: String?,
+    val inputType: Int,
+    val imeOptions: Int,
+    val hint: String?,
+)
+
 internal class BubbleInputSessions {
-    data class Target(val generation: Long, val packageName: String?)
+    data class Target(val generation: Long, val restartCount: Long, val editor: BubbleEditorIdentity?) {
+        val packageName: String? get() = editor?.packageName
+    }
+
     private var generation = 0L
-    private var activePackage: String? = null
-    var password: Boolean = false
-        private set
+    private var restartCount = 0L
+    private var editor: BubbleEditorIdentity? = null
+    val password: Boolean get() = editor?.let { FloatingTextInsertion.isPasswordField(false, it.inputType) } == true
+    val target: Target get() = Target(generation, restartCount, editor)
+    val active: Boolean get() = editor?.packageName != null
 
-    val target: Target get() = Target(generation, activePackage)
-    val active: Boolean get() = activePackage != null
-
-    fun start(packageName: String?, inputType: Int, restarting: Boolean) {
-        if (!restarting || activePackage == null || activePackage != packageName) generation++
-        activePackage = packageName?.takeIf { it.isNotBlank() }
-        password = FloatingTextInsertion.isPasswordField(false, inputType)
+    fun start(identity: BubbleEditorIdentity, restarting: Boolean) {
+        restartCount++
+        if (!restarting || !active || editor?.packageName != identity.packageName) generation++
+        editor = identity
     }
 
     fun finish() {
         generation++
-        activePackage = null
-        password = false
+        editor = null
     }
 
     fun rejection(original: Target): String? = when {
         password -> "password"
-        original.packageName != activePackage && activePackage != null -> "package_changed"
+        active && original.packageName != editor?.packageName -> "package_changed"
         original.generation != generation -> "input_session_changed"
+        original.editor != editor -> "editor_info_changed"
         else -> null
+    }
+}
+
+/** An input session may encompass multiple virtual editors. Keep any navigation evidence for the entire take. */
+internal class BubbleInputDestination<T>(
+    val session: BubbleInputSessions.Target,
+    private val field: BubbleField<T>?,
+    private val windowId: Int?,
+    private val owner: String?,
+) {
+    private var invalid: String? = null
+
+    fun invalidate(reason: String) {
+        if (invalid == null) invalid = reason
+    }
+
+    fun observeSession(sessions: BubbleInputSessions) {
+        sessions.rejection(session)?.let(::invalidate)
+    }
+
+    fun observeWindow(id: Int?, packageName: String?) {
+        if (owner != null && packageName != null && owner != packageName) invalidate("focused_package_changed")
+        if (windowId != null && id != null && windowId != id) invalidate("editor_window_changed")
+    }
+
+    fun observeField(current: BubbleField<T>?) {
+        if (current == null) return
+        observeWindow(current.window.takeIf { it in 0 until Int.MAX_VALUE }, current.owner)
+        if (field != null && field != current) invalidate("focused_editor_changed")
+    }
+
+    fun rejection(sessions: BubbleInputSessions, current: BubbleField<T>?, beforeQuery: Long? = null): String? {
+        observeSession(sessions)
+        observeField(current)
+        val restartCount = sessions.target.restartCount
+        if (beforeQuery != null && beforeQuery != restartCount) invalidate("input_restarted_during_query")
+        return invalid ?: if ((field == null || current == null) && restartCount != session.restartCount) {
+            "editor_unknown_after_restart"
+        } else null
     }
 }
 
