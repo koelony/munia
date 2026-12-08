@@ -591,6 +591,7 @@ class MainActivity : Activity() {
             choice.id
         }
         options.addView(sides)
+        options.addView(label(getString(R.string.floating_settings_move), 13f, brand.soft))
         options.gap(8)
         options.addView(label(getString(R.string.floating_settings_tap_action), 14f, strong = true))
         val modes = RadioGroup(this).apply { orientation = LinearLayout.HORIZONTAL }

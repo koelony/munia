@@ -416,15 +416,13 @@ class FloatingBubbleTest {
         assertEquals(400 to 1000, BubbleGeometry.clamp(400, 1000, bounds))
 
         // Re-docking an expanded pill on the right edge keeps it inside screen bounds.
-        val expandedBounds = bounds.copy(bubbleWidth = 520)
+        val expandedBounds = bounds.copy(bubbleWidth = 520, visibleSize = 520)
         val dockedRight = BubbleGeometry.positionForEdge(BubbleEdge.RIGHT, 900, expandedBounds)
         assertEquals(BubblePosition(x = 536, y = 900, edge = BubbleEdge.RIGHT), dockedRight)
 
-        // Default position clamps fraction to 0..1.
-        assertEquals(120, BubbleGeometry.defaultPosition(bounds, BubbleEdge.LEFT, -1f).y)
-        assertEquals(2040, BubbleGeometry.defaultPosition(bounds, BubbleEdge.RIGHT, 2f).y)
-        val midDefault = BubbleGeometry.defaultPosition(bounds, BubbleEdge.RIGHT, 0.5f)
-        assertEquals(BubblePosition(x = 896, y = 1080, edge = BubbleEdge.RIGHT), midDefault)
+        assertEquals(120, BubbleGeometry.dock(bounds, BubbleEdge.LEFT, 5000).y)
+        assertEquals(2040, BubbleGeometry.dock(bounds, BubbleEdge.RIGHT, -100).y)
+        assertEquals(1968, BubbleGeometry.dock(bounds, BubbleEdge.RIGHT, 72).y)
 
         // Degenerate oversized bubble never crashes coerceIn (max >= min).
         val tiny = BubbleBounds(screenWidth = 100, screenHeight = 100, bubbleWidth = 300, bubbleHeight = 300, horizontalMargin = 20, safeTop = 40, safeBottom = 40)
@@ -437,7 +435,7 @@ class FloatingBubbleTest {
 
     @Test fun swipesUseTheReleaseDirectionAndReturningToStartDoesNothing() {
         val bounds = BubbleBounds(1080, 2400, 160, 160)
-        val tracker = BubbleTouchTracker(10f, 35f, 500)
+        val tracker = BubbleTouchTracker(10f, 38f, 16f, 88f)
         tracker.onDown(100f, 100f, 50, 60, 0, canDrag = true)
         assertNull(tracker.onMove(106f, 108f, 100, bounds))
         assertEquals(BubbleGestureOutcome.TAP, tracker.onUp(106f, 108f, 200))
@@ -458,22 +456,49 @@ class FloatingBubbleTest {
         }
     }
 
-    @Test fun onlyAnIdleLongPressAllowsDraggingAndItSnapsToTheNearestSide() {
+    @Test fun quickFlicksAndShortSlowSwipesRemainActions() {
         val bounds = BubbleBounds(400, 800, 60, 60)
-        val tracker = BubbleTouchTracker(10f, 35f, 500)
+        val tracker = BubbleTouchTracker(10f, 38f, 16f, 88f)
         tracker.onDown(50f, 50f, 10, 200, 0, canDrag = true)
-        assertNull(tracker.onMove(51f, 50f, 520, bounds))
-        val (x, y) = tracker.onMove(350f, 90f, 550, bounds)!!
-        assertTrue(tracker.dragging)
-        assertEquals(BubbleGestureOutcome.DRAG, tracker.onUp(350f, 90f, 600))
+        assertNull(tracker.onMove(50f, 180f, 220, bounds))
+        assertEquals(BubbleGestureOutcome.DOWN, tracker.onUp(50f, 180f, 250))
+
+        tracker.onDown(50f, 50f, 10, 200, 0, canDrag = true)
+        assertNull(tracker.onMove(50f, 138f, 350, bounds))
+        assertTrue(tracker.revealHints(50f, 138f))
+        assertEquals(BubbleGestureOutcome.DOWN, tracker.onUp(50f, 138f, 420))
+    }
+
+    @Test fun idlePullBreaksFreeAndNeverFiresAnActionEvenIfItReturnsToStart() {
+        val bounds = BubbleBounds(400, 800, 60, 60)
+        val tracker = BubbleTouchTracker(10f, 38f, 16f, 88f)
+        tracker.onDown(50f, 50f, 10, 200, 0, canDrag = true)
+        assertNull(tracker.onMove(150f, 50f, 249, bounds))
+        assertEquals(110 to 200, tracker.onMove(150f, 50f, 250, bounds))
+        assertFalse(tracker.revealHints(150f, 50f))
+        assertEquals(BubbleGestureOutcome.NONE, tracker.selection(150f, 50f))
+        val (x, y) = tracker.dropPosition(350f, 90f, bounds)
         assertEquals(BubblePosition(340, 240, BubbleEdge.RIGHT), BubbleGeometry.snapToNearestEdge(x, y, bounds))
+        assertEquals(BubbleGestureOutcome.DRAG, tracker.onUp(50f, 50f, 400))
+
+        tracker.onDown(50f, 50f, 10, 200, 0, canDrag = true)
+        assertEquals(BubbleGestureOutcome.DRAG, tracker.onUp(50f, 150f, 300))
+    }
+
+    @Test fun idleHoldToleratesSixteenDpOfWobbleButBusyBubbleCannotLift() {
+        val bounds = BubbleBounds(400, 800, 60, 60)
+        val tracker = BubbleTouchTracker(10f, 38f, 16f, 88f)
+        tracker.onDown(50f, 50f, 10, 200, 0, canDrag = true)
+        assertNull(tracker.onMove(66f, 50f, 160, bounds))
+        assertFalse(tracker.liftIfHeld(299))
+        assertTrue(tracker.liftIfHeld(300))
+        assertEquals(310 to 240, tracker.onMove(350f, 90f, 310, bounds))
+        assertEquals(BubbleGestureOutcome.DRAG, tracker.onUp(350f, 90f, 400))
 
         tracker.onDown(50f, 50f, 10, 200, 0, canDrag = false)
-        assertNull(tracker.onMove(50f, 100f, 700, bounds))
-        assertFalse(tracker.dragging)
-        assertEquals(BubbleGestureOutcome.DOWN, tracker.onUp(50f, 100f, 740))
-        tracker.cancel()
-        assertEquals(BubbleGestureOutcome.NONE, tracker.onUp(50f, 50f, 800))
+        assertFalse(tracker.liftIfHeld(300))
+        assertNull(tracker.onMove(50f, 180f, 450, bounds))
+        assertEquals(BubbleGestureOutcome.DOWN, tracker.onUp(50f, 180f, 500))
     }
 
     @Test fun visualSizeRespectsTheRangeWhileItsSmallTouchTargetsStayAtLeast48Dp() {
@@ -485,19 +510,67 @@ class FloatingBubbleTest {
         assertEquals(64, bubbleTouchDp(64))
     }
 
-    @Test fun mirroredDockAndTuckRespectTheBackStripWithoutAnUntouchableVisualCenter() {
-        val margin = 12
-        val touch = 48
-        val tuck = 13
-        val inset = bubbleEdgeInset(0, 24, margin, tuck, 2)
-        assertEquals(0, bubbleEdgeInset(0, 0, margin, tuck, 2))
-        val bounds = BubbleBounds(400, 800, touch, touch, margin, safeLeft = inset, safeRight = inset)
-        val left = BubbleGeometry.defaultPosition(bounds, BubbleEdge.LEFT, .6f)
-        val right = BubbleGeometry.defaultPosition(bounds, BubbleEdge.RIGHT, .6f)
-        assertEquals(left.y, right.y)
-        assertEquals(400, left.x + touch + right.x)
-        assertEquals(26, bubbleHitX(left, bounds, tuck))
-        assertEquals(400 - 26 - touch, bubbleHitX(right, bounds, tuck))
+    @Test fun visualEdgeGapIgnoresBackButRespectsSideNavAndCutoutsAtBothSizes() {
+        for (size in listOf(38, 64)) {
+            val touch = bubbleTouchDp(size)
+            val overhang = (touch - size) / 2
+            for ((leftInset, rightInset) in listOf(0 to 0, 32 to 0, 0 to 48)) {
+                val bounds = BubbleBounds(400, 800, touch, touch, 4,
+                    safeLeft = leftInset, safeRight = rightInset, visibleSize = size)
+                val left = BubbleGeometry.dock(bounds, BubbleEdge.LEFT, 72)
+                val right = BubbleGeometry.dock(bounds, BubbleEdge.RIGHT, 72)
+                assertEquals(left.y, right.y)
+                assertEquals(4 + leftInset, left.x + overhang)
+                assertEquals(4 + rightInset, 400 - (right.x + touch - overhang))
+                assertEquals(left.x - 13, bubbleHitX(left, 13))
+                assertEquals(right.x + 13, bubbleHitX(right, 13))
+            }
+        }
+    }
+
+    @Test fun preservesVisualGapWhenKeyboardOpensResizesAndClosesWithBothNavModes() {
+        for (nav in listOf(24, 48)) for (size in listOf(38, 64)) {
+            val touch = bubbleTouchDp(size)
+            val closed = BubbleBounds(400, 800, touch, touch, safeTop = 28, safeBottom = nav, visibleSize = size)
+            assertEquals(null, bubbleImeTop(null, nav, 800, nav))
+            val opened = closed.copy(imeTop = bubbleImeTop(500, 0, 800, nav))
+            val resized = closed.copy(imeTop = bubbleImeTop(null, 350, 800, nav))
+            assertEquals(500, opened.anchorBottom)
+            assertEquals(450, resized.anchorBottom)
+            for (bounds in listOf(closed, opened, resized, closed)) {
+                val dock = BubbleGeometry.dock(bounds, BubbleEdge.RIGHT, 72)
+                assertEquals(72, bounds.anchorBottom - dock.y - bounds.visualBottomOffset)
+                assertEquals(72, BubbleGeometry.gap(bounds, dock.y))
+            }
+        }
+    }
+
+    @Test fun oldFractionWouldJumpOnFirstPressButInsetsAndTouchAreNowIndependent() {
+        val closed = BubbleBounds(400, 800, 48, 48, safeTop = 28, safeBottom = 24, visibleSize = 46)
+        val opened = closed.copy(imeTop = 500)
+        fun oldY(bounds: BubbleBounds) = bounds.minY + ((bounds.maxY - bounds.minY) * .42f).toInt()
+        assertTrue(oldY(opened) < oldY(closed))
+
+        val placement = BubblePlacement()
+        assertTrue(placement.update(closed, touching = false))
+        assertTrue(placement.update(opened, touching = false))
+        val parked = BubbleGeometry.dock(placement.bounds!!, BubbleEdge.RIGHT, 72)
+        val states = FloatingBubbleStateMachine(FloatingBubbleState.IDLE)
+        assertFalse(placement.update(opened.copy(imeTop = 430), touching = true))
+        assertEquals(parked, BubbleGeometry.dock(placement.bounds!!, BubbleEdge.RIGHT, 72))
+        assertTrue(states.startRecording())
+        assertEquals(parked, BubbleGeometry.dock(placement.bounds!!, BubbleEdge.RIGHT, 72))
+        assertTrue(states.stopRecording())
+        assertEquals(parked, BubbleGeometry.dock(placement.bounds!!, BubbleEdge.RIGHT, 72))
+        assertTrue(placement.release())
+        assertEquals(parked.y - 70, BubbleGeometry.dock(placement.bounds!!, BubbleEdge.RIGHT, 72).y)
+    }
+
+    @Test fun landscapeClampsToTheSafeTopWhenThereIsNotRoomForTheSavedGap() {
+        val landscape = BubbleBounds(820, 330, 64, 64, 4, 25, 20, 40, 0, imeTop = 110)
+        val dock = BubbleGeometry.dock(landscape, BubbleEdge.LEFT, 160)
+        assertEquals(BubblePosition(44, 25, BubbleEdge.LEFT), dock)
+        assertTrue(dock.y + landscape.bubbleHeight <= landscape.anchorBottom)
     }
 
     @Test fun swipeFeedbackResistsAndMirrorsOnlyTheInwardDirection() {

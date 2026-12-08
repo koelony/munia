@@ -11,7 +11,7 @@ internal class FloatingBubbleWindows(private val manager: WindowManager) {
 
     fun contains(view: View?) = view in attached
 
-    fun place(view: View, x: Int, y: Int, width: Int, height: Int, touchable: Boolean = true) {
+    fun place(view: View, x: Int, y: Int, width: Int, height: Int, touchable: Boolean = true, allowOffscreen: Boolean = false) {
         val current = attached[view]
         if (current != null) {
             if (current.x == x && current.y == y && current.width == width && current.height == height) return
@@ -28,7 +28,8 @@ internal class FloatingBubbleWindows(private val manager: WindowManager) {
             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
         val params = WindowManager.LayoutParams(
             width, height, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            flags or if (touchable) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            flags or (if (touchable) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) or
+                (if (allowOffscreen) WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS else 0),
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.LEFT
