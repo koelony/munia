@@ -88,7 +88,7 @@ internal class FloatingBubbleArtwork(
         }
     }
 
-    fun showAt(cx: Float, cy: Float, sizeDp: Int, side: BubbleEdge, tucked: Boolean, immediate: Boolean = false) {
+    fun showAt(cx: Float, cy: Float, sizeDp: Int, side: BubbleEdge, tucked: Boolean, immediate: Boolean = false, immediateY: Boolean = immediate) {
         size = sizeDp.toFloat()
         edge = side
         val entering = !showing
@@ -99,7 +99,7 @@ internal class FloatingBubbleArtwork(
             y.move(cy, immediate = true)
         }
         x.move(cx + if (tucked) side.outward * size * BUBBLE_TUCK_FRACTION * density else 0f, immediate)
-        y.move(cy, immediate)
+        y.move(cy, immediateY)
         visible.move(1f)
         dim.move(if (tucked) .62f else 1f)
         invalidate()
@@ -139,6 +139,8 @@ internal class FloatingBubbleArtwork(
     }
 
     fun pressed() = press.move(.93f)
+
+    fun freezeDockX() = x.move(x.value, immediate = true)
 
     fun lift() {
         press.move(1.14f)

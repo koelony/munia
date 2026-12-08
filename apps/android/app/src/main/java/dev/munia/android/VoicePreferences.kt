@@ -54,13 +54,12 @@ internal class VoicePreferences(context: Context) {
             ?: BubbleEdge.RIGHT
         set(value) { prefs.edit().putString(FloatingBubbleContract.KEY_SIDE, value.name).apply() }
 
-    val floatingBubbleHeight: Float
-        get() = prefs.getFloat(FloatingBubbleContract.KEY_HEIGHT, BUBBLE_DEFAULT_HEIGHT)
-            .takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: BUBBLE_DEFAULT_HEIGHT
+    val floatingBubbleGapDp: Int
+        get() = prefs.getInt(FloatingBubbleContract.KEY_GAP_DP, BUBBLE_DEFAULT_GAP_DP).coerceAtLeast(0)
 
-    fun saveFloatingBubbleDock(side: BubbleEdge, height: Float) {
+    fun saveFloatingBubbleDock(side: BubbleEdge, gapDp: Int) {
         prefs.edit().putString(FloatingBubbleContract.KEY_SIDE, side.name)
-            .putFloat(FloatingBubbleContract.KEY_HEIGHT, height.coerceIn(0f, 1f)).apply()
+            .putInt(FloatingBubbleContract.KEY_GAP_DP, gapDp.coerceAtLeast(0)).apply()
     }
 
     var floatingBubbleTapMode: VoiceMode

@@ -42,11 +42,16 @@ internal data class BubbleBounds(
     val safeBottom: Int = 0,
     val safeLeft: Int = 0,
     val safeRight: Int = 0,
+    val visibleSize: Int = bubbleWidth,
+    val imeTop: Int? = null,
 ) {
-    val minX: Int get() = (horizontalMargin + safeLeft).coerceAtLeast(0)
-    val maxX: Int get() = (screenWidth - bubbleWidth - horizontalMargin - safeRight).coerceAtLeast(minX)
+    private val touchOverhang: Int get() = (bubbleWidth - visibleSize) / 2
+    val minX: Int get() = horizontalMargin + safeLeft - touchOverhang
+    val maxX: Int get() = (screenWidth - bubbleWidth - horizontalMargin - safeRight + touchOverhang).coerceAtLeast(minX)
     val minY: Int get() = safeTop.coerceAtLeast(0)
-    val maxY: Int get() = (screenHeight - bubbleHeight - safeBottom).coerceAtLeast(minY)
+    val anchorBottom: Int get() = minOf(screenHeight - safeBottom, imeTop ?: screenHeight)
+    val maxY: Int get() = (anchorBottom - bubbleHeight).coerceAtLeast(minY)
+    val visualBottomOffset: Int get() = (bubbleHeight + visibleSize + 1) / 2
 }
 
 /**
@@ -63,8 +68,9 @@ internal const val BUBBLE_SIZE_MAX_DP = 64
 internal const val BUBBLE_SIZE_DEFAULT_DP = 46
 internal const val BUBBLE_IDLE_TUCK_MS = 3_500L
 internal const val BUBBLE_COMPLETION_MS = 1_100L
-internal const val BUBBLE_HOLD_MS = 380L
-internal const val BUBBLE_DEFAULT_HEIGHT = .42f
+internal const val BUBBLE_HOLD_MS = 300L
+internal const val BUBBLE_FLICK_MS = 250L
+internal const val BUBBLE_DEFAULT_GAP_DP = 72
 
 internal enum class BubblePose { IDLE, RECORDING, WORKING, DONE, ERROR }
 internal data class BubbleOffset(val x: Float, val y: Float)
@@ -74,14 +80,12 @@ internal fun bubbleTouchDp(size: Int): Int = maxOf(48, bubbleSize(size))
 
 internal const val BUBBLE_TUCK_FRACTION = .28f
 
-/** Keep the hit box outside the Back strip even after shifting toward the edge. */
-internal fun bubbleEdgeInset(barInset: Int, gestureInset: Int, edgeMargin: Int, tuck: Int, clearance: Int): Int {
-    val protected = maxOf(barInset, if (gestureInset > 0) gestureInset + clearance else 0)
-    return if (protected == 0) 0 else (protected + tuck - edgeMargin).coerceAtLeast(0)
-}
+internal fun bubbleHitX(dock: BubblePosition, tuck: Int): Int = dock.x + dock.edge.outward * tuck
 
-internal fun bubbleHitX(dock: BubblePosition, bounds: BubbleBounds, tuck: Int): Int =
-    (dock.x + dock.edge.outward * tuck).coerceIn(0, (bounds.screenWidth - bounds.bubbleWidth).coerceAtLeast(0))
+/** Use the accessible IME window when visible, even before the overlay receives its insets. */
+internal fun bubbleImeTop(windowTop: Int?, insetBottom: Int, screenHeight: Int, navBottom: Int): Int? =
+    windowTop?.takeIf { it in 1 until screenHeight - navBottom }
+        ?: (screenHeight - insetBottom).takeIf { insetBottom > navBottom && it >= 0 }
 
 internal fun bubbleResistedOffset(dx: Float, dy: Float, density: Float, edge: BubbleEdge, idle: Boolean): BubbleOffset {
     val limit = 46f * density
@@ -112,7 +116,7 @@ internal object FloatingBubbleContract {
     const val DEFAULT_ENABLED = false
     const val KEY_SIZE = "floating_bubble_size"
     const val KEY_SIDE = "floating_bubble_side"
-    const val KEY_HEIGHT = "floating_bubble_height"
+    const val KEY_GAP_DP = "floating_bubble_gap_dp"
 
     /** Fully qualified class name of the AccessibilityService registered in AndroidManifest.xml. */
     const val SERVICE_CLASS_NAME = "dev.munia.android.MuniaFloatingService"
@@ -306,15 +310,35 @@ internal object BubbleGeometry {
         return BubblePosition(x = dockedX, y = clampedY, edge = edge)
     }
 
-    /** Computes a safe initial position on [edge] at [verticalFraction] (`0f..1f`) of the vertical band. */
-    fun defaultPosition(
-        bounds: BubbleBounds,
-        edge: BubbleEdge = BubbleEdge.RIGHT,
-        verticalFraction: Float = 0.45f,
-    ): BubblePosition {
-        val fraction = verticalFraction.coerceIn(0f, 1f)
-        val y = bounds.minY + ((bounds.maxY - bounds.minY) * fraction).roundToInt()
-        return positionForEdge(edge, y, bounds)
+    fun dock(bounds: BubbleBounds, edge: BubbleEdge, gap: Int): BubblePosition =
+        positionForEdge(edge, bounds.anchorBottom - bounds.visualBottomOffset - gap.coerceAtLeast(0), bounds)
+
+    fun gap(bounds: BubbleBounds, y: Int): Int =
+        (bounds.anchorBottom - bounds.visualBottomOffset - y.coerceIn(bounds.minY, bounds.maxY)).coerceAtLeast(0)
+}
+
+/** Holds the last rendered bounds while a finger is down and remembers the latest insets separately. */
+internal class BubblePlacement {
+    var bounds: BubbleBounds? = null
+        private set
+    private var pending: BubbleBounds? = null
+
+    fun update(next: BubbleBounds, touching: Boolean): Boolean {
+        if (touching) {
+            pending = next
+            return false
+        }
+        pending = null
+        if (next == bounds) return false
+        bounds = next
+        return true
+    }
+
+    fun release(): Boolean = pending?.let { update(it, touching = false) } ?: false
+
+    fun clear() {
+        bounds = null
+        pending = null
     }
 }
 
@@ -322,10 +346,11 @@ internal object BubbleGeometry {
 internal class BubbleTouchTracker(
     private val touchSlop: Float,
     private val swipeDistance: Float,
-    private val longPressMs: Long,
+    private val holdWobble: Float,
+    private val pullDistance: Float,
 ) {
     init {
-        require(touchSlop >= 0f && swipeDistance > touchSlop && longPressMs > 0)
+        require(touchSlop >= 0f && swipeDistance > touchSlop && holdWobble < pullDistance)
     }
 
     private var downRawX = 0f
@@ -336,6 +361,7 @@ internal class BubbleTouchTracker(
     private var canDrag = false
     private var active = false
     private var moved = false
+    private var holdBlocked = false
 
     var dragging: Boolean = false
         private set
@@ -349,11 +375,12 @@ internal class BubbleTouchTracker(
         this.canDrag = canDrag
         dragging = false
         moved = false
+        holdBlocked = false
         active = true
     }
 
     fun liftIfHeld(time: Long): Boolean {
-        if (!active || !canDrag || moved || dragging || time - downAt < longPressMs) return false
+        if (!active || !canDrag || holdBlocked || dragging || time - downAt < BUBBLE_HOLD_MS) return false
         dragging = true
         return true
     }
@@ -364,24 +391,34 @@ internal class BubbleTouchTracker(
         return active && !dragging && (moved || exceedsTouchSlop(dx, dy, touchSlop))
     }
 
+    private fun trackMovement(dx: Float, dy: Float) {
+        if (exceedsTouchSlop(dx, dy, touchSlop)) moved = true
+        if (exceedsTouchSlop(dx, dy, holdWobble)) holdBlocked = true
+    }
+
+    private fun pullFarEnough(dx: Float, dy: Float, time: Long): Boolean =
+        canDrag && time - downAt >= BUBBLE_FLICK_MS && exceedsTouchSlop(dx, dy, pullDistance)
+
     fun onMove(rawX: Float, rawY: Float, time: Long, bounds: BubbleBounds): Pair<Int, Int>? {
         if (!active) return null
         val (dx, dy) = offset(rawX, rawY)
-        if (!moved && exceedsTouchSlop(dx, dy, touchSlop)) {
-            liftIfHeld(time)
-            moved = true
-        }
-        if (!dragging) return null
-        return BubbleGeometry.clamp(
-            (startWindowX + dx).roundToInt(),
-            (startWindowY + dy).roundToInt(),
+        trackMovement(dx, dy)
+        if (pullFarEnough(dx, dy, time)) dragging = true
+        liftIfHeld(time)
+        return if (dragging) dropPosition(rawX, rawY, bounds) else null
+    }
+
+    fun dropPosition(rawX: Float, rawY: Float, bounds: BubbleBounds): Pair<Int, Int> =
+        BubbleGeometry.clamp(
+            (startWindowX + rawX - downRawX).roundToInt(),
+            (startWindowY + rawY - downRawY).roundToInt(),
             bounds,
         )
-    }
 
     fun selection(rawX: Float, rawY: Float): BubbleGestureOutcome {
         val (dx, dy) = offset(rawX, rawY)
         return when {
+            !active || dragging -> BubbleGestureOutcome.NONE
             abs(dx) >= swipeDistance && abs(dx) > abs(dy) ->
                 if (dx > 0) BubbleGestureOutcome.RIGHT else BubbleGestureOutcome.LEFT
             abs(dy) >= swipeDistance ->
@@ -394,8 +431,9 @@ internal class BubbleTouchTracker(
         val (dx, dy) = offset(rawX, rawY)
         val outcome = when {
             !active -> BubbleGestureOutcome.NONE
-            dragging -> BubbleGestureOutcome.DRAG
-            !moved && !exceedsTouchSlop(dx, dy, touchSlop) && time - downAt < longPressMs -> BubbleGestureOutcome.TAP
+            dragging || (time - downAt > BUBBLE_FLICK_MS && pullFarEnough(dx, dy, time)) ->
+                BubbleGestureOutcome.DRAG
+            !moved && !exceedsTouchSlop(dx, dy, touchSlop) && (!canDrag || time - downAt < BUBBLE_HOLD_MS) -> BubbleGestureOutcome.TAP
             else -> selection(rawX, rawY)
         }
         cancel()
