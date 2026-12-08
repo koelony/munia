@@ -7,8 +7,10 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 
+internal data class BubbleKeyboardReading(val top: Int, val canLearn: Boolean)
+
 /** Accept only a keyboard with a continuous touch region across the usable bottom. */
-internal fun spanningKeyboardTop(region: Region, screen: Rect, bounds: BubbleBounds, tolerance: Int): Int? {
+internal fun spanningKeyboard(region: Region, screen: Rect, bounds: BubbleBounds, tolerance: Int): BubbleKeyboardReading? {
     val area = region.bounds
     val top = area.top - screen.top
     val navTop = screen.bottom - bounds.safeBottom
@@ -18,10 +20,15 @@ internal fun spanningKeyboardTop(region: Region, screen: Rect, bounds: BubbleBou
         area.bottom < navTop - tolerance
     ) return null
 
+    val usableHeight = navTop - screen.top - bounds.safeTop
+    val keyboardHeight = navTop - area.top
+    if (keyboardHeight * 100 < usableHeight * 18) return null
+
     val bottom = minOf(area.bottom, navTop)
     val middle = area.top + (bottom - area.top) / 2
     fun spansAt(y: Int) = !Region(Rect(left, y, right, y + 1)).op(region, Region.Op.DIFFERENCE)
-    return top.takeIf { spansAt(middle) && spansAt(maxOf(middle, bottom - tolerance.coerceAtLeast(1))) }
+    if (!spansAt(middle) || !spansAt(maxOf(middle, bottom - tolerance.coerceAtLeast(1)))) return null
+    return BubbleKeyboardReading(top, canLearn = keyboardHeight * 100 <= usableHeight * 65)
 }
 
 /** A transparent drawing surface, plus bounds-limited controls in separate windows. */

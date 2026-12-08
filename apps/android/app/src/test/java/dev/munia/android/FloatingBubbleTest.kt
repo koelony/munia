@@ -578,17 +578,34 @@ class FloatingBubbleTest {
         assertEquals(parked.y - 70, BubbleGeometry.dock(placement.bounds!!, BubbleEdge.RIGHT, 72).y)
     }
 
-    @Test fun aChangedHeightNeedsTwoEqualSamplesAndAnAbsentKeyboardClearsTheCandidate() {
+    @Test fun aChangedHeightMustStayStableFor400msAndAnAbsentKeyboardClearsIt() {
         val model = BubbleKeyboardSample()
         assertNull(model.observe(620, 0))
         assertNull(model.observe(550, 60))
-        assertEquals(80L, model.confirmationDelay(60))
-        assertNull(model.observe(550, 139))
-        assertEquals(550, model.observe(550, 140))
-        assertNull(model.confirmationDelay(140))
-        assertNull(model.observe(null, 150))
-        assertNull(model.observe(550, 200))
-        assertEquals(550, model.observe(550, 280))
+        assertEquals(400L, model.confirmationDelay(60))
+        assertNull(model.observe(550, 140))
+        assertNull(model.observe(550, 459))
+        assertEquals(550, model.observe(550, 460))
+        assertNull(model.confirmationDelay(460))
+        assertNull(model.observe(null, 470))
+        assertNull(model.observe(550, 500))
+        assertEquals(550, model.observe(550, 900))
+    }
+
+    @Test fun closingAndReopeningFiveTimesCannotTeachIntermediateKeyboardHeights() {
+        val model = BubbleKeyboardSample()
+        val openTop = 1517
+        var remembered = openTop
+        var now = 0L
+        val closingFrames = listOf(openTop, 1680, 1680, 1860, 2170, 2400)
+        repeat(5) {
+            for (frame in closingFrames + listOf(null) + closingFrames.reversed()) {
+                val candidate = frame?.takeIf { it != remembered && it <= 1968 }
+                model.observe(candidate, now)?.let { remembered = it }
+                now += if (frame == null) 450L else 80L
+                assertEquals(openTop, remembered)
+            }
+        }
     }
 
     @Test fun swipeFeedbackResistsAndMirrorsOnlyTheInwardDirection() {
