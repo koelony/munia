@@ -12,12 +12,14 @@ the [SIL Open Font License 1.1](apps/desktop/src/brand/fonts/OFL.txt).
 whisper.cpp is used for built-in speech recognition (through the `whisper-rs` crate, which is
 released under the Unlicense). Built-in AI and Qwen3-ASR speech use llama.cpp's `llama-server` (build
 b12977, also released as v1.1.1), built from source on macOS and sourced from the upstream Windows Vulkan release on
-Windows. Both are released by the ggml authors under
-the MIT License (llama.cpp: Copyright (c) 2023-2026 The ggml authors).
+Windows. Built-in Qwen3-ASR also embeds llama.cpp v1.1.1's
+[Qwen3-ASR chat template](https://github.com/ggml-org/llama.cpp/blob/v1.1.1/models/templates/Qwen3-ASR.jinja).
+Both projects are released by the ggml authors under the MIT License.
 
 MIT License
 
 Copyright (c) 2023-2024 The ggml authors
+Copyright (c) 2023-2026 The ggml authors (llama.cpp)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

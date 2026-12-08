@@ -109,6 +109,7 @@ pub struct LaunchSpec {
     pub binary: PathBuf,
     pub args: Vec<String>,
     pub envs: Vec<(String, String)>,
+    pub working_dir: Option<PathBuf>,
 }
 
 /// What a server runs: the AI polish model, or (plan `language-model-suggestions`) a speech model
@@ -206,7 +207,46 @@ pub fn launch_spec_for(
         binary: binary.to_path_buf(),
         args,
         envs: vec![("LLAMA_API_KEY".to_string(), api_key.to_string())],
+        working_dir: None,
     }
+}
+
+const QWEN3_ASR_TEMPLATE_FILE: &str = "Qwen3-ASR.jinja";
+// Unmodified from llama.cpp v1.1.1. The MIT notice is in THIRD_PARTY_NOTICES.md.
+const QWEN3_ASR_TEMPLATE: &[u8] = include_bytes!("../stt/Qwen3-ASR.jinja");
+
+fn stage_qwen3_asr_template(dir: &Path) -> std::io::Result<()> {
+    let template = dir.join(QWEN3_ASR_TEMPLATE_FILE);
+    if std::fs::read(&template).is_ok_and(|bytes| bytes == QWEN3_ASR_TEMPLATE) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(dir)?;
+    let part = dir.join(format!(
+        ".{QWEN3_ASR_TEMPLATE_FILE}.{}",
+        uuid::Uuid::new_v4()
+    ));
+    let result =
+        std::fs::write(&part, QWEN3_ASR_TEMPLATE).and_then(|()| std::fs::rename(&part, &template));
+    if result.is_err() {
+        let _ = std::fs::remove_file(part);
+    }
+    result
+}
+
+fn uses_qwen3_asr_template(model_id: &str, model: &Path, projector: Option<&Path>) -> bool {
+    let Some(family) = crate::stt::models::asr_model(model_id) else {
+        return false;
+    };
+    let Some(file) = model.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    (file == family.file.file_name
+        || family
+            .previous
+            .iter()
+            .any(|pair| file == pair.file.file_name))
+        && projector.and_then(Path::file_name)
+            == Some(std::ffi::OsStr::new(family.projector_for(file).file_name))
 }
 
 /// Applies the persisted Built-in backend preference (`"auto"`, `"cpu"`, or an explicit device
@@ -342,6 +382,12 @@ impl ServerManager {
     /// left running by a OraType that crashed is stopped here.
     pub fn set_paths(&self, models_dir: PathBuf, pid_file: PathBuf) {
         stop_stale_server(&pid_file);
+        // The speech child can start with an app-data working directory for its template.
+        let models_dir = if self.role == ServerRole::Speech {
+            std::path::absolute(&models_dir).unwrap_or(models_dir)
+        } else {
+            models_dir
+        };
         *lock(&self.models_dir) = Some(models_dir);
         *lock(&self.pid_file) = Some(pid_file);
     }
@@ -463,7 +509,7 @@ impl ServerManager {
             .ok_or(ServerError::BinaryMissing)?;
         let port = free_port().map_err(|error| ServerError::Spawn(error.to_string()))?;
         let api_key = uuid::Uuid::new_v4().simple().to_string();
-        let spec = launch_spec_for_with_backend(
+        let mut spec = launch_spec_for_with_backend(
             self.role,
             &binary,
             &model_path,
@@ -474,6 +520,27 @@ impl ServerManager {
             slots,
             &backend_choice,
         );
+        if self.role == ServerRole::Speech
+            && uses_qwen3_asr_template(alias, &model_path, projector_path.as_deref())
+        {
+            if let Some(dir) = lock(&self.pid_file).as_deref().and_then(Path::parent) {
+                let runtime_dir = dir.join("llama-speech");
+                match stage_qwen3_asr_template(&runtime_dir) {
+                    Ok(()) => {
+                        // llama.cpp opens the template with a narrow ifstream. Pass the ASCII
+                        // filename, letting Command set the native working directory on Windows.
+                        spec.working_dir = Some(runtime_dir);
+                        spec.args.extend(
+                            ["--chat-template-file", QWEN3_ASR_TEMPLATE_FILE, "--reasoning-format", "none"]
+                                .map(String::from),
+                        );
+                    }
+                    Err(error) => tracing::warn!(
+                        "{label}: could not write the Qwen3-ASR template ({error}); using the model template"
+                    ),
+                }
+            }
+        }
         let started = Instant::now();
         let mut child = self
             .launcher
@@ -961,7 +1028,14 @@ impl Launcher for ProcessLauncher {
     }
 
     fn spawn(&self, spec: &LaunchSpec) -> std::io::Result<Box<dyn ServerChild>> {
-        let mut command = std::process::Command::new(&spec.binary);
+        let mut command = match &spec.working_dir {
+            Some(dir) => {
+                let mut command = std::process::Command::new(std::path::absolute(&spec.binary)?);
+                command.current_dir(dir);
+                command
+            }
+            None => std::process::Command::new(&spec.binary),
+        };
         crate::platform::configure_background_command(&mut command);
         command
             .args(&spec.args)
@@ -1323,6 +1397,16 @@ mod tests {
     }
 
     fn setup(name: &str, binary: bool, ready_after: usize, exit_after: Option<usize>) -> Setup {
+        setup_for_role(ServerRole::Polish, name, binary, ready_after, exit_after)
+    }
+
+    fn setup_for_role(
+        role: ServerRole,
+        name: &str,
+        binary: bool,
+        ready_after: usize,
+        exit_after: Option<usize>,
+    ) -> Setup {
         let dir = std::env::temp_dir().join(format!(
             "oratype-llama-{name}-{}-{}",
             std::process::id(),
@@ -1341,7 +1425,7 @@ mod tests {
             spawned: spawned.clone(),
             children: children.clone(),
         };
-        let manager = ServerManager::new(Box::new(fake))
+        let manager = ServerManager::for_role(role, Box::new(fake))
             .with_timing(Duration::from_millis(200), Duration::from_millis(1));
         manager.set_paths(dir.clone(), dir.join("llama-server.pid"));
         Setup {
@@ -1350,6 +1434,122 @@ mod tests {
             children,
             dir,
         }
+    }
+
+    #[tokio::test]
+    async fn known_qwen3_asr_pairs_stage_the_template_for_speech_only() {
+        use crate::stt::models::ASR_MODELS;
+
+        let speech = setup_for_role(ServerRole::Speech, "speech 模板", true, 1, None);
+        let polish = setup("polish-no-speech-template", true, 1, None);
+        let runtime_dir = speech.dir.join("llama-speech");
+        let template_path = runtime_dir.join(QWEN3_ASR_TEMPLATE_FILE);
+        assert!(!template_path.exists());
+
+        for family in ASR_MODELS {
+            for file in family.all_files().into_iter().step_by(2) {
+                let projector = family.projector_for(file.file_name);
+                std::fs::write(speech.dir.join(file.file_name), b"model").unwrap();
+                std::fs::write(speech.dir.join(projector.file_name), b"projector").unwrap();
+                speech
+                    .manager
+                    .ensure_with(file.file_name, Some(projector.file_name), file.id)
+                    .await
+                    .unwrap();
+                let specs = lock(&speech.spawned);
+                let spec = specs.last().unwrap();
+                assert_eq!(spec.working_dir.as_deref(), Some(runtime_dir.as_path()));
+                assert!(spec.args.windows(4).any(|args| args
+                    == [
+                        "--chat-template-file",
+                        QWEN3_ASR_TEMPLATE_FILE,
+                        "--reasoning-format",
+                        "none"
+                    ]));
+                assert!(!spec.args.iter().any(|arg| arg == "--reasoning"));
+                assert_eq!(std::fs::read(&template_path).unwrap(), QWEN3_ASR_TEMPLATE);
+            }
+        }
+
+        // An alias alone does not make a file compatible, and a wrong projector is not a pair.
+        let family = &ASR_MODELS[0];
+        for (file, projector) in [
+            ("a.gguf", family.projector.file_name),
+            (family.file.file_name, "b.gguf"),
+        ] {
+            speech
+                .manager
+                .ensure_with(file, Some(projector), family.file.id)
+                .await
+                .unwrap();
+            let specs = lock(&speech.spawned);
+            let spec = specs.last().unwrap();
+            assert_eq!(spec.working_dir, None);
+            assert!(!spec.args.iter().any(|arg| arg == "--chat-template-file"));
+        }
+        std::fs::write(polish.dir.join(family.file.file_name), b"model").unwrap();
+        std::fs::write(polish.dir.join(family.projector.file_name), b"projector").unwrap();
+        polish
+            .manager
+            .ensure_with(
+                family.file.file_name,
+                Some(family.projector.file_name),
+                family.file.id,
+            )
+            .await
+            .unwrap();
+        let specs = lock(&polish.spawned);
+        assert_eq!(specs[0].working_dir, None);
+        assert!(!specs[0]
+            .args
+            .iter()
+            .any(|arg| matches!(arg.as_str(), "--chat-template-file" | "--reasoning-format")));
+        assert!(specs[0]
+            .args
+            .windows(2)
+            .any(|args| args == ["--reasoning", "off"]));
+    }
+
+    #[test]
+    fn speech_template_is_recreated_and_replaces_changed_contents() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = dir.path().join("runtime");
+        let template = runtime.join(QWEN3_ASR_TEMPLATE_FILE);
+        stage_qwen3_asr_template(&runtime).unwrap();
+        std::fs::write(&template, "changed").unwrap();
+        stage_qwen3_asr_template(&runtime).unwrap();
+        assert_eq!(std::fs::read(&template).unwrap(), QWEN3_ASR_TEMPLATE);
+        std::fs::remove_file(&template).unwrap();
+        stage_qwen3_asr_template(&runtime).unwrap();
+        assert_eq!(std::fs::read(&template).unwrap(), QWEN3_ASR_TEMPLATE);
+    }
+
+    #[tokio::test]
+    async fn speech_starts_with_the_model_template_when_staging_fails() {
+        let speech = setup_for_role(ServerRole::Speech, "template-fallback", true, 1, None);
+        let family = &crate::stt::models::ASR_MODELS[0];
+        std::fs::write(
+            speech.dir.join("llama-speech"),
+            b"blocks the runtime directory",
+        )
+        .unwrap();
+        std::fs::write(speech.dir.join(family.file.file_name), b"model").unwrap();
+        std::fs::write(speech.dir.join(family.projector.file_name), b"projector").unwrap();
+        speech
+            .manager
+            .ensure_with(
+                family.file.file_name,
+                Some(family.projector.file_name),
+                family.file.id,
+            )
+            .await
+            .unwrap();
+        let specs = lock(&speech.spawned);
+        assert_eq!(specs[0].working_dir, None);
+        assert!(!specs[0]
+            .args
+            .iter()
+            .any(|arg| matches!(arg.as_str(), "--chat-template-file" | "--reasoning-format")));
     }
 
     #[test]
