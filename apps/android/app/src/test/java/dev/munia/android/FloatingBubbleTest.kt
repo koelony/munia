@@ -253,12 +253,21 @@ class FloatingBubbleTest {
 
     @Test fun focusLossPermanentlyInvalidatesTheOriginalDestination() {
         val start = BubbleField(1, "editor", 12)
-        for (other in listOf(null, start.copy(window = 2), start.copy(owner = "other"), start.copy(node = 13))) {
+        for (other in listOf(start.copy(window = 2), start.copy(owner = "other"), start.copy(node = 13))) {
             val destination = BubbleDestination(start)
             assertTrue(destination.accepts(start.copy()))
             assertFalse(destination.accepts(other))
             assertFalse(destination.accepts(start))
         }
+    }
+
+    @Test fun anUnknownFocusDoesNotInvalidateTheFallbackDestination() {
+        val field = BubbleField(1, "editor", 12)
+        val destination = BubbleDestination(field)
+        assertFalse(destination.accepts(null))
+        assertTrue(destination.accepts(field))
+        destination.invalidate()
+        assertFalse(destination.accepts(field))
     }
 
     // --- FloatingBubbleStateMachine ---

@@ -24,9 +24,14 @@ internal class BubbleDestination<T>(field: BubbleField<T>) {
     private var original: BubbleField<T>? = field
 
     fun accepts(current: BubbleField<T>?): Boolean {
+        if (current == null) return false
         if (original != current) original = null
         return original != null
     }
+
+    val isValid: Boolean get() = original != null
+
+    fun invalidate() { original = null }
 }
 
 internal data class BubbleEditorSnapshot(val text: String, val start: Int, val end: Int) {
