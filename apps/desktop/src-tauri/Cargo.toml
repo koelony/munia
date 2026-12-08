@@ -22,10 +22,11 @@ devtools = ["tauri/devtools"]
 dev-build = []
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "=2.6.3", features = [] }
 
 [dependencies]
-tauri = { version = "=2.11.2", features = ["tray-icon", "macos-private-api"] }
+# Keep the 2.11 runtime lock until the macOS overlays support Tao’s newer window layout.
+tauri = { version = "=2.11.6", features = ["tray-icon", "macos-private-api"] }
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-store = "2"
 tauri-plugin-clipboard-manager = "2"
@@ -123,7 +124,7 @@ libc = "0.2"
 flate2 = "1"
 plist = "1"
 tar = "0.4"
-tauri = { version = "=2.11.2", features = ["test"] }
+tauri = { version = "=2.11.6", features = ["test"] }
 tempfile = "3"
 wiremock = "0.6"
 
