@@ -318,11 +318,10 @@ impl SttProvider for WhisperCompatProvider {
         let verbose = self.provider_config.verbose_json
             && config.language.is_none()
             && !verbose_json_refused(&self.provider_config.endpoint);
-        let retry_copy = verbose.then(|| wav_data.clone());
         let mut result = self
-            .upload_wav(&config, wav_data, verbose, audio_len_secs, max_tokens)
+            .upload_wav(&config, &wav_data, verbose, audio_len_secs, max_tokens)
             .await;
-        if let Some(wav_data) = retry_copy {
+        if verbose {
             if let Err(AppError::Api { status, .. }) = &result {
                 if matches!(status, 400 | 415 | 422) {
                     tracing::info!(
@@ -331,15 +330,41 @@ impl SttProvider for WhisperCompatProvider {
                     );
                     remember_verbose_json_refused(&self.provider_config.endpoint);
                     result = self
-                        .upload_wav(&config, wav_data, false, audio_len_secs, max_tokens)
+                        .upload_wav(&config, &wav_data, false, audio_len_secs, max_tokens)
                         .await;
                 }
             }
+        }
+        let translated_echo = |answer: &Answer| {
+            self.provider_config.builtin_llama_server
+                && !answer.qwen3_asr
+                && answer.text.as_deref().is_some_and(|text| {
+                    super::vocabulary::is_translated_cantonese_prompt_echo(text, &config.vocabulary)
+                })
+        };
+        if result.as_ref().is_ok_and(translated_echo) {
+            tracing::info!(
+                "{}: retrying a vocabulary echo without a prompt",
+                self.provider_config.provider_name
+            );
+            let mut retry_config = config.clone();
+            retry_config.vocabulary.clear();
+            result = self
+                .upload_wav(&retry_config, &wav_data, false, audio_len_secs, max_tokens)
+                .await;
         }
         if let Some(probe) = &self.upload_probe {
             probe.mark_finished();
         }
         let answer = result?;
+        if translated_echo(&answer) {
+            log_decision(
+                &self.provider_config.provider_name,
+                &activity,
+                Some(NoSpeechGuard::PromptEcho),
+            );
+            return Ok(None);
+        }
         self.detected_language = answer.language.clone();
         self.answered_as_qwen3_asr = answer.qwen3_asr;
         if let Some(language) = &answer.language {
@@ -403,7 +428,7 @@ impl WhisperCompatProvider {
     async fn upload_wav(
         &self,
         config: &SttConfig,
-        wav_data: Vec<u8>,
+        wav_data: &[u8],
         verbose: bool,
         audio_len_secs: f64,
         max_tokens: Option<u32>,
@@ -412,7 +437,7 @@ impl WhisperCompatProvider {
         let retry_timeouts = !self.uses_scaled_timeout(audio_len_secs);
         let mut attempt = 0u32;
         loop {
-            let file_part = reqwest::multipart::Part::bytes(wav_data.clone())
+            let file_part = reqwest::multipart::Part::bytes(wav_data.to_vec())
                 .file_name("audio.wav")
                 .mime_str("audio/wav")
                 .map_err(|e| AppError::Config(e.to_string()))?;
@@ -1107,6 +1132,77 @@ mod tests {
         let external_req = String::from_utf8_lossy(&seen.lock().unwrap()).to_string();
         assert!(!external_req.contains("name=\"temperature\""));
         assert!(!external_req.contains("name=\"max_tokens\""));
+    }
+
+    #[tokio::test]
+    async fn builtin_llama_retries_translated_vocabulary_echo_without_prompt() {
+        use wiremock::matchers::method;
+        use wiremock::{Mock, MockServer, Request, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        let prompt_field = b"name=\"prompt\"";
+        Mock::given(method("POST"))
+            .and(move |request: &Request| {
+                request
+                    .body
+                    .windows(prompt_field.len())
+                    .any(|value| value == prompt_field)
+            })
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "text": "Munia, Koelony, KoelRelay, Sennett, 鰂魚涌, Cantonese"
+            })))
+            .with_priority(1)
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "text": "language Cantonese<asr_text>記得帶遮"
+            })))
+            .with_priority(2)
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let mut provider = WhisperCompatProvider::new(WhisperCompatConfig {
+            provider_name: "builtin-qwen".into(),
+            endpoint: format!("{}/v1/audio/transcriptions", server.uri()),
+            model: "qwen3-asr-1.7b".into(),
+            verbose_json: false,
+            builtin_llama_server: true,
+        });
+        provider
+            .connect(&SttConfig {
+                vocabulary: [
+                    "Munia",
+                    "Koelony",
+                    "KoelRelay",
+                    "Sennett",
+                    "鰂魚涌",
+                    "廣東話",
+                ]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+                ..SttConfig::default()
+            })
+            .await
+            .unwrap();
+        provider.send_audio(&test_audio_2s()).await.unwrap();
+
+        assert_eq!(
+            provider.disconnect().await.unwrap().as_deref(),
+            Some("記得帶遮")
+        );
+        assert!(provider.answered_as_qwen3_asr());
+        assert_eq!(provider.detected_language().as_deref(), Some("yue"));
+        let requests = server.received_requests().await.unwrap();
+        assert_eq!(requests.len(), 2);
+        let first = String::from_utf8_lossy(&requests[0].body);
+        let retry = String::from_utf8_lossy(&requests[1].body);
+        assert!(first.contains("Munia, Koelony, KoelRelay, Sennett, 鰂魚涌, 廣東話"));
+        assert!(!retry.contains("name=\"prompt\""));
+        assert!(retry.contains("name=\"max_tokens\""));
     }
 
     #[tokio::test]

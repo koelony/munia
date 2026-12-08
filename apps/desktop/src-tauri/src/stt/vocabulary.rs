@@ -129,6 +129,31 @@ pub fn is_prompt_echo_prefix_aware(text: &str, words: &[String]) -> bool {
     false
 }
 
+/// Detect the built-in Qwen3-ASR echo where the whole ordered prompt is repeated
+/// with a final Cantonese language name translated to English.
+pub(super) fn is_translated_cantonese_prompt_echo(text: &str, words: &[String]) -> bool {
+    let separators = [',', '，', '、'];
+    let Some((heard_prefix, heard_last)) = text.rsplit_once(separators) else {
+        return false;
+    };
+    let normalize = super::hallucination::normalise;
+    if normalize(heard_last) != "cantonese" {
+        return false;
+    }
+    let Some(prompt) = speech_prompt(words) else {
+        return false;
+    };
+    let Some((prompt_prefix, prompt_last)) = prompt.rsplit_once(separators) else {
+        return false;
+    };
+    matches!(prompt_last.trim(), "廣東話" | "广东话" | "粵語" | "粤语")
+        && prompt_prefix.split(separators).count() >= 3
+        && heard_prefix
+            .split(separators)
+            .map(normalize)
+            .eq(prompt_prefix.split(separators).map(normalize))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,6 +211,29 @@ mod tests {
         assert!(!is_prompt_echo("Ask Sennett about OraType.", &dictionary));
         assert!(!is_prompt_echo("OraType, and the rest", &dictionary));
         assert!(!is_prompt_echo("OraType, Sennett", &[]));
+    }
+
+    #[test]
+    fn translated_prompt_echo_requires_the_full_ordered_list() {
+        let dictionary = words(&[
+            "Munia",
+            "Koelony",
+            "KoelRelay",
+            "Sennett",
+            "鰂魚涌",
+            "廣東話",
+        ]);
+        assert!(is_translated_cantonese_prompt_echo(
+            "Munia, Koelony, KoelRelay, Sennett, 鰂魚涌, Cantonese",
+            &dictionary,
+        ));
+        for genuine in [
+            "Koelony, Munia, KoelRelay, Sennett, 鰂魚涌, Cantonese",
+            "Sennett, 鰂魚涌, Cantonese",
+            "Munia, Koelony, KoelRelay, Sennett, 鰂魚涌, Cantonese speech",
+        ] {
+            assert!(!is_translated_cantonese_prompt_echo(genuine, &dictionary));
+        }
     }
 
     #[test]
