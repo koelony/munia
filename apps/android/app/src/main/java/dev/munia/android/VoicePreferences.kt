@@ -54,13 +54,25 @@ internal class VoicePreferences(context: Context) {
             ?: BubbleEdge.RIGHT
         set(value) { prefs.edit().putString(FloatingBubbleContract.KEY_SIDE, value.name).apply() }
 
-    val floatingBubbleGapDp: Int
-        get() = prefs.getInt(FloatingBubbleContract.KEY_GAP_DP, BUBBLE_DEFAULT_GAP_DP).coerceAtLeast(0)
+    val floatingBubbleGapDp: Float
+        get() = prefs.getFloat(FloatingBubbleContract.KEY_GAP_DP,
+            prefs.getInt("floating_bubble_gap_dp", BUBBLE_DEFAULT_GAP_DP).toFloat())
+            .takeIf { it.isFinite() }?.coerceAtLeast(BUBBLE_MIN_GAP_DP.toFloat()) ?: BUBBLE_DEFAULT_GAP_DP.toFloat()
 
-    fun saveFloatingBubbleDock(side: BubbleEdge, gapDp: Int) {
+    fun saveFloatingBubbleDock(side: BubbleEdge, gapDp: Float) {
         prefs.edit().putString(FloatingBubbleContract.KEY_SIDE, side.name)
-            .putInt(FloatingBubbleContract.KEY_GAP_DP, gapDp.coerceAtLeast(0)).apply()
+            .putFloat(FloatingBubbleContract.KEY_GAP_DP, gapDp.coerceAtLeast(BUBBLE_MIN_GAP_DP.toFloat())).apply()
     }
+
+    fun floatingBubbleKeyboardTop(inputMethod: String, orientation: Int): Int? =
+        prefs.getInt(bubbleKeyboardTopKey(inputMethod, orientation), -1).takeIf { it > 0 }
+
+    fun saveFloatingBubbleKeyboardTop(inputMethod: String, orientation: Int, top: Int) {
+        prefs.edit().putInt(bubbleKeyboardTopKey(inputMethod, orientation), top).apply()
+    }
+
+    private fun bubbleKeyboardTopKey(inputMethod: String, orientation: Int) =
+        "floating_bubble_keyboard_top_${orientation}_$inputMethod"
 
     var floatingBubbleTapMode: VoiceMode
         get() = VoiceMode.entries.firstOrNull { it.name == prefs.getString("floating_bubble_tap_mode", null) }
