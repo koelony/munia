@@ -54,25 +54,20 @@ internal class VoicePreferences(context: Context) {
             ?: BubbleEdge.RIGHT
         set(value) { prefs.edit().putString(FloatingBubbleContract.KEY_SIDE, value.name).apply() }
 
-    val floatingBubbleGapDp: Float
-        get() = prefs.getFloat(FloatingBubbleContract.KEY_GAP_DP,
-            prefs.getInt("floating_bubble_gap_dp", BUBBLE_DEFAULT_GAP_DP).toFloat())
-            .takeIf { it.isFinite() }?.coerceAtLeast(BUBBLE_MIN_GAP_DP.toFloat()) ?: BUBBLE_DEFAULT_GAP_DP.toFloat()
+    fun floatingBubbleBottomFraction(orientation: Int): Float {
+        val default = if (orientation == Configuration.ORIENTATION_LANDSCAPE) BUBBLE_DEFAULT_LANDSCAPE_FRACTION
+            else BUBBLE_DEFAULT_PORTRAIT_FRACTION
+        return prefs.getFloat(bubbleBottomKey(orientation), default).takeIf { it in 0f..1f } ?: default
+    }
 
-    fun saveFloatingBubbleDock(side: BubbleEdge, gapDp: Float) {
+    fun saveFloatingBubbleDock(side: BubbleEdge, orientation: Int, bottomFraction: Float) {
         prefs.edit().putString(FloatingBubbleContract.KEY_SIDE, side.name)
-            .putFloat(FloatingBubbleContract.KEY_GAP_DP, gapDp.coerceAtLeast(BUBBLE_MIN_GAP_DP.toFloat())).apply()
+            .putFloat(bubbleBottomKey(orientation), bottomFraction).apply()
     }
 
-    fun floatingBubbleKeyboardTop(inputMethod: String, orientation: Int): Int? =
-        prefs.getInt(bubbleKeyboardTopKey(inputMethod, orientation), -1).takeIf { it > 0 }
-
-    fun saveFloatingBubbleKeyboardTop(inputMethod: String, orientation: Int, top: Int) {
-        prefs.edit().putInt(bubbleKeyboardTopKey(inputMethod, orientation), top).apply()
-    }
-
-    private fun bubbleKeyboardTopKey(inputMethod: String, orientation: Int) =
-        "floating_bubble_keyboard_top_${orientation}_$inputMethod"
+    private fun bubbleBottomKey(orientation: Int) = if (orientation == Configuration.ORIENTATION_LANDSCAPE) {
+        FloatingBubbleContract.KEY_LANDSCAPE_BOTTOM
+    } else FloatingBubbleContract.KEY_PORTRAIT_BOTTOM
 
     var floatingBubbleTapMode: VoiceMode
         get() = VoiceMode.entries.firstOrNull { it.name == prefs.getString("floating_bubble_tap_mode", null) }

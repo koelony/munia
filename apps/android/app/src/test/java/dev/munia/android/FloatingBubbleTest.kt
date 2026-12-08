@@ -429,9 +429,9 @@ class FloatingBubbleTest {
         val dockedRight = BubbleGeometry.positionForEdge(BubbleEdge.RIGHT, 900, expandedBounds)
         assertEquals(BubblePosition(x = 536, y = 900, edge = BubbleEdge.RIGHT), dockedRight)
 
-        assertEquals(120, BubbleGeometry.dock(bounds, BubbleEdge.LEFT, 5000).y)
-        assertEquals(2040, BubbleGeometry.dock(bounds, BubbleEdge.RIGHT, -100).y)
-        assertEquals(1968, BubbleGeometry.dock(bounds, BubbleEdge.RIGHT, 72).y)
+        assertEquals(120, BubbleGeometry.dock(bounds, BubbleEdge.LEFT, 0f).y)
+        assertEquals(2040, BubbleGeometry.dock(bounds, BubbleEdge.RIGHT, 1f).y)
+        assertEquals(1042, BubbleGeometry.dock(bounds, BubbleEdge.RIGHT, .52f).y)
 
         // Degenerate oversized bubble never crashes coerceIn (max >= min).
         val tiny = BubbleBounds(screenWidth = 100, screenHeight = 100, bubbleWidth = 300, bubbleHeight = 300, horizontalMargin = 20, safeTop = 40, safeBottom = 40)
@@ -525,8 +525,8 @@ class FloatingBubbleTest {
             for ((leftInset, rightInset) in listOf(0 to 0, 32 to 0, 0 to 48)) {
                 val bounds = BubbleBounds(400, 800, touch, touch,
                     safeLeft = leftInset, safeRight = rightInset, visibleSize = size)
-                val left = BubbleGeometry.dock(bounds, BubbleEdge.LEFT, 72)
-                val right = BubbleGeometry.dock(bounds, BubbleEdge.RIGHT, 72)
+                val left = BubbleGeometry.dock(bounds, BubbleEdge.LEFT, .55f)
+                val right = BubbleGeometry.dock(bounds, BubbleEdge.RIGHT, .55f)
                 val diameter = size + .25f
                 assertEquals(left.y, right.y)
                 assertEquals(leftInset.toFloat(), BubbleGeometry.centerX(bounds, BubbleEdge.LEFT, diameter) - diameter / 2)
@@ -537,75 +537,75 @@ class FloatingBubbleTest {
         }
     }
 
-    @Test fun firstUseEstimatesFromUsableHeightInEitherOrientation() {
+    @Test fun defaultBottomIs55PercentInPortraitAnd40InLandscape() {
         val portrait = BubbleBounds(400, 800, 48, 48, safeTop = 28, safeBottom = 24, visibleSize = 46)
         val landscape = BubbleBounds(820, 330, 48, 48, safeTop = 25, safeBottom = 20, visibleSize = 46)
-        assertEquals(492, estimateBubbleKeyboardTop(portrait, landscape = false))
-        assertEquals(153, estimateBubbleKeyboardTop(landscape, landscape = true))
-        val tight = landscape.copy(keyboardTop = 90)
-        assertEquals(25, BubbleGeometry.dock(tight, BubbleEdge.LEFT, 160).y)
+        assertEquals(439, BubbleGeometry.dock(portrait, BubbleEdge.RIGHT, BUBBLE_DEFAULT_PORTRAIT_FRACTION).y + 47)
+        assertEquals(139, BubbleGeometry.dock(landscape, BubbleEdge.LEFT, BUBBLE_DEFAULT_LANDSCAPE_FRACTION).y + 47)
+        val base = BubbleGeometry.dock(landscape, BubbleEdge.LEFT, .6f)
+        assertEquals(25, BubbleGeometry.avoidingKeyboard(base, landscape, bottomLimit = 45).y)
     }
 
-    @Test fun stableLineKeepsTheSameGapAndDropCoordinateWithEitherNavigationMode() {
+    @Test fun anyOnScreenDropRoundTripsThroughItsFraction() {
         for (nav in listOf(24, 48)) for (size in listOf(38, 64)) {
             val touch = bubbleTouchDp(size)
-            val bounds = BubbleBounds(400, 800, touch, touch, safeTop = 28, safeBottom = nav,
-                visibleSize = size, keyboardTop = 500)
-            val dock = BubbleGeometry.dock(bounds, BubbleEdge.RIGHT, 72)
-            assertEquals(72, bounds.anchorBottom - dock.y - bounds.visualBottomOffset)
-            val dropY = dock.y + 40
-            val saved = BubbleGeometry.gap(bounds, dropY, minimum = 8)
-            assertEquals(dropY, BubbleGeometry.dock(bounds, BubbleEdge.LEFT, saved).y)
-            val belowKeyboardTop = BubbleGeometry.gap(bounds, 610, minimum = 8)
-            assertEquals(8, belowKeyboardTop)
-            assertEquals(500 - bounds.visualBottomOffset - 8,
-                BubbleGeometry.dock(bounds, BubbleEdge.RIGHT, belowKeyboardTop).y)
-        }
-    }
-
-    @Test fun touchAndRecordingUseTheLastDrawnStableLine() {
-        val bounds = BubbleBounds(400, 800, 48, 48, safeTop = 28, safeBottom = 24, visibleSize = 46, keyboardTop = 500)
-        val placement = BubblePlacement()
-        assertTrue(placement.update(bounds, touching = false))
-        val parked = BubbleGeometry.dock(bounds, BubbleEdge.RIGHT, 72)
-        val states = FloatingBubbleStateMachine(FloatingBubbleState.IDLE)
-        assertFalse(placement.update(bounds.copy(keyboardTop = 430), touching = true))
-        assertTrue(states.startRecording())
-        assertEquals(parked, BubbleGeometry.dock(placement.bounds!!, BubbleEdge.RIGHT, 72))
-        assertTrue(states.stopRecording())
-        assertEquals(parked, BubbleGeometry.dock(placement.bounds!!, BubbleEdge.RIGHT, 72))
-        assertTrue(placement.release())
-        assertEquals(parked.y - 70, BubbleGeometry.dock(placement.bounds!!, BubbleEdge.RIGHT, 72).y)
-    }
-
-    @Test fun aChangedHeightMustStayStableFor400msAndAnAbsentKeyboardClearsIt() {
-        val model = BubbleKeyboardSample()
-        assertNull(model.observe(620, 0))
-        assertNull(model.observe(550, 60))
-        assertEquals(400L, model.confirmationDelay(60))
-        assertNull(model.observe(550, 140))
-        assertNull(model.observe(550, 459))
-        assertEquals(550, model.observe(550, 460))
-        assertNull(model.confirmationDelay(460))
-        assertNull(model.observe(null, 470))
-        assertNull(model.observe(550, 500))
-        assertEquals(550, model.observe(550, 900))
-    }
-
-    @Test fun closingAndReopeningFiveTimesCannotTeachIntermediateKeyboardHeights() {
-        val model = BubbleKeyboardSample()
-        val openTop = 1517
-        var remembered = openTop
-        var now = 0L
-        val closingFrames = listOf(openTop, 1680, 1680, 1860, 2170, 2400)
-        repeat(5) {
-            for (frame in closingFrames + listOf(null) + closingFrames.reversed()) {
-                val candidate = frame?.takeIf { it != remembered && it <= 1968 }
-                model.observe(candidate, now)?.let { remembered = it }
-                now += if (frame == null) 450L else 80L
-                assertEquals(openTop, remembered)
+            val bounds = BubbleBounds(400, 800, touch, touch, safeTop = 28, safeBottom = nav, visibleSize = size)
+            for (y in bounds.minY..bounds.maxY) {
+                val saved = BubbleGeometry.bottomFraction(bounds, y)
+                assertEquals(y, BubbleGeometry.dock(bounds, BubbleEdge.LEFT, saved).y)
             }
         }
+    }
+
+    @Test fun closeAndReopenFramesCannotMoveABaseAboveTheKeyboard() {
+        val avoidance = BubbleKeyboardAvoidance()
+        val closingFrames = listOf(
+            BubbleKeyboard.Bottom(1517), BubbleKeyboard.Bottom(1680), BubbleKeyboard.Bottom(1680),
+            BubbleKeyboard.Bottom(1860), BubbleKeyboard.Unknown, BubbleKeyboard.Clear,
+        )
+        var now = 0L
+        repeat(20) {
+            for (keyboard in closingFrames + closingFrames.reversed()) {
+                assertNull(avoidance.observe(keyboard, 1300, 22, now))
+                assertNull(avoidance.bottomLimit)
+                now += 80
+            }
+        }
+    }
+
+    @Test fun coveredBaseAlwaysReturnsExactlyAfter20CyclesAndAnUncertainFrameCancelsTheCountdown() {
+        val avoidance = BubbleKeyboardAvoidance()
+        val bounds = BubbleBounds(1080, 2400, 132, 132, safeTop = 72, safeBottom = 72, visibleSize = 126)
+        val base = BubbleGeometry.dock(bounds, BubbleEdge.RIGHT, .80f)
+        val baseBottom = base.y + bounds.visualBottomOffset
+        fun sample(keyboard: BubbleKeyboard, time: Long) =
+            avoidance.observe(keyboard, baseBottom, 22, time)
+        repeat(20) {
+            val now = it * 2_000L
+            assertNull(sample(BubbleKeyboard.Bottom(1517), now))
+            assertEquals(1495, avoidance.bottomLimit)
+            assertEquals(1495, BubbleGeometry.avoidingKeyboard(base, bounds, avoidance.bottomLimit).y + bounds.visualBottomOffset)
+            assertEquals(400L, sample(BubbleKeyboard.Clear, now + 80))
+            assertNull(sample(BubbleKeyboard.Unknown, now + 479))
+            assertEquals(1495, avoidance.bottomLimit)
+            assertEquals(400L, sample(BubbleKeyboard.Clear, now + 480))
+            assertEquals(1L, sample(BubbleKeyboard.Clear, now + 879))
+            assertNull(sample(BubbleKeyboard.Clear, now + 880))
+            assertEquals(base, BubbleGeometry.avoidingKeyboard(base, bounds, avoidance.bottomLimit))
+        }
+    }
+
+    @Test fun tallerKeyboardRaisesImmediatelyAndShorterOneNeeds400MsWithoutTouch() {
+        val avoidance = BubbleKeyboardAvoidance()
+        assertNull(avoidance.observe(BubbleKeyboard.Bottom(1500), 1800, 22, 0))
+        assertNull(avoidance.observe(BubbleKeyboard.Bottom(1250), 1800, 22, 100))
+        assertEquals(1228, avoidance.bottomLimit)
+        assertEquals(400L, avoidance.observe(BubbleKeyboard.Bottom(1500), 1800, 22, 150))
+        avoidance.pause()
+        assertEquals(400L, avoidance.observe(BubbleKeyboard.Bottom(1500), 1800, 22, 800))
+        assertEquals(1228, avoidance.bottomLimit)
+        assertNull(avoidance.observe(BubbleKeyboard.Bottom(1500), 1800, 22, 1200))
+        assertEquals(1478, avoidance.bottomLimit)
     }
 
     @Test fun swipeFeedbackResistsAndMirrorsOnlyTheInwardDirection() {
