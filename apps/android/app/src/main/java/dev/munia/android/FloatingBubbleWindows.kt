@@ -1,9 +1,28 @@
 package dev.munia.android
 
 import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.Region
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+
+/** Accept only a keyboard with a continuous touch region across the usable bottom. */
+internal fun spanningKeyboardTop(region: Region, screen: Rect, bounds: BubbleBounds, tolerance: Int): Int? {
+    val area = region.bounds
+    val top = area.top - screen.top
+    val navTop = screen.bottom - bounds.safeBottom
+    val left = screen.left + bounds.safeLeft + tolerance
+    val right = screen.right - bounds.safeRight - tolerance
+    if (area.isEmpty || left >= right || top !in bounds.minY + 1 until bounds.screenHeight - bounds.safeBottom ||
+        area.bottom < navTop - tolerance
+    ) return null
+
+    val bottom = minOf(area.bottom, navTop)
+    val middle = area.top + (bottom - area.top) / 2
+    fun spansAt(y: Int) = !Region(Rect(left, y, right, y + 1)).op(region, Region.Op.DIFFERENCE)
+    return top.takeIf { spansAt(middle) && spansAt(maxOf(middle, bottom - tolerance.coerceAtLeast(1))) }
+}
 
 /** A transparent drawing surface, plus bounds-limited controls in separate windows. */
 internal class FloatingBubbleWindows(private val manager: WindowManager) {
