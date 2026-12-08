@@ -43,14 +43,14 @@ internal data class BubbleBounds(
     val safeLeft: Int = 0,
     val safeRight: Int = 0,
     val visibleSize: Int = bubbleWidth,
-    val keyboardTop: Int? = null,
 ) {
     private val touchOverhang: Int get() = (bubbleWidth - visibleSize) / 2
     val minX: Int get() = horizontalMargin + safeLeft - touchOverhang
     val maxX: Int get() = (screenWidth - bubbleWidth - horizontalMargin - safeRight + touchOverhang).coerceAtLeast(minX)
     val minY: Int get() = safeTop.coerceAtLeast(0)
-    val anchorBottom: Int get() = minOf(screenHeight - safeBottom, keyboardTop ?: screenHeight)
-    val maxY: Int get() = (anchorBottom - bubbleHeight).coerceAtLeast(minY)
+    val usableBottom: Int get() = screenHeight - safeBottom
+    val usableHeight: Int get() = (usableBottom - minY).coerceAtLeast(0)
+    val maxY: Int get() = (usableBottom - bubbleHeight).coerceAtLeast(minY)
     val visualBottomOffset: Int get() = (bubbleHeight + visibleSize + 1) / 2
 }
 
@@ -70,7 +70,10 @@ internal const val BUBBLE_IDLE_TUCK_MS = 3_500L
 internal const val BUBBLE_COMPLETION_MS = 1_100L
 internal const val BUBBLE_HOLD_MS = 300L
 internal const val BUBBLE_FLICK_MS = 250L
-internal const val BUBBLE_DEFAULT_GAP_DP = 72
+internal const val BUBBLE_DEFAULT_PORTRAIT_FRACTION = .55f
+internal const val BUBBLE_DEFAULT_LANDSCAPE_FRACTION = .40f
+internal const val BUBBLE_KEYBOARD_MARGIN_DP = 8
+internal const val BUBBLE_KEYBOARD_RETURN_MS = 400L
 
 internal enum class BubblePose { IDLE, RECORDING, WORKING, DONE, ERROR }
 internal data class BubbleOffset(val x: Float, val y: Float)
@@ -82,31 +85,51 @@ internal const val BUBBLE_TUCK_FRACTION = .28f
 
 internal fun bubbleHitX(dock: BubblePosition, tuck: Int): Int = dock.x + dock.edge.outward * tuck
 
-internal fun estimateBubbleKeyboardTop(bounds: BubbleBounds, landscape: Boolean): Int {
-    val usable = (bounds.screenHeight - bounds.safeTop - bounds.safeBottom).coerceAtLeast(0)
-    return bounds.safeTop + (usable * if (landscape) .45f else .62f).roundToInt()
+internal sealed interface BubbleKeyboard {
+    data class Bottom(val top: Int) : BubbleKeyboard
+    data object Clear : BubbleKeyboard
+    data object Unknown : BubbleKeyboard
 }
 
-internal const val BUBBLE_IME_STABLE_MS = 400L
-internal const val BUBBLE_MIN_GAP_DP = 8
+/** A temporary limit on the drawn bubble's bottom, measured from the same origin as the saved dock. */
+internal class BubbleKeyboardAvoidance {
+    var bottomLimit: Int? = null
+        private set
+    private data class Return(val limit: Int?, val at: Long)
+    private var pendingReturn: Return? = null
 
-/** Require a continuous, settled keyboard height before saving the dock line. */
-internal class BubbleKeyboardSample {
-    private var candidate: Int? = null
-    private var since = 0L
-
-    fun observe(top: Int?, now: Long): Int? {
-        if (top != candidate) {
-            candidate = top
-            since = now
+    fun observe(keyboard: BubbleKeyboard, baseBottom: Int, margin: Int, now: Long): Long? {
+        val next = when (keyboard) {
+            is BubbleKeyboard.Bottom -> (keyboard.top - margin).takeIf { it < baseBottom }
+            BubbleKeyboard.Clear -> null
+            BubbleKeyboard.Unknown -> {
+                pause()
+                return null
+            }
         }
-        return candidate?.takeIf { now - since >= BUBBLE_IME_STABLE_MS }
+        val current = bottomLimit
+        if (current == null || next == current || (next != null && next < current)) {
+            bottomLimit = next
+            pause()
+            return null
+        }
+
+        val pending = pendingReturn?.takeIf { it.limit == next }
+            ?: Return(next, now + BUBBLE_KEYBOARD_RETURN_MS).also { pendingReturn = it }
+        if (now < pending.at) return pending.at - now
+        bottomLimit = next
+        pause()
+        return null
     }
 
-    fun confirmationDelay(now: Long): Long? =
-        (BUBBLE_IME_STABLE_MS - (now - since)).takeIf { candidate != null && it > 0 }
+    fun pause() {
+        pendingReturn = null
+    }
 
-    fun reset() { candidate = null }
+    fun clear() {
+        bottomLimit = null
+        pause()
+    }
 }
 
 internal fun bubbleResistedOffset(dx: Float, dy: Float, density: Float, edge: BubbleEdge, idle: Boolean): BubbleOffset {
@@ -138,7 +161,8 @@ internal object FloatingBubbleContract {
     const val DEFAULT_ENABLED = false
     const val KEY_SIZE = "floating_bubble_size"
     const val KEY_SIDE = "floating_bubble_side"
-    const val KEY_GAP_DP = "floating_bubble_precise_gap_dp"
+    const val KEY_PORTRAIT_BOTTOM = "floating_bubble_portrait_bottom_fraction"
+    const val KEY_LANDSCAPE_BOTTOM = "floating_bubble_landscape_bottom_fraction"
 
     /** Fully qualified class name of the AccessibilityService registered in AndroidManifest.xml. */
     const val SERVICE_CLASS_NAME = "dev.munia.android.MuniaFloatingService"
@@ -332,40 +356,24 @@ internal object BubbleGeometry {
         return BubblePosition(x = dockedX, y = clampedY, edge = edge)
     }
 
-    fun dock(bounds: BubbleBounds, edge: BubbleEdge, gap: Int): BubblePosition =
-        positionForEdge(edge, bounds.anchorBottom - bounds.visualBottomOffset - gap.coerceAtLeast(0), bounds)
+    fun dock(bounds: BubbleBounds, edge: BubbleEdge, bottomFraction: Float): BubblePosition {
+        val bottom = bounds.minY + (bounds.usableHeight * bottomFraction.coerceIn(0f, 1f)).roundToInt()
+        return positionForEdge(edge, bottom - bounds.visualBottomOffset, bounds)
+    }
 
-    fun gap(bounds: BubbleBounds, y: Int, minimum: Int = 0): Int =
-        (bounds.anchorBottom - bounds.visualBottomOffset - y.coerceIn(bounds.minY, bounds.maxY)).coerceAtLeast(minimum)
+    fun bottomFraction(bounds: BubbleBounds, y: Int): Float {
+        val bottom = y.coerceIn(bounds.minY, bounds.maxY) + bounds.visualBottomOffset
+        return ((bottom - bounds.minY).toFloat() / bounds.usableHeight.coerceAtLeast(1)).coerceIn(0f, 1f)
+    }
+
+    fun avoidingKeyboard(base: BubblePosition, bounds: BubbleBounds, bottomLimit: Int?): BubblePosition {
+        if (bottomLimit == null) return base
+        return positionForEdge(base.edge, minOf(base.y, bottomLimit - bounds.visualBottomOffset), bounds)
+    }
 
     fun centerX(bounds: BubbleBounds, edge: BubbleEdge, diameter: Float): Float =
         if (edge == BubbleEdge.LEFT) bounds.safeLeft + diameter / 2f
         else bounds.screenWidth - bounds.safeRight - diameter / 2f
-}
-
-/** Holds the last rendered bounds while a finger is down and remembers the latest insets separately. */
-internal class BubblePlacement {
-    var bounds: BubbleBounds? = null
-        private set
-    private var pending: BubbleBounds? = null
-
-    fun update(next: BubbleBounds, touching: Boolean): Boolean {
-        if (touching) {
-            pending = next
-            return false
-        }
-        pending = null
-        if (next == bounds) return false
-        bounds = next
-        return true
-    }
-
-    fun release(): Boolean = pending?.let { update(it, touching = false) } ?: false
-
-    fun clear() {
-        bounds = null
-        pending = null
-    }
 }
 
 /** Interprets a single pointer independently of the bubble view. */
