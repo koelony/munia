@@ -514,13 +514,6 @@ class MuniaFloatingService : AccessibilityService() {
         if (window?.type == AccessibilityWindowInfo.TYPE_APPLICATION && window.isActive) {
             take.observeWindow(id, owner)
         }
-        if (event.contentChangeTypes and PANE_CHANGES != 0) {
-            if (window?.type == AccessibilityWindowInfo.TYPE_APPLICATION) {
-                take.observeWindowTitle(BubbleEditorWindow(window.id, window.title?.toString()))
-            }
-            val pane = event.source?.paneTitle ?: event.text.firstOrNull()
-            take.observePaneTitle(pane?.toString()?.takeIf { it.isNotBlank() })
-        }
     }
 
     private fun findFocusedInputNode(root: AccessibilityNodeInfo? = getRootInActiveWindow(0)): AccessibilityNodeInfo? {
@@ -551,14 +544,29 @@ class MuniaFloatingService : AccessibilityService() {
         return BubbleField(windowId, packageName?.toString() ?: return null, this)
     }
 
+    /** A partial path cannot distinguish a changed pane from an unavailable ancestor. */
+    private fun AccessibilityNodeInfo.panePathTo(root: AccessibilityNodeInfo?): List<String>? {
+        if (root == null) return null
+        val titles = mutableListOf<String>()
+        val visited = mutableSetOf(this)
+        var node = this
+        while (node != root) {
+            val parent = node.getParent(0) ?: return null
+            if (parent.windowId != root.windowId || !visited.add(parent) || !parent.refresh()) return null
+            parent.paneTitle?.toString()?.let(titles::add)
+            node = parent
+        }
+        return titles
+    }
+
     private fun pinInputDestination(): BubbleField<AccessibilityNodeInfo>? {
         val root = getRootInActiveWindow(0)
         val field = findFocusedInputNode(root)?.fieldIdentity()
         val session = inputSessions.target
         val owner = session.packageName ?: field?.owner ?: root?.packageName?.toString()
         val windowId = (field?.window ?: root?.windowId)?.let(::editorWindowId)
-        val paneTitle = (field?.node?.paneTitle ?: root?.paneTitle)?.toString()
-        recordedInput = BubbleInputDestination(session, field, windowId, owner, editorWindow(windowId), paneTitle).also {
+        val panePath = field?.node?.panePathTo(root)
+        recordedInput = BubbleInputDestination(session, field, windowId, owner, editorWindow(windowId), panePath).also {
             it.observeField(field)
         }
         return field
@@ -937,10 +945,19 @@ class MuniaFloatingService : AccessibilityService() {
         if (ownKeyboard) return "own_keyboard"
         if (focusedIsPassword || inputSessions.password) return "password"
         val original = recordedInput ?: return "input_session_unavailable"
-        val focused = findFocusedInputNode()
+        val root = getRootInActiveWindow(0)
+        val focused = findFocusedInputNode(root)
         if (focused?.let(::isNodePassword) == true) return "password"
+        val field = focused?.fieldIdentity()
         original.observeWindowTitle(editorWindow(original.windowId))
-        return original.rejection(inputSessions, focused?.fieldIdentity(), beforeQuery)
+        val rejection = original.rejection(inputSessions, field, beforeQuery)
+        if (rejection != null || beforeQuery == null || !original.knowsPanePath || field == null) return rejection
+
+        original.observePanePath(field.node.panePathTo(root))?.let { return it }
+        // The ancestor lookups ran after the first focus check. Check the editor again before committing.
+        val current = if (field.node.refresh() && field.node.isFocused) field.node else findFocusedInputNode()
+        if (current?.let(::isNodePassword) == true) return "password"
+        return original.rejection(inputSessions, current?.fieldIdentity(), beforeQuery)
     }
 
     private fun commitThroughInput(connection: BubbleEditorConnection, transcript: String) {
@@ -1108,9 +1125,15 @@ class MuniaFloatingService : AccessibilityService() {
             logDelivery("copy", reason)
             return false
         }
-        val node = findFocusedInputNode() ?: return rejected("focus_unknown")
+        val root = getRootInActiveWindow(0)
+        val node = findFocusedInputNode(root) ?: return rejected("focus_unknown")
         val field = node.fieldIdentity() ?: return rejected("editor_not_eligible")
         if (destination?.accepts(field) != true) return rejected("field_changed")
+        val original = recordedInput ?: return rejected("input_session_unavailable")
+        if (original.knowsPanePath) {
+            original.observePanePath(node.panePathTo(root))?.let { return rejected(it) }
+            if (!node.refresh() || node.fieldIdentity() != field) return rejected("field_changed")
+        }
         val anchor = editorAnchor ?: return rejected("fallback_snapshot_unavailable")
         val edit = anchor.insertion(node.editorSnapshot(), transcript) ?: return rejected("text_or_selection_changed")
         val setArgs = Bundle().apply {
@@ -1837,8 +1860,6 @@ class MuniaFloatingService : AccessibilityService() {
         private const val ERROR_NOTICE_MS = 3_500L
         private val NON_EDITOR_WINDOWS = setOf(AccessibilityWindowInfo.TYPE_INPUT_METHOD,
             AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY, AccessibilityWindowInfo.TYPE_SYSTEM)
-        private const val PANE_CHANGES = AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_TITLE or
-            AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_APPEARED or AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_DISAPPEARED
         private val DOCK_PREFERENCES = setOf(
             FloatingBubbleContract.KEY_SIZE, FloatingBubbleContract.KEY_SIDE,
             FloatingBubbleContract.KEY_PORTRAIT_BOTTOM, FloatingBubbleContract.KEY_LANDSCAPE_BOTTOM,
