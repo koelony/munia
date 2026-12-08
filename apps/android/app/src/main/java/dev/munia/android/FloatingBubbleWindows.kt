@@ -8,8 +8,19 @@ import android.view.WindowManager
 /** A transparent drawing surface, plus bounds-limited controls in separate windows. */
 internal class FloatingBubbleWindows(private val manager: WindowManager) {
     private val attached = mutableMapOf<View, WindowManager.LayoutParams>()
+    private val accessibilityIds = mutableMapOf<View, Int>()
 
     fun contains(view: View?) = view in attached
+
+    fun ownsAccessibilityWindow(windowId: Int): Boolean {
+        if (windowId < 0 || windowId == Int.MAX_VALUE) return false
+        return attached.keys.any { view ->
+            val id = accessibilityIds[view] ?: view.takeIf { it.isAttachedToWindow }
+                ?.createAccessibilityNodeInfo()?.windowId?.takeIf { it in 0 until Int.MAX_VALUE }
+                ?.also { accessibilityIds[view] = it }
+            windowId == id
+        }
+    }
 
     fun place(view: View, x: Int, y: Int, width: Int, height: Int, touchable: Boolean = true, allowOffscreen: Boolean = false) {
         val current = attached[view]
@@ -46,6 +57,7 @@ internal class FloatingBubbleWindows(private val manager: WindowManager) {
 
     fun remove(view: View?) {
         if (view == null || attached.remove(view) == null) return
+        accessibilityIds.remove(view)
         runCatching { manager.removeViewImmediate(view) }
             .onFailure { runCatching { manager.removeView(view) } }
     }
