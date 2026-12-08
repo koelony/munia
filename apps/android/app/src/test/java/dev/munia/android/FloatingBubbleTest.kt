@@ -573,6 +573,28 @@ class FloatingBubbleTest {
         assertTrue(dock.y + landscape.bubbleHeight <= landscape.anchorBottom)
     }
 
+    @Test fun predictsOnlyTheCurrentKeyboardAndCorrectsTheRememberedTop() {
+        val model = BubbleImePrediction()
+        val portrait = BubbleImePrediction.Key("fixture.keyboard", 1)
+        val landscape = portrait.copy(orientation = 2)
+        val otherIme = portrait.copy(inputMethod = "fixture.other")
+        fun resolve(key: BubbleImePrediction.Key, top: Int? = null,
+            signal: BubbleImePrediction.Signal = BubbleImePrediction.Signal.NONE,
+            read: BubbleImePrediction.Read = BubbleImePrediction.Read.LIVE) =
+            model.resolve(key, top, true, signal, read)
+
+        assertNull(resolve(portrait, signal = BubbleImePrediction.Signal.OPEN))
+        assertEquals(510, resolve(portrait, 510, read = BubbleImePrediction.Read.QUIET))
+        assertNull(resolve(portrait, 510, signal = BubbleImePrediction.Signal.CLOSE))
+        assertEquals(510, resolve(portrait, signal = BubbleImePrediction.Signal.OPEN))
+        assertEquals(510, resolve(portrait, 650))
+        assertEquals(560, resolve(portrait, 560, read = BubbleImePrediction.Read.QUIET))
+        assertNull(resolve(landscape, signal = BubbleImePrediction.Signal.OPEN))
+        assertNull(resolve(otherIme, signal = BubbleImePrediction.Signal.OPEN))
+        assertEquals(560, resolve(portrait, signal = BubbleImePrediction.Signal.OPEN))
+        assertNull(resolve(portrait, read = BubbleImePrediction.Read.LATE))
+    }
+
     @Test fun swipeFeedbackResistsAndMirrorsOnlyTheInwardDirection() {
         val right = bubbleResistedOffset(-92f, 2f, 1f, BubbleEdge.RIGHT, idle = true)
         val left = bubbleResistedOffset(92f, 2f, 1f, BubbleEdge.LEFT, idle = true)

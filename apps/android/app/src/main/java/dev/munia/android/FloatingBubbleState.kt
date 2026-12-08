@@ -87,6 +87,57 @@ internal fun bubbleImeTop(windowTop: Int?, insetBottom: Int, screenHeight: Int, 
     windowTop?.takeIf { it in 1 until screenHeight - navBottom }
         ?: (screenHeight - insetBottom).takeIf { insetBottom > navBottom && it >= 0 }
 
+/** A last known IME top is only used during opening, and is scoped to the IME and orientation. */
+internal class BubbleImePrediction {
+    data class Key(val inputMethod: String?, val orientation: Int)
+    enum class Signal { NONE, OPEN, CLOSE }
+    enum class Read { LIVE, QUIET, LATE }
+
+    private val settledTops = mutableMapOf<Key, Int>()
+    private var key: Key? = null
+    private var opening = false
+    private var closing = false
+    private var lastTop: Int? = null
+
+    fun resolve(key: Key, top: Int?, windowPresent: Boolean, signal: Signal, read: Read): Int? {
+        if (this.key != key) {
+            reset()
+            this.key = key
+        }
+        when (signal) {
+            Signal.OPEN -> {
+                opening = true
+                closing = false
+            }
+            Signal.CLOSE -> {
+                opening = false
+                closing = true
+            }
+            Signal.NONE -> if (!closing && lastTop == null && (windowPresent || top != null)) opening = true
+        }
+        if (closing) {
+            if ((!windowPresent && top == null) || read == Read.LATE) closing = false
+            lastTop = null
+            return null
+        }
+        if (read != Read.LIVE && top != null) {
+            opening = false
+            settledTops[key] = top
+        } else if (read == Read.LATE) {
+            opening = false
+        }
+        val expected = settledTops[key].takeIf { opening }
+        lastTop = if (top != null && expected != null) minOf(top, expected) else top ?: expected
+        return lastTop
+    }
+
+    fun reset() {
+        opening = false
+        closing = false
+        lastTop = null
+    }
+}
+
 internal fun bubbleResistedOffset(dx: Float, dy: Float, density: Float, edge: BubbleEdge, idle: Boolean): BubbleOffset {
     val limit = 46f * density
     fun resist(value: Float) = sign(value) * limit * (1f - exp(-abs(value) / limit))
