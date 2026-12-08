@@ -1,6 +1,8 @@
 package dev.munia.android
 
 import android.accessibilityservice.AccessibilityService
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.os.Build
 import android.annotation.SuppressLint
@@ -36,6 +38,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowInsets
+import android.view.WindowInsetsAnimation
+import android.view.animation.LinearInterpolator
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -91,15 +95,42 @@ class MuniaFloatingService : AccessibilityService() {
     private var voiceMode = VoiceMode.DICTATE
     private var targetTitle: String? = null
     private val placement = BubblePlacement()
+    private val keyboardPrediction = BubbleImePrediction()
+    private var inputMethod: String? = null
+    private var imeWindowId: Int? = null
     private var overlayInsets: WindowInsets? = null
+    private var imeAnimation: WindowInsetsAnimation? = null
+    private var ridingImeInsets = false
+    private var imeEventAt: Long? = null
+    private var imeTimingSignal = BubbleImePrediction.Signal.NONE
+    private var imeMovementLogged = false
+    private var imeLastFrameAt: Long? = null
+    private var imeTimingQuiet = false
+    private var dockSignalAt: Long? = null
+    private var pendingInsetSignal = BubbleImePrediction.Signal.NONE
+    private var lastDockRead = -16L
     private var dockY: Int? = null
     private var dockTargetY: Int? = null
     private var dockAnimation: ValueAnimator? = null
-    private val onDockInsetsChanged = Runnable { updateDockBounds() }
-    private val onDockLateCheck = Runnable { updateDockBounds() }
+    private val revealBubble = Runnable { if (editableFocused) renderOverlay() }
+    private val onDockInsetsChanged = Runnable {
+        if (!ridingImeInsets) {
+            val signal = pendingInsetSignal
+            pendingInsetSignal = BubbleImePrediction.Signal.NONE
+            updateDockBounds(signal = signal)
+        }
+    }
+    private val onDockLateCheck = Runnable {
+        updateDockBounds(read = BubbleImePrediction.Read.LATE)
+        imeTimingQuiet = true
+        finishImeTiming()
+        dockSignalAt = null
+    }
     private val onDockSettled = Runnable {
-        updateDockBounds()
-        if (overlayAttached) main.postDelayed(onDockLateCheck, DOCK_LATE_CHECK_MS)
+        updateDockBounds(read = BubbleImePrediction.Read.QUIET)
+        imeTimingQuiet = true
+        finishImeTiming()
+        if (observingDock()) main.postDelayed(onDockLateCheck, DOCK_LATE_CHECK_MS)
     }
     private var tucked = false
     private var touching = false
@@ -278,7 +309,7 @@ class MuniaFloatingService : AccessibilityService() {
             if (event.windowChanges != AccessibilityEvent.WINDOWS_CHANGE_BOUNDS ||
                 !windows.ownsAccessibilityWindow(event.windowId)
             ) {
-                scheduleDockUpdate()
+                scheduleDockUpdate(event = event)
             }
             val focusChanges = AccessibilityEvent.WINDOWS_CHANGE_ACTIVE or AccessibilityEvent.WINDOWS_CHANGE_FOCUSED
             if (event.windowChanges and focusChanges == 0) return
@@ -286,7 +317,7 @@ class MuniaFloatingService : AccessibilityService() {
             event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED ||
             event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED
         ) {
-            scheduleDockUpdate()
+            scheduleDockUpdate(event = event, coalesce = true)
         }
         val source = when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_FOCUSED,
@@ -378,6 +409,7 @@ class MuniaFloatingService : AccessibilityService() {
 
     private fun updateKeyboard() {
         val selected = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+        inputMethod = selected
         ownKeyboard = selected?.let(ComponentName::unflattenFromString) == ComponentName(this, MuniaKeyboard::class.java)
         if (!ownKeyboard) return
         eventFocusedInput = null
@@ -420,10 +452,11 @@ class MuniaFloatingService : AccessibilityService() {
         }
         if (editableFocused) {
             main.removeCallbacks(hideRunnable)
-            if (stateMachine.show() || !overlayAttached) renderOverlay()
+            if (stateMachine.show() || !overlayAttached) showWhenPositioned()
             return
         }
 
+        main.removeCallbacks(revealBubble)
         if (!stateMachine.isBusy && stateMachine.state != FloatingBubbleState.ERROR &&
             stateMachine.state != FloatingBubbleState.RESULT_PENDING
         ) {
@@ -1053,11 +1086,49 @@ class MuniaFloatingService : AccessibilityService() {
         artwork = FloatingBubbleArtwork(ui).apply {
             setOnApplyWindowInsetsListener { _, insets ->
                 if (overlayInsets != insets) {
+                    val ime = WindowInsets.Type.ime()
+                    val visible = overlayInsets?.isVisible(ime) == true
+                    val nowVisible = insets.isVisible(ime)
                     overlayInsets = insets
-                    scheduleDockUpdate()
+                    val signal = when {
+                        !visible && nowVisible -> BubbleImePrediction.Signal.OPEN
+                        visible && !nowVisible -> BubbleImePrediction.Signal.CLOSE
+                        else -> BubbleImePrediction.Signal.NONE
+                    }
+                    scheduleDockUpdate(signal = signal, deferForInsetsFrame = imeAnimation != null)
                 }
                 insets
             }
+            setWindowInsetsAnimationCallback(object :
+                WindowInsetsAnimation.Callback(DISPATCH_MODE_STOP) {
+                override fun onPrepare(animation: WindowInsetsAnimation) {
+                    if (animation.typeMask and WindowInsets.Type.ime() == 0) return
+                    imeAnimation = animation
+                    beginImeTiming(SystemClock.uptimeMillis())
+                }
+
+                override fun onProgress(insets: WindowInsets, running: List<WindowInsetsAnimation>): WindowInsets {
+                    if (imeAnimation !in running) return insets
+                    val bounds = placement.bounds ?: return insets
+                    val bottom = insets.getInsets(WindowInsets.Type.ime()).bottom
+                    if (!ridingImeInsets && bottom <= bounds.safeBottom) return insets
+                    ridingImeInsets = true
+                    val top = bubbleImeTop(null, bottom, bounds.screenHeight, bounds.safeBottom)
+                    val frame = bounds.copy(imeTop = top)
+                    if (placement.update(frame, touching) && !touching) {
+                        moveDock(animate = false)
+                        placeMovingDock(frame)
+                    }
+                    return insets
+                }
+
+                override fun onEnd(animation: WindowInsetsAnimation) {
+                    if (animation != imeAnimation) return
+                    imeAnimation = null
+                    ridingImeInsets = false
+                    scheduleDockUpdate()
+                }
+            })
         }
         compactBubble = FrameLayout(ui).apply {
             contentDescription = getString(R.string.floating_bubble_description)
@@ -1170,7 +1241,16 @@ class MuniaFloatingService : AccessibilityService() {
         }
     }
 
+    private fun showWhenPositioned() {
+        if (overlayAttached || main.hasCallbacks(revealBubble)) return
+        val bounds = readOverlayBounds()
+        placement.update(bounds, touching = false)
+        if (bounds.imeTop != null) renderOverlay()
+        else main.postDelayed(revealBubble, DOCK_REVEAL_LIMIT_MS)
+    }
+
     private fun renderOverlay() {
+        if (main.hasCallbacks(revealBubble) && !overlayAttached) return
         if (ownKeyboard || screenOff || !stateMachine.isVisible) {
             detachOverlay()
             return
@@ -1182,7 +1262,10 @@ class MuniaFloatingService : AccessibilityService() {
         if (placement.bounds == null) placement.update(readOverlayBounds(), touching = false)
         val bounds = checkNotNull(placement.bounds)
         val dock = currentDock(bounds)
-        if (dockY == null) dockY = dock.y
+        if (dockY == null) {
+            dockY = dock.y
+            logImeFrame()
+        }
         val cx = dock.x + bounds.bubbleWidth / 2f
         val cy = dock.y + bounds.bubbleHeight / 2f
         val state = stateMachine.state
@@ -1364,6 +1447,14 @@ class MuniaFloatingService : AccessibilityService() {
         main.removeCallbacks(onDockInsetsChanged)
         main.removeCallbacks(onDockSettled)
         main.removeCallbacks(onDockLateCheck)
+        main.removeCallbacks(revealBubble)
+        imeAnimation = null
+        ridingImeInsets = false
+        pendingInsetSignal = BubbleImePrediction.Signal.NONE
+        dockSignalAt = null
+        imeWindowId = null
+        keyboardPrediction.reset()
+        imeEventAt = null
         dockAnimation?.cancel()
         dockAnimation = null
         dockY = null
@@ -1391,7 +1482,13 @@ class MuniaFloatingService : AccessibilityService() {
         if (::windows.isInitialized) windows.remove(artwork)
     }
 
-    private fun readOverlayBounds(): BubbleBounds {
+    private fun readOverlayBounds(): BubbleBounds = readDockBounds()
+
+    private fun readDockBounds(
+        event: AccessibilityEvent? = null,
+        signal: BubbleImePrediction.Signal = BubbleImePrediction.Signal.NONE,
+        read: BubbleImePrediction.Read = BubbleImePrediction.Read.LIVE,
+    ): BubbleBounds {
         val metrics = windowManager.currentWindowMetrics
         val screen = metrics.bounds
         val bars = metrics.windowInsets.getInsetsIgnoringVisibility(
@@ -1403,37 +1500,124 @@ class MuniaFloatingService : AccessibilityService() {
         val ime = WindowInsets.Type.ime()
         val insets = overlayInsets ?: metrics.windowInsets
         val insetBottom = if (insets.isVisible(ime)) insets.getInsets(ime).bottom else 0
-        val windowTop = getWindows().firstNotNullOfOrNull { window ->
-            if (window.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD) return@firstNotNullOfOrNull null
+        val previousIme = imeWindowId
+        val imeWindow = getWindows().firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+        if (imeWindow != null) imeWindowId = imeWindow.id
+        val windowTop = imeWindow?.let { window ->
             val area = Rect()
             window.getBoundsInScreen(area)
-            val top = area.top - screen.top
-            if (area.isEmpty || top !in 1 until screen.height() - sideBars.bottom) return@firstNotNullOfOrNull null
-            top
+            (area.top - screen.top).takeIf { !area.isEmpty }
+        }
+        val effectiveSignal = when {
+            signal != BubbleImePrediction.Signal.NONE -> signal
+            event?.eventType != AccessibilityEvent.TYPE_WINDOWS_CHANGED -> signal
+            event.windowChanges and AccessibilityEvent.WINDOWS_CHANGE_REMOVED != 0 &&
+                previousIme != null && event.windowId == previousIme -> BubbleImePrediction.Signal.CLOSE
+            event.windowChanges and AccessibilityEvent.WINDOWS_CHANGE_ADDED != 0 &&
+                event.windowId == imeWindowId -> BubbleImePrediction.Signal.OPEN
+            else -> signal
+        }
+        val actual = bubbleImeTop(windowTop, insetBottom, screen.height(), sideBars.bottom)
+        val predicted = keyboardPrediction.resolve(
+            BubbleImePrediction.Key(inputMethod, resources.configuration.orientation),
+            actual, imeWindow != null, effectiveSignal, read,
+        )
+        if (effectiveSignal != BubbleImePrediction.Signal.NONE || placement.bounds?.imeTop != predicted) {
+            val now = SystemClock.uptimeMillis()
+            val eventAt = event?.eventTime?.takeIf { it in 1..now } ?: dockSignalAt ?: now
+            beginImeTiming(eventAt, effectiveSignal)
         }
         val touch = dp(bubbleTouchDp(voicePrefs.floatingBubbleSize))
         return BubbleBounds(screen.width(), screen.height(), touch, touch, horizontalMargin = dp(4),
             safeTop = bars.top, safeBottom = sideBars.bottom, safeLeft = sideBars.left, safeRight = sideBars.right,
             visibleSize = dp(voicePrefs.floatingBubbleSize),
-            imeTop = bubbleImeTop(windowTop, insetBottom, screen.height(), sideBars.bottom))
+            imeTop = predicted)
     }
 
-    private fun scheduleDockUpdate() {
-        if (!overlayAttached) return
-        if (!main.hasCallbacks(onDockInsetsChanged)) main.post(onDockInsetsChanged)
-        // Accessibility windows and insets can arrive before the IME's final bounds.
+    private fun observingDock(): Boolean = overlayAttached || main.hasCallbacks(revealBubble)
+
+    private fun scheduleDockUpdate(
+        event: AccessibilityEvent? = null,
+        signal: BubbleImePrediction.Signal = BubbleImePrediction.Signal.NONE,
+        coalesce: Boolean = false,
+        deferForInsetsFrame: Boolean = false,
+    ) {
+        if (!observingDock()) return
+        val now = SystemClock.uptimeMillis()
+        if (dockSignalAt == null) dockSignalAt = event?.eventTime?.takeIf { it in 1..now } ?: now
+        main.removeCallbacks(onDockInsetsChanged)
+        if (signal != BubbleImePrediction.Signal.NONE) pendingInsetSignal = signal
+        when {
+            ridingImeInsets -> Unit
+            deferForInsetsFrame -> main.postDelayed(onDockInsetsChanged, 16L)
+            coalesce && now - lastDockRead < 16L -> main.postAtTime(onDockInsetsChanged, lastDockRead + 16L)
+            else -> {
+                val latestSignal = pendingInsetSignal
+                pendingInsetSignal = BubbleImePrediction.Signal.NONE
+                updateDockBounds(event, latestSignal)
+                if (event?.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED &&
+                    event.windowChanges and (AccessibilityEvent.WINDOWS_CHANGE_ADDED or AccessibilityEvent.WINDOWS_CHANGE_BOUNDS) != 0 &&
+                    placement.bounds?.imeTop == null
+                ) main.postDelayed(onDockInsetsChanged, 16L)
+            }
+        }
+        // The first read is immediate. Only subsequent correction waits for quiet.
         main.removeCallbacks(onDockSettled)
         main.removeCallbacks(onDockLateCheck)
         main.postDelayed(onDockSettled, DOCK_QUIET_MS)
     }
 
-    private fun updateDockBounds() {
-        if (!overlayAttached) return
-        val bounds = readOverlayBounds()
+    private fun updateDockBounds(
+        event: AccessibilityEvent? = null,
+        signal: BubbleImePrediction.Signal = BubbleImePrediction.Signal.NONE,
+        read: BubbleImePrediction.Read = BubbleImePrediction.Read.LIVE,
+    ) {
+        if (!observingDock() || ridingImeInsets) return
+        lastDockRead = SystemClock.uptimeMillis()
+        val bounds = readDockBounds(event, signal, read)
         val changed = placement.update(bounds, touching)
-        if (touching || (!changed && !keyboardCoversDock(bounds))) return
-        moveDock(animate = true)
+        if (!overlayAttached && editableFocused && bounds.imeTop != null) {
+            main.removeCallbacks(revealBubble)
+            renderOverlay()
+            return
+        }
+        if (!overlayAttached || touching || (!changed && !keyboardCoversDock(bounds))) return
+        moveDock(animate = read == BubbleImePrediction.Read.LIVE)
         renderOverlay()
+    }
+
+    private fun beginImeTiming(eventAt: Long, signal: BubbleImePrediction.Signal = BubbleImePrediction.Signal.NONE) {
+        if (!BuildConfig.DEBUG) return
+        if (imeEventAt != null) {
+            val none = BubbleImePrediction.Signal.NONE
+            if (signal == none || imeTimingSignal == none || imeTimingSignal == signal) {
+                if (signal != none) imeTimingSignal = signal
+                return
+            }
+        }
+        imeEventAt = eventAt
+        imeTimingSignal = signal
+        imeMovementLogged = false
+        imeLastFrameAt = null
+        imeTimingQuiet = false
+    }
+
+    private fun logImeFrame() {
+        val eventAt = imeEventAt ?: return
+        val now = SystemClock.uptimeMillis()
+        if (!imeMovementLogged) {
+            MuniaLog.i("Bubble IME: event to move start ${now - eventAt} ms")
+            imeMovementLogged = true
+        }
+        imeLastFrameAt = now
+    }
+
+    private fun finishImeTiming() {
+        if (!imeTimingQuiet || imeAnimation != null || dockAnimation?.isRunning == true || touching) return
+        val eventAt = imeEventAt ?: return
+        val frame = imeLastFrameAt
+        if (frame != null) MuniaLog.i("Bubble IME: event to settled ${frame - eventAt} ms")
+        imeEventAt = null
     }
 
     private fun keyboardCoversDock(bounds: BubbleBounds): Boolean =
@@ -1452,29 +1636,43 @@ class MuniaFloatingService : AccessibilityService() {
         val end = targetDock(bounds).y
         val previousTarget = dockTargetY
         val start = dockY ?: end
-        val canAnimate = animate && !keyboardCoversDock(bounds) && ValueAnimator.areAnimatorsEnabled()
+        val canAnimate = animate && !ridingImeInsets && !keyboardCoversDock(bounds) && ValueAnimator.areAnimatorsEnabled()
         if (canAnimate && previousTarget == end && dockAnimation?.isRunning == true) return
-        dockAnimation?.cancel()
+        val previousAnimation = dockAnimation
+        dockAnimation = null
+        previousAnimation?.cancel()
         dockTargetY = end
         if (!canAnimate || start == end) {
-            dockAnimation = null
+            if (dockY != end) logImeFrame()
             dockY = end
             return
         }
         dockY = start
-        dockAnimation = ValueAnimator.ofInt(start, end).apply {
-            duration = 160L
+        val animation = ValueAnimator.ofInt(start, end).apply {
+            duration = 130L
+            interpolator = LinearInterpolator()
             addUpdateListener {
                 if (!overlayAttached || touching) return@addUpdateListener
-                dockY = it.animatedValue as Int
-                val current = placement.bounds ?: return@addUpdateListener
-                val dock = currentDock(current)
-                placeBubble(current, dock, checkNotNull(compactBubble), checkNotNull(artwork))
-                expandedPill?.takeIf { pill -> windows.contains(pill) }?.let { pill ->
-                    placePill(current, dock.x + current.bubbleWidth / 2f, dock.y + current.bubbleHeight / 2f, pill)
-                }
+                val y = it.animatedValue as Int
+                if (dockY != y) logImeFrame()
+                dockY = y
+                placement.bounds?.let(::placeMovingDock)
             }
-            start()
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (animation === dockAnimation) finishImeTiming()
+                }
+            })
+        }
+        dockAnimation = animation
+        animation.start()
+    }
+
+    private fun placeMovingDock(bounds: BubbleBounds) {
+        val dock = currentDock(bounds)
+        placeBubble(bounds, dock, checkNotNull(compactBubble), checkNotNull(artwork))
+        expandedPill?.takeIf { windows.contains(it) }?.let { pill ->
+            placePill(bounds, dock.x + bounds.bubbleWidth / 2f, dock.y + bounds.bubbleHeight / 2f, pill)
         }
     }
 
@@ -1521,8 +1719,8 @@ class MuniaFloatingService : AccessibilityService() {
                     val bounds = placement.bounds ?: return@OnTouchListener false
                     val dock = currentDock(bounds)
                     dockY = dock.y
-                    dockAnimation?.cancel()
                     touching = true
+                    dockAnimation?.cancel()
                     artwork?.freezeDockX()
                     main.removeCallbacks(tuckRunnable)
                     val canDrag = initialState == FloatingBubbleState.IDLE && !openingOnDown
@@ -1652,6 +1850,7 @@ class MuniaFloatingService : AccessibilityService() {
     companion object {
         private const val TAP_CHECK_GRACE_MS = 150L
         private const val HIDE_DEBOUNCE_MS = 350L
+        private const val DOCK_REVEAL_LIMIT_MS = 250L
         private const val DOCK_QUIET_MS = 80L
         private const val DOCK_LATE_CHECK_MS = 400L
         private const val ERROR_NOTICE_MS = 3_500L
