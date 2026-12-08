@@ -115,7 +115,7 @@ class MuniaFloatingService : AccessibilityService() {
     private var dockAnimation: ValueAnimator? = null
     private var dockTargetY: Int? = null
     private val readKeyboardDock = Runnable { updateDockBounds() }
-    private val confirmKeyboardDock = Runnable { updateDockBounds(confirming = true) }
+    private val confirmKeyboardDock = Runnable { updateDockBounds() }
     private var tucked = false
     private var touching = false
     private var completion = false
@@ -1619,32 +1619,34 @@ class MuniaFloatingService : AccessibilityService() {
 
     private fun readOverlayBounds(): BubbleBounds = anchoredBounds(readDockDisplay())
 
-    private fun bottomKeyboardTop(display: DockDisplay): Int? {
+    private fun readSpanningKeyboard(display: DockDisplay): BubbleKeyboardReading? {
         val window = getWindows().firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
         lastKeyboardWindow = window?.id
         if (window == null || window.id != previousInputMethodWindow) previousInputMethodWindow = null
         if (window == null || window.id == previousInputMethodWindow) return null
         val region = Region()
         window.getRegionInScreen(region)
-        return spanningKeyboardTop(region, display.frame, display.bounds, dp(8))
+        return spanningKeyboard(region, display.frame, display.bounds, dp(8))
     }
 
     private fun scheduleDockUpdate() {
         if (overlayAttached && !main.hasCallbacks(readKeyboardDock)) main.post(readKeyboardDock)
     }
 
-    private fun updateDockBounds(confirming: Boolean = false) {
+    private fun updateDockBounds() {
         if (!overlayAttached || ownKeyboard) return
         val display = readDockDisplay()
-        val measured = bottomKeyboardTop(display)
+        val keyboard = readSpanningKeyboard(display)
+        val measured = keyboard?.top
         measuredKeyboardTop = measured
         var remembered = rememberedKeyboardTop(display)
         val now = SystemClock.uptimeMillis()
         val needsHeight = measured != null && (remembered == null || kotlin.math.abs(measured - remembered) > dp(8))
         val current = placement.bounds ?: anchoredBounds(display, remembered)
-        val coversBubble = measured != null && currentDock(current).y + current.visualBottomOffset > measured
+        val coversBubble = measured != null &&
+            bubbleBottomOnScreen(display.frame, current) > display.frame.top + measured
         if (coversBubble) emergencyKeyboardTop = minOf(emergencyKeyboardTop ?: measured, measured)
-        val candidate = measured.takeIf { needsHeight || emergencyKeyboardTop != null }
+        val candidate = measured.takeIf { keyboard?.canLearn == true && (needsHeight || emergencyKeyboardTop != null) }
         val settled = keyboardSample.observe(candidate, now)
         if (settled != null) {
             if (needsHeight) {
@@ -1654,12 +1656,11 @@ class MuniaFloatingService : AccessibilityService() {
             emergencyKeyboardTop = null
         }
         main.removeCallbacks(confirmKeyboardDock)
-        if (!confirming) {
-            keyboardSample.confirmationDelay(now)?.let { main.postDelayed(confirmKeyboardDock, it) }
-        }
+        keyboardSample.confirmationDelay(now)?.let { main.postDelayed(confirmKeyboardDock, it) }
 
         val deferMovement = touching || (stateMachine.isBusy && !coversBubble)
-        if (placement.update(anchoredBounds(display, remembered), deferMovement)) {
+        val changed = placement.update(anchoredBounds(display, remembered), deferMovement)
+        if (changed || (coversBubble && !touching)) {
             moveDock(animate = !coversBubble)
             renderOverlay()
         }
@@ -1678,11 +1679,29 @@ class MuniaFloatingService : AccessibilityService() {
         return target.copy(y = dockY ?: target.y)
     }
 
+    private fun bubbleBottomOnScreen(frame: Rect, bounds: BubbleBounds): Int {
+        val bubble = compactBubble?.takeIf { it.isAttachedToWindow && it.isLaidOut }
+        val y = if (bubble != null) {
+            val location = IntArray(2)
+            bubble.getLocationOnScreen(location)
+            location[1]
+        } else {
+            frame.top + currentDock(bounds).y
+        }
+        return y + bounds.visualBottomOffset
+    }
+
+    private fun isDockCovered(bounds: BubbleBounds): Boolean {
+        val top = measuredKeyboardTop ?: return false
+        val frame = windowManager.currentWindowMetrics.bounds
+        return bubbleBottomOnScreen(frame, bounds) > frame.top + top
+    }
+
     private fun moveDock(animate: Boolean) {
         val bounds = placement.bounds ?: return
         val end = targetDock(bounds).y
         val start = dockY ?: end
-        val covered = measuredKeyboardTop?.let { start + bounds.visualBottomOffset > it } == true
+        val covered = isDockCovered(bounds)
         val shouldAnimate = animate && !covered && ValueAnimator.areAnimatorsEnabled()
         if (dockAnimation?.isRunning == true && dockTargetY == end && shouldAnimate) return
         dockAnimation?.cancel()
@@ -1721,6 +1740,16 @@ class MuniaFloatingService : AccessibilityService() {
         if (overlayAttached && !touching) renderOverlay()
     }
 
+    private fun releaseDockAfterTouch() {
+        if (!overlayAttached) return
+        val bounds = checkNotNull(placement.bounds)
+        if (!stateMachine.isBusy || isDockCovered(bounds)) {
+            placement.release()
+            moveDock(animate = true)
+        }
+        renderOverlay()
+    }
+
     private fun bubbleTouchListener(): View.OnTouchListener {
         var initialState = FloatingBubbleState.HIDDEN
         var openingOnDown = false
@@ -1754,7 +1783,7 @@ class MuniaFloatingService : AccessibilityService() {
                     openingOnDown = pendingTap != null || startingFgs
                     previousPick = BubbleGestureOutcome.NONE
                     val bounds = placement.bounds ?: return@OnTouchListener false
-                    dragBounds = bounds.copy(keyboardTop = measuredKeyboardTop)
+                    dragBounds = bounds
                     val dock = currentDock(bounds)
                     dockY = dock.y
                     touching = true
@@ -1828,13 +1857,7 @@ class MuniaFloatingService : AccessibilityService() {
                         }
                         else -> dispatchGesture(gesture)
                     }
-                    if (overlayAttached) {
-                        if (!stateMachine.isBusy) {
-                            placement.release()
-                            moveDock(animate = true)
-                        }
-                        renderOverlay()
-                    }
+                    releaseDockAfterTouch()
                     true
                 }
                 MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
@@ -1843,13 +1866,7 @@ class MuniaFloatingService : AccessibilityService() {
                     touching = false
                     touchTracker.cancel()
                     artwork?.release()
-                    if (overlayAttached) {
-                        if (!stateMachine.isBusy) {
-                            placement.release()
-                            moveDock(animate = true)
-                        }
-                        renderOverlay()
-                    }
+                    releaseDockAfterTouch()
                     true
                 }
                 else -> true

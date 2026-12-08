@@ -87,10 +87,10 @@ internal fun estimateBubbleKeyboardTop(bounds: BubbleBounds, landscape: Boolean)
     return bounds.safeTop + (usable * if (landscape) .45f else .62f).roundToInt()
 }
 
-internal const val BUBBLE_IME_STABLE_MS = 80L
+internal const val BUBBLE_IME_STABLE_MS = 400L
 internal const val BUBBLE_MIN_GAP_DP = 8
 
-/** Confirm the same keyboard height twice before it becomes the saved line. */
+/** Require a continuous, settled keyboard height before saving the dock line. */
 internal class BubbleKeyboardSample {
     private var candidate: Int? = null
     private var since = 0L
