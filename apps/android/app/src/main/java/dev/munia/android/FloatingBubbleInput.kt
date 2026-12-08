@@ -41,12 +41,16 @@ internal class BubbleInputSessions {
     }
 }
 
+internal data class BubbleEditorWindow(val id: Int, val title: String?)
+
 /** An input session may encompass multiple virtual editors. Keep any navigation evidence for the entire take. */
 internal class BubbleInputDestination<T>(
     val session: BubbleInputSessions.Target,
     private val field: BubbleField<T>?,
-    private val windowId: Int?,
-    private val owner: String?,
+    val windowId: Int?,
+    val owner: String?,
+    private val window: BubbleEditorWindow? = null,
+    private val paneTitle: String? = null,
 ) {
     private var invalid: String? = null
 
@@ -61,6 +65,19 @@ internal class BubbleInputDestination<T>(
     fun observeWindow(id: Int?, packageName: String?) {
         if (owner != null && packageName != null && owner != packageName) invalidate("focused_package_changed")
         if (windowId != null && id != null && windowId != id) invalidate("editor_window_changed")
+    }
+
+    fun observeWindowTitle(current: BubbleEditorWindow?) {
+        if (window != null && current?.title != null && window.id == current.id && window.title != current.title) {
+            invalidate("editor_window_title_changed")
+        }
+    }
+
+    fun observePaneTitle(current: String?) {
+        if (current == null) return
+        if ((paneTitle != null || window != null) && current != (paneTitle ?: window?.title)) {
+            invalidate("editor_pane_changed")
+        }
     }
 
     fun observeField(current: BubbleField<T>?) {
