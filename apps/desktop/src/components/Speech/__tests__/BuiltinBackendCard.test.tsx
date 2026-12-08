@@ -74,7 +74,7 @@ describe('BuiltinBackendCard', () => {
     vi.mocked(tauri.getBuiltinBackendInfo).mockResolvedValue({
       ...WINDOWS_INFO,
       platform: 'macos',
-      llamaEngine: 'llama.cpp b11177 (Metal)',
+      llamaEngine: 'llama.cpp b12977 (Metal)',
       whisperEngine: 'whisper.cpp (Metal)',
       devices: [],
       autoDeviceId: null,

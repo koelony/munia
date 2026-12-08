@@ -11,7 +11,7 @@
 # `src-tauri/tauri.bundle.conf.json`; see docs/plans/2026-09-25-ai-polish-setup/builtin-ai.md).
 #
 # Options (environment variables):
-#   LLAMA_CPP_TAG=b11177   llama.cpp release tag to build (change it only on purpose).
+#   LLAMA_CPP_TAG=b12977   llama.cpp release tag to build (change it only on purpose).
 #   LLAMA_BUILD_DIR=...    Where the source and cmake build go (default: src-tauri/target/llama.cpp).
 #   JOBS=N                 Parallel compile jobs (default: number of CPU cores).
 #
@@ -19,7 +19,7 @@
 #   bash scripts/build-llama-server.sh
 set -euo pipefail
 
-LLAMA_CPP_TAG="${LLAMA_CPP_TAG:-b11177}"
+LLAMA_CPP_TAG="${LLAMA_CPP_TAG:-b12977}"
 LLAMA_CPP_REPO="https://github.com/ggml-org/llama.cpp"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD_ROOT="${LLAMA_BUILD_DIR:-$ROOT/src-tauri/target/llama.cpp}"

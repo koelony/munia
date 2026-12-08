@@ -10,7 +10,10 @@
 //! The server is started when this engine becomes the speech engine (and at app start), so a
 //! dictation normally finds it ready; a server that died is started again by the next one.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use async_trait::async_trait;
+use tokio::sync::{oneshot, RwLockReadGuard};
 
 use crate::error::AppError;
 use crate::llm::builtin::{self, Endpoint, ServerError};
@@ -30,6 +33,17 @@ pub struct LlamaAsrConfig {
     pub model_id: String,
     pub model_file: String,
     pub projector_file: String,
+    system_template: bool,
+}
+
+fn uses_system_template(language: &str) -> bool {
+    let language = language.trim();
+    language.is_empty()
+        || language.eq_ignore_ascii_case(crate::storage::SPEECH_LANGUAGE_AUTO)
+        || matches!(
+            super::normalize_detected_language(language).as_deref(),
+            Some("yue" | "zh")
+        )
 }
 
 /// The settings for `preset`, or why it cannot run: no model downloaded, or not a
@@ -49,6 +63,7 @@ pub fn config_for(preset: &SpeechPreset) -> Result<LlamaAsrConfig, String> {
             .projector_for(preset.model_file.trim())
             .file_name
             .to_string(),
+        system_template: uses_system_template(&preset.language),
     })
 }
 
@@ -58,6 +73,20 @@ async fn ensure_server(config: &LlamaAsrConfig) -> Result<Endpoint, ServerError>
             &config.model_file,
             Some(&config.projector_file),
             &config.model_id,
+            config.system_template,
+        )
+        .await
+}
+
+type SpeechLease = RwLockReadGuard<'static, ()>;
+
+async fn lease_server(config: &LlamaAsrConfig) -> Result<SpeechLease, ServerError> {
+    builtin::speech_server()
+        .lease_speech(
+            &config.model_file,
+            &config.projector_file,
+            &config.model_id,
+            config.system_template,
         )
         .await
 }
@@ -91,6 +120,7 @@ const MAX_AUDIO_BYTES: usize = 24 * 1024 * 1024;
 /// Speech provider for a built-in Qwen3-ASR preset.
 pub struct LlamaAsrProvider {
     config: LlamaAsrConfig,
+    server: Option<oneshot::Receiver<Result<SpeechLease, ServerError>>>,
     stt_config: Option<SttConfig>,
     audio_buffer: Vec<u8>,
     upload_probe: Option<crate::timing::UploadProbe>,
@@ -102,6 +132,7 @@ impl LlamaAsrProvider {
     pub fn new(config: LlamaAsrConfig) -> Self {
         Self {
             config,
+            server: None,
             stt_config: None,
             audio_buffer: Vec::new(),
             upload_probe: None,
@@ -118,9 +149,15 @@ impl SttProvider for LlamaAsrProvider {
         self.audio_buffer.clear();
         // Start the server while the user speaks, in case it is not running yet.
         let server_config = self.config.clone();
+        let (ready, pending) = oneshot::channel();
+        self.server = Some(pending);
         tauri::async_runtime::spawn(async move {
-            if let Err(error) = ensure_server(&server_config).await {
-                tracing::warn!("{}", start_error(error));
+            if !ready.is_closed() {
+                let result = lease_server(&server_config).await;
+                if let Err(error) = &result {
+                    tracing::warn!("{}", start_error(error.clone()));
+                }
+                let _ = ready.send(result);
             }
         });
         tracing::info!(
@@ -152,6 +189,7 @@ impl SttProvider for LlamaAsrProvider {
         let Some(config) = self.stt_config.clone() else {
             return Ok(None);
         };
+        let pending = self.server.take();
         let audio = std::mem::take(&mut self.audio_buffer);
         if audio.is_empty() {
             return Ok(None);
@@ -170,6 +208,18 @@ impl SttProvider for LlamaAsrProvider {
             return Ok(None);
         }
 
+        // Keep this preset's server alive until upload (and any retry) is finished.
+        // If the background start failed, try again on demand as before.
+        let warmed = match pending {
+            Some(pending) => pending.await.ok().and_then(Result::ok),
+            None => None,
+        };
+        let _lease = match warmed {
+            Some(lease) => lease,
+            None => lease_server(&self.config)
+                .await
+                .map_err(|error| AppError::Config(start_error(error)))?,
+        };
         let endpoint = ensure_server(&self.config)
             .await
             .map_err(|error| AppError::Config(start_error(error)))?;
@@ -213,6 +263,7 @@ impl SttProvider for LlamaAsrProvider {
 /// The automatic test after setup and Settings' check: start the server and transcribe one second
 /// of silence. Returns the time of the transcription request in milliseconds.
 pub async fn self_test(config: &LlamaAsrConfig) -> Result<u32, String> {
+    let _lease = lease_server(config).await.map_err(start_error)?;
     let endpoint = ensure_server(config).await.map_err(start_error)?;
     let upload = upload_config(config, &endpoint);
     let silence = vec![0u8; 32_000];
@@ -259,17 +310,30 @@ pub fn wanted_model(config: &AppConfig) -> Option<LlamaAsrConfig> {
 /// Starts or stops the speech server to match `config` (at app start and after the speech engine
 /// changed). Starting runs in the background.
 pub fn sync_with_config(config: &AppConfig) {
-    builtin::speech_server().set_backend_choice(&config.builtin_speech_backend);
-    match wanted_model(config) {
-        Some(wanted) => {
-            tauri::async_runtime::spawn(async move {
-                if let Err(error) = ensure_server(&wanted).await {
-                    tracing::warn!("{}", start_error(error));
-                }
-            });
+    static LATEST: AtomicU64 = AtomicU64::new(0);
+    let revision = LATEST.fetch_add(1, Ordering::Relaxed) + 1;
+    let preset = config.active_speech_preset();
+    let verified = wanted_model(config);
+    let configured = asr_model_of(preset).and_then(|_| config_for(preset).ok());
+    let backend = config.builtin_speech_backend.clone();
+    tauri::async_runtime::spawn(async move {
+        let server = builtin::speech_server();
+        let _idle = server.speech_idle().await;
+        if LATEST.load(Ordering::Relaxed) != revision {
+            return;
         }
-        None => builtin::speech_server().stop(),
-    }
+        server.set_backend_choice(&backend);
+        // Editing a verified preset may clear verification. Keep an already running
+        // built-in server in sync, but leave initial model setup to the Test action.
+        let stop = configured.is_none();
+        if let Some(wanted) = verified.or_else(|| server.running_model_file().and(configured)) {
+            if let Err(error) = ensure_server(&wanted).await {
+                tracing::warn!("{}", start_error(error));
+            }
+        } else if stop {
+            server.stop();
+        }
+    });
 }
 
 /// The model of a built-in speech preset that runs in `llama-server`, if it is one.
@@ -307,6 +371,22 @@ mod tests {
             "ggml-large-v3-turbo-q5_0.bin"
         ))
         .is_err());
+    }
+
+    #[test]
+    fn only_automatic_and_chinese_speech_use_the_system_template() {
+        let mut preset = qwen_preset("Qwen3-ASR-1.7B-Q8_0.gguf");
+        for language in ["auto", "", "yue", "yue-HK", "zh", " ZH_hant_HK ", "zh-CN"] {
+            preset.language = language.to_owned();
+            assert!(config_for(&preset).unwrap().system_template, "{language:?}");
+        }
+        for language in ["en", "en-GB", "ja", "ja_JP", "fr"] {
+            preset.language = language.to_owned();
+            assert!(
+                !config_for(&preset).unwrap().system_template,
+                "{language:?}"
+            );
+        }
     }
 
     #[test]

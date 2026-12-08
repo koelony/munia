@@ -7,13 +7,13 @@
 #   bash scripts/fetch-llama-server-windows.sh [output_dir]
 #
 # Environment:
-#   ORATYPE_LLAMA_ZIP_CACHE=/path/to/llama-b11177-bin-win-vulkan-x64.zip
+#   ORATYPE_LLAMA_ZIP_CACHE=/path/to/llama-b12977-bin-win-vulkan-x64.zip
 set -euo pipefail
 
-LLAMA_CPP_TAG="b11177"
+LLAMA_CPP_TAG="b12977"
 ASSET_NAME="llama-${LLAMA_CPP_TAG}-bin-win-vulkan-x64.zip"
 ASSET_URL="https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_CPP_TAG}/${ASSET_NAME}"
-ASSET_SHA256="6e4e7a8cea0d2dbd0a745b55f6b42d46d8130f8df4791938802f8269dfc205d5"
+ASSET_SHA256="7eb25d19b6279242eadcd6bca45a1ffb2660b7de7fe074014ae6e2dc739c511f"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT_DIR="${1:-$ROOT/src-tauri/binaries/win-vulkan-x64}"

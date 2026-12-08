@@ -129,6 +129,14 @@ pub fn is_prompt_echo_prefix_aware(text: &str, words: &[String]) -> bool {
     false
 }
 
+pub(super) fn is_transcript_prompt_echo(text: &str, words: &[String], prefix_aware: bool) -> bool {
+    if prefix_aware {
+        is_prompt_echo_prefix_aware(text, words)
+    } else {
+        is_prompt_echo(text, words)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
