@@ -87,7 +87,7 @@
     <string name="floating_settings_move">Hold the bubble, or keep pulling it, to move it.</string>
     <string name="floating_settings_tap_action">Tap the bubble to</string>
     <string name="floating_settings_access_title">Allow Accessibility access</string>
-    <string name="floating_settings_access_explanation">Accessibility lets Munia show the bubble over your keyboard and find the field you were typing in. Munia reads the text and cursor in supported plain-text fields to insert your result. It skips password fields.</string>
+    <string name="floating_settings_access_explanation">Accessibility lets Munia show the bubble and insert at the cursor in the same field. Munia checks for password fields and reads nearby text when inserting. In supported plain-text fields without a keyboard connection, it checks the field text and selection to insert safely.</string>
     <string name="floating_settings_open_accessibility">Open Accessibility settings</string>
     <string name="floating_settings_allow_mic">Allow microphone</string>
 </resources>

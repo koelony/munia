@@ -1,6 +1,7 @@
 package dev.munia.android
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.InputMethod
 import android.animation.ValueAnimator
 import android.os.Build
 import android.annotation.SuppressLint
@@ -38,6 +39,9 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.animation.LinearInterpolator
+import android.view.inputmethod.EditorInfo
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -84,6 +88,13 @@ class MuniaFloatingService : AccessibilityService() {
     private var editorAnchor: BubbleEditorSnapshot? = null
     private var pendingTap: Runnable? = null
     private var destination: BubbleDestination<AccessibilityNodeInfo>? = null
+    private val inputSessions = BubbleInputSessions()
+    private var inputMethodEditor: InputMethod? = null
+    private var recordedInput: BubbleInputSessions.Target? = null
+    private var inputWorker: ExecutorService? = null
+    private var preparingInputDelivery = false
+    private val refreshInputFocus = Runnable { if (prefsRegistered) refreshFocusAndVisibility() }
+    private var inputConnection: () -> BubbleEditorConnection? = ::currentEditorConnection
 
     private var editableFocused = false
     private var focusedIsPassword = false
@@ -244,6 +255,30 @@ class MuniaFloatingService : AccessibilityService() {
         }
     }
 
+    override fun onCreateInputMethod(): InputMethod = object : InputMethod(this) {
+        override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
+            inputSessions.start(attribute.packageName, attribute.inputType, restarting)
+            main.post(refreshInputFocus)
+        }
+
+        override fun onFinishInput() {
+            inputSessions.finish()
+            main.post(refreshInputFocus)
+        }
+    }.also { inputMethodEditor = it }
+
+    private fun currentEditorConnection(): BubbleEditorConnection? {
+        val connection = inputMethodEditor?.currentInputConnection ?: return null
+        return object : BubbleEditorConnection {
+            override fun getSurroundingText(before: Int, after: Int): BubbleSurroundingText? =
+                connection.getSurroundingText(before, after, 0)?.let {
+                    BubbleSurroundingText(it.text, it.selectionStart, it.selectionEnd)
+                }
+
+            override fun commitText(text: String) = connection.commitText(text, 1, null)
+        }
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         if (!BuildConfig.FLOATING_BUBBLE) return
@@ -302,7 +337,8 @@ class MuniaFloatingService : AccessibilityService() {
         val passwordFocus = event.isPassword || source?.let(::isNodePassword) == true
         if (passwordFocus) {
             eventFocusedInput = null
-            destination?.accepts(null)
+            destination?.invalidate()
+            editorAnchor = null
         } else if (event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED) {
             eventFocusedInput = source?.takeIf { it.fieldIdentity() != null }
             destination?.accepts(source?.fieldIdentity())
@@ -317,8 +353,9 @@ class MuniaFloatingService : AccessibilityService() {
             val current = if (passwordFocus) null else findFocusedInputNode()
             readback?.observe(current)
             val anchor = editorAnchor
-            if (anchor != null && (destination?.accepts(current?.fieldIdentity()) != true ||
-                current?.editorSnapshot() != anchor)
+            val field = current?.fieldIdentity()
+            if (anchor != null && field != null &&
+                (destination?.accepts(field) != true || current.editorSnapshot() != anchor)
             ) editorAnchor = null
         }
         if (passwordFocus || event.eventType in TRACKED_EVENT_TYPES) {
@@ -352,6 +389,10 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun tearDown() {
+        main.removeCallbacks(refreshInputFocus)
+        inputSessions.finish()
+        inputWorker?.shutdownNow()
+        inputWorker = null
         eventFocusedInput = null
         main.removeCallbacks(hideRunnable)
         main.removeCallbacks(noticeDismissRunnable)
@@ -417,8 +458,8 @@ class MuniaFloatingService : AccessibilityService() {
 
         val field = focused?.fieldIdentity()
         destination?.accepts(field)
-        focusedIsPassword = passwordFocus || focused?.let(::isNodePassword) == true
-        editableFocused = field != null && !focusedIsPassword
+        focusedIsPassword = inputSessions.password || passwordFocus || focused?.let(::isNodePassword) == true
+        editableFocused = (inputSessions.active || field != null) && !focusedIsPassword
         val copyPending = stateMachine.state == FloatingBubbleState.RESULT_PENDING
         if (copyPending || stateMachine.state == FloatingBubbleState.RESULT_NOTICE) {
             val previewChanged = copyPending && (copyPreviewLabel?.visibility == View.VISIBLE) != editableFocused
@@ -510,17 +551,20 @@ class MuniaFloatingService : AccessibilityService() {
     private fun startVoice(mode: VoiceMode) {
         if (ownKeyboard || screenOff || focusedIsPassword || pendingTap != null || stateMachine.isBusy) return
         main.removeCallbacks(noticeDismissRunnable)
-        val field = findFocusedInputNode()?.fieldIdentity() ?: return
-        destination = BubbleDestination(field)
-        editorAnchor = field.node.editorSnapshot()
+        val field = findFocusedInputNode()?.fieldIdentity()
+        if (field == null && !inputSessions.active) return
+        recordedInput = inputSessions.target
+        val fallback = field.takeIf { inputConnection() == null }
+        destination = fallback?.let(::BubbleDestination)
+        editorAnchor = fallback?.node?.editorSnapshot()
 
         val health = RelayHealth.checkOnTap(this)
         if (showConnectionProblem(health.notice)) return
 
         val proceed = Runnable {
             pendingTap = null
-            val current = findFocusedInputNode()?.fieldIdentity()
-            if (ownKeyboard || screenOff || !isBubbleEnabled() || destination?.accepts(current) != true) {
+            if (ownKeyboard || screenOff || !isBubbleEnabled() || !canStartInRecordedEditor()) {
+                recordedInput = null
                 destination = null
                 editorAnchor = null
             } else if (!showConnectionProblem(RelayHealth.notice(this))) {
@@ -541,6 +585,16 @@ class MuniaFloatingService : AccessibilityService() {
             pendingTap = proceed
             main.postDelayed(proceed, TAP_CHECK_GRACE_MS)
         } else proceed.run()
+    }
+
+    private fun canStartInRecordedEditor(): Boolean {
+        val target = recordedInput ?: return false
+        if (focusedIsPassword || inputSessions.rejection(target) != null) return false
+        val focused = findFocusedInputNode()
+        if (focused?.let(::isNodePassword) == true) return false
+        val field = focused?.fieldIdentity()
+        return if (target.packageName != null) field == null || field.owner == target.packageName
+        else if (field == null) destination?.isValid == true else destination?.accepts(field) == true
     }
 
     private fun showConnectionProblem(notice: HealthNotice?): Boolean {
@@ -581,7 +635,7 @@ class MuniaFloatingService : AccessibilityService() {
             if (token != job) return@ensureStarted
             startingFgs = false
             if (ready && (!overlayAttached || screenOff || !getSystemService(PowerManager::class.java).isInteractive ||
-                    destination?.accepts(findFocusedInputNode()?.fieldIdentity()) != true)
+                    !canStartInRecordedEditor())
             ) {
                 cancelActiveSession(resetToIdle = true)
             } else if (ready && route.isCurrent()) {
@@ -666,6 +720,8 @@ class MuniaFloatingService : AccessibilityService() {
 
     private fun stopVoice() {
         cancelPendingTap()
+        recordedInput = null
+        preparingInputDelivery = false
         destination = null
         editorAnchor = null
         startingFgs = false
@@ -700,7 +756,7 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun cancelActiveSession(resetToIdle: Boolean) {
-        val interruptedWrite = resetToIdle && readback != null
+        val interruptedWrite = resetToIdle && (readback != null || preparingInputDelivery)
         if (interruptedWrite) keepUnconfirmedDeliveries()
         job++
         stopVoice()
@@ -801,12 +857,82 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun drainDeliveries() {
-        while (readback == null && deliveries.isNotEmpty()) {
+        while (readback == null && !preparingInputDelivery && deliveries.isNotEmpty()) {
             val delivery = deliveries.first()
             val transcript = delivery.outcome.text
-            if (!result.pending && transcript.isNotBlank() && writeTranscript(transcript)) continue
+            val rejection = when {
+                transcript.isBlank() -> "empty"
+                result.pending -> "earlier_section_pending"
+                else -> inputDeliveryRejection()
+            }
+            if (rejection != null) {
+                logDelivery("copy", rejection)
+            } else {
+                val connection = inputConnection()
+                if (connection != null) {
+                    if (recordedInput?.packageName != null) {
+                        commitThroughInput(connection, transcript)
+                        continue
+                    }
+                    logDelivery("copy", "input_session_unavailable")
+                } else if (writeTranscript(transcript)) continue
+            }
             finishDelivery(delivery, inserted = false)
         }
+    }
+
+    private fun inputDeliveryRejection(): String? {
+        if (ownKeyboard) return "own_keyboard"
+        if (focusedIsPassword || inputSessions.password) return "password"
+        val original = recordedInput ?: return "input_session_unavailable"
+        inputSessions.rejection(original)?.let { return it }
+        val focused = findFocusedInputNode()
+        if (focused?.let(::isNodePassword) == true) return "password"
+        val field = focused?.fieldIdentity()
+        if (field != null && original.packageName != null && field.owner != original.packageName) {
+            return "focused_package_changed"
+        }
+        return null
+    }
+
+    private fun commitThroughInput(connection: BubbleEditorConnection, transcript: String) {
+        val token = job
+        val worker = inputWorker ?: Executors.newSingleThreadExecutor().also { inputWorker = it }
+        preparingInputDelivery = true
+        worker.execute {
+            if (token != job) return@execute
+            val context = runCatching { connection.getSurroundingText(2, 2) }.getOrNull()
+            val spaced = context?.space(transcript) ?: transcript.trim()
+            main.post {
+                if (token != job || !preparingInputDelivery) return@post
+                preparingInputDelivery = false
+                val delivery = deliveries.first()
+                val rejection = inputDeliveryRejection()
+                // Re-read the connection after the spacing query. Android binds the submitted call
+                // to the input session, including when the other keyboard has restarted it.
+                val current = if (rejection == null) inputConnection() else null
+                val submitted = current != null && runCatching { current.commitText(spaced) }.isSuccess
+                if (submitted) {
+                    // commitText is one-way. Readback is diagnostic and must never trigger Copy or a retry.
+                    worker.execute {
+                        val tail = spaced.takeLast(64)
+                        val readback = runCatching { current.getSurroundingText(tail.length, 0) }.getOrNull()
+                        val outcome = when {
+                            readback == null -> "committed_unverified"
+                            readback.confirms(tail) -> "committed_confirmed"
+                            else -> "committed_different_readback"
+                        }
+                        logDelivery("input_connection", outcome)
+                    }
+                } else logDelivery("copy", rejection ?: if (current == null) "connection_lost" else "commit_failed")
+                finishDelivery(delivery, submitted)
+                drainDeliveries()
+            }
+        }
+    }
+
+    private fun logDelivery(path: String, outcome: String) {
+        MuniaLog.i("Floating bubble delivery: $path $outcome")
     }
 
     private fun keepUnconfirmedDeliveries() {
@@ -832,6 +958,7 @@ class MuniaFloatingService : AccessibilityService() {
 
         dictation = null
         sections = null
+        recordedInput = null
         destination = null
         editorAnchor = null
         RelayHealth.voiceActive(this, false)
@@ -928,16 +1055,20 @@ class MuniaFloatingService : AccessibilityService() {
 
     /** Starts one write. The next section waits until we have confirmed it or offered Copy. */
     private fun writeTranscript(transcript: String): Boolean {
-        val node = findFocusedInputNode() ?: return false
-        val field = node.fieldIdentity() ?: return false
-        if (ownKeyboard || focusedIsPassword || destination?.accepts(field) != true) return false
-        val anchor = editorAnchor ?: return false
-        val edit = anchor.insertion(node.editorSnapshot(), transcript) ?: return false
+        fun rejected(reason: String): Boolean {
+            logDelivery("copy", reason)
+            return false
+        }
+        val node = findFocusedInputNode() ?: return rejected("focus_unknown")
+        val field = node.fieldIdentity() ?: return rejected("editor_not_eligible")
+        if (destination?.accepts(field) != true) return rejected("field_changed")
+        val anchor = editorAnchor ?: return rejected("fallback_snapshot_unavailable")
+        val edit = anchor.insertion(node.editorSnapshot(), transcript) ?: return rejected("text_or_selection_changed")
         val setArgs = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, edit.fullText)
         }
         val accepted = runCatching { node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, setArgs) }.getOrDefault(false)
-        if (!accepted) return false
+        if (!accepted) return rejected("set_text_rejected")
 
         val check = InsertReadback(field, anchor, edit)
         readback = check
@@ -978,6 +1109,7 @@ class MuniaFloatingService : AccessibilityService() {
         }
         readback = null
         readbackTask = null
+        logDelivery("set_text", if (inserted) "confirmed" else "readback_unverified")
         finishDelivery(deliveries.first(), inserted)
     }
 
@@ -1003,6 +1135,7 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun showTransientError(message: String, action: NoticeAction = NoticeAction.DISMISS, advice: String = "") {
+        recordedInput = null
         editorAnchor = null
         destination = null
         RelayHealth.voiceActive(this, false)
@@ -1351,7 +1484,9 @@ class MuniaFloatingService : AccessibilityService() {
         }
         copyPreviewLabel?.apply {
             // Recheck focus before exposing any pending text in the overlay.
-            val show = copy && !focusedIsPassword && findFocusedInputNode()?.fieldIdentity() != null
+            val focused = if (copy) findFocusedInputNode() else null
+            val show = copy && !focusedIsPassword && !inputSessions.password &&
+                focused?.let(::isNodePassword) != true && (inputSessions.active || focused?.fieldIdentity() != null)
             text = if (show) result.text else null
             visibility = if (show) View.VISIBLE else View.GONE
         }
