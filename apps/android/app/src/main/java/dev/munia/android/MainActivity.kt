@@ -85,7 +85,6 @@ class MainActivity : Activity() {
     private data class HomeState(
         val microphone: Boolean,
         val connection: Boolean,
-        val keyboardEnabled: Boolean,
     ) {
         val ready get() = microphone && connection
     }
@@ -469,7 +468,6 @@ class MainActivity : Activity() {
         return HomeState(
             microphone = canRecord(),
             connection = setup.relay != null,
-            keyboardEnabled = muniaEnabled(),
         )
     }
 
