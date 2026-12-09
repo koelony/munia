@@ -190,6 +190,8 @@ struct Runtime {
     cloud_warning: Option<String>,
     #[cfg(debug_assertions)]
     account_save_pending: bool,
+    #[cfg(debug_assertions)]
+    account_sync: account::AccountSync,
     error: Option<String>,
 }
 
@@ -404,6 +406,8 @@ pub struct RelayHost {
     pub(crate) config_transition: Mutex<()>,
     #[cfg(debug_assertions)]
     account_lock: Mutex<()>,
+    #[cfg(debug_assertions)]
+    account_admissions: Arc<std::sync::Mutex<account::AuthorizationCache>>,
     runtime: Mutex<Runtime>,
 }
 
@@ -414,12 +418,19 @@ impl RelayHost {
         let readable = loaded.is_ok();
         let settings = loaded.unwrap_or_default();
         let admitted = Arc::new(RwLock::new(settings.allowed_clients.clone()));
+        #[cfg(debug_assertions)]
+        let signed_out = settings
+            .account
+            .as_ref()
+            .is_some_and(|account| account.suspended);
         Self {
             data_dir,
             settings_file,
             config_transition: Mutex::new(()),
             #[cfg(debug_assertions)]
             account_lock: Mutex::new(()),
+            #[cfg(debug_assertions)]
+            account_admissions: Arc::new(std::sync::Mutex::default()),
             runtime: Mutex::new(Runtime {
                 settings,
                 tailscale: tokio::sync::watch::channel(None).0,
@@ -436,9 +447,11 @@ impl RelayHost {
                 #[cfg(debug_assertions)]
                 last_path: tokio::sync::watch::channel(None).0,
                 #[cfg(debug_assertions)]
-                cloud_warning: None,
+                cloud_warning: signed_out.then(|| "Sign in again".to_owned()),
                 #[cfg(debug_assertions)]
                 account_save_pending: false,
+                #[cfg(debug_assertions)]
+                account_sync: account::AccountSync::default(),
                 error: (!readable).then(|| "Could not read the saved Relay settings".to_string()),
             }),
         }
@@ -566,7 +579,7 @@ pub async fn init(app: &tauri::AppHandle, data_dir: PathBuf, config: &AppConfig)
     app.manage(relay);
     watch_hosted_models(app.clone(), changes);
     #[cfg(debug_assertions)]
-    account::start_monitor(app.clone());
+    account::sync_at_start(app.clone());
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         loop {
@@ -629,10 +642,16 @@ pub fn stop(app: &tauri::AppHandle) {
 
 pub async fn refresh_network(app: &tauri::AppHandle) {
     let relay = app.state::<RelayHost>();
+    #[cfg(debug_assertions)]
+    let before = relay.runtime.lock().await.cloud.is_some();
     if update_tailnet(app, &relay, &app.state::<ConfigManager>(), None)
         .await
         .is_ok()
     {
+        #[cfg(debug_assertions)]
+        if before && relay.runtime.lock().await.cloud.is_none() {
+            let _ = account::refresh_role(app).await;
+        }
         let _ = app.emit("relay-pairing-changed", ());
     }
 }
@@ -708,7 +727,14 @@ pub async fn refresh_relay_network(
     config: tauri::State<'_, ConfigManager>,
     choice: Option<bool>,
 ) -> Result<Status, String> {
-    update_tailnet(&app, &relay, &config, choice).await
+    let status = update_tailnet(&app, &relay, &config, choice).await?;
+    #[cfg(debug_assertions)]
+    if status.enabled {
+        tauri::async_runtime::spawn(async move {
+            let _ = account::refresh_role(&app).await;
+        });
+    }
+    Ok(status)
 }
 
 #[tauri::command]
@@ -933,6 +959,7 @@ fn load_or_create_identity(path: &Path) -> Result<SecretKey> {
 }
 
 enum Request<'a> {
+    Keepalive,
     Locators,
     Speech(&'a [u8]),
     Translate {
@@ -959,6 +986,9 @@ fn parse_request(payload: &[u8]) -> Result<Request<'_>, HandlerError> {
     #[serde(deny_unknown_fields)]
     #[serde(tag = "kind", rename_all = "lowercase")]
     enum Message {
+        Keepalive {
+            v: u8,
+        },
         Locators {
             v: u8,
         },
@@ -989,6 +1019,7 @@ fn parse_request(payload: &[u8]) -> Result<Request<'_>, HandlerError> {
         return Err(HandlerError);
     }
     let (text, target) = match serde_json::from_slice(payload).map_err(|_| HandlerError)? {
+        Message::Keepalive { v: 1 } => return Ok(Request::Keepalive),
         Message::Locators { v: 1 } => return Ok(Request::Locators),
         Message::Capabilities { v: 1 } => return Ok(Request::Capabilities),
         Message::Polish { v: 1, text }
@@ -1206,6 +1237,10 @@ async fn bind_host(
         (true, false) => "relay",
         _ => "direct",
     };
+    #[cfg(debug_assertions)]
+    let refresh = account_access
+        .clone()
+        .map(|client| (client, admitted.clone()));
     let handler = move |peer, wav: Vec<u8>| {
         let translation_client = translation_client.clone();
         let models = Arc::clone(&models);
@@ -1232,6 +1267,7 @@ async fn bind_host(
                 kind: match &request {
                     Request::Capabilities => "capabilities",
                     Request::Locators => "locators",
+                    Request::Keepalive => "keepalive",
                     Request::Speech(_) => "speech",
                     Request::Translate { .. } => "translate",
                     Request::Polish(_) => "polish",
@@ -1240,20 +1276,20 @@ async fn bind_host(
                 },
             };
             let check_admission = || {
+                #[cfg(debug_assertions)]
+                if account_access
+                    .as_ref()
+                    .is_some_and(|access| !access.session_valid())
+                {
+                    return Err(HandlerError);
+                }
                 admission
                     .read()
                     .is_ok_and(|clients| clients.contains(&peer))
                     .then_some(())
                     .ok_or(HandlerError)
             };
-            let authorize_model = || async {
-                check_admission().map_err(|_| Failure::Failed)?;
-                #[cfg(debug_assertions)]
-                if let Some(access) = &account_access {
-                    access.authorize(peer).await.map_err(|_| Failure::Failed)?;
-                }
-                Ok(())
-            };
+            let authorize_model = || async { check_admission().map_err(|_| Failure::Failed) };
             if matches!(request, Request::Capabilities) {
                 let result = async {
                     check_admission().map_err(|_| Failure::Failed)?;
@@ -1274,14 +1310,9 @@ async fn bind_host(
                 return relay_models::reply(result);
             }
             check_admission()?;
-            #[cfg(debug_assertions)]
-            let uses_model_slot = matches!(
-                &request,
-                Request::Polish(_)
-                    | Request::Chat(_)
-                    | Request::Search { .. }
-                    | Request::Translate { .. }
-            );
+            if matches!(request, Request::Keepalive) {
+                return Ok(Vec::new());
+            }
             let serve = async {
                 #[cfg(debug_assertions)]
                 last_path.send_replace(Some(observed));
@@ -1320,7 +1351,9 @@ async fn bind_host(
                         .map_err(|_| HandlerError);
                     }
                     Request::Speech(pcm) => pcm,
-                    Request::Capabilities => unreachable!("handled before inference"),
+                    Request::Capabilities | Request::Keepalive => {
+                        unreachable!("handled before inference")
+                    }
                     Request::Translate { text, target } => {
                         return models
                             .run(peer, false, SPEECH_JOB_TIMEOUT, authorize_model(), async {
@@ -1514,26 +1547,6 @@ async fn bind_host(
                     Err(_) => Err(HandlerError),
                 }
             };
-            #[cfg(debug_assertions)]
-            if let Some(access) = &account_access {
-                if !uses_model_slot {
-                    access.authorize(peer).await?;
-                }
-                let invalidated = async {
-                    loop {
-                        tokio::time::sleep(Duration::from_secs(2)).await;
-                        check_admission()?;
-                        access.authorize(peer).await?;
-                    }
-                };
-                let result = tokio::select! {
-                    result = serve => result,
-                    error = invalidated => error,
-                }?;
-                check_admission()?;
-                access.authorize(peer).await?;
-                return Ok(result);
-            }
             let invalidated = async {
                 loop {
                     tokio::time::sleep(Duration::from_millis(250)).await;
@@ -1548,11 +1561,20 @@ async fn bind_host(
             Ok(result)
         }
     };
-    let host = if cloud {
-        node.serve_with_client_idle_timeout(admitted, CLOUD_SESSION_IDLE_TIMEOUT, handler)
-    } else {
-        node.serve_with_pairing(admitted, router, handler)?
-    };
+    #[cfg(debug_assertions)]
+    if let Some((client, clients)) = refresh {
+        return Ok(node.serve_with_admission_refresh(
+            admitted,
+            CLOUD_SESSION_IDLE_TIMEOUT,
+            move |peer| {
+                let client = client.clone();
+                let clients = clients.clone();
+                async move { client.refresh_admission(peer, &clients).await }
+            },
+            handler,
+        ));
+    }
+    let host = node.serve_with_pairing(admitted, router, handler)?;
     Ok(host)
 }
 
@@ -1620,7 +1642,7 @@ mod tests {
             Mock::given(method("POST"))
                 .and(path(format!("/koel.cloud.v1.{rpc}")))
                 .respond_with(ResponseTemplate::new(200).set_body_json(response))
-                .expect(3)
+                .expect(if rpc == "DeviceService/SetRole" { 1 } else { 3 })
                 .mount(&directory)
                 .await;
         }

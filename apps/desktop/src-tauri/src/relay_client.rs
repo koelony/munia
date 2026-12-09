@@ -291,6 +291,7 @@ impl RelayClient {
     }
 
     pub(crate) async fn clear_account_route(&self) -> Result<()> {
+        close_cloud_route(&mut *CLOUD_ROUTE.lock().await).await;
         let mut settings = self.state.lock().await;
         settings.pending_host_id = None;
         settings.pending_pairing_id = None;
@@ -312,6 +313,9 @@ impl RelayClient {
     /// Keeps `relay-client.key` on disk intact, while clearing the active client session binding
     /// (and pairing state on sign-out) because one Koel Cloud session binds one EndpointId.
     pub(crate) async fn on_host_account_change(&self, signed_out: bool) -> Result<()> {
+        if signed_out {
+            close_cloud_route(&mut *CLOUD_ROUTE.lock().await).await;
+        }
         let mut settings = self.state.lock().await;
         let mut changed = false;
         if settings.registered_endpoint.take().is_some() {
@@ -432,7 +436,8 @@ impl AccountRpcClient {
         })
         .await?
         .filter(|value| !value.is_empty())
-        .context("Sign in again")?;
+        .ok_or(crate::relay_account_http::SessionExpired)?;
+        crate::relay_account_http::check_session(&origin, &token)?;
         Self::with_token(origin, token)
     }
 
@@ -453,17 +458,16 @@ impl AccountRpcClient {
     }
 
     async fn rpc(&self, method: &str, body: Value) -> Result<Value> {
-        let response = self
+        use crate::relay_account_http as budget;
+        budget::before_request(&self.origin, Some(&self.token))?;
+        let request = self
             .http
             .post(format!("{}/koel.cloud.v1.{}", self.origin, method))
             .header("Connect-Protocol-Version", "1")
             .bearer_auth(&self.token)
-            .json(&body)
-            .send()
-            .await?;
-        if response.status() == reqwest::StatusCode::UNAUTHORIZED {
-            bail!("Sign in again");
-        }
+            .json(&body);
+        let response = budget::send(&self.origin, method, request).await?;
+        budget::after_response(&self.origin, Some(&self.token), &response).await?;
         if method == "PairingService/Get"
             && matches!(response.status().as_u16(), 400 | 403 | 404 | 412)
         {
@@ -526,15 +530,6 @@ impl AccountRpcClient {
             .map(parse_endpoint_id)
             .transpose()?;
         Ok((status, host))
-    }
-
-    async fn heartbeat(&self, path: ClientPath) -> Result<()> {
-        self.rpc(
-            "DeviceService/Heartbeat",
-            json!({ "path": path.presence_value() }),
-        )
-        .await?;
-        Ok(())
     }
 }
 
@@ -881,12 +876,10 @@ pub async fn transcribe_pcm_for_preset(
     };
     let settings = ClientSettings::load(&dir.join(CLIENT_SETTINGS_FILE)).unwrap_or_default();
     let started = Instant::now();
-    let (node, mut session, path) =
-        connect_saved_preset(&dir, host_id, relay_url, &settings).await?;
-
-    let result = transcribe_pcm_on_session(&mut session, pcm, probe).await;
-    drop(session);
-    node.close().await;
+    let mut lease = lease_route(&dir, host_id, relay_url, &settings, false).await?;
+    let path = lease.route().2;
+    let result = transcribe_pcm_on_session(&mut lease.route().1, pcm, probe).await;
+    lease.finish().await;
 
     let elapsed_ms = started.elapsed().as_millis();
     match &result {
@@ -897,11 +890,6 @@ pub async fn transcribe_pcm_for_preset(
                 transcript_bytes = text.as_ref().map_or(0, String::len),
                 "Relay client speech request completed"
             );
-            if let Some(api_origin) = settings.api_origin.as_deref() {
-                if let Ok(rpc) = AccountRpcClient::from_vault(api_origin).await {
-                    let _ = rpc.heartbeat(path).await;
-                }
-            }
         }
         Err(error) => {
             tracing::warn!(
@@ -921,19 +909,29 @@ pub async fn test_preset_connection(preset: &SpeechPreset) -> Result<TestConnect
     let host_id = parse_endpoint_id(&preset.model)?;
     let dir = data_dir()?;
     let settings = ClientSettings::load(&dir.join(CLIENT_SETTINGS_FILE)).unwrap_or_default();
-    let (node, mut session, path) =
-        connect_saved_preset(&dir, host_id, &preset.base_url, &settings).await?;
-    let result = probe_session(&mut session, host_id, path).await;
-    drop(session);
-    node.close().await;
+    let mut lease = lease_route(&dir, host_id, &preset.base_url, &settings, false).await?;
+    let path = lease.route().2;
+    let result = probe_session(&mut lease.route().1, host_id, path).await;
+    lease.finish().await;
     result
 }
 
+#[cfg(test)]
 async fn connect_saved_preset(
     dir: &Path,
     host: EndpointId,
     url: &str,
     settings: &ClientSettings,
+) -> Result<RoutedSession> {
+    connect_saved_preset_with_policy(dir, host, url, settings, false).await
+}
+
+async fn connect_saved_preset_with_policy(
+    dir: &Path,
+    host: EndpointId,
+    url: &str,
+    settings: &ClientSettings,
+    selecting: bool,
 ) -> Result<RoutedSession> {
     if url == LOCAL_RELAY {
         return connect_manual(dir, host, settings).await;
@@ -949,34 +947,151 @@ async fn connect_saved_preset(
         url.trim()
     };
     let key = account_key(dir)?;
-    wait_for_account_admission(
-        || {
-            connect_session(
-                dir,
-                key.clone(),
-                host,
-                Some(url),
-                &settings.direct_locators,
-                settings.force_relay,
-            )
-        },
-        || async {
-            let saved = ClientSettings::load(&dir.join(CLIENT_SETTINGS_FILE))?;
-            ensure!(
-                saved.approved_host_id == Some(host),
-                "The selected host changed"
-            );
-            let origin = saved.api_origin.as_deref().context("Sign in again")?;
-            let rpc = AccountRpcClient::from_vault(origin).await?;
-            let (status, current_host) = rpc.get_pairing("").await?;
-            ensure!(
-                status == "approved" && current_host == Some(host),
-                "Select an available host"
-            );
-            Ok(())
-        },
-    )
-    .await
+    let origin = settings
+        .api_origin
+        .as_deref()
+        .ok_or(crate::relay_account_http::SessionExpired)?;
+    let rpc = AccountRpcClient::from_vault(origin).await?;
+    let open = || {
+        connect_session(
+            dir,
+            key.clone(),
+            host,
+            Some(url),
+            &settings.direct_locators,
+            settings.force_relay,
+        )
+    };
+    let first = open().await;
+    if !first.as_ref().is_err_and(admission_refused) {
+        return first;
+    }
+    let saved = ClientSettings::load(&dir.join(CLIENT_SETTINGS_FILE))?;
+    ensure!(
+        saved.approved_host_id == Some(host) && saved.api_origin.as_deref() == Some(origin),
+        "The selected host changed"
+    );
+    let (status, selected) = rpc.get_pairing("").await?;
+    ensure!(
+        status == "approved" && selected == Some(host),
+        "Select an available host"
+    );
+    tokio::time::sleep(Duration::from_secs(if selecting { 2 } else { 1 })).await;
+    open().await
+}
+
+struct CloudRoute {
+    directory: PathBuf,
+    host: EndpointId,
+    origin: String,
+    url: String,
+    token: String,
+    route: RoutedSession,
+}
+
+static CLOUD_ROUTE: tokio::sync::Mutex<Option<CloudRoute>> = tokio::sync::Mutex::const_new(None);
+static KEEPALIVE_TASK: std::sync::Once = std::sync::Once::new();
+const KEEPALIVE: &[u8] = br#"{"v":1,"kind":"keepalive"}"#;
+
+async fn close_cloud_route(slot: &mut Option<CloudRoute>) {
+    if let Some(route) = slot.take() {
+        drop(route.route.1);
+        route.route.0.close().await;
+    }
+}
+
+fn start_keepalive() {
+    KEEPALIVE_TASK.call_once(|| {
+        tauri::async_runtime::spawn(async {
+            loop {
+                tokio::time::sleep(Duration::from_secs(180)).await;
+                let mut slot = CLOUD_ROUTE.lock().await;
+                if let Some(route) = slot.as_mut() {
+                    if !route.route.1.is_open()
+                        || crate::relay_account_http::check_session(&route.origin, &route.token)
+                            .is_err()
+                    {
+                        close_cloud_route(&mut slot).await;
+                    } else {
+                        // Older hosts return HandlerFailed for this frame without closing the stream.
+                        let reply = tokio::time::timeout(
+                            Duration::from_secs(5),
+                            route.route.1.request(KEEPALIVE),
+                        )
+                        .await;
+                        if !matches!(reply, Ok(Ok(_) | Err(RelayError::HandlerFailed))) {
+                            close_cloud_route(&mut slot).await;
+                        }
+                    }
+                }
+            }
+        });
+    });
+}
+
+enum RouteLease {
+    Cloud(tokio::sync::MutexGuard<'static, Option<CloudRoute>>),
+    Local(RoutedSession),
+}
+impl RouteLease {
+    fn route(&mut self) -> &mut RoutedSession {
+        match self {
+            Self::Cloud(slot) => &mut slot.as_mut().expect("leased cloud stream").route,
+            Self::Local(route) => route,
+        }
+    }
+    async fn finish(self) {
+        if let Self::Local((node, session, _)) = self {
+            drop(session);
+            node.close().await;
+        }
+    }
+}
+
+async fn lease_route(
+    dir: &Path,
+    host: EndpointId,
+    url: &str,
+    settings: &ClientSettings,
+    selecting: bool,
+) -> Result<RouteLease> {
+    if url == LOCAL_RELAY {
+        return Ok(RouteLease::Local(
+            connect_manual(dir, host, settings).await?,
+        ));
+    }
+    ensure!(
+        settings.approved_host_id == Some(host),
+        "Sign in and select this host again"
+    );
+    let origin = settings
+        .api_origin
+        .as_deref()
+        .ok_or(crate::relay_account_http::SessionExpired)?;
+    let mut slot = CLOUD_ROUTE.lock().await;
+    if slot.as_ref().is_some_and(|cached| {
+        cached.directory == dir
+            && cached.host == host
+            && cached.origin == origin
+            && cached.url == url
+            && cached.route.1.is_open()
+            && crate::relay_account_http::check_session(origin, &cached.token).is_ok()
+    }) {
+        return Ok(RouteLease::Cloud(slot));
+    }
+    close_cloud_route(&mut slot).await;
+    let rpc = AccountRpcClient::from_vault(origin).await?;
+    let route = connect_saved_preset_with_policy(dir, host, url, settings, selecting).await?;
+    *slot = Some(CloudRoute {
+        directory: dir.into(),
+        host,
+        origin: origin.into(),
+        url: url.into(),
+        token: rpc.token,
+        route,
+    });
+    start_keepalive();
+    Ok(RouteLease::Cloud(slot))
 }
 
 pub(crate) const UPDATE_HOST: &str = "Update Munia on the host to use its AI or Search.";
@@ -997,12 +1112,11 @@ async fn model_request<T: serde::de::DeserializeOwned>(
     if payload.len() > relay_models::JSON_BYTES {
         return Err("The request is too large for a paired device.".into());
     }
-    let (node, mut session, _) = connect_saved_preset(&dir, host_id, &preset.base_url, &settings)
+    let mut lease = lease_route(&dir, host_id, &preset.base_url, &settings, false)
         .await
         .map_err(|_| MODEL_UNAVAILABLE)?;
-    let response = tokio::time::timeout(timeout, session.request(&payload)).await;
-    drop(session);
-    node.close().await;
+    let response = tokio::time::timeout(timeout, lease.route().1.request(&payload)).await;
+    lease.finish().await;
     decode_model_reply(response)
 }
 
@@ -1138,116 +1252,6 @@ pub(crate) async fn relay_client_capabilities(
             legacy: false,
         }),
     }
-}
-
-fn transient_grant_read(error: &anyhow::Error) -> bool {
-    if error.is::<tokio::time::error::Elapsed>() {
-        return true;
-    }
-    error.downcast_ref::<reqwest::Error>().is_some_and(|e| {
-        e.is_timeout()
-            || e.is_connect()
-            || e.is_body()
-            || e.is_request()
-            || e.status()
-                .is_some_and(|s| s.is_server_error() || matches!(s.as_u16(), 408 | 429))
-    })
-}
-
-/// Each read constructs its own HTTP client. Keep the first connection alive while the
-/// second tries another socket. A transient transport error cannot overrule a definitive reply.
-async fn read_current_grant<Checking>(validate: &impl Fn() -> Checking) -> Result<()>
-where
-    Checking: std::future::Future<Output = Result<()>>,
-{
-    let first = validate();
-    tokio::pin!(first);
-    if let Ok(reply) = tokio::time::timeout(Duration::from_millis(1200), &mut first).await {
-        return reply;
-    }
-    let second = validate();
-    tokio::pin!(second);
-    tokio::select! {
-        reply = &mut first => match reply {
-            Err(e) if transient_grant_read(&e) => second.await,
-            result => result,
-        },
-        reply = &mut second => match reply {
-            Err(e) if transient_grant_read(&e) => first.await,
-            result => result,
-        },
-    }
-}
-
-async fn confirm_current_grant<Checking>(validate: &impl Fn() -> Checking) -> Result<()>
-where
-    Checking: std::future::Future<Output = Result<()>>,
-{
-    tokio::time::timeout(Duration::from_secs(8), async {
-        loop {
-            let result = tokio::time::timeout(Duration::from_secs(5), read_current_grant(validate))
-                .await
-                .context("Koel Cloud is offline")
-                .and_then(|reply| reply);
-            match result {
-                Err(e) if transient_grant_read(&e) => {
-                    tokio::time::sleep(Duration::from_millis(250)).await;
-                }
-                other => return other,
-            }
-        }
-    })
-    .await
-    .context("Koel Cloud is offline")?
-}
-
-/// A same-account selection can reach the directory one monitor tick before the host.
-/// Retry only admission, only while the directory still grants this client that host.
-async fn wait_for_account_admission<T, Open, Opening, Check, Checking>(
-    mut open: Open,
-    validate: Check,
-) -> Result<T>
-where
-    Open: FnMut() -> Opening,
-    Opening: std::future::Future<Output = Result<T>>,
-    Check: Fn() -> Checking,
-    Checking: std::future::Future<Output = Result<()>>,
-{
-    // A host can be rebinding when a freshly selected or revoked client starts its handshake.
-    // Check a slow attempt even if the peer never gets far enough to return its admission status.
-    async fn checked_open<T, Checking>(
-        opening: impl std::future::Future<Output = Result<T>>,
-        validate: &impl Fn() -> Checking,
-    ) -> Result<T>
-    where
-        Checking: std::future::Future<Output = Result<()>>,
-    {
-        tokio::pin!(opening);
-        loop {
-            tokio::select! {
-                result = &mut opening => return result,
-                _ = tokio::time::sleep(Duration::from_millis(750)) => {
-                    confirm_current_grant(validate).await?;
-                }
-            }
-        }
-    }
-    match checked_open(open(), &validate).await {
-        Err(error) if admission_refused(&error) => {}
-        result => return result,
-    }
-    tokio::time::timeout(Duration::from_secs(8), async {
-        loop {
-            confirm_current_grant(&validate).await?;
-            tokio::time::sleep(Duration::from_millis(350)).await;
-            match checked_open(open(), &validate).await {
-                Err(error) if admission_refused(&error) => continue,
-                result => return result,
-            }
-        }
-    })
-    .await
-    .context("Could not connect to the selected device")?
 }
 
 #[cfg(debug_assertions)]
@@ -1656,13 +1660,18 @@ pub async fn relay_client_test_connection(
         .approved_host_name
         .clone()
         .unwrap_or_else(|| "Koelony Relay".into());
-    let (node, mut session, path) =
-        connect_saved_preset(&client.data_dir, host_id, &relay_url, &settings)
-            .await
-            .map_err(|e| e.to_string())?;
-    let probe = probe_session(&mut session, host_id, path).await;
-    drop(session);
-    node.close().await;
+    let mut lease = lease_route(
+        &client.data_dir,
+        host_id,
+        &relay_url,
+        &settings,
+        !observe.unwrap_or(false),
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    let path = lease.route().2;
+    let probe = probe_session(&mut lease.route().1, host_id, path).await;
+    lease.finish().await;
     let result = probe.map_err(|e| e.to_string())?;
 
     if observe.unwrap_or(false) {
@@ -1685,9 +1694,7 @@ pub async fn relay_client_test_connection(
             .map_err(|e| e.to_string())?;
     }
 
-    if let Ok(rpc) = AccountRpcClient::from_vault(&api).await {
-        let _ = rpc.heartbeat(result.path).await;
-    }
+    let _ = api;
 
     let tested_preset = SpeechPreset::relay(&host_name, &relay_url, &host_id.to_string());
     crate::commands::config::record_speech_test_passed(&app, &config, &tested_preset).await;
@@ -1807,71 +1814,6 @@ mod tests {
         missing.speech_presets.retain(|p| p.id != "my-api");
         assert!(remove_account_speech_presets(&mut missing));
         assert_eq!(missing.active_speech_preset_id, BUILTIN_SPEECH_PRESET_ID);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn admission_waits_only_for_the_current_account_grant() {
-        use std::cell::Cell;
-        let attempts = Cell::new(0);
-        let open = || {
-            attempts.set(attempts.get() + 1);
-            std::future::ready(if attempts.get() < 3 {
-                Err(map_relay_error(RelayError::Unauthorized, None))
-            } else {
-                Ok(())
-            })
-        };
-        wait_for_account_admission(open, || async { Ok(()) })
-            .await
-            .unwrap();
-        assert_eq!(attempts.get(), 3);
-        attempts.set(0);
-        let error = wait_for_account_admission(open, || async { bail!("Revoked") })
-            .await
-            .unwrap_err();
-        assert_eq!(attempts.get(), 1);
-        assert_eq!(error.to_string(), "Revoked");
-        let started = tokio::time::Instant::now();
-        let error = wait_for_account_admission(
-            || std::future::pending::<Result<()>>(),
-            || async { bail!("Sign in again") },
-        )
-        .await
-        .unwrap_err();
-        assert_eq!(error.to_string(), "Sign in again");
-        assert_eq!(started.elapsed(), Duration::from_millis(750));
-        let started = tokio::time::Instant::now();
-        let error = wait_for_account_admission(
-            || async { Err::<(), _>(map_relay_error(RelayError::Unauthorized, None)) },
-            || async { Ok(()) },
-        )
-        .await
-        .unwrap_err();
-        assert!(error.to_string().contains("Could not connect"));
-        assert_eq!(started.elapsed(), Duration::from_secs(8));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_slow_grant_read_remains_eligible_and_a_denial_is_final() {
-        let reads = std::cell::Cell::new(0);
-        let validate = || {
-            let n = reads.get();
-            reads.set(n + 1);
-            async move {
-                tokio::time::sleep(Duration::from_secs(if n == 0 { 3 } else { 10 })).await;
-                Ok(())
-            }
-        };
-        let start = tokio::time::Instant::now();
-        confirm_current_grant(&validate).await.unwrap();
-        assert_eq!(reads.get(), 2);
-        assert_eq!(start.elapsed(), Duration::from_secs(3));
-        let start = tokio::time::Instant::now();
-        let denied = confirm_current_grant(&|| async { bail!("Sign in again") })
-            .await
-            .unwrap_err();
-        assert_eq!(denied.to_string(), "Sign in again");
-        assert_eq!(start.elapsed(), Duration::ZERO);
     }
 
     #[tokio::test(start_paused = true)]
@@ -2097,7 +2039,14 @@ mod tests {
             }
         });
 
+        crate::credentials::isolate_preview_credentials();
+        let api_origin = "http://127.0.0.1:1";
+        use crate::credentials::CredentialVault;
+        SystemCredentialVault
+            .set_secret("account-dev", api_origin, "loopback-fixture")
+            .unwrap();
         let settings = ClientSettings {
+            api_origin: Some(api_origin.into()),
             relay_url: Some(DEFAULT_RELAY_URL.into()),
             approved_host_id: Some(host_id),
             approved_host_name: Some("Loopback Host".into()),
@@ -2186,6 +2135,10 @@ mod tests {
             "unexpected error: {err}"
         );
 
+        close_cloud_route(&mut *CLOUD_ROUTE.lock().await).await;
+        SystemCredentialVault
+            .remove_secret("account-dev", api_origin)
+            .unwrap();
         host.shutdown().await.unwrap();
     }
 
