@@ -24,7 +24,7 @@ Status: ready for review (2026-12-09)
 
 | File | Covers |
 |---|---|
-| [migration.md](migration.md) | Profile, credential, bundle and updater compatibility |
+| [migration.md](migration.md) | Profile, credential, bundle and updater compatibility, including the [Koel Cloud follow-up](migration.md#koel-cloud-follow-up-on-featdesktop-koel-cloud) |
 | [inventory.md](inventory.md) | Existing uses and deliberate compatibility exceptions |
 
 ## Open questions

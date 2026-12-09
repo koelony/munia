@@ -15,4 +15,4 @@ The base revision has 1,095 matching lines across 264 tracked files (`git grep -
 | macOS-managed state | Leave permission grants, disposable caches and OS-owned preference files under their existing identifiers. Munia’s own settings and WebKit storage use the profile directories covered by the migration. |
 | External application IDs | Preserve identifiers for third-party apps and providers. The rename applies to this product. |
 
-Drafts #152–#155 merge this work from main. Resolve platform bundle overlays before release and carry the isolated Relay profile suffixes over in #153 without changing their scopes.
+Drafts #152–#155 take the rename by merging `main` after it lands. The [Koel Cloud follow-up](migration.md#koel-cloud-follow-up-on-featdesktop-koel-cloud) covers the isolated Relay profile scopes and field-test upgrade.
