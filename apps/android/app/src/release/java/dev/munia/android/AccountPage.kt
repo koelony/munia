@@ -12,6 +12,7 @@ internal class AccountPage(host: Activity) {
     fun renderHostPicker(
         container: LinearLayout,
         onServiceAvailabilityChanged: (Boolean) -> Unit,
+        onHostReadinessChanged: (Boolean) -> Unit = {},
         onSelected: () -> Unit,
     ) = Unit
     fun detach() = Unit

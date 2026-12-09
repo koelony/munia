@@ -575,6 +575,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
     fun renderHostPicker(
         container: LinearLayout,
         onServiceAvailabilityChanged: (Boolean) -> Unit = {},
+        onHostReadinessChanged: (Boolean) -> Unit = {},
         onSelected: () -> Unit,
     ) {
         val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -611,6 +612,12 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             val candidates = rows.filter {
                 isCloudHostCandidate(it.optString("role"), it.optBoolean("revoked"))
             }
+            val admittedEndpoint = prefs.getString("admitted-host", null)
+            val selectedIsReady = connectingEndpoint == null && candidates.any {
+                val endpoint = it.optString("endpoint")
+                endpoint == selected?.hostEndpointId && endpoint == admittedEndpoint && endpoint != failedEndpoint
+            }
+            onHostReadinessChanged(selectedIsReady)
             onServiceAvailabilityChanged(true)
             prompt.visibility = if (candidates.isEmpty()) View.GONE else View.VISIBLE
             status.setText(R.string.cloud_no_host_available)
@@ -659,6 +666,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                             when (event) {
                                 is RelayEvent.Connected -> {
                                     prefs.edit().putString("admitted-host", endpoint).apply()
+                                    showRows(latestRows)
                                     onSelected()
                                 }
                                 is RelayEvent.Failed -> {
@@ -738,6 +746,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                             else -> "Koel Cloud is offline"
                         }
                         error.visibility = View.VISIBLE
+                        onHostReadinessChanged(false)
                         onServiceAvailabilityChanged(false)
                     }
                 }

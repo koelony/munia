@@ -566,10 +566,8 @@ class MainActivity : Activity() {
                 if (bubble) onboarding.chooseInputs(bubble = enabled) else onboarding.chooseInputs(keyboard = enabled)
                 onboardingPreferences.save(onboarding)
             },
-            hostPicker = { panel ->
-                accountPage.renderHostPicker(panel, onServiceAvailabilityChanged = {}) {
-                    if (screen == Screen.ONBOARDING && onboarding.step == OnboardingStep.HOST) showOnboardingStep()
-                }
+            hostPicker = { panel, onReady ->
+                accountPage.renderHostPicker(panel, onHostReadinessChanged = onReady, onSelected = {})
             },
             manualPairing = ::manualPairingFields,
             bubbleStyle = { side, size, mode ->
