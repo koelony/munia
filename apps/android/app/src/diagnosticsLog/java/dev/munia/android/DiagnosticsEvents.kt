@@ -25,6 +25,7 @@ internal object DiagnosticsEvents {
 
     private val fields = mapOf(
         "@n" to "[0-9]{1,20}",
+        "@s" to "(?:0|[1-5][0-9]{2})",
         "@b" to "(?:true|false)",
         "@p" to "(?:direct|relay|tailscale|unknown)",
         "@f" to failure,
@@ -35,6 +36,17 @@ internal object DiagnosticsEvents {
             "DeviceService/(?:Challenge|Heartbeat|List|Register|Rename)|PairingService/(?:Get|SelectHost))",
     )
 
+    private const val SUMMARY_PREFIX = "Koel Cloud API hour_summary "
+    private const val LINE_LIMIT = 512
+    private const val SUMMARY_LIMIT = 16 * 1024
+
+    private fun reviewedPattern(template: String) =
+        Regex(fields.entries.fold(template) { pattern, (field, values) -> pattern.replace(field, values) })
+
+    private val summary = reviewedPattern(
+        "${SUMMARY_PREFIX}window_ms=@n total=@n counts=(?:-|@a:@s=@n(?:,@a:@s=@n)*+)",
+    )
+
     private val patterns = """
         Relay transport: \Q$RELAY_TRANSPORT_NOTE\E
         Relay (?:speech|polish|translate) path=@p outcome=@f reused=@b connect_ms=@n account_cached=(?:@b|n/a) account_ms=@n queue_ms=@n upload_enqueue_ms=-?@n request_ms=@n total_ms=@n
@@ -43,12 +55,14 @@ internal object DiagnosticsEvents {
         Relay voice check: duration_ms=@n peak_dbfs=-?@n noise_dbfs=-?@n voiced_ms=@n decision=(?:speech|no_speech)
         Voice connection state=(?:no_host|offline|connecting|speech_down|polish_down|ready)
         Voice route invalidated: active=@b same_device=@b same_account=@b
-        Cloud warm path=@p outcome=@f reused=@b account_cached=(?:@b|n/a) account_ms=@n connect_ms=@n total_ms=@n
+        Cloud warm path=@p outcome=@f (?:reused=@b account_cached=(?:@b|n/a) account_ms=@n connect_ms=@n )?total_ms=@n
         Cloud admission known_direct=@b initial_path=@p
         Cloud locator lookup (?:outcome=(?:@f|unavailable)|count=@n tailscale=@b updated=@b)
         Cloud session path=@p elapsed_ms=@n
         Cloud path changed from=@p to=@p elapsed_ms=@n
         Account @a: (?:HTTP [1-5][0-9]{2}|second connection at @nms|transport @e after @nms)
+        Koel Cloud API endpoint=@a status=@s duration_ms=@n
+        Koel Cloud account transition=(?:session-expired|polling-stopped|polling-resumed)
         Pairing request started
         Pairing error: (?:kind=@f|@e)
         Pairing request ended after @n ms: (?:status=(?:approved|denied|expired|invalid_token|busy|error)|no answer|failed kind=@f)(?: \(cancelled\))?
@@ -88,11 +102,14 @@ internal object DiagnosticsEvents {
         Bubble position animation axis=[xy] cause=(?:appear|idle_tuck|dock|hide|gesture_release) from_px=-?@n to_px=-?@n
         Bubble connection card (?:retry|dismissed|reopened)
         Bubble visibility show=@b reason=(?:screen_off|munia_ime|disabled|editor_focused|ime_visible|password|non_editor_window|no_active_window|no_editable_focus)
-    """.trimIndent().lineSequence().map { template ->
-        Regex(fields.entries.fold(template) { pattern, (field, values) -> pattern.replace(field, values) })
-    }.toList()
+    """.trimIndent().lineSequence().map(::reviewedPattern).toList()
 
-    fun forFile(message: String): String =
-        if (message.length <= 512 && patterns.any { it.matches(message) }) message
-        else "Unrecognized event omitted"
+    fun forFile(message: String): String {
+        val reviewed = if (message.startsWith(SUMMARY_PREFIX)) {
+            message.length <= SUMMARY_LIMIT && summary.matches(message)
+        } else {
+            message.length <= LINE_LIMIT && patterns.any { it.matches(message) }
+        }
+        return if (reviewed) message else "Unrecognized event omitted"
+    }
 }
