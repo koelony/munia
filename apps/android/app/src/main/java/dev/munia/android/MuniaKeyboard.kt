@@ -78,6 +78,7 @@ class MuniaKeyboard : InputMethodService() {
         keyboardFrame.removeAllViews()
         keyboardFrame.addView(keyboard(context), FrameLayout.LayoutParams(-1, -2))
         showHealth()
+        CloudInput.setActive(this, this, voiceAllowed)
     }
 
     private fun showHealth() {
@@ -92,14 +93,17 @@ class MuniaKeyboard : InputMethodService() {
     override fun onWindowShown() {
         super.onWindowShown()
         showHealth()
+        CloudInput.setActive(this, this, voiceAllowed && panel != null)
     }
 
     override fun onWindowHidden() {
+        CloudInput.setActive(this, this, false)
         hideHealth()
         super.onWindowHidden()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        CloudInput.setActive(this, this, false)
         hideHealth()
         panel?.discard()
         panel = null
@@ -114,6 +118,7 @@ class MuniaKeyboard : InputMethodService() {
     override fun onEvaluateFullscreenMode(): Boolean = false
 
     override fun onDestroy() {
+        CloudInput.setActive(this, this, false)
         hideHealth()
         panel?.discard()
         capture.close()

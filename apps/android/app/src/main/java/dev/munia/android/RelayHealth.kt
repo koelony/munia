@@ -261,6 +261,8 @@ internal object RelayHealth {
         if (active) talkers.add(owner) else talkers.remove(owner)
         val busy = talkers.isNotEmpty()
         RelayProbe.recording(busy)
+        // The floating mic service is itself a Context, unlike a VoicePanel.
+        if (owner is Context) CloudInput.setActive(owner, owner, active)
         checks.setBusy(busy || transportActive)
     }
 

@@ -178,6 +178,7 @@ class AccountNavigationUiTest {
                 val keyboard = requireNotNull(find(home, "Set up"))
                 assertEquals(connect.width, keyboard.width)
                 assertEquals(boundsX(connect), boundsX(keyboard))
+                assertTrue((keyboard.parent as View).top < (connect.parent as View).top)
             }
 
             val config = SpeechSetup(context)

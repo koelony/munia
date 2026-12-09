@@ -17,6 +17,7 @@ internal object RelayProbe {
     private val state = Any()
     private var running: Attempt? = null
     private var foreground = 0
+    private var busy = 0
     private var recording = false
     private class VoiceInUse : Exception()
 
@@ -42,19 +43,19 @@ internal object RelayProbe {
     }
 
     /** Speech only waits for cancelled native work to unwind, never for the account RPC or timeout. */
-    fun enterForeground() {
+    fun enterForeground(reportBusy: Boolean = true) {
         synchronized(state) {
             foreground++
-            if (foreground == 1) main.post { RelayHealth.transportActive(true) }
+            if (reportBusy && ++busy == 1) main.post { RelayHealth.transportActive(true) }
             running?.cancel()
         }
         synchronized(transport) { }
     }
 
-    fun leaveForeground() {
+    fun leaveForeground(reportBusy: Boolean = true) {
         synchronized(state) {
             foreground--
-            if (foreground == 0) main.post { RelayHealth.transportActive(false) }
+            if (reportBusy && --busy == 0) main.post { RelayHealth.transportActive(false) }
         }
     }
 
@@ -111,6 +112,9 @@ internal object RelayProbe {
         done: (Result<JSONObject>) -> Unit,
     ): () -> Unit {
         val app = context.applicationContext
+        if (target.device?.locator?.startsWith("https://") == true) {
+            CloudInput.probe(app, target, mode == Mode.CAPABILITIES, budget, retry, reconnecting, done)?.let { return it }
+        }
         val attempt = Attempt(mode)
         if (mode == Mode.EXPLICIT_LOCATORS) synchronized(state) {
             running?.takeIf { it.mode != Mode.EXPLICIT_LOCATORS }?.cancel()

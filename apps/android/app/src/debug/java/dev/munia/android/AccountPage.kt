@@ -769,6 +769,14 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             (0 until (rows?.length() ?: 0))
                 .map { rows!!.getJSONObject(it) }
                 .find { it.optString("endpoint") == endpoint }
+        val selected = selectedAccountRelay(this)?.hostEndpointId
+        val selectedRevoked = selected != null && (0 until (rows?.length() ?: 0)).any {
+            val row = rows!!.getJSONObject(it)
+            row.optString("endpoint") == selected && row.optBoolean("revoked")
+        }
+        if (own?.optBoolean("revoked") == true || selectedRevoked) {
+            host.runOnUiThread { CloudInput.routeChanged(this, warm = false) }
+        }
         if (own != null && !own.optBoolean("revoked") && prefs.getBoolean("registered", false)) {
             val path = own.optString("path").ifEmpty { "unknown" }
             val sent = AccountPresence.refresh(service, path)
