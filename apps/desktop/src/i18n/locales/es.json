@@ -1002,7 +1002,8 @@
     "failed": "No se pudo empezar a grabar el atajo: {{error}}"
   },
   "whatsNew": {
-    "macPermissionMigration": "¿Actualizas desde una versión anterior para Mac? Vuelve a conceder una vez los permisos de Accesibilidad y Micrófono en Ajustes del Sistema.",
+    "macPermissionMigration": "Tras actualizar en Mac, Munia usa un perfil nuevo. Para conservar tus ajustes, diccionario, preajustes y claves de API, cierra Munia y ejecuta el script opcional de migración. Vuelve a conceder acceso a Accesibilidad y al Micrófono una vez en Ajustes del Sistema.",
+    "migrationGuide": "Instrucciones de migración",
     "hkCantoneseModel": "El reconocimiento de voz integrado para el cantonés es ahora Qwen3-ASR-1.7B-HK-Cantonese, el ajuste fino propio del equipo de {{appName}} de Qwen3-ASR para el cantonés de Hong Kong: escribe caracteres de Hong Kong y conserva las palabras en inglés que mezclas. Es el modelo sugerido para cualquier lista de idiomas con cantonés. Si ya configuraste Qwen3-ASR, Ajustes muestra Actualizar (1,8 GB); hasta entonces tus archivos siguen funcionando.",
     "dictionaryToSpeech": "Tu diccionario ahora también llega al reconocimiento de voz (integrado y servidores compatibles con OpenAI), así que los nombres y términos salen escritos a tu manera antes del pulido.",
     "textBeforeCursor": "Usar el texto antes del cursor (Ajustes → IA → Avanzado, desactivado por defecto): Dictar envía a la IA hasta unos 300 caracteres antes del cursor, para que el dictado continúe la frase que ya está, con mayúsculas y puntuación correctas. Nunca desde campos de contraseña.",
@@ -1018,10 +1019,10 @@
     "hkConversion": "El dictado en chino de Hong Kong usa yaocc (basado en anotheropencc) y los diccionarios de OpenCC para elegir caracteres tradicionales según el contexto y conservar las formas tradicionales existentes.",
     "permissionsGuide": "La guía de permisos explica qué funciones necesitan acceso en Mac y Windows y cómo revocarlo.",
     "selectionReview": "Revisa los cambios y traducciones antes de reemplazar el texto seleccionado.",
-    "renamedToMunia": "La aplicación ahora se llama Munia. Al actualizar se conservan tus ajustes, modelos descargados y diccionario.",
+    "renamedToMunia": "La aplicación cambió de nombre e identificador.",
     "fastLanguageSwitchingWindows": "Cambio rápido de idioma (Ajustes → IA → IA integrada, activado por defecto): cada uno de tus idiomas queda listo, así que cambiar entre ellos tarda alrededor de un segundo en vez de hasta 15. Usa unos 1–2 GB más de memoria por cada idioma adicional; desactívalo en un PC con poca memoria.",
-    "renamed": "Typelite ahora se llama Munia. Tus ajustes, modelos y diccionario se conservan. Concede Accesibilidad y Micrófono una vez más (Ajustes del Sistema → Privacidad y seguridad), y si macOS pregunta si Munia puede usar «Typelite» en tu llavero, elige Permitir siempre: son tus claves de API guardadas.",
-    "renamedWindows": "Typelite ahora se llama Munia. Tus ajustes, modelos, diccionario y claves de API guardadas en el Administrador de credenciales de Windows se conservan.",
+    "renamed": "La aplicación cambió de nombre e identificador.",
+    "renamedWindows": "La aplicación cambió de nombre e identificador.",
     "handsFree": "Modo manos libres: di «Hey Sam», haz una pausa y habla, sin atajos. Tus palabras se escriben en la app; di «ask …» para preguntar. Termina con «Thanks, Sam» o una pausa de 3 segundos. Actívalo en Ajustes → General → Manos libres; un modelo pequeño (60 MB) escucha en tu Mac, así que no se envía nada antes de la frase de activación.",
     "handsFreeWindows": "Modo manos libres: di «Hey Sam», haz una pausa y habla, sin atajos. Tus palabras se escriben en la app; di «ask …» para preguntar. Termina con «Thanks, Sam» o una pausa de 3 segundos. Actívalo en Ajustes → General → Manos libres; un modelo pequeño (60 MB) escucha en este PC, así que no se envía nada antes de la frase de activación.",
     "pillAfterIdle": "La píldora vuelve a aparecer tras un rato sin usarla. Tras unos ocho minutos sin dictar, podía dejar de mostrarse aunque el dictado seguía funcionando.",

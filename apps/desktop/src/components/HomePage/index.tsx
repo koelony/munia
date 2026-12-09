@@ -1,5 +1,7 @@
 import { HomeFinch } from './HomeScenery'
 import { useState } from 'react'
+import { openUrl } from '@tauri-apps/plugin-opener'
+import { APP_REPO_URL } from '../../lib/constants'
 import { ChevronLeft, ChevronRight, Globe, Mic, MessageSquare, type LucideIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -257,7 +259,18 @@ function WhatsNew() {
     <Group label={t('home.whatsNew')} actions={actions} flush className="min-w-0">
       {mac && page === 0 && (
         <p className="m-0 px-3.5 pt-2.5 text-[12.5px] text-text-secondary">
-          {t('whatsNew.macPermissionMigration')}
+          {t('whatsNew.macPermissionMigration')}{' '}
+          <button
+            type="button"
+            className="link-button"
+            onClick={() =>
+              openUrl(`${APP_REPO_URL}/tree/main/scripts/migrate-profile`).catch((error) =>
+                console.error('[home] failed to open the migration guide', error),
+              )
+            }
+          >
+            {t('whatsNew.migrationGuide')}
+          </button>
         </p>
       )}
       <article key={entry.version} aria-label={`v${entry.version}`} className="px-3.5 py-2.5">

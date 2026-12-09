@@ -12,6 +12,8 @@
 
 <p align="center"><i>Munia was previously released as Typelite (before 1.2.0) and OraType (1.2.x).</i></p>
 
+Updating from an older Mac build? Munia starts fresh. Use the [optional profile migration tool](scripts/migrate-profile/) to bring over your settings, dictionary, presets and API keys.
+
 <p align="center">
   <a href="https://koelony.com/munia/">Website</a> ·
   <a href="https://github.com/koelony/munia/releases">Download</a> ·
