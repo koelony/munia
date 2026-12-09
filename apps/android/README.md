@@ -83,7 +83,11 @@ minutes. A rejected admission can recheck the selection once.
 Stay connected uses transport and Relay keepalives without calling the account
 API. An unauthorized session requires sign-in. Throttled calls observe
 `Retry-After` or use exponential backoff. Diagnostics record API endpoint names,
-status, time and a count in the current hour, without request data.
+status and duration. An hourly line groups the totals by endpoint and HTTP
+status, including an empty hour. Status 0 means no HTTP response. The app
+logs when an expired session stops account traffic and when sign-in restores
+it. In a build with diagnostic capture, these same events appear in the
+exported diagnostics file.
 
 Update the account Worker to support stale host presence before rolling out this
 build. Run the new Android build alongside the event-driven desktop host.

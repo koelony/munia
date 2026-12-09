@@ -31,6 +31,7 @@ internal fun accountPreferences(context: Context) = synchronized(migrationLock) 
     if (prefs.contains("token") && savedOrigin != BuildConfig.KOEL_API_URL) {
         // Never send an existing session to a different account service.
         prefs.edit().clear().putBoolean("expired", true).apply()
+        AccountBudget.sessionExpired()
         context.getSharedPreferences("speech_setup", Context.MODE_PRIVATE)
             .edit().remove("relay_check").apply()
     } else if (legacyApi != null || legacyRelay != null) {
@@ -74,6 +75,8 @@ internal fun accountLabel(prefs: SharedPreferences, includeEmail: Boolean = fals
 internal class AccountService(context: Context) {
     val prefs = accountPreferences(context)
     val api = BuildConfig.KOEL_API_URL
+
+    init { AccountBudget.startDiagnostics() }
 
     private fun encode(bytes: ByteArray) = Base64.encodeToString(bytes, Base64.NO_WRAP)
 
@@ -185,6 +188,7 @@ internal class AccountService(context: Context) {
     }
 
     fun saveSession(username: String, token: String, result: JSONObject) = synchronized(migrationLock) {
+        val wasExpired = prefs.getBoolean("expired", false)
         val (c, key) = cipher()
         c.init(Cipher.ENCRYPT_MODE, key)
         prefs
@@ -201,6 +205,7 @@ internal class AccountService(context: Context) {
             .putString(SESSION_ORIGIN, api)
             .putString("username", username)
             .apply()
+        if (wasExpired) AccountBudget.sessionResumed()
     }
 
     fun refreshProfile() {
@@ -216,7 +221,10 @@ internal class AccountService(context: Context) {
     }
 
     private fun expireIfUnchanged(token: String) = synchronized(migrationLock) {
-        if (prefs.getString("token", null) == token) clearSession(expired = true)
+        if (prefs.getString("token", null) == token) {
+            clearSession(expired = true)
+            AccountBudget.sessionExpired()
+        }
     }
 
     fun clearSession(expired: Boolean = false) = synchronized(migrationLock) {
