@@ -89,6 +89,9 @@ class MuniaFloatingService : AccessibilityService() {
     private var pendingTap: Any? = null
     private var stopHealth: (() -> Unit)? = null
     private var healthNotice: HealthNotice? = null
+    private var dismissedHealthNotice: HealthNotice? = null
+    private val idleHealth get() =
+        healthNotice.takeIf { stateMachine.state == FloatingBubbleState.IDLE && editableFocused && !completion }
     private var waitingForConnection = false
     private val recoveredText = mutableListOf<String>()
     private var destination: BubbleDestination<AccessibilityNodeInfo>? = null
@@ -135,6 +138,7 @@ class MuniaFloatingService : AccessibilityService() {
     private var feedbackCard: LinearLayout? = null
     private var feedbackTitle: TextView? = null
     private var feedbackAdvice: TextView? = null
+    private var feedbackActions: LinearLayout? = null
     private var copyPreviewLabel: TextView? = null
     private val overlayAttached: Boolean get() = ::windows.isInitialized && windows.contains(compactBubble)
 
@@ -604,6 +608,12 @@ class MuniaFloatingService : AccessibilityService() {
         FloatingTextInsertion.isPasswordField(node.isPassword, node.inputType)
 
     private fun dispatchGesture(gesture: BubbleGestureOutcome) {
+        if (gesture == BubbleGestureOutcome.TAP && idleHealth != null && dismissedHealthNotice != null) {
+            dismissedHealthNotice = null
+            MuniaLog.i("Bubble connection card reopened")
+            renderOverlay()
+            return
+        }
         if (gesture == BubbleGestureOutcome.TAP && (pendingTap != null || startingFgs)) {
             cancelActiveSession(resetToIdle = true)
             return
@@ -647,6 +657,7 @@ class MuniaFloatingService : AccessibilityService() {
             recordedInput = null
             return
         }
+        dismissHealthNotice()
         val fallback = field.takeIf { inputConnection() == null }
         destination = fallback?.let(::BubbleDestination)
         editorAnchor = fallback?.node?.editorSnapshot()
@@ -683,6 +694,8 @@ class MuniaFloatingService : AccessibilityService() {
     private fun showHealth() {
         if (stopHealth != null) return
         stopHealth = RelayHealth.observe(this) { notice ->
+            // A probe in progress hasn't changed the last known error.
+            if (notice?.checking != true && notice != dismissedHealthNotice) dismissedHealthNotice = null
             if (healthNotice != notice) {
                 healthNotice = notice
                 if (stateMachine.state == FloatingBubbleState.IDLE && editableFocused) renderOverlay()
@@ -1293,8 +1306,17 @@ class MuniaFloatingService : AccessibilityService() {
         else hideOverlay(force = false)
     }
 
+    private fun dismissHealthNotice(): Boolean {
+        val notice = idleHealth?.takeIf { it.retry } ?: return false
+        dismissedHealthNotice = notice
+        MuniaLog.i("Bubble connection card dismissed")
+        renderOverlay()
+        return true
+    }
+
     private fun onNoticeTapped() {
-        if (stateMachine.state == FloatingBubbleState.IDLE && healthNotice?.retry == true) {
+        if (idleHealth?.retry == true) {
+            MuniaLog.i("Bubble connection card retry")
             RelayHealth.retry(this)
             return
         }
@@ -1399,7 +1421,13 @@ class MuniaFloatingService : AccessibilityService() {
         val advice = ui.label("", 13f, colors.soft)
         val copy = ui.button(getString(android.R.string.copy), Emphasis.SECONDARY, ::copyPendingResult)
         val settings = ui.button(getString(R.string.voice_open_setup), Emphasis.PRIMARY, ::onNoticeTapped)
-        val dismiss = ui.button(getString(R.string.floating_bubble_dismiss), Emphasis.SEGMENT, ::dismissNotice)
+        val dismiss = ui.button(getString(R.string.floating_bubble_dismiss), Emphasis.SEGMENT) {
+            if (!dismissHealthNotice()) dismissNotice()
+        }
+        val actions = ui.column().apply {
+            addView(settings, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(12) })
+            addView(dismiss, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(4) })
+        }
         val card = ui.brandCard().apply {
             fun addRow(view: View, gap: Int) {
                 addView(view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(gap) })
@@ -1408,8 +1436,7 @@ class MuniaFloatingService : AccessibilityService() {
             addRow(preview, 8)
             addRow(advice, 8)
             addRow(copy, 12)
-            addRow(settings, 12)
-            addRow(dismiss, 4)
+            addRow(actions, 0)
         }
 
         copyButton = copy
@@ -1419,6 +1446,7 @@ class MuniaFloatingService : AccessibilityService() {
         feedbackTitle = title
         copyPreviewLabel = preview
         feedbackAdvice = advice
+        feedbackActions = actions
         feedbackCard = card
         pillRow = primaryRow
         expandedPill = ui.column().apply {
@@ -1479,7 +1507,12 @@ class MuniaFloatingService : AccessibilityService() {
         }
         windows.place(scene, 0, 0, -1, -1, touchable = false)
         if (!touching) placeBubble(bounds, dock, bubble, scene)
-        scene.stage(pose, voiceMode)
+        val alert = dismissedHealthNotice.takeIf { idleHealth != null }
+        scene.stage(pose, voiceMode, connectionAlert = alert != null)
+        val description = alert?.let {
+            getString(R.string.floating_bubble_connection_description, it.title.replaceFirstChar { char -> char.lowercase() })
+        } ?: getString(R.string.floating_bubble_description)
+        if (bubble.contentDescription != description) bubble.contentDescription = description
         bubble.keepScreenOn = state == FloatingBubbleState.RECORDING
         renderPill(bounds, cx, cy)
         if (state == FloatingBubbleState.IDLE && !touching && !completion && !tucked) {
@@ -1489,7 +1522,7 @@ class MuniaFloatingService : AccessibilityService() {
 
     private fun renderPill(bounds: BubbleBounds, cx: Float, cy: Float) {
         val pill = checkNotNull(expandedPill)
-        val connection = healthNotice.takeIf { stateMachine.state == FloatingBubbleState.IDLE && editableFocused && !completion }
+        val connection = idleHealth.takeIf { dismissedHealthNotice == null }
         if (!stateMachine.isExpanded && connection == null) {
             windows.remove(pill)
             return
@@ -1549,6 +1582,7 @@ class MuniaFloatingService : AccessibilityService() {
         val padding = if (card) 0 else ui.dp(12)
 
         renderFeedbackCard(card, copy, error, settings, connection)
+        layoutFeedbackActions(connection?.retry == true, widthLimit)
         rawButton?.visibility = if (raw) View.VISIBLE else View.GONE
         val wrapPolish = raw && !polishFitsInline(widthLimit - padding * 2)
         pillRow?.apply {
@@ -1571,7 +1605,7 @@ class MuniaFloatingService : AccessibilityService() {
             View.MeasureSpec.makeMeasureSpec(bounds.screenHeight, View.MeasureSpec.AT_MOST),
         )
         val entering = !windows.contains(pill)
-        placePill(bounds, cx, cy, pill)
+        placePill(bounds, cx, cy, pill, touchable = stateMachine.isExpanded || settings)
         if (entering && ValueAnimator.areAnimatorsEnabled()) {
             pill.pivotX = if (dockedEdge == BubbleEdge.RIGHT) pill.measuredWidth.toFloat() else 0f
             pill.pivotY = pill.measuredHeight / 2f
@@ -1583,15 +1617,14 @@ class MuniaFloatingService : AccessibilityService() {
         }
     }
 
-    private fun placePill(bounds: BubbleBounds, cx: Float, cy: Float, pill: View) {
+    private fun placePill(bounds: BubbleBounds, cx: Float, cy: Float, pill: View, touchable: Boolean) {
         val gap = dp(11) + bubbleDiameter() / 2f
         val x = if (dockedEdge == BubbleEdge.RIGHT) cx - gap - pill.measuredWidth else cx + gap
         val bottom = keyboardAvoidance.bottomLimit?.let { minOf(bounds.usableBottom, it + dp(BUBBLE_KEYBOARD_MARGIN_DP)) }
             ?: bounds.usableBottom
         val y = (cy - pill.measuredHeight / 2).roundToInt()
             .coerceIn(bounds.safeTop, (bottom - pill.measuredHeight).coerceAtLeast(bounds.safeTop))
-        windows.place(pill, x.roundToInt(), y, pill.measuredWidth, pill.measuredHeight,
-            touchable = stateMachine.isExpanded || healthNotice?.retry == true)
+        windows.place(pill, x.roundToInt(), y, pill.measuredWidth, pill.measuredHeight, touchable)
     }
 
     private fun placeBubble(bounds: BubbleBounds, dock: BubblePosition, bubble: View, scene: FloatingBubbleArtwork) {
@@ -1642,7 +1675,28 @@ class MuniaFloatingService : AccessibilityService() {
                 else -> R.string.voice_open_setup
             })
         }
-        dismissButton?.visibility = if (copy || (settings && connection == null)) View.VISIBLE else View.GONE
+        dismissButton?.visibility = if (copy || settings) View.VISIBLE else View.GONE
+    }
+
+    private fun layoutFeedbackActions(retry: Boolean, width: Int) {
+        val row = checkNotNull(feedbackActions)
+        val primary = checkNotNull(settingsButton)
+        val dismiss = checkNotNull(dismissButton)
+        val card = checkNotNull(feedbackCard)
+        val gap = dp(4)
+        val availableWidth = width - card.paddingLeft - card.paddingRight
+        fun textWidth(button: TextView) =
+            button.paint.measureText(button.text.toString()) + button.paddingLeft + button.paddingRight
+        val buttonsFit = retry && textWidth(primary) + textWidth(dismiss) <= availableWidth - gap
+        val orientation = if (buttonsFit) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        if (row.orientation == orientation) return
+        row.orientation = orientation
+        primary.layoutParams = LinearLayout.LayoutParams(if (buttonsFit) 0 else -1, -2, if (buttonsFit) 1f else 0f)
+            .apply { topMargin = dp(12) }
+        dismiss.layoutParams = LinearLayout.LayoutParams(if (buttonsFit) -2 else -1, -2).apply {
+            topMargin = if (buttonsFit) dp(12) else gap
+            if (buttonsFit) marginStart = gap
+        }
     }
 
     private fun hideOverlay(force: Boolean) {

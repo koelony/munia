@@ -52,6 +52,7 @@
     <string name="floating_mic_notification_title">Munia is listening</string>
     <string name="floating_mic_notification_text">Recording voice input over your keyboard.</string>
     <string name="floating_bubble_description">Munia floating bubble</string>
+    <string name="floating_bubble_connection_description">Munia, %1$s</string>
     <string name="floating_bubble_recording">Listening…</string>
     <string name="floating_bubble_processing">Transcribing…</string>
     <string name="floating_bubble_mic_required">Allow microphone access to dictate.</string>

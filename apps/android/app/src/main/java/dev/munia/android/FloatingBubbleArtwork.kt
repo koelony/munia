@@ -44,6 +44,7 @@ internal class FloatingBubbleArtwork(
     private var phase = 0f
     private var phasePose = BubblePose.IDLE
     private var pose = BubblePose.IDLE
+    private var connectionAlert = false
     private var mode = VoiceMode.DICTATE
     private var edge = BubbleEdge.RIGHT
     private var size = BUBBLE_SIZE_DEFAULT_DP.toFloat()
@@ -121,7 +122,7 @@ internal class FloatingBubbleArtwork(
         }
     }
 
-    fun stage(next: BubblePose, nextMode: VoiceMode) {
+    fun stage(next: BubblePose, nextMode: VoiceMode, connectionAlert: Boolean = false) {
         if (pose != next) {
             pose = next
             phase = 0f
@@ -130,6 +131,7 @@ internal class FloatingBubbleArtwork(
             if (next != BubblePose.RECORDING) loudness.move(0f)
         }
         mode = nextMode
+        this.connectionAlert = connectionAlert
         updatePhase()
         invalidate()
     }
@@ -292,8 +294,9 @@ internal class FloatingBubbleArtwork(
                 canvas.drawPath(drawnTick, paint)
             }
         } else drawBird(canvas, rec, work, blue, opacity)
-        if (pose == BubblePose.ERROR) {
-            val cx = edge.outward * 20f
+        if (pose == BubblePose.ERROR || connectionAlert) {
+            // The inward corner stays visible when the bubble tucks into the edge.
+            val cx = edge.outward * if (connectionAlert) -20f else 20f
             circle(canvas, cx, -20f, 8.5f, RED, opacity)
             text(canvas, "!", cx, -16.4f, 11f, Color.WHITE, opacity, Paint.Align.CENTER)
         }

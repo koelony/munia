@@ -49,25 +49,17 @@ internal class FloatingBubbleWindows(private val manager: WindowManager) {
 
     fun place(view: View, x: Int, y: Int, width: Int, height: Int, touchable: Boolean = true, allowOffscreen: Boolean = false) {
         val current = attached[view]
-        if (current != null) {
-            if (current.x == x && current.y == y && current.width == width && current.height == height) return
-            current.x = x
-            current.y = y
-            current.width = width
-            current.height = height
-            runCatching { manager.updateViewLayout(view, current) }
-                .onFailure { MuniaLog.i("Bubble window layout update failed (${it.javaClass.simpleName})") }
-            return
-        }
         val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
+            (if (touchable) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) or
+            (if (allowOffscreen) WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS else 0)
+        if (current != null && current.flags == flags &&
+            current.x == x && current.y == y && current.width == width && current.height == height
+        ) return
         val params = WindowManager.LayoutParams(
-            width, height, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            flags or (if (touchable) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) or
-                (if (allowOffscreen) WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS else 0),
-            PixelFormat.TRANSLUCENT,
+            width, height, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, flags, PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.LEFT
             this.x = x
@@ -76,12 +68,18 @@ internal class FloatingBubbleWindows(private val manager: WindowManager) {
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
             setFitInsetsTypes(0)
         }
-        runCatching { manager.addView(view, params) }
+        runCatching {
+            if (current == null) manager.addView(view, params)
+            else manager.updateViewLayout(view, params)
+        }
             .onSuccess {
                 attached[view] = params
-                MuniaLog.i("Bubble window added touchable=$touchable focusable=false")
+                when {
+                    current == null -> MuniaLog.i("Bubble window added touchable=$touchable focusable=false")
+                    current.flags != flags -> MuniaLog.i("Bubble window flags changed touchable=$touchable focusable=false")
+                }
             }
-            .onFailure { MuniaLog.i("Floating overlay addView failed (${it.javaClass.simpleName})") }
+            .onFailure { MuniaLog.i("Bubble window placement failed (${it.javaClass.simpleName})") }
     }
 
     fun remove(view: View?) {
