@@ -14,7 +14,6 @@ import {
 } from '../lib/relayClient'
 import { useRoute } from '../lib/router'
 import { useRelaySources, useRemoteModels } from '../hooks/useRelaySources'
-import { deviceOnline } from '../lib/relayUi'
 import { testSpeechPreset } from '../lib/tauri'
 import { selectSpeechPreset } from './Speech/saveSpeech'
 import { DeviceRow } from './DeviceRows'
@@ -53,13 +52,14 @@ export function RelayClientCard({
   const [offline, setOffline] = useState(false)
   const [pending, setPending] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
+  const [reachableHost, setReachableHost] = useState<string | null>(null)
+  const [unreachableHost, setUnreachableHost] = useState<string | null>(null)
   const connecting = useRef(false)
   const direct = local
 
   useEffect(() => {
     if (!signedIn) return
     let active = true
-    let timer: number
     async function refresh() {
       try {
         const [current, directory] = await Promise.all([
@@ -79,14 +79,11 @@ export function RelayClientCard({
         setOffline(false)
       } catch {
         if (active) setOffline(true)
-      } finally {
-        if (active) timer = window.setTimeout(() => void refresh(), 4000)
       }
     }
     void refresh()
     return () => {
       active = false
-      window.clearTimeout(timer)
     }
   }, [signedIn])
 
@@ -102,8 +99,11 @@ export function RelayClientCard({
       }
       const checked = await testRelayClientConnection(api)
       if (checked.hostEndpointId !== host.endpoint) throw new Error(t('relayClient.unavailable'))
+      setReachableHost(host.endpoint)
+      setUnreachableHost(null)
       setStatus(await setRelayClientUseForSpeech(true))
     } catch (error) {
+      setUnreachableHost(host.endpoint)
       setNotice(String(error))
     } finally {
       connecting.current = false
@@ -150,14 +150,11 @@ export function RelayClientCard({
     const fallback = selected && !hosts.some((host) => host.endpoint === selected)
     const hasAnotherDevice = direct || fallback || (signedIn && hosts.length > 0)
     const online =
-      remoteModels &&
-      !remoteModels.offline &&
-      Boolean(remoteModels.models) &&
-      (shown === 'local' ||
-        (!cloudOffline &&
-          hosts.some(
-            (host) => host.endpoint === shown && deviceOnline(host.seen) && host.speechReady,
-          )))
+      (reachableHost === shown && !remoteModels?.offline && unreachableHost !== shown) ||
+      (remoteModels &&
+        !remoteModels.offline &&
+        Boolean(remoteModels.models) &&
+        (shown === 'local' || (!cloudOffline && hosts.some((host) => host.endpoint === shown))))
     return (
       <Group>
         <Row
@@ -208,14 +205,9 @@ export function RelayClientCard({
             )}
             {signedIn &&
               hosts.map((host) => {
-                const offline = cloudOffline || !deviceOnline(host.seen)
                 return (
-                  <option
-                    key={host.endpoint}
-                    value={host.endpoint}
-                    disabled={offline || !host.speechReady}
-                  >
-                    {offline ? `${host.name} (${t('relayClient.offline')})` : host.name}
+                  <option key={host.endpoint} value={host.endpoint} disabled={cloudOffline}>
+                    {host.name}
                   </option>
                 )
               })}
@@ -270,29 +262,30 @@ export function RelayClientCard({
           <Row help={t('relayClient.none')} />
         ) : (
           hosts.map((host) => {
-            const online = deviceOnline(host.seen)
-            const offersModel = Boolean(host.speechReady)
-            const help = !online
-              ? t('relayClient.offline')
-              : offersModel
-                ? host.speechPresetName
-                : t('relayClient.unavailable')
+            const connected =
+              selected === host.endpoint &&
+              (reachableHost === host.endpoint || Boolean(remoteModels?.models)) &&
+              !remoteModels?.offline &&
+              unreachableHost !== host.endpoint
+            const failed =
+              unreachableHost === host.endpoint ||
+              (selected === host.endpoint && remoteModels?.offline)
             return (
               <button
                 key={host.endpoint}
                 type="button"
                 className="row w-full !py-0 text-start enabled:hover:bg-bg-secondary"
                 data-host-id={host.endpoint}
-                disabled={pending !== null || !online || !offersModel}
+                disabled={pending !== null}
                 onClick={() => void connect(host)}
               >
                 <DeviceRow
                   name={host.name}
                   platform={host.platform}
-                  detail={help}
-                  inUse={selected === host.endpoint && online && offersModel}
+                  detail={failed ? t('relayClient.offline') : host.speechPresetName}
+                  inUse={connected}
                   connecting={pending === host.endpoint}
-                  dimmed={!online || !offersModel}
+                  dimmed={failed}
                 />
               </button>
             )

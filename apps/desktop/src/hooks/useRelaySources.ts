@@ -73,21 +73,19 @@ export function useRefreshRemoteModels() {
     if (!key || !relayDev || (cloud && warning)) return
     const requestKey = key
     let active = true
-    let timer: number
     async function load() {
       try {
         const models = await invoke<RelayCapabilities>('relay_client_capabilities')
         if (active) useAppStore.setState({ remoteModels: { key: requestKey, models } })
       } catch {
         if (active) useAppStore.setState({ remoteModels: { key: requestKey, models: null } })
-      } finally {
-        if (active) timer = window.setTimeout(() => void load(), 15000)
       }
     }
     void load()
+    const subscription = onRelayPairingChanged(load).catch(() => undefined)
     return () => {
       active = false
-      window.clearTimeout(timer)
+      void subscription.then((unlisten) => unlisten?.())
     }
   }, [key, relayDev, cloud, warning])
 }

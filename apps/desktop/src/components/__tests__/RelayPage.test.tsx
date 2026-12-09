@@ -332,7 +332,7 @@ it('shows same-account clients using the host without an approval prompt', async
   render(<RelayPage />)
   expect(await screen.findByText('Fixture client')).toBeVisible()
   expect(screen.getByText('Mobile')).toBeVisible()
-  expect(screen.getByRole('img', { name: 'Online' })).toBeVisible()
+  expect(screen.queryByRole('img', { name: 'Online' })).toBeNull()
   expect(screen.queryByText('Account device')).toBeNull()
   expect(screen.queryByText('Paired directly')).toBeNull()
   expect(screen.queryByText(/Local network · Koelony relay/)).toBeNull()

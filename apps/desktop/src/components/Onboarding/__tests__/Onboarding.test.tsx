@@ -653,14 +653,14 @@ describe('Optional Koel Cloud step', () => {
     })
     render(<Onboarding />)
     fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }))
-    await screen.findByText(/No other devices ready yet/)
+    await screen.findByText(/No other hosts yet/)
     const name = screen.getByRole('textbox', { name: 'This device’s name' })
     expect(name).toHaveValue('Example workstation')
     fireEvent.change(name, { target: { value: 'Editing station' } })
     fireEvent.click(screen.getByRole('button', { name: 'Continue model setup' }))
     await screen.findByText('Speech step')
     expect(localStorage.getItem('account-device-name')).toBe('Editing station')
-    expect(screen.queryByText(/No other devices ready yet/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/No other hosts yet/)).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     expect(await screen.findByRole('textbox', { name: 'This device’s name' })).toHaveValue(
       'Editing station',
@@ -708,10 +708,11 @@ describe('Optional Koel Cloud step', () => {
         speech_presets: [{ ...config.speech_presets[0], kind: 'relay', verified_at: 1 }],
       })
     render(<Onboarding />)
-    expect(await screen.findByRole('radio', { name: /Ready station/ })).toBeChecked()
-    expect(screen.getAllByRole('radio')).toHaveLength(1)
-    expect(screen.getByText('Speech host unavailable')).toBeVisible()
-    expect(screen.getByText('Offline')).toBeVisible()
+    const host = await screen.findByRole('radio', { name: /Ready station/ })
+    expect(screen.getAllByRole('radio')).toHaveLength(3)
+    expect(screen.getByRole('radio', { name: /Offline station/ })).toBeEnabled()
+    expect(screen.getByRole('radio', { name: /Idle station/ })).toBeEnabled()
+    fireEvent.click(host)
     fireEvent.change(screen.getByRole('textbox', { name: 'This device’s name' }), {
       target: { value: 'Editing station' },
     })

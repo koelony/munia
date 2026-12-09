@@ -76,7 +76,7 @@ during writes and rotation.
 ## Work on Munia and KoelRelay together
 
 Cargo fetches KoelRelay at the revision pinned in the desktop Cargo manifest,
-`3b6f56948240208a6b30794b546a6f882aaa13f0`. This revision supports multipath sessions and the Cloud host's idle timeout.
+`eb4d978772dbb5982854cfb543fe5d81ef2a6d75`. This revision supports multipath sessions and event-driven admission.
 For local changes to both projects, put this in a local TOML file outside the Munia checkout
 and substitute your local KoelRelay path.
 
@@ -157,9 +157,10 @@ covers operator access, credentials, backups, migration recovery and infrastruct
 
 ## Account authorization during Android input
 
-Android caches a successful availability and grant check for up to 30 minutes for the same
-account session and selected host. An account or host change or a request failure invalidates
-the cache. A change in the Android network is passed to iroh so it can repair the existing path.
+Android caches a successful grant check for up to 30 minutes for the same account
+session and selected host. An account or host change or an access denial invalidates the
+cache. A passive keepalive uses only the Relay stream. The Android app passes network changes
+to iroh so it can repair the existing path.
 Android reuses its ordered, authenticated stream during input and for ten minutes after use
 while the screen is on. It closes the session after about ten minutes with the screen off and
 warms it on wake if Munia was recently used. It sends a lightweight keepalive at most once per
@@ -171,12 +172,11 @@ for the selected speech host and requires notification permission. The ongoing n
 includes Disconnect. Android can suspend network access during Doze. The client resumes the
 connection when the OS schedules it and uses no wake lock.
 
-The host also caches successful authorization for up to 30 minutes per admitted endpoint. The
-host still refreshes the grant list on its regular monitor schedule and closes sessions for any
-removed endpoint on the Cloud listener. A refresh that fails closes the cloud listeners. Account
-changes replace the listeners, and grant changes discard cached authorizations. A remote
-revocation can take until the next grant refresh reaches the host. A warm cache therefore trades
-an immediate account round trip on each request for the host's existing refresh window.
+The host refreshes the grant list on explicit account and host events. For an unknown peer,
+the authenticated handshake can trigger a bounded authorization lookup. An existing admitted
+connection uses its in-memory grant. When the host refreshes its grants or revokes access, it
+closes sessions for removed endpoints. A revocation from another device can take until the
+host next refreshes.
 
 Cloud uses one iroh endpoint with UDP and the configured relay. With no cached direct locators,
 the phone makes first contact through the relay using the pinned host identity. Both devices use
@@ -191,6 +191,25 @@ started. A Tailscale address can provide a direct iroh path, even if Tailscale i
 that traffic through a DERP relay.
 
 Phone logs record connection and account time, QUIC upload enqueue time, request time and total.
-Host logs record the listener, account cache use, provider call durations and handler time after
+Host logs record the listener, provider call durations and handler time after
 the request frame arrives. QUIC enqueue time is a client-side measurement and excludes the
 remaining transit time.
+
+### Account API budget
+
+App startup checks the account once. The host sends its role if it needs to
+synchronize it and loads the current approved clients. Opening a device list
+or changing host settings refreshes the directory on demand. The connection
+itself indicates availability. The desktop keeps a Relay stream open and
+uses Relay-only keepalives, without scheduled account requests.
+
+Unknown peers must have a valid selection or approval before admission.
+Their lookups are limited to 96 per host per 24-hour window and spaced at
+least 10 seconds apart. The account service still validates signed-in devices
+and revocations. Removing a device on the host refreshes the allowlist and
+closes its connection. A change from elsewhere is picked up at the next
+explicit host refresh or account check.
+
+Update the account Worker to remove the presence gate before rolling out
+these clients. Older clients can still send heartbeats. They may hide a new
+host if they rely on its last heartbeat to decide whether it can be selected.
