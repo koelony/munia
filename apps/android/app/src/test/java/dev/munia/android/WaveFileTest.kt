@@ -3,6 +3,8 @@ package dev.munia.android
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Rule
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.nio.ByteBuffer
@@ -71,4 +73,12 @@ class WaveFileTest {
         assertEquals(30, WaveFile.affordableSeconds(reserve + 30L * BYTES_PER_SECOND + 1, 600))
         assertEquals(0, WaveFile.affordableSeconds(reserve - 1, 600))
     }
+    @Test fun cacheCleanupKeepsAudioQueuedByAnotherInputSurface() {
+        val stale = folder.newFile("take-old.wav")
+        val current = WaveFile(folder.root).file.apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        WaveFile.clear(folder.root)
+        assertFalse(stale.exists())
+        assertTrue(current.exists())
+    }
+
 }
