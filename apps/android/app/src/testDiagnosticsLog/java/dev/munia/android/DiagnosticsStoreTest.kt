@@ -20,6 +20,14 @@ class DiagnosticsStoreTest {
             "Relay speech path=relay outcome=timeout reused=false connect_ms=10 account_cached=n/a account_ms=0 " +
                 "queue_ms=10 upload_enqueue_ms=-1 request_ms=10000 total_ms=10020",
             "Account DeviceService/List: transport SocketTimeoutException after 110ms",
+            "Cloud warm path=tailscale outcome=ok total_ms=19",
+            "Koel Cloud API endpoint=DeviceService/List status=200 duration_ms=17",
+            "Koel Cloud API endpoint=PairingService/Get status=0 duration_ms=54",
+            "Koel Cloud API hour_summary window_ms=3600000 total=0 counts=-",
+            "Koel Cloud API hour_summary window_ms=3600000 total=6 counts=DeviceService/List:200=4,PairingService/Get:0=2",
+            "Koel Cloud account transition=session-expired",
+            "Koel Cloud account transition=polling-stopped",
+            "Koel Cloud account transition=polling-resumed",
             "IME input view started restarting=false voice_allowed=true elapsed_ms=38",
             "Bubble window event changes=3 own_keyboard=false overlay=true editor_eligible=true",
             "Bubble window flags changed role=card touchable=true focusable=false",
@@ -51,6 +59,15 @@ class DiagnosticsStoreTest {
             "Clipboard contents: private clipboard",
             "Account DeviceService/List: HTTP 401 Casey Example casey@example.test",
             "Account DeviceService/List: bearer-token-A9_k",
+            "Koel Cloud API endpoint=DeviceService/$endpoint status=200 duration_ms=17",
+            "Koel Cloud API endpoint=https://198.51.100.6/DeviceService/List status=200 duration_ms=17",
+            "Koel Cloud API endpoint=DeviceService/List status=200 duration_ms=17 bearer-token-A9_k",
+            "Koel Cloud API endpoint=DeviceService/List status=999 duration_ms=17",
+            "Koel Cloud API hour_summary window_ms=3600000 total=1 counts=DeviceService/List:200=bearer-token-A9_k",
+            "Koel Cloud API hour_summary window_ms=3600000 total=1 counts=DeviceService/List:200=1\nprivate transcript",
+            "Koel Cloud API hour_summary window_ms=3600000 total=1 counts=AuthService/$endpoint:200=1",
+            "Koel Cloud API hour_summary window_ms=3600000 total=1 counts=DeviceService/List:999=1",
+            "Koel Cloud account transition=polling-resumed Casey Example",
             "Pairing approved: saved Mac $endpoint",
             "Pairing request start: host=abcdef01 at 198.51.100.6:443",
             "Cloud path changed from=relay to=[2001:db8::1] elapsed_ms=1",
@@ -69,6 +86,27 @@ class DiagnosticsStoreTest {
             "2001:db8::1", "fixture.example.test")) {
             assertFalse(secret, stored.contains(secret))
         }
+    }
+
+    @Test fun onlyCompleteHourlySummariesUseTheLargerLineBudget() {
+        val store = DiagnosticsStore(folder.root, "0.1.0 (1)", { time })
+        val counts = AccountRequestCounts()
+        counts.record("AuthService/GetSession", 0)
+        for (status in 100..599) counts.record("DeviceService/List", status)
+        val large = counts.summarize(3_600_000)
+        val pairs = large.substringAfter("counts=")
+        val oversized = "Koel Cloud API hour_summary window_ms=3600000 total=1002 counts=$pairs,$pairs"
+        assertTrue(large.length in 513..(16 * 1024))
+        assertTrue(oversized.length > 16 * 1024)
+        store.append(time, large)
+        store.append(time, "$large,unknown:200=1")
+        store.append(time, oversized)
+        store.append(time, "Koel Cloud API endpoint=DeviceService/List status=200 duration_ms=" + "1".repeat(513))
+
+        val lines = checkNotNull(store.snapshot()).readLines()
+        assertEquals(4, lines.size)
+        assertEquals("2026-01-01T00:15:00Z Munia 0.1.0 (1) $large", lines.first())
+        assertTrue(lines.drop(1).all { it.endsWith("Unrecognized event omitted") })
     }
 
     @Test fun aNewExportDoesNotReuseThePreviousSharePath() {
