@@ -85,10 +85,7 @@ internal object RelayClient {
         val origin = RelayHealth.origin(app, device)
         val cloud = BuildConfig.DEBUG && device.locator.startsWith("https://")
         val executor = when {
-            cloud -> {
-                CloudInput.observeAccount(app)
-                CloudInput.worker
-            }
+            cloud -> CloudInput.worker
             polish != null -> polishWorker
             else -> worker
         }
