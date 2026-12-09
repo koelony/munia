@@ -210,6 +210,12 @@ and revocations. Removing a device on the host refreshes the allowlist and
 closes its connection. A change from elsewhere is picked up at the next
 explicit host refresh or account check.
 
+Build desktop with `relay-dev,relay-dev-logs` to record each account API call
+in its diagnostic log. An hourly summary groups completed calls by endpoint
+and HTTP status. Status 0 means no HTTP response. The log also shows
+`session-expired`, `polling-stopped` and `polling-resumed` when sign-in state
+changes. The fields are limited to service activity and session state.
+
 Update the account Worker to remove the presence gate before rolling out
 these clients. Older clients can still send heartbeats. They may hide a new
 host if they rely on its last heartbeat to decide whether it can be selected.

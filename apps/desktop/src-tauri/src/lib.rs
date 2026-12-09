@@ -1493,8 +1493,10 @@ fn logging_subscriber(
 
     #[cfg(feature = "relay-dev")]
     let filter = EnvFilter::new(
-        "off,munia_lib::relay_host=info,munia_lib::relay_account_http=info,munia_lib::relay_client=info,munia_lib::stt::relay=info,munia_lib::stt::silence=info,koel_relay=info",
+        "off,munia_lib::relay_host=info,munia_lib::relay_client=info,munia_lib::stt::relay=info,munia_lib::stt::silence=info,koel_relay=info",
     );
+    #[cfg(all(feature = "relay-dev", feature = "relay-dev-logs"))]
+    let filter = filter.add_directive("munia_lib::relay_account_http=info".parse().unwrap());
     #[cfg(not(feature = "relay-dev"))]
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
         EnvFilter::new("info,munia_lib=debug,hyper_util=warn,reqwest=warn,tao=warn,whisper_rs=warn")
