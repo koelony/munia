@@ -5,8 +5,8 @@
 //! the target's built-in instructions. Input `{"text": "..."}`; output `{"system": "...", "user": "<transcription>...</transcription>"}`.
 use std::io::{self, BufRead};
 
-use oratype_lib::llm::prompt::{build_system_prompt_with_scene, SystemPromptOptions};
-use oratype_lib::llm::AppType;
+use munia_lib::llm::prompt::{build_system_prompt_with_scene, SystemPromptOptions};
+use munia_lib::llm::AppType;
 use serde_json::{json, Value};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

@@ -32,7 +32,7 @@ try {
     $artifacts = & cargo rustc --locked --target $target --profile test --lib --message-format=json-render-diagnostics -- -Cinstrument-coverage
     if ($LASTEXITCODE) { throw 'Could not build instrumented tests.' }
     $binary = @($artifacts | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object {
-        $_.reason -eq 'compiler-artifact' -and $_.target.name -eq 'oratype_lib' -and $_.profile.test -and $_.executable
+        $_.reason -eq 'compiler-artifact' -and $_.target.name -eq 'munia_lib' -and $_.profile.test -and $_.executable
     })
     if ($binary.Count -ne 1) { throw 'Expected one library test executable.' }
     $exe = $binary[0].executable

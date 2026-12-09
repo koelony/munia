@@ -15,11 +15,11 @@ Language, build and packaging. Back to [index](index.md).
 
 ## Packaging
 
-SwiftPM builds a bare executable, so a small script (`make app`) assembles `OraType.app`:
+SwiftPM builds a bare executable, so a small script (`make app`) assembles `Munia.app`:
 
-- `Contents/MacOS/OraType` (the binary) and `Contents/Info.plist`.
-- `Info.plist`: bundle id `dev.oratype.app`, `LSUIElement = true` (menu-bar only, no Dock icon),
-  `NSMicrophoneUsageDescription`.
+- `Contents/MacOS/Munia` (the binary) and `Contents/Info.plist`.
+- `Info.plist` sets the Swift prototype’s bundle identifier, `LSUIElement = true`
+  (menu-bar only, no Dock icon), and `NSMicrophoneUsageDescription`.
 - No App Sandbox: event taps and pasting into other apps need it off.
 - Signed with a stable self-signed certificate from the login keychain, so macOS keeps
   permissions across rebuilds (see [macos-integration.md](macos-integration.md)).

@@ -1,5 +1,7 @@
 # Built-in models for Cantonese: smaller files, and where the time goes
 
+> This report uses the speech dataset from the recorded revision. Use that revision to reproduce the quality measures. The current dataset includes later edits and additions.
+
 The suggested built-in setup for Cantonese (plan `language-model-suggestions`) is Qwen3-ASR 1.7B
 (Q8_0, 2.17 GB plus a 0.36 GB audio projector) for speech and Qwen 3.5 4B (Q4_K_M, 2.74 GB) for
 polish. On a Mac it felt slow. This report measures smaller quantizations of the **same two
@@ -7,7 +9,7 @@ models** on the same Mac, for speed and quality, and finds where a dictation's t
 
 ## Provenance
 
-- `main` at eb99ead (OraType 1.2.0). Measured 2026-10-20 (JST).
+- `main` at eb99ead (app version 1.2.0). Measured 2026-10-20 (JST).
 - Machine: Apple M1 Pro, 32 GB, macOS 26.5.2. Server: llama.cpp `b11177` (the tag
   `scripts/build-llama-server.sh` pins), Metal, every layer on the GPU, started with the app's own
   arguments (`llm::builtin::launch_spec_for`): speech `--ctx-size 12288 --parallel 1 --mmproj …`,
@@ -21,7 +23,7 @@ models** on the same Mac, for speed and quality, and finds where a dictation's t
 - Data: the `evals/` dataset (synthetic speech from macOS `say`), and two long Cantonese clips
   made the same way from the eval sentences: 27.9 s and 56.1 s (`say -v Sinji`).
 - In the background: an idle Typelite 1.1.3 (its two built-in servers loaded, no dictation) and
-  an idle OraType Dev. No builds or other benchmarks ran meanwhile.
+  an idle development build. No builds or other benchmarks ran meanwhile.
 - Scripts: [scripts/](scripts/) (`bench.py`, `long.py`, `switch.py`, `proxy.py`; set `BENCH_DIR`
   to a folder with the model files in `dl/`). Raw results: [raw/](raw/).
 

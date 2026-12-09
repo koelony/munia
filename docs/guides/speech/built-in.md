@@ -25,12 +25,12 @@ loads it. A download that breaks off resumes where it stopped.
   and Qwen3-ASR-0.6B-HK-Cantonese from
   [koelony/Qwen3-ASR-0.6B-Cantonese-HK-GGUF](https://huggingface.co/koelony/Qwen3-ASR-0.6B-Cantonese-HK-GGUF)
   (both Apache-2.0), fine-tunes of Qwen3-ASR 1.7B and 0.6B by Koelony. They are stored in
-  `~/Library/Application Support/dev.oratype.mac/models/`.
+  `~/Library/Application Support/dev.koelony.munia/models/`.
 - The fine-tune writes Hong Kong Cantonese in Hong Kong Traditional characters and keeps English
   words in English. It is the Q6_K file: its Q4_K_M wrote some English clips in Chinese, and its
   Q8_0 is slower with no better results
   ([report](../../benchmarks/reports/2026-11-10-hk-cantonese-asr/README.md)). If you set up
-  Qwen3-ASR with OraType 1.2.1 or earlier you have the stock Qwen3-ASR files: they keep working,
+  Qwen3-ASR with Munia 1.2.1 or earlier you have the stock Qwen3-ASR files: they keep working,
   and Settings shows **Update** to download the new model (the old files are deleted once the new
   ones pass their test).
 - Qwen3-ASR-0.6B-HK-Cantonese is the smaller fine-tune for Macs with less memory. On Munia's

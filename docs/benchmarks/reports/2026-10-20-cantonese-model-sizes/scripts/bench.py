@@ -87,7 +87,10 @@ try:
         time.sleep(0.5)
     result = {'model': model.name, 'size_bytes': model.stat().st_size, 'kind': kind,
               'ready_s': round(time.perf_counter() - started, 1)}
-    env = dict(os.environ, ORATYPE_LLAMA_SERVER=str(SERVER))
+    # Resolve the historical environment prefix from the checked-out app manifest.
+    manifest = next(p for p in (REPO / 'apps/desktop/src-tauri/Cargo.toml', REPO / 'src-tauri/Cargo.toml') if p.exists())
+    package = re.search(r'^name = "([^"]+)"', manifest.read_text(), re.M).group(1)
+    env = dict(os.environ, **{f'{package.upper()}_LLAMA_SERVER': str(SERVER)})
     if kind == 'speech':
         transcribe(HERE / 'long/yue-30s.wav')  # warm-up
         m0 = metrics()

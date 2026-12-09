@@ -83,7 +83,7 @@ single run of 51; read it as "up to about a second more in a bad case", not a me
 ## Hand test
 
 The dev build (`npm run build:dev-app`) with the setting on, speech from the server Qwen3-ASR and
-polish from the server model, driven with `oratype toggle` and macOS `say` played through the
+polish from the server model, driven with the app’s `toggle` command and macOS `say` played through the
 Mac's speakers into its microphone:
 
 | Field | Before the cursor | Said | Read | Inserted |

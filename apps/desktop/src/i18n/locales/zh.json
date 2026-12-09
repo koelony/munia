@@ -1002,6 +1002,8 @@
     "failed": "无法开始录制快捷键：{{error}}"
   },
   "whatsNew": {
+    "macPermissionMigration": "在 Mac 上更新后，Munia 会使用全新的配置。要保留设置、词典、预设和 API 密钥，请退出 Munia，再运行可选的迁移脚本。请在「系统设置」中重新授权一次辅助功能和麦克风。",
+    "migrationGuide": "迁移说明",
     "hkCantoneseModel": "粤语的内置语音识别改用 Qwen3-ASR-1.7B-HK-Cantonese，这是 {{appName}} 团队自己为香港粤语微调的 Qwen3-ASR：直接写出香港字，并保留你夹杂的英文。只要语言列表里有粤语，都会推荐它。如果你之前已设置 Qwen3-ASR，设置里会显示“更新”（1.8 GB）；更新前原有文件照常可用。",
     "dictionaryToSpeech": "你的词典现在也会传给语音识别（内置及 OpenAI 兼容服务器），人名和术语在润色之前就已按你的写法拼出。",
     "textBeforeCursor": "使用光标前的文字（设置 → AI → 高级，默认关闭）：听写会把光标前约 300 个字符发给 AI，让听写内容接上原有句子，大小写和标点都正确。绝不读取密码框。",
@@ -1017,10 +1019,10 @@
     "hkConversion": "香港中文听写使用 yaocc（基于 anotheropencc）和 OpenCC 词典，根据上下文选择繁体字，并保留已有的繁体写法。",
     "permissionsGuide": "权限指南说明 Mac 和 Windows 上哪些功能需要授权，以及如何撤销授权。",
     "selectionReview": "替换选中文本前可先预览编辑或翻译结果。",
-    "renamedToMunia": "OraType 已更名为 Munia。从 OraType 更新会保留你的设置、已下载的模型和词典。",
+    "renamedToMunia": "应用更换了名称和标识符。",
     "fastLanguageSwitchingWindows": "快速切换语言（设置 → AI → 内置 AI，默认开启）：你的每种语言都随时就绪，切换语言只需约 1 秒，而不是最长 15 秒。每多一种语言约多用 1–2 GB 内存；内存紧张的电脑可以关闭。",
-    "renamed": "Typelite 现已更名为 OraType。你的设置、模型和词典都会保留。请再授予一次“辅助功能”和“麦克风”权限（系统设置 → 隐私与安全性）；如果 macOS 询问是否允许 OraType 使用钥匙串中的“Typelite”，请选择“始终允许”：那是你保存的 API 密钥。",
-    "renamedWindows": "Typelite 现已更名为 OraType。你的设置、模型、词典和保存在 Windows 凭据管理器中的 API 密钥都会一并保留。",
+    "renamed": "应用更换了名称和标识符。",
+    "renamedWindows": "应用更换了名称和标识符。",
     "handsFree": "免提模式：说“Hey Sam”，停一下，再说出内容，不用按任何快捷键。你说的话会输入到应用；说“问一下 …”就改为提问。说“谢谢 Sam”或停顿 3 秒结束。在“设置 → 通用 → 免提”开启；一个小型模型（60 MB）在你的 Mac 上聆听，唤醒前不会发送任何声音。",
     "handsFreeWindows": "免提模式：说“Hey Sam”，停一下，再说出内容，不用按任何快捷键。你说的话会输入到应用；说“问一下 …”就改为提问。说“谢谢 Sam”或停顿 3 秒结束。在“设置 → 通用 → 免提”开启；一个小型模型（60 MB）在这台电脑上聆听，唤醒前不会发送任何声音。",
     "pillAfterIdle": "闲置一段时间后，胶囊会照常出现。以前大约八分钟没有听写后，胶囊可能不再显示，但听写仍然有效。",

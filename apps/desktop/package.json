@@ -14,10 +14,10 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/koelony/koeltype"
+    "url": "https://github.com/koelony/munia"
   },
   "bugs": {
-    "url": "https://github.com/koelony/koeltype/issues"
+    "url": "https://github.com/koelony/munia/issues"
   },
   "author": "Sennett Lau",
   "license": "MIT",

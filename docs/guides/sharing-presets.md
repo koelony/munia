@@ -25,7 +25,7 @@ someone else.
 
 - **Import…** opens such a file and lists its presets (name and address). The ticked ones are
   added; a name that is taken gets a number, like "Groq (2)".
-- Preset files exported by OraType and Typelite still import.
+- Preset files exported by Munia and Typelite still import.
 - Nothing is replaced, and the preset in use does not change. Pick an imported preset and press
   **Test** before you use it.
 - A file from a newer Munia, or one with an address that is not `http://` or `https://`, is

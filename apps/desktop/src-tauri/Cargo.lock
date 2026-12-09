@@ -2958,6 +2958,63 @@ dependencies = [
 ]
 
 [[package]]
+name = "munia"
+version = "1.3.1"
+dependencies = [
+ "anyhow",
+ "arboard",
+ "async-trait",
+ "base64 0.22.1",
+ "block2 0.6.2",
+ "chrono",
+ "coreaudio-sys",
+ "cpal",
+ "csv",
+ "enigo",
+ "ferrous-opencc",
+ "flate2",
+ "fs4",
+ "futures-util",
+ "http",
+ "keyring",
+ "libc",
+ "libloading 0.8.9",
+ "objc2 0.6.4",
+ "plist",
+ "regex",
+ "reqwest 0.12.28",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tar",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-autostart",
+ "tauri-plugin-clipboard-manager",
+ "tauri-plugin-dialog",
+ "tauri-plugin-global-shortcut",
+ "tauri-plugin-opener",
+ "tauri-plugin-process",
+ "tauri-plugin-single-instance",
+ "tauri-plugin-store",
+ "tauri-plugin-updater",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "unicode-normalization",
+ "url",
+ "uuid",
+ "whisper-rs",
+ "windows 0.61.3",
+ "windows-sys 0.59.0",
+ "wiremock",
+ "yaocc",
+ "zip",
+]
+
+[[package]]
 name = "native-tls"
 version = "0.2.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3510,63 +3567,6 @@ name = "option-ext"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
-
-[[package]]
-name = "oratype"
-version = "1.3.1"
-dependencies = [
- "anyhow",
- "arboard",
- "async-trait",
- "base64 0.22.1",
- "block2 0.6.2",
- "chrono",
- "coreaudio-sys",
- "cpal",
- "csv",
- "enigo",
- "ferrous-opencc",
- "flate2",
- "fs4",
- "futures-util",
- "http",
- "keyring",
- "libc",
- "libloading 0.8.9",
- "objc2 0.6.4",
- "plist",
- "regex",
- "reqwest 0.12.28",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2",
- "tar",
- "tauri",
- "tauri-build",
- "tauri-plugin-autostart",
- "tauri-plugin-clipboard-manager",
- "tauri-plugin-dialog",
- "tauri-plugin-global-shortcut",
- "tauri-plugin-opener",
- "tauri-plugin-process",
- "tauri-plugin-single-instance",
- "tauri-plugin-store",
- "tauri-plugin-updater",
- "tempfile",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "unicode-normalization",
- "url",
- "uuid",
- "whisper-rs",
- "windows 0.61.3",
- "windows-sys 0.59.0",
- "wiremock",
- "yaocc",
- "zip",
-]
 
 [[package]]
 name = "ordered-stream"

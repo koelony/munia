@@ -9,7 +9,7 @@ set -euo pipefail
 app="${1:?usage: build-dmg.sh <Munia.app> <output.dmg>}"
 out="${2:?usage: build-dmg.sh <Munia.app> <output.dmg>}"
 here="$(cd "$(dirname "$0")" && pwd)"
-venv="${TMPDIR:-/tmp}/oratype-dmgbuild"
+venv="${TMPDIR:-/tmp}/munia-dmgbuild"
 
 if [ ! -x "$venv/bin/dmgbuild" ]; then
   python3 -m venv "$venv"

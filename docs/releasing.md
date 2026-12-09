@@ -119,7 +119,7 @@ committed. Make it once the version's What's New is written.
 
 Installed copies update themselves from GitHub Releases (plan `auto-update`). The workflow signs
 the update package with Tauri's updater key and uploads it with `latest.json`; the app reads
-`https://github.com/koelony/munia/releases/latest/download/latest.json`. GitHub redirects the old oratype endpoint embedded in 1.3.0
+`https://github.com/koelony/munia/releases/latest/download/latest.json`. GitHub redirects the old munia endpoint embedded in 1.3.0
 to this manifest. Those clients can verify new Mac updates with the same public key.
 
 - **The key.** The public key is in `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`). The
@@ -175,7 +175,7 @@ How it is set up:
   runtime and `src-tauri/Entitlements.plist`, as before.
 - A local `npm run build:app` or `npm run build:dev-app` signs with the same certificate when
   it is in the login keychain (`scripts/signing-identity.sh`), else ad hoc as before. The first
-  signed Dev build needs one last `tccutil reset Accessibility dev.oratype.mac.dev`; after
+  signed Dev build needs one last `tccutil reset Accessibility dev.koelony.munia.dev`; after
   that, none.
 - The certificate was made with `openssl req -x509 … -addext extendedKeyUsage=codeSigning` and
   exported with `openssl pkcs12 -export … -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES
