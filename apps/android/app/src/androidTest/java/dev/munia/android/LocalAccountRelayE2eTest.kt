@@ -204,7 +204,8 @@ class LocalAccountRelayE2eTest {
         val finished = CountDownLatch(1)
         var reply: RelayEvent? = null
         begin { event ->
-            if (event is RelayEvent.Connected || event is RelayEvent.Transcript || event is RelayEvent.Failed) {
+            if (event is RelayEvent.Connected || event is RelayEvent.Transcript || event is RelayEvent.Failed ||
+                event == RelayEvent.NoSpeech) {
                 reply = event
                 finished.countDown()
             }
