@@ -11,6 +11,7 @@ import android.net.Network
 import android.os.PowerManager
 import android.os.SystemClock
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -108,17 +109,22 @@ internal class CloudSession(
 /** All cloud requests, warm-up, and native handle disposal run on the same worker. */
 internal object CloudInput {
     private val main = Handler(Looper.getMainLooper())
+    // Connection policy and preference/OS reads use their own queue so a stalled
+    // admission or request never blocks lifecycle events or network recovery.
+    private val control by lazy {
+        Handler(HandlerThread("Munia cloud lifecycle").apply { start() }.looper)
+    }
     val worker = Executors.newSingleThreadExecutor()
     private val gate = CloudGate(SystemClock::elapsedRealtime)
     private val session = CloudSession(RelayNative::isOpen, RelayNative::close)
-    private val owners = mutableSetOf<Any>() // Main thread only.
+    private val owners = mutableSetOf<Any>() // Lifecycle thread only.
     private val lifetime = CloudConnectionLifetime()
     private var persistentStatus: ((RelayDevice?) -> Unit)? = null
     @Volatile private var wanted = false
     @Volatile private var generation = 0L
     private val maintenanceQueued = AtomicBoolean()
     private var lastRequest = 0L // Worker thread only.
-    private var retryDelay = 5_000L // Main thread only.
+    private var retryDelay = 5_000L // Lifecycle thread only.
     private val tick = Runnable { observedContext?.let { updateLifetime(it) } }
     private val networkUpdate = Runnable { observedContext?.let { networkChanged(it) } }
     private val screenEvents = object : BroadcastReceiver() {
@@ -138,20 +144,19 @@ internal object CloudInput {
         override fun onLost(network: Network) = notifyChange()
         override fun onLinkPropertiesChanged(network: Network, links: LinkProperties) = notifyChange()
         private fun notifyChange() {
-            main.removeCallbacks(networkUpdate)
-            main.postDelayed(networkUpdate, 250)
+            control.removeCallbacks(networkUpdate)
+            control.postDelayed(networkUpdate, 250)
         }
     }
     private var observedPreferences: SharedPreferences? = null
     private var observedContext: Context? = null
     private val routePreferences = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == null || key in setOf("token", "expired", "selected-host", "use-account-host")) {
-            observedContext?.let { routeChanged(it) }
+            control.post { observedContext?.let { changeRoute(it) } }
         }
     }
 
-    @Synchronized
-    fun observeAccount(context: Context) {
+    private fun observeAccount(context: Context) {
         if (!BuildConfig.DEBUG || observedPreferences != null) return
         val app = context.applicationContext
         observedContext = app
@@ -159,15 +164,13 @@ internal object CloudInput {
             it.registerOnSharedPreferenceChangeListener(routePreferences)
         }
         if (!RelayNative.available) return
-        main.post {
-            lifetime.screenChanged(app.getSystemService(PowerManager::class.java).isInteractive,
-                SystemClock.elapsedRealtime(), owners.isNotEmpty())
-            app.registerReceiver(screenEvents, IntentFilter().apply {
-                addAction(Intent.ACTION_SCREEN_ON)
-                addAction(Intent.ACTION_SCREEN_OFF)
-            }, Context.RECEIVER_NOT_EXPORTED)
-            app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkEvents)
-        }
+        lifetime.screenChanged(app.getSystemService(PowerManager::class.java).isInteractive,
+            SystemClock.elapsedRealtime(), owners.isNotEmpty())
+        app.registerReceiver(screenEvents, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+        }, null, control, Context.RECEIVER_NOT_EXPORTED)
+        app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkEvents)
     }
 
     class Timing {
@@ -178,27 +181,40 @@ internal object CloudInput {
     }
 
     fun setActive(context: Context, owner: Any, active: Boolean) {
-        if (!BuildConfig.DEBUG || !RelayNative.available) return
-        observeAccount(context)
-        if (active) {
-            owners.add(owner)
-            if (selectedAccountRelay(context) != null) lifetime.used(SystemClock.elapsedRealtime())
-        } else if (owners.remove(owner) && selectedAccountRelay(context) != null) {
-            lifetime.used(SystemClock.elapsedRealtime())
+        if (!BuildConfig.DEBUG) return
+        val app = context.applicationContext
+        control.post {
+            if (!RelayNative.available || (!active && owner !in owners)) return@post
+            observeAccount(app)
+            if (active) owners.add(owner) else owners.remove(owner)
+            if (selectedAccountRelay(app) != null) lifetime.used(SystemClock.elapsedRealtime())
+            updateLifetime(app)
         }
-        updateLifetime(context)
     }
 
     fun setPersistent(context: Context, status: ((RelayDevice?) -> Unit)?) {
-        if (!RelayNative.available) return
-        observeAccount(context)
-        persistentStatus = status
-        updateLifetime(context)
+        if (!BuildConfig.DEBUG) return
+        val app = context.applicationContext
+        control.post {
+            if (!RelayNative.available) return@post
+            observeAccount(app)
+            persistentStatus = status
+            updateLifetime(app)
+        }
     }
 
     fun disconnect(context: Context) {
-        lifetime.forgetInput()
-        routeChanged(context, warm = false)
+        if (!BuildConfig.DEBUG) return
+        val app = context.applicationContext
+        control.post {
+            lifetime.forgetInput()
+            changeRoute(app, warm = false)
+        }
+    }
+
+    private fun publishPersistent(device: RelayDevice?) {
+        val status = persistentStatus ?: return
+        main.post { status(device) }
     }
 
     private fun networkChanged(context: Context) {
@@ -207,7 +223,7 @@ internal object CloudInput {
     }
 
     private fun updateLifetime(context: Context, start: Boolean = true, wait: Long = CLOUD_KEEPALIVE_MS) {
-        main.removeCallbacks(tick)
+        control.removeCallbacks(tick)
         val now = SystemClock.elapsedRealtime()
         val deadline = lifetime.deadline(now, owners.isNotEmpty(), persistentStatus != null)
         val eligibleUntil = deadline?.takeIf { selectedAccountRelay(context) != null }
@@ -215,7 +231,7 @@ internal object CloudInput {
         wanted = eligibleUntil != null
         if (eligibleUntil != null) {
             if (start) warm(context)
-            main.postDelayed(tick, minOf(wait, eligibleUntil - now))
+            control.postDelayed(tick, minOf(wait, eligibleUntil - now))
         } else if (wasWanted) {
             worker.execute { if (!wanted) close() }
         }
@@ -224,8 +240,13 @@ internal object CloudInput {
     /** Account preference changes invalidate in-flight admission as well as idle sessions. */
     fun routeChanged(context: Context, warm: Boolean = true) {
         if (!BuildConfig.DEBUG) return
+        val app = context.applicationContext
+        control.post { changeRoute(app, warm) }
+    }
+
+    private fun changeRoute(context: Context, warm: Boolean = true) {
         generation++
-        persistentStatus?.invoke(null)
+        publishPersistent(null)
         worker.execute { invalidate() }
         updateLifetime(context, start = warm)
     }
@@ -239,7 +260,7 @@ internal object CloudInput {
         worker.execute {
             if (!wanted || epoch != generation) {
                 maintenanceQueued.set(false)
-                if (wanted) main.post { updateLifetime(app) }
+                if (wanted) control.post { updateLifetime(app) }
                 return@execute
             }
             val started = SystemClock.elapsedRealtime()
@@ -263,14 +284,14 @@ internal object CloudInput {
                 AccountPresence.observed(app, path)
             }.onFailure { invalidate() }
             maintenanceQueued.set(false)
-            main.post {
+            control.post {
                 if (epoch == generation && wanted) {
                     if (result.isSuccess) {
                         retryDelay = 5_000L
-                        persistentStatus?.invoke(device)
-                        RelayHealth.admitted(target)
+                        publishPersistent(device)
+                        main.post { RelayHealth.admitted(target) }
                     } else {
-                        persistentStatus?.invoke(null)
+                        publishPersistent(null)
                         updateLifetime(app, start = false, wait = retryDelay)
                         retryDelay = minOf(retryDelay * 2, CLOUD_KEEPALIVE_MS)
                     }
@@ -452,8 +473,8 @@ internal object CloudInput {
         lastRequest = SystemClock.elapsedRealtime()
         if (failure != null) {
             invalidate()
-            main.post {
-                persistentStatus?.invoke(null)
+            control.post {
+                publishPersistent(null)
                 if (failure.hostMayReturn && wanted) updateLifetime(app)
             }
         } else if (!wanted) {
