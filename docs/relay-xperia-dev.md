@@ -24,13 +24,18 @@ Android POC.
 ```sh
 cd apps/desktop
 npm ci
-npm exec -- tauri build --debug --bundles app --features relay-dev \
+npm exec -- tauri build --debug --bundles app --features relay-dev,relay-dev-logs \
   --config src-tauri/tauri.relay-dev.conf.json --no-sign --ci
 app="$PWD/src-tauri/target/debug/bundle/macos/Munia Dev Relay.app"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 cd ../..
 ```
+
+Include `relay-dev-logs` in Relay Dev debug builds for development and field tests.
+Isolated UI previews write to a bundle-ID subdirectory when this feature is enabled.
+See [desktop log paths](koel-cloud.md#desktop-diagnostics-for-dev-and-field-tests).
+Leave both Relay Dev features out of release builds.
 
 The config copy reads the installed stable bundle's settings file and accepts the
 active PC Speech preset. The script copies app preferences and onboarding state into

@@ -25,6 +25,7 @@ at runtime. The optional relay CA certificate is public trust material, not its 
 | App | Setting | Default | Example and where it is read |
 | --- | --- | --- | --- |
 | Desktop | Cargo feature and build profile | Account disabled | Use `--debug --features relay-dev`. The native account capability requires both `relay-dev` and debug assertions. Use the Relay Dev Tauri bundle configuration to keep settings separate. |
+| Desktop | `relay-dev-logs` | Isolated UI previews skip the file log | Include it in every `--debug --features relay-dev,relay-dev-logs` dev and field-test build. |
 | Desktop | `VITE_KOEL_API_URL` | `https://api-dev.koelony.com` | `http://localhost:8787` for a local Worker. Vite compiles it into `cloudAccount.ts`; the frontend sends it to the native account command. |
 | Desktop | `VITE_KOEL_RELAY_URL` | `https://relay-dev.koelony.com` | `https://localhost:8443` for a local TLS relay. Vite reads it in `cloudAccount.ts`, and Rust reads it at compile time as the relay fallback in `relay_client.rs`. Export it for both builds. |
 | Desktop | `VITE_AGENT_TEST_LOGIN` | Unset | Set to `1` to expose the password test forms in `AccountPage.tsx`. Leave it unset for Google sign-in. |
@@ -44,7 +45,8 @@ from `relay-ca.der` in the Relay Dev app data directory.
 
 1. On desktop, use the debug build in the [Munia Dev Relay build guide](relay-xperia-dev.md#build-and-open). On Android, use JDK 17,
    SDK Platform 36, NDK 27.1.12297006 and Rust with the `aarch64-linux-android` target. Run
-   `./gradlew :app:assembleDebug` from `apps/android` on a supported macOS or Linux build host.
+   the dev command in the [Android build guide](../apps/android/README.md#koel-cloud-development-builds)
+   on a supported macOS or Linux build host.
 2. Leave the origins and CA at their defaults. Use the approved Google sign-in on each device.
    Register the devices, configure the host's Speech preset and turn on hosting. Use names
    that distinguish the test devices without exposing account details.
@@ -52,6 +54,19 @@ from `relay-ca.der` in the Relay Dev app data directory.
    connection and, separately, a relay connection where direct connectivity is unavailable.
    Ask the relay operator to admit the registered test endpoints if needed. A relay health
    check alone cannot prove that a device can connect.
+
+## Desktop diagnostics for dev and field tests
+
+Include `--debug --features relay-dev,relay-dev-logs` in desktop Koel Cloud dev and field-test
+builds. The `relay-dev-logs` feature has an effect only with `relay-dev` and debug assertions,
+including bundles with a `…relay-dev.ui-preview` or `…relay-dev.ui-preview.*` identifier.
+Leave the dev features out of release builds.
+
+Relay Dev writes Speech, Polish and account timings, the chosen route and path changes,
+and host start and stop events with their causes. Standard Relay Dev bundles use
+`~/Library/Logs/Munia Dev Relay/oratype.log` on macOS and `%LOCALAPPDATA%\Munia Dev\Logs\munia.log`
+on Windows. For an isolated preview, look for the same filename one level deeper in the
+bundle-ID subdirectory.
 
 ## Work on Munia and KoelRelay together
 
@@ -91,6 +106,7 @@ This setup needs access to the private Koel Cloud checkout and Docker.
    debug app and sign in under **Test login (agents)**.
 4. For an Android emulator, build from `apps/android` with
    `./gradlew :app:assembleDebug -PisolatedCloudApp=true -PagentTestLogin=true -PKOEL_API_URL=http://10.0.2.2:8787 -PKOEL_RELAY_URL=https://10.0.2.2:8443 -PKOEL_RELAY_CA=/path/to/test-ca.der`.
+   Include the diagnostics switch from the [Android build guide](../apps/android/README.md#koel-cloud-development-builds).
    This uses the emulator host's loopback services. An actual device needs a reachable HTTPS
    service with matching TLS. Use disposable accounts and keep private material outside Git.
 5. Verify the same smoke test as for hosted dev. Also revoke a disposable client and confirm that

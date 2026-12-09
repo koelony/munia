@@ -85,6 +85,9 @@ from `app-icon.svg` there).
 The build uses the Cargo feature `dev-build` (log folder, Keychain service, tooltip) and
 `src-tauri/tauri.dev-build.conf.json` (name and bundle id). Releases are never built with them.
 
+For desktop Koel Cloud dev and field-test builds, include `--debug --features relay-dev,relay-dev-logs`.
+See the [Relay Dev build guide](docs/relay-xperia-dev.md#build-and-open).
+
 The [brand and rename checklist](docs/dev/rebrand.md) covers product metadata, icons and persisted identities.
 
 ### The offline gate
