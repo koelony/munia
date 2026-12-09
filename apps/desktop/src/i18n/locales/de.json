@@ -1167,6 +1167,8 @@
     "failed": "Die Aufnahme des Kurzbefehls konnte nicht gestartet werden: {{error}}"
   },
   "whatsNew": {
+    "macPermissionMigration": "Nach dem Update auf dem Mac startet Munia mit einem neuen Profil. Um Einstellungen, Wörterbuch, Presets und API-Schlüssel zu übernehmen, beende Munia und führe das optionale Migrationsskript aus. Erteile den Zugriff auf Bedienungshilfen und Mikrofon einmal erneut in den Systemeinstellungen.",
+    "migrationGuide": "Anleitung zur Migration",
     "hkCantoneseModel": "Die eingebaute Spracherkennung für Kantonesisch ist jetzt Qwen3-ASR-1.7B-HK-Cantonese, das eigene Fine-Tuning des {{appName}}-Teams von Qwen3-ASR für Hongkong-Kantonesisch: Es schreibt Hongkonger Schriftzeichen und behält die englischen Wörter, die du einmischst. Es ist das vorgeschlagene Modell für jede Sprachliste mit Kantonesisch. Wenn du Qwen3-ASR schon eingerichtet hast, zeigen die Einstellungen „Aktualisieren“ (1,8 GB); bis dahin funktionieren deine Dateien weiter.",
     "dictionaryToSpeech": "Dein Wörterbuch erreicht jetzt auch die Spracherkennung (eingebaut und OpenAI-kompatible Server), sodass Namen und Begriffe schon vor dem Feinschliff so geschrieben sind wie bei dir.",
     "textBeforeCursor": "Text vor dem Cursor verwenden (Einstellungen → KI → Erweitert, standardmäßig aus): Diktieren schickt bis zu etwa 300 Zeichen vor dem Cursor an die KI, damit das Diktat den vorhandenen Satz fortsetzt, mit richtiger Groß- und Kleinschreibung und Zeichensetzung. Nie aus Passwortfeldern.",
@@ -1182,10 +1184,10 @@
     "hkConversion": "Das Diktat für Hongkong-Chinesisch wählt mit yaocc (auf Basis von anotheropencc) und OpenCC-Wörterbüchern traditionelle Zeichen passend zum Kontext und behält vorhandene traditionelle Schreibweisen bei.",
     "permissionsGuide": "Der Leitfaden erklärt, welche Berechtigungen einzelne Funktionen auf Mac und Windows benötigen und wie du sie entziehst.",
     "selectionReview": "Prüfe Änderungen und Übersetzungen, bevor du den ausgewählten Text ersetzt.",
-    "renamedToMunia": "OraType heißt jetzt Munia. Beim Update bleiben deine Einstellungen, Modelle und dein Wörterbuch erhalten.",
+    "renamedToMunia": "Die App hat einen neuen Namen und eine neue Kennung erhalten.",
     "fastLanguageSwitchingWindows": "Schneller Sprachwechsel (Einstellungen → KI → Integrierte KI, standardmäßig an): Jede deiner Sprachen bleibt bereit, ein Wechsel dauert etwa eine Sekunde statt bis zu 15. Braucht pro weiterer Sprache etwa 1–2 GB mehr Arbeitsspeicher; auf einem PC mit knappem Speicher ausschalten.",
-    "renamed": "Typelite heißt jetzt OraType. Einstellungen, Modelle und Wörterbuch kommen mit. Erteile Bedienungshilfen und Mikrofon noch einmal (Systemeinstellungen → Datenschutz & Sicherheit). Fragt macOS, ob OraType „Typelite“ in deinem Schlüsselbund verwenden darf, wähle „Immer erlauben“: Das sind deine gespeicherten API-Schlüssel.",
-    "renamedWindows": "Typelite heißt jetzt OraType. Einstellungen, Modelle, Wörterbuch und gespeicherte API-Schlüssel aus der Windows-Anmeldeinformationsverwaltung werden übernommen.",
+    "renamed": "Die App hat einen neuen Namen und eine neue Kennung erhalten.",
+    "renamedWindows": "Die App hat einen neuen Namen und eine neue Kennung erhalten.",
     "handsFree": "Freihändiger Modus: Sag „Hey Sam“, mach eine kurze Pause und sprich, ganz ohne Tastenkürzel. Deine Worte werden in die App getippt; sag „ask …“, um stattdessen zu fragen. Beende mit „Thanks, Sam“ oder 3 Sekunden Pause. Einschalten unter Einstellungen → Allgemein → Freihändig; ein kleines Modell (60 MB) hört auf deinem Mac zu, vor dem Aktivierungswort wird nichts gesendet.",
     "handsFreeWindows": "Freihändiger Modus: Sag „Hey Sam“, mach eine kurze Pause und sprich, ganz ohne Tastenkürzel. Deine Worte werden in die App getippt; sag „ask …“, um stattdessen zu fragen. Beende mit „Thanks, Sam“ oder 3 Sekunden Pause. Einschalten unter Einstellungen → Allgemein → Freihändig; ein kleines Modell (60 MB) hört auf diesem PC zu, vor dem Aktivierungswort wird nichts gesendet.",
     "pillAfterIdle": "Die Pille erscheint auch nach einer ruhigen Phase wieder. Nach etwa acht Minuten ohne Diktat konnte sie ausbleiben, obwohl das Diktat funktionierte.",

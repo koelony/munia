@@ -15,7 +15,7 @@ Where Your languages appear and what reads them. Back to [index](index.md).
   "Built-in presets"), so the row shows the preset at once. No sheet opens; **Edit** changes it.
 - The switch and the sheet save the language's settings at once, as in Translate. They are the
   same settings Translate uses for that language.
-- A note under the rows: when you dictate or ask, OraType picks the language you spoke from this
+- A note under the rows: when you dictate or ask, Munia picks the language you spoke from this
   list and follows its preset, with built-in models, your own server or an API key; the preset
   also applies when translating into the language.
 - While the user has never chosen (no saved list), the note offers to add the Mac's preferred
@@ -30,7 +30,7 @@ Where Your languages appear and what reads them. Back to [index](index.md).
   direct official match, as Browse would list it first: `en` → English, `zh-Hant-HK` →
   Cantonese (Hong Kong), `zh-Hant-TW` → Mandarin (Taiwan); `zh-Hans` and `ja` have none today.
   The file is stored like a download and the language's `library_preset` points to it.
-  Automatic updates stay off: OraType never goes online for a preset the user did not pick
+  Automatic updates stay off: Munia never goes online for a preset the user did not pick
   (only the app-update check runs on its own, per `CLAUDE.md`). At startup, an official preset
   older than the app's built-in copy moves to it, the way an automatic update would, and edited
   text is still never replaced.

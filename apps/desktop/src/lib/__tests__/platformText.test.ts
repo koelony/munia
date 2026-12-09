@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../../i18n'
 import { UI_LANGUAGES } from '../../i18n/languages'
-import { APP_NAME } from '../constants'
 import { WINDOWS_TEXT_KEYS, platformTextKey, tp } from '../platformText'
 
 const FORBIDDEN_WINDOWS_TERMS = [
@@ -78,24 +77,20 @@ describe('platformText & Windows copy across all 7 locales', () => {
         for (const forbidden of FORBIDDEN_WINDOWS_TERMS) {
           expect(value, `${lang}:${winKey} leaked ${forbidden}`).not.toMatch(forbidden)
         }
-        if (baseKey !== 'whatsNew.renamed') {
-          expect(value, `${lang}:${winKey} must not hardcode OraType`).not.toMatch(/oratype/i)
-        }
       }
     }
   })
 
-  it('renders Windows web-search strings with Munia and never leaks OraType in any locale', () => {
+  it('interpolates the app name in Windows web-search strings for all locales', () => {
     setPlatform('Win32')
-    expect(APP_NAME).toBe('Munia')
+    const appName = 'Example Desktop'
 
     for (const { value: lang } of UI_LANGUAGES) {
       const t = (key: string, options?: Record<string, unknown>) =>
-        i18n.t(key, { ...options, lng: lang })
+        i18n.t(key, { ...options, lng: lang, appName })
       for (const key of ['webSearch.builtinDetail', 'webSearch.setupBody', 'whatsNew.webSearch']) {
         const rendered = tp(t, key)
-        expect(rendered, `${lang}:${key} must render ${APP_NAME}`).toContain(APP_NAME)
-        expect(rendered, `${lang}:${key} must not leak OraType`).not.toMatch(/oratype/i)
+        expect(rendered, `${lang}:${key} must render ${appName}`).toContain(appName)
         expect(rendered, `${lang}:${key} must resolve {{appName}}`).not.toContain('{{appName}}')
       }
     }

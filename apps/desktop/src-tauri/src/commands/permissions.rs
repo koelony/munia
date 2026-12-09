@@ -142,7 +142,7 @@ mod mac {
         LAST_AUTOMATION_ANSWER.store(value, Ordering::Relaxed);
     }
 
-    /// Automation = permission to send Apple Events (AppleScript) to another app. OraType
+    /// Automation = permission to send Apple Events (AppleScript) to another app. Munia
     /// sends them to "System Events" to press ⌘V and to read the frontmost app. This check
     /// never shows a prompt.
     pub fn automation_status() -> PermissionStatus {
@@ -164,7 +164,7 @@ mod mac {
     }
 
     /// Runs a harmless AppleScript against System Events. The first time, macOS shows
-    /// "OraType wants to control System Events" and `osascript` waits for the answer.
+    /// "Munia wants to control System Events" and `osascript` waits for the answer.
     pub fn request_automation() -> PermissionStatus {
         let output = std::process::Command::new("/usr/bin/osascript")
             .args([

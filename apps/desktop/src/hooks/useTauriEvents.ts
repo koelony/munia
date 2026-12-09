@@ -1,4 +1,6 @@
 import { useEffect, useRef } from 'react'
+import { invoke } from '@tauri-apps/api/core'
+import { syncCapsuleSnapshot } from './capsuleSnapshot'
 import { listen } from '@tauri-apps/api/event'
 import { useTranslation } from 'react-i18next'
 import i18n from '../i18n'
@@ -117,7 +119,7 @@ export function useTauriEvents(windowLabel: 'main' | 'capsule' = 'main') {
     addListener<string>('stt:partial', setPartialTranscript)
     addListener<string>('stt:final', setFinalTranscript)
     addListener<string>('llm:chunk', appendPolishedChunk)
-    addListener<PipelineState>('pipeline:state', (state) => {
+    function applyPipelineState(state: PipelineState) {
       setPipelineState(state)
       if (state === 'preparing' || state === 'idle') {
         setRecordingDeadline(null)
@@ -144,7 +146,8 @@ export function useTauriEvents(windowLabel: 'main' | 'capsule' = 'main') {
       // Don't clear pipelineError on 'idle' — CapsuleError auto-resets after 2.5s.
       // Clearing there would swallow errors from failed start() calls that
       // transition Recording → Idle in rapid succession.
-    })
+    }
+    if (windowLabel === 'main') addListener<PipelineState>('pipeline:state', applyPipelineState)
     addListener<RecordingDeadlineSnapshot>('recording:deadline', setRecordingDeadline)
     addListener<RecordingDeadlineNotice>('recording:deadline-warning', (payload) => {
       toast(
@@ -163,7 +166,8 @@ export function useTauriEvents(windowLabel: 'main' | 'capsule' = 'main') {
         'info',
       )
     })
-    addListener<VoiceMode | null>('pipeline:voice_mode', setActiveVoiceMode)
+    if (windowLabel === 'main')
+      addListener<VoiceMode | null>('pipeline:voice_mode', setActiveVoiceMode)
     addListener<string | null>(ASK_SELECTION_PREVIEW_EVENT, (preview) =>
       useAppStore.getState().setAskSelectionPreview(preview ?? null),
     )
@@ -186,12 +190,18 @@ export function useTauriEvents(windowLabel: 'main' | 'capsule' = 'main') {
     if (windowLabel === 'capsule') {
       addListener<void>('capsule:dismiss_error', () => setPipelineError(null), 'capsule')
     }
-    addListener<CopyOffer | null>('pipeline:copy_offer', setCopyOffer)
-    if (windowLabel === 'capsule')
-      addListener<CopyOffer>('translation:selection_preview', setCopyOffer, windowLabel)
+    addListener<CopyOffer | null>('pipeline:copy_offer', (offer) => {
+      if (
+        windowLabel === 'main' ||
+        offer ||
+        useAppStore.getState().copyOffer?.selectionSession === undefined
+      ) {
+        setCopyOffer(offer)
+      }
+    })
     // Plan `typing-speed-and-nudge`: show the typing nudge in the pill.
     addListener<void>(TYPING_NUDGE_EVENT, () => useAppStore.getState().setTypingNudge(true))
-    addListener<PipelineErrorPayload>('pipeline:error', (payload) => {
+    function applyPipelineError(payload: PipelineErrorPayload) {
       const capsuleErrorKey = capsuleErrorKeyFromPayload(payload)
       if (capsuleErrorKey === 'stt_no_speech_detected') {
         // Plan `quiet-no-speech`: hearing no speech is not an error. The pill ends with the calm
@@ -209,7 +219,46 @@ export function useTauriEvents(windowLabel: 'main' | 'capsule' = 'main') {
       if (capsuleErrorKey === 'accessibility_required') {
         setAccessibilityTrusted(false)
       }
-    })
+    }
+    if (windowLabel === 'main')
+      addListener<PipelineErrorPayload>('pipeline:error', applyPipelineError)
+    if (windowLabel === 'capsule') {
+      let displayedError: number | null = null
+      unlisteners.push(
+        useAppStore.subscribe((current, before) => {
+          if (displayedError !== null && before.pipelineError && !current.pipelineError) {
+            void invoke('dismiss_snapshot_error', { revision: displayedError }).catch(() => {})
+            displayedError = null
+          }
+        }),
+      )
+      unlisteners.push(
+        syncCapsuleSnapshot((next, previous) => {
+          if (
+            next.state !== previous?.state ||
+            useAppStore.getState().pipelineState !== next.state
+          ) {
+            applyPipelineState(next.state)
+          }
+          if (next.voiceMode !== previous?.voiceMode) setActiveVoiceMode(next.voiceMode)
+          if (next.reviewRevision !== previous?.reviewRevision) {
+            if (next.review || useAppStore.getState().copyOffer?.selectionSession !== undefined) {
+              setCopyOffer(next.review)
+            }
+          }
+          if (next.errorRevision !== previous?.errorRevision) {
+            const hadError = displayedError !== null
+            displayedError = null
+            if (next.error !== null) {
+              applyPipelineError(next.error)
+              displayedError = next.errorRevision
+            } else if (hadError) {
+              setPipelineError(null)
+            }
+          }
+        }),
+      )
+    }
     addListener<{ code: string; details?: string }>('pipeline:warning', (payload) => {
       const message = t(`errors.${payload.code}`, { details: payload.details ?? '' })
       toast(message, 'info')

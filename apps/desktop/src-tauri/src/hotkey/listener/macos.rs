@@ -138,7 +138,7 @@ impl TapLogic {
         self.process_mac_event_during(event, false)
     }
 
-    /// [`Self::process_mac_event`] while OraType may be sending its own ⌘C or ⌘V
+    /// [`Self::process_mac_event`] while Munia may be sending its own ⌘C or ⌘V
     /// (`own_keystroke`, see [`super::OwnKeystroke`]). Then new key presses are not matched and reach
     /// the app untouched; releases still are, so no held key is left stuck.
     pub fn process_mac_event_during(
@@ -266,6 +266,7 @@ mod event_tap {
             user_info: *mut c_void,
         ) -> CfMachPortRef;
         fn CGEventTapEnable(tap: CfMachPortRef, enable: bool);
+        fn CGEventTapIsEnabled(tap: CfMachPortRef) -> bool;
         fn CGEventGetIntegerValueField(event: CgEventRef, field: CgEventField) -> i64;
         fn CGEventGetFlags(event: CgEventRef) -> CgEventFlags;
     }
@@ -373,7 +374,7 @@ mod event_tap {
             let thread_handles = Arc::clone(&handles);
             let (status_tx, status_rx) = mpsc::channel();
             thread::Builder::new()
-                .name("oratype-native-hotkey-mac".to_string())
+                .name("munia-native-hotkey-mac".to_string())
                 .spawn(move || {
                     run_event_tap_loop(logic, handler, keystrokes, thread_handles, status_tx)
                 })
@@ -516,6 +517,7 @@ mod event_tap {
 
         let kind = match event_type {
             TAP_DISABLED_BY_TIMEOUT | TAP_DISABLED_BY_USER_INPUT => {
+                let mut enabled = false;
                 if let Some(tap) = context
                     .handles
                     .tap
@@ -523,8 +525,17 @@ mod event_tap {
                     .unwrap_or_else(|e| e.into_inner())
                     .as_ref()
                 {
-                    unsafe { CGEventTapEnable(*tap, true) };
+                    unsafe {
+                        CGEventTapEnable(*tap, true);
+                        enabled = CGEventTapIsEnabled(*tap);
+                    }
                 }
+                crate::capsule_diagnostics::key_event(
+                    crate::capsule_diagnostics::KeyDiagnostic::TapReset {
+                        timeout: event_type == TAP_DISABLED_BY_TIMEOUT,
+                        enabled,
+                    },
+                );
                 let output = context
                     .logic
                     .lock()
@@ -556,7 +567,7 @@ mod event_tap {
             .unwrap_or_else(|e| e.into_inner())
             .process_mac_event_during(mac_event, own_keystroke_in_flight());
         let swallow = output.swallow;
-        // Plan `typing-speed-and-nudge`: count the keystroke (never which key), unless OraType
+        // Plan `typing-speed-and-nudge`: count the keystroke (never which key), unless Munia
         // posted the event itself (Type-directly output).
         if output.typed {
             if let Some(observer) = context.keystrokes.as_ref() {

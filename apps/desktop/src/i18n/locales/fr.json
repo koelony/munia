@@ -1167,6 +1167,8 @@
     "failed": "Impossible de commencer l’enregistrement du raccourci : {{error}}"
   },
   "whatsNew": {
+    "macPermissionMigration": "Après la mise à jour sur Mac, Munia démarre avec un nouveau profil. Pour conserver vos réglages, votre dictionnaire, vos préréglages et vos clés API, quittez Munia et lancez le script de migration facultatif. Autorisez de nouveau l’Accessibilité et le Microphone dans Réglages Système.",
+    "migrationGuide": "Instructions de migration",
     "hkCantoneseModel": "La reconnaissance vocale intégrée pour le cantonais est maintenant Qwen3-ASR-1.7B-HK-Cantonese, le fine-tuning de Qwen3-ASR fait par l'équipe d'{{appName}} pour le cantonais de Hong Kong : il écrit les caractères de Hong Kong et garde les mots anglais que vous y mêlez. C'est le modèle suggéré pour toute liste de langues avec le cantonais. Si vous aviez configuré Qwen3-ASR, les Réglages affichent Mettre à jour (1,8 Go) ; d'ici là, vos fichiers continuent de fonctionner.",
     "dictionaryToSpeech": "Votre dictionnaire parvient maintenant aussi à la reconnaissance vocale (intégrée et serveurs compatibles OpenAI) : noms et termes sont écrits à votre façon avant même la mise en forme.",
     "textBeforeCursor": "Utiliser le texte avant le curseur (Réglages → IA → Avancé, désactivé par défaut) : la dictée envoie à l'IA jusqu'à environ 300 caractères avant le curseur, pour que la dictée continue la phrase déjà là, avec les bonnes majuscules et la bonne ponctuation. Jamais depuis un champ de mot de passe.",
@@ -1182,10 +1184,10 @@
     "hkConversion": "La dictée en chinois de Hong Kong utilise yaocc (issu d’anotheropencc) et les dictionnaires OpenCC pour choisir les caractères traditionnels selon le contexte et préserver les graphies traditionnelles existantes.",
     "permissionsGuide": "Le guide des autorisations explique les accès nécessaires à chaque fonction sur Mac et Windows et comment les révoquer.",
     "selectionReview": "Vérifiez les modifications et traductions avant de remplacer le texte sélectionné.",
-    "renamedToMunia": "OraType s’appelle désormais Munia. La mise à jour conserve vos réglages, vos modèles téléchargés et votre dictionnaire.",
+    "renamedToMunia": "L’application a changé de nom et d’identifiant.",
     "fastLanguageSwitchingWindows": "Changement de langue rapide (Réglages → IA → IA intégrée, activé par défaut) : chacune de vos langues reste prête, et passer de l’une à l’autre prend environ une seconde au lieu de 15 au maximum. Environ 1 à 2 Go de mémoire en plus par langue supplémentaire ; désactivez-le sur un PC à court de mémoire.",
-    "renamed": "Typelite s’appelle désormais OraType. Vos réglages, modèles et dictionnaire sont conservés. Accordez encore une fois l’Accessibilité et le Micro (Réglages Système → Confidentialité et sécurité), et si macOS demande d’autoriser OraType à utiliser « Typelite » dans votre trousseau, choisissez Toujours autoriser : ce sont vos clés API enregistrées.",
-    "renamedWindows": "Typelite s’appelle désormais OraType. Vos réglages, modèles, dictionnaire et clés API enregistrées dans le Gestionnaire d’informations d’identification Windows sont conservés.",
+    "renamed": "L’application a changé de nom et d’identifiant.",
+    "renamedWindows": "L’application a changé de nom et d’identifiant.",
     "handsFree": "Mode mains libres : dites « Hey Sam », marquez une pause, puis parlez, sans raccourci. Vos mots sont tapés dans l’app ; dites « ask … » pour poser une question. Terminez par « Thanks, Sam » ou une pause de 3 secondes. Activez-le dans Réglages → Général → Mains libres ; un petit modèle (60 Mo) écoute sur votre Mac, donc rien n’est envoyé avant la phrase d’activation.",
     "handsFreeWindows": "Mode mains libres : dites « Hey Sam », marquez une pause, puis parlez, sans raccourci. Vos mots sont tapés dans l’app ; dites « ask … » pour poser une question. Terminez par « Thanks, Sam » ou une pause de 3 secondes. Activez-le dans Réglages → Général → Mains libres ; un petit modèle (60 Mo) écoute sur ce PC, donc rien n’est envoyé avant la phrase d’activation.",
     "pillAfterIdle": "La pilule réapparaît après un moment d’inactivité. Après environ huit minutes sans dictée, elle pouvait ne plus s’afficher alors que la dictée fonctionnait.",

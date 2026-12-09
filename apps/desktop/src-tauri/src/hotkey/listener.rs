@@ -12,7 +12,7 @@
 //!
 //! The platform listeners call the matcher and capture logic.
 //!
-//! OraType's own ⌘C (reading a highlight) and ⌘V (pasting) go through System Events, so the
+//! Munia's own ⌘C (reading a highlight) and ⌘V (pasting) go through System Events, so the
 //! tap sees them like the user's keys. [`OwnKeystroke`] marks them, and while one is sent the
 //! tap matches only key releases (plan `own-keystrokes`).
 #![cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
@@ -145,18 +145,18 @@ impl NativeChord {
     }
 }
 
-/// How long after one of OraType's own keystrokes the tap still ignores key presses. The
+/// How long after one of Munia's own keystrokes the tap still ignores key presses. The
 /// keystroke's events reach the tap a little after the call that sent them returns.
 const OWN_KEYSTROKE_TAIL: Duration = Duration::from_millis(250);
 
 /// Keystrokes being sent now, and when the last one ended.
 static OWN_KEYSTROKES: Mutex<(usize, Option<Instant>)> = Mutex::new((0, None));
 
-/// Plan `own-keystrokes`: marks a keystroke OraType sends itself (the ⌘C that reads a
+/// Plan `own-keystrokes`: marks a keystroke Munia sends itself (the ⌘C that reads a
 /// highlight, the ⌘V that pastes) for as long as this value lives.
 ///
 /// System Events posts these keys like a keyboard would, so the tap sees the Command key go
-/// down. A shortcut on a bare modifier (Dictate on Left Command) then fired on OraType's own
+/// down. A shortcut on a bare modifier (Dictate on Left Command) then fired on Munia's own
 /// ⌘C: while Ask was starting, that "Dictate" press stopped Ask before it recorded anything.
 /// While a keystroke is marked, and for [`OWN_KEYSTROKE_TAIL`] after, the tap matches only key
 /// releases ([`TapLogic::process_mac_event_during`]).
@@ -177,7 +177,7 @@ impl Drop for OwnKeystroke {
     }
 }
 
-/// Whether one of OraType's own keystrokes is being sent, or was a moment ago.
+/// Whether one of Munia's own keystrokes is being sent, or was a moment ago.
 pub fn own_keystroke_in_flight() -> bool {
     let (sending, until) = *OWN_KEYSTROKES.lock().unwrap_or_else(|e| e.into_inner());
     sending > 0 || until.is_some_and(|until| Instant::now() < until)
@@ -1899,7 +1899,7 @@ mod tests {
 
     #[test]
     fn own_copy_keystroke_does_not_fire_a_bare_command_shortcut() {
-        // Plan `own-keystrokes`: Dictate on bare Left Command, and OraType sends ⌘C through
+        // Plan `own-keystrokes`: Dictate on bare Left Command, and Munia sends ⌘C through
         // System Events: Command down, C down and up, Command up.
         let mut logic = TapLogic::Hotkeys(Box::new(ChordMatcher::new(vec![binding(
             HotkeyRole::Dictation,
@@ -1932,7 +1932,7 @@ mod tests {
 
     #[test]
     fn a_release_during_an_own_keystroke_still_counts() {
-        // The user lets go of End (hold to talk) while OraType sends ⌘C: the release is not
+        // The user lets go of End (hold to talk) while Munia sends ⌘C: the release is not
         // lost.
         let mut logic = TapLogic::Hotkeys(Box::new(ChordMatcher::new(vec![binding(
             HotkeyRole::Dictation,
@@ -2369,7 +2369,7 @@ mod tests {
     fn gated_shortcuts_fire_nothing_and_pass_through() {
         let (mut matcher, _gate, _active) = gated_matcher();
         // End alone, End + Right Control, End + Right Shift: nothing fires and nothing is
-        // swallowed, so End moves the cursor in the focused app as if OraType were not there.
+        // swallowed, so End moves the cursor in the focused app as if Munia were not there.
         let (events, swallows) = run(
             &mut matcher,
             &[

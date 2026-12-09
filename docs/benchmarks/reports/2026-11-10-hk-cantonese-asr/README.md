@@ -1,10 +1,12 @@
 # Qwen3-ASR-1.7B-HK-Cantonese as the built-in speech model
 
-OraType's built-in Qwen3-ASR (the model suggested for any language list with Cantonese) was the
-stock Qwen3-ASR 1.7B, Q4_K_M. This report measures the OraType team's fine-tune for Hong Kong
+> These results were measured on the original speech clips and vocabulary. The active dataset now replaces product-name examples with neutral terms and new synthetic audio where the spoken text changed. The numbers here have not been recalculated.
+
+The app's built-in Qwen3-ASR (the model suggested for any language list with Cantonese) was the
+stock Qwen3-ASR 1.7B, Q4_K_M. This report measures the project team's fine-tune for Hong Kong
 Cantonese with English mixed in,
 [`joe2643/Qwen3-ASR-1.7B-Cantonese-HK-GGUF`](https://huggingface.co/joe2643/Qwen3-ASR-1.7B-Cantonese-HK-GGUF)
-(Apache-2.0), in each of its files, and picks the one OraType downloads (plan
+(Apache-2.0), in each of its files, and picks the one the app downloads (plan
 [`hk-cantonese-asr`](../../../plans/2026-11-10-hk-cantonese-asr/index.md)).
 
 ## Provenance
@@ -14,7 +16,7 @@ Cantonese with English mixed in,
   `--ctx-size 12288 --parallel 1 --mmproj …`.
 - Files:
   - stock: `mradermacher/Qwen3-ASR-1.7B-GGUF` at 664b960, `Qwen3-ASR-1.7B.Q4_K_M.gguf` with its
-    Q8_0 projector (OraType 1.2.1);
+    Q8_0 projector (app version 1.2.1);
   - fine-tune version 1: revision 1afe540, Q4_K_M and Q8_0 (Q6_K made here from the Q8_0);
   - version 2: revision 74e1290, Q4_K_M and Q8_0 (Q6_K made here), then revision c2b90a4 with
     the published Q6_K. Every fine-tune file uses the fine-tune's own Q8_0 projector.
@@ -57,7 +59,7 @@ In round 2, the same alternation gave Q4_K_M about the stock speed, Q6_K +8–18
 
 ## What the fine-tune does differently
 
-- It writes Hong Kong Traditional characters itself, so OraType no longer has to convert a
+- It writes Hong Kong Traditional characters itself, so the app no longer has to convert a
   Cantonese transcript. A transcript that is already mostly Traditional is no longer converted
   again: the conversion turned 涌 (鰂魚涌) into 湧.
 - It usually leaves out the final 。 of a Cantonese sentence (4 of 14). Polish adds the
@@ -65,7 +67,7 @@ In round 2, the same alternation gave Q4_K_M about the stock speed, Q6_K +8–18
 - On one Mandarin clip it wrote Cantonese words: 請喺呢度簽名或者輸入你嘅名字 for
   请在这里签名或者输入你的名字. The model was trained and evaluated on Cantonese and
   Cantonese–English speech only.
-- The remaining failures are the same names and terms the stock model misses (Niamh, OraType,
+- The remaining failures are the same names and terms the stock model misses (Niamh, a project-specific term,
   葉梓聰, Grafana, Kubernetes).
 
 ## Reproduce

@@ -8,7 +8,12 @@ import {
 } from '../stores/appStore'
 import { NAME_MAX_WIDTH, useTranslatePill } from '../components/Capsule/translatePill'
 import { WAVEFORM_BARS } from '../lib/waveform'
-import { setCapsuleFrame, setOverlayVisible } from '../lib/tauri'
+import {
+  reportCapsuleVisibility,
+  reportCapsuleShowFailure,
+  setCapsuleFrame,
+  setOverlayVisible,
+} from '../lib/tauri'
 
 export interface CapsuleSize {
   width: number
@@ -245,6 +250,18 @@ export function getCapsuleState(
   if (copyPill && pipelineState === 'idle') return 'copy'
   if (typingNudge && pipelineState === 'idle') return 'nudge'
   return pipelineState
+}
+
+export async function showCapsuleWindow(
+  win: { show(): Promise<void>; isVisible(): Promise<boolean> },
+  onWindows: boolean,
+) {
+  if (onWindows) {
+    await setOverlayVisible('capsule', true).catch(() => win.show())
+  } else {
+    await win.show()
+  }
+  if (!(await win.isVisible())) throw new Error('Capsule still hidden')
 }
 
 export function getCapsuleFocusable(): boolean {
@@ -694,6 +711,7 @@ export function useCapsuleResize(
           await win.hide().catch(() => {})
         }
         visible.current = false
+        void reportCapsuleVisibility(false).catch(() => {})
         await applySize(windowWidth, windowHeight)
         return
       }
@@ -715,19 +733,33 @@ export function useCapsuleResize(
         setContextMenuReady(true)
       }
 
-      if (onWindows) {
-        await setOverlayVisible('capsule', true).catch(async () => {
-          await win.show().catch(() => {})
-        })
-      } else {
-        await win.show().catch(() => {})
+      let reportedFailure = false
+      while (generation.current === myGeneration) {
+        try {
+          await showCapsuleWindow(win, onWindows)
+          visible.current = true
+          void reportCapsuleVisibility(true).catch(() => {})
+          break
+        } catch {
+          visible.current = false
+          if (!reportedFailure) {
+            reportedFailure = true
+            void reportCapsuleVisibility(true).catch(() => {})
+            void reportCapsuleShowFailure().catch(() => {})
+          }
+          if (!(await pause(1000))) return
+        }
       }
-      visible.current = true
-      framedReview.current = reviewing && reviewArea !== null
+      if (generation.current === myGeneration)
+        framedReview.current = reviewing && reviewArea !== null
     }
 
     // Serialize window updates; overlapping async resizes interleave setSize/setPosition.
     queue.current = queue.current.then(run).catch(() => {})
+    return () => {
+      generation.current++
+      wake.current()
+    }
   }, [
     pipelineState,
     capsuleExpanded,
@@ -793,6 +825,7 @@ export function useCapsuleResize(
       await getCurrentWindow()
         .setPosition(new LogicalPosition(origin.x, origin.y))
         .catch(() => {})
+      void reportCapsuleVisibility(true).catch(() => {})
       if (fade) {
         await fadeTo(element, 1)
         element.style.transition = ''

@@ -6,6 +6,7 @@ import {
   type CopyOffer,
   type PipelineState,
 } from '../../stores/appStore'
+import { isMacPlatform } from '../../lib/accessibility'
 import { useRecording } from '../../hooks/useRecording'
 import {
   CAPSULE_WINDOW_PADDING,
@@ -284,7 +285,9 @@ export function Capsule() {
   // so it slides away as it was instead of shrinking to the idle dot.
   const errorVisible = visible && liveState === 'error'
   useEffect(() => {
-    if (isWindowsPlatform()) void setCapsuleErrorVisible(errorVisible).catch(console.error)
+    if (isWindowsPlatform() || isMacPlatform()) {
+      void setCapsuleErrorVisible(errorVisible).catch(console.error)
+    }
   }, [errorVisible])
 
   const shown = useRef<ShownPill>({
@@ -356,7 +359,8 @@ export function Capsule() {
   useEffect(() => {
     const offer = useAppStore.getState().copyOffer
     if (pipelineState === 'idle' || !offer) return
-    if (pipelineState === 'outputting' && offer.selectionSession !== undefined) return
+    // Rust owns selection review lifetime, including dismissal at the start of a run.
+    if (offer.selectionSession !== undefined) return
     setCopyOffer(null)
     dismissCopyOffer().catch(() => {})
   }, [pipelineState, setCopyOffer])

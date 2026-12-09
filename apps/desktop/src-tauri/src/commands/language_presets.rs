@@ -413,7 +413,7 @@ pub async fn run_auto_update(app: &tauri::AppHandle) {
 // ─── Built-in presets (plan `languages-in-general`) ───
 
 /// Gives every chosen language (Your languages, then Translate's) that has no settings yet its
-/// official built-in preset, stored like a download. Automatic updates stay off: OraType does not
+/// official built-in preset, stored like a download. Automatic updates stay off: Munia does not
 /// go online for a preset the user did not pick, and newer built-in versions come with app
 /// updates ([`bundled_preset_updates`]). A language with settings (another preset, its own text, switched off, its own
 /// hints) is never touched, and one given its preset before is not given it again, so a language

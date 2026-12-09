@@ -600,7 +600,7 @@ async fn take_text_before_cursor(
 /// One polish request per language with its own slot; with one slot, for the first language the
 /// router can recognise, or the plain instructions (no language part) when it can recognise none,
 /// which is what every dictation then gets. Each is built like a plain dictation in an app
-/// OraType does not know, asking for one token.
+/// Munia does not know, asking for one token.
 /// The app's own part comes near the end of the instructions, where the server keeps a
 /// checkpoint, so a dictation in any app still finds the rest read.
 pub(crate) fn warm_up_requests(
@@ -1625,7 +1625,7 @@ impl PipelineHandle {
                 Option::<crate::voice_intent::VoiceMode>::None,
             );
         }
-        let _ = self.app_handle.emit("pipeline:state", new_state);
+        let _ = crate::capsule_state::publish_state(&self.app_handle, new_state);
 
         // Update tray tooltip + menu to reflect pipeline state
         if let Some(tray_handle) = self.app_handle.try_state::<crate::TrayHandle>() {
@@ -1822,7 +1822,7 @@ impl PipelineHandle {
             tracing::info!("Not starting {feature:?}: {}", user_error.code);
             self.state
                 .store(PipelineState::Idle.as_u8(), Ordering::SeqCst);
-            let _ = self.app_handle.emit("pipeline:error", user_error);
+            let _ = crate::capsule_state::publish_error(&self.app_handle, user_error);
             return Ok(());
         }
         let loaded_config = crate::readiness::without_unready_ai(loaded_config);
@@ -1938,8 +1938,8 @@ impl PipelineHandle {
                 Ok(secret) => secret,
                 Err(error) => {
                     tracing::warn!("Failed to read STT credential: {error}");
-                    let _ = self.app_handle.emit(
-                        "pipeline:error",
+                    let _ = crate::capsule_state::publish_error(
+                        &self.app_handle,
                         "Failed to read STT credential from the system vault.",
                     );
                     *self
@@ -1977,7 +1977,7 @@ impl PipelineHandle {
             match stt::provider_for_preset(speech_preset, Some(self.shared_client.clone())) {
                 Ok(provider) => provider,
                 Err(e) => {
-                    let _ = self.app_handle.emit("pipeline:error", e);
+                    let _ = crate::capsule_state::publish_error(&self.app_handle, e);
                     *self
                         .preloaded_config
                         .lock()
@@ -2033,9 +2033,10 @@ impl PipelineHandle {
             Ok(result) => result,
             Err(e) => {
                 tracing::error!("Audio capture failed: {}", e);
-                let _ = self
-                    .app_handle
-                    .emit("pipeline:error", format!("Audio capture failed: {e}"));
+                let _ = crate::capsule_state::publish_error(
+                    &self.app_handle,
+                    format!("Audio capture failed: {e}"),
+                );
                 *self
                     .preloaded_config
                     .lock()
@@ -2086,7 +2087,7 @@ impl PipelineHandle {
                 };
                 tracing::error!("Recording startup failed: {}", message);
                 handle.stop();
-                let _ = self.app_handle.emit("pipeline:error", message);
+                let _ = crate::capsule_state::publish_error(&self.app_handle, message);
                 *self
                     .preloaded_config
                     .lock()
@@ -2204,7 +2205,7 @@ impl PipelineHandle {
                 .app_handle
                 .emit_to("main", "onboarding:translation_started", session_id);
         }
-        let _ = self.app_handle.emit("pipeline:voice_mode", voice_mode);
+        let _ = crate::capsule_state::publish_voice_mode(&self.app_handle, voice_mode);
         let _ = self
             .app_handle
             .emit("recording:deadline", recording_deadline.event);
@@ -2274,7 +2275,7 @@ impl PipelineHandle {
                                         stt_control.id,
                                         &error,
                                     ) {
-                                        let _ = app_handle.emit("pipeline:error", user_error);
+                                        let _ = crate::capsule_state::publish_error(&app_handle, user_error);
                                     }
                                     break;
                                 }
@@ -2323,7 +2324,7 @@ impl PipelineHandle {
                                             let user_error = e.to_user_error();
                                             *stt_error_ref.lock().unwrap_or_else(|e| e.into_inner()) =
                                                 Some((stt_control.id, user_error.clone()));
-                                            let _ = app_handle.emit("pipeline:error", user_error);
+                                            let _ = crate::capsule_state::publish_error(&app_handle, user_error);
                                         }
                                     }
                                     None => {}
@@ -2368,7 +2369,7 @@ impl PipelineHandle {
                                         crate::error::AppError::Config(message.clone()).to_user_error();
                                     *stt_error_ref.lock().unwrap_or_else(|e| e.into_inner()) =
                                         Some((stt_control.id, user_error.clone()));
-                                    let _ = app_handle.emit("pipeline:error", user_error);
+                                    let _ = crate::capsule_state::publish_error(&app_handle, user_error);
                                 }
                                 // Break out of the loop — STT has failed, no point
                                 // continuing. Without break, the loop keeps running
@@ -2385,7 +2386,7 @@ impl PipelineHandle {
                                     let user_error = e.to_user_error();
                                     *stt_error_ref.lock().unwrap_or_else(|e| e.into_inner()) =
                                         Some((stt_control.id, user_error.clone()));
-                                    let _ = app_handle.emit("pipeline:error", user_error);
+                                    let _ = crate::capsule_state::publish_error(&app_handle, user_error);
                                 }
                                 break;
                             }
@@ -2472,9 +2473,7 @@ impl PipelineHandle {
             return Ok(());
         }
         self.active_deadline_session_id.store(0, Ordering::SeqCst);
-        let _ = self
-            .app_handle
-            .emit("pipeline:state", PipelineState::Transcribing);
+        let _ = crate::capsule_state::publish_state(&self.app_handle, PipelineState::Transcribing);
         let finalized_translation_target = self
             .active_translation_operation
             .lock()
@@ -2833,7 +2832,7 @@ impl PipelineHandle {
                 ))
                 .to_user_error();
                 let code = user_error.code.clone();
-                let _ = self.app_handle.emit("pipeline:error", user_error);
+                let _ = crate::capsule_state::publish_error(&self.app_handle, user_error);
                 self.set_state(PipelineState::Idle);
                 return Ok(SttWait::Failed(code));
             }
@@ -2868,9 +2867,7 @@ impl PipelineHandle {
         let wait = stt_wait_for_transcript(&raw_text, allow_no_speech);
         if matches!(wait, SttWait::Failed(_)) {
             tracing::info!("No speech: nothing is pasted and the AI is not called");
-            let _ = self
-                .app_handle
-                .emit("pipeline:error", no_speech_user_error());
+            let _ = crate::capsule_state::publish_error(&self.app_handle, no_speech_user_error());
             self.set_state(PipelineState::Idle);
         }
         Ok(wait)
@@ -2900,8 +2897,8 @@ impl PipelineHandle {
             crate::voice_intent::plan_voice_provider_work(voice_mode, raw_text, &voice_intent);
         let Some(provider_text) = provider_plan.provider_input.as_deref() else {
             let message = "Search must bypass the language model and use the safe search executor.";
-            let _ = self.app_handle.emit(
-                "pipeline:error",
+            let _ = crate::capsule_state::publish_error(
+                &self.app_handle,
                 crate::error::UserError {
                     code: "voice_route_failed".to_string(),
                     details: Some(message.to_string()),
@@ -2968,8 +2965,8 @@ impl PipelineHandle {
                     crate::commands::ask::show_error_window(&self.app_handle, message.to_string())
                 {
                     tracing::warn!("Failed to show selected-text no-LLM Ask error window: {error}");
-                    let _ = self.app_handle.emit(
-                        "pipeline:error",
+                    let _ = crate::capsule_state::publish_error(
+                        &self.app_handle,
                         crate::error::UserError {
                             code: "llm_failed".to_string(),
                             details: Some(message.to_string()),
@@ -3002,7 +2999,7 @@ impl PipelineHandle {
                 tracing::error!("Output failed: {}", e);
                 let user_error = output_user_error(&e);
                 let code = user_error.code.clone();
-                let _ = self.app_handle.emit("pipeline:error", user_error);
+                let _ = crate::capsule_state::publish_error(&self.app_handle, user_error);
                 return outcome.with_error_code(code);
             }
             return outcome;
@@ -3524,9 +3521,10 @@ impl PipelineHandle {
                 if let Some(report) = streaming_report.as_ref() {
                     if report.has_inserted_text() {
                         tracing::error!("LLM polish failed after partial streaming insert: {}", e);
-                        let _ = self
-                            .app_handle
-                            .emit("pipeline:error", llm_polish_user_error(&e));
+                        let _ = crate::capsule_state::publish_error(
+                            &self.app_handle,
+                            llm_polish_user_error(&e),
+                        );
                         let mut partial_report = report.clone();
                         partial_report.failed = true;
                         partial_report.error_message = Some(format!("LLM polish failed: {}", e));
@@ -3562,9 +3560,10 @@ impl PipelineHandle {
                 }
                 tracing::error!("LLM polish failed: {}", e);
 
-                let _ = self
-                    .app_handle
-                    .emit("pipeline:error", llm_polish_user_error(&e));
+                let _ = crate::capsule_state::publish_error(
+                    &self.app_handle,
+                    llm_polish_user_error(&e),
+                );
                 if remote_models && !plain_dictation && !provider_text.trim().is_empty() {
                     self.hold_for_copy_pill(
                         provider_text,
@@ -3594,9 +3593,10 @@ impl PipelineHandle {
                     .await
                 {
                     tracing::error!("Output failed: {}", e);
-                    let _ = self
-                        .app_handle
-                        .emit("pipeline:error", output_user_error(&e));
+                    let _ = crate::capsule_state::publish_error(
+                        &self.app_handle,
+                        output_user_error(&e),
+                    );
                 }
                 PolishTextOutcome::with_output_status(
                     provider_text.to_string(),
@@ -3875,9 +3875,10 @@ impl PipelineHandle {
             Err(error) => {
                 tracing::error!("Failed to copy streaming recovery text to clipboard: {error}");
                 let error = anyhow::anyhow!(error);
-                let _ = self
-                    .app_handle
-                    .emit("pipeline:error", output_user_error(&error));
+                let _ = crate::capsule_state::publish_error(
+                    &self.app_handle,
+                    output_user_error(&error),
+                );
             }
         }
     }
@@ -4059,11 +4060,11 @@ impl PipelineHandle {
 
     /// Closes the Copy pill (Escape, the countdown, or a new run). Returns true when it was up.
     pub fn dismiss_copy_offer(&self) -> bool {
-        let selection = self
+        let mut slot = self
             .selection_preview
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take();
+            .unwrap_or_else(|e| e.into_inner());
+        let selection = slot.take();
         let had_selection = selection.is_some();
         if let Some(p) =
             selection.filter(|p| p.tutorial && p.status != SelectionReviewStatus::Applied)
@@ -4072,12 +4073,13 @@ impl PipelineHandle {
                 .app_handle
                 .emit_to("main", p.tutorial_cancelled_event(), p.id);
         }
-        let was_up = self.copy_offer.clear() || had_selection;
+        // Apply temporarily takes the slot while it checks the target. Escape or a
+        // new run must still retire its visible review during that interval.
+        let was_up = self.copy_offer.clear()
+            || had_selection
+            || crate::capsule_state::has_review(&self.app_handle);
         if was_up {
-            let _ = self.app_handle.emit(
-                crate::copy_pill::COPY_OFFER_EVENT,
-                Option::<crate::copy_pill::CopyOffer>::None,
-            );
+            let _ = crate::capsule_state::publish_review(&self.app_handle, None);
         }
         was_up
     }
@@ -4093,10 +4095,7 @@ impl PipelineHandle {
                     self.app_handle
                         .emit_to("main", preview.tutorial_cancelled_event(), preview.id);
             }
-            let _ = self.app_handle.emit(
-                crate::copy_pill::COPY_OFFER_EVENT,
-                Option::<crate::copy_pill::CopyOffer>::None,
-            );
+            let _ = crate::capsule_state::publish_review(&self.app_handle, None);
         }
     }
 
@@ -4122,9 +4121,7 @@ impl PipelineHandle {
         if tutorial {
             let _ = self.app_handle.emit_to("main", ready_event, id);
         }
-        let _ = self
-            .app_handle
-            .emit_to("capsule", "translation:selection_preview", offer);
+        let _ = crate::capsule_state::publish_review(&self.app_handle, Some(offer));
     }
 
     pub async fn resolve_translation_preview(
@@ -4154,10 +4151,7 @@ impl PipelineHandle {
             };
             self.stage_applied_review(preview);
         } else {
-            let _ = self.app_handle.emit(
-                crate::copy_pill::COPY_OFFER_EVENT,
-                Option::<crate::copy_pill::CopyOffer>::None,
-            );
+            let _ = crate::capsule_state::publish_review(&self.app_handle, None);
             if preview.tutorial && preview.status != SelectionReviewStatus::Applied {
                 let _ = self
                     .app_handle
@@ -4178,9 +4172,7 @@ impl PipelineHandle {
         let offer = (preview.status == SelectionReviewStatus::Applied).then(|| preview.offer());
         *slot = Some(preview);
         if let Some(offer) = offer {
-            let _ = self
-                .app_handle
-                .emit_to("capsule", "translation:selection_preview", offer);
+            let _ = crate::capsule_state::publish_review(&self.app_handle, Some(offer));
         }
     }
 
@@ -4198,10 +4190,7 @@ impl PipelineHandle {
                 preview.status = SelectionReviewStatus::Applied;
                 self.stage_applied_review(preview);
             } else {
-                let _ = self.app_handle.emit(
-                    crate::copy_pill::COPY_OFFER_EVENT,
-                    Option::<crate::copy_pill::CopyOffer>::None,
-                );
+                let _ = crate::capsule_state::publish_review(&self.app_handle, None);
             }
         }
     }
@@ -5393,7 +5382,7 @@ mod tests {
         let (mut config, store) = config_with_cantonese_preset();
         config.your_languages = Some(vec!["zh-Hant-HK".to_string(), "en".to_string()]);
         with_hint(&mut config, "en", "meeting");
-        let words = vec!["OraType".to_string()];
+        let words = vec!["Seabryn".to_string()];
         let requests = warm_up_requests(&config, Some(&store), &words, &[]);
         assert_eq!(requests.len(), 2);
         for (index, (slot, request)) in requests.iter().enumerate() {

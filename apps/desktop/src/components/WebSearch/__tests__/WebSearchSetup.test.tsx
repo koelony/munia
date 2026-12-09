@@ -91,7 +91,7 @@ describe('WebSearchSetup (plan `searxng-setup`)', () => {
     expect(installBuiltinSearch).not.toHaveBeenCalled()
   })
 
-  it('renders Windows web-search copy with Munia and never leaks OraType', async () => {
+  it('renders Windows web-search copy with the current app name', async () => {
     const originalPlatformDescriptor = Object.getOwnPropertyDescriptor(window.navigator, 'platform')
     Object.defineProperty(window.navigator, 'platform', {
       value: 'Win32',
@@ -105,7 +105,6 @@ describe('WebSearchSetup (plan `searxng-setup`)', () => {
       expect(await screen.findByText('Set up SearXNG on this PC')).toBeInTheDocument()
       expect(screen.getByText(/Munia downloads SearXNG/)).toHaveTextContent(/while Munia is open\./)
       const rootText = screen.getByTestId('web-search-setup').textContent ?? ''
-      expect(rootText).not.toMatch(/OraType/i)
       expect(rootText).not.toContain('{{appName}}')
     } finally {
       if (originalPlatformDescriptor) {

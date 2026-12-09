@@ -86,32 +86,27 @@ MIT. Keep the required copyright and permission notices in `LICENSE` and
 
 - Run the [offline gate](CONTRIBUTING.md#the-offline-gate) from the repository root.
 - End-to-end against real servers: `bash apps/desktop/scripts/e2e.sh` (whisper.cpp + an OpenAI-compatible
-  chat server; set `ORATYPE_E2E_AI_URL` etc., see `apps/desktop/src-tauri/tests/e2e_services.rs`). Speech
+  chat server; set `MUNIA_E2E_AI_URL` etc., see `apps/desktop/src-tauri/tests/e2e_services.rs`). Speech
   audio is synthesised with macOS `say`. Built-in AI: `npm --prefix apps/desktop run build:llama-server`, then
-  set `ORATYPE_E2E_LLAMA_MODEL` to a Qwen3 GGUF file.
+  set `MUNIA_E2E_LLAMA_MODEL` to a Qwen3 GGUF file.
 - Polish and speech quality per language (plan `language-evals`): `npm --prefix apps/desktop run eval -- polish
   --llama-model <gguf>` and `npm --prefix apps/desktop run eval -- speech --whisper-model <bin>` run the dataset in
   `evals/` through the app's code and compare with `evals/baselines/`. Before adding cases or
   changing the polish prompt, follow `evals/AGENTS.md` (never tune on holdout, never copy case
   text into the prompt).
-- The app logs to `~/Library/Logs/OraType/oratype.log` (timings, sizes, errors; never dictated
+- The app logs to `~/Library/Logs/Munia/munia.log` (timings, sizes, errors; never dictated
   text). Each speech request logs endpoint, status and duration; `[Pipeline Timing]` lines give
   the per-step breakdown. Ask the user for this file when debugging a report.
-- Drive a dictation without the keyboard: `/Applications/Munia.app/Contents/MacOS/oratype
+- Drive a dictation without the keyboard: `/Applications/Munia.app/Contents/MacOS/munia
   toggle` starts, a second call stops. The result is pasted into the frontmost app, so open an
   empty TextEdit document first. Until onboarding is finished the command does nothing
   (plan `onboarding-shortcut-gate`); the log shows it at debug level.
 
 ## Lessons learned (do not relearn these)
 
-- Typelite was renamed OraType in 1.2.0, bundle identifier included (plan `rename-oratype`), and
-  later renamed Munia while preserving the `dev.oratype.mac` bundle identifier, `oratype.db`,
-  the `OraType` keychain service, and `~/Library/Logs/OraType/oratype.log`. `rename_migration.rs`
-  moves `dev.typelite.mac`'s folders and database on the first launch, renames legacy
-  `Typelite.app` and `OraType.app` bundles to `Munia.app`, and clears stale `Typelite.plist` and
-  `OraType.plist` login items; keys move on first use from the keychain service "Typelite"; files
-  exported by Typelite still import. Keep these legacy names where they are, and never create a new
-  GitHub repository called `typelite` (it would break the redirects to `oratype`).
+- Plan [rename-to-munia](docs/plans/2026-12-09-rename-to-munia/index.md) migrates both
+  former Mac profiles to the current bundle identifier. Keep the migration's input aliases,
+  former release redirects and updater key. Test migrations with synthetic profiles and keys.
 
 - CoreAudio can keep an input stream's callback alive after the stream is dropped. Never rely on
   that drop to close a channel; close it explicitly (see `audio/capture.rs`).
@@ -166,7 +161,7 @@ MIT. Keep the required copyright and permission notices in `LICENSE` and
   so after a quiet spell runs still pasted but no pill appeared. Both windows set
   `"backgroundThrottling": "disabled"` in `tauri.conf.json` (WebKit's `inactiveSchedulingPolicy`
   none, macOS 14+). The system log shows a suspension: `/usr/bin/log show --predicate 'process ==
-  "oratype" AND subsystem == "com.apple.WebKit"'`, then `sendPrepareToSuspend` for the page.
+  "munia" AND subsystem == "com.apple.WebKit"'`, then `sendPrepareToSuspend` for the page.
 - Qwen3.5 in Ollama thinks by default. Through the OpenAI API without a thinking-off flag it
   thinks for about 27 s and returns empty `content`. Use a non-thinking instruct model, or send
   `reasoning_effort: "none"`.

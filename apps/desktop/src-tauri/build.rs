@@ -9,9 +9,8 @@ fn main() {
         // ggml-cpu.cpp calls RegOpenKeyExA/RegQueryValueExA/RegCloseKey directly, while
         // windows-targets uses raw-dylib and omits -ladvapi32 from the GNU linker line.
         println!("cargo:rustc-link-arg=-ladvapi32");
-        println!("cargo:rerun-if-env-changed=ORATYPE_WIN_VULKAN_SDK");
-        if let Some(sdk_dir) = std::env::var_os("ORATYPE_WIN_VULKAN_SDK").filter(|v| !v.is_empty())
-        {
+        println!("cargo:rerun-if-env-changed=MUNIA_WIN_VULKAN_SDK");
+        if let Some(sdk_dir) = std::env::var_os("MUNIA_WIN_VULKAN_SDK").filter(|v| !v.is_empty()) {
             let sdk_lib = std::path::Path::new(&sdk_dir).join("lib");
             if sdk_lib.join("libvulkan.dll.a").is_file() {
                 println!("cargo:rustc-link-search=native={}", sdk_lib.display());
@@ -25,7 +24,7 @@ fn main() {
     // Plan `ai-polish-setup`: the built-in AI server binary is named after the target triple
     // (`llama-server-aarch64-apple-darwin`), as Tauri external binaries are.
     println!(
-        "cargo:rustc-env=ORATYPE_TARGET_TRIPLE={}",
+        "cargo:rustc-env=MUNIA_TARGET_TRIPLE={}",
         std::env::var("TARGET").unwrap_or_default()
     );
 
