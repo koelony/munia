@@ -393,7 +393,7 @@ internal class VoicePanel(
                 if (failure != null || source.isBlank()) {
                     sending = false
                     idle(failure?.title(device) ?: "No speech recognised", failure?.advice(context, device)
-                        ?: "The paired device returned no text.", error = failure != null)
+                        ?: "Nothing was transcribed.", error = failure != null)
                     return
                 }
                 busy("Translating to ${translation.target.title}…")
@@ -483,7 +483,7 @@ internal class VoicePanel(
                     }
                     gapNote != null -> idle("Inserted with a gap · $length", gapNote, error = true)
                     insertedAny -> idle("Inserted · $length")
-                    else -> idle("No speech recognised · $length", "The paired device returned no text. Nothing was inserted.")
+                    else -> idle("No speech recognised · $length", "Nothing was inserted.")
                 }
             } else {
                 val all = stitch(transcript)
@@ -493,7 +493,7 @@ internal class VoicePanel(
                     }
                     gapNote != null -> idle("Transcribed with a gap · $length", "$gapNote\n$all", error = true, transcript = true)
                     all.isNotBlank() -> idle("Transcribed · $length", all, transcript = true)
-                    else -> idle("No speech recognised · $length", "The paired device returned no text.")
+                    else -> idle("No speech recognised · $length", "Nothing was transcribed.")
                 }
             }
         }

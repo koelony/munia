@@ -88,12 +88,13 @@ internal class RelayDictation(
         val rejection = relayRejection((piece.endMs - piece.startMs).toInt(), bytes)
         if (rejection != null) return resolve(piece, session, null, rejection)
         val started = SystemClock.elapsedRealtime()
-        MuniaLog.i("Chunk ${piece.index} send: ${"%.1f".format(seconds)} s, $bytes bytes, attempt $attempt")
+        MuniaLog.i("Chunk ${piece.index} queued: ${"%.1f".format(seconds)} s, $bytes bytes, attempt $attempt")
         RelayClient.transcribe(context, device, piece.file, keepFile = true, route = route) { event ->
             if (cancelled) return@transcribe
             val took = SystemClock.elapsedRealtime() - started
             when (event) {
                 RelayEvent.Reconnecting -> listener.reconnecting()
+                RelayEvent.NoSpeech -> resolve(piece, session, "", null)
                 is RelayEvent.Transcript -> {
                     MuniaLog.i("Chunk ${piece.index} done: $took ms, ${event.text.length} chars")
                     resolve(piece, session, event.text, null)

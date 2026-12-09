@@ -1223,6 +1223,7 @@ class MainActivity : Activity() {
     private fun testRelay(device: RelayDevice, status: TextView, done: () -> Unit) {
         RelayClient.check(this, device) { event ->
             when (event) {
+                RelayEvent.NoSpeech -> Unit
                 RelayEvent.Reconnecting -> status.text = "Reconnecting…"
                 RelayEvent.CheckCancelled -> {
                     if (status.isAttachedToWindow) showCheck(status, device, setup.relayCheck)
