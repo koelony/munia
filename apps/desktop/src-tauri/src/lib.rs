@@ -939,6 +939,77 @@ mod tests {
         assert_ne!(relay_id, prod_config["identifier"].as_str());
         assert_ne!(relay_id, windows_config["identifier"].as_str());
     }
+
+    #[test]
+    fn relay_dev_file_logging_keeps_standard_bundles_on_their_existing_path() {
+        let normal = std::path::PathBuf::from("logs/munia.log");
+        for identifier in ["dev.oratype.mac.relay-dev", "dev.oratype.mac"] {
+            assert_eq!(
+                bundle_log_file_path(identifier, || Some(normal.clone())),
+                Some(normal.clone())
+            );
+        }
+    }
+
+    #[test]
+    fn relay_dev_file_logging_gates_and_isolates_preview_bundles() {
+        let default = std::path::PathBuf::from("logs/munia.log");
+        for identifier in [
+            "dev.oratype.mac.relay-dev.ui-preview",
+            "dev.oratype.mac.relay-dev.ui-preview.field-test",
+        ] {
+            let expected = if !cfg!(all(feature = "relay-dev", debug_assertions)) {
+                Some(default.clone())
+            } else if cfg!(feature = "relay-dev-logs") {
+                Some(
+                    std::path::Path::new("logs")
+                        .join(identifier)
+                        .join("munia.log"),
+                )
+            } else {
+                None
+            };
+            assert_eq!(
+                bundle_log_file_path(identifier, || Some(default.clone())),
+                expected
+            );
+        }
+    }
+
+    #[cfg(all(feature = "relay-dev", feature = "relay-dev-logs", debug_assertions))]
+    #[test]
+    fn relay_dev_file_logging_captures_timing_paths_and_host_transitions() {
+        let directory = tempfile::tempdir().unwrap();
+        let default = directory.path().join("oratype.log");
+        let path = bundle_log_file_path("dev.oratype.mac.relay-dev.ui-preview.field-test", || {
+            Some(default.clone())
+        })
+        .unwrap();
+        assert_eq!(
+            bundle_log_file_path("dev.oratype.mac.relay-dev.ui-preview.bad/../path", || {
+                Some(default.clone())
+            }),
+            None
+        );
+        tracing::subscriber::with_default(logging_subscriber(Some(&path)), || {
+            tracing::info!(target: "oratype_lib::relay_host", listener = "cloud", cause = "user_toggle", "Relay host started");
+            tracing::info!(target: "oratype_lib::relay_host::account", provider_ms = 7, "Relay speech");
+            tracing::info!(target: "koel_relay", from = "relay", to = "direct", elapsed_ms = 16, "KoelRelay session path changed");
+            tracing::info!(target: "oratype_lib::relay_host", listener = "cloud", cause = "user_toggle", "Relay host stopped");
+            tracing::info!(target: "oratype_lib::pipeline", "Unrelated event");
+        });
+        let output = std::fs::read_to_string(path).unwrap();
+        for expected in [
+            "Relay host started",
+            "Relay host stopped",
+            "provider_ms=7",
+            "KoelRelay session path changed",
+        ] {
+            assert!(output.contains(expected), "missing {expected}");
+        }
+        assert!(!output.contains("Unrelated event"));
+        assert!(!default.exists());
+    }
 }
 
 /// Persisted window position and size.
@@ -1413,10 +1484,10 @@ fn open_log_file(path: &std::path::Path) -> Option<std::fs::File> {
         .ok()
 }
 
-/// Log to stderr and to the log file. `RUST_LOG` still overrides the default levels.
-fn init_logging(file_logging: bool) {
+fn logging_subscriber(
+    log_path: Option<&std::path::Path>,
+) -> impl tracing::Subscriber + Send + Sync {
     use tracing_subscriber::layer::SubscriberExt;
-    use tracing_subscriber::util::SubscriberInitExt;
 
     #[cfg(feature = "relay-dev")]
     let filter = EnvFilter::new(
@@ -1428,21 +1499,23 @@ fn init_logging(file_logging: bool) {
             "info,oratype_lib=debug,hyper_util=warn,reqwest=warn,tao=warn,whisper_rs=warn",
         )
     });
-    let log_path = file_logging.then(log_file_path).flatten();
-    let file_layer = log_path
-        .clone()
-        .and_then(|path| open_log_file(&path))
-        .map(|file| {
-            tracing_subscriber::fmt::layer()
-                .with_ansi(false)
-                .with_writer(std::sync::Mutex::new(file))
-        });
+    let file_layer = log_path.and_then(open_log_file).map(|file| {
+        tracing_subscriber::fmt::layer()
+            .with_ansi(false)
+            .with_writer(std::sync::Mutex::new(file))
+    });
 
     tracing_subscriber::registry()
         .with(filter)
         .with(tracing_subscriber::fmt::layer())
         .with(file_layer)
-        .init();
+}
+
+/// Register console output and the log file selected for this bundle.
+fn init_logging(log_path: Option<std::path::PathBuf>) {
+    use tracing_subscriber::util::SubscriberInitExt;
+
+    logging_subscriber(log_path.as_deref()).init();
 
     if let Some(path) = log_path {
         tracing::info!("Logging to {}", path.display());
@@ -1459,6 +1532,30 @@ fn is_isolated_relay_preview(identifier: &str) -> bool {
             .is_some_and(|suffix| !suffix.is_empty())
 }
 
+fn bundle_log_file_path(
+    _identifier: &str,
+    default_path: impl FnOnce() -> Option<std::path::PathBuf>,
+) -> Option<std::path::PathBuf> {
+    #[cfg(all(feature = "relay-dev", debug_assertions))]
+    if is_isolated_relay_preview(_identifier) {
+        #[cfg(feature = "relay-dev-logs")]
+        {
+            // The identifier is one directory component.
+            if !_identifier
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-'))
+            {
+                return None;
+            }
+            let path = default_path()?;
+            return Some(path.parent()?.join(_identifier).join(path.file_name()?));
+        }
+        #[cfg(not(feature = "relay-dev-logs"))]
+        return None;
+    }
+    default_path()
+}
+
 pub fn run() {
     #[cfg(target_os = "linux")]
     let xinitthreads_status = linux_x11::init_xlib_threads();
@@ -1466,11 +1563,10 @@ pub fn run() {
     apply_linux_workarounds();
 
     let context = tauri::generate_context!();
-    #[cfg(all(feature = "relay-dev", debug_assertions))]
-    let isolated_preview = is_isolated_relay_preview(&context.config().identifier);
-    #[cfg(not(all(feature = "relay-dev", debug_assertions)))]
-    let isolated_preview = false;
-    init_logging(!isolated_preview);
+    init_logging(bundle_log_file_path(
+        &context.config().identifier,
+        log_file_path,
+    ));
 
     // Move Typelite's folders before anything reads them. Keep the installed bundle path.
     if !cfg!(feature = "relay-dev") {
