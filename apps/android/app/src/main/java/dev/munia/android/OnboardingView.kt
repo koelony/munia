@@ -187,11 +187,11 @@ internal class OnboardingView(
                     addView(View(ui).apply { background = ui.rounded(colors.success, 4); inaccessibleDecoration() },
                         LinearLayout.LayoutParams(ui.dp(8), ui.dp(8)).apply { marginEnd = ui.dp(8) })
                     addView(ui.label("Connected with Tailscale", 14f, colors.success))
-                }) else {
+                }) else addView(ui.row().apply {
                     addView(ui.label("Tailscale isn’t on.", 14f, colors.soft))
                     addView(link("How to use Tailscale with Munia", OnboardingAction.TAILSCALE).startAligned(),
-                        LinearLayout.LayoutParams(-2, -2))
-                }
+                        LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = ui.dp(8) })
+                })
             }
             OnboardingStep.INPUT -> addView(ui.brandCard().apply {
                 if (state.bubbleAvailable) {
@@ -396,12 +396,21 @@ internal class OnboardingView(
         var side = state.bubbleSide
         var mode = state.tapMode
         val art = FloatingBubbleArtwork(ui, screenCoordinates = false) { false }
+        val edge = View(ui).apply {
+            setBackgroundColor(colors.line)
+            inaccessibleDecoration()
+        }
+        fun edgeLayout() = FrameLayout.LayoutParams(ui.dp(1), -1,
+            if (side == BubbleEdge.LEFT) Gravity.START else Gravity.END)
+
         fun update() {
             paintBubble(art, art.width, art.height, size, side, null)
             bubbleStyle(side, size, mode)
         }
         parent.addView(FrameLayout(ui).apply {
-            background = ui.rounded(colors.paper, 11, colors.line)
+            layoutDirection = View.LAYOUT_DIRECTION_LTR // Bubble sides are physical screen edges.
+            setBackgroundColor(colors.paper)
+            addView(edge, edgeLayout())
             addView(art, FrameLayout.LayoutParams(-1, -1))
             art.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
                 paintBubble(art, view.width, view.height, size, side, null)
@@ -415,6 +424,7 @@ internal class OnboardingView(
         parent.gap(16)
         options(parent, "Side", "Left", "Right", side == BubbleEdge.LEFT) {
             side = if (it) BubbleEdge.LEFT else BubbleEdge.RIGHT
+            edge.layoutParams = edgeLayout()
             update()
         }
         parent.gap(16)
