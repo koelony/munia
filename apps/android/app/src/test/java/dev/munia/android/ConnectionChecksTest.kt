@@ -149,46 +149,51 @@ class ConnectionChecksTest {
         checks.report(first) { it.copy(polish = ServiceHealth.OK) }
         assertEquals(HostHealth(speech = ServiceHealth.OK, polish = ServiceHealth.OK), result)
     }
-    @Test fun bubbleTapChecksOnceAndSharesRecoveryWithoutPolling() {
+    @Test fun explicitRetryShowsConnectingAndSharesRecoveryWithoutPolling() {
         checks.update(first)
-        assertTrue(checks.requestOnTap())
+        checks.retry()
+        assertEquals("Connecting to Cedar…", checks.notice()?.title)
         clock.advance(0)
         attempts.single().reply(down)
-        assertNull(checks.notice())
         attempts.last().reply(down)
-        assertTrue(checks.notice()!!.error)
-        assertFalse(checks.requestOnTap())
+        assertEquals("Can't reach Cedar", checks.notice()?.title)
+        assertEquals(true, checks.notice()?.retry)
+        assertEquals(false, checks.notice()?.needsSetup)
         clock.advance(35_000)
         assertEquals(2, attempts.size)
-        assertTrue(checks.requestOnTap())
+        checks.retry()
+        checks.retry()
         clock.advance(0)
-        attempts.last().reply(HostHealth(polish = ServiceHealth.DOWN))
-        assertFalse(checks.notice()!!.error)
+        attempts.last().reply(HostHealth())
+        assertNull(checks.notice())
         clock.advance(35_000)
         assertEquals(3, attempts.size)
     }
 
-    @Test fun bubbleTapWithALocalProblemDoesNotProbeAndVoiceCancelsAnOutstandingTapCheck() {
+    @Test fun noNetworkKeepsAHostSelectableAndVoiceCancelsAnOutstandingRetry() {
         checks.update(first.copy(problem = "No network connection"))
-        assertTrue(checks.notice()!!.error)
-        assertFalse(checks.requestOnTap())
-        checks.update(first)
-        assertTrue(checks.requestOnTap())
+        assertEquals("Can't reach Cedar", checks.notice()?.title)
+        assertEquals(false, checks.notice()?.needsSetup)
+        checks.retry()
         clock.advance(0)
-        val tapCheck = attempts.single()
+        assertTrue(attempts.isEmpty())
+        checks.update(first)
+        checks.retry()
+        clock.advance(0)
+        val check = attempts.single()
         checks.setBusy(true)
-        assertTrue(tapCheck.cancelled)
-        assertFalse(checks.requestOnTap())
-        tapCheck.reply(down)
-        assertNull(checks.notice())
+        assertTrue(check.cancelled)
+        checks.retry()
+        check.reply(down)
+        assertEquals("Connecting to Cedar…", checks.notice()?.title)
         checks.setBusy(false)
         clock.advance(60_000)
         assertEquals(1, attempts.size)
     }
 
-    @Test fun visibleScreenJoinsAnInFlightTapCheck() {
+    @Test fun visibleScreenJoinsAnInFlightRetry() {
         checks.update(first)
-        assertTrue(checks.requestOnTap())
+        checks.retry()
         clock.advance(0)
         checks.setVisible(true)
         clock.advance(0)
@@ -196,5 +201,4 @@ class ConnectionChecksTest {
         attempts.single().reply(HostHealth())
         assertEquals(HostHealth(), result)
     }
-
 }
