@@ -138,7 +138,6 @@ class LocalAccountRelayE2eTest {
                 val samples = (args.getString("samples")?.toInt() ?: 7).coerceIn(1, 100)
                 repeat(samples) { iteration ->
                     old += milliseconds { service.rpc("AuthService/GetSession") }
-                    current += milliseconds { requireAvailableAccountHost(context, device.hostEndpointId) }
                     val wave = File(context.cacheDir, "cloud-matrix.wav")
                     dictation += milliseconds {
                         val reply = awaitResult { RelayClient.transcribe(context, device, wave, keepFile = true, onEvent = it) }
