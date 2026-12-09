@@ -1,6 +1,9 @@
 package dev.munia.android
 
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import java.util.concurrent.atomic.AtomicBoolean
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
@@ -22,10 +25,54 @@ internal class AccountBackoff(private val now: () -> Long) {
     }
 }
 
+/** Counts finished HTTP attempts by endpoint and status. Status 0 means no HTTP response. */
+internal class AccountRequestCounts {
+    private data class Key(val endpoint: String, val status: Int)
+
+    private val counts = mutableMapOf<Key, Long>()
+
+    @Synchronized fun record(endpoint: String, status: Int) {
+        val key = Key(endpoint, status)
+        counts[key] = (counts[key] ?: 0L) + 1L
+    }
+
+    @Synchronized fun summarize(windowMs: Long): String {
+        val total = counts.values.sum()
+        val detail = counts.entries.sortedWith(compareBy({ it.key.endpoint }, { it.key.status }))
+            .joinToString(",") { (key, count) -> "${key.endpoint}:${key.status}=$count" }
+        counts.clear()
+        return "Koel Cloud API hour_summary window_ms=$windowMs total=$total counts=${detail.ifEmpty { "-" }}"
+    }
+}
+
 internal object AccountBudget {
     private val backoff = AccountBackoff(SystemClock::elapsedRealtime)
-    private var hour = -1L
-    private val counts = mutableMapOf<String, Int>()
+    private const val HOUR_MS = 3_600_000L
+    private val counts = AccountRequestCounts()
+    private val running = AtomicBoolean()
+    private val handler by lazy { Handler(Looper.getMainLooper()) }
+
+    fun startDiagnostics() {
+        if (!running.compareAndSet(false, true)) return
+        var started = SystemClock.elapsedRealtime()
+        handler.postDelayed(object : Runnable {
+            override fun run() {
+                val end = SystemClock.elapsedRealtime()
+                MuniaLog.i(counts.summarize(end - started))
+                started = end
+                handler.postDelayed(this, HOUR_MS)
+            }
+        }, HOUR_MS)
+    }
+
+    fun sessionExpired() {
+        MuniaLog.i("Koel Cloud account transition=session-expired")
+        MuniaLog.i("Koel Cloud account transition=polling-stopped")
+    }
+
+    fun sessionResumed() {
+        MuniaLog.i("Koel Cloud account transition=polling-resumed")
+    }
 
     fun check() {
         if (backoff.blocked()) throw AccountRateLimited()
@@ -46,15 +93,9 @@ internal object AccountBudget {
         if (status in 200..299) backoff.success()
     }
 
-    @Synchronized fun log(method: String, status: Int, durationMs: Long) {
-        val current = SystemClock.elapsedRealtime() / 3_600_000
-        if (current != hour) {
-            counts.clear()
-            hour = current
-        }
-        val count = (counts[method] ?: 0) + 1
-        counts[method] = count
-        MuniaLog.i("Koel Cloud API endpoint=$method status=$status duration_ms=$durationMs hour_count=$count")
+    fun log(method: String, status: Int, durationMs: Long) {
+        counts.record(method, status)
+        MuniaLog.i("Koel Cloud API endpoint=$method status=$status duration_ms=$durationMs")
     }
 }
 
