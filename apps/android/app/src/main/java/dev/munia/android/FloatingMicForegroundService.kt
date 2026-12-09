@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import java.util.concurrent.Executors
 
 /**
  * Lightweight microphone foreground service started immediately before recording from
@@ -97,6 +98,7 @@ class FloatingMicForegroundService : Service() {
 
         private val main = Handler(Looper.getMainLooper())
         private val startup = FloatingMicStartup()
+        private val launcher = Executors.newSingleThreadExecutor()
         internal val running: Boolean get() = startup.running
 
         /**
@@ -122,13 +124,15 @@ class FloatingMicForegroundService : Service() {
             timeout = Runnable { startup.timeout(request) }
             main.postDelayed(timeout, START_TIMEOUT_MS)
             val app = context.applicationContext
-            runCatching {
-                checkNotNull(app.startForegroundService(
-                    Intent(app, FloatingMicForegroundService::class.java).putExtra(EXTRA_REQUEST, request),
-                ))
-            }.onFailure {
-                MuniaLog.i("FloatingMicFGS: startForegroundService failed (${it.javaClass.simpleName})")
-                startup.launchFailed(request)
+            launcher.execute {
+                runCatching {
+                    checkNotNull(app.startForegroundService(
+                        Intent(app, FloatingMicForegroundService::class.java).putExtra(EXTRA_REQUEST, request),
+                    ))
+                }.onFailure {
+                    MuniaLog.i("FloatingMicFGS: startForegroundService failed (${it.javaClass.simpleName})")
+                    main.post { startup.launchFailed(request) }
+                }
             }
         }
 
