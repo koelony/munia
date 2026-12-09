@@ -24,6 +24,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.InputType
 import android.text.NoCopySpan
 import android.text.Spanned
 import android.text.TextUtils
@@ -101,9 +102,12 @@ class MuniaFloatingService : AccessibilityService() {
     private var inputWorker: ExecutorService? = null
     private var preparingInputDelivery = false
     private val refreshInputFocus = Runnable { if (prefsRegistered) refreshFocusAndVisibility() }
+    private val verifyVisibleFocus = Runnable { if (overlayAttached) refreshFocusAndVisibility() }
+    private var lastVisibilityDecision: Pair<Boolean, String>? = null
     private var inputConnection: () -> BubbleEditorConnection? = ::currentEditorConnection
 
     private var editableFocused = false
+    private var imeWindowVisible = false
     private var sawFocusedNode = false
     private var focusedIsPassword = false
     private var screenOff = false
@@ -180,11 +184,8 @@ class MuniaFloatingService : AccessibilityService() {
             screenOff = intent.action == Intent.ACTION_SCREEN_OFF
             if (screenOff) {
                 eventFocusedInput = null
-                main.removeCallbacks(hideRunnable)
-                cancelPendingTap()
-                stopRecording()
-                detachOverlay()
-            } else refreshFocusAndVisibility()
+            }
+            refreshFocusAndVisibility()
         }
     }
     private val tuckRunnable = Runnable {
@@ -202,6 +203,8 @@ class MuniaFloatingService : AccessibilityService() {
         if (key == FloatingBubbleContract.KEY_ENABLED || key == null) {
             if (!isBubbleEnabled()) {
                 eventFocusedInput = null
+                editableFocused = false
+                logVisibility(false, "disabled")
                 cancelActiveSession(resetToIdle = false)
                 hideOverlay(force = true)
             } else {
@@ -324,28 +327,25 @@ class MuniaFloatingService : AccessibilityService() {
         if (eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED && recordedInput == null &&
             editorAnchor == null && readback == null
         ) return
-        if (eventType == AccessibilityEvent.TYPE_VIEW_CLICKED && recordedInput == null) return
         if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             // Repositioning our own windows also publishes bounds changes.
-            if (event.windowChanges != AccessibilityEvent.WINDOWS_CHANGE_BOUNDS ||
-                !windows.ownsAccessibilityWindow(event.windowId)
-            ) {
-                scheduleDockUpdate()
-            }
+            if (windows.ownsAccessibilityWindow(event.windowId)) return
+            scheduleDockUpdate()
             val focusChanges = AccessibilityEvent.WINDOWS_CHANGE_ACTIVE or AccessibilityEvent.WINDOWS_CHANGE_FOCUSED
             val trackedChanges = focusChanges or AccessibilityEvent.WINDOWS_CHANGE_ADDED or
-                AccessibilityEvent.WINDOWS_CHANGE_REMOVED
+                AccessibilityEvent.WINDOWS_CHANGE_REMOVED or AccessibilityEvent.WINDOWS_CHANGE_LAYER
             if (event.windowChanges and trackedChanges != 0 && (overlayAttached || editableFocused || ownKeyboard)) {
                 MuniaLog.i("Bubble window event changes=${event.windowChanges} own_keyboard=$ownKeyboard " +
                     "overlay=$overlayAttached editor_eligible=$editableFocused")
             }
-            if (event.windowChanges and focusChanges == 0) return
-            if (recordedInput != null) {
+            if (event.windowChanges and trackedChanges != 0) scheduleFocusRefresh()
+            if (recordedInput != null && event.windowChanges and focusChanges != 0) {
                 getWindows().firstOrNull {
                     it.id == event.windowId && it.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
                         it.isActive
                 }?.let { recordedInput?.observeWindow(editorWindowId(it.id), null) }
             }
+            return
         } else if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED ||
             event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED
@@ -376,6 +376,8 @@ class MuniaFloatingService : AccessibilityService() {
         } else if (source?.fieldIdentity() != null) {
             eventFocusedInput = source
             destination?.accepts(source.fieldIdentity())
+        } else if (source != null && directEditorEvent) {
+            eventFocusedInput = null
         }
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ||
             event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED
@@ -470,57 +472,104 @@ class MuniaFloatingService : AccessibilityService() {
         passwordFocus: Boolean = false,
         deferHide: Boolean = true,
     ) {
-        if (ownKeyboard || screenOff) {
-            hideHealth()
-            detachOverlay()
-            return
+        val blocked = when {
+            screenOff -> "screen_off"
+            ownKeyboard -> "munia_ime"
+            !isBubbleEnabled() -> "disabled"
+            else -> null
         }
-        if (!isBubbleEnabled()) {
-            hideHealth()
-            main.removeCallbacks(hideRunnable)
-            if (!stateMachine.isBusy) hideOverlay(force = false)
+        if (blocked != null) {
+            editableFocused = false
+            hideForFocus(blocked)
             return
         }
 
-        val focused = findFocusedInputNode()
+        val root = getRootInActiveWindow(0)
+        val visibleWindows = getWindows().orEmpty()
+        val imeVisible = visibleWindows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+        if (imeWindowVisible && !imeVisible) eventFocusedInput = null
+        imeWindowVisible = imeVisible
+        val foreground = visibleWindows.asSequence()
+            .filter { it.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD && it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }
+            .filter { it.isFocused || it.isActive }
+            .maxByOrNull { it.layer }
+        val rootWindow = visibleWindows.firstOrNull { it.id == root?.windowId }
+        val rootBlocked = rootWindow?.type?.let { it != AccessibilityWindowInfo.TYPE_APPLICATION } == true ||
+            foreground?.let { it.type != AccessibilityWindowInfo.TYPE_APPLICATION || it.id != root?.windowId } == true ||
+            (root != null && isKeyboardOrOverlay(root.windowId, root.packageName?.toString(), rootWindow))
+        val focused = if (rootBlocked) null else findFocusedInputNode(root)
         val field = focused?.fieldIdentity()
         destination?.accepts(field)
         val wasEditable = editableFocused
-        focusedIsPassword = inputSessions.password || passwordFocus || focused?.let(::isNodePassword) == true
-        editableFocused = (inputSessions.active || field != null) && !focusedIsPassword
+        val inputEditor = inputSessions.target.editor
+        val matchingInput = root != null && inputEditor?.packageName != null &&
+            inputEditor.packageName == root.packageName?.toString()
+        focusedIsPassword = (matchingInput && inputSessions.password) || passwordFocus || focused?.let(::isNodePassword) == true
+        // Some WebViews expose an IME session but no editable accessibility node.
+        // Trust that session only with a visible IME and a matching foreground app.
+        val visibleInput = !rootBlocked && matchingInput && inputEditor?.inputType != InputType.TYPE_NULL &&
+            focused == null && imeVisible
+        editableFocused = (visibleInput || field != null) && !focusedIsPassword
         val hasFocusedNode = focused != null
         if (editableFocused != wasEditable || hasFocusedNode != sawFocusedNode) {
             sawFocusedNode = hasFocusedNode
             MuniaLog.i("Bubble focus changed eligible=$editableFocused node_focused=$hasFocusedNode " +
                 "input_session=${inputSessions.active} overlay=$overlayAttached")
         }
-        val copyPending = stateMachine.state == FloatingBubbleState.RESULT_PENDING
-        if (copyPending || stateMachine.state == FloatingBubbleState.RESULT_NOTICE) {
-            val previewChanged = copyPending && (copyPreviewLabel?.visibility == View.VISIBLE) != editableFocused
-            if (!overlayAttached || previewChanged) renderOverlay()
+        if (editableFocused) {
+            main.removeCallbacks(hideRunnable)
+            logVisibility(true, if (field != null) "editor_focused" else "ime_visible")
+            if (stateMachine.show() || !overlayAttached || !wasEditable) renderOverlay()
+            showHealth()
+            if (!main.hasCallbacks(verifyVisibleFocus)) {
+                main.postDelayed(verifyVisibleFocus, VISIBLE_FOCUS_RECHECK_MS)
+            }
             return
         }
         if (focusedIsPassword) {
-            hideHealth()
-            main.removeCallbacks(hideRunnable)
-            if (!stateMachine.isBusy && stateMachine.state != FloatingBubbleState.ERROR) hideOverlay(force = false)
-            return
+            eventFocusedInput = null
+            hideForFocus("password")
+        } else if (!deferHide || !overlayAttached) {
+            hideForFocus(when {
+                rootBlocked -> "non_editor_window"
+                root == null -> "no_active_window"
+                else -> "no_editable_focus"
+            })
+        } else if (!main.hasCallbacks(hideRunnable)) {
+            main.postDelayed(hideRunnable, HIDE_DEBOUNCE_MS)
         }
-        if (editableFocused) {
-            main.removeCallbacks(hideRunnable)
-            if (stateMachine.show() || !overlayAttached) renderOverlay()
-            showHealth()
-            return
-        }
-        hideHealth()
+    }
 
-        if (!stateMachine.isBusy && stateMachine.state != FloatingBubbleState.ERROR &&
-            stateMachine.state != FloatingBubbleState.RESULT_PENDING
-        ) {
-            main.removeCallbacks(hideRunnable)
-            if (deferHide) main.postDelayed(hideRunnable, HIDE_DEBOUNCE_MS)
-            else hideOverlay(force = false)
+    private fun scheduleFocusRefresh() {
+        if (!main.hasCallbacks(refreshInputFocus)) main.post(refreshInputFocus)
+        if (overlayAttached) {
+            // The window list may still describe the previous frame when the event arrives.
+            main.removeCallbacks(verifyVisibleFocus)
+            main.postDelayed(verifyVisibleFocus, DOCK_RECHECK_MS)
         }
+    }
+
+    private fun logVisibility(show: Boolean, reason: String) {
+        val decision = show to reason
+        if (lastVisibilityDecision == decision) return
+        lastVisibilityDecision = decision
+        MuniaLog.i("Bubble visibility show=$show reason=$reason")
+    }
+
+    private fun hideForFocus(reason: String) {
+        logVisibility(false, reason)
+        main.removeCallbacks(hideRunnable)
+        cancelPendingTap()
+        destination?.invalidate()
+        recordedInput?.invalidate("focused_editor_changed")
+        editorAnchor = null
+        if (stateMachine.state == FloatingBubbleState.RECORDING) stopRecording()
+        // Keep uninserted text available when the user returns to a text field.
+        if (stateMachine.state != FloatingBubbleState.RESULT_PENDING && stateMachine.hide()) {
+            main.removeCallbacks(noticeDismissRunnable)
+            noticeAction = NoticeAction.DISMISS
+        }
+        detachOverlay()
     }
 
     private fun editorWindowId(id: Int) = id.takeIf { it in 0 until Int.MAX_VALUE }
@@ -667,7 +716,7 @@ class MuniaFloatingService : AccessibilityService() {
         RelayHealth.withSelection(this) { origin ->
             if (pendingTap !== tap) return@withSelection
             pendingTap = null
-            if (ownKeyboard || screenOff || !isBubbleEnabled() || !canStartInRecordedEditor()) {
+            if (ownKeyboard || screenOff || !editableFocused || !isBubbleEnabled() || !canStartInRecordedEditor()) {
                 recordedInput = null
                 destination = null
                 editorAnchor = null
@@ -1362,6 +1411,7 @@ class MuniaFloatingService : AccessibilityService() {
                 if (previousImeInset != bottom) {
                     previousImeInset = bottom
                     scheduleDockUpdate()
+                    scheduleFocusRefresh()
                 }
                 insets
             }
@@ -1484,7 +1534,7 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun renderOverlay() {
-        if (ownKeyboard || screenOff || !stateMachine.isVisible) {
+        if (ownKeyboard || screenOff || !editableFocused || !stateMachine.isVisible) {
             detachOverlay()
             return
         }
@@ -1518,6 +1568,15 @@ class MuniaFloatingService : AccessibilityService() {
         if (state == FloatingBubbleState.IDLE && !touching && !completion && !tucked) {
             if (!main.hasCallbacks(tuckRunnable)) main.postDelayed(tuckRunnable, BUBBLE_IDLE_TUCK_MS)
         } else main.removeCallbacks(tuckRunnable)
+    }
+
+    private fun placeArtwork(scene: FloatingBubbleArtwork, bounds: BubbleBounds, cy: Float) {
+        // The bird and its idle animation fit inside a strip. Gestures can move the
+        // bird or its hints away from the dock, so only they need the full display.
+        val height = if (touching) bounds.screenHeight else minOf(dp(192), bounds.screenHeight)
+        val top = (cy.roundToInt() - height / 2).coerceIn(0, bounds.screenHeight - height)
+        scene.setViewportTop(top)
+        windows.place(scene, 0, top, -1, height, "Munia bubble artwork", touchable = false)
     }
 
     private fun renderPill(bounds: BubbleBounds, cx: Float, cy: Float) {
@@ -1570,15 +1629,6 @@ class MuniaFloatingService : AccessibilityService() {
             visibility = if (working) View.VISIBLE else View.GONE
             if (working && text.toString() != status) text = status
         }
-    private fun placeArtwork(scene: FloatingBubbleArtwork, bounds: BubbleBounds, cy: Float) {
-        // The bird and its idle animation fit inside a strip. Gestures can move the
-        // bird or its hints away from the dock, so only they need the full display.
-        val height = if (touching) bounds.screenHeight else minOf(dp(192), bounds.screenHeight)
-        val top = (cy.roundToInt() - height / 2).coerceIn(0, bounds.screenHeight - height)
-        scene.setViewportTop(top)
-        windows.place(scene, 0, top, -1, height, "Munia bubble artwork", touchable = false)
-    }
-
         detailLabel?.apply {
             visibility = if (showDetail.isBlank()) View.GONE else View.VISIBLE
             text = showDetail
@@ -1722,6 +1772,7 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun clearOverlayControls() {
+        main.removeCallbacks(verifyVisibleFocus)
         main.removeCallbacks(readKeyboardDock)
         main.removeCallbacks(recheckKeyboardDock)
         keyboardAvoidance.clear()
@@ -1886,6 +1937,7 @@ class MuniaFloatingService : AccessibilityService() {
                     dragBounds = bounds
                     val dock = checkNotNull(dockPosition)
                     touching = true
+                    artwork?.let { placeArtwork(it, bounds, dock.y + bounds.bubbleHeight / 2f) }
                     deferDock()
                     artwork?.freezeDockX()
                     main.removeCallbacks(tuckRunnable)
@@ -1937,7 +1989,6 @@ class MuniaFloatingService : AccessibilityService() {
                     artwork?.release()
                     val display = checkNotNull(dockDisplay)
                     val releasePosition = touchTracker.dropPosition(event.rawX, event.rawY, checkNotNull(dragBounds))
-                    artwork?.let { placeArtwork(it, bounds, dock.y + bounds.bubbleHeight / 2f) }
                     val wasDragging = touchTracker.dragging
                     val gesture = touchTracker.onUp(event.rawX, event.rawY, event.eventTime)
                     tucked = false
@@ -2007,6 +2058,7 @@ class MuniaFloatingService : AccessibilityService() {
 
     companion object {
         private const val HIDE_DEBOUNCE_MS = 350L
+        private const val VISIBLE_FOCUS_RECHECK_MS = 1_000L
         private const val DOCK_RECHECK_MS = 100L
         private const val ERROR_NOTICE_MS = 3_500L
         private val NON_EDITOR_WINDOWS = setOf(AccessibilityWindowInfo.TYPE_INPUT_METHOD,
@@ -2017,6 +2069,7 @@ class MuniaFloatingService : AccessibilityService() {
         )
         private val TRACKED_EVENT_TYPES = setOf(
             AccessibilityEvent.TYPE_VIEW_FOCUSED,
+            AccessibilityEvent.TYPE_VIEW_CLICKED,
             AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED,
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
             AccessibilityEvent.TYPE_WINDOWS_CHANGED,

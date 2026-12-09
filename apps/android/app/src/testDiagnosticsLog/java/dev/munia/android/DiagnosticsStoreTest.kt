@@ -26,6 +26,7 @@ class DiagnosticsStoreTest {
             "Bubble connection card retry",
             "Bubble connection card dismissed",
             "Bubble connection card reopened",
+            "Bubble visibility show=false reason=non_editor_window",
             "Floating bubble delivery: copy focused_editor_changed",
             "Dictation commit: 30 chars, gaps=0, last=true, inserted=true",
             "Pairing request ended after 8 ms: failed kind=invalid-pairing (cancelled)",
