@@ -73,10 +73,12 @@ The tests exercise the deployment settings without contacting either service.
 
 ## App and voice keyboard
 
-Home shows **Set up first** until you grant microphone access, enable
-Munia Keyboard and connect a device. A connection can be a saved pairing or a Koel Cloud sign-in.
-The **Try voice input** area and its **Language settings** link then appear.
-The keyboard setup step and **Open keyboard guide** lead to the replayable guide. It
+On first launch, grant microphone access, then connect over Koel Cloud in supported dev builds
+or scan a Relay pairing code. Choose Munia Keyboard, the floating bubble on supported builds,
+or both. The app remembers your place when you open Android settings. If you skip the connection,
+Home offers a link to connect later. **Try voice input** and **Language settings** are available
+once the microphone is allowed and a device is connected.
+**Open keyboard guide** leads to the replayable guide. It
 can open the system keyboard settings and picker, and lets you practise
 recording in the app or in a text field with Munia Keyboard. The IME is
 voice-only. Tap **Dictate** or **Translate** to start capture, then stop or
