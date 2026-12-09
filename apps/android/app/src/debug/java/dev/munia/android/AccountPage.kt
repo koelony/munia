@@ -114,7 +114,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         page.addView(control, LinearLayout.LayoutParams(if (primary) -1 else -2, -2))
     }
 
-    private fun task(title: String, onSuccess: () -> Unit = {}, work: () -> Unit) {
+    private fun task(title: String, onSuccess: () -> Unit = {}, onFinished: ((String?) -> Unit)? = null, work: () -> Unit) {
         if (busy) return
         busy = true
         notice = title
@@ -137,6 +137,9 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                             else -> error?.message.orEmpty()
                         }
                     if (error == null) onSuccess()
+                    onFinished?.invoke(notice.takeIf { error != null }.let {
+                        if (error != null && it.isNullOrBlank()) "Couldn’t sign in. Try again." else it
+                    })
                     render()
                 }
             }
@@ -277,7 +280,9 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         )
     }
 
-    private fun google(link: Boolean) = task("Waiting for Google…") {
+    fun onboardingSignIn(done: (String?) -> Unit) = google(false, done)
+
+    private fun google(link: Boolean, done: ((String?) -> Unit)? = null) = task("Waiting for Google…", onFinished = done) {
         check(service.api == "https://api-dev.koelony.com") { "Google sign-in requires the Koel Cloud API." }
         val nonce = service.rpc("AuthService/BeginGoogleSignIn", auth = false).getString("nonce")
         val option = GetSignInWithGoogleOption.Builder("387296637240-ntfkl0c6bep5ddqilkltihushg5dfb28.apps.googleusercontent.com")
