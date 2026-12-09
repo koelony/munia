@@ -4,7 +4,7 @@ import { openSettingsPane } from '../lib/router'
 import { AccountRelay } from './AccountPage'
 import { useAccountHostDevices } from '../hooks/useAccountHostDevices'
 import { DeviceRow } from './DeviceRows'
-import { deviceOnline, modelNotResponding, type RelayCapabilities } from '../lib/relayUi'
+import { modelNotResponding, type RelayCapabilities } from '../lib/relayUi'
 import { LocalRelayPairing, RelayClientCard } from './RelayClientCard'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { useEffect, useRef, useState } from 'react'
@@ -245,11 +245,7 @@ function HostedDevices({
           <ul className="divide-y divide-hairline">
             {cloud.map((device) => (
               <li key={device.endpoint}>
-                <DeviceRow
-                  name={device.name}
-                  platform={device.platform}
-                  online={deviceOnline(device.seen)}
-                />
+                <DeviceRow name={device.name} platform={device.platform} />
               </li>
             ))}
           </ul>

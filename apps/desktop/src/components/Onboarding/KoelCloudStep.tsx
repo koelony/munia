@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 import { Group, Row } from '../ui/Group'
 import { GoogleSignInButton } from '../ui/GoogleSignInButton'
-import { isDeviceOnline, type OnboardingRelay, type RelayHostChoice } from './useOnboardingRelay'
+import type { OnboardingRelay, RelayHostChoice } from './useOnboardingRelay'
 
 export function RelayHostPicker({
   relay,
@@ -52,16 +52,13 @@ export function RelayHostPicker({
                   />
                   <span className="min-w-0">
                     <span className="block break-words text-[13px] font-medium">{device.name}</span>
-                    <span className="block text-[12px] text-success">
-                      Online · Ready for speech
-                    </span>
                   </span>
                 </label>
               ))}
             </fieldset>
           ) : (
             <p className="cloud-card px-4 py-3 text-[13px] text-text-secondary">
-              No other devices ready yet. You can connect them later in Relay.
+              No other hosts yet. You can connect a device later in Relay.
             </p>
           )}
           {unavailable.length > 0 && (
@@ -70,15 +67,7 @@ export function RelayHostPicker({
                 <Row
                   key={device.endpoint}
                   label={device.name}
-                  help={
-                    device.revoked
-                      ? 'Revoked'
-                      : !isDeviceOnline(device)
-                        ? 'Offline'
-                        : device.role !== 'host'
-                          ? 'No speech model set up'
-                          : 'Speech host unavailable'
-                  }
+                  help={device.revoked ? 'Revoked' : 'Not hosting'}
                 />
               ))}
             </Group>

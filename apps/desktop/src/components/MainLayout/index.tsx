@@ -155,9 +155,11 @@ export function MainLayout({ children }: Props) {
   useEffect(() => {
     if (!accountDev) return
     let active = true
+    let sessionRequested = false
     async function poll() {
       const user = localStorage.getItem('account-user')
       if (!user) {
+        sessionRequested = false
         if (active) {
           useAppStore.setState({ accountWarning: null, accountProfile: null })
         }
@@ -170,6 +172,13 @@ export function MainLayout({ children }: Props) {
           useAppStore.setState({ accountWarning: status.warning })
           return
         }
+        const current = useAppStore.getState()
+        if (current.accountWarning === 'Sign in again') return
+        if (sessionRequested || current.accountProfile?.username === user) {
+          if (current.accountWarning === 'Offline') useAppStore.setState({ accountWarning: null })
+          return
+        }
+        sessionRequested = true
         const profile = await accountRpc<AccountProfile>('session')
         if (active && localStorage.getItem('account-user') === user) {
           useAppStore.setState({

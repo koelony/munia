@@ -171,9 +171,9 @@ export function AccountPage() {
     }
   }, [relayClientAvailable])
   useEffect(() => {
-    if (user) void refresh().catch(() => {})
+    if (user && !expired) void refresh().catch(() => {})
     return cancelRefresh
-  }, [user, refresh, cancelRefresh])
+  }, [user, expired, refresh, cancelRefresh])
   async function run(label: string, action: () => Promise<void>) {
     setBusy(true)
     setMessage(label)

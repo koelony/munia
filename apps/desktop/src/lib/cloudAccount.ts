@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { useAppStore } from '../stores/appStore'
 
 export type AccountProfile = {
   username: string
@@ -39,7 +40,12 @@ export function accountRelayUrl(): string {
 }
 
 export function accountRpc<T>(action: string, fields: Record<string, string> = {}) {
-  return invoke<T>('cloud_account', { api: accountOrigin(), action, fields })
+  return invoke<T>('cloud_account', { api: accountOrigin(), action, fields }).catch((error) => {
+    if (typeof error === 'string' && /401|Sign in again/.test(error)) {
+      useAppStore.setState({ accountWarning: 'Sign in again' })
+    }
+    throw error
+  })
 }
 
 export function validateAccountRegistration(username: string, password: string) {

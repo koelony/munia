@@ -28,10 +28,7 @@ type Device = RelayHostChoice & {
   speechReady?: boolean
 }
 
-export const isDeviceOnline = (device: Device) =>
-  !device.revoked && device.seen != null && Date.now() / 1000 - device.seen < 60
-
-const mockNames = ['Studio device', 'Desk device']
+export const mockNames = ['Studio device', 'Desk device']
 
 export function useOnboardingRelay(active: boolean, mockHosts?: MockRelayHosts) {
   const mock = import.meta.env.DEV && mockHosts !== undefined
@@ -74,19 +71,16 @@ export function useOnboardingRelay(active: boolean, mockHosts?: MockRelayHosts) 
   useEffect(() => {
     if (!active || !signedIn || mock) return
     let current = true
-    let timer: number
     setLoading(true)
     setDirectoryError('')
 
     async function refreshDirectory() {
       try {
-        const [directory, local, session] = await Promise.all([
+        const [directory, local] = await Promise.all([
           accountRpc<{ devices?: Device[]; localEndpoint?: string }>('list'),
           relayAvailable ? getRelayClientStatus().catch(() => null) : null,
-          accountRpc<AccountProfile>('session').catch(() => null),
         ])
         if (!current) return
-        if (session?.username === user) useAppStore.setState({ accountProfile: session })
         const rows = directory.devices ?? []
         const localClient = rows.find(
           (device) => device.endpoint === local?.clientEndpointId && !device.revoked,
@@ -114,7 +108,6 @@ export function useOnboardingRelay(active: boolean, mockHosts?: MockRelayHosts) 
       } finally {
         if (current) {
           setLoading(false)
-          timer = window.setTimeout(() => void refreshDirectory(), 15_000)
         }
       }
     }
@@ -122,7 +115,6 @@ export function useOnboardingRelay(active: boolean, mockHosts?: MockRelayHosts) 
     void refreshDirectory()
     return () => {
       current = false
-      window.clearTimeout(timer)
     }
   }, [active, mock, relayAvailable, revision, signedIn, user])
 
@@ -227,11 +219,7 @@ export function useOnboardingRelay(active: boolean, mockHosts?: MockRelayHosts) 
       }))
     : devices
   const hosts = rows.filter(
-    (device) =>
-      (mock || relayAvailable) &&
-      device.role === 'host' &&
-      isDeviceOnline(device) &&
-      device.speechReady === true,
+    (device) => (mock || relayAvailable) && device.role === 'host' && !device.revoked,
   )
 
   return {
