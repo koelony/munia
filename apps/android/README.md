@@ -26,7 +26,8 @@ For dev and field-test APKs, include `-PdiagnosticsLog=true`. Leave it out of re
 In this debug build, **Settings → Diagnostics** shares or clears a private log of timings and
 errors. Startup and ongoing writes prune entries older than 24 hours. The files use at most
 4.5 MiB total, including the share snapshot and its staging file. The log excludes speech
-and transcript text.
+and transcript text. **Show onboarding again** opens step 1 and leaves your account,
+paired devices and app settings in place.
 Use `:app:verifyDebugDiagnosticsPackaging` and `:app:verifyReleaseDiagnosticsPackaging` to check
 the corresponding APK for the diagnostics code, share provider and native bridge.
 

@@ -26,6 +26,19 @@ class OnboardingFlowTest {
         assertEquals(DIRECT, flow.step)
     }
 
+    @Test fun existingConnectionCanContinueFromCloudAndPreserveSelectedInputs() {
+        val flow = OnboardingFlow(true, true, bubble = true, keyboard = true)
+        flow.microphoneGranted()
+        flow.connectedOrSkipped()
+        assertEquals(INPUT, flow.step)
+        assertTrue(flow.bubble)
+        assertTrue(flow.keyboard)
+        flow.back()
+        assertEquals(CLOUD, flow.step)
+        flow.back()
+        assertEquals(MICROPHONE, flow.step)
+    }
+
     @Test fun bothInputsResumeAtPermissionThenVisitBubbleAndKeyboardInOrder() {
         val flow = OnboardingFlow(true, true, listOf(MICROPHONE, CLOUD, DIRECT, INPUT))
         flow.chooseInputs(bubble = true, keyboard = true)

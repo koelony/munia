@@ -1,6 +1,7 @@
 package dev.munia.android
 
 import android.content.Context
+import android.content.SharedPreferences
 
 internal class OnboardingPreferences(context: Context) {
     private val prefs = context.getSharedPreferences("onboarding", Context.MODE_PRIVATE)
@@ -16,10 +17,15 @@ internal class OnboardingPreferences(context: Context) {
         keyboard = prefs.getBoolean("keyboard", false),
     )
 
-    fun save(flow: OnboardingFlow) {
-        prefs.edit().putString("path", flow.path.joinToString(",") { it.name })
-            .putBoolean("bubble", flow.bubble).putBoolean("keyboard", flow.keyboard).apply()
+    fun save(flow: OnboardingFlow) = prefs.edit().writeProgress(flow).apply()
+
+    fun restart(flow: OnboardingFlow) {
+        prefs.edit().remove("complete").remove("keyboard-step").writeProgress(flow).apply()
     }
+
+    private fun SharedPreferences.Editor.writeProgress(flow: OnboardingFlow) =
+        putString("path", flow.path.joinToString(",") { it.name })
+            .putBoolean("bubble", flow.bubble).putBoolean("keyboard", flow.keyboard)
 
     var keyboardStep: KeyboardGuideStep?
         get() = KeyboardGuideStep.entries.firstOrNull { it.name == prefs.getString("keyboard-step", null) }

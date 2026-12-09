@@ -96,11 +96,12 @@ androidComponents {
                             .any { contains(it.name, "Ldev/munia/android/DiagnosticsStore;") }
                         val containsProvider = contains("AndroidManifest.xml", "dev.munia.android.DiagnosticsFileProvider")
                         val containsUi = contains("resources.arsc", "diagnostics_share")
+                        val containsReplay = contains("resources.arsc", "diagnostics_onboarding_replay")
                         val containsNativeSink = contains("lib/arm64-v8a/librelay_jni.so",
                             "Java_dev_munia_android_DiagnosticsBridge_registerNativeLog")
-                        check(listOf(containsStore, containsProvider, containsUi, containsNativeSink).all { it == expectsDiagnostics }) {
+                        check(listOf(containsStore, containsProvider, containsUi, containsReplay, containsNativeSink).all { it == expectsDiagnostics }) {
                             "Unexpected diagnostics in " + apk.name +
-                                " (expected=$expectsDiagnostics code=$containsStore provider=$containsProvider ui=$containsUi native=$containsNativeSink)"
+                                " (expected=$expectsDiagnostics code=$containsStore provider=$containsProvider ui=$containsUi replay=$containsReplay native=$containsNativeSink)"
                         }
                         logger.lifecycle(apk.name + " diagnostics enabled=" + expectsDiagnostics)
                     }

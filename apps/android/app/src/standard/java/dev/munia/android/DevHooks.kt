@@ -12,4 +12,4 @@ internal inline fun initializeDevHooks(context: Context) = Unit
 internal inline fun captureDevLog(message: String) = Unit
 
 @Suppress("NOTHING_TO_INLINE", "UNUSED_PARAMETER")
-internal inline fun addDevSettings(activity: Activity, page: LinearLayout) = Unit
+internal inline fun addDevSettings(activity: Activity, page: LinearLayout, replayOnboarding: () -> Unit) = Unit

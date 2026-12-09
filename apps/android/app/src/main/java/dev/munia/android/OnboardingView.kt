@@ -33,7 +33,9 @@ internal data class OnboardingPageState(
     val bubbleSize: Int = BUBBLE_SIZE_DEFAULT_DP,
     val bubbleSide: BubbleEdge = BubbleEdge.RIGHT,
     val tapMode: VoiceMode = VoiceMode.DICTATE,
-)
+) {
+    val alreadyConnected get() = cloudHost != null || directlyPaired
+}
 
 internal enum class OnboardingAction { PRIMARY, SECONDARY, ACCESS_HELP, TAILSCALE, CONNECT }
 
@@ -93,9 +95,11 @@ internal class OnboardingView(
     }
 
     private fun heading(): Pair<String, String> = when (step) {
-        OnboardingStep.MICROPHONE -> if (state.microphoneDenied) "Turn on the microphone" to
-            "Munia needs microphone permission to record your voice." else "Allow microphone access" to
-            "Munia needs to hear you when you dictate or translate."
+        OnboardingStep.MICROPHONE -> when {
+            state.microphoneGranted -> "Microphone access is on" to "Munia can record when you dictate or translate."
+            state.microphoneDenied -> "Turn on the microphone" to "Munia needs microphone permission to record your voice."
+            else -> "Allow microphone access" to "Munia needs to hear you when you dictate or translate."
+        }
         OnboardingStep.CLOUD -> "Connect a device" to "Choose where Munia processes your voice."
         OnboardingStep.HOST -> "Choose a device" to "Select a device that’s running Munia Relay."
         OnboardingStep.DIRECT -> "Pair directly" to "Use a QR code to connect without signing in."
@@ -114,10 +118,18 @@ internal class OnboardingView(
     }
 
     private fun primaryLabel() = when (step) {
-        OnboardingStep.MICROPHONE -> if (state.microphoneDenied) "Open app settings" else "Allow microphone"
-        OnboardingStep.CLOUD -> if (state.signingIn) "Waiting for Google…" else "Sign in with Google"
+        OnboardingStep.MICROPHONE -> when {
+            state.microphoneGranted -> "Continue"
+            state.microphoneDenied -> "Open app settings"
+            else -> "Allow microphone"
+        }
+        OnboardingStep.CLOUD -> when {
+            state.alreadyConnected -> "Continue"
+            state.signingIn -> "Waiting for Google…"
+            else -> "Sign in with Google"
+        }
         OnboardingStep.HOST -> "Continue"
-        OnboardingStep.DIRECT -> "Scan QR code"
+        OnboardingStep.DIRECT -> if (state.directlyPaired) "Continue" else "Scan QR code"
         OnboardingStep.ACCESS -> "Open Accessibility settings"
         OnboardingStep.TALK, OnboardingStep.GESTURES, OnboardingStep.MOVE, OnboardingStep.TROUBLE -> "Next"
         OnboardingStep.KEYBOARD -> if (state.keyboardEnabled) "Start guide" else "Enable Munia"
@@ -127,8 +139,9 @@ internal class OnboardingView(
     }
 
     private fun secondaryLabel() = when (step) {
-        OnboardingStep.CLOUD, OnboardingStep.HOST -> "Pair directly instead"
-        OnboardingStep.DIRECT -> "Skip for now"
+        OnboardingStep.CLOUD -> if (state.cloudHost != null || !state.directlyPaired) "Pair directly instead" else null
+        OnboardingStep.HOST -> "Pair directly instead"
+        OnboardingStep.DIRECT -> if (state.directlyPaired) null else "Skip for now"
         OnboardingStep.TALK, OnboardingStep.GESTURES, OnboardingStep.MOVE, OnboardingStep.TROUBLE,
         OnboardingStep.KEYBOARD, OnboardingStep.KEYBOARD_GUIDE -> "Skip guide"
         else -> null
@@ -136,12 +149,18 @@ internal class OnboardingView(
 
     private fun content(parent: LinearLayout) = with(parent) {
         when (step) {
-            OnboardingStep.MICROPHONE -> addView(ui.brandCard(if (state.microphoneDenied) "In Android settings" else "When Android asks").apply {
-                addView(ui.label(if (state.microphoneDenied)
-                    "Open Permissions, choose Microphone, then allow access while using the app."
-                else "Choose “While using the app”.", 15f, colors.soft))
-            })
-            OnboardingStep.CLOUD -> addView(ui.brandCard().apply {
+            OnboardingStep.MICROPHONE -> if (!state.microphoneGranted) {
+                addView(ui.brandCard(if (state.microphoneDenied) "In Android settings" else "When Android asks").apply {
+                    addView(ui.label(if (state.microphoneDenied)
+                        "Open Permissions, choose Microphone, then allow access while using the app."
+                    else "Choose “While using the app”.", 15f, colors.soft))
+                })
+            }
+            OnboardingStep.CLOUD -> if (state.alreadyConnected) {
+                addView(ui.brandCard(if (state.cloudHost != null) "Koel Cloud" else "Paired directly").apply {
+                    state.cloudHost?.let { addView(ui.label(it, 15f, colors.soft)) }
+                })
+            } else addView(ui.brandCard().apply {
                 addView(ui.displayLabel("Koel Cloud", 24f).apply { isAccessibilityHeading = true })
                 gap(6)
                 addView(ui.label("Recommended", 13f, colors.soft, strong = true))
@@ -151,7 +170,8 @@ internal class OnboardingView(
             })
             OnboardingStep.HOST -> addView(ui.brandCard().also(hostPicker))
             OnboardingStep.DIRECT -> {
-                addView(ui.brandCard("On the other device").apply {
+                if (state.directlyPaired) addView(ui.brandCard("Paired directly"))
+                else addView(ui.brandCard("On the other device").apply {
                     addView(ui.label("Open Relay in Munia and show the pairing QR code.", 15f, colors.soft))
                     val fields = ui.column().apply { visibility = View.GONE }
                     addView(ui.button("Pair manually", Emphasis.SEGMENT) {

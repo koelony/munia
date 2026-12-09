@@ -63,7 +63,7 @@ class MainActivity : Activity() {
     private var screen = Screen.HOME
     private val navigation by lazy { getSharedPreferences("main-navigation", MODE_PRIVATE) }
     private val onboardingPreferences by lazy { OnboardingPreferences(this) }
-    private val onboarding by lazy { onboardingPreferences.restore(BuildConfig.DEBUG, BuildConfig.FLOATING_BUBBLE) }
+    private lateinit var onboarding: OnboardingFlow
     private var onboardingSigningIn = false
     private var onboardingCloudMessage: String? = null
     private var renderedOnboarding: OnboardingPageState? = null
@@ -170,6 +170,7 @@ class MainActivity : Activity() {
         capture = Capture(this)
         setup = SpeechSetup(this)
         preferences = VoicePreferences(this)
+        onboarding = onboardingPreferences.restore(BuildConfig.DEBUG, BuildConfig.FLOATING_BUBBLE)
         awaitingBubbleAccess = savedInstanceState?.getBoolean("awaitingBubbleAccess") == true
         draft = savedInstanceState?.getString("draft").orEmpty()
         screen = restoreScreen(
@@ -518,7 +519,7 @@ class MainActivity : Activity() {
 
     private fun resumeOnboarding() {
         when (onboarding.step) {
-            OnboardingStep.MICROPHONE -> if (canRecord()) {
+            OnboardingStep.MICROPHONE -> if (renderedOnboarding?.microphoneGranted == false && canRecord()) {
                 onboarding.microphoneGranted()
                 showOnboardingStep()
             }
@@ -548,7 +549,7 @@ class MainActivity : Activity() {
             keyboardEnabled = muniaEnabled(),
             tailscale = onboarding.step == OnboardingStep.DIRECT && TailnetState.detect(this) == TailnetState.ACTIVE,
             cloudHost = cloud?.title?.takeIf { hostReady },
-            directlyPaired = setup.localRelay != null,
+            directlyPaired = cloud == null && setup.localRelay != null,
             hostReady = hostReady,
             signingIn = onboardingSigningIn,
             connectionMessage = onboardingCloudMessage,
@@ -606,16 +607,22 @@ class MainActivity : Activity() {
 
     private fun onboardingPrimary() {
         when (onboarding.step) {
-            OnboardingStep.MICROPHONE -> {
+            OnboardingStep.MICROPHONE -> if (canRecord()) {
+                onboarding.microphoneGranted()
+            } else {
                 if (navigation.getBoolean("microphone-denied", false)) openAppInfo() else allowMicrophone()
                 return
             }
-            OnboardingStep.CLOUD -> {
+            OnboardingStep.CLOUD -> if (renderedOnboarding?.alreadyConnected == true) {
+                onboarding.connectedOrSkipped()
+            } else {
                 beginOnboardingSignIn()
                 return
             }
             OnboardingStep.HOST -> onboarding.connectedOrSkipped()
-            OnboardingStep.DIRECT -> {
+            OnboardingStep.DIRECT -> if (renderedOnboarding?.directlyPaired == true) {
+                onboarding.connectedOrSkipped()
+            } else {
                 scanRelayQr()
                 return
             }
@@ -1082,7 +1089,16 @@ class MainActivity : Activity() {
                 }
             }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
         })
-        if (BuildConfig.DIAGNOSTICS_LOG) addDevSettings(this, page)
+        if (BuildConfig.DIAGNOSTICS_LOG) addDevSettings(this, page) {
+            onboarding = OnboardingFlow(
+                cloudAvailable = BuildConfig.DEBUG,
+                bubbleAvailable = BuildConfig.FLOATING_BUBBLE,
+                bubble = preferences.floatingBubbleEnabled && floatingBubbleServiceEnabled(),
+                keyboard = muniaEnabled(),
+            )
+            onboardingPreferences.restart(onboarding)
+            display(Screen.ONBOARDING)
+        }
     }
 
     private fun settingsSection(title: String) {

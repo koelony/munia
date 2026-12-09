@@ -33,7 +33,7 @@ internal class OnboardingFlow(
     }
 
     fun connectedOrSkipped() {
-        if (step != OnboardingStep.HOST && step != OnboardingStep.DIRECT) return
+        if (step !in connectionSteps) return
         val done = history.indexOfLast { it == OnboardingStep.DONE }
         if (done >= 0) history.subList(done + 1, history.size).clear()
         else go(OnboardingStep.INPUT)
@@ -99,6 +99,7 @@ internal class OnboardingFlow(
 
     private companion object {
         val cloudSteps = setOf(OnboardingStep.CLOUD, OnboardingStep.HOST)
+        val connectionSteps = cloudSteps + OnboardingStep.DIRECT
         val bubbleSteps = setOf(OnboardingStep.ACCESS, OnboardingStep.TALK,
             OnboardingStep.GESTURES, OnboardingStep.MOVE, OnboardingStep.TROUBLE, OnboardingStep.BUBBLE_SETTINGS)
     }
