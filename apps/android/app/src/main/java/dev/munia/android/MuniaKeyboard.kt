@@ -20,6 +20,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import java.util.concurrent.Executors
 
 class MuniaKeyboard : InputMethodService() {
     private lateinit var capture: Capture
@@ -28,6 +29,8 @@ class MuniaKeyboard : InputMethodService() {
     private var voiceAllowed = false
     private var stopHealth: (() -> Unit)? = null
     private val main = Handler(Looper.getMainLooper())
+    private val editorWorker = Executors.newSingleThreadExecutor()
+    private var editorGeneration = 0L
     private val cloudActivity = ImeCloudActivity(
         post = { action -> main.post(action) },
         publish = { active ->
@@ -77,6 +80,7 @@ class MuniaKeyboard : InputMethodService() {
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
+        editorGeneration++
         MuniaLog.i("IME input started restarting=$restarting has_editor=${attribute != null}")
     }
 
@@ -152,6 +156,8 @@ class MuniaKeyboard : InputMethodService() {
         cloudActivity.onWindow(false)
         hideHealth()
         panel?.discard()
+        panel = null
+        editorWorker.shutdownNow()
         capture.close()
         super.onDestroy()
         MuniaLog.i("IME service destroyed")
@@ -211,12 +217,34 @@ class MuniaKeyboard : InputMethodService() {
     }
 
     /** Commits a Relay transcript at the cursor, separated by a space from preceding text. */
-    private fun commitTranscript(text: String): Boolean {
-        val connection = currentInputConnection ?: return false
-        if (!voiceAllowed) return false
-        val before = connection.getTextBeforeCursor(1, 0)
-        val spaced = if (!before.isNullOrEmpty() && !before.last().isWhitespace()) " $text" else text
-        return connection.commitText(spaced, 1)
+    private fun commitTranscript(text: String, active: () -> Boolean, canInsert: () -> Boolean, done: (Boolean) -> Unit) {
+        val connection = currentInputConnection
+        if (connection == null || !voiceAllowed) {
+            done(false)
+            return
+        }
+        val generation = editorGeneration
+        val owner = panel
+        fun sameEditor() = editorGeneration == generation && currentInputConnection === connection
+        fun activePanel() = panel === owner && voiceAllowed && active()
+        editorWorker.execute {
+            val before = runCatching { connection.getTextBeforeCursor(1, 0) }.getOrNull()
+            val spaced = if (!before.isNullOrEmpty() && !before.last().isWhitespace()) " $text" else text
+            main.post {
+                if (!activePanel()) return@post
+                if (!canInsert() || !sameEditor() || runCatching { currentInputConnection?.commitText(spaced, 1) }.getOrNull() != true) {
+                    done(false)
+                    return@post
+                }
+                val tail = spaced.takeLast(64)
+                verifyEditorDelivery(main, editorWorker, "keyboard", ::activePanel, ::sameEditor,
+                    read = { connection.getTextBeforeCursor(tail.length, 0)?.toString()?.endsWith(tail) },
+                ) { verified ->
+                    MuniaLog.i("IME delivery: ${verified.delivery}")
+                    done(verified == EditorReadback.MATCH)
+                }
+            }
+        }
     }
 
     private fun deleteChar() {

@@ -1083,28 +1083,31 @@ class MuniaFloatingService : AccessibilityService() {
             val spaced = context?.space(transcript) ?: transcript.trim()
             main.post {
                 if (token != job || !preparingInputDelivery) return@post
-                preparingInputDelivery = false
                 val delivery = deliveries.first()
                 // Focus and the restart count must still agree after the asynchronous spacing query.
                 // A virtual field can change without the platform replacing its input connection.
                 val rejection = inputDeliveryRejection(beforeQuery)
                 val current = if (rejection == null) inputConnection() else null
-                val submitted = current != null && runCatching { current.commitText(spaced) }.isSuccess
-                if (submitted) {
-                    // commitText is one-way. Readback is diagnostic and must never trigger Copy or a retry.
-                    worker.execute {
-                        val tail = spaced.takeLast(64)
-                        val readback = runCatching { current.getSurroundingText(tail.length, 0) }.getOrNull()
-                        val outcome = when {
-                            readback == null -> "committed_unverified"
-                            readback.confirms(tail) -> "committed_confirmed"
-                            else -> "committed_different_readback"
-                        }
-                        logDelivery("input_connection", outcome)
-                    }
-                } else logDelivery("copy", rejection ?: if (current == null) "connection_lost" else "commit_failed")
-                finishDelivery(delivery, submitted)
-                drainDeliveries()
+                fun complete(inserted: Boolean) {
+                    preparingInputDelivery = false
+                    finishDelivery(delivery, inserted)
+                    drainDeliveries()
+                }
+                if (current == null || runCatching { current.commitText(spaced) }.isFailure) {
+                    logDelivery("copy", rejection ?: if (current == null) "connection_lost" else "commit_failed")
+                    complete(false)
+                    return@post
+                }
+                val editor = inputSessions.target
+                val tail = spaced.takeLast(64)
+                verifyEditorDelivery(main, worker, "bubble",
+                    active = { token == job && preparingInputDelivery },
+                    sameEditor = { inputSessions.target == editor },
+                    read = { current.getSurroundingText(tail.length, 0)?.confirms(tail) },
+                ) { verified ->
+                    logDelivery("input_connection", verified.delivery)
+                    complete(verified == EditorReadback.MATCH)
+                }
             }
         }
     }
@@ -1770,10 +1773,10 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun hideOverlay(force: Boolean) {
+        if (!force && main.hasCallbacks(hideRunnable)) return
         if (!stateMachine.hide(force = force) && !force) return
         hideHealth()
         main.removeCallbacks(noticeDismissRunnable)
-        if (!force && main.hasCallbacks(hideRunnable)) return
         noticeAction = NoticeAction.DISMISS
         if (force) {
             detachOverlay("disabled")
@@ -1815,10 +1818,10 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private data class DockDisplay(val frame: Rect, val bounds: BubbleBounds, val orientation: Int)
+    private data class DockSnapshot(val display: DockDisplay, val base: BubblePosition, val position: BubblePosition)
 
     private fun readDockDisplay(): DockDisplay {
         val metrics = windowManager.currentWindowMetrics
-    private data class DockSnapshot(val display: DockDisplay, val base: BubblePosition, val position: BubblePosition)
         val screen = metrics.bounds
         val bars = metrics.windowInsets.getInsetsIgnoringVisibility(
             WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
@@ -2015,10 +2018,10 @@ class MuniaFloatingService : AccessibilityService() {
                         BubbleGestureOutcome.TAP -> view.performClick()
                         BubbleGestureOutcome.DRAG -> {
                             if (!wasDragging) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            tucked = false
                             val (x, y) = releasePosition
                             saveDock(BubbleGeometry.snapToNearestEdge(x, y, display.bounds).edge, y, display)
                         }
-                            tucked = false
                         else -> dispatchGesture(gesture)
                     }
                     if (overlayAttached) renderOverlay()

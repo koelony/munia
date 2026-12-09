@@ -71,6 +71,8 @@ internal object DiagnosticsEvents {
         FloatingMicFGS: (?:startForeground(?:Service)? failed \(@e\)|foreground active \(microphone\)|stopped|skipped start \(RECORD_AUDIO not granted\))
         Floating overlay addView failed \(@e\)
         Floating bubble delivery: (?:copy|input_connection|set_text) @d
+        IME delivery: @d
+        Editor readback surface=(?:bubble|keyboard) attempt=[012] outcome=(?:match|missing|mismatch|error|editor_changed|timeout) elapsed_ms=@n
         Bubble IME selection changed own_keyboard=@b overlay=@b
         Bubble input session (?:started restarting=@b active=@b|finished)
         Bubble window event changes=-?@n own_keyboard=@b overlay=@b editor_eligible=@b

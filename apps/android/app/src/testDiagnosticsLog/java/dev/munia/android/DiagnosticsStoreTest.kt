@@ -27,6 +27,8 @@ class DiagnosticsStoreTest {
             "Bubble window remove requested role=control reason=non_editor_window touchable=true",
             "Bubble position animation axis=x cause=idle_tuck from_px=960 to_px=980",
             "Bubble position animation axis=y cause=gesture_release from_px=-3 to_px=0",
+            "Editor readback surface=bubble attempt=2 outcome=mismatch elapsed_ms=217",
+            "IME delivery: committed_unverified",
             "Bubble connection card retry",
             "Bubble connection card dismissed",
             "Bubble connection card reopened",
