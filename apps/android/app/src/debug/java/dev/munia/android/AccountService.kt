@@ -24,6 +24,7 @@ private const val CLOUD_ACTION_FAILED = "Koel Cloud couldn’t do this. Try agai
 private val migrationLock = Any()
 
 internal fun accountPreferences(context: Context) = synchronized(migrationLock) {
+    AccountBudget.startDiagnostics()
     val prefs = context.getSharedPreferences("account-dev", Context.MODE_PRIVATE)
     val legacyApi = prefs.getString("api", null)?.trimEnd('/')
     val legacyRelay = prefs.getString("relay", null)?.trimEnd('/')
@@ -75,8 +76,6 @@ internal fun accountLabel(prefs: SharedPreferences, includeEmail: Boolean = fals
 internal class AccountService(context: Context) {
     val prefs = accountPreferences(context)
     val api = BuildConfig.KOEL_API_URL
-
-    init { AccountBudget.startDiagnostics() }
 
     private fun encode(bytes: ByteArray) = Base64.encodeToString(bytes, Base64.NO_WRAP)
 
