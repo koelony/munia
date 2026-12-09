@@ -147,7 +147,6 @@ internal object RelayClient {
                     }
                     ensureCurrentRoute()
                     path = RelayNative.path(handle)
-                    if (BuildConfig.DEBUG) AccountPresence.observed(app, path)
                     fun accountStillSelected() = RelayHealth.origin(app, device) == origin && SpeechSetup(app).relay == device
                     if (cloud && (!accountStillSelected() || (keepFile && wave?.exists() == false))) {
                         throw RelayException("invalid-pairing: job or host changed")
@@ -220,24 +219,6 @@ internal object RelayClient {
 internal val RelayFailure.hostMayReturn: Boolean
     get() = this == RelayFailure.UNREACHABLE || this == RelayFailure.NETWORK || this == RelayFailure.TIMEOUT
 
-/** A failed refresh cannot release a handle. Retry until confirmed, denied, or out of time. */
-internal fun confirmSelectionWithin(
-    budgetMs: Long, validate: (Long) -> Unit, wait: (Long) -> Unit = Thread::sleep,
-    now: () -> Long = { TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) },
-) {
-    val until = now() + budgetMs
-    while (now() < until) {
-        try {
-            validate((until - now()).coerceAtLeast(1))
-            return
-        } catch (error: RelayException) {
-            if (error.kind != "account-offline") throw error
-            wait((until - now()).coerceIn(0, 250))
-        }
-    }
-    throw RelayException("account-offline: could not confirm the current selection")
-}
-
 /** Retry admission only. Once admitted, a request is sent exactly once. */
 internal fun <T> openAccountHost(
     retry: Boolean,
@@ -250,18 +231,17 @@ internal fun <T> openAccountHost(
     val deadline = now() + 120_000
     var delay = 1_000L
     var admissionDeadline: Long? = null
+    var checkedSelection = false
     while (true) {
         try {
             return open(admissionDeadline)
         } catch (e: RelayException) {
             val failure = RelayFailure.of(e)
-            if (validateSelection != null && (failure == RelayFailure.NOT_APPROVED ||
-                    (admissionDeadline != null && (failure.hostMayReturn || failure == RelayFailure.ACCOUNT_OFFLINE)))) {
-                val until = admissionDeadline ?: (now() + 8_000L)
-                admissionDeadline = until
-                confirmSelectionWithin(until - now(), validateSelection, wait, now)
-                if (now() + 350 >= until) throw RelayException("account-access: could not connect to the selected host")
-                wait(350)
+            if (validateSelection != null && failure == RelayFailure.NOT_APPROVED && !checkedSelection) {
+                checkedSelection = true
+                validateSelection(ACCOUNT_GATE_BUDGET_MS)
+                admissionDeadline = now() + 12_000L
+                wait(1_500)
                 continue
             }
             if (!retry || !failure.hostMayReturn || now() + delay >= deadline) throw e

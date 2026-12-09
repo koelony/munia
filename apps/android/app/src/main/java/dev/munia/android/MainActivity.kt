@@ -208,7 +208,10 @@ class MainActivity : Activity() {
         contentResolver.registerContentObserver(
             Settings.Secure.getUriFor(Settings.Secure.ENABLED_INPUT_METHODS), false, keyboardObserver,
         )
-        if (BuildConfig.DEBUG) accountPrefs.registerOnSharedPreferenceChangeListener(accountListener)
+        if (BuildConfig.DEBUG) {
+            accountPrefs.registerOnSharedPreferenceChangeListener(accountListener)
+            AccountPresence.startup(this)
+        }
         updateAccountAttention()
     }
 
