@@ -50,6 +50,19 @@ const KNOWN_HALLUCINATIONS: &[&str] = &[
     "ご視聴ありがとうございました",
 ];
 
+// The HK Cantonese Qwen3-ASR fine-tune can recite these on digital silence. Keep
+// the window much shorter than for subtitle echoes: the phrases are valid speech.
+const CANTONESE_SILENCE_MAX_VOICED_MS: u32 = 500;
+const CANTONESE_SILENCE_ECHOES: &[&str] = &[
+    "我哋嘅生活",
+    "我哋既生活",
+    "我哋嘅生活就係咁樣嘅",
+    "我哋嘅生活就係咁样嘅",
+    "我哋嘅生活就係噉樣嘅",
+    "我哋嘅生活就系咁样嘅",
+    "我哋既生活就係咁樣既",
+];
+
 /// Lower case with everything but letters and digits removed, so "Thank you." and
 /// " thank  you!" compare equal.
 pub fn normalise(text: &str) -> String {
@@ -135,6 +148,12 @@ pub fn is_likely_hallucination(text: &str, voiced_ms: u32, duration_ms: u32) -> 
         return true;
     }
 
+    if voiced_ms < CANTONESE_SILENCE_MAX_VOICED_MS
+        && CANTONESE_SILENCE_ECHOES.contains(&norm.as_str())
+    {
+        return true;
+    }
+
     let chars: Vec<char> = norm.chars().collect();
 
     if duration_ms > 0 && chars.len() >= LOOP_MIN_CLEAN_CHARS {
@@ -158,7 +177,7 @@ mod tests {
 
     #[test]
     fn the_list_is_stored_normalised() {
-        for phrase in KNOWN_HALLUCINATIONS {
+        for phrase in KNOWN_HALLUCINATIONS.iter().chain(CANTONESE_SILENCE_ECHOES) {
             assert_eq!(&normalise(phrase), phrase);
         }
     }
@@ -212,6 +231,22 @@ mod tests {
                 !is_likely_hallucination(text, voiced_ms, duration_ms),
                 "{text:?}"
             );
+        }
+    }
+
+    #[test]
+    fn cantonese_silence_echoes_need_an_exact_match_and_very_little_voice() {
+        for text in [
+            "我哋嘅生活。",
+            "我哋嘅生活，就係咁樣嘅。",
+            "我哋嘅生活就系咁样嘅",
+            "我哋嘅生活就係噉樣嘅",
+        ] {
+            assert!(is_likely_hallucination(text, 300, 580));
+            assert!(!is_likely_hallucination(text, 500, 1500));
+        }
+        for text in ["好", "OK", "我哋嘅生活真係唔同咗"] {
+            assert!(!is_likely_hallucination(text, 300, 580));
         }
     }
 
