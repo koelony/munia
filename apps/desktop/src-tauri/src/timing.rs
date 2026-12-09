@@ -591,7 +591,7 @@ mod tests {
     /// A fresh, empty folder for one test.
     fn temp_dir(name: &str) -> PathBuf {
         let dir =
-            std::env::temp_dir().join(format!("oratype-timing-{name}-{}", uuid::Uuid::new_v4()));
+            std::env::temp_dir().join(format!("munia-timing-{name}-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }

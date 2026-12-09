@@ -1,24 +1,24 @@
-//! Plan `language-model-suggestions`: end-to-end check of built-in Qwen3-ASR. OraType's own speech
+//! Plan `language-model-suggestions`: end-to-end check of built-in Qwen3-ASR. Munia's own speech
 //! server manager starts `llama-server` with the model and its audio projector, and the provider
 //! the pipeline picks for a built-in Qwen3-ASR preset transcribes a Cantonese clip.
 //!
 //! Ignored by default so `cargo test` stays offline. Run it with:
 //!
 //! ```sh
-//! ORATYPE_E2E_QWEN3_ASR_DIR=<folder with Qwen3-ASR-1.7B.Q4_K_M.gguf and
+//! MUNIA_E2E_QWEN3_ASR_DIR=<folder with Qwen3-ASR-1.7B.Q4_K_M.gguf and
 //! Qwen3-ASR-1.7B.mmproj-Q8_0.gguf> cargo test --test e2e_qwen3_asr -- --ignored --nocapture
 //! ```
 //!
 //! It needs `src-tauri/binaries/llama-server-<triple>` from `scripts/build-llama-server.sh` (or
-//! `ORATYPE_LLAMA_SERVER`), and macOS `say` with the Sinji voice for the audio.
+//! `MUNIA_LLAMA_SERVER`), and macOS `say` with the Sinji voice for the audio.
 
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::Instant;
 
-use oratype_lib::llm::builtin;
-use oratype_lib::storage::SpeechPreset;
-use oratype_lib::stt::{self, SttConfig};
+use munia_lib::llm::builtin;
+use munia_lib::storage::SpeechPreset;
+use munia_lib::stt::{self, SttConfig};
 
 const SAMPLE_RATE: u32 = 16_000;
 /// Same chunk size the recorder sends (100 ms of 16-bit mono audio).
@@ -57,7 +57,7 @@ fn synthesise(text: &str, voice: &str) -> Vec<u8> {
 
 /// The folder with the Qwen3-ASR model and projector, if set and complete.
 fn model_dir() -> Option<PathBuf> {
-    let dir = std::env::var("ORATYPE_E2E_QWEN3_ASR_DIR")
+    let dir = std::env::var("MUNIA_E2E_QWEN3_ASR_DIR")
         .ok()
         .filter(|v| !v.trim().is_empty())
         .map(PathBuf::from)?;
@@ -66,10 +66,12 @@ fn model_dir() -> Option<PathBuf> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs llama-server (scripts/build-llama-server.sh) and ORATYPE_E2E_QWEN3_ASR_DIR"]
+#[ignore = "needs llama-server (scripts/build-llama-server.sh) and MUNIA_E2E_QWEN3_ASR_DIR"]
 async fn builtin_qwen3_asr_keeps_spoken_cantonese() {
     let Some(dir) = model_dir() else {
-        println!("built-in Qwen3-ASR: ORATYPE_E2E_QWEN3_ASR_DIR is not set to the model folder, skipping");
+        println!(
+            "built-in Qwen3-ASR: MUNIA_E2E_QWEN3_ASR_DIR is not set to the model folder, skipping"
+        );
         return;
     };
     let runtime = tempfile::tempdir().expect("create isolated Speech runtime");
@@ -146,7 +148,7 @@ async fn builtin_qwen3_asr_keeps_spoken_cantonese() {
     japanese
         .connect(&SttConfig {
             language: Some(fixed.language),
-            vocabulary: ["Sennett", "Joe", "Munia", "鰂魚涌", "GitHub"]
+            vocabulary: ["Sennett", "Joe", "Seabryn", "鰂魚涌", "GitHub"]
                 .map(str::to_string)
                 .to_vec(),
             ..stt_config

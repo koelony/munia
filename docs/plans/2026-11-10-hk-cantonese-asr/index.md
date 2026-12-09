@@ -1,8 +1,8 @@
 # Qwen3-ASR-1.7B-HK-Cantonese as the built-in speech model
 
-The OraType team fine-tuned Qwen3-ASR 1.7B for Hong Kong Cantonese with English mixed in
+The Munia team fine-tuned Qwen3-ASR 1.7B for Hong Kong Cantonese with English mixed in
 ([`joe2643/Qwen3-ASR-1.7B-Cantonese-HK-GGUF`](https://huggingface.co/joe2643/Qwen3-ASR-1.7B-Cantonese-HK-GGUF),
-Apache-2.0). It replaces the stock Qwen3-ASR as OraType's built-in Qwen3-ASR model, which is the
+Apache-2.0). It replaces the stock Qwen3-ASR as Munia's built-in Qwen3-ASR model, which is the
 speech model suggested for any language list with Cantonese, under the name
 **Qwen3-ASR-1.7B-HK-Cantonese**.
 
@@ -15,7 +15,7 @@ less than 16 GB are suggested Qwen3-ASR-0.6B-HK-Cantonese.
 
 - Cantonese written as Hongkongers write it, in Hong Kong characters, straight from the speech
   model, with English words kept.
-- No loss on OraType's speech evaluation, in any language.
+- No loss on Munia's speech evaluation, in any language.
 - Existing installs keep working without a download, and update in one click.
 - Not a goal: a separate Mandarin or English model. Users who do not speak Cantonese are not
   suggested this model.
@@ -25,7 +25,7 @@ less than 16 GB are suggested Qwen3-ASR-0.6B-HK-Cantonese.
 - **Version 2, Q6_K, pinned at revision c2b90a4** with the fine-tune's own Q8_0 projector
   (1.77 GB in all). Reason: its Q4_K_M wrote English clips in Chinese, and its Q8_0 is slower
   for no gain ([report](../../benchmarks/reports/2026-11-10-hk-cantonese-asr/README.md)).
-- **Same model id (`qwen3-asr-1.7b`), new files.** The stock files of OraType 1.2.1 (mradermacher
+- **Same model id (`qwen3-asr-1.7b`), new files.** The stock files of Munia 1.2.1 (mradermacher
   Q4_K_M) and of 1.1.3 to 1.2.0 (ggml-org Q8_0) are the model's earlier versions, so presets on
   them keep working and Settings offers the new files as an update, as plan
   [`faster-cantonese-models`](../2026-10-20-faster-cantonese-models/index.md) set up. The row says

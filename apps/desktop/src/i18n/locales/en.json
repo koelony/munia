@@ -1167,6 +1167,8 @@
     "failed": "Could not start recording the shortcut: {{error}}"
   },
   "whatsNew": {
+    "macPermissionMigration": "Updating on Mac? Munia starts fresh. To keep your settings, dictionary, presets and API keys, quit Munia and run the optional migration script. Grant Accessibility and Microphone access again once in System Settings.",
+    "migrationGuide": "Migration instructions",
     "hkCantoneseModel": "Built-in speech for Cantonese is now Qwen3-ASR-1.7B-HK-Cantonese, the {{appName}} team's own fine-tune of Qwen3-ASR for Hong Kong Cantonese: it writes Hong Kong characters and keeps the English words you mix in. It is the suggested model for any language list with Cantonese. If you set up Qwen3-ASR before, Settings shows Update (1.8 GB); your files keep working until then.",
     "dictionaryToSpeech": "Your dictionary now reaches speech recognition too (built-in and OpenAI-compatible servers), so names and terms come out spelled your way before polish sees them.",
     "textBeforeCursor": "Use text before the cursor (Settings → AI → Advanced, off by default): Dictate sends up to about 300 characters before the cursor to the AI, so a dictation continues the sentence that is there, with the right capital letters and punctuation. Never from password fields.",
@@ -1182,10 +1184,10 @@
     "hkConversion": "Hong Kong Chinese dictation uses yaocc (based on anotheropencc) and OpenCC dictionaries to choose Traditional characters in context and preserve existing Traditional forms.",
     "permissionsGuide": "The permissions guide explains which Mac and Windows features need access and how to turn it off.",
     "selectionReview": "Review edits and translations of selected text before replacing it.",
-    "renamedToMunia": "OraType is now Munia. Updating from OraType keeps your settings, downloaded models, and dictionary.",
+    "renamedToMunia": "The app received a new name and identity.",
     "fastLanguageSwitchingWindows": "Fast language switching (Settings → AI → Built-in AI, on by default): each of your languages stays ready, so switching between them takes about a second instead of up to 15. It uses about 1–2 GB more memory per extra language; turn it off on a PC that is short of memory.",
-    "renamed": "Typelite is now OraType. Your settings, models and dictionary come along. Grant Accessibility and Microphone again once (System Settings → Privacy & Security), and if macOS asks to let OraType use “Typelite” in your keychain, choose Always Allow: those are your saved API keys.",
-    "renamedWindows": "Typelite is now OraType. Your settings, models, dictionary and saved API keys in Windows Credential Manager come along.",
+    "renamed": "The app received a new name and identity.",
+    "renamedWindows": "The app received a new name and identity.",
     "handsFree": "Hands-free mode: say “Hey Sam”, pause, then speak, with no shortcut. Your words are typed into the app; say “ask …” to ask instead. Finish with “Thanks, Sam” or a 3-second pause. Turn it on in Settings → General → Hands-free; a small model (60 MB) listens on your Mac, so nothing is sent before the wake phrase.",
     "handsFreeWindows": "Hands-free mode: say “Hey Sam”, pause, then speak, with no shortcut. Your words are typed into the app; say “ask …” to ask instead. Finish with “Thanks, Sam” or a 3-second pause. Turn it on in Settings → General → Hands-free; a small model (60 MB) listens on this PC, so nothing is sent before the wake phrase.",
     "pillAfterIdle": "The pill shows again after a quiet spell. After about eight minutes without dictating, it could stop appearing while dictation still worked.",

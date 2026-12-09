@@ -1,10 +1,11 @@
 # Dictionary words given to the speech recognizer
 
+> These results were measured on the original speech clips and vocabulary. The active dataset now replaces product-name examples with neutral terms and new synthetic audio where the spoken text changed. The numbers here have not been recalculated.
+
 A quality change, measured with `evals/` (plan
 [`dictionary-to-speech`](../../../plans/2026-11-08-dictionary-to-speech/index.md)). The personal
 dictionary reached only polish, so a name the recognizer misheard arrived already wrong:
-"Siasha moved the vectors from Pinecone to Quadrant" for "Saoirse … Qdrant", "Oragrip" for
-OraType.
+"Siasha moved the vectors from Pinecone to Quadrant" for "Saoirse … Qdrant", a misheard project-specific name.
 
 ## Provenance
 
@@ -52,11 +53,11 @@ clips (network noise of the same size as the difference), Whisper 951 ms and 970
 Examples (without → with):
 
 - Qwen3-ASR: "Tyge said the superbase migration" → "Tadhg said the Supabase migration";
-  "啲录已经send咗去Griffin，你睇下Cubanets" → "…Grafana，你睇下Kubernetes"; "Aura Type" → "OraType".
+  "啲录已经send咗去Griffin，你睇下Cubanets" → "…Grafana，你睇下Kubernetes".
 - Whisper: "Penacone … Juant" → "Pinecone … Drant" (Qdrant still wrong); "陳海晴說Super Base" →
   "陳凱澄說 Supabase".
 - Sound-alikes unchanged with the words given: "The Tory leader …" (Tauri in the dictionary),
-  "Please sign here or type your name" and "或者type個名" (OraType in the dictionary).
+  "Please sign here or type your name" and "或者type個名" (a similarly pronounced project-specific name in the dictionary).
 
 ## Whisper's final punctuation
 
@@ -70,7 +71,7 @@ answers kept their punctuation without one.
 - Irish names in a `say` voice: Niamh came out "Neve", "Niam" or "Nieve" from Qwen3-ASR in all
   four clips that say it, and Siobhan as "Shavon". Whisper got Niamh in three of the four.
 - 葉梓聰 after 鰂魚涌 stays 叶子涌 in both models (聰 and 涌 are both *cung1*).
-- Whisper wrote "update or OraType" (it kept the heard "or" and added the word) and "Ni幫我同
+- Whisper wrote "update or [former name]" (it kept the heard "or" and added the word) and "Ni幫我同
   Niamh講", the name at the start as well.
 
 ## Limitations

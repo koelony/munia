@@ -13,7 +13,7 @@ dot unmounted, so each dictation left one more endless animation behind.
 | Kind | Memory / CPU fix (frontend) |
 | Revision | `main` at `d92084e` (before) and this PR (after) |
 | Hardware | Apple Silicon Mac, macOS 26, Retina display plus external monitors |
-| App | Installed OraType 1.2.1, open 8 days, about 2,250 dictations |
+| App | Installed app version 1.2.1, open 8 days, about 2,250 dictations |
 | framer-motion | 11.18.2 |
 
 ## What was seen in the installed app
@@ -100,6 +100,6 @@ installed app's gigabyte came from about 2,250 runs.
 - `npx vitest run` (815 tests), `npx tsc --noEmit`, `npx eslint src/`, `npx prettier --check src`.
 - The probes were temporary examples and are not committed.
 - Not yet measured: an installed build with this fix over several days. Until it ships,
-  quitting and reopening OraType frees the memory.
+  quitting and reopening the app frees the memory.
 - Not investigated: whether framer-motion leaves the animation running in every browser or only
   in WKWebView; the fix does not depend on it.

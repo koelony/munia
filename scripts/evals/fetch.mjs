@@ -111,7 +111,7 @@ export async function fetchClips(clips, { cacheDir, force = false, log = console
     if (!existsSync(cached)) await download(url, cached, log)
     const members = [...new Set(group.map((c) => c.fetch.member).filter(Boolean))]
     // One pass over the archive extracts every member this group needs.
-    const dir = members.length ? mkdtempSync(join(tmpdir(), 'oratype-evals-fetch-')) : null
+    const dir = members.length ? mkdtempSync(join(tmpdir(), 'munia-evals-fetch-')) : null
     try {
       if (dir) {
         const result = spawnSync('tar', ['-xzf', cached, '-C', dir, ...members], {

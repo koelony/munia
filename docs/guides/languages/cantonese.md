@@ -116,7 +116,7 @@ With the Qwen3-ASR transcript, polish with the Cantonese preset kept the text 96
 was said, with no formal written Chinese left; with whisper's transcript, 62%.
 
 The tables above were measured with the stock Qwen3-ASR-1.7B. Qwen3-ASR-1.7B-HK-Cantonese, which
-replaced it in OraType 1.2.2, passed as many of Munia's 41 speech clips (34) with more
+replaced it in Munia 1.2.2, passed as many of Munia's 41 speech clips (34) with more
 Cantonese clips right; it takes about 25% longer on a Mac
 ([report](../../benchmarks/reports/2026-11-10-hk-cantonese-asr/README.md)).
 Qwen3-ASR-0.6B-HK-Cantonese, added for Macs with less memory, passed as many clips as the 1.7B

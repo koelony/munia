@@ -4,7 +4,7 @@
 //!
 //! Models come from the official whisper.cpp repository on Hugging Face and are checked
 //! against a SHA-256 written into this file. They live in `<app data>/models/` (on macOS
-//! `~/Library/Application Support/dev.oratype.mac/models/`). A download goes to
+//! `~/Library/Application Support/dev.koelony.munia/models/`). A download goes to
 //! `<file>.part` first, resumes with an HTTP `Range` request when the server allows it, and is
 //! renamed into place only after the checksum matches.
 
@@ -89,7 +89,7 @@ pub struct AsrModel {
     pub min_memory_bytes: u64,
     /// Dedicated GPU VRAM it needs on Windows (`ChipKind::WindowsGpu`).
     pub min_vram_bytes: u64,
-    /// Files an earlier OraType downloaded for this model (see [`AsrFiles`]).
+    /// Files an earlier Munia downloaded for this model (see [`AsrFiles`]).
     pub previous: &'static [AsrFiles],
 }
 
@@ -130,7 +130,7 @@ pub const ASR_MODELS: &[AsrModel] = &[
         min_memory_bytes: 8 * GIB,
         min_vram_bytes: crate::stt::hardware::MIN_VRAM_6GB,
         previous: &[
-            // OraType 1.2.1: Qwen3-ASR 1.7B, mradermacher's Q4_K_M (1.28 GB) and its Q8_0 projector
+            // Munia 1.2.1: Qwen3-ASR 1.7B, mradermacher's Q4_K_M (1.28 GB) and its Q8_0 projector
             // (plan `faster-cantonese-models`).
             AsrFiles {
                 file: KnownModel {
@@ -146,7 +146,7 @@ pub const ASR_MODELS: &[AsrModel] = &[
                     sha256: "780b5b48dfbc23c219cc9d3da9fdaccc7da567fa661b3724d19bda50fbcfc8c3",
                 },
             },
-            // OraType 1.1.3 to 1.2.0: Qwen3-ASR 1.7B, ggml-org's Q8_0 (2.17 GB) and its projector.
+            // Munia 1.1.3 to 1.2.0: Qwen3-ASR 1.7B, ggml-org's Q8_0 (2.17 GB) and its projector.
             AsrFiles {
                 file: KnownModel {
                     id: QWEN3_ASR_MODEL_ID,
@@ -389,7 +389,7 @@ pub enum DownloadError {
     /// The file is in place but the engine (whisper.cpp, or llama-server for AI) could not
     /// load or run it (the automatic test after the download).
     Load { reason: String },
-    /// Plan `ai-polish-setup`: this copy of OraType was built without the `llama-server` program,
+    /// Plan `ai-polish-setup`: this copy of Munia was built without the `llama-server` program,
     /// so Built-in AI cannot run.
     ServerMissing,
 }
@@ -748,8 +748,8 @@ mod tests {
         ));
         assert!(model_url.ends_with("/Qwen3-ASR-1.7B-Cantonese-HK.Q6_K.gguf"));
         assert!(projector_url.ends_with("/Qwen3-ASR-1.7B-Cantonese-HK.mmproj-Q8_0.gguf"));
-        // Plans `faster-cantonese-models` and `hk-cantonese-asr`: the files OraType 1.2.1 and
-        // OraType 1.1.3 to 1.2.0 downloaded.
+        // Plans `faster-cantonese-models` and `hk-cantonese-asr`: the files Munia 1.2.1 and
+        // Munia 1.1.3 to 1.2.0 downloaded.
         let names: Vec<_> = qwen.previous.iter().map(|f| f.file.file_name).collect();
         assert_eq!(
             names,
@@ -962,7 +962,7 @@ mod tests {
 
     fn temp_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
-            "oratype-models-{name}-{}-{}",
+            "munia-models-{name}-{}-{}",
             std::process::id(),
             uuid::Uuid::new_v4()
         ));

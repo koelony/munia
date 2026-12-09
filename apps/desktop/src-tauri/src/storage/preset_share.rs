@@ -26,10 +26,7 @@ use super::{
 use crate::credentials::{CredentialSecretReader, CredentialVault};
 
 /// Value of the `format` field.
-pub const FORMAT: &str = "oratype-presets";
-/// Plan `rename-oratype`: the `format` of files exported by Typelite (before 1.2.0). They are
-/// read as before; new files are written as [`FORMAT`].
-pub const LEGACY_FORMAT: &str = "typelite-presets";
+pub const FORMAT: &str = "munia-presets";
 /// Newest format version this build reads and the one it writes.
 pub const VERSION: u64 = 1;
 /// End of the suggested file name.
@@ -67,9 +64,9 @@ fn is_shareable_kind(service: ServiceKind, kind: &str) -> bool {
 pub enum ShareError {
     /// The file is not valid JSON (or not text).
     NotJson,
-    /// JSON, but not a OraType presets file.
+    /// JSON, but not a Munia presets file.
     WrongFormat,
-    /// Made by a newer OraType with a format this build does not know.
+    /// Made by a newer Munia with a format this build does not know.
     NewerVersion {
         version: u64,
     },
@@ -511,10 +508,7 @@ pub fn parse_file(text: &str) -> Result<ParsedFile, ShareError> {
     let Some(object) = value.as_object() else {
         return Err(ShareError::WrongFormat);
     };
-    if !matches!(
-        object.get("format").and_then(Value::as_str),
-        Some(FORMAT | LEGACY_FORMAT)
-    ) {
+    if !matches!(object.get("format").and_then(Value::as_str), Some(FORMAT)) {
         return Err(ShareError::WrongFormat);
     }
     let version = match object.get("version").and_then(Value::as_u64) {
@@ -673,17 +667,6 @@ pub fn store_keys<V: CredentialVault>(
 mod tests {
     use super::*;
 
-    #[test]
-    fn files_exported_by_typelite_still_import() {
-        // Plan `rename-oratype`.
-        let parsed =
-            parse_file(r#"{"format":"typelite-presets","version":1,"speech":[],"ai":[]}"#).unwrap();
-        assert!(parsed.speech.is_empty() && parsed.ai.is_empty());
-        assert!(matches!(
-            parse_file(r#"{"format":"other-presets","version":1}"#),
-            Err(ShareError::WrongFormat)
-        ));
-    }
     use anyhow::{anyhow, Result};
     use std::sync::Mutex;
 
@@ -906,15 +889,15 @@ mod tests {
             Err(ShareError::WrongFormat)
         );
         assert_eq!(
-            parse_file(r#"{"format":"oratype-presets"}"#),
+            parse_file(r#"{"format":"munia-presets"}"#),
             Err(ShareError::InvalidVersion)
         );
         assert_eq!(
-            parse_file(r#"{"format":"oratype-presets","version":0}"#),
+            parse_file(r#"{"format":"munia-presets","version":0}"#),
             Err(ShareError::InvalidVersion)
         );
         assert_eq!(
-            parse_file(r#"{"format":"oratype-presets","version":1,"speech":{}}"#),
+            parse_file(r#"{"format":"munia-presets","version":1,"speech":{}}"#),
             Err(ShareError::WrongFormat)
         );
     }
@@ -922,7 +905,7 @@ mod tests {
     #[test]
     fn parse_rejects_a_newer_version() {
         assert_eq!(
-            parse_file(r#"{"format":"oratype-presets","version":2,"speech":[]}"#),
+            parse_file(r#"{"format":"munia-presets","version":2,"speech":[]}"#),
             Err(ShareError::NewerVersion { version: 2 })
         );
     }
@@ -955,7 +938,7 @@ mod tests {
 
     #[test]
     fn parse_rejects_entries_with_wrong_field_types() {
-        let text = r#"{"format":"oratype-presets","version":1,
+        let text = r#"{"format":"munia-presets","version":1,
             "speech":[{"name":"A","base_url":"http://a.example/v1"}, 5]}"#;
         assert_eq!(
             parse_file(text),
@@ -964,7 +947,7 @@ mod tests {
                 index: 1,
             })
         );
-        let text = r#"{"format":"oratype-presets","version":1,
+        let text = r#"{"format":"munia-presets","version":1,
             "ai":[{"name":"A","base_url":"http://a.example/v1","extra_request_fields":[1]}]}"#;
         assert_eq!(
             parse_file(text),
@@ -978,7 +961,7 @@ mod tests {
     #[test]
     fn parse_ignores_unknown_fields_and_skips_unknown_kinds() {
         let text = r#"{
-            "format": "oratype-presets",
+            "format": "munia-presets",
             "version": 1,
             "exported_by": "a future build",
             "speech": [
@@ -1071,7 +1054,7 @@ mod tests {
 
     #[test]
     fn an_imported_qwen_compatible_mode_address_becomes_the_native_one() {
-        let text = r#"{"format":"oratype-presets","version":1,"speech":[
+        let text = r#"{"format":"munia-presets","version":1,"speech":[
             {"kind":"qwen_cloud","name":"Qwen","model":"qwen-audio-3.0-asr-flash",
              "base_url":"https://token-plan.maas.qwencloudapi.com/compatible-mode/v1/"},
             {"kind":"openai_compatible","name":"Other","model":"m",
@@ -1097,7 +1080,7 @@ mod tests {
 
     #[test]
     fn qwen_cloud_is_a_speech_kind_only() {
-        let text = r#"{"format":"oratype-presets","version":1,"ai":[
+        let text = r#"{"format":"munia-presets","version":1,"ai":[
             {"kind":"qwen_cloud","name":"Qwen","base_url":"https://a.example/v1","model":"m"}
         ]}"#;
         let parsed = parse_file(text).unwrap();
@@ -1126,22 +1109,22 @@ mod tests {
 
     #[test]
     fn parse_fills_a_missing_name_from_the_model() {
-        let text = r#"{"format":"oratype-presets","version":1,
+        let text = r#"{"format":"munia-presets","version":1,
             "ai":[{"base_url":"http://a.example/v1","model":"llama3"}]}"#;
         assert_eq!(parse_file(text).unwrap().ai[0].name, "llama3");
     }
 
     #[test]
     fn preview_lists_the_page_entries_and_counts_the_rest() {
-        let text = r#"{"format":"oratype-presets","version":1,
+        let text = r#"{"format":"munia-presets","version":1,
             "speech":[{"name":"S","base_url":"http://s.example:9000/v1","model":"w",
                        "api_key":"k"},
                       {"kind":"future","name":"F"}],
             "ai":[{"name":"A","base_url":"https://a.example/v1","model":"m"},
                   {"name":"B","base_url":"https://b.example/v1","model":"m"}]}"#;
         let parsed = parse_file(text).unwrap();
-        let speech = preview(&parsed, ServiceKind::Speech, "x.oratype-presets.json");
-        assert_eq!(speech.file_name, "x.oratype-presets.json");
+        let speech = preview(&parsed, ServiceKind::Speech, "x.munia-presets.json");
+        assert_eq!(speech.file_name, "x.munia-presets.json");
         assert_eq!(
             speech.entries,
             vec![ImportEntry {
@@ -1182,7 +1165,7 @@ mod tests {
     fn merge_adds_untested_presets_with_new_ids_and_keeps_the_active_one() {
         let mut config = config_with_user_presets();
         let before = config.clone();
-        let text = r#"{"format":"oratype-presets","version":1,
+        let text = r#"{"format":"munia-presets","version":1,
             "speech":[{"name":"Groq","base_url":"https://api.groq.com/openai/v1",
                        "model":"whisper-large-v3-turbo","language":"en","api_key":"gsk"},
                       {"name":"Other","base_url":"http://o.example/v1","model":"w",
@@ -1223,7 +1206,7 @@ mod tests {
     #[test]
     fn merged_presets_survive_normalisation() {
         let mut config = config_with_user_presets();
-        let text = r#"{"format":"oratype-presets","version":1,
+        let text = r#"{"format":"munia-presets","version":1,
             "ai":[{"name":"Ollama on the office PC","base_url":"http://h.example:11434/v1",
                    "model":"m","extra_request_fields":{"reasoning_effort":"none"}}]}"#;
         let parsed = parse_file(text).unwrap();
@@ -1243,7 +1226,7 @@ mod tests {
     fn merge_needs_a_choice() {
         let mut config = AppConfig::default();
         let parsed = parse_file(
-            r#"{"format":"oratype-presets","version":1,
+            r#"{"format":"munia-presets","version":1,
                 "ai":[{"name":"A","base_url":"http://a.example/v1"}]}"#,
         )
         .unwrap();

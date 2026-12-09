@@ -1,4 +1,4 @@
-//! Plan `searxng-setup`: the Built-in web search provider. OraType downloads SearXNG with a
+//! Plan `searxng-setup`: the Built-in web search provider. Munia downloads SearXNG with a
 //! private Python into `<app data>/search/`, runs it on 127.0.0.1 only, and updates it.
 //!
 //! Nothing is downloaded until the user presses Set up. The parts:
@@ -6,9 +6,9 @@
 //!   It downloads a standalone Python and installs SearXNG's libraries, so the Mac needs no
 //!   Python, git or Docker.
 //! - SearXNG (AGPL-3.0) from one commit of its `master` branch. It is fetched at the user's
-//!   request and runs as its own program; it is never part of OraType's bundle.
+//!   request and runs as its own program; it is never part of Munia's bundle.
 //!
-//! The server runs only while OraType runs: started by the first web search (or at launch when
+//! The server runs only while Munia runs: started by the first web search (or at launch when
 //! Built-in is chosen) and stopped at quit, like the built-in AI server (`llm/builtin.rs`).
 //! SearXNG does not log queries; its output goes to `search/searxng.log`.
 
@@ -86,7 +86,7 @@ impl SearchPaths {
     pub fn log(&self) -> PathBuf {
         self.root.join("searxng.log")
     }
-    /// The running server's process id, so a OraType that crashed can stop it next time.
+    /// The running server's process id, so a Munia that crashed can stop it next time.
     pub fn pid(&self) -> PathBuf {
         self.root.join("searxng.pid")
     }
@@ -96,7 +96,7 @@ fn short_commit(commit: &str) -> &str {
     &commit[..commit.len().min(12)]
 }
 
-/// What is set up: SearXNG's commit, its date, and when OraType installed it.
+/// What is set up: SearXNG's commit, its date, and when Munia installed it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Installed {
@@ -192,7 +192,7 @@ pub fn settings_yaml(port: u16, secret_key: &str) -> String {
         .map(|engine| format!("  - name: {engine}\n    disabled: false\n"))
         .collect();
     format!(
-        "# Written by OraType (plan `searxng-setup`). Changes are replaced on the next setup.\n\
+        "# Written by Munia (plan `searxng-setup`). Changes are replaced on the next setup.\n\
          use_default_settings:\n  engines:\n    keep_only: [{keep_only}]\n\
          server:\n  bind_address: \"127.0.0.1\"\n  port: {port}\n  secret_key: \"{secret_key}\"\n  limiter: false\n  image_proxy: false\n\
          search:\n  formats: [html, json]\n\
@@ -240,7 +240,7 @@ pub fn free_port(preferred: u16) -> u16 {
 }
 
 /// Normalizes a Windows/POSIX path and checks whether it names a Python interpreter inside
-/// OraType's own `search_root` (preventing accidental termination of unrelated Python processes).
+/// Munia's own `search_root` (preventing accidental termination of unrelated Python processes).
 #[cfg(any(target_os = "windows", test))]
 fn is_searxng_python_process_path(image_path: &str, search_root: &Path) -> bool {
     let normalize = |raw: &str| -> String {
@@ -260,7 +260,7 @@ fn is_searxng_python_process_path(image_path: &str, search_root: &Path) -> bool 
     is_python && norm_path.starts_with(&format!("{norm_root}/"))
 }
 
-/// Stops a SearXNG a crashed OraType left behind (its id is in `paths.pid()`). Only a process
+/// Stops a SearXNG a crashed Munia left behind (its id is in `paths.pid()`). Only a process
 /// that really runs SearXNG from `paths` is stopped.
 fn stop_stale_server(paths: &SearchPaths) {
     let pid_file = paths.pid();
@@ -299,7 +299,7 @@ fn stop_stale_server(paths: &SearchPaths) {
         };
 
         // SAFETY: `pid` was parsed as a non-zero Win32 PID; we open only with query + terminate
-        // rights, check its full image path against OraType's private search folder, kill the
+        // rights, check its full image path against Munia's private search folder, kill the
         // process tree if it matches, and unconditionally close the handle.
         unsafe {
             let handle = OpenProcess(
@@ -550,7 +550,7 @@ async fn download(
 ) -> Result<Vec<u8>, String> {
     let mut response = client
         .get(url)
-        .header("User-Agent", "OraType")
+        .header("User-Agent", "Munia")
         .timeout(Duration::from_secs(600))
         .send()
         .await
@@ -587,7 +587,7 @@ pub async fn latest_commit(client: &reqwest::Client) -> Result<(String, String),
     let url = format!("https://api.github.com/repos/{SEARXNG_REPO}/commits/master");
     let value: serde_json::Value = client
         .get(&url)
-        .header("User-Agent", "OraType")
+        .header("User-Agent", "Munia")
         .header("Accept", "application/vnd.github+json")
         .timeout(Duration::from_secs(20))
         .send()
@@ -1070,7 +1070,7 @@ async fn ensure_uv(
     let asset = uv_asset();
     let hash_text = client
         .get(format!("{UV_RELEASES}/{asset}.sha256"))
-        .header("User-Agent", "OraType")
+        .header("User-Agent", "Munia")
         .timeout(Duration::from_secs(30))
         .send()
         .await
@@ -1439,7 +1439,7 @@ mod tests {
 
     #[test]
     fn uv_zip_extraction_unpacks_uv_exe_and_skips_other_files() {
-        let root = std::env::temp_dir().join(format!("oratype-uv-zip-{}", uuid::Uuid::new_v4()));
+        let root = std::env::temp_dir().join(format!("munia-uv-zip-{}", uuid::Uuid::new_v4()));
         let bin = root.join("bin");
         let root_zip = root.join("uv-root.zip");
         std::fs::create_dir_all(&root).unwrap();
@@ -1473,8 +1473,7 @@ mod tests {
 
     #[test]
     fn uv_zip_extraction_rejects_zip_slip_traversal_entries() {
-        let root =
-            std::env::temp_dir().join(format!("oratype-uv-zipslip-{}", uuid::Uuid::new_v4()));
+        let root = std::env::temp_dir().join(format!("munia-uv-zipslip-{}", uuid::Uuid::new_v4()));
         let bin = root.join("bin");
         std::fs::create_dir_all(&root).unwrap();
 
@@ -1534,7 +1533,7 @@ mod tests {
 
     #[test]
     fn installed_needs_its_python_to_count() {
-        let root = std::env::temp_dir().join(format!("oratype-search-{}", uuid::Uuid::new_v4()));
+        let root = std::env::temp_dir().join(format!("munia-search-{}", uuid::Uuid::new_v4()));
         let paths = SearchPaths::new(root.clone());
         std::fs::create_dir_all(&root).unwrap();
         let installed = Installed {
@@ -1563,7 +1562,7 @@ mod tests {
 
     #[test]
     fn remove_old_installs_keeps_only_the_active_one() {
-        let root = std::env::temp_dir().join(format!("oratype-search-{}", uuid::Uuid::new_v4()));
+        let root = std::env::temp_dir().join(format!("munia-search-{}", uuid::Uuid::new_v4()));
         let paths = SearchPaths::new(root.clone());
         for commit in ["aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"] {
             std::fs::create_dir_all(paths.install_dir(commit)).unwrap();
@@ -1581,7 +1580,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     #[ignore = "downloads SearXNG; run by hand"]
     async fn real_setup_search_update_and_remove() {
-        let root = std::env::temp_dir().join(format!("oratype-search-{}", uuid::Uuid::new_v4()));
+        let root = std::env::temp_dir().join(format!("munia-search-{}", uuid::Uuid::new_v4()));
         let server = SearchServer {
             paths: Mutex::new(Some(SearchPaths::new(root.clone()))),
             running: Mutex::new(None),
@@ -1663,7 +1662,7 @@ mod tests {
             tar.into_inner().unwrap().finish().unwrap();
         }
 
-        let dest = std::env::temp_dir().join(format!("oratype-searxng-{}", uuid::Uuid::new_v4()));
+        let dest = std::env::temp_dir().join(format!("munia-searxng-{}", uuid::Uuid::new_v4()));
         unpack_searxng_tar_gz(&gz_bytes, &dest).expect("unpack cleanly");
 
         assert_eq!(
@@ -1698,7 +1697,7 @@ mod tests {
         }
 
         let parent =
-            std::env::temp_dir().join(format!("oratype-searxng-trap-{}", uuid::Uuid::new_v4()));
+            std::env::temp_dir().join(format!("munia-searxng-trap-{}", uuid::Uuid::new_v4()));
         let dest = parent.join("install");
         std::fs::create_dir_all(&dest).unwrap();
 

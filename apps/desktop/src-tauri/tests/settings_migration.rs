@@ -1,4 +1,4 @@
-use oratype_lib::{parse_hotkey, storage::AppConfig};
+use munia_lib::{parse_hotkey, storage::AppConfig};
 use serde_json::json;
 
 #[test]

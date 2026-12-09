@@ -32,7 +32,7 @@ pub struct AiModel {
     pub min_memory_bytes: u64,
     /// Dedicated GPU VRAM it needs on Windows (`ChipKind::WindowsGpu`).
     pub min_vram_bytes: u64,
-    /// Plan `faster-cantonese-models`: files an earlier OraType downloaded for this model. They
+    /// Plan `faster-cantonese-models`: files an earlier Munia downloaded for this model. They
     /// still count as installed and run; Settings offers the current file as an update.
     pub previous: &'static [KnownModel],
 }
@@ -77,7 +77,7 @@ pub const AI_MODELS: &[AiModel] = &[
         url: "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_0.gguf",
         min_memory_bytes: 16 * GB,
         min_vram_bytes: hardware::MIN_VRAM_8GB,
-        // OraType 1.1.3 to 1.2.0.
+        // Munia 1.1.3 to 1.2.0.
         previous: &[KnownModel {
             id: QWEN35_MODEL_ID,
             file_name: "Qwen3.5-4B-Q4_K_M.gguf",
@@ -293,7 +293,7 @@ mod tests {
     #[test]
     fn installed_needs_the_full_file() {
         let dir = std::env::temp_dir().join(format!(
-            "oratype-ai-models-{}-{}",
+            "munia-ai-models-{}-{}",
             std::process::id(),
             crate::storage::now_unix_ms()
         ));
@@ -315,7 +315,7 @@ mod tests {
     #[test]
     fn an_earlier_file_counts_as_installed_with_an_update() {
         let dir = std::env::temp_dir().join(format!(
-            "oratype-ai-models-earlier-{}-{}",
+            "munia-ai-models-earlier-{}-{}",
             std::process::id(),
             crate::storage::now_unix_ms()
         ));
