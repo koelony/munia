@@ -102,6 +102,7 @@ internal class RelayDictation(
             when (event) {
                 RelayEvent.WaitingForConnection, RelayEvent.Reconnecting -> listener.connectionPending(true)
                 RelayEvent.Sending -> listener.connectionPending(false)
+                RelayEvent.NoSpeech -> resolve(piece, session, "", null)
                 is RelayEvent.Transcript -> {
                     MuniaLog.i("Chunk ${piece.index} done: $took ms, ${event.text.length} chars")
                     resolve(piece, session, event.text, null)

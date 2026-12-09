@@ -3,7 +3,8 @@ package dev.munia.android
 /** Only known log shapes can go to disk. Keep unreviewed log lines in logcat. */
 internal object DiagnosticsEvents {
     private val failure = (RelayFailure.entries.map { it.kind } +
-        listOf("-", "ok", "closed", "cancelled", "identity", "internal", "no-answer", "protocol")).joinToString("|", "(?:", ")")
+        listOf("-", "ok", "closed", "cancelled", "identity", "internal", "no-answer", "protocol",
+            "hallucination_guard", "host_no_speech")).joinToString("|", "(?:", ")")
     private val exception = listOf(
         "Exception", "RelayException", "IOException", "InterruptedIOException", "SocketTimeoutException",
         "ConnectException", "NoRouteToHostException", "UnknownHostException", "SocketException",
@@ -39,6 +40,7 @@ internal object DiagnosticsEvents {
         Relay (?:speech|polish|translate) path=@p outcome=@f reused=@b connect_ms=@n account_cached=(?:@b|n/a) account_ms=@n queue_ms=@n upload_enqueue_ms=-?@n request_ms=@n total_ms=@n
         Relay error: @e kind=@f
         Relay voice outcome=timeout stage=(?:admission|request)
+        Relay voice check: duration_ms=@n peak_dbfs=-?@n noise_dbfs=-?@n voiced_ms=@n decision=(?:speech|no_speech)
         Voice connection state=(?:no_host|offline|connecting|speech_down|polish_down|ready)
         Voice route invalidated: active=@b same_device=@b same_account=@b
         Cloud warm path=@p outcome=@f reused=@b account_cached=(?:@b|n/a) account_ms=@n connect_ms=@n total_ms=@n
