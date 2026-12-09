@@ -693,7 +693,7 @@ pub(super) fn start_monitor(app: tauri::AppHandle) {
             let mut failed = false;
             let mut state_changed = false;
             {
-                let (origin, prev_cloud_running, prev_grants) = {
+                let (origin, prev_cloud_running, prev_grants, prev_warning) = {
                     let rt = relay.runtime.lock().await;
                     (
                         rt.settings.account.as_ref().map(|a| a.origin.clone()),
@@ -703,6 +703,7 @@ pub(super) fn start_monitor(app: tauri::AppHandle) {
                             .as_ref()
                             .map(|a| a.grants.clone())
                             .unwrap_or_default(),
+                        rt.cloud_warning.clone(),
                     )
                 };
                 if let Some(origin) = origin {
@@ -727,8 +728,9 @@ pub(super) fn start_monitor(app: tauri::AppHandle) {
                         .as_ref()
                         .map(|a| a.grants.clone())
                         .unwrap_or_default();
-                    state_changed =
-                        rt.cloud.is_some() != prev_cloud_running || next_grants != prev_grants;
+                    state_changed = rt.cloud.is_some() != prev_cloud_running
+                        || next_grants != prev_grants
+                        || rt.cloud_warning != prev_warning;
                 }
             }
             if state_changed {
