@@ -178,7 +178,7 @@ internal object CloudInput {
     }
 
     fun setActive(context: Context, owner: Any, active: Boolean) {
-        if (!BuildConfig.DEBUG || !RelayNative.available) return
+        if (!BuildConfig.DEBUG || !RelayNative.available || (!active && owner !in owners)) return
         observeAccount(context)
         if (active) {
             owners.add(owner)

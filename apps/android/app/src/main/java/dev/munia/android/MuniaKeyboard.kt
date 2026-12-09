@@ -7,6 +7,9 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.text.InputType
 import android.view.ContextThemeWrapper
 import android.view.KeyEvent
@@ -24,13 +27,23 @@ class MuniaKeyboard : InputMethodService() {
     private var panel: VoicePanel? = null
     private var voiceAllowed = false
     private var stopHealth: (() -> Unit)? = null
+    private val main = Handler(Looper.getMainLooper())
+    private val cloudActivity = ImeCloudActivity(
+        post = { action -> main.post(action) },
+        publish = { active ->
+            MuniaLog.i("IME cloud input active=$active")
+            CloudInput.setActive(this, this, active)
+        },
+    )
 
     override fun onCreate() {
         super.onCreate()
         capture = Capture(this)
+        MuniaLog.i("IME service created")
     }
 
     override fun onCreateInputView(): View = FrameLayout(this).apply {
+        MuniaLog.i("IME input view created")
         keyboardFrame = this
         fun applyInsets(insets: WindowInsets?) {
             val bars = WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout()
@@ -62,7 +75,19 @@ class MuniaKeyboard : InputMethodService() {
         })
     }
 
+    override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        MuniaLog.i("IME input started restarting=$restarting has_editor=${attribute != null}")
+    }
+
+    override fun onShowInputRequested(flags: Int, configChange: Boolean): Boolean {
+        val result = super.onShowInputRequested(flags, configChange)
+        MuniaLog.i("IME show requested flags=$flags config_change=$configChange accepted=$result")
+        return result
+    }
+
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        val started = SystemClock.elapsedRealtime()
         super.onStartInputView(info, restarting)
         hideHealth()
         panel?.discard()
@@ -78,7 +103,9 @@ class MuniaKeyboard : InputMethodService() {
         keyboardFrame.removeAllViews()
         keyboardFrame.addView(keyboard(context), FrameLayout.LayoutParams(-1, -2))
         showHealth()
-        CloudInput.setActive(this, this, voiceAllowed)
+        cloudActivity.onInput(voiceAllowed)
+        MuniaLog.i("IME input view started restarting=$restarting voice_allowed=$voiceAllowed " +
+            "elapsed_ms=${SystemClock.elapsedRealtime() - started}")
     }
 
     private fun showHealth() {
@@ -93,21 +120,24 @@ class MuniaKeyboard : InputMethodService() {
     override fun onWindowShown() {
         super.onWindowShown()
         showHealth()
-        CloudInput.setActive(this, this, voiceAllowed && panel != null)
+        cloudActivity.onWindow(true)
+        MuniaLog.i("IME window shown content_ready=${::keyboardFrame.isInitialized && keyboardFrame.childCount > 0}")
     }
 
     override fun onWindowHidden() {
-        CloudInput.setActive(this, this, false)
+        cloudActivity.onWindow(false)
         hideHealth()
         super.onWindowHidden()
+        MuniaLog.i("IME window hidden")
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
-        CloudInput.setActive(this, this, false)
+        cloudActivity.onInput(false)
         hideHealth()
         panel?.discard()
         panel = null
         super.onFinishInputView(finishingInput)
+        MuniaLog.i("IME input view finished finishing_input=$finishingInput")
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -118,11 +148,13 @@ class MuniaKeyboard : InputMethodService() {
     override fun onEvaluateFullscreenMode(): Boolean = false
 
     override fun onDestroy() {
-        CloudInput.setActive(this, this, false)
+        cloudActivity.onInput(false)
+        cloudActivity.onWindow(false)
         hideHealth()
         panel?.discard()
         capture.close()
         super.onDestroy()
+        MuniaLog.i("IME service destroyed")
     }
 
     private fun keyboard(context: Context): View {
@@ -132,6 +164,7 @@ class MuniaKeyboard : InputMethodService() {
                 accessory = CursorPad(context) { left ->
                     sendDownUpKeyEvents(if (left) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
                 }) {
+                MuniaLog.i("IME activity requested cause=microphone_permission")
                 startActivity(Intent(this@MuniaKeyboard, MicrophonePermissionActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             } else null
@@ -170,6 +203,7 @@ class MuniaKeyboard : InputMethodService() {
     }
 
     private fun openSpeechSetup() {
+        MuniaLog.i("IME hide and activity requested cause=speech_setup")
         requestHideSelf(0)
         startActivity(Intent(this, MainActivity::class.java)
             .putExtra(MainActivity.EXTRA_OPEN, MainActivity.OPEN_SPEECH_SETUP)
@@ -199,7 +233,44 @@ class MuniaKeyboard : InputMethodService() {
         connection.deleteSurroundingText(BackspaceRepeat.wordLength(before), 0)
     }
 
-    private fun showPicker() = getSystemService(InputMethodManager::class.java).showInputMethodPicker()
+    private fun showPicker() {
+        MuniaLog.i("IME picker requested")
+        getSystemService(InputMethodManager::class.java).showInputMethodPicker()
+    }
+}
+
+/** Report eligible input after the current IME callback, coalescing overlapping lifecycle events. */
+internal class ImeCloudActivity(
+    private val post: (Runnable) -> Unit,
+    private val publish: (Boolean) -> Unit,
+) {
+    private var input = false
+    private var window = false
+    private var published = false
+    private var queued = false
+
+    fun onInput(eligible: Boolean) {
+        input = eligible
+        schedule()
+    }
+
+    fun onWindow(shown: Boolean) {
+        window = shown
+        schedule()
+    }
+
+    private fun schedule() {
+        if (queued || (input && window) == published) return
+        queued = true
+        post(Runnable {
+            queued = false
+            val active = input && window
+            if (active != published) {
+                published = active
+                publish(active)
+            }
+        })
+    }
 }
 
 class MicrophonePermissionActivity : Activity() {
