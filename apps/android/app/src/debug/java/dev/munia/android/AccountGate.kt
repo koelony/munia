@@ -16,7 +16,6 @@ import okhttp3.Response
 
 internal data class GateReply(val status: Int, val body: String)
 private const val HEDGE_AFTER_MS = 1200L
-internal const val ACCOUNT_GATE_BUDGET_MS = 5000L
 
 private val gateClient = OkHttpClient.Builder()
     .followRedirects(false)

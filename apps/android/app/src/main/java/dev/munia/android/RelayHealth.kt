@@ -175,6 +175,7 @@ internal object RelayHealth {
             val current = routes(context)
             val different = networks != current
             networks = current
+            if (different) CloudInput.routeChanged(context)
             checks.update(target(context), networkChanged = different)
         }
     }
@@ -188,6 +189,7 @@ internal object RelayHealth {
             val latest = routes(current)
             networkChanged = latest != networks
             networks = latest
+            if (networkChanged) CloudInput.routeChanged(current)
             current.getSharedPreferences("speech_setup", Context.MODE_PRIVATE).registerOnSharedPreferenceChangeListener(preferences)
             accountPreferences(current).registerOnSharedPreferenceChangeListener(preferences)
             current.getSystemService(ConnectivityManager::class.java).apply {
@@ -219,6 +221,8 @@ internal object RelayHealth {
         if (active) talkers.add(owner) else talkers.remove(owner)
         val busy = talkers.isNotEmpty()
         RelayProbe.recording(busy)
+        // The floating mic service is itself a Context, unlike a VoicePanel.
+        if (owner is Context) CloudInput.setActive(owner, owner, active)
         checks.setBusy(busy || transportActive)
     }
 
