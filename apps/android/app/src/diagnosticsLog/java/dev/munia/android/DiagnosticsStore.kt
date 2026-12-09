@@ -8,7 +8,8 @@ import java.util.UUID
 
 /**
  * Called from one worker. Share only a snapshot, so a receiver never opens a log segment
- * that is being written or rotated. Segments and the single snapshot are bounded separately.
+ * that is being written or rotated. Segments, the snapshot and its staging file each fit under
+ * the same limit, so even replacing a snapshot stays under 4.5 MiB.
  */
 internal class DiagnosticsStore(
     private val directory: File,
@@ -20,10 +21,10 @@ internal class DiagnosticsStore(
     private val shareDir = File(directory, "share")
     // Kept outside the provider root while writing.
     private val staging = File(directory, "snapshot.tmp")
+    private var nextAgeCheck = Long.MIN_VALUE
 
     fun pruneExpired() {
-        prune(now())
-        if (staging.exists()) staging.delete()
+        prune(now(), checkAge = true)
     }
 
     fun append(timestamp: Long, message: String) {
@@ -31,21 +32,21 @@ internal class DiagnosticsStore(
         if (timestamp < whenWritten - RETENTION_MS) return
         val event = DiagnosticsEvents.forFile(message)
         val line = (Instant.ofEpochMilli(timestamp).toString() + " Munia " + version + " " + event + "\n").encodeToByteArray()
+        if (line.size > logLimit) return
         directory.mkdirs()
         val hour = timestamp / HOUR_MS
-        val existing = prune(whenWritten).lastOrNull()?.takeIf { it.hour == hour }
+        val existing = prune(whenWritten, reserve = line.size.toLong()).lastOrNull { it.hour == hour }
         val file = when {
             existing == null -> File(directory, "$hour-0.log")
             existing.file.length() + line.size <= segmentLimit -> existing.file
             else -> File(directory, "$hour-" + (existing.part + 1) + ".log")
         }
         file.appendBytes(line)
-        prune(whenWritten)
     }
 
     fun snapshot(): File? {
         val time = now()
-        val segments = prune(time)
+        val segments = prune(time, checkAge = true)
         if (segments.isEmpty()) return null
         shareDir.mkdirs()
         val oldestTimestamp = time - RETENTION_MS
@@ -53,8 +54,7 @@ internal class DiagnosticsStore(
             segments.forEach { segment ->
                 segment.file.useLines { lines ->
                     lines.forEach { line ->
-                        val recorded = runCatching { Instant.parse(line.substringBefore(' ')).toEpochMilli() }.getOrNull()
-                        if (recorded != null && recorded >= oldestTimestamp) {
+                        if (isRecent(line, oldestTimestamp)) {
                             writer.write(line)
                             writer.newLine()
                         }
@@ -88,23 +88,49 @@ internal class DiagnosticsStore(
         Segment(file, parts[1].toLong(), parts[2].toInt())
     }.sortedWith(compareBy(Segment::hour, Segment::part))
 
-    private fun prune(time: Long): List<Segment> {
-        exports().filter { it.lastModified() < time - HOUR_MS }.forEach(File::delete)
+    private fun isRecent(line: String, cutoff: Long): Boolean =
+        runCatching { Instant.parse(line.substringBefore(' ')).toEpochMilli() >= cutoff }.getOrDefault(false)
+
+    private fun prune(
+        time: Long,
+        reserve: Long = 0,
+        checkAge: Boolean = time >= nextAgeCheck,
+    ): List<Segment> {
+        val cutoff = time - RETENTION_MS
         val segments = segments()
-        var size = segments.sumOf { it.file.length() }
+        if (checkAge) {
+            deleteFiles(exports().filter { export ->
+                export.length() > logLimit || export.lastModified() <= time - HOUR_MS ||
+                    export.useLines { lines -> lines.any { !isRecent(it, cutoff) } }
+            } + staging)
+            // Only the hour that straddles the cutoff needs line-by-line pruning.
+            for (segment in segments) {
+                val start = segment.hour * HOUR_MS
+                if (start < cutoff && cutoff < start + HOUR_MS) {
+                    val lines = segment.file.readLines()
+                    val kept = lines.filter { isRecent(it, cutoff) }
+                    if (kept.isEmpty()) deleteFiles(listOf(segment.file))
+                    else if (kept.size != lines.size) segment.file.writeText(kept.joinToString("\n", postfix = "\n"))
+                }
+            }
+            nextAgeCheck = time + AGE_CHECK_MS
+        }
+        var size = reserve + segments.sumOf { it.file.length() }
         return segments.filter { segment ->
-            val bytes = segment.file.length()
-            val expired = (segment.hour + 1) * HOUR_MS <= time - RETENTION_MS
-            if ((expired || size > logLimit) && segment.file.delete()) {
+            val expired = (segment.hour + 1) * HOUR_MS <= cutoff
+            if (expired || size > logLimit) {
+                val bytes = segment.file.length()
+                deleteFiles(listOf(segment.file))
                 size -= bytes
                 false
-            } else true
+            } else segment.file.exists()
         }
     }
 
     private companion object {
         const val HOUR_MS = 3_600_000L
         const val RETENTION_MS = 24 * HOUR_MS
+        const val AGE_CHECK_MS = 60_000L
         val SEGMENT_NAME = Regex("([0-9]{1,12})-([0-9]{1,9})\\.log")
     }
 }
