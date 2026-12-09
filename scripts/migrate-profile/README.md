@@ -2,7 +2,7 @@
 
 Use this tool if you want to bring your settings, dictionary, presets, downloaded models and API keys from a previous installation. Running Munia by itself does not import the previous profile. Current Windows installations that already use the Munia profile and credential service can continue using them in place.
 
-Download this folder from the release branch and keep its files together. Install the new Munia app, quit all versions of it, and run the commands below as your usual user. Python 3.9 or newer is required. The first command previews the plan. The second makes changes only if you pass the apply flag.
+Download this folder from the release branch and keep its files together. Install the new Munia app, quit the old and new app for the selected profile, and run the commands below as your usual user. Python 3.9 or newer is required. The first command previews the plan. The second makes changes only if you pass the apply flag.
 
 ## macOS
 
@@ -29,7 +29,7 @@ Run this from PowerShell as the user whose profile you are moving. If script exe
 ## Development and Relay builds
 
 Use `--profile dev`, `--profile relay-dev`, or the full profile suffix for a preview.
-Use `-Profile` on PowerShell. Quit both builds and run the commands without the apply flag
+Use `-Profile` on PowerShell. Quit both builds for the profile you are moving and run the commands without the apply flag
 first. Keep the preview suffix identical to the new bundle's suffix.
 
 macOS:
@@ -53,9 +53,8 @@ Windows:
 The Relay copy includes settings, host approvals, paired hosts, identity keys, account
 registration metadata and relay certificates. The script adjusts a saved absolute host
 key path only when it points inside the moved profile. It copies a preview's isolated log
-folder. Standard Relay's Windows log file stays at its existing path. The macOS Relay log
-folder may require `--replace` because the old and new filenames live in the same directory.
-The original logs are backed up.
+folder. Standard Relay keeps its logs in the existing shared folder, including any logs
+with the former filename. The selected profile is backed up as usual.
 
 The existing `Munia Dev Relay` credential service holds the provider keys and Koel Cloud
 session and stays in place. Launch the renamed field preview with `--reuse-relay-credentials`

@@ -7,8 +7,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from migrate import SECURITY, mac_credentials, read_keychain_value
+from migrate import SECURITY, check_closed, mac_credentials, profile_for, read_keychain_value
 
 HERE = Path(__file__).resolve().parent
 
@@ -109,17 +110,67 @@ class MigrationTest(unittest.TestCase):
                 source, destination = (logs, logs) if standard else (logs / old_id, logs / new_id)
                 write(source / "oratype.log.1", "previous log")
                 if standard:
-                    write(logs / "munia.log.1", "new build log to back up")
+                    write(logs / "munia.log.1", "current log")
                 command = ["bash", str(HERE / "migrate.sh"), "--profile", suffix, "--keychain", keychain]
                 self.assertIn("Dry run", self.run_script(command))
                 self.assertFalse(new.exists())
-                if standard:
-                    self.assertIn("Refusing", self.run_script([*command, "--apply"], succeeds=False))
-                self.assertIn("0 credential items", self.run_script([*command, "--apply", "--replace"]))
+                result = self.run_script([*command, "--apply"])
+                self.assertIn("0 credential items", result)
                 self.assert_relay_profile(old, new)
                 self.assertEqual((self.root / "Library/WebKit" / new_id / "session").read_text(), "web state")
-                self.assertEqual((destination / "munia.log.1").read_text(), "previous log")
                 self.assertEqual(read_keychain_value(account, service, keychain), session)
+                if standard:
+                    self.assertEqual((logs / "oratype.log.1").read_text(), "previous log")
+                    self.assertEqual((logs / "munia.log.1").read_text(), "current log")
+                    backup = next((self.base / "Munia Migration Backups").iterdir())
+                    self.assertEqual((backup / "0-source/relay-host.key").read_bytes(),
+                                     (old / "relay-host.key").read_bytes())
+                else:
+                    self.assertEqual((destination / "munia.log.1").read_text(), "previous log")
+
+    def test_mac_process_check_matches_bundle_metadata_not_executable_name(self):
+        def bundle(name, identifier):
+            executable = self.root / f"{name}.app/Contents/MacOS/munia"
+            write(executable, "test executable")
+            plist = executable.parent.parent / "Info.plist"
+            plist.write_bytes(plistlib.dumps({"CFBundleIdentifier": identifier}))
+            return str(executable)
+
+        stable = bundle("Munia", "dev.koelony.munia")
+        old = bundle("Previous Relay", "dev.oratype.mac.relay-dev")
+        new = bundle("Munia Dev Relay", "dev.koelony.munia.relay-dev")
+        preview = bundle("Test Preview", "dev.koelony.munia.relay-dev.ui-preview.fixture")
+        malformed = bundle("Malformed Fixture", "unused")
+        (Path(malformed).parent.parent / "Info.plist").write_bytes(b"<?xml version='1.0'?><plist>")
+        relay_profile = profile_for("relay-dev")
+        preview_profile = profile_for("relay-dev.ui-preview.fixture")
+
+        for running in (old, new, preview):
+            with self.subTest(running=running), patch(
+                "migrate.subprocess.check_output", return_value=f"{malformed}\n{stable}\n{running}\n"
+            ):
+                blocked, allowed = (preview_profile, relay_profile) if running == preview else (
+                    relay_profile, preview_profile
+                )
+                check_closed("mac", allowed)
+                with self.assertRaisesRegex(ValueError, "selected profile"):
+                    check_closed("mac", blocked)
+
+    def test_windows_process_check_uses_only_the_selected_bundle_mutexes(self):
+        profile = profile_for("relay-dev.ui-preview.fixture")
+        names = {"dev.koelony.munia.relay-dev.ui-preview.fixture-sim",
+                 "dev.oratype.mac.relay-dev.ui-preview.fixture-sim",
+                 "dev.typelite.mac.relay-dev.ui-preview.fixture-sim"}
+        for running in ("dev.koelony.munia-sim", "dev.koelony.munia.relay-dev-sim", *sorted(names)):
+            with self.subTest(running=running), patch("migrate.os.name", "nt"), patch(
+                "migrate.windows_mutex_exists", side_effect=lambda name: name == running
+            ) as probe:
+                if running in names:
+                    with self.assertRaisesRegex(ValueError, "selected profile"):
+                        check_closed("windows", profile)
+                else:
+                    check_closed("windows", profile)
+                    self.assertEqual({call.args[0] for call in probe.call_args_list}, names)
 
     def create_relay_profile(self, path):
         write(path / "settings.json", '{"fixture":true}')
