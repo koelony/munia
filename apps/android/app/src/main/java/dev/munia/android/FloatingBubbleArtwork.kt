@@ -45,6 +45,7 @@ internal class FloatingBubbleArtwork(
     private var phasePose = BubblePose.IDLE
     private var pose = BubblePose.IDLE
     private var connectionAlert = false
+    private var viewportTop = 0
     private var mode = VoiceMode.DICTATE
     private var edge = BubbleEdge.RIGHT
     private var size = BUBBLE_SIZE_DEFAULT_DP.toFloat()
@@ -142,6 +143,12 @@ internal class FloatingBubbleArtwork(
 
     fun pressed() = press.move(.93f)
 
+    fun setViewportTop(top: Int) {
+        if (viewportTop == top) return
+        viewportTop = top
+        invalidate()
+    }
+
     fun freezeDockX() = x.move(x.value, immediate = true)
 
     fun lift() {
@@ -235,6 +242,7 @@ internal class FloatingBubbleArtwork(
         val shown = visible.value.coerceIn(0f, 1f)
         if (shown <= .001f) return
         canvas.save()
+        canvas.translate(0f, -viewportTop.toFloat())
         canvas.scale(density, density)
         val hint = reveal.value.coerceIn(0f, 1f)
         if (hint > .01f) drawHints(canvas, hint * shown)

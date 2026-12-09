@@ -47,7 +47,10 @@ internal class FloatingBubbleWindows(private val manager: WindowManager) {
         }
     }
 
-    fun place(view: View, x: Int, y: Int, width: Int, height: Int, touchable: Boolean = true, allowOffscreen: Boolean = false) {
+    fun place(
+        view: View, x: Int, y: Int, width: Int, height: Int, title: String,
+        touchable: Boolean = true, allowOffscreen: Boolean = false,
+    ) {
         val current = attached[view]
         val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -66,6 +69,7 @@ internal class FloatingBubbleWindows(private val manager: WindowManager) {
             this.y = y
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+            setTitle(title)
             setFitInsetsTypes(0)
         }
         runCatching {

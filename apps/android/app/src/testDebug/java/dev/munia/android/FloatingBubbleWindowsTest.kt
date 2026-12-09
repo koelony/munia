@@ -29,10 +29,10 @@ class FloatingBubbleWindowsTest {
             null
         } as WindowManager
         val windows = FloatingBubbleWindows(manager)
-        windows.place(view, 15, 20, 180, 120, touchable = false)
-        windows.place(view, 15, 20, 180, 120, touchable = true)
-        windows.place(view, 15, 20, 180, 120, touchable = true)
-        windows.place(view, 15, 20, 180, 120, touchable = false)
+        windows.place(view, 15, 20, 180, 120, "Munia bubble card", touchable = false)
+        windows.place(view, 15, 20, 180, 120, "Munia bubble card", touchable = true)
+        windows.place(view, 15, 20, 180, 120, "Munia bubble card", touchable = true)
+        windows.place(view, 15, 20, 180, 120, "Munia bubble card", touchable = false)
 
         assertEquals(listOf("addView", "updateViewLayout", "updateViewLayout"), calls)
         assertTrue(layouts[0].hasFlag(LayoutParams.FLAG_NOT_TOUCHABLE))
@@ -40,6 +40,7 @@ class FloatingBubbleWindowsTest {
         assertTrue(layouts[2].hasFlag(LayoutParams.FLAG_NOT_TOUCHABLE))
         layouts.forEach {
             assertEquals(LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, it.type)
+            assertEquals("Munia bubble card", it.title)
             assertTrue(it.hasFlag(LayoutParams.FLAG_NOT_FOCUSABLE))
             assertTrue(it.hasFlag(LayoutParams.FLAG_NOT_TOUCH_MODAL))
         }

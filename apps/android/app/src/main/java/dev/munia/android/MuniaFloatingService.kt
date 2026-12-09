@@ -1505,7 +1505,7 @@ class MuniaFloatingService : AccessibilityService() {
             state == FloatingBubbleState.RECORDING -> BubblePose.RECORDING
             else -> BubblePose.IDLE
         }
-        windows.place(scene, 0, 0, -1, -1, touchable = false)
+        placeArtwork(scene, bounds, cy)
         if (!touching) placeBubble(bounds, dock, bubble, scene)
         val alert = dismissedHealthNotice.takeIf { idleHealth != null }
         scene.stage(pose, voiceMode, connectionAlert = alert != null)
@@ -1570,6 +1570,15 @@ class MuniaFloatingService : AccessibilityService() {
             visibility = if (working) View.VISIBLE else View.GONE
             if (working && text.toString() != status) text = status
         }
+    private fun placeArtwork(scene: FloatingBubbleArtwork, bounds: BubbleBounds, cy: Float) {
+        // The bird and its idle animation fit inside a strip. Gestures can move the
+        // bird or its hints away from the dock, so only they need the full display.
+        val height = if (touching) bounds.screenHeight else minOf(dp(192), bounds.screenHeight)
+        val top = (cy.roundToInt() - height / 2).coerceIn(0, bounds.screenHeight - height)
+        scene.setViewportTop(top)
+        windows.place(scene, 0, top, -1, height, "Munia bubble artwork", touchable = false)
+    }
+
         detailLabel?.apply {
             visibility = if (showDetail.isBlank()) View.GONE else View.VISIBLE
             text = showDetail
@@ -1624,14 +1633,14 @@ class MuniaFloatingService : AccessibilityService() {
             ?: bounds.usableBottom
         val y = (cy - pill.measuredHeight / 2).roundToInt()
             .coerceIn(bounds.safeTop, (bottom - pill.measuredHeight).coerceAtLeast(bounds.safeTop))
-        windows.place(pill, x.roundToInt(), y, pill.measuredWidth, pill.measuredHeight, touchable)
+        windows.place(pill, x.roundToInt(), y, pill.measuredWidth, pill.measuredHeight, "Munia bubble card", touchable)
     }
 
     private fun placeBubble(bounds: BubbleBounds, dock: BubblePosition, bubble: View, scene: FloatingBubbleArtwork) {
         scene.showAt(dockCenterX(bounds, dock.edge), dock.y + bounds.bubbleHeight / 2f,
             voicePrefs.floatingBubbleSize, dock.edge, tucked, immediateY = true)
         windows.place(bubble, bubbleHitX(dock, tuckOffset(bounds)), dock.y, bounds.bubbleWidth, bounds.bubbleHeight,
-            allowOffscreen = true)
+            "Munia bubble control", allowOffscreen = true)
     }
 
     private fun tuckOffset(bounds: BubbleBounds): Int =
@@ -1928,6 +1937,7 @@ class MuniaFloatingService : AccessibilityService() {
                     artwork?.release()
                     val display = checkNotNull(dockDisplay)
                     val releasePosition = touchTracker.dropPosition(event.rawX, event.rawY, checkNotNull(dragBounds))
+                    artwork?.let { placeArtwork(it, bounds, dock.y + bounds.bubbleHeight / 2f) }
                     val wasDragging = touchTracker.dragging
                     val gesture = touchTracker.onUp(event.rawX, event.rawY, event.eventTime)
                     tucked = false
