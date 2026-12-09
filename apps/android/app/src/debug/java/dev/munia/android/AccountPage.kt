@@ -48,7 +48,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         this.scroll = scroll
         this.pairing = pairing
         render()
-        if (prefs.contains("token") && !busy) task("Refreshing…") { refresh() }
+        if (!pairing && prefs.contains("token") && !busy) task("Refreshing…") { refresh() }
     }
 
     fun detach() {
@@ -578,7 +578,13 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         onSelected: () -> Unit,
     ) {
         val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
-        val panel = column()
+        val panel = object : LinearLayout(this) {
+            var visibilityChanged: (() -> Unit)? = null
+            override fun onWindowVisibilityChanged(visibility: Int) {
+                super.onWindowVisibilityChanged(visibility)
+                visibilityChanged?.invoke()
+            }
+        }.apply { orientation = LinearLayout.VERTICAL }
         container.addView(panel)
         val prompt = label("Choose a device as service host", 14f, brand.soft)
         panel.addView(prompt)
@@ -594,8 +600,6 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         }
         panel.addView(error)
         var connectingEndpoint: String? = null
-        var probing = false
-        var nextProbeAt = 0L
         var problem: String? = null
         var failedEndpoint: String? = null
         var latestRows = emptyList<JSONObject>()
@@ -604,10 +608,8 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             latestRows = rows
             hosts.removeAllViews()
             val selected = selectedAccountRelay(this)
-            val now = System.currentTimeMillis() / 1000
             val candidates = rows.filter {
-                isAvailableCloudHost(it.optString("role"), it.optBoolean("revoked"),
-                    it.optBoolean("speechReady"), it.optLong("seen"), now)
+                isCloudHostCandidate(it.optString("role"), it.optBoolean("revoked"))
             }
             onServiceAvailabilityChanged(true)
             prompt.visibility = if (candidates.isEmpty()) View.GONE else View.VISIBLE
@@ -615,42 +617,6 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             status.visibility = if (candidates.isEmpty()) View.VISIBLE else View.GONE
             error.text = problem.orEmpty()
             error.visibility = if (problem == null) View.GONE else View.VISIBLE
-            if (selected != null && connectingEndpoint == null && !probing && android.os.SystemClock.elapsedRealtime() >= nextProbeAt &&
-                candidates.any { it.optString("endpoint") == selected.hostEndpointId }
-            ) {
-                // Discover and refresh direct routes without exposing transport controls.
-                probing = true
-                RelayClient.checkBackground(this, selected) { event ->
-                    if (event == RelayEvent.CheckCancelled) {
-                        probing = false
-                        nextProbeAt = android.os.SystemClock.elapsedRealtime() + 5_000
-                        return@checkBackground
-                    }
-                    if (event is RelayEvent.Connected || event is RelayEvent.Failed) {
-                        probing = false
-                        nextProbeAt = android.os.SystemClock.elapsedRealtime() + 30_000
-                        if (!panel.isAttachedToWindow || connectingEndpoint != null ||
-                            selectedAccountRelay(this)?.hostEndpointId != selected.hostEndpointId) return@checkBackground
-                        val oldFailed = failedEndpoint
-                        val oldProblem = problem
-                        val admitted = prefs.getString("admitted-host", null) == selected.hostEndpointId
-                        if (event is RelayEvent.Connected) {
-                            prefs.edit().putString("admitted-host", selected.hostEndpointId).apply()
-                            failedEndpoint = null
-                            problem = null
-                        } else if (event is RelayEvent.Failed && event.failure != RelayFailure.HOST_FAILED) {
-                            if (event.failure == RelayFailure.ACCOUNT_SESSION || event.failure == RelayFailure.ACCOUNT_OFFLINE) {
-                                problem = event.failure.title()
-                            } else {
-                                failedEndpoint = selected.hostEndpointId
-                            }
-                        }
-                        if (oldFailed != failedEndpoint || oldProblem != problem || (!admitted && event is RelayEvent.Connected)) {
-                            showRows(latestRows)
-                        }
-                    }
-                }
-            }
             fun select(endpoint: String, name: String) {
                 connectingEndpoint = endpoint
                 failedEndpoint = null
@@ -676,6 +642,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                             when {
                                 prefs.getBoolean("expired", false) -> problem = "Sign in again"
                                 result.exceptionOrNull() is java.io.IOException -> problem = "Koel Cloud is offline"
+                                result.exceptionOrNull() is AccountRateLimited -> problem = "Koel Cloud is busy"
                                 else -> failedEndpoint = endpoint
                             }
                             showRows(latestRows)
@@ -696,16 +663,14 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                                 }
                                 is RelayEvent.Failed -> {
                                     val failure = event.failure
-                                    if (failure == RelayFailure.ACCOUNT_SESSION || failure == RelayFailure.ACCOUNT_OFFLINE) {
+                                    if (failure in setOf(RelayFailure.ACCOUNT_SESSION, RelayFailure.ACCOUNT_OFFLINE, RelayFailure.ACCOUNT_BUSY)) {
                                         problem = failure.title()
                                     } else {
                                         failedEndpoint = endpoint
                                     }
-                                    nextProbeAt = android.os.SystemClock.elapsedRealtime() + 5_000
                                     showRows(latestRows)
                                 }
                                 RelayEvent.CheckCancelled -> {
-                                    nextProbeAt = android.os.SystemClock.elapsedRealtime() + 5_000
                                     showRows(latestRows)
                                 }
                                 else -> Unit
@@ -733,41 +698,66 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             }
         }
 
-        val observer = object : Runnable {
-            override fun run() {
-                if (!panel.isAttachedToWindow) return
-                worker.execute {
-                    val result = runCatching { refresh(); devices() }
-                    panel.post {
-                        if (panel.isAttachedToWindow) {
-                            result.onSuccess(::showRows).onFailure {
-                                prompt.visibility = View.GONE
-                                status.visibility = View.GONE
-                                hosts.removeAllViews()
-                                error.text = if (prefs.getBoolean("expired", false)) "Sign in again"
-                                    else "Koel Cloud is offline"
-                                error.visibility = View.VISIBLE
-                                onServiceAvailabilityChanged(false)
+        var wasVisible = false
+        fun openList() {
+            val visible = panel.isAttachedToWindow && panel.isShown && panel.windowVisibility == View.VISIBLE
+            if (!visible) {
+                wasVisible = false
+                return
+            }
+            if (wasVisible || worker.isShutdown || !prefs.contains("token")) return
+            wasVisible = true
+            worker.execute {
+                val result = runCatching { refresh(); devices() }
+                panel.post {
+                    if (!panel.isAttachedToWindow || panel.windowVisibility != View.VISIBLE) return@post
+                    result.onSuccess { rows ->
+                        showRows(rows)
+                        selectedAccountRelay(this)?.let { selected ->
+                            RelayClient.checkBackground(this, selected) { event ->
+                                if (!panel.isAttachedToWindow || selectedAccountRelay(this) != selected ||
+                                    connectingEndpoint != null || event == RelayEvent.CheckCancelled) return@checkBackground
+                                when (event) {
+                                    is RelayEvent.Connected -> {
+                                        prefs.edit().putString("admitted-host", selected.hostEndpointId).apply()
+                                        failedEndpoint = null
+                                    }
+                                    is RelayEvent.Failed -> failedEndpoint = selected.hostEndpointId
+                                    else -> return@checkBackground
+                                }
+                                showRows(latestRows)
                             }
-                            panel.postDelayed(this, 5_000)
                         }
+                    }.onFailure {
+                        prompt.visibility = View.GONE
+                        status.visibility = View.GONE
+                        hosts.removeAllViews()
+                        error.text = when {
+                            prefs.getBoolean("expired", false) -> "Sign in again"
+                            it is AccountRateLimited -> "Koel Cloud is busy"
+                            else -> "Koel Cloud is offline"
+                        }
+                        error.visibility = View.VISIBLE
+                        onServiceAvailabilityChanged(false)
                     }
                 }
             }
         }
+        panel.visibilityChanged = ::openList
         panel.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View) { panel.post(observer) }
+            override fun onViewAttachedToWindow(v: View) { panel.post(::openList) }
             override fun onViewDetachedFromWindow(v: View) {
-                panel.removeCallbacks(observer)
+                wasVisible = false
                 worker.shutdown()
             }
         })
-        if (panel.isAttachedToWindow) panel.post(observer)
+        if (panel.isAttachedToWindow) panel.post(::openList)
     }
 
     private fun refresh() {
-        service.refreshProfile()
-        val devices = service.rpc("DeviceService/List")
+        val token = prefs.getString("token", null) ?: return
+        val devices = service.rpc("DeviceService/List", expectedToken = token)
+        if (prefs.getString("token", null) != token) return
         val rows = devices.optJSONArray("devices")
         val endpoint = PhoneIdentity.accountId(this)
         val own =
@@ -782,11 +772,6 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         if (own?.optBoolean("revoked") == true || selectedRevoked) {
             host.runOnUiThread { CloudInput.routeChanged(this, warm = false) }
         }
-        if (own != null && !own.optBoolean("revoked") && prefs.getBoolean("registered", false)) {
-            val path = own.optString("path").ifEmpty { "unknown" }
-            val sent = AccountPresence.refresh(service, path)
-            own.put("path", sent).put("seen", System.currentTimeMillis() / 1000)
-        }
         prefs
             .edit()
             .putString("devices", devices.toString())
@@ -796,5 +781,4 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
 }
 
 
-internal fun isAvailableCloudHost(role: String, revoked: Boolean, ready: Boolean, seen: Long, now: Long): Boolean =
-    role == "host" && !revoked && ready && seen > now - 60
+internal fun isCloudHostCandidate(role: String, revoked: Boolean): Boolean = role == "host" && !revoked

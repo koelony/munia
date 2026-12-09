@@ -72,6 +72,22 @@ For an agent login or local-service build, pass the matching expected values wit
 `-Pandroid.testInstrumentationRunnerArguments.expectedRelayCa=true` when bundling a CA.
 The tests exercise the deployment settings without contacting either service.
 
+## Account API traffic
+
+The debug app checks its saved session once when the app starts. It loads the
+device directory when the user opens Account or the host picker. A listed host
+may be offline. Selecting it probes the actual Relay connection. Speech and
+translation reuse the connection, and a checked selection is cached for 30
+minutes. A rejected admission can recheck the selection once.
+
+Stay connected uses transport and Relay keepalives without calling the account
+API. An unauthorized session requires sign-in. Throttled calls observe
+`Retry-After` or use exponential backoff. Diagnostics record API endpoint names,
+status, time and a count in the current hour, without request data.
+
+Update the account Worker to support stale host presence before rolling out this
+build. Run the new Android build alongside the event-driven desktop host.
+
 ## App and voice keyboard
 
 On first launch, grant microphone access, then connect over Koel Cloud in supported dev builds

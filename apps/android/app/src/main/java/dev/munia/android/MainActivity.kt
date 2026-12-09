@@ -253,7 +253,10 @@ class MainActivity : Activity() {
                 Settings.Secure.getUriFor(Settings.Secure.ACCESSIBILITY_ENABLED), false, accessibilityObserver,
             )
         }
-        if (BuildConfig.DEBUG) accountPrefs.registerOnSharedPreferenceChangeListener(accountListener)
+        if (BuildConfig.DEBUG) {
+            accountPrefs.registerOnSharedPreferenceChangeListener(accountListener)
+            AccountPresence.startup(this)
+        }
         updateAccountAttention()
     }
 

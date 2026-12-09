@@ -5,13 +5,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CloudHostAvailabilityTest {
-    @Test fun onlyReadyOnlineHostsAppearInSettings() {
-        val now = 1_000L
-        assertTrue(isAvailableCloudHost("host", revoked = false, ready = true, seen = now - 59, now = now))
-        assertFalse(isAvailableCloudHost("host", revoked = false, ready = true, seen = now - 60, now = now))
-        assertFalse(isAvailableCloudHost("client", revoked = false, ready = true, seen = now, now = now))
-        assertFalse(isAvailableCloudHost("host", revoked = true, ready = true, seen = now, now = now))
-        assertFalse(isAvailableCloudHost("host", revoked = false, ready = false, seen = now, now = now))
+    @Test fun selectionCandidatesAreAssignedAndNotRevokedRegardlessOfLastHeartbeat() {
+        assertTrue(isCloudHostCandidate("host", revoked = false))
+        assertFalse(isCloudHostCandidate("client", revoked = false))
+        assertFalse(isCloudHostCandidate("host", revoked = true))
     }
 
     private fun withServer(handler: (Int, java.net.Socket) -> Unit, test: (okhttp3.Request) -> Unit) {
@@ -81,8 +78,13 @@ class CloudHostAvailabilityTest {
     }
 
     @Test fun explicitDenialAndConnectionRefusedReturnImmediately() {
-        withServer({ _, exchange -> reply(exchange, 401, "") }) { request ->
+        val attempts = java.util.concurrent.atomic.AtomicInteger()
+        withServer({ _, exchange ->
+            attempts.incrementAndGet()
+            reply(exchange, 401, "")
+        }) { request ->
             org.junit.Assert.assertEquals(401, readAccountGate(request).status)
+            org.junit.Assert.assertEquals(1, attempts.get())
         }
         val port = java.net.ServerSocket(0).use { it.localPort }
         val start = System.nanoTime()
@@ -92,4 +94,41 @@ class CloudHostAvailabilityTest {
         org.junit.Assert.assertEquals("account-offline", error.kind)
         assertTrue((System.nanoTime() - start) / 1_000_000 < 1200)
     }
+
+    @Test fun throttleHeadersStopTheHedge() {
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        withServer({ _, exchange ->
+            calls.incrementAndGet()
+            exchange.getOutputStream().write(
+                "HTTP/1.1 429 Busy\r\nRetry-After: 31\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray(),
+            )
+        }) { request ->
+            val answer = readAccountGate(request)
+            org.junit.Assert.assertEquals(429, answer.status)
+            org.junit.Assert.assertEquals("31", answer.retryAfter)
+            org.junit.Assert.assertEquals(1, calls.get())
+        }
+    }
+
+    @Test fun retryAfterAndExponentialFallbackShareABoundedBudget() {
+        var now = 0L
+        val backoff = AccountBackoff { now }
+        for (ms in listOf(5000L, 10000L, 20000L, 40000L, 80000L, 160000L, 300000L, 300000L)) {
+            backoff.limit(null)
+            now += ms - 1
+            assertTrue(backoff.blocked())
+            now++
+            assertFalse(backoff.blocked())
+        }
+        backoff.limit(42_000)
+        now += 41_999
+        assertTrue(backoff.blocked())
+        now++
+        assertFalse(backoff.blocked())
+        backoff.success()
+        backoff.limit(null)
+        now += 5000
+        assertFalse(backoff.blocked())
+    }
+
 }

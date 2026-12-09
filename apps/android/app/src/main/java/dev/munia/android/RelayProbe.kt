@@ -98,7 +98,7 @@ internal object RelayProbe {
             val target = RelayHealth.origin(app, device)
             run(app, target, Mode.EXPLICIT_LOCATORS, retry = retry,
                 reconnecting = { main.post { done(RelayEvent.Reconnecting) } }) { result ->
-                publishConnection(app, device, result, done)
+                publishConnection(app, device, result, done, publishPresence = true)
             }
         }
     }
@@ -117,21 +117,23 @@ internal object RelayProbe {
         }
     }
 
-    private fun publishConnection(app: Context, device: RelayDevice, result: Result<JSONObject>, done: (RelayEvent) -> Unit) {
+    private fun publishConnection(app: Context, device: RelayDevice, result: Result<JSONObject>,
+        done: (RelayEvent) -> Unit, publishPresence: Boolean = false) {
         RelayHealth.onMetadata {
-            val event = connectionEvent(app, device, result)
+            val event = connectionEvent(app, device, result, publishPresence)
             main.post { done(event) }
         }
     }
 
-    private fun connectionEvent(app: Context, device: RelayDevice, result: Result<JSONObject>): RelayEvent =
+    private fun connectionEvent(app: Context, device: RelayDevice, result: Result<JSONObject>,
+        publishPresence: Boolean = false): RelayEvent =
         result.fold({ response ->
             val path = response.optString("path")
             val found = runCatching { RelayDevice.parse(response.optString("reply")) }.getOrNull()
                 ?.takeIf { it.hostEndpointId == device.hostEndpointId }?.copy(hostName = device.hostName)
             val cloud = device.locator.startsWith("https://")
             if (cloud && SpeechSetup(app).relay == device) found?.let { rememberAccountLocators(app, it) }
-            if (BuildConfig.DEBUG) AccountPresence.observed(app, path)
+            if (BuildConfig.DEBUG && publishPresence) AccountPresence.observed(app, path)
             RelayEvent.Connected(path, found.takeUnless { cloud })
         }, { error ->
             if (error is VoiceInUse) RelayEvent.CheckCancelled else RelayEvent.Failed(RelayFailure.of(error))
@@ -148,7 +150,12 @@ internal object RelayProbe {
     ): () -> Unit {
         val app = context.applicationContext
         if (target.device?.locator?.startsWith("https://") == true) {
-            CloudInput.probe(app, target, mode == Mode.CAPABILITIES, budget, retry, reconnecting, done)?.let { return it }
+            CloudInput.probe(app, target, mode == Mode.CAPABILITIES, mode == Mode.EXPLICIT_LOCATORS,
+                budget, retry, reconnecting, done)?.let { return it }
+            if (mode == Mode.CAPABILITIES) {
+                main.post { done(Result.failure(RelayException("unreachable: no active cloud connection"))) }
+                return {}
+            }
         }
         val attempt = Attempt(mode)
         if (mode == Mode.EXPLICIT_LOCATORS) cancellationWorker.execute {
@@ -176,11 +183,6 @@ internal object RelayProbe {
                 val explicit = mode == Mode.EXPLICIT_LOCATORS
                 fun open(deadline: Long?): JSONObject {
                     synchronized(state) { ensureIdle() }
-                    if (cloud) {
-                        if (explicit) requireAvailableAccountHost(app, device.hostEndpointId,
-                            deadline?.let(::remaining) ?: 5_000)
-                        else validate(device, checkNotNull(deadline).let(::remaining))
-                    }
                     if (RelayHealth.origin(app, device) != target || SpeechSetup(app).relay != device)
                         throw RelayException("invalid-pairing: probe target changed")
                     val seed = if (cloud) PhoneIdentity.accountSeed(app) else PhoneIdentity.seed(app)

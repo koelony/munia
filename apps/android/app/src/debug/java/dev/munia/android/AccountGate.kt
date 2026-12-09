@@ -14,7 +14,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 
-internal data class GateReply(val status: Int, val body: String)
+internal data class GateReply(val status: Int, val body: String, val retryAfter: String? = null)
 private const val HEDGE_AFTER_MS = 1200L
 
 private val gateClient = OkHttpClient.Builder()
@@ -25,7 +25,8 @@ private val gateClient = OkHttpClient.Builder()
 
 /** Race read-only requests. The second uses its own connection pool even with HTTP/2. */
 internal fun readAccountGate(
-    request: Request, budgetMs: Long = ACCOUNT_GATE_BUDGET_MS, trace: (String) -> Unit = {},
+    request: Request, budgetMs: Long = ACCOUNT_GATE_BUDGET_MS,
+    record: (Int, Long) -> Unit = { _, _ -> }, trace: (String) -> Unit = {},
 ): GateReply {
     val started = System.nanoTime()
     fun elapsed() = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
@@ -42,16 +43,21 @@ internal fun readAccountGate(
         val call = client.build().newCall(request)
         calls += call
         pending++
+        val sent = elapsed()
         call.enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) { done.offer(Result.failure(e)) }
+            override fun onFailure(call: Call, e: IOException) {
+                record(0, elapsed() - sent)
+                done.offer(Result.failure(e))
+            }
             override fun onResponse(call: Call, response: Response) {
+                record(response.code, elapsed() - sent)
                 done.offer(runCatching {
                     response.use {
                         if (it.code != 200) trace("HTTP ${it.code}")
-                        if (it.code in 500..599 || it.code == 429 || it.code == 408)
+                        if (it.code in 500..599 || it.code == 408)
                             throw IOException("Account service unavailable")
                         // A denial is definitive as soon as its headers arrive.
-                        GateReply(it.code, if (it.isSuccessful) it.body?.string().orEmpty() else "")
+                        GateReply(it.code, if (it.isSuccessful) it.body?.string().orEmpty() else "", it.header("Retry-After"))
                     }
                 })
             }

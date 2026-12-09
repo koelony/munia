@@ -106,6 +106,19 @@ internal class CloudSession(
     }
 }
 
+/** One passive dial per route/network event. An idle tick only reuses a live transport. */
+internal class WarmDial {
+    private var tried = false
+
+    fun shouldOpen(): Boolean {
+        if (tried) return false
+        tried = true
+        return true
+    }
+
+    fun rearm() { tried = false }
+}
+
 /** All cloud requests, warm-up, and native handle disposal run on the same worker. */
 internal object CloudInput {
     private val main = Handler(Looper.getMainLooper())
@@ -116,6 +129,7 @@ internal object CloudInput {
     }
     val worker = Executors.newSingleThreadExecutor()
     private val gate = CloudGate(SystemClock::elapsedRealtime)
+    private val warmDial = WarmDial()
     private val session = CloudSession(RelayNative::isOpen, RelayNative::close)
     private val owners = mutableSetOf<Any>() // Lifecycle thread only.
     private val lifetime = CloudConnectionLifetime()
@@ -124,7 +138,6 @@ internal object CloudInput {
     @Volatile private var generation = 0L
     private val maintenanceQueued = AtomicBoolean()
     private var lastRequest = 0L // Worker thread only.
-    private var retryDelay = 5_000L // Lifecycle thread only.
     private val tick = Runnable { observedContext?.let { updateLifetime(it) } }
     private val networkUpdate = Runnable { observedContext?.let { networkChanged(it) } }
     private val screenEvents = object : BroadcastReceiver() {
@@ -219,10 +232,11 @@ internal object CloudInput {
 
     private fun networkChanged(context: Context) {
         RelayNative.networkChanged()
+        worker.execute { warmDial.rearm() }
         if (wanted) updateLifetime(context)
     }
 
-    private fun updateLifetime(context: Context, start: Boolean = true, wait: Long = CLOUD_KEEPALIVE_MS) {
+    private fun updateLifetime(context: Context, start: Boolean = true) {
         control.removeCallbacks(tick)
         val now = SystemClock.elapsedRealtime()
         val deadline = lifetime.deadline(now, owners.isNotEmpty(), persistentStatus != null)
@@ -231,7 +245,7 @@ internal object CloudInput {
         wanted = eligibleUntil != null
         if (eligibleUntil != null) {
             if (start) warm(context)
-            control.postDelayed(tick, minOf(wait, eligibleUntil - now))
+            control.postDelayed(tick, minOf(CLOUD_KEEPALIVE_MS, eligibleUntil - now))
         } else if (wasWanted) {
             worker.execute { if (!wanted) close() }
         }
@@ -247,7 +261,10 @@ internal object CloudInput {
     private fun changeRoute(context: Context, warm: Boolean = true) {
         generation++
         publishPersistent(null)
-        worker.execute { invalidate() }
+        worker.execute {
+            invalidate()
+            warmDial.rearm()
+        }
         updateLifetime(context, start = warm)
     }
 
@@ -263,46 +280,51 @@ internal object CloudInput {
                 if (wanted) control.post { updateLifetime(app) }
                 return@execute
             }
+            val existing = session.reuse(target)
+            if (existing == 0L && !warmDial.shouldOpen()) {
+                maintenanceQueued.set(false)
+                return@execute
+            }
             val started = SystemClock.elapsedRealtime()
-            val timing = Timing()
             var path = "unknown"
             val result = runCatching {
-                val handle = connect(app, target, retry = false, remaining = { ACCOUNT_GATE_BUDGET_MS },
-                    timing = timing, ensureCurrent = {
-                        if (!wanted || epoch != generation)
-                            throw RelayException("invalid-pairing: input closed")
-                    })
-                if (timing.reused && SystemClock.elapsedRealtime() - lastRequest >= CLOUD_KEEPALIVE_MS) {
+                val handle = if (existing != 0L) existing else {
+                    close()
+                    RelayProbe.enterForeground(reportBusy = false)
                     try {
-                        RelayNative.requestTimed(handle, LOCATORS, ACCOUNT_GATE_BUDGET_MS)
+                        openTransport(app, device).also { session.install(target, it) }
+                    } catch (error: Exception) {
+                        RelayProbe.leaveForeground(reportBusy = false)
+                        throw error
+                    }
+                }
+                if (!wanted || epoch != generation) throw RelayException("invalid-pairing: input closed")
+                if (SystemClock.elapsedRealtime() - lastRequest >= CLOUD_KEEPALIVE_MS) {
+                    try {
+                        RelayNative.requestTimed(handle, KEEPALIVE, ACCOUNT_GATE_BUDGET_MS)
                     } catch (error: RelayException) {
+                        // Older peers ignore the keepalive. Sending it still resets their stream idle timer.
                         if (RelayFailure.of(error) != RelayFailure.HOST_FAILED) throw error
                     }
                     lastRequest = SystemClock.elapsedRealtime()
                 }
                 path = RelayNative.path(handle)
-                AccountPresence.observed(app, path)
-            }.onFailure { invalidate() }
+            }.onFailure { close() }
             maintenanceQueued.set(false)
             control.post {
                 if (epoch == generation && wanted) {
                     if (result.isSuccess) {
-                        retryDelay = 5_000L
                         publishPersistent(device)
                         main.post { RelayHealth.admitted(target) }
                     } else {
                         publishPersistent(null)
-                        updateLifetime(app, start = false, wait = retryDelay)
-                        retryDelay = minOf(retryDelay * 2, CLOUD_KEEPALIVE_MS)
                     }
                 } else if (wanted) {
                     updateLifetime(app)
                 }
             }
             val outcome = result.exceptionOrNull()?.let { RelayFailure.of(it).kind } ?: "ok"
-            MuniaLog.i("Cloud warm path=$path outcome=$outcome reused=${timing.reused} " +
-                "account_cached=${timing.accountCached ?: "n/a"} account_ms=${timing.accountMillis} " +
-                "connect_ms=${timing.connectMillis} total_ms=${SystemClock.elapsedRealtime() - started}")
+            MuniaLog.i("Cloud warm path=$path outcome=$outcome total_ms=${SystemClock.elapsedRealtime() - started}")
         }
     }
 
@@ -311,6 +333,7 @@ internal object CloudInput {
         app: Context,
         target: HealthTarget,
         capabilities: Boolean,
+        explicit: Boolean,
         budget: Long?,
         retry: Boolean,
         reconnecting: () -> Unit,
@@ -328,7 +351,11 @@ internal object CloudInput {
             }
             var sending = false
             val result = runCatching {
-                val handle = connect(app, target, retry, ::remaining, ensureCurrent = {
+                // Passive model and status probes never validate via the Worker.
+                // If no warm stream is ready, let the ordinary transport-only probe run.
+                val handle = if (!explicit) {
+                    session.reuse(target).takeIf { it != 0L } ?: throw RelayException("unreachable: no warm connection")
+                } else connect(app, target, retry, ::remaining, ensureCurrent = {
                     if (cancelled.get() || !wanted || remaining() <= 0)
                         throw RelayException("timeout: probe ended")
                 }, timing = Timing(), reconnecting = reconnecting)
@@ -342,7 +369,7 @@ internal object CloudInput {
                 }
                 lastRequest = SystemClock.elapsedRealtime()
                 JSONObject().put("path", RelayNative.path(handle)).put("reply", reply)
-            }.onFailure { if (sending || !cancelled.get()) invalidate() }
+            }.onFailure { if (sending || !cancelled.get()) close() }
             main.post { if (!cancelled.get()) done(result) }
         }
         return { cancelled.set(true) }
@@ -378,7 +405,6 @@ internal object CloudInput {
                         if (left <= 0) throw RelayException("account-offline: account check timed out")
                         return left
                     }
-                    requireAvailableAccountHost(app, device.hostEndpointId, rpcBudget())
                     requireCurrentAccountSelection(app, device.hostEndpointId, rpcBudget())
                     current()
                 }
@@ -389,7 +415,7 @@ internal object CloudInput {
         }
         current()
         val existing = session.reuse(target)
-        if (existing == 0L && close()) gate.invalidate()
+        if (existing == 0L) close()
         if (existing != 0L) {
             checkAccount(remaining())
             current()
@@ -398,7 +424,6 @@ internal object CloudInput {
                 return existing
             }
             close()
-            gate.invalidate()
         }
         RelayProbe.enterForeground(reportBusy = false)
         var opened = 0L
@@ -412,9 +437,6 @@ internal object CloudInput {
                 val started = SystemClock.elapsedRealtime()
                 try {
                     openMultipath(app, device)
-                } catch (error: Exception) {
-                    gate.invalidate()
-                    throw error
                 } finally {
                     timing.connectMillis += SystemClock.elapsedRealtime() - started
                 }
@@ -436,12 +458,14 @@ internal object CloudInput {
         }
     }
 
+    private fun openTransport(app: Context, device: RelayDevice): Long =
+        RelayNative.openCloud(PhoneIdentity.accountSeed(app), device.hostEndpointId, device.locator,
+            bundledRelayCa(app), accountDirectLocators(app, device.hostEndpointId))
+
     private fun openMultipath(app: Context, device: RelayDevice): Long {
         val host = device.hostEndpointId
-        val seed = PhoneIdentity.accountSeed(app)
-        val ca = bundledRelayCa(app)
         val known = accountDirectLocators(app, host)
-        val handle = RelayNative.openCloud(seed, host, device.locator, ca, known)
+        val handle = openTransport(app, device)
         val initialPath = RelayNative.path(handle)
         MuniaLog.i("Cloud admission known_direct=${known != null} initial_path=$initialPath")
 
@@ -455,7 +479,7 @@ internal object CloudInput {
             MuniaLog.i("Cloud locator lookup outcome=${failure.kind}")
             if (failure == RelayFailure.HOST_FAILED) return handle
             RelayNative.close(handle)
-            return RelayNative.openCloud(seed, host, device.locator, ca, known)
+            return openTransport(app, device)
         }
         val found = runCatching { RelayDevice.parse(reply) }.getOrNull()
             ?.takeIf { it.hostEndpointId == host }
@@ -472,16 +496,19 @@ internal object CloudInput {
     fun finished(app: Context, failure: RelayFailure?) {
         lastRequest = SystemClock.elapsedRealtime()
         if (failure != null) {
-            invalidate()
+            if (failure == RelayFailure.ACCOUNT_SESSION || failure == RelayFailure.ACCOUNT_ACCESS) {
+                gate.invalidate()
+            }
+            close()
             control.post {
                 publishPersistent(null)
-                if (failure.hostMayReturn && wanted) updateLifetime(app)
             }
         } else if (!wanted) {
             close()
         }
     }
 
+    private val KEEPALIVE = """{"v":1,"kind":"keepalive"}""".encodeToByteArray()
     private val CAPABILITIES = """{"v":1,"kind":"capabilities"}""".encodeToByteArray()
     private val LOCATORS = """{"v":1,"kind":"locators"}""".encodeToByteArray()
 
