@@ -1,0 +1,58 @@
+package dev.munia.android
+
+import kotlin.math.log10
+import kotlin.math.sqrt
+
+/** Voice check for canonical relay WAVs. Keep the thresholds in sync with desktop stt/silence.rs. */
+internal data class RelayVoice(val durationMs: Int, val peakDb: Double, val noiseFloorDb: Double, val voicedMs: Int) {
+    val hasSpeech: Boolean get() = voicedMs >= 200
+
+    /** Older hosts may return the fine-tune's exact silence echo instead of an empty transcript. */
+    fun suppressesCantoneseEcho(text: String): Boolean =
+        voicedMs < 500 && text.filter(Char::isLetterOrDigit) in cantoneseSilenceEchoes
+
+    companion object {
+        // Keep in sync with desktop stt/hallucination.rs. Longer or different speech is kept.
+        private val cantoneseSilenceEchoes = setOf(
+            "我哋嘅生活",
+            "我哋既生活",
+            "我哋嘅生活就係咁樣嘅",
+            "我哋嘅生活就係咁样嘅",
+            "我哋嘅生活就係噉樣嘅",
+            "我哋嘅生活就系咁样嘅",
+            "我哋既生活就係咁樣既",
+        )
+        private const val SILENT_DB = -100.0
+        private const val WINDOW_MS = 20
+        private const val WINDOW_SAMPLES = SAMPLE_RATE * WINDOW_MS / 1000
+        private const val EDGE_SAMPLES = SAMPLE_RATE * 80 / 1000
+
+        fun measure(wave: ByteArray): RelayVoice? {
+            val pcmBytes = wave.size - WAVE_HEADER_BYTES
+            if (pcmBytes <= 0 || pcmBytes % 2 != 0 || wave.size > RELAY_HOST_MAX_WAV_BYTES) return null
+            val header = WaveFile.header(pcmBytes.toLong())
+            if (header.indices.any { wave[it] != header[it] }) return null
+
+            val samples = pcmBytes / 2
+            val duration = samples * 1000 / SAMPLE_RATE
+            val windows = (samples - 2 * EDGE_SAMPLES) / WINDOW_SAMPLES
+            if (windows <= 0) return RelayVoice(duration, SILENT_DB, SILENT_DB, 0)
+
+            val levels = DoubleArray(windows) { window ->
+                var index = WAVE_HEADER_BYTES + (EDGE_SAMPLES + window * WINDOW_SAMPLES) * 2
+                var squares = 0.0
+                repeat(WINDOW_SAMPLES) {
+                    val sample = ((wave[index].toInt() and 0xff) or (wave[index + 1].toInt() shl 8)) / 32768.0
+                    squares += sample * sample
+                    index += 2
+                }
+                val rms = sqrt(squares / WINDOW_SAMPLES)
+                if (rms == 0.0) SILENT_DB else maxOf(SILENT_DB, 20.0 * log10(rms))
+            }
+            levels.sort()
+            val noise = levels[windows / 10]
+            val threshold = maxOf(-45.0, noise + 12.0)
+            return RelayVoice(duration, levels.last(), noise, levels.count { it >= threshold } * WINDOW_MS)
+        }
+    }
+}

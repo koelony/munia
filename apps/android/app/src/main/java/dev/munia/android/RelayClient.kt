@@ -29,6 +29,7 @@ internal sealed interface RelayEvent {
     data object Reconnecting : RelayEvent
     data object WaitingForConnection : RelayEvent
     data object Sending : RelayEvent
+    data object NoSpeech : RelayEvent
     data object CheckCancelled : RelayEvent
     data class Connected(val path: String, val updated: RelayDevice? = null) : RelayEvent
     data class Transcript(val text: String, val path: String) : RelayEvent
@@ -109,8 +110,17 @@ internal object RelayClient {
                     if (!keepFile) wave?.delete()
                 }
                 if (bytes == null) return@execute result.finish(RelayEvent.Failed(RelayFailure.OTHER))
-                if (wave != null && relayRejection(0, bytes.size.toLong()) != null)
-                    return@execute result.finish(RelayEvent.Failed(RelayFailure.TOO_LARGE))
+                val voice = if (wave != null) {
+                    val rejection = relayRejection(0, bytes.size.toLong())
+                    if (rejection != null) return@execute result.finish(RelayEvent.Failed(rejection))
+                    val activity = RelayVoice.measure(bytes)
+                        ?: return@execute result.finish(RelayEvent.Failed(RelayFailure.BAD_RESPONSE))
+                    val decision = if (activity.hasSpeech) "speech" else "no_speech"
+                    MuniaLog.i("Relay voice check: duration_ms=${activity.durationMs} peak_dbfs=${activity.peakDb.toInt()} " +
+                        "noise_dbfs=${activity.noiseFloorDb.toInt()} voiced_ms=${activity.voicedMs} decision=$decision")
+                    if (!activity.hasSpeech) return@execute result.finish(RelayEvent.NoSpeech)
+                    activity
+                } else null
                 if (!RelayNative.available) return@execute result.finish(RelayEvent.Failed(RelayFailure.UNAVAILABLE))
                 if (!cloud) RelayProbe.enterForeground()
                 var handle = 0L
@@ -125,6 +135,7 @@ internal object RelayClient {
                     val timing = CloudInput.Timing()
                     var requestMillis = 0L
                     var uploadMillis = -1L
+                    var suppressedEcho = false
                     fun ensureCurrentRoute() {
                         if (result.ended) throw RelayException("timeout: job expired")
                         if (route?.isCurrentOnWorker() == false) throw RelayException("invalid-pairing: dictation route changed")
@@ -166,7 +177,8 @@ internal object RelayClient {
                         }
                         if (cloud && !accountStillSelected())
                             throw RelayException("invalid-pairing: job or host changed")
-                        RelayEvent.Transcript(reply, path)
+                        suppressedEcho = voice?.suppressesCantoneseEcho(reply) == true
+                        RelayEvent.Transcript(if (suppressedEcho) "" else reply, path)
                     } catch (error: Exception) {
                         MuniaLog.i("Relay error: ${error.javaClass.simpleName} kind=${(error as? RelayException)?.kind ?: "-"}")
                         val failure = RelayFailure.of(error)
@@ -174,7 +186,12 @@ internal object RelayClient {
                             RelayFailure.TRANSLATION_FAILED else failure)
                     }
                     val failure = (event as? RelayEvent.Failed)?.failure
-                    val outcome = failure?.kind ?: "ok"
+                    val outcome = when {
+                        failure != null -> failure.kind
+                        suppressedEcho -> "hallucination_guard"
+                        voice != null && (event as? RelayEvent.Transcript)?.text.isNullOrBlank() -> "host_no_speech"
+                        else -> "ok"
+                    }
                     MuniaLog.i("Relay $job path=$path outcome=$outcome reused=${timing.reused} connect_ms=${timing.connectMillis} " +
                         "account_cached=${timing.accountCached ?: "n/a"} account_ms=${timing.accountMillis} " +
                         "queue_ms=${dequeued - submitted} upload_enqueue_ms=$uploadMillis request_ms=$requestMillis " +

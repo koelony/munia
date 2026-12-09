@@ -29,6 +29,7 @@ class DiagnosticsStoreTest {
             "Bubble position animation axis=y cause=gesture_release from_px=-3 to_px=0",
             "Editor readback surface=bubble attempt=2 outcome=mismatch elapsed_ms=217",
             "IME delivery: committed_unverified",
+            "Relay voice check: duration_ms=350 peak_dbfs=-27 noise_dbfs=-56 voiced_ms=290 decision=speech",
             "Bubble connection card retry",
             "Bubble connection card dismissed",
             "Bubble connection card reopened",
