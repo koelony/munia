@@ -211,10 +211,46 @@ extern "system" fn Java_dev_munia_android_RelayNative_openCloud(
     guarded(&mut env, 0, |env| {
         let key = secret(env, &seed)?;
         let (host, url, tls, direct) = cloud_route(env, &host, &locator, &ca, &direct)?;
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| Failure::new("internal", e))?;
-        let (endpoint, session) = runtime.block_on(cloud_session(key, host, url, tls, direct))?;
-        Ok(Box::into_raw(Box::new(Link {runtime, endpoint:Some(endpoint), session:Some(session)})) as jlong)
+        open_cloud_link(cloud_session(key, host, url, tls, direct))
     })
+}
+
+#[cfg(feature = "cloud-dev")]
+fn open_cloud_link(
+    connect: impl std::future::Future<Output = Result<(Endpoint, speech::Session), Failure>>,
+) -> Result<jlong, Failure> {
+    // Keep QUIC timers and network events running between foreground requests.
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .map_err(|e| Failure::new("internal", e))?;
+    let (endpoint, session) = runtime.block_on(connect)?;
+    Ok(Box::into_raw(Box::new(Link {
+        runtime,
+        endpoint: Some(endpoint),
+        session: Some(session),
+    })) as jlong)
+}
+
+#[cfg(feature = "cloud-dev")]
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_munia_android_RelayNative_openCloudDirect(
+    mut env: JNIEnv, _class: JClass, seed: JByteArray, host: JString, direct: JString,
+) -> jlong {
+    guarded(&mut env, 0, |env| {
+        let key = secret(env, &seed)?;
+        let peer = peer_addr(env, &host, &direct)?;
+        open_cloud_link(async {
+            tokio::time::timeout(std::time::Duration::from_millis(750), direct_admission(key, peer))
+                .await.map_err(|_| Failure::new("timeout", "direct admission timed out"))?
+        })
+    })
+}
+
+#[cfg(feature = "cloud-dev")]
+async fn direct_admission(key: SecretKey, peer: EndpointAddr) -> Result<(Endpoint, speech::Session), Failure> {
+    admit(speech::bind_direct(key, speech::cloud_transport_config()).await?, peer).await
 }
 
 #[cfg(feature = "cloud-dev")]
@@ -242,7 +278,7 @@ async fn cloud_session(
     let relay_key = key.clone();
     let relay = async move {
         let endpoint = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
-            .secret_key(relay_key).transport_config(speech::transport_config()).clear_address_lookup()
+            .secret_key(relay_key).transport_config(speech::cloud_transport_config()).clear_address_lookup()
             .clear_ip_transports().portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
             .ca_tls_config(tls)
             .relay_mode(iroh::RelayMode::Custom(iroh::RelayConfig::new(url.clone(), None).into()))
@@ -250,7 +286,7 @@ async fn cloud_session(
         admit(endpoint, EndpointAddr::new(host).with_relay_url(url)).await
     };
     if let Some(peer) = direct_peer {
-        let direct = async { admit(speech::bind(key).await?, peer).await };
+        let direct = direct_admission(key, peer);
         prefer_direct(direct, relay, std::time::Duration::from_millis(750)).await
     } else {
         relay.await
@@ -337,6 +373,24 @@ extern "system" fn Java_dev_munia_android_RelayNative_path(
         let path = link.session.as_ref().map_or("unknown", speech::Session::path);
         Ok(env.new_string(path)?.into_raw())
     })
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_munia_android_RelayNative_isOpen(
+    mut env: JNIEnv, _class: JClass, handle: jlong,
+) -> jboolean {
+    guarded(&mut env, 0, |_| Ok(u8::from(
+        link(handle)?.session.as_ref().is_some_and(speech::Session::is_open),
+    )))
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_munia_android_RelayNative_uploadMillis(
+    mut env: JNIEnv, _class: JClass, handle: jlong,
+) -> jlong {
+    guarded(&mut env, -1, |_| Ok(link(handle)?.session.as_ref()
+        .and_then(|session| session.last_upload)
+        .map_or(-1, |duration| duration.as_millis() as jlong)))
 }
 
 fn request_text(
@@ -488,4 +542,42 @@ extern "system" fn Java_dev_munia_android_RelayNative_pairClose(mut env: JNIEnv,
         }
         Ok(())
     })
+}
+
+#[cfg(all(test, feature = "cloud-dev"))]
+mod cloud_path_tests {
+    use super::*;
+    use std::{future::pending, time::Duration};
+
+    #[tokio::test]
+    async fn direct_admission_wins_without_starting_relay() {
+        let route = prefer_direct(
+            async { Ok("direct") },
+            async { panic!("relay started before direct completed") },
+            Duration::from_millis(750),
+        ).await;
+        assert_eq!(route.ok(), Some("direct"));
+    }
+
+    #[tokio::test]
+    async fn stalled_or_failed_direct_admission_falls_back_to_relay() {
+        let stalled = prefer_direct(pending(), async { Ok("relay") }, Duration::ZERO).await;
+        assert_eq!(stalled.ok(), Some("relay"));
+        let failed = prefer_direct(
+            async { Err(Failure::new("network", "direct unavailable")) },
+            async { Ok("relay") },
+            Duration::from_millis(750),
+        ).await;
+        assert_eq!(failed.ok(), Some("relay"));
+    }
+
+    #[tokio::test]
+    async fn direct_denial_is_not_retried_over_relay() {
+        let route = prefer_direct::<()>(
+            async { Err(Failure::new("not-approved", "denied")) },
+            async { panic!("relay started after an authenticated denial") },
+            Duration::from_millis(750),
+        ).await;
+        assert_eq!(route.err().map(|e| e.kind), Some("not-approved"));
+    }
 }

@@ -215,6 +215,7 @@ class MainActivity : Activity() {
         scenery.foreground = true
         refreshHome()
         observeHomeHealth()
+        CloudInput.setActive(this, this, voicePanel != null)
         refreshKeyboard()
     }
 
@@ -231,6 +232,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         resumed = false
+        CloudInput.setActive(this, this, false)
         stopObservingHome()
         flock.foreground = false
         scenery.foreground = false
@@ -267,6 +269,7 @@ class MainActivity : Activity() {
     }
 
     private fun display(next: Screen) {
+        CloudInput.setActive(this, this, false)
         stopObservingHome()
         homeHealth = null
         if (screen == Screen.ACCOUNT || screen == Screen.ACCOUNT_PAIRING) accountPage.detach()
@@ -501,6 +504,7 @@ class MainActivity : Activity() {
             openLanguages = { display(Screen.LANGUAGES) },
         ) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC) }
         voicePanel = panel
+        if (resumed) CloudInput.setActive(this, this, true)
         homeHealth = panel::connectionNotice
         card.addView(panel.view)
     }

@@ -41,19 +41,31 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(240);
 
 /// Transport tuning shared by the speech and pairing endpoints.
 pub fn transport_config() -> QuicTransportConfig {
+    transport_builder().build()
+}
+
+fn transport_builder() -> iroh::endpoint::QuicTransportConfigBuilder {
     QuicTransportConfig::builder()
         .max_concurrent_bidi_streams(1u32.into())
         .max_concurrent_uni_streams(0u32.into())
         .enable_segmentation_offload(false)
-        .build()
+}
+
+#[cfg(feature = "cloud-dev")]
+pub fn cloud_transport_config() -> QuicTransportConfig {
+    transport_builder().keep_alive_interval(Duration::from_secs(15)).build()
 }
 
 /// Binds a direct-LAN endpoint like koel-relay's `Transport::Lan` node, with [transport_config].
 pub async fn bind(key: SecretKey) -> Result<Endpoint, Failure> {
+    bind_direct(key, transport_config()).await
+}
+
+pub(crate) async fn bind_direct(key: SecretKey, config: QuicTransportConfig) -> Result<Endpoint, Failure> {
     let bind: SocketAddr = SocketAddr::from(([0, 0, 0, 0], 0));
     Endpoint::builder(presets::Minimal)
         .secret_key(key)
-        .transport_config(transport_config())
+        .transport_config(config)
         .clear_address_lookup()
         .portmapper_config(PortmapperConfig::Disabled)
         .clear_ip_transports()
@@ -69,6 +81,7 @@ pub struct Session {
     conn: Connection,
     send: SendStream,
     recv: RecvStream,
+    pub(crate) last_upload: Option<Duration>,
 }
 
 impl Drop for Session {
@@ -125,7 +138,7 @@ pub async fn connect(endpoint: &Endpoint, peer: EndpointAddr) -> Result<Session,
     .map_err(|_| Failure::new("timeout", "admission timed out"))
     .and_then(|result| result);
     match admitted {
-        Ok((send, recv)) => Ok(Session { conn, send, recv }),
+        Ok((send, recv)) => Ok(Session { conn, send, recv, last_upload: None }),
         Err(failure) => {
             let refused = match conn.close_reason() {
                 Some(ConnectionError::ApplicationClosed(close)) if close.error_code == DENIED.into() => {
@@ -143,6 +156,10 @@ pub async fn connect(endpoint: &Endpoint, peer: EndpointAddr) -> Result<Session,
 }
 
 impl Session {
+    pub(crate) fn is_open(&self) -> bool {
+        self.conn.close_reason().is_none()
+    }
+
     pub fn path(&self) -> &'static str {
         let paths = self.conn.paths();
         match paths.iter().find(|path| path.is_selected()).map(|path| path.remote_addr().clone()) {
@@ -156,11 +173,14 @@ impl Session {
 
     /// One request and its result, within [REQUEST_TIMEOUT].
     pub async fn request(&mut self, payload: &[u8]) -> Result<Vec<u8>, Failure> {
+        self.last_upload = None;
         if payload.len() > MAX_PAYLOAD_BYTES {
             return Err(Failure::new("too-large", "request exceeds 1 MiB"));
         }
         let (kind, data) = timeout(REQUEST_TIMEOUT, async {
+            let start = tokio::time::Instant::now();
             write(&mut self.send, REQUEST, payload).await?;
+            self.last_upload = Some(start.elapsed());
             read(&mut self.recv, &[RESULT, HANDLER_FAILED]).await
         })
         .await
