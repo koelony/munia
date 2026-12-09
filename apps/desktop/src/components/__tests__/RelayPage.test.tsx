@@ -94,6 +94,36 @@ it('shows the short code, copies the correct interface, and encodes the full off
   expect(screen.queryByText('0123-4567-89AB')).not.toBeInTheDocument()
 })
 
+it('lets a host turn off while its saved Speech settings are unavailable', async () => {
+  const unavailable: relay.RelayStatus = {
+    enabled: true,
+    running: false,
+    error: 'Set up a Speech preset before hosting',
+    tailscale: null,
+    allowTailscale: false,
+    bind: '192.168.1.20:42179',
+    approvedDevices: [],
+    pairingConfig: null,
+    pairingExpiresInMs: null,
+  }
+  vi.mocked(relay.refreshRelayNetwork).mockResolvedValue(unavailable)
+  vi.mocked(relay.onRelayPairingChanged).mockResolvedValue(() => {})
+  vi.mocked(relay.setRelayEnabled).mockResolvedValue({
+    ...unavailable,
+    enabled: false,
+    error: null,
+  })
+
+  render(<RelayPage />)
+  expect(await screen.findByRole('alert')).toHaveTextContent(unavailable.error!)
+  expect(screen.getByRole('button', { name: 'Open Speech settings' })).toBeVisible()
+  const toggle = screen.getByRole('switch', { name: 'Use this device as host' })
+  expect(toggle).toHaveAttribute('aria-checked', 'true')
+  fireEvent.click(toggle)
+  await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'))
+  expect(relay.setRelayEnabled).toHaveBeenCalledWith(false, unavailable.bind)
+})
+
 it('keeps the Serving warning visible during rechecks and clears it after recovery', async () => {
   vi.useFakeTimers()
   const state: relay.RelayStatus = {

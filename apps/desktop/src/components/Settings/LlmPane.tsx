@@ -112,21 +112,20 @@ export function LlmPane() {
   return (
     <div>
       <ModelPlacement placement={placement} model="polish" />
-      <fieldset
-        disabled={placement.hosting}
+      <div
         className={
           placement.choose || placement.hosting || placement.remote
             ? '[&>section:first-child]:mt-[22px]'
             : ''
         }
       >
-        {!placement.remote && !placement.hosting && (
+        {!placement.remote && (
           <div className="mt-[22px] first:mt-0">
             <EngineChoice service={AI_SERVICE} />
           </div>
         )}
 
-        {!placement.remote && !placement.hosting && isBuiltinAi(activeAiPreset(config)) && (
+        {!placement.remote && isBuiltinAi(activeAiPreset(config)) && (
           <Group label={t('settings.groupBuiltinAi')}>
             <Row
               label={t('settings.fastLanguageSwitching')}
@@ -346,7 +345,7 @@ export function LlmPane() {
             }}
           />
         )}
-      </fieldset>
+      </div>
     </div>
   )
 }

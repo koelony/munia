@@ -324,6 +324,7 @@ export function RelayPage() {
   const bind =
     bindDraft ?? (status?.suggestedBind === undefined ? status?.bind : status.suggestedBind) ?? ''
   const running = status?.running ?? false
+  const hosting = status?.enabled ?? running
   useEffect(() => {
     if (!running) return
     let mounted = true
@@ -382,10 +383,10 @@ export function RelayPage() {
               {t('deviceRows.hostToggle')}
             </h2>
             <Toggle
-              checked={running}
+              checked={hosting}
               label={t('deviceRows.hostToggle')}
               hideLabel
-              disabled={!status || pending || (!running && !validBind)}
+              disabled={!status || pending || (!hosting && !validBind)}
               onChange={(enabled) =>
                 void apply(
                   () => setRelayEnabled(enabled, bind),
@@ -457,7 +458,7 @@ export function RelayPage() {
               <p role="alert" className="text-[12px] text-error">
                 {error || status?.error}
               </p>
-              {error === 'Set up a Speech preset before hosting' && (
+              {(error || status?.error) === 'Set up a Speech preset before hosting' && (
                 <button
                   className="btn-secondary"
                   type="button"
@@ -470,7 +471,7 @@ export function RelayPage() {
           )}
         </section>
 
-        {!running && (
+        {!hosting && (
           <>
             <RelayClientCard />
             <LocalRelayPairing />

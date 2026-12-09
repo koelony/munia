@@ -15,7 +15,7 @@ export function SearchPane() {
   return (
     <div>
       <ModelPlacement placement={placement} model="search" />
-      {!placement.remote && !placement.hosting && (
+      {!placement.remote && (
         <Group label={t('webSearch.group')}>
           <Row label={t('webSearch.uses')} help={t('webSearch.help')} layout="stacked">
             <WebSearchSetup idPrefix="settings-web-search" />

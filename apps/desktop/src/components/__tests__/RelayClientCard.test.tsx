@@ -255,26 +255,34 @@ it('hides the picker and links when Relay is unavailable', () => {
 })
 
 it.each([
-  [SttPane, 'Studio Speech'],
-  [LlmPane, 'Studio AI'],
-  [SearchPane, 'Studio Search'],
-] as const)('shows the current host model read-only while hosting', async (Pane, name) => {
+  [SttPane, 'Speech recognition uses', true],
+  [LlmPane, 'AI polish uses', true],
+  [SearchPane, 'Search uses', false],
+] as const)('keeps %s editable while hosting', async (Pane, group, running) => {
   enableRelayDev()
   localStorage.setItem('account-user', 'demo')
   vi.mocked(invoke).mockImplementation(async (cmd) =>
-    cmd === 'relay_status'
-      ? {
-          running: true,
-          models: { speech: 'Studio Speech', polish: 'Studio AI', search: 'Studio Search' },
-        }
-      : null,
+    cmd === 'relay_status' ? { enabled: true, running } : null,
   )
   render(<Pane />)
-  expect(await screen.findByText(name)).toBeVisible()
+  expect(await screen.findByText(/Devices that use this host get these settings/)).toBeVisible()
+  const choices = screen.getByRole('radiogroup', { name: group })
+  expect(
+    within(choices)
+      .getAllByRole('radio')
+      .some((radio) => !(radio as HTMLButtonElement).disabled),
+  ).toBe(true)
   expect(screen.queryByRole('combobox', { name: 'Models run on' })).toBeNull()
   expect(screen.queryByRole('link', { name: /device.*in Relay/ })).toBeNull()
-  expect(screen.queryByRole('combobox', { name: 'Spoken language' })).toBeNull()
-  expect(screen.getByRole('button', { name: 'Open Relay' })).toBeVisible()
+  if (Pane === SttPane) {
+    const language = screen.getByRole('combobox', { name: 'Spoken language' })
+    fireEvent.change(language, { target: { value: 'fr' } })
+    expect(language).toHaveValue('fr')
+  }
+  if (Pane === LlmPane) {
+    const polish = screen.getByRole('switch', { name: 'Clean up dictation' })
+    expect(polish).toBeEnabled()
+  }
 })
 
 it('registers the edited device name from Account and lists it as this device', async () => {

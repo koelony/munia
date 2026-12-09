@@ -13,6 +13,7 @@ export interface RelayDevice {
 export interface RelayStatus {
   tailscale: { ip: string; dns: string | null } | null
   allowTailscale: boolean
+  enabled?: boolean
   running: boolean
   error: string | null
   bind: string | null

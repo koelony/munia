@@ -33,10 +33,6 @@ export function SttPane() {
   // The preset in use: its kind decides the recording limit (plan `qwen-cloud-speech`) and its
   // language is edited below.
   const active = activeSpeechPreset(config)
-  const spokenLanguage = LANGUAGES.find(({ value }) => value === (active.language || 'auto'))
-  const spokenLanguageName = spokenLanguage?.labelKey
-    ? t(spokenLanguage.labelKey)
-    : (spokenLanguage?.label ?? active.language)
 
   useEffect(() => {
     let cancelled = false
@@ -142,7 +138,7 @@ export function SttPane() {
   return (
     <div>
       <ModelPlacement placement={placement} model="speech" />
-      {!placement.remote && !placement.hosting && (
+      {!placement.remote && (
         <div className="mt-[22px] first:mt-0">
           <SpeechEngineChoice />
         </div>
@@ -150,22 +146,18 @@ export function SttPane() {
 
       <Group label={t('speech.languageGroup')}>
         <Row label={t('speech.spokenLanguage')} help={t('speech.spokenLanguageHelp')}>
-          {placement.hosting ? (
-            <span className="text-[13px] text-text-secondary">{spokenLanguageName}</span>
-          ) : (
-            <select
-              aria-label={t('speech.spokenLanguage')}
-              value={active.language || 'auto'}
-              onChange={(event) => handleLanguageChange(event.target.value)}
-              className="popup"
-            >
-              {LANGUAGES.map((language) => (
-                <option key={language.value} value={language.value}>
-                  {language.labelKey ? t(language.labelKey) : language.label}
-                </option>
-              ))}
-            </select>
-          )}
+          <select
+            aria-label={t('speech.spokenLanguage')}
+            value={active.language || 'auto'}
+            onChange={(event) => handleLanguageChange(event.target.value)}
+            className="popup"
+          >
+            {LANGUAGES.map((language) => (
+              <option key={language.value} value={language.value}>
+                {language.labelKey ? t(language.labelKey) : language.label}
+              </option>
+            ))}
+          </select>
         </Row>
       </Group>
 

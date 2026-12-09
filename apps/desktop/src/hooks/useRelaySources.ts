@@ -114,10 +114,10 @@ export function useModelPlacement() {
   const host = useRelayHostStatus()
   const relayDev = useAppStore((state) => state.platformCapabilities?.relayDev)
   const remote = useRemoteModels()
+  const hosting = host?.enabled ?? host?.running ?? false
   return {
-    hosting: host?.running === true,
-    models: host?.models,
-    choose: Boolean(relayDev) && host?.running === false,
-    remote,
+    hosting,
+    choose: Boolean(relayDev) && host !== null && !hosting,
+    remote: hosting ? null : remote,
   }
 }
