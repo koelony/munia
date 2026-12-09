@@ -77,15 +77,17 @@ def mac_jobs(profile, library):
         if exists(library / folder / old_id):
             jobs.append(Job(library / folder / old_id, library / folder / new_id, "web storage"))
     logs = library / "Logs"
+    current_log = logs / profile.name
     if profile.suffix.count(".") > 1:
-        if exists(logs / old_id):
-            jobs.append(Job(logs / old_id, logs / new_id, "logs"))
+        old_log = first([current_log / old_id, logs / old_name / old_id, logs / old_id])
+        if old_log is not None:
+            jobs.append(Job(old_log, current_log / new_id, "logs"))
         # Previews must never take a shared Relay log folder or login item.
         return jobs, binary
-    current_log = logs / profile.name
-    old_log = first([logs / old_name, current_log / f"{binary}.log"])
-    if old_log is not None:
-        jobs.append(Job(old_log if old_log.is_dir() else current_log, current_log, "logs"))
+    if any(exists(current_log / f"{binary}.log{ending}") for ending in ("", ".1")):
+        jobs.append(Job(current_log, current_log, "logs"))
+    elif exists(logs / old_name):
+        jobs.append(Job(logs / old_name, current_log, "logs"))
     agents = library / "LaunchAgents"
     new_agent = agents / f"{profile.name}.plist"
     old_agent = first([agents / f"{old_name}.plist", new_agent])
@@ -108,6 +110,11 @@ def windows_jobs(profile, roaming, local):
         for root, kind in ((roaming, "profile"), (local, "web storage"))
         if exists(root / old_id)
     ]
+    if profile.suffix.startswith(".relay-dev."):
+        logs = local / "Munia Dev" / "Logs"
+        if exists(logs / old_id):
+            jobs.append(Job(logs / old_id, logs / new_id, "logs"))
+    # Standard Relay logs on Windows already use the current folder and filenames.
     return jobs, binary
 
 
@@ -123,13 +130,13 @@ def app_executable(profile, app):
     return exe
 
 
-def rename_files(stage, before, after, suffixes):
+def rename_files(stage, before, after, suffixes, replace=False):
     for suffix in suffixes:
         old, new = stage / (before + suffix), stage / (after + suffix)
         if exists(old):
-            if exists(new):
+            if exists(new) and not replace:
                 raise ValueError(f"Both database or log names exist in the old profile: {new.name}")
-            old.rename(new)
+            old.replace(new)
 
 
 def prepare(stage, job, profile, binary, exe):
@@ -151,7 +158,9 @@ def prepare(stage, job, profile, binary, exe):
                     settings["identity"] = str(job.destination / relative)
                     host.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
     elif job.kind == "logs":
-        rename_files(stage, f"{binary}.log", "munia.log", ("", ".1"))
+        # A canonical Relay folder may already contain a log from launching the new app.
+        # Its original contents have been backed up, including any current-named log.
+        rename_files(stage, f"{binary}.log", "munia.log", ("", ".1"), replace=job.source == job.destination)
     elif job.kind == "login item":
         plist = plistlib.loads(stage.read_bytes())
         plist["Label"] = profile.name
