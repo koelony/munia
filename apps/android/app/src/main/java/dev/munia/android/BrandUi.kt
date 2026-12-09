@@ -9,6 +9,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
 import android.view.Gravity
 import android.view.View
 import android.text.InputType
@@ -59,8 +60,14 @@ internal val Context.brand: Brand
 internal const val MIN_TOUCH_DP = 48
 
 internal fun Context.brandSwitch(copy: String) = Switch(this).apply {
-    val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-    trackTintList = ColorStateList(states, intArrayOf(brand.slate, brand.line))
+    trackTintList = null
+    trackDrawable = StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_checked), rounded(brand.slate, 8).apply {
+            setSize(dp(36), dp(16))
+        })
+        addState(intArrayOf(), rounded(brand.line, 8).apply { setSize(dp(36), dp(16)) })
+    }
+    splitTrack = false
     thumbTintList = ColorStateList.valueOf(brand.white)
     contentDescription = copy
     minimumWidth = dp(MIN_TOUCH_DP)
