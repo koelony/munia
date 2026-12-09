@@ -64,9 +64,12 @@ Leave the dev features out of release builds.
 
 Relay Dev writes Speech, Polish and account timings, the chosen route and path changes,
 and host start and stop events with their causes. Standard Relay Dev bundles use
-`~/Library/Logs/Munia Dev Relay/oratype.log` on macOS and `%LOCALAPPDATA%\Munia Dev\Logs\munia.log`
+`~/Library/Logs/Munia Dev Relay/munia.log` on macOS and `%LOCALAPPDATA%\Munia Dev\Logs\munia.log`
 on Windows. For an isolated preview, look for the same filename one level deeper in the
-bundle-ID subdirectory. Development logs keep at most 10 MiB across the current file and
+bundle-ID subdirectory. The Relay bundle identifier is `dev.koelony.munia.relay-dev`.
+For a field preview that needs the existing Relay Dev account and provider credentials, launch
+with `--reuse-relay-credentials`. UI previews use temporary credentials by default.
+Development logs keep at most 10 MiB across the current file and
 one rotated file. The app removes entries older than 24 hours on startup and checks again
 during writes and rotation.
 

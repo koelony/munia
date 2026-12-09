@@ -910,6 +910,10 @@ mod tests {
             local_app_data.join("Munia").join("Logs").join("munia.log")
         );
 
+        assert_eq!(
+            macos_log_file_path(std::path::Path::new("/mock")),
+            std::path::Path::new("/mock/Library/Logs/Munia Dev Relay/munia.log")
+        );
         let relay_id = relay_dev_config["identifier"].as_str();
         assert_eq!(relay_id, Some(relay_host::BUNDLE_ID));
         assert_ne!(relay_id, prod_config["identifier"].as_str());
@@ -919,7 +923,7 @@ mod tests {
     #[test]
     fn relay_dev_file_logging_keeps_standard_bundles_on_their_existing_path() {
         let normal = std::path::PathBuf::from("logs/munia.log");
-        for identifier in ["dev.oratype.mac.relay-dev", "dev.oratype.mac"] {
+        for identifier in ["dev.koelony.munia.relay-dev", "dev.koelony.munia"] {
             assert_eq!(
                 bundle_log_file_path(identifier, || Some(normal.clone())),
                 Some(normal.clone())
@@ -931,8 +935,8 @@ mod tests {
     fn relay_dev_file_logging_gates_and_isolates_preview_bundles() {
         let default = std::path::PathBuf::from("logs/munia.log");
         for identifier in [
-            "dev.oratype.mac.relay-dev.ui-preview",
-            "dev.oratype.mac.relay-dev.ui-preview.field-test",
+            "dev.koelony.munia.relay-dev.ui-preview",
+            "dev.koelony.munia.relay-dev.ui-preview.field-test",
         ] {
             let expected = if !cfg!(all(feature = "relay-dev", debug_assertions)) {
                 Some(default.clone())
@@ -956,23 +960,24 @@ mod tests {
     #[test]
     fn relay_dev_file_logging_captures_timing_paths_and_host_transitions() {
         let directory = tempfile::tempdir().unwrap();
-        let default = directory.path().join("oratype.log");
-        let path = bundle_log_file_path("dev.oratype.mac.relay-dev.ui-preview.field-test", || {
-            Some(default.clone())
-        })
-        .unwrap();
+        let default = directory.path().join("munia.log");
+        let path =
+            bundle_log_file_path("dev.koelony.munia.relay-dev.ui-preview.field-test", || {
+                Some(default.clone())
+            })
+            .unwrap();
         assert_eq!(
-            bundle_log_file_path("dev.oratype.mac.relay-dev.ui-preview.bad/../path", || {
+            bundle_log_file_path("dev.koelony.munia.relay-dev.ui-preview.bad/../path", || {
                 Some(default.clone())
             }),
             None
         );
         tracing::subscriber::with_default(logging_subscriber(Some(&path)), || {
-            tracing::info!(target: "oratype_lib::relay_host", listener = "cloud", cause = "user_toggle", "Relay host started");
-            tracing::info!(target: "oratype_lib::relay_host::account", provider_ms = 7, "Relay speech");
+            tracing::info!(target: "munia_lib::relay_host", listener = "cloud", cause = "user_toggle", "Relay host started");
+            tracing::info!(target: "munia_lib::relay_host::account", provider_ms = 7, "Relay speech");
             tracing::info!(target: "koel_relay", from = "relay", to = "direct", elapsed_ms = 16, "KoelRelay session path changed");
-            tracing::info!(target: "oratype_lib::relay_host", listener = "cloud", cause = "user_toggle", "Relay host stopped");
-            tracing::info!(target: "oratype_lib::pipeline", "Unrelated event");
+            tracing::info!(target: "munia_lib::relay_host", listener = "cloud", cause = "user_toggle", "Relay host stopped");
+            tracing::info!(target: "munia_lib::pipeline", "Unrelated event");
         });
         let output = std::fs::read_to_string(path).unwrap();
         for expected in [
@@ -1463,7 +1468,7 @@ fn logging_subscriber(
 
     #[cfg(feature = "relay-dev")]
     let filter = EnvFilter::new(
-        "off,oratype_lib::relay_host=info,oratype_lib::relay_client=info,oratype_lib::stt::relay=info,koel_relay=info",
+        "off,munia_lib::relay_host=info,munia_lib::relay_client=info,munia_lib::stt::relay=info,koel_relay=info",
     );
     #[cfg(not(feature = "relay-dev"))]
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
@@ -1498,7 +1503,7 @@ fn init_logging(log_path: Option<std::path::PathBuf>) {
 
 #[cfg(all(feature = "relay-dev", debug_assertions))]
 fn is_isolated_relay_preview(identifier: &str) -> bool {
-    const PREVIEW: &str = "dev.oratype.mac.relay-dev.ui-preview";
+    const PREVIEW: &str = concat!("dev.koelony.munia.relay-dev", ".ui-preview");
     identifier == PREVIEW
         || identifier
             .strip_prefix(PREVIEW)
@@ -1595,7 +1600,9 @@ pub fn run() {
                 return Err(anyhow::anyhow!("Relay Dev requires its own bundle ID").into());
             }
             #[cfg(all(feature = "relay-dev", debug_assertions))]
-            if is_isolated_relay_preview(&app.config().identifier) {
+            if is_isolated_relay_preview(&app.config().identifier)
+                && !std::env::args_os().any(|arg| arg == "--reuse-relay-credentials")
+            {
                 credentials::isolate_preview_credentials();
             }
             // Open devtools only when the "devtools" feature is explicitly enabled

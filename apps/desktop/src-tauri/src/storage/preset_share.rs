@@ -1099,7 +1099,7 @@ mod tests {
         );
         assert!(export_candidates(&config, ServiceKind::Speech).is_empty());
 
-        let text = r#"{"format":"oratype-presets","version":1,"speech":[
+        let text = r#"{"format":"munia-presets","version":1,"speech":[
             {"kind":"relay","name":"Workstation","base_url":"https://relay-dev.koelony.com","model":"bbbb"}
         ]}"#;
         let parsed = parse_file(text).unwrap();

@@ -1,6 +1,6 @@
 # Xperia acceptance with Munia Dev Relay
 
-The isolated **Munia Dev Relay.app** uses bundle ID `dev.oratype.mac.relay-dev`, its
+The isolated **Munia Dev Relay.app** uses bundle ID `dev.koelony.munia.relay-dev`, its
 own app data directory, and the `Munia Dev Relay` Keychain service. It accepts
 explicitly approved device Endpoint IDs over direct LAN QUIC. The Host uses the
 copied active OpenAI-compatible PC **Speech** preset, language hint and existing
@@ -61,7 +61,7 @@ and UDP port, then turn **Relay Host** on. New configurations start Off. The
 existing Xperia setup retains its identity and approval. Pass `--enable` to
 `prepare-relay-dev.py` if the Host should start when the bundle opens. To pair another device,
 paste its public Endpoint ID in **Approved devices** and select **Approve device**. The running Host applies approvals immediately. Turning the switch off closes the listener and its sessions.
-Check for `Relay Dev LAN ready` in `~/Library/Logs/Munia Dev Relay/oratype.log`
+Check for `Relay Dev LAN ready` in `~/Library/Logs/Munia Dev Relay/munia.log`
 when troubleshooting the bind. Development logs keep a maximum of 10 MiB across the
 active and rotated files. Startup and ongoing writes remove entries past 24 hours.
 
