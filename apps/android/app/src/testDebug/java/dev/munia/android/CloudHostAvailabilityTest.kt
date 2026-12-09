@@ -131,4 +131,25 @@ class CloudHostAvailabilityTest {
         assertFalse(backoff.blocked())
     }
 
+
+    @Test fun everyHourSummarizesStatusesSeparatelyAndResetsTheCounters() {
+        val counts = AccountRequestCounts()
+        listOf(200, 401, 200).forEach { counts.record("DeviceService/List", it) }
+        counts.record("AuthService/GetSession", 0)
+
+        org.junit.Assert.assertEquals(
+            "Koel Cloud API hour_summary window_ms=3600000 total=4 counts=AuthService/GetSession:0=1,DeviceService/List:200=2,DeviceService/List:401=1",
+            counts.summarize(3_600_000),
+        )
+        org.junit.Assert.assertEquals(
+            "Koel Cloud API hour_summary window_ms=3600000 total=0 counts=-",
+            counts.summarize(3_600_000),
+        )
+        counts.record("DeviceService/List", 401)
+        org.junit.Assert.assertEquals(
+            "Koel Cloud API hour_summary window_ms=3600000 total=1 counts=DeviceService/List:401=1",
+            counts.summarize(3_600_000),
+        )
+    }
+
 }
