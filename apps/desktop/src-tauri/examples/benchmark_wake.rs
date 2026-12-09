@@ -14,10 +14,10 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use oratype_lib::hands_free::gate::synth::noise_frame;
-use oratype_lib::hands_free::matcher::Sensitivity;
-use oratype_lib::hands_free::segment::WakeSegmenter;
-use oratype_lib::hands_free::wake::{WakeCheckOptions, WakeChecker};
+use munia_lib::hands_free::gate::synth::noise_frame;
+use munia_lib::hands_free::matcher::Sensitivity;
+use munia_lib::hands_free::segment::WakeSegmenter;
+use munia_lib::hands_free::wake::{WakeCheckOptions, WakeChecker};
 use serde_json::json;
 
 #[cfg(unix)]

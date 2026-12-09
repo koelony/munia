@@ -1,6 +1,6 @@
 # Performance benchmarks
 
-This is the record of OraType's application performance: recording UI updates, streaming
+This is the record of Munia's application performance: recording UI updates, streaming
 responses and transcript processing. Start with the [current baseline](BASELINE.md) to see the
 latest measured numbers. [Speech and model benchmarks](../guides/benchmarks/README.md) cover
 setup-specific inference services separately. Research that evaluates replacing a runtime,
@@ -14,7 +14,7 @@ with its decision; it does not change the application-overhead baseline.
 | [Methodology](methodology.md) | Workloads, timing boundaries, statistics and limitations. |
 | [Report template](REPORT_TEMPLATE.md) | Standard report for each performance PR. |
 | [Qwen3-ASR-0.6B-HK-Cantonese](reports/2026-11-14-hk-cantonese-0.6b/README.md) | The 0.6B Hong Kong Cantonese fine-tune against the shipped 1.7B on an M1 Pro: its Q6_K passes as many of 41 speech clips (34), one Cantonese clip fewer, at about half the time, 1 GB less memory and 0.71 GB to download; workable as a second, small-Mac built-in model, not as a replacement. |
-| [Qwen3-ASR-1.7B-HK-Cantonese](reports/2026-11-10-hk-cantonese-asr/README.md) | The OraType team's Hong Kong Cantonese fine-tune of Qwen3-ASR 1.7B against the stock model on an M1 Pro: version 2 Q6_K passes as many of 41 speech clips (34) with one more Cantonese clip right and writes Hong Kong characters itself, about 25% slower; its Q4_K_M wrote English clips in Chinese. |
+| [Qwen3-ASR-1.7B-HK-Cantonese](reports/2026-11-10-hk-cantonese-asr/README.md) | The Munia team's Hong Kong Cantonese fine-tune of Qwen3-ASR 1.7B against the stock model on an M1 Pro: version 2 Q6_K passes as many of 41 speech clips (34) with one more Cantonese clip right and writes Hong Kong characters itself, about 25% slower; its Q4_K_M wrote English clips in Chinese. |
 | [Text before the cursor](reports/2026-11-08-cursor-context/README.md) | Opt-in polish context from the field: on 17 new cases, samples passed went from 39 to 51 of 51 (built-in Qwen3.5-4B) and 32 to 44 (server model); context alone was not enough, code drops copied context and fixes the first letter's case. |
 | [Dictionary words to the recognizer](reports/2026-11-08-dictionary-to-speech/README.md) | The dictionary now reaches speech recognition too: dictionary terms spelled right went from 3 to 16 of 24 (Qwen3-ASR 1.7B) and 6 to 15 of 24 (Whisper large-v3-turbo), none forced into clips that do not say them, other clips unchanged. |
 | [Pill: endless animations piled up](reports/2026-11-07-pill-endless-animations/README.md) | After a week the pill's page held over 1 GB and grew ~20 MB/s while showing: framer-motion's `repeat: Infinity` dot kept animating after it unmounted, one more loop per dictation; the dots are CSS now and framer does no work while recording. |
@@ -62,7 +62,7 @@ needs an interpretation fixed. Executable fixtures live in `apps/desktop/benchma
 Before repeating an optimization proposal, search [docs/research/](../research/README.md) and
 the reports here for the component or runtime name. A performance experiment that does not
 result in a shipping change still gets a dated record: in its report here when it tunes
-OraType's own code, or as a research entry when it evaluates a different runtime, engine or
+Munia's own code, or as a research entry when it evaluates a different runtime, engine or
 model. A new runtime release or hardware target can justify new evidence; the same hypothesis
 alone does not.
 

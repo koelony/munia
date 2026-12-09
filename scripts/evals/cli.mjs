@@ -16,7 +16,7 @@
 //   --presets  (those languages use their presets from presets/languages/, as downloaded ones)
 //   --context prompt.chatgpt  (the app dictated into, a built-in profile id; default: a general app)
 //   --baseline <file>|none  --save-baseline  --out <dir>
-// ORATYPE_EVAL_* environment variables work as well (see src-tauri/examples/eval_run.rs).
+// MUNIA_EVAL_* environment variables work as well (see src-tauri/examples/eval_run.rs).
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -213,22 +213,22 @@ function polish(options) {
   const cases = filterCases(loadPolish({ langs: list(options.lang), split }), options)
   if (!cases.length) throw new Error('no cases match')
   const env = {}
-  const llama = options['llama-model'] ?? process.env.ORATYPE_EVAL_LLAMA_MODEL
-  if (llama) env.ORATYPE_EVAL_LLAMA_MODEL = resolve(invocationDir, llama)
+  const llama = options['llama-model'] ?? process.env.MUNIA_EVAL_LLAMA_MODEL
+  if (llama) env.MUNIA_EVAL_LLAMA_MODEL = resolve(invocationDir, llama)
   // A release build of the driver finds llama-server only next to itself or through this variable.
   const binaries = join(desktopCrate, 'binaries')
   const server =
     existsSync(binaries) && readdirSync(binaries).find((f) => f.startsWith('llama-server-'))
-  if (llama && server && !process.env.ORATYPE_LLAMA_SERVER)
-    env.ORATYPE_LLAMA_SERVER = join(binaries, server)
-  if (options['ai-url']) env.ORATYPE_EVAL_AI_URL = options['ai-url']
-  if (options['ai-model']) env.ORATYPE_EVAL_AI_MODEL = options['ai-model']
-  if (options.languages) env.ORATYPE_EVAL_LANGUAGES = options.languages
-  if (options.presets) env.ORATYPE_EVAL_PRESETS = '1'
-  if (options.context) env.ORATYPE_EVAL_CONTEXT = options.context
+  if (llama && server && !process.env.MUNIA_LLAMA_SERVER)
+    env.MUNIA_LLAMA_SERVER = join(binaries, server)
+  if (options['ai-url']) env.MUNIA_EVAL_AI_URL = options['ai-url']
+  if (options['ai-model']) env.MUNIA_EVAL_AI_MODEL = options['ai-model']
+  if (options.languages) env.MUNIA_EVAL_LANGUAGES = options.languages
+  if (options.presets) env.MUNIA_EVAL_PRESETS = '1'
+  if (options.context) env.MUNIA_EVAL_CONTEXT = options.context
   const model = llama
     ? basename(llama)
-    : (options['ai-model'] ?? process.env.ORATYPE_EVAL_AI_MODEL ?? 'server')
+    : (options['ai-model'] ?? process.env.MUNIA_EVAL_AI_MODEL ?? 'server')
   const outDir = outputDir('polish', options)
   // Plan `cursor-context`: `--cursor-context off` polishes without the field's text.
   const cursorContext = (options['cursor-context'] ?? 'on') !== 'off'
@@ -292,13 +292,13 @@ async function speech(options) {
   if (clips.some((c) => c.fetch && !existsSync(c.audio_path)))
     await fetchCommand({ lang: options.lang })
   const env = {}
-  const whisper = options['whisper-model'] ?? process.env.ORATYPE_EVAL_WHISPER_MODEL
-  if (whisper) env.ORATYPE_EVAL_WHISPER_MODEL = resolve(invocationDir, whisper)
-  if (options['speech-url']) env.ORATYPE_EVAL_SPEECH_URL = options['speech-url']
-  if (options['speech-model']) env.ORATYPE_EVAL_SPEECH_MODEL = options['speech-model']
+  const whisper = options['whisper-model'] ?? process.env.MUNIA_EVAL_WHISPER_MODEL
+  if (whisper) env.MUNIA_EVAL_WHISPER_MODEL = resolve(invocationDir, whisper)
+  if (options['speech-url']) env.MUNIA_EVAL_SPEECH_URL = options['speech-url']
+  if (options['speech-model']) env.MUNIA_EVAL_SPEECH_MODEL = options['speech-model']
   const model = whisper
     ? basename(whisper)
-    : (options['speech-model'] ?? process.env.ORATYPE_EVAL_SPEECH_MODEL ?? 'server')
+    : (options['speech-model'] ?? process.env.MUNIA_EVAL_SPEECH_MODEL ?? 'server')
   // Plan `dictionary-to-speech`: `--dictionary off` measures the recognizer without the words.
   const dictionary = (options.dictionary ?? 'on') !== 'off'
   const outDir = outputDir('speech', options)

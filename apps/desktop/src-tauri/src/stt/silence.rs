@@ -416,11 +416,11 @@ mod tests {
             voiced_ms: 1200,
         };
         let vocabulary = vec![
-            "OraType".to_string(),
+            "Munia".to_string(),
             "Sennett".to_string(),
             "鰂魚涌".to_string(),
         ];
-        let truncated = "OraType, Sennett, 鰂魚";
+        let truncated = "Munia, Sennett, 鰂魚";
 
         // Strict path (external Whisper servers) leaves truncated echo untouched.
         assert_eq!(
@@ -440,7 +440,7 @@ mod tests {
             None
         );
         // Real Cantonese speech containing hotwords still passes when enabled.
-        let genuine = "我陣間去鰂魚涌用 OraType 測試。";
+        let genuine = "我陣間去鰂魚涌用 Munia 測試。";
         assert_eq!(
             accept_transcript_given_with_prefix_echo(
                 "builtin",

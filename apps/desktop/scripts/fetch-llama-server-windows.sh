@@ -7,7 +7,7 @@
 #   bash scripts/fetch-llama-server-windows.sh [output_dir]
 #
 # Environment:
-#   ORATYPE_LLAMA_ZIP_CACHE=/path/to/llama-b12977-bin-win-vulkan-x64.zip
+#   MUNIA_LLAMA_ZIP_CACHE=/path/to/llama-b12977-bin-win-vulkan-x64.zip
 set -euo pipefail
 
 LLAMA_CPP_TAG="b12977"
@@ -30,11 +30,11 @@ TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 ZIP_PATH="$TMP_DIR/$ASSET_NAME"
 
-if [[ -n "${ORATYPE_LLAMA_ZIP_CACHE:-}" && -f "${ORATYPE_LLAMA_ZIP_CACHE}" ]]; then
-  ACTUAL_CACHE_SHA="$(sha256sum "$ORATYPE_LLAMA_ZIP_CACHE" | awk '{print $1}')"
+if [[ -n "${MUNIA_LLAMA_ZIP_CACHE:-}" && -f "${MUNIA_LLAMA_ZIP_CACHE}" ]]; then
+  ACTUAL_CACHE_SHA="$(sha256sum "$MUNIA_LLAMA_ZIP_CACHE" | awk '{print $1}')"
   if [[ "$ACTUAL_CACHE_SHA" == "$ASSET_SHA256" ]]; then
-    say "Reusing verified cached archive $ORATYPE_LLAMA_ZIP_CACHE"
-    cp -f "$ORATYPE_LLAMA_ZIP_CACHE" "$ZIP_PATH"
+    say "Reusing verified cached archive $MUNIA_LLAMA_ZIP_CACHE"
+    cp -f "$MUNIA_LLAMA_ZIP_CACHE" "$ZIP_PATH"
   fi
 fi
 

@@ -69,16 +69,16 @@ It is a separate app, so it never touches the release app's data:
 | | Release | Development build |
 |---|---|---|
 | App | `Munia.app` | `Munia Dev.app` |
-| Bundle id | `dev.oratype.mac` | `dev.oratype.mac.dev` |
-| Settings, models, run timings | `~/Library/Application Support/dev.oratype.mac/` | `~/Library/Application Support/dev.oratype.mac.dev/` |
-| Keychain keys | service `OraType` | service `OraType Dev` |
-| Log | `~/Library/Logs/OraType/oratype.log` | `~/Library/Logs/OraType Dev/oratype.log` |
-| Accessibility and Microphone | its own grant | its own grant (reset with `tccutil reset Accessibility dev.oratype.mac.dev`) |
+| Bundle id | `dev.koelony.munia` | `dev.koelony.munia.dev` |
+| Settings, models, run timings | `~/Library/Application Support/dev.koelony.munia/` | `~/Library/Application Support/dev.koelony.munia.dev/` |
+| Keychain keys | service `Munia` | service `Munia Dev` |
+| Log | `~/Library/Logs/Munia/munia.log` | `~/Library/Logs/Munia Dev/munia.log` |
+| Accessibility and Microphone | its own grant | its own grant (reset with `tccutil reset Accessibility dev.koelony.munia.dev`) |
 
 The development build starts with a fresh setup and no keys; copy a preset over with the share buttons on its Settings card
 (export it in one app, import it in the other). Both apps listen for the same shortcuts, so **quit the release app
 (or give one of them other shortcuts) while you test**. Drive it without the keyboard with
-`"/Applications/Munia Dev.app/Contents/MacOS/oratype" toggle`. The menu bar icon has a dot in its
+`"/Applications/Munia Dev.app/Contents/MacOS/munia" toggle`. The menu bar icon has a dot in its
 corner and its tooltip says "Munia Dev". Its app icon carries an amber tab (`src-tauri/icons/dev/`, drawn
 from `app-icon.svg` there).
 
@@ -395,7 +395,7 @@ Open an issue on GitHub with:
   (the About page);
 - which speech and AI connection you use (Built-in, or the kind of server; not your key or private
   addresses);
-- the log file `~/Library/Logs/OraType/oratype.log`. It holds timings, sizes and errors, never
+- the log file `~/Library/Logs/Munia/munia.log`. It holds timings, sizes and errors, never
   the text you dictated. Look it over before you attach it.
 
 ## Maintainers
