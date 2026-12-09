@@ -1547,7 +1547,7 @@ class MainActivity : Activity() {
                 // Rendering clears pending ticks, so schedule the return to Settings after it.
                 renderPairing()
                 if (session.flow.state == PairingState.Approved && !session.preview) {
-                    MuniaLog.i("Pairing approved: saved Mac ${MuniaLog.short(session.payload.device.hostEndpointId)}; Dictate uses Relay")
+                    MuniaLog.i("Pairing approved: saved host for voice input")
                     setup.relay = session.payload.device
                     setup.relayCheck = RelayCheck(null, "unknown")
                     pairingTick.postDelayed({ if (pairing === session) display(Screen.SETTINGS) }, 1500)
