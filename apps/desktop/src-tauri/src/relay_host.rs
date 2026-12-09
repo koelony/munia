@@ -56,6 +56,10 @@ pub fn is_relay_dev_bundle_id(identifier: &str) -> bool {
 const SPEECH_SETUP_REQUIRED: &str = "Set up a Speech preset before hosting";
 const MODEL_RELOAD_DEBOUNCE: Duration = Duration::from_millis(1500);
 const CHUNK_JOB_LIMIT: usize = 2;
+// Android sends a small keepalive each minute. Allow for delayed ticks during
+// screen-off grace or Doze before severing an otherwise admitted Cloud session.
+#[cfg(feature = "relay-dev")]
+const CLOUD_SESSION_IDLE_TIMEOUT: Duration = Duration::from_secs(12 * 60);
 const SPEECH_HTTP_TIMEOUT: Duration = Duration::from_secs(90);
 const SPEECH_JOB_TIMEOUT: Duration = Duration::from_secs(100);
 const _: () = assert!(
@@ -1520,7 +1524,7 @@ async fn bind_host(
         }
     };
     let host = if cloud {
-        node.serve_with_clients(admitted, handler)
+        node.serve_with_client_idle_timeout(admitted, CLOUD_SESSION_IDLE_TIMEOUT, handler)
     } else {
         node.serve_with_pairing(admitted, router, handler)?
     };

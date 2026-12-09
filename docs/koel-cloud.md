@@ -56,7 +56,7 @@ from `relay-ca.der` in the Relay Dev app data directory.
 ## Work on Munia and KoelRelay together
 
 Cargo fetches KoelRelay at the revision pinned in the desktop Cargo manifest,
-`c3ab436f9b4b1bb0d45299d8da889c5311796e63`. This revision adds multipath sessions to the Cloud host.
+`3b6f56948240208a6b30794b546a6f882aaa13f0`. This revision supports multipath sessions and the Cloud host's idle timeout.
 For local changes to both projects, put this in a local TOML file outside the Munia checkout
 and substitute your local KoelRelay path.
 
@@ -139,9 +139,16 @@ covers operator access, credentials, backups, migration recovery and infrastruct
 Android caches a successful availability and grant check for up to 30 minutes for the same
 account session and selected host. An account or host change or a request failure invalidates
 the cache. A change in the Android network is passed to iroh so it can repair the existing path.
-While an input surface is active, Android can reuse its ordered, authenticated stream. It closes
-the session when input ends or after 110 seconds without a request. A request that may have been
-sent is never replayed automatically.
+Android reuses its ordered, authenticated stream during input and for ten minutes after use
+while the screen is on. It closes the session after about ten minutes with the screen off and
+warms it on wake if Munia was recently used. It sends a lightweight keepalive at most once per
+minute. The Cloud listener allows 12 minutes of application idle time for delayed ticks.
+A request that may have been sent is never replayed automatically.
+
+**Stay connected** is off by default. It starts an Android connected-device foreground service
+for the selected speech host and requires notification permission. The ongoing notification
+includes Disconnect. Android can suspend network access during Doze. The client resumes the
+connection when the OS schedules it and uses no wake lock.
 
 The host also caches successful authorization for up to 30 minutes per admitted endpoint. The
 host still refreshes the grant list on its regular monitor schedule and closes sessions for any
