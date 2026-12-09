@@ -1,7 +1,9 @@
 # Qwen3-ASR-0.6B-HK-Cantonese as a built-in speech model
 
-OraType's built-in Qwen3-ASR model is Qwen3-ASR-1.7B-HK-Cantonese, version 2, Q6_K (report
-[`2026-11-10-hk-cantonese-asr`](../2026-11-10-hk-cantonese-asr/README.md)). The OraType team has
+> These results were measured on the original speech clips and vocabulary. The active dataset now replaces product-name examples with neutral terms and new synthetic audio where the spoken text changed. The numbers here have not been recalculated.
+
+The app's built-in Qwen3-ASR model is Qwen3-ASR-1.7B-HK-Cantonese, version 2, Q6_K (report
+[`2026-11-10-hk-cantonese-asr`](../2026-11-10-hk-cantonese-asr/README.md)). The project team has
 since published a fine-tune of the smaller Qwen3-ASR 0.6B for the same speech,
 [`joe2643/Qwen3-ASR-0.6B-Cantonese-HK-GGUF`](https://huggingface.co/joe2643/Qwen3-ASR-0.6B-Cantonese-HK-GGUF)
 (Apache-2.0). This report measures its three files against the shipped 1.7B fine-tune and the
@@ -52,7 +54,7 @@ Speed, round 3 (three alternated cycles, range of the medians):
 Long clips, characters wrong against the text `say` read (punctuation, 畀/俾 and 噉/咁 not
 counted): every fine-tune file got the 28 s clip exactly right (0 of 91). On the 56 s clip the
 1.7B got 34–38 of 226 wrong and the 0.6B Q6_K 34; nearly all of them are the English names and
-terms it has no dictionary for (Niamh, OraType, Grafana, Kubernetes) and 葉梓聰. The stock 0.6B
+terms it has no dictionary for (Niamh, a project-specific term, Grafana, Kubernetes) and 葉梓聰. The stock 0.6B
 writes Simplified characters, so it scores 23 and 87 here.
 
 - **The 0.6B Q6_K passes as many clips as the shipped 1.7B (34 of 41)** at about half the time,
@@ -62,21 +64,21 @@ writes Simplified characters, so it scores 23 and 87 here.
 - **Q6_K is the 0.6B file to use:** Q4_K_M is only 5–8% faster and missed one more English clip;
   Q8_0 is slower and missed one more Cantonese clip.
 - **The fine-tune is worth it over the stock 0.6B:** one more Cantonese clip, Hong Kong characters
-  straight from the model (the stock writes Simplified, which OraType converts), and a lower
+  straight from the model (the stock writes Simplified, which the app converts), and a lower
   Cantonese error, for one Mandarin clip less (it writes Mandarin in Traditional, below).
 
 ## What the 0.6B fine-tune does differently
 
 - **No English clip written in Chinese.** In this run the shipped 1.7B wrote `sp-en-009`
-  ("Please ask Niamh to update OraType before the Tauri release on Friday.") as
-  請問需要在週五前更新oraType. On 2026-11-10 the same file wrote that clip in English, so the
+  ("Please ask Niamh to update [former name] before the Tauri release on Friday.") as
+  請問需要在週五前更新[former name]. On 2026-11-10 the same file wrote that clip in English, so the
   1.7B is not stable on it; the 0.6B kept it in English in all three files.
-- **Dictionary words reach it better on English clips:** it wrote Niamh and OraType in
+- **Dictionary words reach it better on English clips:** it wrote Niamh and the project-specific term in
   `sp-en-009` and Tadhg in `sp-en-011`, which the 1.7B missed. It misses Kubernetes and Grafana
   in the Cantonese clip `sp-yue-011`, which the 1.7B got (Qubunet, provider).
 - **Mandarin stays Mandarin but in Traditional characters.** Like the 1.7B fine-tune it writes
   Mandarin speech in Traditional characters (11 of 12 clips; the eval counts this as a warning,
-  not a failure, because OraType does not convert text that is already Traditional). It put
+  not a failure, because the app does not convert text that is already Traditional). It put
   Cantonese words into one Mandarin clip (呢個 in `sp-zh-001`); the 1.7B did in two (`sp-zh-001`
   failed, 嘅 and 喇 in `sp-zh-012`).
 - **No final 。 on Cantonese sentences** (0 of 14, the 1.7B 3 of 14), and fewer commas inside

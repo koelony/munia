@@ -278,7 +278,7 @@ copyFileSync(artifact.executable, savedExecutable)
 metadata.rust_executable = savedExecutable
 metadata.rust_executable_sha256 = executableHash
 
-const scratch = mkdtempSync(join(tmpdir(), 'oratype-bench-'))
+const scratch = mkdtempSync(join(tmpdir(), 'munia-bench-'))
 const groups = new Map()
 try {
   for (let processRun = 0; processRun < runs; processRun++) {
@@ -289,7 +289,7 @@ try {
       ['run', '--config', 'benchmarks/vitest.config.ts'],
       {
         cwd: appRoot,
-        env: { ...process.env, ORATYPE_BENCH_OUTPUT: frontendOutput },
+        env: { ...process.env, MUNIA_BENCH_OUTPUT: frontendOutput },
       },
     )
     const frontend = JSON.parse(readFileSync(frontendOutput, 'utf8'))

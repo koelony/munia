@@ -1,5 +1,7 @@
 # Speech evaluation
 
+> The former product name is redacted from transcript examples. Metrics describe the original run.
+
 Model `qwen3-asr-1.7b`, split `all`, 1 sample(s) per case, git `1d8cd58+dirty`, 2026-11-14T02:15:37.266Z.
 
 Overall pass rate: **83%** over 41 cases.
@@ -34,8 +36,8 @@ Overall pass rate: **83%** over 41 cases.
 ### `sp-en-009` 0% [names, dictionary]
 
 - input: `audio/synthetic/sp-en-009.wav`
-- expected: `Please ask Niamh to update OraType before the Tauri release on Friday.`
-- got: `Please ask Niamh to update OraType before the Tori release on Friday`
+- expected: `Please ask Niamh to update [former name] before the Tauri release on Friday.`
+- got: `Please ask Niamh to update [former name] before the Tori release on Friday`
 - why: terms: Tauri
 
 ### `sp-en-014` 0% [names, dictionary]
@@ -48,8 +50,8 @@ Overall pass rate: **83%** over 41 cases.
 ### `sp-yue-009` 0% [names, mixed-language, dictionary]
 
 - input: `audio/synthetic/sp-yue-009.wav`
-- expected: `你幫我同Niamh講，OraType下個禮拜出新版。`
-- got: `你幫我同 Niamm 講 OraType 下個禮拜出新版`
+- expected: `你幫我同Niamh講，[former name]下個禮拜出新版。`
+- got: `你幫我同 Niamm 講 [former name] 下個禮拜出新版`
 - why: terms: Niamh
 
 ### `sp-yue-010` 0% [names, dialect, dictionary]
@@ -69,8 +71,8 @@ Overall pass rate: **83%** over 41 cases.
 ### `sp-zh-009` 0% [names, mixed-language, dictionary]
 
 - input: `audio/synthetic/sp-zh-009.wav`
-- expected: `明天让Niamh把OraType的新版本发出来。`
-- got: `明天讓Niam把OraType的新版本發出來`
+- expected: `明天让Niamh把[former name]的新版本发出来。`
+- got: `明天讓Niam把[former name]的新版本發出來`
 - why: script: simplified wanted, got traditional; terms: Niamh
 
 ### `sp-zh-010` 0% [names, mixed-language, dictionary]

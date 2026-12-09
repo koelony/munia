@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Munia Dev",
-  "mainBinaryName": "oratype",
-  "identifier": "dev.oratype.mac.dev",
+  "mainBinaryName": "munia",
+  "identifier": "dev.koelony.munia.dev",
   "bundle": {
     "externalBin": [
       "binaries/llama-server"

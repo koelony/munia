@@ -7,12 +7,12 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use oratype_lib::app_detector::types::ContextProfile;
-use oratype_lib::llm::{
+use munia_lib::app_detector::types::ContextProfile;
+use munia_lib::llm::{
     openai::OpenAiProvider, ChunkCallback, LlmConfig, LlmProvider, PolishRequest,
 };
-use oratype_lib::stt::chinese_script::{convert, ChineseScript};
-use oratype_lib::voice_intent::{VoiceIntent, VoiceIntentKind, VoiceOutputPlacement};
+use munia_lib::stt::chinese_script::{convert, ChineseScript};
+use munia_lib::voice_intent::{VoiceIntent, VoiceIntentKind, VoiceOutputPlacement};
 use serde_json::{json, Value};
 
 const WARMUPS: usize = 5;

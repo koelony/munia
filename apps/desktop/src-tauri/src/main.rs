@@ -6,5 +6,5 @@ fn main() {
         println!("Munia {}", env!("CARGO_PKG_VERSION"));
         return;
     }
-    oratype_lib::run()
+    munia_lib::run()
 }
