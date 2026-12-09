@@ -28,6 +28,38 @@ Run this from PowerShell as the user whose profile you are moving. If script exe
 
 ## Development and Relay builds
 
-Use `--profile dev`, `--profile relay-dev`, or a full preview suffix such as `--profile relay-dev.ui-preview`. Use `-Profile` on PowerShell. Each profile stays separate. For Relay, the app data copy includes host settings, allowed devices, pairing data, identity keys and relay certificates. The script adjusts a saved absolute host key path only when it points inside the moved profile. The `Munia Dev Relay` credential service already holds provider keys and the Koel Cloud session, so it stays in place.
+Use `--profile dev`, `--profile relay-dev`, or the full profile suffix for a preview.
+Use `-Profile` on PowerShell. Quit both builds and run the commands without the apply flag
+first. Keep the preview suffix identical to the new bundle's suffix.
+
+macOS:
+
+```sh
+bash migrate.sh --profile relay-dev --app "/Applications/Munia Dev Relay.app"
+bash migrate.sh --profile relay-dev --app "/Applications/Munia Dev Relay.app" --apply
+bash migrate.sh --profile relay-dev.ui-preview.field-test
+bash migrate.sh --profile relay-dev.ui-preview.field-test --apply
+```
+
+Windows:
+
+```powershell
+.\migrate.ps1 -Profile relay-dev
+.\migrate.ps1 -Profile relay-dev -Apply
+.\migrate.ps1 -Profile relay-dev.ui-preview.field-test
+.\migrate.ps1 -Profile relay-dev.ui-preview.field-test -Apply
+```
+
+The Relay copy includes settings, host approvals, paired hosts, identity keys, account
+registration metadata and relay certificates. The script adjusts a saved absolute host
+key path only when it points inside the moved profile. It copies a preview's isolated log
+folder. Standard Relay's Windows log file stays at its existing path. The macOS Relay log
+folder may require `--replace` because the old and new filenames live in the same directory.
+The original logs are backed up.
+
+The existing `Munia Dev Relay` credential service holds the provider keys and Koel Cloud
+session and stays in place. Launch the renamed field preview with `--reuse-relay-credentials`
+to use that service. Credentials stored only in a previous temporary UI preview's memory
+cannot be copied. Expired or revoked sessions require signing in again.
 
 On failure, leave both the previous profile and the printed backup folder in place. Correct the reported problem and run a dry run again before retrying. If the process was interrupted, remove the empty `.in-progress` folder under the backup directory after confirming the migration is no longer running. The script does not change the updater, operate on exported files, or start the app for you.
