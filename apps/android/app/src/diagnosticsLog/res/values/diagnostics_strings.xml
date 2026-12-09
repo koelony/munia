@@ -3,6 +3,7 @@
     <string name="diagnostics_description">Timings and errors, no speech. 24 h or 5 MB max.</string>
     <string name="diagnostics_share">Share diagnostics log</string>
     <string name="diagnostics_clear">Clear</string>
+    <string name="diagnostics_onboarding_replay">Show onboarding again</string>
     <string name="diagnostics_empty">There are no diagnostics to share yet.</string>
     <string name="diagnostics_cleared">Diagnostics cleared.</string>
     <string name="diagnostics_failed">Couldn’t access the diagnostics log.</string>
