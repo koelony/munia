@@ -30,6 +30,8 @@ pub mod platform;
 pub mod readiness;
 pub mod recording_deadline;
 #[cfg(feature = "relay-dev")]
+mod relay_account_http;
+#[cfg(feature = "relay-dev")]
 pub mod relay_client;
 #[cfg(feature = "relay-dev")]
 mod relay_health;
@@ -1491,7 +1493,7 @@ fn logging_subscriber(
 
     #[cfg(feature = "relay-dev")]
     let filter = EnvFilter::new(
-        "off,munia_lib::relay_host=info,munia_lib::relay_client=info,munia_lib::stt::relay=info,munia_lib::stt::silence=info,koel_relay=info",
+        "off,munia_lib::relay_host=info,munia_lib::relay_account_http=info,munia_lib::relay_client=info,munia_lib::stt::relay=info,munia_lib::stt::silence=info,koel_relay=info",
     );
     #[cfg(not(feature = "relay-dev"))]
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {

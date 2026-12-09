@@ -3363,7 +3363,7 @@ dependencies = [
 [[package]]
 name = "koel-relay"
 version = "0.1.0"
-source = "git+https://github.com/koelony/koel-relay?rev=3b6f56948240208a6b30794b546a6f882aaa13f0#3b6f56948240208a6b30794b546a6f882aaa13f0"
+source = "git+https://github.com/koelony/koel-relay?rev=eb4d978772dbb5982854cfb543fe5d81ef2a6d75#eb4d978772dbb5982854cfb543fe5d81ef2a6d75"
 dependencies = [
  "anyhow",
  "blake3",

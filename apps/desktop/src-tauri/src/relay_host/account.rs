@@ -1,5 +1,6 @@
 use super::*;
 use crate::credentials::{CredentialSecretReader, CredentialVault};
+use crate::relay_account_http::{self as budget, RateLimited, SessionExpired};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 
@@ -63,34 +64,48 @@ impl CloudHost {
     }
 }
 
-const AUTHORIZATION_TTL: Duration = Duration::from_secs(30 * 60);
+// Unknown peer lookups are event-driven and fail closed. Bound traffic even if an
+// authenticated transport peer repeatedly dials random or unregistered identities.
+const UNKNOWN_LOOKUPS_PER_DAY: u32 = 96;
 
 #[derive(Default)]
-struct AuthorizationCache {
+pub(super) struct AuthorizationCache {
     generation: u64,
-    accepted: HashMap<EndpointId, tokio::time::Instant>,
+    window_start: Option<tokio::time::Instant>,
+    count: u32,
+    last_lookup: Option<tokio::time::Instant>,
 }
 
 impl AuthorizationCache {
-    fn fresh(&self, peer: EndpointId, now: tokio::time::Instant) -> bool {
-        self.accepted.get(&peer).is_some_and(|until| now < *until)
+    fn claim(&mut self, now: tokio::time::Instant) -> Option<u64> {
+        if self
+            .window_start
+            .is_none_or(|start| now >= start + Duration::from_secs(86400))
+        {
+            self.window_start = Some(now);
+            self.count = 0;
+        }
+        if self.count >= UNKNOWN_LOOKUPS_PER_DAY
+            || self
+                .last_lookup
+                .is_some_and(|at| now < at + Duration::from_secs(10))
+        {
+            return None;
+        }
+        self.count += 1;
+        self.last_lookup = Some(now);
+        Some(self.generation)
     }
 
     fn reset(&mut self) {
         self.generation += 1;
-        self.accepted.clear();
     }
 }
 
-const MONITOR_BASE_SECS: u64 = 5;
-const MONITOR_MAX_BACKOFF_SECS: u64 = 30;
-
-fn monitor_backoff(consecutive_failures: u32) -> Duration {
-    let shift = consecutive_failures.min(4);
-    let secs = MONITOR_BASE_SECS
-        .saturating_mul(1u64 << shift)
-        .min(MONITOR_MAX_BACKOFF_SECS);
-    Duration::from_secs(secs)
+#[derive(Default)]
+pub(super) struct AccountSync {
+    role: Option<bool>,
+    presence: Option<(PresencePath, bool)>,
 }
 
 pub(crate) fn host_platform() -> &'static str {
@@ -171,6 +186,7 @@ impl Client {
         })
     }
 
+    #[cfg(test)]
     pub(super) fn with_authorization_cache(&self) -> Self {
         Self {
             authorization: Some(Arc::new(std::sync::Mutex::default())),
@@ -188,6 +204,12 @@ impl Client {
     }
 
     async fn rpc(&self, method: &str, body: Value, authenticated: bool) -> Result<Value> {
+        let token = if authenticated {
+            Some(self.token.as_deref().ok_or(MissingSession)?)
+        } else {
+            None
+        };
+        budget::before_request(&self.origin, token)?;
         let mut request = self
             .http
             .post(format!("{}/koel.cloud.v1.{}", self.origin, method))
@@ -196,10 +218,11 @@ impl Client {
         if method == "PairingService/AuthorizeClient" {
             request = request.timeout(Duration::from_secs(4));
         }
-        if authenticated {
-            request = request.bearer_auth(self.token.as_ref().ok_or(MissingSession)?);
+        if let Some(token) = token {
+            request = request.bearer_auth(token);
         }
-        let response = request.send().await?;
+        let response = budget::send(&self.origin, method, request).await?;
+        budget::after_response(&self.origin, token, &response).await?;
         if method == "DeviceService/Register" {
             match response.status() {
                 reqwest::StatusCode::CONFLICT => {
@@ -219,6 +242,9 @@ impl Client {
 
     async fn auth_rpc(&self, method: &str, fields: Value) -> Result<Value> {
         self.rpc(method, fields, false).await.map_err(|error| {
+            if error.is::<RateLimited>() {
+                return AuthResponseStatus(429).into();
+            }
             if let Some(status) = error
                 .downcast_ref::<reqwest::Error>()
                 .and_then(|e| e.status())
@@ -274,56 +300,57 @@ impl Client {
         Ok(())
     }
 
-    pub(super) async fn authorize(
-        &self,
-        peer: EndpointId,
-    ) -> std::result::Result<(), HandlerError> {
-        let start = tokio::time::Instant::now();
-        let generation = if let Some(cache) = &self.authorization {
-            let cache = cache.lock().map_err(|_| HandlerError)?;
-            if cache.fresh(peer, start) {
-                tracing::info!(cached = true, account_ms = 0, "Koel Cloud authorization");
-                return Ok(());
-            }
-            Some(cache.generation)
-        } else {
-            None
+    pub(super) fn session_valid(&self) -> bool {
+        self.token
+            .as_deref()
+            .is_some_and(|token| budget::check_session(&self.origin, token).is_ok())
+    }
+
+    pub(super) async fn refresh_admission(&self, peer: EndpointId, clients: &ApprovedClients) {
+        let Some(cache) = &self.authorization else {
+            return;
         };
-        let result = self
+        let generation = {
+            let Ok(mut guard) = cache.lock() else {
+                return;
+            };
+            let Some(generation) = guard.claim(tokio::time::Instant::now()) else {
+                return;
+            };
+            generation
+        };
+        let answer = self
             .rpc(
                 "PairingService/AuthorizeClient",
                 json!({"client": peer.to_string()}),
                 true,
             )
             .await;
-        tracing::info!(
-            cached = false,
-            account_ms = start.elapsed().as_millis(),
-            success = result.is_ok(),
-            "Koel Cloud authorization"
-        );
-        if let (Some(cache), Some(generation)) = (&self.authorization, generation) {
-            let mut cache = cache.lock().map_err(|_| HandlerError)?;
-            // A refresh may have revoked or replaced the grant while the RPC was in flight.
-            if cache.generation != generation {
-                return Err(HandlerError);
+        if let Ok(guard) = cache.lock() {
+            if guard.generation != generation {
+                return;
             }
-            if result.is_ok() {
-                cache.accepted.insert(peer, start + AUTHORIZATION_TTL);
-            } else {
-                cache.accepted.remove(&peer);
+            if let Ok(mut clients) = clients.write() {
+                if answer.is_ok() {
+                    clients.insert(peer);
+                } else if !self.session_valid() {
+                    clients.clear();
+                }
             }
         }
-        result.map(|_| ()).map_err(|_| HandlerError)
     }
 
-    async fn validate(&self, registration: &Registration, speech_ready: bool) -> Result<Approved> {
+    async fn heartbeat(&self, registration: &Registration, speech_ready: bool) -> Result<()> {
         self.rpc(
             "DeviceService/Heartbeat",
             json!({"path": registration.last_path, "speechReady": speech_ready}),
             true,
         )
         .await?;
+        Ok(())
+    }
+
+    async fn list_approved(&self, registration: &Registration) -> Result<Approved> {
         let directory = self
             .rpc(
                 "PairingService/ListApproved",
@@ -366,8 +393,11 @@ impl Validation {
             Ok(rows) => return Self::Online(rows),
             Err(err) => err,
         };
-        if err.is::<MissingSession>() {
+        if err.is::<MissingSession>() || err.is::<SessionExpired>() {
             return Self::Expired;
+        }
+        if err.is::<RateLimited>() {
+            return Self::Offline;
         }
         if let Some(err) = err.downcast_ref::<reqwest::Error>() {
             if err.status() == Some(reqwest::StatusCode::UNAUTHORIZED) {
@@ -473,6 +503,9 @@ fn persist_account_key(path: &Path, key: &SecretKey) -> Result<SecretKey> {
 
 async fn stop_cloud(rt: &mut Runtime, cause: &str) -> Result<()> {
     if let Some(cloud) = rt.cloud.take() {
+        if let Ok(mut cache) = cloud.authorization.lock() {
+            cache.reset();
+        }
         cloud.shutdown(cause).await?;
     }
     Ok(())
@@ -489,9 +522,6 @@ async fn update_host(
     }
     if rt.cloud_warning.is_some() {
         return stop_cloud(rt, "account_validation").await;
-    }
-    if clients.is_empty() && rt.cloud.is_none() {
-        return Ok(());
     }
     // Network reconciliation uses the applied snapshot, even if a newer save is
     // still being debounced. Reloading always shuts down the old cloud listeners.
@@ -543,20 +573,17 @@ async fn update_host(
     }
     let grants = account.grants.clone();
     stop_cloud(rt, "cloud_settings_changed").await?;
-    if clients.is_empty() {
-        return Ok(());
-    }
     let key = identity(relay, &rt.settings)?;
     ensure!(
         key.public() == settings.host,
         "Host identity changed. Register this device again."
     );
     let clients = Arc::new(RwLock::new(clients));
-    let access = access.with_authorization_cache();
-    let authorization = access
-        .authorization
-        .clone()
-        .expect("new authorization cache");
+    let authorization = relay.account_admissions.clone();
+    let access = Client {
+        authorization: Some(authorization.clone()),
+        ..access.clone()
+    };
     let url: koel_connect::RelayUrl = settings.relay_url.parse()?;
     let ca = match fs::read(relay.data_dir.join("relay-ca.der")) {
         Ok(ca) => Some(ca),
@@ -622,37 +649,43 @@ fn speech_ready(settings: &Settings, config: &AppConfig) -> bool {
 
 /// Account commands and the monitor serialize through account_lock. LAN operations can continue during RPCs.
 pub(super) async fn reconcile(relay: &RelayHost, client: &Client) -> Result<()> {
-    let (mut registration, hosting, speech_ready) = {
+    let (mut registration, hosting, speech_ready, send_role, send_presence) = {
         let rt = relay.runtime.lock().await;
         let Some(mut account) = rt.settings.account.clone() else {
             return Ok(());
         };
+        if account.suspended {
+            return Ok(());
+        }
         ensure!(account.origin == client.origin, "Account origin changed");
         if let Some(path) = *rt.last_path.borrow() {
             account.last_path = path;
         }
-        (
-            account,
-            rt.settings.enabled == Some(true),
-            rt.host.is_some()
-                && rt
-                    .model_config
-                    .as_ref()
-                    .is_some_and(|(config, _)| speech_ready(&rt.settings, config)),
-        )
+        let hosting = rt.settings.enabled == Some(true);
+        let ready = rt.host.is_some()
+            && rt
+                .model_config
+                .as_ref()
+                .is_some_and(|(config, _)| speech_ready(&rt.settings, config));
+        let send_role = rt.account_sync.role != Some(hosting);
+        let send_presence =
+            send_role || rt.account_sync.presence != Some((account.last_path, ready));
+        (account, hosting, ready, send_role, send_presence)
     };
-    let validation = async {
-        client.set_role(hosting).await?;
+    let result: Result<Approved> = async {
+        if send_role {
+            client.set_role(hosting).await?;
+            relay.runtime.lock().await.account_sync.role = Some(hosting);
+        }
+        if send_presence {
+            // One compatibility update for older clients when the role/readiness changes.
+            client.heartbeat(&registration, speech_ready).await?;
+            relay.runtime.lock().await.account_sync.presence =
+                Some((registration.last_path, speech_ready));
+        }
         if hosting {
-            client.validate(&registration, speech_ready).await
+            client.list_approved(&registration).await
         } else {
-            client
-                .rpc(
-                    "DeviceService/Heartbeat",
-                    json!({"path":registration.last_path}),
-                    true,
-                )
-                .await?;
             Ok(Approved {
                 username: registration.username.clone(),
                 requests: Vec::new(),
@@ -660,8 +693,10 @@ pub(super) async fn reconcile(relay: &RelayHost, client: &Client) -> Result<()> 
         }
     }
     .await;
-    let result = Validation::from_result(validation);
-    let (clients, warning) = registration.validate(result, chrono::Utc::now().timestamp());
+    let (clients, warning) = registration.validate(
+        Validation::from_result(result),
+        chrono::Utc::now().timestamp(),
+    );
     let mut rt = relay.runtime.lock().await;
     rt.cloud_warning = warning.map(str::to_owned);
     if rt.settings.account.as_ref() != Some(&registration) {
@@ -680,6 +715,7 @@ pub(super) async fn reconcile(relay: &RelayHost, client: &Client) -> Result<()> 
 
 pub(super) async fn refresh_role(app: &tauri::AppHandle) -> Result<()> {
     let relay = app.state::<RelayHost>();
+    let _operation = relay.account_lock.lock().await;
     let Some(origin) = relay
         .runtime
         .lock()
@@ -687,75 +723,22 @@ pub(super) async fn refresh_role(app: &tauri::AppHandle) -> Result<()> {
         .settings
         .account
         .as_ref()
+        .filter(|account| !account.suspended)
         .map(|account| account.origin.clone())
     else {
         return Ok(());
     };
     let mut client = Client::new(&origin)?;
     client.load_session().await?;
-    let _operation = relay.account_lock.lock().await;
     reconcile(&relay, &client).await?;
     let _ = app.emit("relay-pairing-changed", ());
     Ok(())
 }
 
-pub(super) fn start_monitor(app: tauri::AppHandle) {
+pub(super) fn sync_at_start(app: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
-        let relay = app.state::<RelayHost>();
-        let mut consecutive_failures = 0u32;
-        loop {
-            let mut failed = false;
-            let mut state_changed = false;
-            {
-                let (origin, prev_cloud_running, prev_grants, prev_warning) = {
-                    let rt = relay.runtime.lock().await;
-                    (
-                        rt.settings.account.as_ref().map(|a| a.origin.clone()),
-                        rt.cloud.is_some(),
-                        rt.settings
-                            .account
-                            .as_ref()
-                            .map(|a| a.grants.clone())
-                            .unwrap_or_default(),
-                        rt.cloud_warning.clone(),
-                    )
-                };
-                if let Some(origin) = origin {
-                    let result: Result<()> = async {
-                        let mut client = Client::new(&origin)?;
-                        client.load_session().await?;
-                        let _operation = relay.account_lock.lock().await;
-                        reconcile(&relay, &client).await
-                    }
-                    .await;
-                    if let Err(e) = result {
-                        failed = true;
-                        tracing::warn!(error = %e, "Koel Cloud host monitor tick failed");
-                        let mut rt = relay.runtime.lock().await;
-                        let _ = stop_cloud(&mut rt, "account_monitor_failed").await;
-                        rt.cloud_warning = Some(e.to_string());
-                    }
-                    let rt = relay.runtime.lock().await;
-                    let next_grants = rt
-                        .settings
-                        .account
-                        .as_ref()
-                        .map(|a| a.grants.clone())
-                        .unwrap_or_default();
-                    state_changed = rt.cloud.is_some() != prev_cloud_running
-                        || next_grants != prev_grants
-                        || rt.cloud_warning != prev_warning;
-                }
-            }
-            if state_changed {
-                let _ = app.emit("relay-pairing-changed", ());
-            }
-            if failed {
-                consecutive_failures = consecutive_failures.saturating_add(1);
-            } else {
-                consecutive_failures = 0;
-            }
-            tokio::time::sleep(monitor_backoff(consecutive_failures)).await;
+        if let Err(error) = refresh_role(&app).await {
+            tracing::warn!(%error, "Koel Cloud startup sync failed");
         }
     });
 }
@@ -815,9 +798,16 @@ fn account_status_value(rt: &Runtime) -> Value {
         }
         None => (None, Vec::new()),
     };
+    let expired =
+        rt.settings.account.as_ref().is_some_and(|a| a.suspended)
+            || rt.cloud.as_ref().is_some_and(|cloud| {
+                cloud.settings.token.as_deref().is_some_and(|token| {
+                    budget::check_session(&cloud.settings.origin, token).is_err()
+                })
+            });
     json!({
-        "warning": rt.cloud_warning,
-        "expired": rt.settings.account.as_ref().is_some_and(|a| a.suspended),
+        "warning": if expired { Some(SIGN_IN) } else { rt.cloud_warning.as_deref() },
+        "expired": expired,
         "hostEndpoint": host_endpoint,
         "cloudRunning": rt.cloud.is_some(),
         "cloudRelay": rt.cloud.as_ref().is_some_and(|host| host.listener.addr().relay_urls().next().is_some()),
@@ -833,11 +823,11 @@ async fn run(
     action: &str,
     fields: Value,
 ) -> Result<Value> {
-    let mut client = Client::new(api)?;
     if action == "status" {
         let rt = relay.runtime.lock().await;
         return Ok(account_status_value(&rt));
     }
+    let mut client = Client::new(api)?;
     if let Some(method) = match action {
         "session" => Some("AuthService/GetSession"),
         "list" => Some("DeviceService/List"),
@@ -924,7 +914,12 @@ async fn run(
             .await?;
             let _operation = relay.account_lock.lock().await;
             let (old, hosting) = {
-                let rt = relay.runtime.lock().await;
+                let mut rt = relay.runtime.lock().await;
+                rt.account_sync = AccountSync::default();
+                rt.cloud_warning = None;
+                if let Some(account) = rt.settings.account.as_mut() {
+                    account.suspended = false;
+                }
                 (
                     rt.settings.account.clone(),
                     rt.settings.enabled == Some(true),
@@ -1087,6 +1082,7 @@ async fn run(
                 });
             }
             rt.settings.save(&relay.settings_file)?;
+            rt.account_sync.role = Some(hosting);
             drop(rt);
             client_device
                 .remember_account_device(
@@ -1110,7 +1106,11 @@ async fn run(
             file.as_file().sync_all()?;
             file.persist(path)?;
         }
-        "remove" => return client.rpc("DeviceService/Remove", fields, true).await,
+        "remove" => {
+            let response = client.rpc("DeviceService/Remove", fields, true).await?;
+            reconcile(relay, &client).await?;
+            return Ok(response);
+        }
         "rename" => {
             let name = fields["name"]
                 .as_str()
@@ -1224,6 +1224,7 @@ async fn clear_registration(relay: &RelayHost) -> Result<()> {
     stop_cloud(&mut rt, "account_registration_cleared").await?;
     rt.settings.account = None;
     rt.cloud_warning = None;
+    rt.account_sync = AccountSync::default();
     rt.settings.save(&relay.settings_file)
 }
 
@@ -1371,6 +1372,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn unauthorized_requests_suspend_persistently_and_never_retry_the_token() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/koel.cloud.v1.DeviceService/SetRole"))
+            .respond_with(ResponseTemplate::new(401))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let fixture = Fixture::new();
+        let relay = RelayHost::new(fixture.dir.path().into(), None);
+        relay
+            .runtime
+            .lock()
+            .await
+            .settings
+            .account
+            .as_mut()
+            .unwrap()
+            .origin = server.uri();
+        let mut client = Client::new(&server.uri()).unwrap();
+        client.token = Some("expired-fixture".into());
+        reconcile(&relay, &client).await.unwrap();
+        for _ in 0..4 {
+            reconcile(&relay, &client).await.unwrap();
+        }
+        assert!(client
+            .rpc("DeviceService/List", json!({}), true)
+            .await
+            .unwrap_err()
+            .is::<SessionExpired>());
+        assert!(budget::before_request(&server.uri(), Some("new-sign-in-token")).is_ok());
+        let restored = RelayHost::new(fixture.dir.path().into(), None);
+        let rt = restored.runtime.lock().await;
+        assert_eq!(account_status_value(&rt)["warning"], SIGN_IN);
+        assert_eq!(account_status_value(&rt)["expired"], true);
+    }
+
+    #[tokio::test]
     async fn heartbeat_reports_readiness_only_for_an_enabled_host_with_a_ready_engine() {
         use wiremock::matchers::{body_json, method, path};
         use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -1415,54 +1457,25 @@ mod tests {
             preset.verified_at = tested.then_some(1);
             config.speech_presets[0] = preset.clone();
             client
-                .validate(&registration, speech_ready(&settings, &config))
+                .heartbeat(&registration, speech_ready(&settings, &config))
                 .await
                 .unwrap();
+            client.list_approved(&registration).await.unwrap();
         }
     }
 
-    #[tokio::test]
-    async fn authorize_caches_success_until_expiry_or_grant_refresh() {
-        use wiremock::matchers::{method, path};
-        use wiremock::{Mock, MockServer, ResponseTemplate};
-
-        let server = MockServer::start().await;
-        let endpoint = "/koel.cloud.v1.PairingService/AuthorizeClient";
-        Mock::given(method("POST"))
-            .and(path(endpoint))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
-            .mount(&server)
-            .await;
-        let peer = SecretKey::generate().public();
-        let cache = Arc::new(std::sync::Mutex::new(AuthorizationCache::default()));
-        let client = Client {
-            token: Some("fixture-session".into()),
-            authorization: Some(cache.clone()),
-            ..Client::new(&server.uri()).unwrap()
-        };
-        client.authorize(peer).await.unwrap();
-        client.clone().authorize(peer).await.unwrap();
-        assert_eq!(server.received_requests().await.unwrap().len(), 1);
-        {
-            let mut cache = cache.lock().unwrap();
-            let expiry = cache.accepted[&peer];
-            assert!(cache.fresh(peer, expiry - Duration::from_millis(1)));
-            assert!(!cache.fresh(peer, expiry));
-            cache.accepted.insert(peer, tokio::time::Instant::now());
+    #[test]
+    fn unknown_peer_admission_respects_its_daily_limit_and_quiet_period() {
+        let now = tokio::time::Instant::now();
+        let mut budget = AuthorizationCache::default();
+        for i in 0..UNKNOWN_LOOKUPS_PER_DAY {
+            let tick = now + Duration::from_secs(u64::from(i) * 10);
+            assert_eq!(budget.claim(tick), Some(0));
+            assert_eq!(budget.claim(tick + Duration::from_secs(1)), None);
         }
-        client.authorize(peer).await.unwrap();
-        assert_eq!(server.received_requests().await.unwrap().len(), 2);
-        cache.lock().unwrap().reset();
-        server.reset().await;
-        Mock::given(method("POST"))
-            .and(path(endpoint))
-            .respond_with(ResponseTemplate::new(403))
-            .expect(2)
-            .mount(&server)
-            .await;
-        assert!(client.authorize(peer).await.is_err());
-        assert!(client.authorize(peer).await.is_err());
-        assert!(cache.lock().unwrap().accepted.is_empty());
+        assert_eq!(budget.claim(now + Duration::from_secs(86399)), None);
+        budget.reset();
+        assert_eq!(budget.claim(now + Duration::from_secs(86400)), Some(1));
     }
 
     #[tokio::test]
@@ -1544,14 +1557,5 @@ mod tests {
             .unwrap();
         assert_eq!(in_flight["pairingId"], "pair-2");
         assert_eq!(in_flight["validated"], false);
-    }
-
-    #[test]
-    fn monitor_backoff_scales_and_caps_at_thirty_seconds() {
-        assert_eq!(monitor_backoff(0), Duration::from_secs(5));
-        assert_eq!(monitor_backoff(1), Duration::from_secs(10));
-        assert_eq!(monitor_backoff(2), Duration::from_secs(20));
-        assert_eq!(monitor_backoff(3), Duration::from_secs(30));
-        assert_eq!(monitor_backoff(10), Duration::from_secs(30));
     }
 }
