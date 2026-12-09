@@ -29,8 +29,8 @@ internal class VoicePanel(
     private val capture: Capture,
     private val targetInHeader: Boolean = false,
     private val beforeStart: () -> Unit = {},
-    /** Inserts a Relay transcript into the focused field; returns false when no field took it. */
-    private val insert: ((String) -> Boolean)? = null,
+    /** Inserts a Relay transcript into the focused field and reports confirmation. */
+    private val insert: ((String, () -> Boolean, () -> Boolean, (Boolean) -> Unit) -> Unit)? = null,
     /** Opens the device pairing section in Settings. */
     private val openSetup: (() -> Unit)? = null,
     private val onSettingsActionChanged: (Boolean) -> Unit = {},
@@ -438,11 +438,20 @@ internal class VoicePanel(
                             busy(context.getString(R.string.relay_waiting_for_connection))
                         RelayEvent.Sending -> busy("Translating to ${translation.target.title}…")
                         is RelayEvent.Transcript -> {
-                            sending = false
-                            if (event.text.isBlank()) translationFailed(source, "Translation failed", "The paired device returned no text.")
-                            else if (insert == null) idle("Translated", event.text, transcript = true)
-                            else if (sameRoute() && tryInsert(event.text)) idle("Inserted", "Translated to ${translation.target.title}.")
-                            else idle("Text wasn’t inserted", event.text, error = true, transcript = true, copy = event.text)
+                            if (event.text.isBlank()) {
+                                sending = false
+                                translationFailed(source, "Translation failed", "The paired device returned no text.")
+                            } else if (insert == null) {
+                                sending = false
+                                idle("Translated", event.text, transcript = true)
+                            } else {
+                                tryInsert(event.text, token, ::sameRoute) { inserted ->
+                                    if (token != job) return@tryInsert
+                                    sending = false
+                                    if (inserted) idle("Inserted", "Translated to ${translation.target.title}.")
+                                    else idle("Text wasn’t inserted", event.text, error = true, transcript = true, copy = event.text)
+                                }
+                            }
                         }
                         is RelayEvent.Failed -> {
                             sending = false
@@ -459,11 +468,36 @@ internal class VoicePanel(
             pipeline.add(text, gaps, last)
         }
 
+        private val deliveries = ArrayDeque<Pair<DictationSection, DictationResult>>()
+        private var delivering = false
+
         private fun deliver(section: DictationSection, result: DictationResult) {
+            deliveries.addLast(section to result)
+            deliverNext()
+        }
+
+        private fun deliverNext() {
+            if (delivering || token != job || deliveries.isEmpty()) return
+            val (section, result) = deliveries.removeFirst()
+            delivering = true
+            if (transcript.isEmpty() && result.text.isNotBlank() && insert != null) {
+                tryInsert(result.text, token, ::sameRoute) { inserted ->
+                    if (token != job) return@tryInsert
+                    finishDelivery(section, result, inserted)
+                    delivering = false
+                    deliverNext()
+                }
+            } else {
+                finishDelivery(section, result, false)
+                delivering = false
+                deliverNext()
+            }
+        }
+
+        private fun finishDelivery(section: DictationSection, result: DictationResult, inserted: Boolean) {
             val text = result.text
             val gaps = section.gaps
             val last = section.last
-            val inserted = text.isNotBlank() && sameRoute() && tryInsert(text)
             if (text.isNotBlank()) recovered.add(text)
             if (inserted) insertedAny = true
             if (text.isNotBlank() && !inserted) transcript.add(text)
@@ -548,7 +582,11 @@ internal class VoicePanel(
         if (waitingForConnection) R.string.relay_waiting_for_connection else R.string.relay_finishing,
     )
 
-    private fun tryInsert(text: String): Boolean = runCatching { insert?.invoke(text) == true }.getOrDefault(false)
+    private fun tryInsert(text: String, token: Int, canInsert: () -> Boolean, done: (Boolean) -> Unit) {
+        val write = insert
+        if (write == null || !canInsert()) done(false)
+        else write(text, { token == job }, canInsert, done)
+    }
 
     private fun translationFailed(source: String, title: String, advice: String, retry: Boolean = false) {
         val text = source.takeIf(String::isNotBlank)
