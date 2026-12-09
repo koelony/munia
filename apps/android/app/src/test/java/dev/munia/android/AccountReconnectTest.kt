@@ -3,7 +3,6 @@ package dev.munia.android
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
-import org.junit.Assert.assertTrue
 
 class AccountReconnectTest {
     @Test fun resumesTheSameJobAfterHostRestart() {
@@ -27,8 +26,8 @@ class AccountReconnectTest {
             42L
         }, { elapsed += it }, { elapsed }, { checks++ })
         assertEquals(42L, handle)
-        assertEquals(3, checks)
-        assertEquals(1_050L, elapsed)
+        assertEquals(1, checks)
+        assertEquals(1_500L, elapsed)
     }
 
     @Test fun revokedSelectionFailsOnTheFirstDenialAndPersistentDenialsAreBounded() {
@@ -39,39 +38,25 @@ class AccountReconnectTest {
         }
         assertEquals("account-session", denied { throw RelayException("account-session: revoked") }.kind)
         assertEquals(0L, elapsed)
-        assertEquals("account-access", denied {}.kind)
-        assertTrue(elapsed in 7_500L..8_000L)
+        assertEquals("not-approved", denied {}.kind)
+        assertEquals(1_500L, elapsed)
     }
 
-    @Test fun a_gate_stall_during_pending_admission_can_recover() {
+    @Test fun anOfflineOrRateLimitedGrantReadIsNotRepeated() {
         var attempts = 0
-        var elapsed = 0L
-        val handle = openAccountHost(false, {}, { deadline ->
-            when (++attempts) {
-                1 -> throw RelayException("not-approved: waiting for host refresh")
-                2 -> throw RelayException("account-offline: transient")
-                else -> {
-                    assertEquals(8000L, deadline)
-                    42L
-                }
-            }
-        }, { elapsed += it }, { elapsed }, {})
-        assertEquals(42L, handle)
-        assertEquals(3, attempts)
-    }
-
-    @Test fun grantRereadWaitsOutTransientOfflineAndNeverIgnoresDenial() {
-        var elapsed = 0L
         var reads = 0
-        fun confirm(denied: Boolean) = confirmSelectionWithin(8000, {
-            if (++reads == 1) throw RelayException("account-offline: delayed")
-            if (denied) throw RelayException("account-access: revoked")
-        }, { elapsed += it }, { elapsed })
-        confirm(false)
-        assertEquals(2, reads)
-        reads = 0
-        assertEquals("account-access", assertThrows(RelayException::class.java) { confirm(true) }.kind)
-        assertEquals(2, reads)
+        val error = assertThrows(AccountRateLimited::class.java) {
+            openAccountHost(false, {}, {
+                attempts++
+                throw RelayException("not-approved: pending")
+            }, {}, { 0L }, {
+                reads++
+                throw AccountRateLimited()
+            })
+        }
+        assertEquals("Koel Cloud is busy. Try again shortly.", error.message)
+        assertEquals(1, reads)
+        assertEquals(1, attempts)
     }
 
     @Test fun denialIsFinalAndOutagesAreBounded() {

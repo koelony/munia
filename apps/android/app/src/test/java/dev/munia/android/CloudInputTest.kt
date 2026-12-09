@@ -64,4 +64,28 @@ class CloudInputTest {
         assertFalse(session.clear())
         assertEquals(listOf(11L, 22L), closed)
     }
+
+    @Test fun anIdleDayDialsOnlyOnceAndNeverRefreshesTheAccountGate() {
+        val warm = WarmDial()
+        var dials = 0
+        repeat(24 * 60) {
+            if (warm.shouldOpen()) dials++
+        }
+        assertEquals(1, dials)
+        warm.rearm()
+        assertTrue(warm.shouldOpen())
+        assertFalse(warm.shouldOpen())
+    }
+
+    @Test fun sixtyFourDictationsInAnEightHourDayUseOnlySixteenGrantChecks() {
+        var elapsed = 0L
+        var requests = 0
+        val gate = CloudGate { elapsed }
+        repeat(64) {
+            gate.check(first) { requests++ }
+            elapsed += 7 * 60_000L + 30_000
+        }
+        assertEquals(16, requests)
+    }
+
 }

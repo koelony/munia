@@ -52,12 +52,14 @@ internal class RelayException(message: String) : IOException(message) {
     val kind: String get() = message.orEmpty().substringBefore(':')
 }
 
+internal class AccountRateLimited : IllegalStateException("Koel Cloud is busy. Try again shortly.")
+
 /** User-facing Relay outcomes. The text never includes audio, transcripts or keys. */
 internal enum class RelayFailure(val kind: String) {
     NOT_APPROVED("not-approved"), UNREACHABLE("unreachable"), TIMEOUT("timeout"), BUSY("busy"),
     TOO_LARGE("too-large"), HOST_FAILED("host-failed"), TRANSLATION_FAILED("translation-failed"), INVALID_PAIRING("invalid-pairing"),
     BAD_RESPONSE("bad-response"), NETWORK("network"), UNAVAILABLE("unavailable"), OTHER("other"),
-    HOST_OFFLINE("host-offline"), ACCOUNT_SESSION("account-session"), ACCOUNT_OFFLINE("account-offline"), ACCOUNT_ACCESS("account-access");
+    HOST_OFFLINE("host-offline"), ACCOUNT_SESSION("account-session"), ACCOUNT_OFFLINE("account-offline"), ACCOUNT_ACCESS("account-access"), ACCOUNT_BUSY("account-busy");
 
     fun title(device: RelayDevice? = null): String = when (this) {
         NOT_APPROVED -> if (device?.locator?.startsWith("https://") == true) "Offline" else "This device isn't approved yet"
@@ -76,10 +78,11 @@ internal enum class RelayFailure(val kind: String) {
         ACCOUNT_ACCESS -> "Could not connect to the selected host"
         ACCOUNT_SESSION -> "Sign in again"
         ACCOUNT_OFFLINE -> "Koel Cloud is offline"
+        ACCOUNT_BUSY -> "Koel Cloud is busy"
     }
 
     fun advice(context: android.content.Context, device: RelayDevice): String {
-        if (this == TRANSLATION_FAILED || this == ACCOUNT_ACCESS || this == HOST_OFFLINE || this == ACCOUNT_SESSION || this == ACCOUNT_OFFLINE) return advice(device.locator)
+        if (this == TRANSLATION_FAILED || this == ACCOUNT_ACCESS || this == HOST_OFFLINE || this == ACCOUNT_SESSION || this == ACCOUNT_OFFLINE || this == ACCOUNT_BUSY) return advice(device.locator)
         if (BuildConfig.DEBUG && device.locator.startsWith("https://")) {
             return if (hostMayReturn) "Check that the other device is running. Open Account to check this device’s registration."
             else "Open Account to check this device’s registration."
@@ -107,10 +110,12 @@ internal enum class RelayFailure(val kind: String) {
         ACCOUNT_ACCESS -> "Choose an available host in Settings."
         ACCOUNT_SESSION -> "Open Account to check this device’s registration."
         ACCOUNT_OFFLINE -> "The connection will return when Koel Cloud is available."
+        ACCOUNT_BUSY -> "Try again shortly."
     }
 
     companion object {
         fun of(error: Throwable): RelayFailure {
+            if (error is AccountRateLimited) return ACCOUNT_BUSY
             val kind = (error as? RelayException)?.kind ?: return OTHER
             return entries.firstOrNull { it.kind == kind } ?: OTHER
         }
