@@ -6,6 +6,8 @@ pub mod copy_pill;
 mod copy_pill_hit_test;
 pub mod credentials;
 pub mod cursor_context;
+#[cfg(any(feature = "dev-build", test))]
+mod dev_log;
 pub mod dictionary_io;
 pub mod error;
 pub mod hands_free;
@@ -1468,6 +1470,7 @@ fn log_file_path() -> Option<std::path::PathBuf> {
 }
 
 /// Keep one previous log: rename the current file to `oratype.log.1` once it passes 5 MB.
+#[cfg(not(feature = "dev-build"))]
 fn open_log_file(path: &std::path::Path) -> Option<std::fs::File> {
     const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
     std::fs::create_dir_all(path.parent()?).ok()?;
@@ -1499,7 +1502,11 @@ fn logging_subscriber(
             "info,oratype_lib=debug,hyper_util=warn,reqwest=warn,tao=warn,whisper_rs=warn",
         )
     });
-    let file_layer = log_path.and_then(open_log_file).map(|file| {
+    #[cfg(feature = "dev-build")]
+    let log_writer = log_path.and_then(|path| dev_log::DevLog::open(path).ok());
+    #[cfg(not(feature = "dev-build"))]
+    let log_writer = log_path.and_then(open_log_file);
+    let file_layer = log_writer.map(|file| {
         tracing_subscriber::fmt::layer()
             .with_ansi(false)
             .with_writer(std::sync::Mutex::new(file))

@@ -75,6 +75,9 @@ It is a separate app, so it never touches the release app's data:
 | Log | `~/Library/Logs/OraType/oratype.log` | `~/Library/Logs/OraType Dev/oratype.log` |
 | Accessibility and Microphone | its own grant | its own grant (reset with `tccutil reset Accessibility dev.oratype.mac.dev`) |
 
+Development logs rotate during use and keep up to 10 MiB between the two files.
+Startup and ongoing writes remove entries older than 24 hours.
+
 The development build starts with a fresh setup and no keys; copy a preset over with the share buttons on its Settings card
 (export it in one app, import it in the other). Both apps listen for the same shortcuts, so **quit the release app
 (or give one of them other shortcuts) while you test**. Drive it without the keyboard with

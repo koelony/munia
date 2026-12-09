@@ -66,7 +66,9 @@ Relay Dev writes Speech, Polish and account timings, the chosen route and path c
 and host start and stop events with their causes. Standard Relay Dev bundles use
 `~/Library/Logs/Munia Dev Relay/oratype.log` on macOS and `%LOCALAPPDATA%\Munia Dev\Logs\munia.log`
 on Windows. For an isolated preview, look for the same filename one level deeper in the
-bundle-ID subdirectory.
+bundle-ID subdirectory. Development logs keep at most 10 MiB across the current file and
+one rotated file. The app removes entries older than 24 hours on startup and checks again
+during writes and rotation.
 
 ## Work on Munia and KoelRelay together
 
