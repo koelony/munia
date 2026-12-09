@@ -12,18 +12,21 @@ import org.json.JSONObject
 /** Hosted Iroh traffic routes to the newest connection for an endpoint identity. */
 internal object RelayProbe {
     private val worker = Executors.newSingleThreadExecutor()
+    private val cancellationWorker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val transport = Any()
     private val state = Any()
     private var running: Attempt? = null
     private var foreground = 0
     private var busy = 0
-    private var recording = false
+    @Volatile private var recording = false
     private class VoiceInUse : Exception()
 
-    fun recording(active: Boolean) = synchronized(state) {
+    fun recording(active: Boolean) {
         recording = active
-        if (active) running?.cancel()
+        if (active) cancellationWorker.execute {
+            synchronized(state) { if (recording) running?.cancelTransport() }
+        }
     }
 
     private enum class Mode { CAPABILITIES, BACKGROUND_LOCATORS, EXPLICIT_LOCATORS }
@@ -32,8 +35,11 @@ internal object RelayProbe {
         private val cancellation = CountDownLatch(1)
         val cancelled get() = cancellation.count == 0L
         var token = 0L
-        fun cancel() {
-            cancellation.countDown()
+        fun markCancelled() = cancellation.countDown()
+
+        // Only used by workers holding state, so the JNI token stays live.
+        fun cancelTransport() {
+            markCancelled()
             if (token != 0L) RelayNative.pairCancel(token)
         }
 
@@ -47,7 +53,7 @@ internal object RelayProbe {
         synchronized(state) {
             foreground++
             if (reportBusy && ++busy == 1) main.post { RelayHealth.transportActive(true) }
-            running?.cancel()
+            running?.cancelTransport()
         }
         synchronized(transport) { }
     }
@@ -116,8 +122,8 @@ internal object RelayProbe {
             CloudInput.probe(app, target, mode == Mode.CAPABILITIES, budget, retry, reconnecting, done)?.let { return it }
         }
         val attempt = Attempt(mode)
-        if (mode == Mode.EXPLICIT_LOCATORS) synchronized(state) {
-            running?.takeIf { it.mode != Mode.EXPLICIT_LOCATORS }?.cancel()
+        if (mode == Mode.EXPLICIT_LOCATORS) cancellationWorker.execute {
+            synchronized(state) { running?.takeIf { it.mode != Mode.EXPLICIT_LOCATORS }?.cancelTransport() }
         }
         worker.execute {
             val started = SystemClock.elapsedRealtime()
@@ -180,6 +186,9 @@ internal object RelayProbe {
                 done(if (attempt.cancelled) Result.failure(VoiceInUse()) else result)
             }
         }
-        return { synchronized(state) { attempt.cancel() } }
+        return {
+            attempt.markCancelled()
+            cancellationWorker.execute { synchronized(state) { attempt.cancelTransport() } }
+        }
     }
 }
