@@ -45,7 +45,7 @@ internal class OnboardingView(
     private val state: OnboardingPageState,
     private val act: (OnboardingAction) -> Unit = {},
     private val selectInput: (bubble: Boolean, enabled: Boolean) -> Unit = { _, _ -> },
-    private val hostPicker: (LinearLayout) -> Unit = {},
+    private val hostPicker: (LinearLayout, (Boolean) -> Unit) -> Unit = { _, _ -> },
     private val manualPairing: (LinearLayout) -> Unit = {},
     private val bubbleStyle: (BubbleEdge, Int, VoiceMode) -> Unit = { _, _, _ -> },
 ) {
@@ -53,6 +53,7 @@ internal class OnboardingView(
     private val colors = ui.brand
     private var bubble = state.bubble
     private var keyboard = state.keyboard
+    private var hostReady = state.hostReady
     private val primary = ui.button(primaryLabel(), Emphasis.PRIMARY) { act(OnboardingAction.PRIMARY) }
     private val primaryBackground = primary.background
     private val inputHint = ui.label("Turn on at least one to continue", 14f, colors.soft).apply { gravity = Gravity.CENTER }
@@ -89,7 +90,8 @@ internal class OnboardingView(
                 addView(skipInputs)
                 updateInputs()
             } else secondaryLabel()?.let { addView(link(it, OnboardingAction.SECONDARY)) }
-            if ((step == OnboardingStep.HOST && !state.hostReady) || state.signingIn) primary.neutralDisabledStyle()
+            if (step == OnboardingStep.HOST) setPrimaryEnabled(hostReady)
+            else if (state.signingIn) setPrimaryEnabled(false)
             addView(primary, LinearLayout.LayoutParams(-1, -2))
         }, LinearLayout.LayoutParams(-1, -2))
     }
@@ -168,7 +170,12 @@ internal class OnboardingView(
                 addView(ui.label("Works at home or out. Sign in, then choose your computer.", 15f, colors.soft))
                 state.connectionMessage?.let { gap(10); addView(ui.label(it, 14f, colors.redText)) }
             })
-            OnboardingStep.HOST -> addView(ui.brandCard().also(hostPicker))
+            OnboardingStep.HOST -> addView(ui.brandCard().also { card ->
+                hostPicker(card) { ready ->
+                    hostReady = ready
+                    setPrimaryEnabled(ready)
+                }
+            })
             OnboardingStep.DIRECT -> {
                 if (state.directlyPaired) addView(ui.brandCard("Paired directly"))
                 else addView(ui.brandCard("On the other device").apply {
@@ -259,13 +266,17 @@ internal class OnboardingView(
         })
     }
 
-    private fun updateInputs() {
-        val canContinue = bubble || keyboard
-        if (canContinue) {
+    private fun setPrimaryEnabled(enabled: Boolean) {
+        if (enabled) {
             primary.background = primaryBackground
             primary.setTextColor(colors.white)
             primary.isEnabled = true
         } else primary.neutralDisabledStyle()
+    }
+
+    private fun updateInputs() {
+        val canContinue = bubble || keyboard
+        setPrimaryEnabled(canContinue)
         inputHint.visibility = if (canContinue) View.GONE else View.VISIBLE
         skipInputs.visibility = if (canContinue) View.GONE else View.VISIBLE
     }
