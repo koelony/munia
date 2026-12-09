@@ -1,0 +1,9 @@
+<resources>
+    <string name="cloud_stay_connected">Stay connected</string>
+    <string name="cloud_stay_connected_summary">Keeps your host ready with an ongoing notification.</string>
+    <string name="cloud_notification_channel">Koel Cloud connection</string>
+    <string name="cloud_notification_connected">Munia connected to %1$s</string>
+    <string name="cloud_notification_connecting">Munia connecting to %1$s</string>
+    <string name="cloud_notification_required">Turn on Munia notifications to stay connected.</string>
+    <string name="cloud_disconnect">Disconnect</string>
+</resources>

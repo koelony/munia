@@ -1,0 +1,9 @@
+<resources>
+    <string name="cloud_stay_connected">保持連線</string>
+    <string name="cloud_stay_connected_summary">熄咗屏幕都保持連接主機，並顯示常駐通知。</string>
+    <string name="cloud_notification_channel">Koel Cloud 連線</string>
+    <string name="cloud_notification_connected">Munia 已連接到 %1$s</string>
+    <string name="cloud_notification_connecting">Munia 正在連接到 %1$s</string>
+    <string name="cloud_notification_required">開啟 Munia 嘅通知先可以保持連線。</string>
+    <string name="cloud_disconnect">中斷連線</string>
+</resources>

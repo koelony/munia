@@ -7,6 +7,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.database.ContentObserver
 import android.graphics.Color
@@ -41,6 +42,8 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.Switch
+import android.widget.Toast
 import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
@@ -54,6 +57,7 @@ class MainActivity : Activity() {
         ABOUT("About", R.drawable.ic_nav_about, R.drawable.ic_nav_about_filled),
         LANGUAGES, KEYBOARD_GUIDE, PAIR, ACCOUNT_PAIRING,
     }
+    private var pendingCloudNotificationStart = false
     private var screen = Screen.HOME
     private val navigation by lazy { getSharedPreferences("main-navigation", MODE_PRIVATE) }
     private val accountPrefs by lazy { accountPreferences(this) }
@@ -211,6 +215,12 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        if (pendingCloudNotificationStart) {
+            pendingCloudNotificationStart = false
+            setStayConnected(true)
+        } else {
+            CloudStayConnectedService.resumeIfEnabled(this)
+        }
         flock.foreground = true
         scenery.foreground = true
         refreshHome()
@@ -659,6 +669,12 @@ class MainActivity : Activity() {
             if (grants.isNotEmpty()) navigation.edit().putBoolean("microphone-denied", !granted).apply()
             voicePanel?.permissionResult(granted)
             refreshHome()
+        } else if (code == CLOUD_NOTIFICATIONS) {
+            if (grants.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                if (resumed) setStayConnected(true) else pendingCloudNotificationStart = true
+            } else {
+                Toast.makeText(this, R.string.cloud_notification_required, Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -815,7 +831,52 @@ class MainActivity : Activity() {
         } else {
             panel.addView(button("Register this device", Emphasis.PRIMARY) { display(Screen.ACCOUNT) })
         }
+        if (selectedAccountRelay(this) != null) {
+            panel.deviceRowDivider()
+            panel.addView(stayConnectedRow())
+        }
         page.gap(13)
+    }
+
+    private fun stayConnectedRow() = column().apply {
+        setPaddingRelative(0, dp(8), 0, dp(8))
+        val toggle = Switch(this@MainActivity).apply {
+            text = getString(R.string.cloud_stay_connected)
+            setTextColor(brand.ink)
+            textSize = 15f
+            minimumHeight = dp(MIN_TOUCH_DP)
+            setOnClickListener {
+                val checked = isChecked
+                isChecked = CloudStayConnectedService.enabled(this@MainActivity)
+                setStayConnected(checked)
+            }
+        }
+        fun refresh() { toggle.isChecked = CloudStayConnectedService.enabled(this@MainActivity) }
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key == CloudStayConnectedService.KEY) refresh()
+        }
+        addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) {
+                accountPrefs.registerOnSharedPreferenceChangeListener(listener)
+                refresh()
+            }
+            override fun onViewDetachedFromWindow(view: View) {
+                accountPrefs.unregisterOnSharedPreferenceChangeListener(listener)
+            }
+        })
+        refresh()
+        addView(toggle, LinearLayout.LayoutParams(-1, -2))
+        addView(label(getString(R.string.cloud_stay_connected_summary), 13f, brand.soft))
+    }
+
+    private fun setStayConnected(enabled: Boolean) {
+        if (!enabled) {
+            CloudStayConnectedService.disable(this)
+        } else if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), CLOUD_NOTIFICATIONS)
+        } else if (!CloudStayConnectedService.enable(this)) {
+            Toast.makeText(this, R.string.cloud_notification_required, Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun translationSettings() {
@@ -1432,6 +1493,7 @@ class MainActivity : Activity() {
         const val OPEN_SPEECH_SETUP = "speech-setup"
         private const val MIC = 42
         private const val RELAY_QR = 43
+        private const val CLOUD_NOTIFICATIONS = 44
 
         internal fun topLevelTabs(accountAvailable: Boolean) = Screen.entries.filter {
             it.tabTitle != null && (accountAvailable || it != Screen.ACCOUNT)

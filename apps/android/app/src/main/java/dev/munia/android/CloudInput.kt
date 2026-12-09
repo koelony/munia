@@ -1,18 +1,60 @@
 package dev.munia.android
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.os.PowerManager
 import android.os.SystemClock
 import android.os.Handler
 import android.os.Looper
-import java.util.concurrent.ScheduledFuture
-import java.util.concurrent.ScheduledThreadPoolExecutor
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import org.json.JSONObject
 
 internal const val ACCOUNT_GATE_BUDGET_MS = 5_000L
 internal const val CLOUD_GATE_TTL_MS = 30 * 60 * 1_000L
-// KoelRelay closes an inactive request stream after 120 seconds.
-internal const val CLOUD_SESSION_IDLE_MS = 110_000L
+internal const val CLOUD_RECENT_USE_MS = 10 * 60 * 1_000L
+internal const val CLOUD_KEEPALIVE_MS = 60_000L
+
+/** Screen and input state use elapsed time so the screen-off grace can include deep sleep. */
+internal class CloudConnectionLifetime {
+    private var lastInput: Long? = null
+    private var screenOffAt: Long? = null
+
+    fun used(now: Long) { lastInput = now }
+    fun forgetInput() { lastInput = null }
+    fun screenGraceExpired(now: Long): Boolean =
+        screenOffAt?.let { now - it >= CLOUD_RECENT_USE_MS } == true
+
+    fun screenChanged(interactive: Boolean, now: Long, inputActive: Boolean) {
+        if (interactive) {
+            if (screenOffAt != null && lastInput != null) used(now)
+            screenOffAt = null
+        } else if (screenOffAt == null) {
+            if (!inputActive && lastInput?.let { now - it >= CLOUD_RECENT_USE_MS } == true) forgetInput()
+            screenOffAt = now
+        }
+    }
+
+    fun deadline(now: Long, inputActive: Boolean, persistent: Boolean): Long? {
+        if (persistent) return Long.MAX_VALUE
+        val last = lastInput ?: return null
+        val off = screenOffAt
+        if (off != null) return (off + CLOUD_RECENT_USE_MS).takeIf { now < it }
+        if (inputActive) return Long.MAX_VALUE
+        val deadline = last + CLOUD_RECENT_USE_MS
+        if (now >= deadline) {
+            forgetInput()
+            return null
+        }
+        return deadline
+    }
+}
 
 internal class CloudGate(private val now: () -> Long) {
     private var key: HealthTarget? = null
@@ -66,13 +108,40 @@ internal class CloudSession(
 /** All cloud requests, warm-up, and native handle disposal run on the same worker. */
 internal object CloudInput {
     private val main = Handler(Looper.getMainLooper())
-    val worker = ScheduledThreadPoolExecutor(1).apply { removeOnCancelPolicy = true }
+    val worker = Executors.newSingleThreadExecutor()
     private val gate = CloudGate(SystemClock::elapsedRealtime)
     private val session = CloudSession(RelayNative::isOpen, RelayNative::close)
     private val owners = mutableSetOf<Any>() // Main thread only.
-    @Volatile private var inputActive = false
+    private val lifetime = CloudConnectionLifetime()
+    private var persistentStatus: ((RelayDevice?) -> Unit)? = null
+    @Volatile private var wanted = false
     @Volatile private var generation = 0L
-    private var idleClose: ScheduledFuture<*>? = null
+    private val maintenanceQueued = AtomicBoolean()
+    private var lastRequest = 0L // Worker thread only.
+    private var retryDelay = 5_000L // Main thread only.
+    private val tick = Runnable { observedContext?.let { updateLifetime(it) } }
+    private val networkUpdate = Runnable { observedContext?.let { networkChanged(it) } }
+    private val screenEvents = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val interactive = intent.action == Intent.ACTION_SCREEN_ON
+            val now = SystemClock.elapsedRealtime()
+            if (interactive && persistentStatus == null && lifetime.screenGraceExpired(now)) {
+                worker.execute { close() }
+            }
+            lifetime.screenChanged(interactive, now, owners.isNotEmpty())
+            if (interactive) RelayNative.networkChanged()
+            updateLifetime(context)
+        }
+    }
+    private val networkEvents = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = notifyChange()
+        override fun onLost(network: Network) = notifyChange()
+        override fun onLinkPropertiesChanged(network: Network, links: LinkProperties) = notifyChange()
+        private fun notifyChange() {
+            main.removeCallbacks(networkUpdate)
+            main.postDelayed(networkUpdate, 250)
+        }
+    }
     private var observedPreferences: SharedPreferences? = null
     private var observedContext: Context? = null
     private val routePreferences = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -89,6 +158,16 @@ internal object CloudInput {
         observedPreferences = accountPreferences(app).also {
             it.registerOnSharedPreferenceChangeListener(routePreferences)
         }
+        if (!RelayNative.available) return
+        main.post {
+            lifetime.screenChanged(app.getSystemService(PowerManager::class.java).isInteractive,
+                SystemClock.elapsedRealtime(), owners.isNotEmpty())
+            app.registerReceiver(screenEvents, IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
+            }, Context.RECEIVER_NOT_EXPORTED)
+            app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkEvents)
+        }
     }
 
     class Timing {
@@ -101,26 +180,54 @@ internal object CloudInput {
     fun setActive(context: Context, owner: Any, active: Boolean) {
         if (!BuildConfig.DEBUG || !RelayNative.available) return
         observeAccount(context)
-        val changed = if (active) owners.add(owner) else owners.remove(owner)
-        if (!changed) return
-        inputActive = owners.isNotEmpty()
-        if (active) warm(context)
-        else if (!inputActive) worker.execute { if (!inputActive) close() }
+        if (active) {
+            owners.add(owner)
+            if (selectedAccountRelay(context) != null) lifetime.used(SystemClock.elapsedRealtime())
+        } else if (owners.remove(owner) && selectedAccountRelay(context) != null) {
+            lifetime.used(SystemClock.elapsedRealtime())
+        }
+        updateLifetime(context)
     }
 
-    /** Let iroh repair the existing connection when Android changes routes. */
-    fun networkChanged(context: Context) {
-        if (!BuildConfig.DEBUG || !RelayNative.available) return
+    fun setPersistent(context: Context, status: ((RelayDevice?) -> Unit)?) {
+        if (!RelayNative.available) return
+        observeAccount(context)
+        persistentStatus = status
+        updateLifetime(context)
+    }
+
+    fun disconnect(context: Context) {
+        lifetime.forgetInput()
+        routeChanged(context, warm = false)
+    }
+
+    private fun networkChanged(context: Context) {
         RelayNative.networkChanged()
-        if (inputActive) warm(context)
+        if (wanted) updateLifetime(context)
+    }
+
+    private fun updateLifetime(context: Context, start: Boolean = true, wait: Long = CLOUD_KEEPALIVE_MS) {
+        main.removeCallbacks(tick)
+        val now = SystemClock.elapsedRealtime()
+        val deadline = lifetime.deadline(now, owners.isNotEmpty(), persistentStatus != null)
+        val eligibleUntil = deadline?.takeIf { selectedAccountRelay(context) != null }
+        val wasWanted = wanted
+        wanted = eligibleUntil != null
+        if (eligibleUntil != null) {
+            if (start) warm(context)
+            main.postDelayed(tick, minOf(wait, eligibleUntil - now))
+        } else if (wasWanted) {
+            worker.execute { if (!wanted) close() }
+        }
     }
 
     /** Account preference changes invalidate in-flight admission as well as idle sessions. */
     fun routeChanged(context: Context, warm: Boolean = true) {
         if (!BuildConfig.DEBUG) return
         generation++
+        persistentStatus?.invoke(null)
         worker.execute { invalidate() }
-        if (warm && inputActive) warm(context)
+        updateLifetime(context, start = warm)
     }
 
     private fun warm(context: Context) {
@@ -128,26 +235,96 @@ internal object CloudInput {
         val device = selectedAccountRelay(app) ?: return
         val target = RelayHealth.origin(app, device)
         val epoch = generation
+        if (!maintenanceQueued.compareAndSet(false, true)) return
         worker.execute {
-            if (!inputActive || epoch != generation) return@execute
+            if (!wanted || epoch != generation) {
+                maintenanceQueued.set(false)
+                if (wanted) main.post { updateLifetime(app) }
+                return@execute
+            }
             val started = SystemClock.elapsedRealtime()
             val timing = Timing()
             var path = "unknown"
             val result = runCatching {
                 val handle = connect(app, target, retry = false, remaining = { ACCOUNT_GATE_BUDGET_MS },
                     timing = timing, ensureCurrent = {
-                        if (!inputActive || epoch != generation)
+                        if (!wanted || epoch != generation)
                             throw RelayException("invalid-pairing: input closed")
                     })
+                if (timing.reused && SystemClock.elapsedRealtime() - lastRequest >= CLOUD_KEEPALIVE_MS) {
+                    try {
+                        RelayNative.requestTimed(handle, LOCATORS, ACCOUNT_GATE_BUDGET_MS)
+                    } catch (error: RelayException) {
+                        if (RelayFailure.of(error) != RelayFailure.HOST_FAILED) throw error
+                    }
+                    lastRequest = SystemClock.elapsedRealtime()
+                }
                 path = RelayNative.path(handle)
                 AccountPresence.observed(app, path)
-                main.post { RelayHealth.admitted(target) }
             }.onFailure { invalidate() }
+            maintenanceQueued.set(false)
+            main.post {
+                if (epoch == generation && wanted) {
+                    if (result.isSuccess) {
+                        retryDelay = 5_000L
+                        persistentStatus?.invoke(device)
+                        RelayHealth.admitted(target)
+                    } else {
+                        persistentStatus?.invoke(null)
+                        updateLifetime(app, start = false, wait = retryDelay)
+                        retryDelay = minOf(retryDelay * 2, CLOUD_KEEPALIVE_MS)
+                    }
+                } else if (wanted) {
+                    updateLifetime(app)
+                }
+            }
             val outcome = result.exceptionOrNull()?.let { RelayFailure.of(it).kind } ?: "ok"
             MuniaLog.i("Cloud warm path=$path outcome=$outcome reused=${timing.reused} " +
                 "account_cached=${timing.accountCached ?: "n/a"} account_ms=${timing.accountMillis} " +
                 "connect_ms=${timing.connectMillis} total_ms=${SystemClock.elapsedRealtime() - started}")
         }
+    }
+
+    /** Reuse the existing account endpoint for settings checks and capabilities probes. */
+    fun probe(
+        app: Context,
+        target: HealthTarget,
+        capabilities: Boolean,
+        budget: Long?,
+        retry: Boolean,
+        reconnecting: () -> Unit,
+        done: (Result<JSONObject>) -> Unit,
+    ): (() -> Unit)? {
+        if (!BuildConfig.DEBUG || !wanted || target.accountSession == null) return null
+        val cancelled = AtomicBoolean()
+        val deadline = budget?.let { SystemClock.elapsedRealtime() + it }
+        fun remaining() = deadline?.minus(SystemClock.elapsedRealtime()) ?: ACCOUNT_GATE_BUDGET_MS
+        worker.execute {
+            if (cancelled.get()) return@execute
+            if (remaining() <= 0) {
+                main.post { if (!cancelled.get()) done(Result.failure(RelayException("timeout: probe expired"))) }
+                return@execute
+            }
+            var sending = false
+            val result = runCatching {
+                val handle = connect(app, target, retry, ::remaining, ensureCurrent = {
+                    if (cancelled.get() || !wanted || remaining() <= 0)
+                        throw RelayException("timeout: probe ended")
+                }, timing = Timing(), reconnecting = reconnecting)
+                val reply = try {
+                    sending = true
+                    RelayNative.requestTimed(handle, if (capabilities) CAPABILITIES else LOCATORS,
+                        remaining().coerceIn(1, ACCOUNT_GATE_BUDGET_MS))
+                } catch (error: RelayException) {
+                    if (RelayFailure.of(error) != RelayFailure.HOST_FAILED) throw error
+                    ""
+                }
+                lastRequest = SystemClock.elapsedRealtime()
+                JSONObject().put("path", RelayNative.path(handle)).put("reply", reply)
+            }.onFailure { if (sending || !cancelled.get()) invalidate() }
+            main.post { if (!cancelled.get()) done(result) }
+        }
+        return { cancelled.set(true) }
     }
 
     /** Runs on [worker]. Native connection failures before a request are safe to retry. */
@@ -196,14 +373,13 @@ internal object CloudInput {
             checkAccount(remaining())
             current()
             if (session.reuse(target) != 0L) {
-                scheduleIdleClose()
                 timing.reused = true
                 return existing
             }
             close()
             gate.invalidate()
         }
-        RelayProbe.enterForeground()
+        RelayProbe.enterForeground(reportBusy = false)
         var opened = 0L
         try {
             opened = openAccountHost(retry, reconnecting, open = { deadline ->
@@ -227,13 +403,13 @@ internal object CloudInput {
             })
             current()
             session.install(target, opened)
-            scheduleIdleClose()
+            lastRequest = SystemClock.elapsedRealtime()
             return opened
         } catch (error: Exception) {
             try {
                 if (opened != 0L) RelayNative.close(opened)
             } finally {
-                RelayProbe.leaveForeground()
+                RelayProbe.leaveForeground(reportBusy = false)
             }
             throw error
         }
@@ -251,7 +427,7 @@ internal object CloudInput {
         // This authenticated lookup warms host authorization and records hints for future dials.
         // iroh discovers and migrates paths on the same session while input is active.
         val reply = try {
-            RelayNative.requestTimed(handle, """{"v":1,"kind":"locators"}""".encodeToByteArray(), ACCOUNT_GATE_BUDGET_MS)
+            RelayNative.requestTimed(handle, LOCATORS, ACCOUNT_GATE_BUDGET_MS)
         } catch (error: RelayException) {
             // A legacy host may reject this optional request without breaking the stream.
             val failure = RelayFailure.of(error)
@@ -273,20 +449,20 @@ internal object CloudInput {
     }
 
     fun finished(app: Context, failure: RelayFailure?) {
+        lastRequest = SystemClock.elapsedRealtime()
         if (failure != null) {
             invalidate()
-            if (failure.hostMayReturn) main.post { if (inputActive) warm(app) }
-        } else if (inputActive) {
-            scheduleIdleClose()
-        } else {
+            main.post {
+                persistentStatus?.invoke(null)
+                if (failure.hostMayReturn && wanted) updateLifetime(app)
+            }
+        } else if (!wanted) {
             close()
         }
     }
 
-    private fun scheduleIdleClose() {
-        idleClose?.cancel(false)
-        idleClose = worker.schedule({ close() }, CLOUD_SESSION_IDLE_MS, TimeUnit.MILLISECONDS)
-    }
+    private val CAPABILITIES = """{"v":1,"kind":"capabilities"}""".encodeToByteArray()
+    private val LOCATORS = """{"v":1,"kind":"locators"}""".encodeToByteArray()
 
     private fun invalidate() {
         gate.invalidate()
@@ -294,10 +470,8 @@ internal object CloudInput {
     }
 
     private fun close(): Boolean {
-        idleClose?.cancel(false)
-        idleClose = null
         if (!session.clear()) return false
-        RelayProbe.leaveForeground()
+        RelayProbe.leaveForeground(reportBusy = false)
         return true
     }
 }
