@@ -6,16 +6,30 @@ use crate::storage::AppConfig;
 
 /// Developer builds only look up keys from their own flavor.
 const SERVICE_NAME: &str = crate::APP_NAME;
+// Read the credential vault service used by the corresponding previous build on a miss.
+#[cfg(any(
+    test,
+    all(
+        not(feature = "dev-build"),
+        any(target_os = "macos", target_os = "windows", target_os = "linux")
+    )
+))]
+const PREVIOUS_RELEASE_SERVICE: &str = "OraType";
+#[cfg(all(
+    feature = "dev-build",
+    any(target_os = "macos", target_os = "windows", target_os = "linux")
+))]
+const PREVIOUS_DEV_SERVICE: &str = "OraType Dev";
 #[cfg(all(
     any(target_os = "macos", target_os = "windows", target_os = "linux"),
     not(feature = "dev-build")
 ))]
-const LEGACY_SERVICES: &[&str] = &["OraType", "Typelite"];
+const LEGACY_SERVICES: &[&str] = &[PREVIOUS_RELEASE_SERVICE, "Typelite"];
 #[cfg(all(
     any(target_os = "macos", target_os = "windows", target_os = "linux"),
     feature = "dev-build"
 ))]
-const LEGACY_SERVICES: &[&str] = &["OraType Dev", "Typelite Dev"];
+const LEGACY_SERVICES: &[&str] = &[PREVIOUS_DEV_SERVICE, "Typelite Dev"];
 const API_KEY_ACCOUNT_SUFFIX: &str = "api_key";
 const STORED_CREDENTIAL_VERSION: u8 = 1;
 
@@ -305,7 +319,10 @@ mod tests {
         use std::{cell::RefCell, collections::HashMap};
         for (legacy, expected) in [
             (vec![("Typelite", "older")], "older"),
-            (vec![("OraType", "recent"), ("Typelite", "older")], "recent"),
+            (
+                vec![(PREVIOUS_RELEASE_SERVICE, "recent"), ("Typelite", "older")],
+                "recent",
+            ),
         ] {
             let values = RefCell::new(HashMap::<String, String>::from_iter(
                 legacy
@@ -314,21 +331,23 @@ mod tests {
             ));
             let copy = || {
                 copy_credential_on_miss(
-                    "Munia",
-                    &["OraType", "Typelite"],
+                    "fixture-current",
+                    &[PREVIOUS_RELEASE_SERVICE, "Typelite"],
                     |service| Ok(values.borrow().get(service).cloned()),
                     |value| {
-                        values.borrow_mut().insert("Munia".into(), value.into());
+                        values
+                            .borrow_mut()
+                            .insert("fixture-current".into(), value.into());
                         Ok(())
                     },
                 )
             };
             assert_eq!(copy().unwrap().as_deref(), Some(expected));
             assert_eq!(
-                values.borrow().get("Munia").map(String::as_str),
+                values.borrow().get("fixture-current").map(String::as_str),
                 Some(expected)
             );
-            values.borrow_mut().remove("OraType");
+            values.borrow_mut().remove(PREVIOUS_RELEASE_SERVICE);
             values.borrow_mut().remove("Typelite");
             assert_eq!(copy().unwrap().as_deref(), Some(expected));
         }
@@ -345,8 +364,8 @@ mod tests {
             .password("disposable test keychain")
             .create(&file)?;
         let result = (|| -> Result<()> {
-            let legacy = "Munia test legacy service";
-            let current = "Munia test current service";
+            let legacy = "fixture legacy service";
+            let current = "fixture current service";
             let account = "migration-fixture";
             let payload = encode_stored_credential("synthetic test value", "2026-12-09T00:00:00Z")?;
             keychain.set_generic_password(legacy, account, payload.as_bytes())?;

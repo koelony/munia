@@ -22,6 +22,7 @@ PORT="${PORT:-8178}"
 HOST="${HOST:-127.0.0.1}"
 MODEL="${MODEL:-large-v3-turbo-q5_0}"
 LABEL="dev.koelony.munia.whisper-server"
+# The prior installer used this LaunchAgent label. Retire it on install or uninstall.
 LEGACY_LABEL="dev.oratype.whisper-server"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 MODEL_DIR="$HOME/.local/share/whisper"

@@ -9,15 +9,15 @@ use std::fmt;
 pub const MAX_IMPORT_BYTES: usize = 1024 * 1024;
 pub const MAX_IMPORT_ROWS: usize = 10_000;
 const CSV_MARKER: &str = "# munia_dictionary";
-/// Plan `rename-oratype`: files exported by Typelite (before 1.2.0) carry the old name; they are
-/// read as before. New files use the new name.
+// Headers in previously exported dictionaries. Keep both spellings for import.
 const LEGACY_CSV_MARKER: &str = "# typelite_dictionary";
-const ORATYPE_CSV_MARKER: &str = "# oratype_dictionary";
+const PREVIOUS_CSV_MARKER: &str = "# oratype_dictionary";
 const JSON_FORMAT: &str = "munia_dictionary";
 const LEGACY_JSON_FORMAT: &str = "typelite_dictionary";
+const PREVIOUS_JSON_FORMAT: &str = "oratype_dictionary";
 
 fn is_csv_marker(value: &str) -> bool {
-    matches!(value, CSV_MARKER | LEGACY_CSV_MARKER | ORATYPE_CSV_MARKER)
+    matches!(value, CSV_MARKER | LEGACY_CSV_MARKER | PREVIOUS_CSV_MARKER)
 }
 const CSV_HEADER: [&str; 6] = [
     "type",
@@ -150,7 +150,7 @@ fn parse_csv(text: &str) -> Result<ParsedDictionaryImport, DictionaryImportError
         && first.get(1).is_some_and(|value| value.trim() == "1");
     if first.get(0).is_some_and(|value| {
         let value = value.trim();
-        [CSV_MARKER, LEGACY_CSV_MARKER, ORATYPE_CSV_MARKER]
+        [CSV_MARKER, LEGACY_CSV_MARKER, PREVIOUS_CSV_MARKER]
             .iter()
             .any(|marker| value.starts_with(marker))
     }) && !marked
@@ -224,7 +224,7 @@ fn parse_json(text: &str) -> Result<ParsedDictionaryImport, DictionaryImportErro
     if let Some(format) = object.get("format") {
         if !matches!(
             format.as_str(),
-            Some(JSON_FORMAT | LEGACY_JSON_FORMAT | "oratype_dictionary")
+            Some(JSON_FORMAT | LEGACY_JSON_FORMAT | PREVIOUS_JSON_FORMAT)
         ) || object.get("version").and_then(serde_json::Value::as_u64) != Some(1)
         {
             return Err(DictionaryImportError::InvalidStructure);
@@ -728,7 +728,7 @@ mod tests {
         let input = concat!(
             "\u{feff}type,word,pronunciation,wrong_phrase,corrected_phrase,enabled\r\n",
             "dictionary,\"Type,Lite\",\"type\r\nlite\",,,true\r\n",
-            "correction,,,\"type, light\",Munia,true\r\n"
+            "correction,,,\"sea, brin\",Seabryn,true\r\n"
         );
 
         let parsed = parse_dictionary_import(input.as_bytes(), ImportFormat::Csv).unwrap();
@@ -745,8 +745,8 @@ mod tests {
         assert_eq!(
             parsed.rows[1],
             ParsedDictionaryRow::Correction {
-                pattern: "type, light".to_string(),
-                replacement: "Munia".to_string(),
+                pattern: "sea, brin".to_string(),
+                replacement: "Seabryn".to_string(),
                 enabled: true,
             }
         );
@@ -754,7 +754,7 @@ mod tests {
 
     #[test]
     fn legacy_csv_and_json_exports_still_import() {
-        for format in ["typelite_dictionary", "oratype_dictionary"] {
+        for format in [LEGACY_JSON_FORMAT, PREVIOUS_JSON_FORMAT] {
             let csv = format!(
                 "# {format},1\ntype,word,pronunciation,wrong_phrase,corrected_phrase,enabled\ndictionary,Qwen,,,,true\n"
             );
@@ -794,7 +794,7 @@ mod tests {
 
     #[test]
     fn parser_reports_mixed_valid_and_invalid_rows_without_mutation() {
-        let input = format!("Munia\n{}\n# ignored", "x".repeat(101));
+        let input = format!("Seabryn\n{}\n# ignored", "x".repeat(101));
 
         let parsed = parse_dictionary_import(input.as_bytes(), ImportFormat::Txt).unwrap();
 
@@ -809,8 +809,8 @@ mod tests {
         let standalone = br#"{
             "format":"munia_dictionary",
             "version":1,
-            "dictionary":[{"word":"Munia","pronunciation":"type light"}],
-            "correctionRules":[{"pattern":"type light","replacement":"Munia","enabled":false}]
+            "dictionary":[{"word":"Seabryn","pronunciation":"sea brin"}],
+            "correctionRules":[{"pattern":"sea brin","replacement":"Seabryn","enabled":false}]
         }"#;
         let backup = br#"{"dictionary":[{"id":7,"word":"TalkMore","pronunciation":null}]}"#;
 
@@ -876,15 +876,15 @@ dictionary,'=literal,,,,true\n";
             },
             DictionaryEntry {
                 id: 3,
-                word: "Munia".into(),
+                word: "Seabryn".into(),
                 pronunciation: None,
             },
         ];
         let corrections = [
             CorrectionRule {
                 id: 8,
-                pattern: "type light".into(),
-                replacement: "Munia".into(),
+                pattern: "sea brin".into(),
+                replacement: "Seabryn".into(),
                 enabled: false,
             },
             CorrectionRule {
@@ -899,10 +899,10 @@ dictionary,'=literal,,,,true\n";
             "version": 1,
             "dictionary": [
                 {"word": "詞語\"quoted\"", "pronunciation": "line\none\t\\two"},
-                {"word": "Munia", "pronunciation": null},
+                {"word": "Seabryn", "pronunciation": null},
             ],
             "correctionRules": [
-                {"pattern": "type light", "replacement": "Munia", "enabled": false},
+                {"pattern": "sea brin", "replacement": "Seabryn", "enabled": false},
                 {"pattern": "wrong\"word", "replacement": "正確\nword", "enabled": true},
             ],
         });
@@ -923,12 +923,12 @@ dictionary,'=literal,,,,true\n";
     #[tokio::test]
     async fn preview_and_commit_dedupe_nfkc_case_and_pairs() {
         let store = temp_store("dedupe");
-        store.add("Munia", None).await.unwrap();
-        store.add_correction("type light", "Munia").await.unwrap();
+        store.add("Seabryn", None).await.unwrap();
+        store.add_correction("sea brin", "Seabryn").await.unwrap();
         let parsed = ParsedDictionaryImport {
             rows: vec![
                 ParsedDictionaryRow::Dictionary {
-                    word: "ＭＵＮＩＡ".to_string(),
+                    word: "ＳＥＡＢＲＹＮ".to_string(),
                     pronunciation: None,
                 },
                 ParsedDictionaryRow::Dictionary {
@@ -936,8 +936,8 @@ dictionary,'=literal,,,,true\n";
                     pronunciation: None,
                 },
                 ParsedDictionaryRow::Correction {
-                    pattern: " TYPE LIGHT ".to_string(),
-                    replacement: "munia".to_string(),
+                    pattern: " SEA BRIN ".to_string(),
+                    replacement: "seabryn".to_string(),
                     enabled: true,
                 },
             ],

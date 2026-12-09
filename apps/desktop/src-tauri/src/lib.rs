@@ -509,8 +509,8 @@ mod tests {
 
     #[test]
     fn cli_action_parser_supports_first_and_later_instance_arguments() {
-        let toggle = vec!["/usr/bin/munia".to_string(), "toggle".to_string()];
-        let ask = vec!["Munia.exe".to_string(), "ask".to_string()];
+        let toggle = vec!["/usr/bin/fixture".to_string(), "toggle".to_string()];
+        let ask = vec!["Fixture.exe".to_string(), "ask".to_string()];
 
         assert_eq!(parse_cli_action(&toggle), Some(CliAction::Toggle));
         assert_eq!(parse_cli_action(&ask), Some(CliAction::Ask));
@@ -519,10 +519,14 @@ mod tests {
     #[test]
     fn cli_action_parser_does_not_hijack_urls_or_ambiguous_commands() {
         let url_arg = vec![
-            "munia".to_string(),
-            "oratype://auth/callback?mode=toggle".to_string(),
+            "fixture".to_string(),
+            "fixture://auth/callback?mode=toggle".to_string(),
         ];
-        let ambiguous = vec!["munia".to_string(), "toggle".to_string(), "ask".to_string()];
+        let ambiguous = vec![
+            "fixture".to_string(),
+            "toggle".to_string(),
+            "ask".to_string(),
+        ];
 
         assert_eq!(parse_cli_action(&url_arg), None);
         assert_eq!(parse_cli_action(&ambiguous), None);
@@ -794,7 +798,7 @@ mod tests {
     fn auto_start_sync_refreshes_when_enabled_and_path_is_stale() {
         let current_exe = std::path::Path::new("/Applications/Munia.app/Contents/MacOS/munia");
         for stale_exe in [
-            "/Applications/Munia.app/Contents/MacOS/oratype",
+            "/Applications/Munia.app/Contents/MacOS/previous-binary",
             "/Users/example/Downloads/Munia.app/Contents/MacOS/munia",
         ] {
             let plist = format!(

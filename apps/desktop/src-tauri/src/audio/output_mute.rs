@@ -96,7 +96,6 @@ impl MuteFlagStore for FileFlag {
 }
 
 const FLAG_FILE_NAME: &str = "muted-by-munia";
-const LEGACY_FLAGS: [&str; 2] = ["muted-by-oratype", "muted-by-typelite"];
 
 static FLAG_PATH: OnceLock<PathBuf> = OnceLock::new();
 static STATE: Mutex<MuteState> = Mutex::new(MuteState {
@@ -107,7 +106,7 @@ static STATE: Mutex<MuteState> = Mutex::new(MuteState {
 /// Call once at startup with the app data folder. Repairs a mute left by a crash.
 pub fn init(data_dir: &std::path::Path) {
     let path = data_dir.join(FLAG_FILE_NAME);
-    for legacy in LEGACY_FLAGS.map(|name| data_dir.join(name)) {
+    for legacy in crate::rename_migration::LEGACY_MUTE_FLAGS.map(|name| data_dir.join(name)) {
         if path.exists() {
             let _ = std::fs::remove_file(&legacy);
         } else {

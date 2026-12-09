@@ -27,9 +27,10 @@ use crate::credentials::{CredentialSecretReader, CredentialVault};
 
 /// Value of the `format` field.
 pub const FORMAT: &str = "munia-presets";
-/// Plan `rename-oratype`: the `format` of files exported by Typelite (before 1.2.0). They are
-/// read as before; new files are written as [`FORMAT`].
+/// The `format` of files exported by Typelite (before 1.2.0).
 pub const LEGACY_FORMAT: &str = "typelite-presets";
+// Value written by the previous export format. It is still accepted on import.
+const PREVIOUS_FORMAT: &str = "oratype-presets";
 /// Newest format version this build reads and the one it writes.
 pub const VERSION: u64 = 1;
 /// End of the suggested file name.
@@ -512,7 +513,7 @@ pub fn parse_file(text: &str) -> Result<ParsedFile, ShareError> {
     };
     if !matches!(
         object.get("format").and_then(Value::as_str),
-        Some(FORMAT | LEGACY_FORMAT | "oratype-presets")
+        Some(FORMAT | LEGACY_FORMAT | PREVIOUS_FORMAT)
     ) {
         return Err(ShareError::WrongFormat);
     }
@@ -674,7 +675,7 @@ mod tests {
 
     #[test]
     fn legacy_preset_exports_still_import() {
-        for format in ["typelite-presets", "oratype-presets"] {
+        for format in [LEGACY_FORMAT, PREVIOUS_FORMAT] {
             let text = serde_json::json!({"format":format,"version":1,"speech":[],"ai":[]});
             let parsed = parse_file(&text.to_string()).unwrap();
             assert!(parsed.speech.is_empty() && parsed.ai.is_empty());
