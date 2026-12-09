@@ -1002,6 +1002,7 @@
     "failed": "Could not start recording the shortcut: {{error}}"
   },
   "whatsNew": {
+    "macPermissionMigration": "Updating from an older Mac build? Grant Accessibility and Microphone access again once in System Settings.",
     "hkCantoneseModel": "Built-in speech for Cantonese is now Qwen3-ASR-1.7B-HK-Cantonese, the {{appName}} team's own fine-tune of Qwen3-ASR for Hong Kong Cantonese: it writes Hong Kong characters and keeps the English words you mix in. It is the suggested model for any language list with Cantonese. If you set up Qwen3-ASR before, Settings shows Update (1.8 GB); your files keep working until then.",
     "dictionaryToSpeech": "Your dictionary now reaches speech recognition too (built-in and OpenAI-compatible servers), so names and terms come out spelled your way before polish sees them.",
     "textBeforeCursor": "Use text before the cursor (Settings → AI → Advanced, off by default): Dictate sends up to about 300 characters before the cursor to the AI, so a dictation continues the sentence that is there, with the right capital letters and punctuation. Never from password fields.",

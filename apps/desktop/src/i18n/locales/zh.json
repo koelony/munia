@@ -1002,6 +1002,7 @@
     "failed": "无法开始录制快捷键：{{error}}"
   },
   "whatsNew": {
+    "macPermissionMigration": "从旧版 Mac 应用更新后，请在系统设置中重新授予一次辅助功能和麦克风权限。",
     "hkCantoneseModel": "粤语的内置语音识别改用 Qwen3-ASR-1.7B-HK-Cantonese，这是 {{appName}} 团队自己为香港粤语微调的 Qwen3-ASR：直接写出香港字，并保留你夹杂的英文。只要语言列表里有粤语，都会推荐它。如果你之前已设置 Qwen3-ASR，设置里会显示“更新”（1.8 GB）；更新前原有文件照常可用。",
     "dictionaryToSpeech": "你的词典现在也会传给语音识别（内置及 OpenAI 兼容服务器），人名和术语在润色之前就已按你的写法拼出。",
     "textBeforeCursor": "使用光标前的文字（设置 → AI → 高级，默认关闭）：听写会把光标前约 300 个字符发给 AI，让听写内容接上原有句子，大小写和标点都正确。绝不读取密码框。",

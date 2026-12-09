@@ -1002,6 +1002,7 @@
     "failed": "Die Aufnahme des Kurzbefehls konnte nicht gestartet werden: {{error}}"
   },
   "whatsNew": {
+    "macPermissionMigration": "Aktualisierst du von einer älteren Mac-Version? Erlaube den Zugriff auf Bedienungshilfen und Mikrofon einmal erneut in den Systemeinstellungen.",
     "hkCantoneseModel": "Die eingebaute Spracherkennung für Kantonesisch ist jetzt Qwen3-ASR-1.7B-HK-Cantonese, das eigene Fine-Tuning des {{appName}}-Teams von Qwen3-ASR für Hongkong-Kantonesisch: Es schreibt Hongkonger Schriftzeichen und behält die englischen Wörter, die du einmischst. Es ist das vorgeschlagene Modell für jede Sprachliste mit Kantonesisch. Wenn du Qwen3-ASR schon eingerichtet hast, zeigen die Einstellungen „Aktualisieren“ (1,8 GB); bis dahin funktionieren deine Dateien weiter.",
     "dictionaryToSpeech": "Dein Wörterbuch erreicht jetzt auch die Spracherkennung (eingebaut und OpenAI-kompatible Server), sodass Namen und Begriffe schon vor dem Feinschliff so geschrieben sind wie bei dir.",
     "textBeforeCursor": "Text vor dem Cursor verwenden (Einstellungen → KI → Erweitert, standardmäßig aus): Diktieren schickt bis zu etwa 300 Zeichen vor dem Cursor an die KI, damit das Diktat den vorhandenen Satz fortsetzt, mit richtiger Groß- und Kleinschreibung und Zeichensetzung. Nie aus Passwortfeldern.",

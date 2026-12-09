@@ -29,7 +29,7 @@ const CANDIDATES = [
 ]
 
 const PREVIEW: ImportPreview = {
-  fileName: 'shared.oratype-presets.json',
+  fileName: 'shared.munia-presets.json',
   entries: [
     { index: 0, name: 'Groq', host: 'api.groq.com', model: 'llama', hasKey: true },
     { index: 1, name: 'Office PC', host: 'office-pc.example:11434', model: 'qwen', hasKey: false },

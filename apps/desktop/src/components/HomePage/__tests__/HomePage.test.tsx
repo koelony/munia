@@ -261,6 +261,28 @@ describe('HomePage', () => {
     expect(window.location.hash).toBe(`#/settings?pane=${pane}`)
   })
 
+  it.each(['macos', 'windows'] as const)(
+    'shows the permission migration notice only on macOS (%s)',
+    (os) => {
+      useAppStore.getState().setPlatformCapabilities({
+        os,
+        sessionType: 'unknown',
+        globalHotkeyReliable: true,
+        keyboardOutputReliable: true,
+        clipboardAutoPasteReliable: true,
+      })
+      render(<HomePage />)
+
+      const section = screen.getByRole('region', { name: "What's New" })
+      const notice = en.whatsNew.macPermissionMigration
+      if (os === 'macos') {
+        expect(within(section).getByText(notice)).toBeVisible()
+        fireEvent.click(within(section).getByRole('button', { name: 'Older release' }))
+      }
+      expect(within(section).queryByText(notice)).not.toBeInTheDocument()
+    },
+  )
+
   it("shows What's New one release at a time, newest first", () => {
     render(<HomePage />)
 

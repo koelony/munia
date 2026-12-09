@@ -1002,6 +1002,7 @@
     "failed": "Impossible de commencer l’enregistrement du raccourci : {{error}}"
   },
   "whatsNew": {
+    "macPermissionMigration": "Vous mettez à jour une ancienne version pour Mac ? Autorisez de nouveau l’accessibilité et le microphone, une seule fois, dans Réglages Système.",
     "hkCantoneseModel": "La reconnaissance vocale intégrée pour le cantonais est maintenant Qwen3-ASR-1.7B-HK-Cantonese, le fine-tuning de Qwen3-ASR fait par l'équipe d'{{appName}} pour le cantonais de Hong Kong : il écrit les caractères de Hong Kong et garde les mots anglais que vous y mêlez. C'est le modèle suggéré pour toute liste de langues avec le cantonais. Si vous aviez configuré Qwen3-ASR, les Réglages affichent Mettre à jour (1,8 Go) ; d'ici là, vos fichiers continuent de fonctionner.",
     "dictionaryToSpeech": "Votre dictionnaire parvient maintenant aussi à la reconnaissance vocale (intégrée et serveurs compatibles OpenAI) : noms et termes sont écrits à votre façon avant même la mise en forme.",
     "textBeforeCursor": "Utiliser le texte avant le curseur (Réglages → IA → Avancé, désactivé par défaut) : la dictée envoie à l'IA jusqu'à environ 300 caractères avant le curseur, pour que la dictée continue la phrase déjà là, avec les bonnes majuscules et la bonne ponctuation. Jamais depuis un champ de mot de passe.",

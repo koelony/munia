@@ -1002,6 +1002,7 @@
     "failed": "No se pudo empezar a grabar el atajo: {{error}}"
   },
   "whatsNew": {
+    "macPermissionMigration": "¿Actualizas desde una versión anterior para Mac? Vuelve a conceder una vez los permisos de Accesibilidad y Micrófono en Ajustes del Sistema.",
     "hkCantoneseModel": "El reconocimiento de voz integrado para el cantonés es ahora Qwen3-ASR-1.7B-HK-Cantonese, el ajuste fino propio del equipo de {{appName}} de Qwen3-ASR para el cantonés de Hong Kong: escribe caracteres de Hong Kong y conserva las palabras en inglés que mezclas. Es el modelo sugerido para cualquier lista de idiomas con cantonés. Si ya configuraste Qwen3-ASR, Ajustes muestra Actualizar (1,8 GB); hasta entonces tus archivos siguen funcionando.",
     "dictionaryToSpeech": "Tu diccionario ahora también llega al reconocimiento de voz (integrado y servidores compatibles con OpenAI), así que los nombres y términos salen escritos a tu manera antes del pulido.",
     "textBeforeCursor": "Usar el texto antes del cursor (Ajustes → IA → Avanzado, desactivado por defecto): Dictar envía a la IA hasta unos 300 caracteres antes del cursor, para que el dictado continúe la frase que ya está, con mayúsculas y puntuación correctas. Nunca desde campos de contraseña.",

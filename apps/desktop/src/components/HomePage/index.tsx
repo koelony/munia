@@ -222,6 +222,7 @@ function SetupGroup() {
 function WhatsNew() {
   const { t } = useTranslation()
   const [page, setPage] = useState(0)
+  const mac = useAppStore((state) => state.platformCapabilities?.os === 'macos')
   const entry = WHATS_NEW[page]
   if (!entry) return null
   const actions =
@@ -254,6 +255,11 @@ function WhatsNew() {
     ) : undefined
   return (
     <Group label={t('home.whatsNew')} actions={actions} flush className="min-w-0">
+      {mac && page === 0 && (
+        <p className="m-0 px-3.5 pt-2.5 text-[12.5px] text-text-secondary">
+          {t('whatsNew.macPermissionMigration')}
+        </p>
+      )}
       <article key={entry.version} aria-label={`v${entry.version}`} className="px-3.5 py-2.5">
         <h4 className="m-0 text-[12.5px] font-semibold text-text-primary">{entry.version}</h4>
         <ul className="mt-1.5 mb-0 list-disc space-y-1 pl-4 text-[12.5px] leading-snug text-text-secondary">
