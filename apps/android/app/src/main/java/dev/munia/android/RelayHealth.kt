@@ -175,7 +175,7 @@ internal object RelayHealth {
             val current = routes(context)
             val different = networks != current
             networks = current
-            if (different) CloudInput.routeChanged(context)
+            if (different) CloudInput.networkChanged(context)
             checks.update(target(context), networkChanged = different)
         }
     }
@@ -189,7 +189,7 @@ internal object RelayHealth {
             val latest = routes(current)
             networkChanged = latest != networks
             networks = latest
-            if (networkChanged) CloudInput.routeChanged(current)
+            if (networkChanged) CloudInput.networkChanged(current)
             current.getSharedPreferences("speech_setup", Context.MODE_PRIVATE).registerOnSharedPreferenceChangeListener(preferences)
             accountPreferences(current).registerOnSharedPreferenceChangeListener(preferences)
             current.getSystemService(ConnectivityManager::class.java).apply {
