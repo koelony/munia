@@ -29,10 +29,10 @@ class FloatingBubbleWindowsTest {
             null
         } as WindowManager
         val windows = FloatingBubbleWindows(manager)
-        windows.place(view, 15, 20, 180, 120, "Munia bubble card", touchable = false)
-        windows.place(view, 15, 20, 180, 120, "Munia bubble card", touchable = true)
-        windows.place(view, 15, 20, 180, 120, "Munia bubble card", touchable = true)
-        windows.place(view, 15, 20, 180, 120, "Munia bubble card", touchable = false)
+        windows.place(view, 15, 20, 180, 120, "card", "ui_update", touchable = false)
+        windows.place(view, 15, 20, 180, 120, "card", "ui_update", touchable = true)
+        windows.place(view, 15, 20, 180, 120, "card", "ui_update", touchable = true)
+        windows.place(view, 15, 20, 180, 120, "card", "ui_update", touchable = false)
 
         assertEquals(listOf("addView", "updateViewLayout", "updateViewLayout"), calls)
         assertTrue(layouts[0].hasFlag(LayoutParams.FLAG_NOT_TOUCHABLE))

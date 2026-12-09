@@ -17,6 +17,7 @@ import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /** Draws the bubble and its hints on a non-touchable surface. Input stays in two small windows. */
@@ -28,12 +29,12 @@ internal class FloatingBubbleArtwork(
     private val density = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val oval = RectF()
-    private val x = Spring(420f, 30f, step = .5f)
+    private val x = Spring(420f, 30f, step = .5f, axis = "x")
     private val y = Spring(420f, 30f, step = .5f)
     private val visible = Spring(380f, 22f)
     private val press = Spring(380f, 22f, 1f)
-    private val dragX = Spring(520f, 28f)
-    private val dragY = Spring(520f, 28f)
+    private val dragX = Spring(520f, 28f, axis = "x")
+    private val dragY = Spring(520f, 28f, axis = "y")
     private val reveal = Spring(360f, 30f)
     private val dim = Spring(250f, 28f, 1f)
     private val loudness = Spring(300f, 24f)
@@ -45,7 +46,7 @@ internal class FloatingBubbleArtwork(
     private var phasePose = BubblePose.IDLE
     private var pose = BubblePose.IDLE
     private var connectionAlert = false
-    private var viewportTop = 0
+    private val screenLocation = IntArray(2)
     private var mode = VoiceMode.DICTATE
     private var edge = BubbleEdge.RIGHT
     private var size = BUBBLE_SIZE_DEFAULT_DP.toFloat()
@@ -100,9 +101,10 @@ internal class FloatingBubbleArtwork(
             x.move(cx + side.outward * 50f * density, immediate = true)
             y.move(cy, immediate = true)
         }
-        x.move(cx + if (tucked) side.outward * size * BUBBLE_TUCK_FRACTION * density else 0f, immediate)
+        val animation = if (entering) "appear" else if (tucked) "idle_tuck" else "dock"
+        x.move(cx + if (tucked) side.outward * size * BUBBLE_TUCK_FRACTION * density else 0f, immediate, animation)
         y.move(cy, immediateY)
-        visible.move(1f)
+        visible.move(1f, immediate)
         dim.move(if (tucked) .62f else 1f)
         invalidate()
     }
@@ -114,7 +116,7 @@ internal class FloatingBubbleArtwork(
         release()
         stopPhase()
         if (motionAllowed() && visible.value > .01f) {
-            x.move(x.value + edge.outward * 50f * density)
+            x.move(x.value + edge.outward * 50f * density, cause = "hide")
             visible.move(0f)
         } else {
             visible.move(0f, immediate = true)
@@ -143,14 +145,6 @@ internal class FloatingBubbleArtwork(
 
     fun pressed() = press.move(.93f)
 
-    fun setViewportTop(top: Int) {
-        if (viewportTop == top) return
-        viewportTop = top
-        invalidate()
-    }
-
-    fun freezeDockX() = x.move(x.value, immediate = true)
-
     fun lift() {
         press.move(1.14f)
         reveal.move(0f)
@@ -176,8 +170,8 @@ internal class FloatingBubbleArtwork(
     fun release() {
         press.move(1f)
         reveal.move(0f)
-        dragX.move(0f)
-        dragY.move(0f)
+        dragX.move(0f, cause = "gesture_release")
+        dragY.move(0f, cause = "gesture_release")
         picked = null
         invalidate()
     }
@@ -241,8 +235,11 @@ internal class FloatingBubbleArtwork(
     override fun onDraw(canvas: Canvas) {
         val shown = visible.value.coerceIn(0f, 1f)
         if (shown <= .001f) return
+        // WindowManager can apply a resize or move after the gesture has advanced.
+        // Translate from the window's current frame so that either frame draws at the same screen position.
+        getLocationOnScreen(screenLocation)
         canvas.save()
-        canvas.translate(0f, -viewportTop.toFloat())
+        canvas.translate(-screenLocation[0].toFloat(), -screenLocation[1].toFloat())
         canvas.scale(density, density)
         val hint = reveal.value.coerceIn(0f, 1f)
         if (hint > .01f) drawHints(canvas, hint * shown)
@@ -431,7 +428,7 @@ internal class FloatingBubbleArtwork(
         paint.strokeJoin = Paint.Join.ROUND
     }
 
-    private inner class Spring(k: Float, damping: Float, start: Float = 0f, step: Float = .001f) {
+    private inner class Spring(k: Float, damping: Float, start: Float = 0f, step: Float = .001f, val axis: String? = null) {
         var value = start
             private set
         private var target = start
@@ -448,11 +445,16 @@ internal class FloatingBubbleArtwork(
             }
         }
 
-        fun move(next: Float, immediate: Boolean = false) {
+        fun move(next: Float, immediate: Boolean = false, cause: String? = null) {
             if (target == next && !immediate) return
             target = next
             if (immediate || !motionAllowed()) snap()
-            else animation.animateToFinalPosition(next)
+            else {
+                if (axis != null && cause != null && value != next) {
+                    MuniaLog.i("Bubble position animation axis=$axis cause=$cause from_px=${value.roundToInt()} to_px=${next.roundToInt()}")
+                }
+                animation.animateToFinalPosition(next)
+            }
         }
 
         fun snap() {

@@ -120,6 +120,8 @@ class MuniaFloatingService : AccessibilityService() {
     private var previousImeInset: Int? = null
     private var dockDisplay: DockDisplay? = null
     private var dockPosition: BubblePosition? = null
+    private var lastDock: DockSnapshot? = null
+    private var artworkShown = false
     private var dockDeferred = false
     private var lastKeyboardState: String? = null
     private val dockFrozen get() = touching || stateMachine.isBusy
@@ -432,7 +434,7 @@ class MuniaFloatingService : AccessibilityService() {
         cancelActiveSession(resetToIdle = false)
         capture?.close()
         capture = null
-        detachOverlay()
+        detachOverlay("service_stop")
         if (prefsRegistered) {
             runCatching { prefs.unregisterOnSharedPreferenceChangeListener(prefsListener) }
             prefsRegistered = false
@@ -518,8 +520,9 @@ class MuniaFloatingService : AccessibilityService() {
         }
         if (editableFocused) {
             main.removeCallbacks(hideRunnable)
-            logVisibility(true, if (field != null) "editor_focused" else "ime_visible")
-            if (stateMachine.show() || !overlayAttached || !wasEditable) renderOverlay()
+            val reason = if (field != null) "editor_focused" else "ime_visible"
+            logVisibility(true, reason)
+            if (stateMachine.show() || !overlayAttached || !wasEditable) renderOverlay(reason)
             showHealth()
             if (!main.hasCallbacks(verifyVisibleFocus)) {
                 main.postDelayed(verifyVisibleFocus, VISIBLE_FOCUS_RECHECK_MS)
@@ -569,7 +572,7 @@ class MuniaFloatingService : AccessibilityService() {
             main.removeCallbacks(noticeDismissRunnable)
             noticeAction = NoticeAction.DISMISS
         }
-        detachOverlay()
+        detachOverlay(reason)
     }
 
     private fun editorWindowId(id: Int) = id.takeIf { it in 0 until Int.MAX_VALUE }
@@ -660,7 +663,7 @@ class MuniaFloatingService : AccessibilityService() {
         if (gesture == BubbleGestureOutcome.TAP && idleHealth != null && dismissedHealthNotice != null) {
             dismissedHealthNotice = null
             MuniaLog.i("Bubble connection card reopened")
-            renderOverlay()
+            renderOverlay("card_reopened")
             return
         }
         if (gesture == BubbleGestureOutcome.TAP && (pendingTap != null || startingFgs)) {
@@ -706,7 +709,6 @@ class MuniaFloatingService : AccessibilityService() {
             recordedInput = null
             return
         }
-        dismissHealthNotice()
         val fallback = field.takeIf { inputConnection() == null }
         destination = fallback?.let(::BubbleDestination)
         editorAnchor = fallback?.node?.editorSnapshot()
@@ -764,6 +766,7 @@ class MuniaFloatingService : AccessibilityService() {
 
     private fun startRecordingWithForegroundService(relay: RelayDevice, mode: VoiceMode, origin: HealthTarget) {
         val token = ++job
+        markHealthDismissed()
         val route = DictationRoute(this, origin) { token == job }
         waitingForConnection = false
         recoveredText.clear()
@@ -782,7 +785,7 @@ class MuniaFloatingService : AccessibilityService() {
         artwork?.setInputLevel(0f)
         timerLabel?.text = clock(0)
         detailLabel?.text = getString(R.string.voice_opening)
-        renderOverlay()
+        renderOverlay("voice_opening")
 
         FloatingMicForegroundService.ensureStarted(this, onStopped = {
             if (token == job) captureFailed(getString(R.string.floating_bubble_mic_failed))
@@ -1356,10 +1359,14 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun dismissHealthNotice(): Boolean {
-        val notice = idleHealth?.takeIf { it.retry } ?: return false
-        dismissedHealthNotice = notice
+        if (!markHealthDismissed()) return false
+        renderOverlay("card_dismissed")
+        return true
+    }
+
+    private fun markHealthDismissed(): Boolean {
+        dismissedHealthNotice = idleHealth?.takeIf { it.retry } ?: return false
         MuniaLog.i("Bubble connection card dismissed")
-        renderOverlay()
         return true
     }
 
@@ -1520,7 +1527,7 @@ class MuniaFloatingService : AccessibilityService() {
         val status = statusLabel?.text
         val detail = detailLabel?.text
         val timer = timerLabel?.text
-        detachOverlay()
+        detachOverlay("appearance")
         artwork = null
         compactBubble = null
         expandedPill = null
@@ -1533,11 +1540,12 @@ class MuniaFloatingService : AccessibilityService() {
         }
     }
 
-    private fun renderOverlay() {
-        if (ownKeyboard || screenOff || !editableFocused || !stateMachine.isVisible) {
-            detachOverlay()
-            return
-        }
+    private fun renderOverlay() = renderOverlay("ui_update")
+
+    private fun renderOverlay(reason: String) {
+        // The focus check owns detachment. A paint requested by the mic or card during
+        // the focus debounce should leave the existing windows in place.
+        if (ownKeyboard || screenOff || !editableFocused || !stateMachine.isVisible) return
         ensureOverlayViews()
         val bubble = checkNotNull(compactBubble)
         val scene = checkNotNull(artwork)
@@ -1555,8 +1563,10 @@ class MuniaFloatingService : AccessibilityService() {
             state == FloatingBubbleState.RECORDING -> BubblePose.RECORDING
             else -> BubblePose.IDLE
         }
-        placeArtwork(scene, bounds, cy)
-        if (!touching) placeBubble(bounds, dock, bubble, scene)
+        val returning = !overlayAttached && artworkShown
+        placeArtwork(scene, bounds, cy, reason)
+        if (!touching) placeBubble(bounds, dock, bubble, scene, returning, reason)
+        artworkShown = artworkShown || windows.contains(scene)
         val alert = dismissedHealthNotice.takeIf { idleHealth != null }
         scene.stage(pose, voiceMode, connectionAlert = alert != null)
         val description = alert?.let {
@@ -1564,26 +1574,24 @@ class MuniaFloatingService : AccessibilityService() {
         } ?: getString(R.string.floating_bubble_description)
         if (bubble.contentDescription != description) bubble.contentDescription = description
         bubble.keepScreenOn = state == FloatingBubbleState.RECORDING
-        renderPill(bounds, cx, cy)
+        renderPill(bounds, cx, cy, reason)
         if (state == FloatingBubbleState.IDLE && !touching && !completion && !tucked) {
             if (!main.hasCallbacks(tuckRunnable)) main.postDelayed(tuckRunnable, BUBBLE_IDLE_TUCK_MS)
         } else main.removeCallbacks(tuckRunnable)
     }
 
-    private fun placeArtwork(scene: FloatingBubbleArtwork, bounds: BubbleBounds, cy: Float) {
-        // The bird and its idle animation fit inside a strip. Gestures can move the
-        // bird or its hints away from the dock, so only they need the full display.
-        val height = if (touching) bounds.screenHeight else minOf(dp(192), bounds.screenHeight)
+    private fun placeArtwork(scene: FloatingBubbleArtwork, bounds: BubbleBounds, cy: Float, reason: String) {
+        // The bird and its swipe hints fit inside a strip. Dragging can move it anywhere.
+        val height = if (touchTracker.dragging) bounds.screenHeight else minOf(dp(240), bounds.screenHeight)
         val top = (cy.roundToInt() - height / 2).coerceIn(0, bounds.screenHeight - height)
-        scene.setViewportTop(top)
-        windows.place(scene, 0, top, -1, height, "Munia bubble artwork", touchable = false)
+        windows.place(scene, 0, top, -1, height, "artwork", reason, touchable = false)
     }
 
-    private fun renderPill(bounds: BubbleBounds, cx: Float, cy: Float) {
+    private fun renderPill(bounds: BubbleBounds, cx: Float, cy: Float, reason: String) {
         val pill = checkNotNull(expandedPill)
         val connection = idleHealth.takeIf { dismissedHealthNotice == null }
         if (!stateMachine.isExpanded && connection == null) {
-            windows.remove(pill)
+            windows.remove(pill, if (reason == "card_dismissed") reason else "card_closed")
             return
         }
         val ui = pill.context
@@ -1664,7 +1672,7 @@ class MuniaFloatingService : AccessibilityService() {
             View.MeasureSpec.makeMeasureSpec(bounds.screenHeight, View.MeasureSpec.AT_MOST),
         )
         val entering = !windows.contains(pill)
-        placePill(bounds, cx, cy, pill, touchable = stateMachine.isExpanded || settings)
+        placePill(bounds, cx, cy, pill, touchable = stateMachine.isExpanded || settings, reason)
         if (entering && ValueAnimator.areAnimatorsEnabled()) {
             pill.pivotX = if (dockedEdge == BubbleEdge.RIGHT) pill.measuredWidth.toFloat() else 0f
             pill.pivotY = pill.measuredHeight / 2f
@@ -1676,21 +1684,24 @@ class MuniaFloatingService : AccessibilityService() {
         }
     }
 
-    private fun placePill(bounds: BubbleBounds, cx: Float, cy: Float, pill: View, touchable: Boolean) {
+    private fun placePill(bounds: BubbleBounds, cx: Float, cy: Float, pill: View, touchable: Boolean, reason: String) {
         val gap = dp(11) + bubbleDiameter() / 2f
         val x = if (dockedEdge == BubbleEdge.RIGHT) cx - gap - pill.measuredWidth else cx + gap
         val bottom = keyboardAvoidance.bottomLimit?.let { minOf(bounds.usableBottom, it + dp(BUBBLE_KEYBOARD_MARGIN_DP)) }
             ?: bounds.usableBottom
         val y = (cy - pill.measuredHeight / 2).roundToInt()
             .coerceIn(bounds.safeTop, (bottom - pill.measuredHeight).coerceAtLeast(bounds.safeTop))
-        windows.place(pill, x.roundToInt(), y, pill.measuredWidth, pill.measuredHeight, "Munia bubble card", touchable)
+        windows.place(pill, x.roundToInt(), y, pill.measuredWidth, pill.measuredHeight, "card", reason, touchable)
     }
 
-    private fun placeBubble(bounds: BubbleBounds, dock: BubblePosition, bubble: View, scene: FloatingBubbleArtwork) {
+    private fun placeBubble(
+        bounds: BubbleBounds, dock: BubblePosition, bubble: View, scene: FloatingBubbleArtwork,
+        returning: Boolean, reason: String,
+    ) {
         scene.showAt(dockCenterX(bounds, dock.edge), dock.y + bounds.bubbleHeight / 2f,
-            voicePrefs.floatingBubbleSize, dock.edge, tucked, immediateY = true)
+            voicePrefs.floatingBubbleSize, dock.edge, tucked, immediate = returning, immediateY = true)
         windows.place(bubble, bubbleHitX(dock, tuckOffset(bounds)), dock.y, bounds.bubbleWidth, bounds.bubbleHeight,
-            "Munia bubble control", allowOffscreen = true)
+            "control", reason, allowOffscreen = true)
     }
 
     private fun tuckOffset(bounds: BubbleBounds): Int =
@@ -1762,16 +1773,17 @@ class MuniaFloatingService : AccessibilityService() {
         if (!stateMachine.hide(force = force) && !force) return
         hideHealth()
         main.removeCallbacks(noticeDismissRunnable)
+        if (!force && main.hasCallbacks(hideRunnable)) return
         noticeAction = NoticeAction.DISMISS
         if (force) {
-            detachOverlay()
+            detachOverlay("disabled")
             return
         }
-        clearOverlayControls()
-        artwork?.hide { windows.remove(artwork) }
+        clearOverlayControls("ui_hidden")
+        artwork?.hide { windows.remove(artwork, "ui_hidden") }
     }
 
-    private fun clearOverlayControls() {
+    private fun clearOverlayControls(reason: String) {
         main.removeCallbacks(verifyVisibleFocus)
         main.removeCallbacks(readKeyboardDock)
         main.removeCallbacks(recheckKeyboardDock)
@@ -1783,30 +1795,30 @@ class MuniaFloatingService : AccessibilityService() {
         dockDeferred = false
         main.removeCallbacks(tuckRunnable)
         main.removeCallbacks(completionRunnable)
-        tucked = false
         completion = false
         touching = false
         if (::touchTracker.isInitialized) touchTracker.cancel()
         copyPreviewLabel?.text = null
         copyPreviewLabel?.visibility = View.GONE
         if (::windows.isInitialized) {
-            windows.remove(compactBubble)
+            windows.remove(compactBubble, reason)
             expandedPill?.animate()?.cancel()
-            windows.remove(expandedPill)
+            windows.remove(expandedPill, reason)
         }
     }
 
-    private fun detachOverlay() {
+    private fun detachOverlay(reason: String) {
         hideHealth()
-        clearOverlayControls()
+        clearOverlayControls(reason)
         artwork?.dispose()
-        if (::windows.isInitialized) windows.remove(artwork)
+        if (::windows.isInitialized) windows.remove(artwork, reason)
     }
 
     private data class DockDisplay(val frame: Rect, val bounds: BubbleBounds, val orientation: Int)
 
     private fun readDockDisplay(): DockDisplay {
         val metrics = windowManager.currentWindowMetrics
+    private data class DockSnapshot(val display: DockDisplay, val base: BubblePosition, val position: BubblePosition)
         val screen = metrics.bounds
         val bars = metrics.windowInsets.getInsetsIgnoringVisibility(
             WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
@@ -1871,7 +1883,9 @@ class MuniaFloatingService : AccessibilityService() {
         // A window or inset event can arrive before getWindows() reflects it.
         val recheckDelay = delay ?: DOCK_RECHECK_MS.takeIf { recheck }
         if (recheckDelay != null) main.postDelayed(recheckKeyboardDock, recheckDelay)
-        val next = BubbleGeometry.avoidingKeyboard(base, bounds, keyboardAvoidance.bottomLimit)
+        val saved = lastDock?.takeIf { keyboard == BubbleKeyboard.Unknown && it.display == display && it.base == base }
+        val next = saved?.position ?: BubbleGeometry.avoidingKeyboard(base, bounds, keyboardAvoidance.bottomLimit)
+        lastDock = DockSnapshot(display, base, next)
         val changed = previous != display || dockPosition != next
         val keyboardState = when (keyboard) {
             is BubbleKeyboard.Bottom -> "bottom"
@@ -1908,8 +1922,11 @@ class MuniaFloatingService : AccessibilityService() {
         var lastX = 0f
         var lastY = 0f
         var dragBounds: BubbleBounds? = null
-        fun lift() {
-            artwork?.lift()
+        fun lift(bounds: BubbleBounds) {
+            artwork?.let { scene ->
+                placeArtwork(scene, bounds, checkNotNull(dockPosition).y + bounds.bubbleHeight / 2f, "drag")
+                scene.lift()
+            }
             compactBubble?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         }
         fun follow(position: Pair<Int, Int>, bounds: BubbleBounds) {
@@ -1920,7 +1937,7 @@ class MuniaFloatingService : AccessibilityService() {
             val bounds = dragBounds ?: return
             // A long pull can cross the distance before the flick window expires and then pause.
             touchTracker.onMove(lastX, lastY, SystemClock.uptimeMillis(), bounds)?.let {
-                lift()
+                lift(bounds)
                 follow(it, bounds)
             }
         }
@@ -1937,9 +1954,6 @@ class MuniaFloatingService : AccessibilityService() {
                     dragBounds = bounds
                     val dock = checkNotNull(dockPosition)
                     touching = true
-                    artwork?.let { placeArtwork(it, bounds, dock.y + bounds.bubbleHeight / 2f) }
-                    deferDock()
-                    artwork?.freezeDockX()
                     main.removeCallbacks(tuckRunnable)
                     val canDrag = initialState == FloatingBubbleState.IDLE && !openingOnDown
                     lastX = event.rawX
@@ -1963,9 +1977,9 @@ class MuniaFloatingService : AccessibilityService() {
                         val wasDragging = touchTracker.dragging
                         val moving = touchTracker.onMove(lastX, lastY, event.eventTime, bounds)
                         if (moving != null) {
-                            if (!wasDragging) lift()
+                            if (!wasDragging) lift(bounds)
                             follow(moving, bounds)
-                        } else {
+                        } else if (touchTracker.revealHints(event.rawX, event.rawY)) {
                             val direction = touchTracker.selection(event.rawX, event.rawY)
                             val selected = stateMachine.action(direction, voicePrefs.floatingBubbleTapMode, dockedEdge)
                             val pick = direction.takeIf { selected != null } ?: BubbleGestureOutcome.NONE
@@ -1977,7 +1991,7 @@ class MuniaFloatingService : AccessibilityService() {
                             val (dx, dy) = touchTracker.offset(event.rawX, event.rawY)
                             val idle = initialState == FloatingBubbleState.IDLE
                             artwork?.gesture(bubbleResistedOffset(dx, dy, resources.displayMetrics.density, dockedEdge, idle),
-                                touchTracker.revealHints(event.rawX, event.rawY), idle, selected, direction)
+                                showHints = true, idle, selected, direction)
                         }
                     }
                     true
@@ -1991,7 +2005,6 @@ class MuniaFloatingService : AccessibilityService() {
                     val releasePosition = touchTracker.dropPosition(event.rawX, event.rawY, checkNotNull(dragBounds))
                     val wasDragging = touchTracker.dragging
                     val gesture = touchTracker.onUp(event.rawX, event.rawY, event.eventTime)
-                    tucked = false
                     if (openingOnDown && (gesture == BubbleGestureOutcome.TAP ||
                             gesture == BubbleGestureOutcome.UP || gesture == BubbleGestureOutcome.DOWN)
                     ) {
@@ -2005,6 +2018,7 @@ class MuniaFloatingService : AccessibilityService() {
                             val (x, y) = releasePosition
                             saveDock(BubbleGeometry.snapToNearestEdge(x, y, display.bounds).edge, y, display)
                         }
+                            tucked = false
                         else -> dispatchGesture(gesture)
                     }
                     if (overlayAttached) renderOverlay()

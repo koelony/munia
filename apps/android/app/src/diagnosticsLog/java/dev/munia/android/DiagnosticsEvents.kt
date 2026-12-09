@@ -78,7 +78,10 @@ internal object DiagnosticsEvents {
         Bubble editor action (?:set_text|set_selection) accepted=@b
         Bubble activity requested cause=(?:microphone_permission|speech_setup)
         Bubble IME dock sample keyboard=(?:bottom|clear|unknown) layout_changed=@b
-        Bubble window (?:placement failed \(@e\)|(?:added|flags changed) touchable=@b focusable=false|remove requested touchable=@b)
+        Bubble window placement failed \(@e\)
+        Bubble window (?:added|remove requested) role=(?:artwork|card|control) reason=(?:editor_focused|ime_visible|ui_update|ui_hidden|card_reopened|card_dismissed|card_closed|voice_opening|drag|appearance|disabled|service_stop|screen_off|munia_ime|password|non_editor_window|no_active_window|no_editable_focus) touchable=@b(?: focusable=false)?
+        Bubble window flags changed role=(?:artwork|card|control) touchable=@b focusable=false
+        Bubble position animation axis=[xy] cause=(?:appear|idle_tuck|dock|hide|gesture_release) from_px=-?@n to_px=-?@n
         Bubble connection card (?:retry|dismissed|reopened)
         Bubble visibility show=@b reason=(?:screen_off|munia_ime|disabled|editor_focused|ime_visible|password|non_editor_window|no_active_window|no_editable_focus)
     """.trimIndent().lineSequence().map { template ->
