@@ -30,8 +30,7 @@ pose immediately. The recording capsule uses the dark palette with Slate and Red
 
 The [current rename plan](../plans/2026-12-09-rename-to-munia/index.md) lists the
 Mac profile and credential migrations, compatibility names, and the parts of
-the update and signing setup that must stay in place. The [earlier rename plan](../plans/2026-10-20-rename-oratype/index.md)
-records the historical releases and redirects. Coordinate website, routing and
+the update and signing setup that must stay in place. It also covers continuity for historical releases and redirects. Coordinate website, routing and
 signing changes with their respective maintainers.
 
 ## Provenance and sync
