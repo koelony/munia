@@ -25,7 +25,7 @@ pub struct WhisperCompatConfig {
     /// server known to refuse it: the built-in speech server (plan `language-model-suggestions`)
     /// answers only plain JSON, and Qwen3-ASR's own language tag gives the language anyway.
     pub verbose_json: bool,
-    /// Enable runtime guards specific to OraType's built-in `llama-server` (Qwen3-ASR) speech
+    /// Enable runtime guards specific to Munia's built-in `llama-server` (Qwen3-ASR) speech
     /// provider (`temperature=0`, duration-scaled `max_tokens`, duration-scaled request timeout
     /// `max(60, ceil(30 + 1.5 * dur_s))` s with no timeout retries in the tested range,
     /// prompt-echo filtering, and privacy-safe output-cap logging).
@@ -908,18 +908,18 @@ mod tests {
     /// is one, and a transcript that is only those words is dropped.
     #[tokio::test]
     async fn the_dictionary_goes_as_the_prompt_field() {
-        let (url, seen) = recording_server(r#"{"text":"Ask Sennett about OraType."}"#).await;
-        let text = transcribe_given(&url, &["OraType", "Sennett"]).await;
-        assert_eq!(text.as_deref(), Some("Ask Sennett about OraType."));
+        let (url, seen) = recording_server(r#"{"text":"Ask Sennett about Munia."}"#).await;
+        let text = transcribe_given(&url, &["Munia", "Sennett"]).await;
+        assert_eq!(text.as_deref(), Some("Ask Sennett about Munia."));
         let request = String::from_utf8_lossy(&seen.lock().unwrap()).to_string();
-        assert!(request.contains("name=\"prompt\"\r\n\r\nOraType, Sennett\r\n"));
+        assert!(request.contains("name=\"prompt\"\r\n\r\nMunia, Sennett\r\n"));
 
         transcribe_given(&url, &[]).await;
         let request = String::from_utf8_lossy(&seen.lock().unwrap()).to_string();
         assert!(!request.contains("name=\"prompt\""));
 
-        let (echo, _) = recording_server(r#"{"text":"OraType, Sennett."}"#).await;
-        assert_eq!(transcribe_given(&echo, &["OraType", "Sennett"]).await, None);
+        let (echo, _) = recording_server(r#"{"text":"Munia, Sennett."}"#).await;
+        assert_eq!(transcribe_given(&echo, &["Munia", "Sennett"]).await, None);
     }
 
     async fn transcribe_with(endpoint: &str, language: Option<&str>) -> WhisperCompatProvider {
@@ -1261,8 +1261,8 @@ mod tests {
 
         let (result, provider) = transcribe_with_prompt(
             true,
-            &["OraType", "鰂魚涌", "九龍"],
-            transcription("OraType, 鰂魚涌, Kowloon"),
+            &["Munia", "鰂魚涌", "九龍"],
+            transcription("Munia, 鰂魚涌, Kowloon"),
             Some(transcription("聽朝去九龍")),
             DEFAULT_REQUEST_TIMEOUT,
         )
@@ -1271,8 +1271,8 @@ mod tests {
         assert!(!provider.answered_as_qwen3_asr());
     }
 
-    const ECHO_DICTIONARY: &[&str] = &["OraType", "Sennett", "鰂魚涌", "太古坊"];
-    const TAGGED_ECHO: &str = "language Cantonese<asr_text>OraType, Sennett";
+    const ECHO_DICTIONARY: &[&str] = &["Munia", "Sennett", "鰂魚涌", "太古坊"];
+    const TAGGED_ECHO: &str = "language Cantonese<asr_text>Munia, Sennett";
 
     fn capped_transcription(text: &str) -> wiremock::ResponseTemplate {
         wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
@@ -1285,7 +1285,7 @@ mod tests {
     async fn builtin_llama_recovers_tagged_exact_and_truncated_echoes() {
         for first in [
             transcription(TAGGED_ECHO),
-            capped_transcription("language Cantonese<asr_text>OraType, Sennett, 鰂魚"),
+            capped_transcription("language Cantonese<asr_text>Munia, Sennett, 鰂魚"),
         ] {
             let (result, _) = transcribe_with_prompt(
                 true,
@@ -1302,8 +1302,8 @@ mod tests {
     #[tokio::test]
     async fn builtin_llama_drops_echo_and_empty_text_after_one_retry() {
         for retry in [
-            transcription("OraType, Sennett"),
-            capped_transcription("language Cantonese<asr_text>OraType, Sennett, 鰂魚"),
+            transcription("Munia, Sennett"),
+            capped_transcription("language Cantonese<asr_text>Munia, Sennett, 鰂魚"),
             transcription(""),
         ] {
             let (result, _) = transcribe_with_prompt(
@@ -1366,20 +1366,17 @@ mod tests {
                 Some("聽日見"),
             ),
             (
-                capped_transcription("language Cantonese<asr_text>我陣間用 OraType 去鰂魚涌開會。"),
-                Some("我陣間用 OraType 去鰂魚涌開會。"),
+                capped_transcription("language Cantonese<asr_text>我陣間用 Munia 去鰂魚涌開會。"),
+                Some("我陣間用 Munia 去鰂魚涌開會。"),
             ),
             (
                 wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                    "text": "language Cantonese<asr_text>OraType, Sennett, 鰂魚",
+                    "text": "language Cantonese<asr_text>Munia, Sennett, 鰂魚",
                     "finish_reason": "stop",
                 })),
-                Some("OraType, Sennett, 鰂魚"),
+                Some("Munia, Sennett, 鰂魚"),
             ),
-            (
-                transcription("language None<asr_text>OraType, Sennett"),
-                None,
-            ),
+            (transcription("language None<asr_text>Munia, Sennett"), None),
         ] {
             let (result, _) = transcribe_with_prompt(
                 true,
@@ -1411,14 +1408,14 @@ mod tests {
             (
                 false,
                 ECHO_DICTIONARY,
-                transcription("OraType, Sennett"),
+                transcription("Munia, Sennett"),
                 None,
             ),
             (
                 false,
                 ECHO_DICTIONARY,
-                capped_transcription("language Cantonese<asr_text>OraType, Sennett, 鰂魚"),
-                Some("OraType, Sennett, 鰂魚"),
+                capped_transcription("language Cantonese<asr_text>Munia, Sennett, 鰂魚"),
+                Some("Munia, Sennett, 鰂魚"),
             ),
         ] {
             let (result, _) = transcribe_with_prompt(

@@ -3,7 +3,7 @@ use std::io::{self, BufRead};
 use std::path::Path;
 use std::time::Instant;
 
-use oratype_lib::stt::builtin::engine;
+use munia_lib::stt::builtin::engine;
 use serde_json::{json, Value};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

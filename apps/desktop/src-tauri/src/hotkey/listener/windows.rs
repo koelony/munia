@@ -117,7 +117,7 @@ fn reconcile_prefixes(
 }
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(3);
-const ACCEPT_SYNTHETIC_EVENTS_ENV: &str = "ORATYPE_ACCEPT_SYNTHETIC_HOTKEY_EVENTS";
+const ACCEPT_SYNTHETIC_EVENTS_ENV: &str = "MUNIA_ACCEPT_SYNTHETIC_HOTKEY_EVENTS";
 
 const WM_KEYDOWN: usize = 0x0100;
 const WM_KEYUP: usize = 0x0101;

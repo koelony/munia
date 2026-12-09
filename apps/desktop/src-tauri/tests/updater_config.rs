@@ -25,3 +25,33 @@ fn release_bundle_produces_signed_artifacts_for_the_configured_https_feed() {
     assert_eq!(packet.len(), 42); // algorithm, key id, and Ed25519 public key
     assert_eq!(&packet[..2], b"Ed");
 }
+
+#[test]
+fn desktop_identities_and_windows_bundle_metadata_use_the_munia_brand() {
+    let base: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+    let dev: Value = serde_json::from_str(include_str!("../tauri.dev-build.conf.json")).unwrap();
+    let windows: Value = serde_json::from_str(include_str!("../tauri.windows.conf.json")).unwrap();
+    let release: Value = serde_json::from_str(include_str!("../tauri.release.conf.json")).unwrap();
+    let installer: Value = serde_json::from_str(include_str!("../tauri.bundle.conf.json")).unwrap();
+    assert_eq!(base["productName"], "Munia");
+    assert_eq!(dev["productName"], "Munia Dev");
+    assert_eq!(base["identifier"], "dev.koelony.munia");
+    assert_eq!(dev["identifier"], "dev.koelony.munia.dev");
+    assert_eq!(windows["identifier"], base["identifier"]);
+    for config in [base.clone(), dev.clone(), windows.clone()] {
+        assert_eq!(config["mainBinaryName"], "munia");
+    }
+    for overlay in [dev, windows, release, installer] {
+        for (field, expected) in [
+            ("publisher", "Koelony"),
+            ("copyright", "Copyright © Koelony"),
+        ] {
+            assert_eq!(
+                overlay["bundle"]
+                    .get(field)
+                    .unwrap_or(&base["bundle"][field]),
+                expected
+            );
+        }
+    }
+}

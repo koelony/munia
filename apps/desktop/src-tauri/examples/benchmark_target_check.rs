@@ -4,7 +4,7 @@
 //!     cargo run --release --example benchmark_target_check -- [samples]
 use std::time::Instant;
 
-use oratype_lib::app_detector::cache::TargetCheckBenchmark;
+use munia_lib::app_detector::cache::TargetCheckBenchmark;
 use serde_json::json;
 
 fn main() {

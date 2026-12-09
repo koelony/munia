@@ -1,5 +1,5 @@
 [package]
-name = "oratype"
+name = "munia"
 version = "1.3.1"
 description = "AI-powered speech-to-text and text polishing desktop app"
 authors = ["Sennett Lau"]
@@ -8,7 +8,7 @@ edition = "2021"
 rust-version = "1.85"
 
 [lib]
-name = "oratype_lib"
+name = "munia_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [[bench]]
@@ -116,6 +116,9 @@ libc = "0.2"
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3.6.3", default-features = false, features = ["linux-native-sync-persistent", "crypto-rust"] }
 libloading = "0.8"
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+security-framework = "3.7.0"
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 libc = "0.2"

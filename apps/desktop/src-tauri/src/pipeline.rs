@@ -492,7 +492,7 @@ async fn take_text_before_cursor(
 /// One polish request per language with its own slot; with one slot, for the first language the
 /// router can recognise, or the plain instructions (no language part) when it can recognise none,
 /// which is what every dictation then gets. Each is built like a plain dictation in an app
-/// OraType does not know, asking for one token.
+/// Munia does not know, asking for one token.
 /// The app's own part comes near the end of the instructions, where the server keeps a
 /// checkpoint, so a dictation in any app still finds the rest read.
 pub(crate) fn warm_up_requests(
@@ -2910,7 +2910,7 @@ impl PipelineHandle {
         self.set_state(PipelineState::Polishing);
         let llm_start = std::time::Instant::now();
 
-        // Plan `ai-polish-setup`: for the Built-in preset this starts OraType's own server when
+        // Plan `ai-polish-setup`: for the Built-in preset this starts Munia's own server when
         // needed.
         *self
             .last_ai_preset_id
@@ -5259,7 +5259,7 @@ mod tests {
         let (mut config, store) = config_with_cantonese_preset();
         config.your_languages = Some(vec!["zh-Hant-HK".to_string(), "en".to_string()]);
         with_hint(&mut config, "en", "meeting");
-        let words = vec!["OraType".to_string()];
+        let words = vec!["Munia".to_string()];
         let requests = warm_up_requests(&config, Some(&store), &words, &[]);
         assert_eq!(requests.len(), 2);
         for (index, (slot, request)) in requests.iter().enumerate() {

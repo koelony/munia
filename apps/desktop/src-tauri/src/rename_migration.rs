@@ -1,230 +1,349 @@
-//! Plan `rename-oratype`: Typelite became OraType in 1.2.0, bundle identifier included
-//! (`dev.typelite.mac` -> `dev.oratype.mac`), and OraType later became Munia. macOS keys an app's
-//! folders and login item by its identifier and name, so on the first launch after an update
-//! this moves legacy data across and cleans up stale login items before anything reads them:
-//!
-//! - `~/Library/Application Support/<old id>` -> `<new id>`: settings, the database (renamed
-//!   `oratype.db`) and the downloaded models. A move on the same disk, so gigabytes of models
-//!   take no time.
-//! - `~/Library/WebKit/<old id>` -> `<new id>`: the windows' local storage.
-//! - The installed bundle path stays valid during an in-place update. Munia's name and
-//!   icon come from the new bundle metadata. New downloads use Munia.app.
-//! - Legacy LaunchAgents are removed only after Munia reconciles the saved login preference.
-//!
-//! API keys move on first use (`credentials.rs`). macOS permissions (Accessibility, Microphone,
-//! Automation) belong to the identifier and cannot be moved: they are granted again once from
-//! Typelite. Everything here is a no-op when there is nothing to move, so it runs on every launch.
+//! Plan `rename-to-munia`: carry the profile forward before its stores are opened.
+//! The bundle path stays valid for in-place updates. Keys are copied on demand by
+//! the credential vault, and macOS grants are tied to the new bundle identifier.
 
-#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+use std::{
+    fs,
+    io::{self, ErrorKind},
+    path::Path,
+};
 
-use std::path::Path;
+#[cfg(any(target_os = "macos", test))]
+const MUNIA_ID: &str = "dev.koelony.munia";
+pub(crate) const DATABASE: &str = "munia.db";
 
-#[cfg(not(feature = "dev-build"))]
-mod names {
-    pub const OLD_ID: &str = "dev.typelite.mac";
-    pub const NEW_ID: &str = "dev.oratype.mac";
-    pub const LEGACY_NAMES: [&str; 2] = ["Typelite", "OraType"];
+fn exists(path: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
 }
-#[cfg(feature = "dev-build")]
-mod names {
-    pub const OLD_ID: &str = "dev.typelite.mac.dev";
-    pub const NEW_ID: &str = "dev.oratype.mac.dev";
-    pub const LEGACY_NAMES: [&str; 2] = ["Typelite Dev", "OraType Dev"];
+
+/// Within a flavor, an immediate predecessor takes priority over an older install.
+#[cfg(any(target_os = "macos", test))]
+fn profile_suffix(identifier: &str) -> Option<&str> {
+    let suffix = identifier.strip_prefix(MUNIA_ID)?;
+    (matches!(suffix, "" | ".dev" | ".relay-dev")
+        || (suffix.starts_with(".relay-dev.") || suffix.starts_with(".dev."))
+            && suffix
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')))
+    .then_some(suffix)
 }
-use names::{LEGACY_NAMES, NEW_ID, OLD_ID};
 
-/// The database Typelite kept in its data folder, and its SQLite side files.
-const OLD_DATABASE: &str = "typelite.db";
-const NEW_DATABASE: &str = "oratype.db";
-const DATABASE_SIDE_FILES: [&str; 3] = ["", "-wal", "-shm"];
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn log_folder(identifier: &str) -> &str {
+    match profile_suffix(identifier) {
+        Some("") => "Munia",
+        Some(".dev") => "Munia Dev",
+        Some(".relay-dev") => "Munia Dev Relay",
+        _ => identifier,
+    }
+}
 
-/// Moves legacy data before the app reads its settings (macOS only).
-pub fn run() {
-    #[cfg(target_os = "macos")]
+#[cfg(target_os = "macos")]
+pub(crate) fn run(identifier: &str) -> io::Result<()> {
     if let Some(home) = std::env::var_os("HOME") {
-        move_folders(Path::new(&home));
+        move_folders(Path::new(&home), identifier)?;
     }
+    Ok(())
 }
 
-/// Moves Typelite's folders to `NEW_ID` under `home`.
-fn move_folders(home: &Path) {
+#[cfg(any(target_os = "macos", test))]
+fn move_folders(home: &Path, identifier: &str) -> io::Result<()> {
+    let Some(suffix) = profile_suffix(identifier) else {
+        return Ok(());
+    };
     let library = home.join("Library");
-    for parent in ["Application Support", "WebKit"] {
+    for parent in ["Application Support", "WebKit", "HTTPStorages"] {
         let parent = library.join(parent);
-        move_folder(&parent.join(OLD_ID), &parent.join(NEW_ID));
+        let destination = parent.join(identifier);
+        if !exists(&destination)? {
+            for old_id in ["dev.oratype.mac", "dev.typelite.mac"] {
+                let source = parent.join(format!("{old_id}{suffix}"));
+                if exists(&source)? {
+                    fs::rename(source, &destination)?;
+                    break;
+                }
+            }
+        }
     }
-    rename_database(&library.join("Application Support").join(NEW_ID));
+    Ok(())
 }
 
-fn legacy_login_items(home: &Path) -> impl Iterator<Item = std::path::PathBuf> + '_ {
-    LEGACY_NAMES.iter().map(move |name| {
+/// Move old logs before opening the new log. Keep older directories when the
+/// destination already exists, including any logs from an earlier migration.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn move_logs(home: &Path, identifier: &str) -> io::Result<()> {
+    let old_names: &[&str] = match profile_suffix(identifier) {
+        Some("") => &["OraType", "Typelite"],
+        Some(".dev") => &["OraType Dev", "Typelite Dev"],
+        Some(".relay-dev") => &["OraType Dev Relay"],
+        Some(_) => &[],
+        None => return Ok(()),
+    };
+    let logs = home.join("Library/Logs");
+    let destination = logs.join(log_folder(identifier));
+    if !exists(&destination)? {
+        for old in old_names {
+            let source = logs.join(old);
+            if exists(&source)? {
+                fs::rename(source, &destination)?;
+                break;
+            }
+        }
+    }
+    for suffix in ["", ".1"] {
+        let target = destination.join(format!("munia.log{suffix}"));
+        if !exists(&target)? {
+            for former in ["oratype.log", "typelite.log"] {
+                let source = destination.join(format!("{former}{suffix}"));
+                if exists(&source)? {
+                    fs::rename(source, &target)?;
+                    break;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+// Apply the current launch preference before deleting the corresponding old
+// plists. Keep release, developer and Relay login items independent.
+#[cfg(any(target_os = "macos", test))]
+fn legacy_login_items<'a>(
+    home: &'a Path,
+    identifier: &str,
+) -> impl Iterator<Item = std::path::PathBuf> + 'a {
+    let names: &[&str] = match identifier {
+        MUNIA_ID => &["OraType", "Typelite"],
+        "dev.koelony.munia.dev" => &["OraType Dev", "Typelite Dev"],
+        "dev.koelony.munia.relay-dev" => &["OraType Dev Relay"],
+        _ => &[],
+    };
+    names.iter().map(move |name| {
         home.join("Library/LaunchAgents")
             .join(format!("{name}.plist"))
     })
 }
 
-/// Keeps a former login item available when registering its replacement fails.
-pub(crate) fn has_legacy_login_item(home: &Path) -> bool {
-    legacy_login_items(home).any(|agent| agent.is_file())
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn has_legacy_login_item(home: &Path, identifier: &str) -> bool {
+    legacy_login_items(home, identifier).any(|agent| agent.is_file())
 }
 
-/// Retires the old items after the current login preference has been applied.
-pub(crate) fn remove_legacy_login_items(home: &Path) {
-    for agent in legacy_login_items(home) {
-        match std::fs::remove_file(&agent) {
-            Ok(()) => tracing::info!("Rename: removed login item {}", agent.display()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => tracing::warn!(
-                "Rename: could not remove login item {}: {error}",
-                agent.display()
-            ),
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn remove_legacy_login_items(home: &Path, identifier: &str) {
+    for agent in legacy_login_items(home, identifier) {
+        match fs::remove_file(agent) {
+            Ok(()) => tracing::info!("Rename: removed a legacy login item"),
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => tracing::warn!("Rename: could not remove a legacy login item: {error}"),
         }
     }
 }
 
-/// Moves `from` to `to` when only `from` exists. When both exist the current data folder has
-/// run before, so it wins and Typelite's is left alone.
-fn move_folder(from: &Path, to: &Path) {
-    if !from.is_dir() {
-        return;
+/// Rename the SQLite files before opening the database. Commit the move by
+/// renaming the main file last, so another launch resumes after an interruption.
+pub(crate) fn move_database(dir: &Path) -> io::Result<()> {
+    let destination = dir.join(DATABASE);
+    if exists(&destination)? {
+        return Ok(());
     }
-    if to.exists() {
-        tracing::info!(
-            "Rename: {} and {} both exist; keeping existing folder",
-            from.display(),
-            to.display()
-        );
-        return;
-    }
-    match std::fs::rename(from, to) {
-        Ok(()) => tracing::info!("Rename: moved {} to {}", from.display(), to.display()),
-        Err(error) => tracing::warn!("Rename: could not move {}: {error}", from.display()),
-    }
-}
-
-/// Renames `typelite.db` (and its `-wal` / `-shm` files) to `oratype.db` in `dir`, unless
-/// `oratype.db` already exists.
-fn rename_database(dir: &Path) {
-    if !dir.join(OLD_DATABASE).exists() || dir.join(NEW_DATABASE).exists() {
-        return;
-    }
-    for suffix in DATABASE_SIDE_FILES {
-        let from = dir.join(format!("{OLD_DATABASE}{suffix}"));
-        if from.exists() {
-            if let Err(error) = std::fs::rename(&from, dir.join(format!("{NEW_DATABASE}{suffix}")))
-            {
-                tracing::warn!("Rename: could not rename {}: {error}", from.display());
+    for former in ["oratype.db", "typelite.db"] {
+        let source = dir.join(former);
+        if !exists(&source)? {
+            continue;
+        }
+        for suffix in ["-journal", "-wal", "-shm"] {
+            let side = dir.join(format!("{former}{suffix}"));
+            if exists(&side)? {
+                let target = dir.join(format!("{DATABASE}{suffix}"));
+                if exists(&target)? {
+                    return Err(io::Error::new(
+                        ErrorKind::AlreadyExists,
+                        "Both old and new Munia database side files exist",
+                    ));
+                }
+                fs::rename(side, target)?;
             }
         }
+        return fs::rename(source, destination);
     }
-    tracing::info!("Rename: renamed the database to {NEW_DATABASE}");
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
-    fn temp_home(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("munia-rename-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    fn write(path: &Path, text: &str) {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
+    fn write(path: &Path, bytes: &str) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, bytes).unwrap();
     }
 
     #[test]
-    fn typelites_folders_move_across_with_the_database_renamed() {
-        let home = temp_home("move");
-        let old = home.join("Library/Application Support").join(OLD_ID);
-        write(&old.join("settings.json"), "{}");
-        write(&old.join("models/ggml-base-q5_1.bin"), "model");
-        write(&old.join(OLD_DATABASE), "db");
-        write(&old.join(format!("{OLD_DATABASE}-wal")), "wal");
-        write(&home.join("Library/WebKit").join(OLD_ID).join("data"), "x");
-        let legacy_agents: Vec<PathBuf> = LEGACY_NAMES
-            .iter()
-            .map(|name| {
-                let path = home
-                    .join("Library/LaunchAgents")
-                    .join(format!("{name}.plist"));
-                write(&path, "plist");
-                path
-            })
-            .collect();
+    fn former_profiles_move_once_with_settings_models_web_storage_and_logs() {
+        for (id, service, database) in [
+            ("dev.oratype.mac", "OraType", "oratype.db"),
+            ("dev.typelite.mac", "Typelite", "typelite.db"),
+        ] {
+            let home = tempfile::tempdir().unwrap();
+            let library = home.path().join("Library");
+            let support = library.join("Application Support");
+            let old = support.join(id);
+            write(&old.join("settings.json"), "settings");
+            write(&old.join("models/example.bin"), "model");
+            write(&old.join(database), "db");
+            write(&old.join(format!("{database}-wal")), "wal");
+            write(&old.join(format!("{database}-shm")), "shm");
+            write(&library.join("WebKit").join(id).join("data"), "web");
+            write(
+                &library.join("Logs").join(service).join("oratype.log"),
+                "log",
+            );
 
-        move_folders(&home);
+            let new = support.join(MUNIA_ID);
+            for _ in 0..2 {
+                move_folders(home.path(), MUNIA_ID).unwrap();
+                move_logs(home.path(), MUNIA_ID).unwrap();
+                move_database(&new).unwrap();
+            }
+            assert!(!old.exists());
+            for (path, expected) in [
+                (new.join("settings.json"), "settings"),
+                (new.join("models/example.bin"), "model"),
+                (new.join(DATABASE), "db"),
+                (new.join(format!("{DATABASE}-wal")), "wal"),
+                (new.join(format!("{DATABASE}-shm")), "shm"),
+                (library.join("WebKit").join(MUNIA_ID).join("data"), "web"),
+                (library.join("Logs/Munia/munia.log"), "log"),
+            ] {
+                assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+            }
+        }
+    }
 
-        let new = home.join("Library/Application Support").join(NEW_ID);
+    #[test]
+    fn the_current_profile_wins_and_relay_previews_keep_their_suffix() {
+        let home = tempfile::tempdir().unwrap();
+        let support = home.path().join("Library/Application Support");
+        for (id, text) in [
+            ("dev.typelite.mac", "older"),
+            ("dev.oratype.mac", "previous"),
+            ("dev.oratype.mac.relay-dev.preview", "preview"),
+        ] {
+            write(&support.join(id).join("settings.json"), text);
+        }
+        move_folders(home.path(), MUNIA_ID).unwrap();
+        assert_eq!(
+            fs::read_to_string(support.join(MUNIA_ID).join("settings.json")).unwrap(),
+            "previous"
+        );
+        write(
+            &support.join("dev.oratype.mac").join("settings.json"),
+            "other",
+        );
+        move_folders(home.path(), MUNIA_ID).unwrap();
+        assert_eq!(
+            fs::read_to_string(support.join(MUNIA_ID).join("settings.json")).unwrap(),
+            "previous"
+        );
+        assert!(support.join("dev.typelite.mac").exists());
+        assert!(support.join("dev.oratype.mac").exists());
+
+        let preview = "dev.koelony.munia.relay-dev.preview";
+        move_folders(home.path(), preview).unwrap();
+        assert_eq!(
+            fs::read_to_string(support.join(preview).join("settings.json")).unwrap(),
+            "preview"
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "requires an explicitly isolated HOME"]
+    fn first_launch_migrates_real_sqlite_and_web_storage_in_an_isolated_home() -> anyhow::Result<()>
+    {
+        let home = std::path::PathBuf::from(
+            std::env::var_os("HOME").ok_or_else(|| anyhow::anyhow!("isolated HOME required"))?,
+        );
+        anyhow::ensure!(
+            home.join(".munia-migration-test").is_file(),
+            "isolated HOME required"
+        );
+        let library = home.join("Library");
+        let support = library.join("Application Support");
+        let old = support.join("dev.oratype.mac");
+        fs::create_dir_all(&old)?;
+        {
+            let db = rusqlite::Connection::open(old.join("oratype.db"))?;
+            db.execute_batch(
+                "CREATE TABLE dictionary (word TEXT); INSERT INTO dictionary VALUES ('fixture');",
+            )?;
+        }
+        write(&old.join("settings.json"), r#"{"fixture":true}"#);
+        write(&old.join("models/model.bin"), "test model");
+        write(
+            &library.join("WebKit/dev.oratype.mac/storage"),
+            "test web storage",
+        );
+        write(&library.join("Logs/OraType/oratype.log"), "test log");
+        for _ in 0..2 {
+            run(MUNIA_ID)?;
+            move_logs(&home, MUNIA_ID)?;
+            move_database(&support.join(MUNIA_ID))?;
+        }
+        let current = support.join(MUNIA_ID);
+        let db = rusqlite::Connection::open(current.join(DATABASE))?;
+        let word: String = db.query_row("SELECT word FROM dictionary", [], |row| row.get(0))?;
+        assert_eq!(word, "fixture");
         assert!(!old.exists());
         assert_eq!(
-            std::fs::read_to_string(new.join("settings.json")).unwrap(),
-            "{}"
+            fs::read_to_string(current.join("settings.json"))?,
+            r#"{"fixture":true}"#
         );
-        assert!(new.join("models/ggml-base-q5_1.bin").exists());
         assert_eq!(
-            std::fs::read_to_string(new.join(NEW_DATABASE)).unwrap(),
-            "db"
+            fs::read_to_string(current.join("models/model.bin"))?,
+            "test model"
         );
-        assert!(new.join(format!("{NEW_DATABASE}-wal")).exists());
-        assert!(!new.join(OLD_DATABASE).exists());
-        assert!(home
-            .join("Library/WebKit")
-            .join(NEW_ID)
-            .join("data")
-            .exists());
-        for agent in &legacy_agents {
-            assert!(agent.exists());
-        }
-        // A second run has nothing to do.
-        move_folders(&home);
-        assert!(new.join(NEW_DATABASE).exists());
-        let _ = std::fs::remove_dir_all(&home);
+        assert_eq!(
+            fs::read_to_string(library.join("WebKit/dev.koelony.munia/storage"))?,
+            "test web storage"
+        );
+        assert_eq!(
+            fs::read_to_string(library.join("Logs/Munia/munia.log"))?,
+            "test log"
+        );
+        Ok(())
     }
 
     #[test]
-    fn stale_typelite_and_oratype_login_items_are_removed_while_munia_stays() {
-        let home = temp_home("login");
-        let agents_dir = home.join("Library/LaunchAgents");
-        let legacy_agents: Vec<PathBuf> = LEGACY_NAMES
-            .iter()
-            .map(|name| {
-                let path = agents_dir.join(format!("{name}.plist"));
-                write(&path, "legacy");
-                path
-            })
-            .collect();
-        let munia_agent = agents_dir.join(format!("{}.plist", crate::APP_NAME));
-        write(&munia_agent, "munia");
-
-        assert!(has_legacy_login_item(&home));
-        remove_legacy_login_items(&home);
-        assert!(!has_legacy_login_item(&home));
-
-        for agent in &legacy_agents {
-            assert!(!agent.exists());
-        }
-        assert!(munia_agent.exists());
-        assert_eq!(std::fs::read_to_string(&munia_agent).unwrap(), "munia");
-        let _ = std::fs::remove_dir_all(&home);
+    fn a_database_move_resumes_without_losing_a_moved_wal() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        write(&dir.join("oratype.db"), "db");
+        write(&dir.join("munia.db-wal"), "previously moved");
+        move_database(dir).unwrap();
+        assert_eq!(fs::read_to_string(dir.join(DATABASE)).unwrap(), "db");
+        assert_eq!(
+            fs::read_to_string(dir.join("munia.db-wal")).unwrap(),
+            "previously moved"
+        );
     }
 
     #[test]
-    fn an_existing_oratype_folder_wins() {
-        let home = temp_home("both");
-        let support = home.join("Library/Application Support");
-        write(&support.join(OLD_ID).join("settings.json"), "old");
-        write(&support.join(NEW_ID).join("settings.json"), "new");
-        move_folders(&home);
-        assert_eq!(
-            std::fs::read_to_string(support.join(NEW_ID).join("settings.json")).unwrap(),
-            "new"
-        );
-        assert!(support.join(OLD_ID).exists());
-        let _ = std::fs::remove_dir_all(&home);
+    fn legacy_login_cleanup_is_scoped_to_its_flavor() {
+        let home = tempfile::tempdir().unwrap();
+        let agents = home.path().join("Library/LaunchAgents");
+        for name in ["Typelite", "OraType", "OraType Dev", "Munia"] {
+            write(&agents.join(format!("{name}.plist")), "agent");
+        }
+        assert!(has_legacy_login_item(home.path(), MUNIA_ID));
+        remove_legacy_login_items(home.path(), MUNIA_ID);
+        assert!(!has_legacy_login_item(home.path(), MUNIA_ID));
+        assert!(agents.join("OraType Dev.plist").exists());
+        assert!(agents.join("Munia.plist").exists());
     }
 }

@@ -1,4 +1,4 @@
-//! Plan `ai-polish-setup`: Built-in AI. OraType runs llama.cpp's `llama-server` as a separate
+//! Plan `ai-polish-setup`: Built-in AI. Munia runs llama.cpp's `llama-server` as a separate
 //! program on this Mac and sends it the same OpenAI-compatible chat requests as any other AI
 //! preset.
 //!
@@ -10,9 +10,9 @@
 //!   random API key (passed in the environment, not on the command line), so other programs
 //!   and web pages cannot use it.
 //! - [`ServerManager::ensure`] starts it on demand and waits for `/health`; a server that died
-//!   is started again on the next request. It is stopped when OraType quits, when another AI
+//!   is started again on the next request. It is stopped when Munia quits, when another AI
 //!   engine is picked, and when its model is deleted.
-//! - Its log goes to the OraType log filtered to errors, load and timing lines (see
+//! - Its log goes to the Munia log filtered to errors, load and timing lines (see
 //!   [`log_level_for`]); llama-server never prints the prompt or the answer at its default
 //!   verbosity.
 //! - Plan `warm-builtin-ai`: with "Fast language switching" on, it gets one request slot per
@@ -37,7 +37,7 @@ use crate::storage::{AiPreset, AppConfig};
 use super::language_library::store::LibraryStore;
 use super::LlmConfig;
 
-/// The program's name inside `OraType.app/Contents/MacOS/`.
+/// The program's name inside `Munia.app/Contents/MacOS/`.
 pub const SERVER_BINARY_NAME: &str = "llama-server";
 /// Context size in tokens. The prompt and the answer share it: the polish prompt with a language
 /// preset is about 3,300 tokens, so 4096 left too little room and cut long answers short
@@ -388,7 +388,7 @@ impl ServerManager {
     }
 
     /// Sets the models folder and the file that remembers the server's process id. A server
-    /// left running by a OraType that crashed is stopped here.
+    /// left running by a Munia that crashed is stopped here.
     pub fn set_paths(&self, models_dir: PathBuf, pid_file: PathBuf) {
         stop_stale_server(&pid_file);
         // The speech child can start with an app-data working directory for its template.
@@ -700,7 +700,7 @@ fn is_llama_env_var(name: &str) -> bool {
     name.len() >= 6 && name[..6].eq_ignore_ascii_case("LLAMA_")
 }
 
-/// Stops a `llama-server` a crashed OraType left behind (its id is in `pid_file`). Only a
+/// Stops a `llama-server` a crashed Munia left behind (its id is in `pid_file`). Only a
 /// process that really is `llama-server` is stopped.
 fn stop_stale_server(pid_file: &Path) {
     let Ok(text) = std::fs::read_to_string(pid_file) else {
@@ -768,7 +768,7 @@ fn stop_stale_server(pid_file: &Path) {
     }
 }
 
-/// Which level a line of llama-server's log gets in the OraType log, or `None` to drop it.
+/// Which level a line of llama-server's log gets in the Munia log, or `None` to drop it.
 /// Lines look like `0.02.681.426 I srv  llama_server: model loaded`; the letter is the level.
 /// Errors, the load and listen lines and each request's timings are kept: prompt tokens read and
 /// how fast ("prompt eval time"), tokens written and how fast ("eval time"), the total, and the
@@ -799,17 +799,17 @@ pub fn log_level_for(line: &str) -> Option<tracing::Level> {
 
 /// Where the `llama-server` program is: next to the main executable (the app bundle's
 /// `Contents/MacOS/`, where Tauri puts external binaries), or with the target triple in its
-/// name. `ORATYPE_LLAMA_SERVER` overrides it; debug builds also look in
+/// name. `MUNIA_LLAMA_SERVER` overrides it; debug builds also look in
 /// the project’s sidecar staging directory.
 pub fn find_server_binary() -> Option<PathBuf> {
-    if let Ok(path) = std::env::var("ORATYPE_LLAMA_SERVER") {
+    if let Ok(path) = std::env::var("MUNIA_LLAMA_SERVER") {
         let path = PathBuf::from(path);
         return path.is_file().then_some(path);
     }
     let exe_name = format!("{SERVER_BINARY_NAME}{}", std::env::consts::EXE_SUFFIX);
     let triple_name = format!(
         "{SERVER_BINARY_NAME}-{}{}",
-        env!("ORATYPE_TARGET_TRIPLE"),
+        env!("MUNIA_TARGET_TRIPLE"),
         std::env::consts::EXE_SUFFIX
     );
     let mut candidates = Vec::new();
@@ -1127,7 +1127,7 @@ impl Launcher for ProcessLauncher {
     }
 }
 
-/// Copies the kept lines of the server's output into the OraType log (on its own thread).
+/// Copies the kept lines of the server's output into the Munia log (on its own thread).
 fn forward_log(stream: impl std::io::Read + Send + 'static, last_error: Arc<Mutex<String>>) {
     std::thread::spawn(move || {
         for line in std::io::BufReader::new(stream).lines() {
@@ -1455,7 +1455,7 @@ mod tests {
         exit_after: Option<usize>,
     ) -> Setup {
         let dir = std::env::temp_dir().join(format!(
-            "oratype-llama-{name}-{}-{}",
+            "munia-llama-{name}-{}-{}",
             std::process::id(),
             crate::storage::now_unix_ms()
         ));
@@ -2014,10 +2014,10 @@ mod tests {
         for expected in [
             "llama-server",
             "llama-server.exe",
-            r"C:\OraType\llama-server.exe",
-            r"C:\OraType\LLAMA-SERVER.EXE",
-            r"C:\OraType\llama-server-x86_64-pc-windows-gnu.exe",
-            "/Applications/OraType.app/Contents/MacOS/llama-server",
+            r"C:\Munia\llama-server.exe",
+            r"C:\Munia\LLAMA-SERVER.EXE",
+            r"C:\Munia\llama-server-x86_64-pc-windows-gnu.exe",
+            "/Applications/Munia.app/Contents/MacOS/llama-server",
             "llama-server-aarch64-apple-darwin",
             "llama-server-x8",
         ] {
@@ -2027,7 +2027,7 @@ mod tests {
             "",
             "svchost.exe",
             r"C:\Windows\System32\svchost.exe",
-            r"C:\OraType\oratype.exe",
+            r"C:\Munia\munia.exe",
             r"C:\Tools\ollama-server.exe",
             "not-llama-server.exe",
             "llama-server_other.exe",
