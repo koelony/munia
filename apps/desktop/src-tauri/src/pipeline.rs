@@ -2011,6 +2011,7 @@ impl PipelineHandle {
                 .unwrap_or_else(|e| e.into_inner())
                 .clone()
                 .unwrap_or_default(),
+            ..SttConfig::default()
         };
 
         // Plan `speed-board`: the provider notes when its upload starts and ends, for the Speed

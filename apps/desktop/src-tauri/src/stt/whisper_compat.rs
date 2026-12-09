@@ -4,9 +4,7 @@ use async_trait::async_trait;
 
 use crate::error::AppError;
 
-use super::silence::{
-    accept_transcript_given_with_prefix_echo, log_decision, NoSpeechGuard, VoiceActivity,
-};
+use super::silence::{accept_transcript_given_with_prefix_echo, log_decision, NoSpeechGuard};
 use super::transcript::{
     collapse_repetitions, is_no_speech_language_tag, normalize_transcript, split_language_tag,
     QWEN3_ASR_REPETITION_THRESHOLD,
@@ -294,8 +292,8 @@ impl SttProvider for WhisperCompatProvider {
         if let Some(probe) = &self.upload_probe {
             probe.note_audio(self.audio_buffer.len(), config.sample_rate);
         }
-        let activity = VoiceActivity::measure(&self.audio_buffer, config.sample_rate);
-        if !activity.has_speech() {
+        let activity = config.voice_activity(&self.audio_buffer);
+        if !activity.has_speech_with_profile(config.speech_profile) {
             log_decision(
                 &self.provider_config.provider_name,
                 &activity,
@@ -1917,7 +1915,7 @@ mod tests {
         let mut audio = vec![0u8; 9_600];
         audio.extend(pcm_tone(0.3, 3.4, 16_000));
         audio.extend(vec![0u8; 9_600]);
-        let activity = VoiceActivity::measure(&audio, 16_000);
+        let activity = crate::stt::silence::VoiceActivity::measure(&audio, 16_000);
         assert_eq!(activity.duration_ms, 4000);
         assert_eq!(activity.voiced_ms, 3400);
         assert!(activity.has_speech());
