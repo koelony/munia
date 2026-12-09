@@ -329,14 +329,27 @@ it('shows same-account clients using the host without an approval prompt', async
     return {}
   })
 
+  vi.useFakeTimers()
   render(<RelayPage />)
-  expect(await screen.findByText('Fixture client')).toBeVisible()
+  await act(() => vi.advanceTimersByTimeAsync(0))
+  expect(screen.getByText('Fixture client')).toBeVisible()
   expect(screen.getByText('Mobile')).toBeVisible()
   expect(screen.queryByRole('img', { name: 'Online' })).toBeNull()
   expect(screen.queryByText('Account device')).toBeNull()
   expect(screen.queryByText('Paired directly')).toBeNull()
   expect(screen.queryByText(/Local network · Koelony relay/)).toBeNull()
   expect(screen.queryByText(/Pairing request/)).not.toBeInTheDocument()
+  const listCalls = () =>
+    vi
+      .mocked(invoke)
+      .mock.calls.filter(
+        ([cmd, args]) =>
+          cmd === 'cloud_account' && (args as { action?: string })?.action === 'list',
+      )
+  expect(listCalls()).toHaveLength(1)
+  await act(() => vi.advanceTimersByTimeAsync(60_000))
+  expect(listCalls()).toHaveLength(1)
+  vi.useRealTimers()
 })
 
 const hosting: relay.RelayStatus = {
