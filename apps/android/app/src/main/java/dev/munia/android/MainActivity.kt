@@ -410,13 +410,13 @@ class MainActivity : Activity() {
         steps.gap(10)
         steps.addView(setupStep("Allow microphone", R.string.home_setup_allow, state.microphone, action = ::allowMicrophone))
         steps.gap(4)
-        val connectionStep = setupStep("Connect a device", R.string.home_setup_connect, state.connection) { display(Screen.SETTINGS) }
-        steps.addView(connectionStep)
-        val connectAction = connectionStep.getChildAt(connectionStep.childCount - 1) as? Button
-        steps.gap(4)
         steps.addView(setupStep("Enable Munia Keyboard", R.string.home_setup_keyboard, state.keyboardEnabled) {
             display(Screen.KEYBOARD_GUIDE)
         })
+        steps.gap(4)
+        val connectionStep = setupStep("Connect a device", R.string.home_setup_connect, state.connection) { display(Screen.SETTINGS) }
+        steps.addView(connectionStep)
+        val connectAction = connectionStep.getChildAt(connectionStep.childCount - 1) as? Button
         val guide = if (state.keyboardEnabled) steps.addKeyboardGuideLink() else null
         val noticeTitle = label("", 15f, brand.redText, strong = true).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE

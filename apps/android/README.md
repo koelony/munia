@@ -60,8 +60,8 @@ The tests exercise the deployment settings without contacting either service.
 
 ## App and voice keyboard
 
-Home shows **Set up first** until you grant microphone access, connect a device
-and enable Munia Keyboard. A connection can be a saved pairing or a Koel Cloud sign-in.
+Home shows **Set up first** until you grant microphone access, enable
+Munia Keyboard and connect a device. A connection can be a saved pairing or a Koel Cloud sign-in.
 The **Try voice input** area and its **Language settings** link then appear.
 The keyboard setup step and **Open keyboard guide** lead to the replayable guide. It
 can open the system keyboard settings and picker, and lets you practise
