@@ -51,8 +51,14 @@ struct CloudListenerSettings {
 }
 
 impl CloudHost {
-    pub(super) async fn shutdown(self) -> Result<()> {
-        self.listener.shutdown().await?;
+    pub(super) async fn shutdown(self, cause: &str) -> Result<()> {
+        let result = self.listener.shutdown().await;
+        if result.is_ok() {
+            tracing::info!(listener = "cloud", cause, "Relay host stopped");
+        } else {
+            tracing::warn!(listener = "cloud", cause, "Relay host shutdown failed");
+        }
+        result?;
         Ok(())
     }
 }
@@ -465,9 +471,9 @@ fn persist_account_key(path: &Path, key: &SecretKey) -> Result<SecretKey> {
     }
 }
 
-async fn stop_cloud(rt: &mut Runtime) -> Result<()> {
+async fn stop_cloud(rt: &mut Runtime, cause: &str) -> Result<()> {
     if let Some(cloud) = rt.cloud.take() {
-        cloud.shutdown().await?;
+        cloud.shutdown(cause).await?;
     }
     Ok(())
 }
@@ -478,16 +484,19 @@ async fn update_host(
     clients: HashSet<EndpointId>,
     access: &Client,
 ) -> Result<()> {
-    if rt.settings.enabled != Some(true)
-        || rt.cloud_warning.is_some()
-        || (clients.is_empty() && rt.cloud.is_none())
-    {
-        return stop_cloud(rt).await;
+    if rt.settings.enabled != Some(true) {
+        return stop_cloud(rt, "hosting_disabled").await;
+    }
+    if rt.cloud_warning.is_some() {
+        return stop_cloud(rt, "account_validation").await;
+    }
+    if clients.is_empty() && rt.cloud.is_none() {
+        return Ok(());
     }
     // Network reconciliation uses the applied snapshot, even if a newer save is
     // still being debounced. Reloading always shuts down the old cloud listeners.
     let Some((config, checks)) = rt.model_config.clone() else {
-        return stop_cloud(rt).await;
+        return stop_cloud(rt, "speech_unavailable").await;
     };
     let account = rt
         .settings
@@ -533,7 +542,7 @@ async fn update_host(
         return Ok(());
     }
     let grants = account.grants.clone();
-    stop_cloud(rt).await?;
+    stop_cloud(rt, "cloud_settings_changed").await?;
     if clients.is_empty() {
         return Ok(());
     }
@@ -595,6 +604,11 @@ async fn update_host(
         authorization,
         grants,
     });
+    tracing::info!(
+        listener = "cloud",
+        cause = "account_reconciled",
+        "Relay host started"
+    );
     Ok(())
 }
 
@@ -656,7 +670,7 @@ pub(super) async fn reconcile(relay: &RelayHost, client: &Client) -> Result<()> 
     }
     if rt.account_save_pending {
         if let Err(e) = rt.settings.save(&relay.settings_file) {
-            stop_cloud(&mut rt).await?;
+            stop_cloud(&mut rt, "account_settings_save_failed").await?;
             return Err(e);
         }
         rt.account_save_pending = false;
@@ -718,7 +732,7 @@ pub(super) fn start_monitor(app: tauri::AppHandle) {
                         failed = true;
                         tracing::warn!(error = %e, "Koel Cloud host monitor tick failed");
                         let mut rt = relay.runtime.lock().await;
-                        let _ = stop_cloud(&mut rt).await;
+                        let _ = stop_cloud(&mut rt, "account_monitor_failed").await;
                         rt.cloud_warning = Some(e.to_string());
                     }
                     let rt = relay.runtime.lock().await;
@@ -1049,7 +1063,7 @@ async fn run(
                 .as_ref()
                 .is_some_and(|a| a.relay_url != relay_url)
             {
-                stop_cloud(&mut rt).await?;
+                stop_cloud(&mut rt, "relay_url_changed").await?;
             }
             let existing = rt.settings.account.as_mut().filter(|a| {
                 a.host == key.public() && a.origin == client.origin && a.username == username
@@ -1058,7 +1072,7 @@ async fn run(
                 existing.name = name.into();
                 existing.relay_url = relay_url.into();
             } else {
-                stop_cloud(&mut rt).await?;
+                stop_cloud(&mut rt, "account_registration_changed").await?;
                 rt.settings.account = Some(Registration {
                     origin: client.origin.clone(),
                     username: username.into(),
@@ -1148,7 +1162,7 @@ async fn run(
                 ensure!(account.origin == client.origin, "Different account origin");
                 if account.relay_url != url {
                     account.relay_url = url.into();
-                    stop_cloud(&mut rt).await?;
+                    stop_cloud(&mut rt, "relay_url_changed").await?;
                     rt.settings.save(&relay.settings_file)?;
                 }
             }
@@ -1207,7 +1221,7 @@ pub(super) async fn approve(
 
 async fn clear_registration(relay: &RelayHost) -> Result<()> {
     let mut rt = relay.runtime.lock().await;
-    stop_cloud(&mut rt).await?;
+    stop_cloud(&mut rt, "account_registration_cleared").await?;
     rt.settings.account = None;
     rt.cloud_warning = None;
     rt.settings.save(&relay.settings_file)

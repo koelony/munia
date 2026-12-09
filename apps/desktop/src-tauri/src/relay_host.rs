@@ -320,19 +320,24 @@ impl Runtime {
         Ok(())
     }
 
-    async fn stop(&mut self) -> Result<()> {
+    async fn stop(&mut self, cause: &str) -> Result<()> {
         self.stop_offer().await;
         self.model_config = None;
         #[cfg(debug_assertions)]
         let cloud_result = match self.cloud.take() {
-            Some(cloud) => cloud.shutdown().await,
+            Some(cloud) => cloud.shutdown(cause).await,
             None => Ok(()),
         };
         let lan_result = match self.host.take() {
-            Some(host) => host
-                .shutdown()
-                .await
-                .map_err(|_| anyhow!("Could not shut down the Relay Host")),
+            Some(host) => {
+                let result = host.shutdown().await;
+                if result.is_ok() {
+                    tracing::info!(listener = "lan", cause, "Relay host stopped");
+                } else {
+                    tracing::warn!(listener = "lan", cause, "Relay host shutdown failed");
+                }
+                result.map_err(|_| anyhow!("Could not shut down the Relay Host"))
+            }
             None => Ok(()),
         };
         #[cfg(debug_assertions)]
@@ -344,16 +349,21 @@ impl Runtime {
         if self.settings.enabled != Some(true) {
             return;
         }
-        if let Err(error) = self.stop().await {
+        if let Err(error) = self.stop("model_reload").await {
             self.error = Some(error.to_string());
             return;
         }
-        self.start(data_dir, config).await;
+        self.start(data_dir, config, "model_reload").await;
     }
 
-    async fn start(&mut self, data_dir: &Path, config: &AppConfig) {
+    fn start_failed(&mut self, cause: &str, stage: &str, error: String) {
+        tracing::warn!(listener = "lan", cause, stage, "Relay host start failed");
+        self.error = Some(error);
+    }
+
+    async fn start(&mut self, data_dir: &Path, config: &AppConfig, cause: &str) {
         if !relay_speech_preset_ready(config.active_speech_preset()) {
-            self.error = Some(SPEECH_SETUP_REQUIRED.into());
+            self.start_failed(cause, "speech_not_ready", SPEECH_SETUP_REQUIRED.into());
             return;
         }
         let checks = Checks::new(config, self.app.clone());
@@ -380,8 +390,9 @@ impl Runtime {
             Ok(host) => {
                 self.host = Some(host);
                 self.error = None;
+                tracing::info!(listener = "lan", cause, "Relay host started");
             }
-            Err(error) => self.error = Some(error.to_string()),
+            Err(error) => self.start_failed(cause, "prepare_listener", error.to_string()),
         }
     }
 }
@@ -456,23 +467,31 @@ impl RelayHost {
             next.save(&self.settings_file)
                 .map_err(|_| anyhow!("Could not save the Relay settings"))?;
             runtime.settings = next;
-            tracing::info!(enabled = true, "Saved Relay hosting preference");
+            tracing::info!(
+                enabled = true,
+                cause = "user_toggle",
+                "Saved Relay hosting preference"
+            );
             match config.await {
                 Ok(config) => {
-                    runtime.start(&self.data_dir, &config).await;
+                    runtime.start(&self.data_dir, &config, "user_toggle").await;
                     if runtime.host.is_some() {
                         runtime.error = runtime.generate_offer().await.err().map(|e| e.to_string());
                     }
                 }
-                Err(error) => runtime.error = Some(error),
+                Err(error) => runtime.start_failed("user_toggle", "speech_settings", error),
             }
         } else {
             let saved = next.save(&self.settings_file);
             if saved.is_ok() {
-                tracing::info!(enabled = false, "Saved Relay hosting preference");
+                tracing::info!(
+                    enabled = false,
+                    cause = "user_toggle",
+                    "Saved Relay hosting preference"
+                );
             }
             runtime.settings = next;
-            let stopped = runtime.stop().await;
+            let stopped = runtime.stop("user_toggle").await;
             runtime.error = if saved.is_err() {
                 Some("Relay stopped, but its Off preference could not be saved".to_string())
             } else {
@@ -537,8 +556,8 @@ pub async fn init(app: &tauri::AppHandle, data_dir: PathBuf, config: &AppConfig)
                 suggested_lan_socket(runtime.settings.bind).or(runtime.settings.bind);
             manager.set_host_models_locked(true);
             match prepare_host_config(app, &manager, config.clone()) {
-                Ok(config) => runtime.start(&relay.data_dir, &config).await,
-                Err(error) => runtime.error = Some(error),
+                Ok(config) => runtime.start(&relay.data_dir, &config, "startup").await,
+                Err(error) => runtime.start_failed("startup", "speech_settings", error),
             }
             manager.finish_host_models_transition(true);
         }
@@ -583,7 +602,7 @@ fn watch_hosted_models(app: tauri::AppHandle, mut changes: tokio::sync::watch::R
                 changes.borrow_and_update();
                 match load_host_config(&app, &manager).await {
                     Ok(config) => runtime.reload_models(&relay.data_dir, &config).await,
-                    Err(error) => runtime.error = Some(error),
+                    Err(error) => runtime.start_failed("model_reload", "speech_settings", error),
                 }
                 manager.finish_host_models_transition(true);
             }
@@ -602,7 +621,7 @@ fn watch_hosted_models(app: tauri::AppHandle, mut changes: tokio::sync::watch::R
 pub fn stop(app: &tauri::AppHandle) {
     if let Some(relay) = app.try_state::<RelayHost>() {
         tauri::async_runtime::block_on(async {
-            let _ = relay.runtime.lock().await.stop().await;
+            let _ = relay.runtime.lock().await.stop("application_exit").await;
         });
     }
 }
@@ -651,8 +670,8 @@ async fn apply_network(
         .as_ref()
         .filter(|_| choice.or(rt.settings.allow_tailscale).unwrap_or(true))
         .map(|network| network.ip);
-    let restart = rt.settings.enabled == Some(true)
-        && (previous.is_some() != next.is_some() || rt.host.is_none());
+    let rebind = previous.is_some() != next.is_some();
+    let restart = rt.settings.enabled == Some(true) && (rebind || rt.host.is_none());
     if let Some(choice) = choice {
         if !rt.readable {
             return Err("Could not read the saved Relay settings".into());
@@ -664,12 +683,13 @@ async fn apply_network(
     }
     rt.tailscale.send_replace(detected);
     if restart {
-        if let Err(error) = rt.stop().await {
+        let cause = if rebind { "network_rebind" } else { "retry" };
+        if let Err(error) = rt.stop(cause).await {
             rt.error = Some(error.to_string());
         } else {
             match config.await {
-                Ok(config) => rt.start(&relay.data_dir, &config).await,
-                Err(error) => rt.error = Some(error),
+                Ok(config) => rt.start(&relay.data_dir, &config, cause).await,
+                Err(error) => rt.start_failed(cause, "speech_settings", error),
             }
         }
     } else if previous != next {
@@ -1526,7 +1546,6 @@ async fn bind_host(
     } else {
         node.serve_with_pairing(admitted, router, handler)?
     };
-    tracing::info!(host = %host.addr().id, %bind, "Relay Dev LAN ready");
     Ok(host)
 }
 
@@ -1641,7 +1660,7 @@ mod tests {
                 dns: None,
             }));
             relay.approve(&mut rt, client.addr().id, None)?;
-            rt.start(dir.path(), &config).await;
+            rt.start(dir.path(), &config, "test").await;
             assert!(rt.status().running, "{:?}", rt.status().error);
             let host_id = rt.host.as_ref().unwrap().addr().id;
             rt.settings.account = Some(account::Registration {
@@ -1688,7 +1707,7 @@ mod tests {
         account::reconcile(&relay, &access).await?;
         let mut session = client.connect(address).await?;
         assert_eq!(session.request(&audio).await?, b"Second speech server");
-        relay.runtime.lock().await.stop().await?;
+        relay.runtime.lock().await.stop("test").await?;
         client.close().await;
         Ok(())
     }

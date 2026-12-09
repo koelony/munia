@@ -79,7 +79,7 @@ async fn local_cloud_speech_and_translation() -> Result<()> {
         .await?;
         account::reconcile(&relay, &client).await?;
         ensure!(relay.runtime.lock().await.cloud.is_some());
-        relay.runtime.lock().await.stop().await?;
+        relay.runtime.lock().await.stop("test").await?;
     }
     ensure!(
         rpc("PairingService/Get", json!({"id":req["id"]}), &client_token).await?["request"]
@@ -236,7 +236,7 @@ async fn interactive_cloud_host() -> Result<()> {
     let mut previous = None;
     while Instant::now() < deadline {
         if dir.join("stop").exists() {
-            relay.runtime.lock().await.stop().await?;
+            relay.runtime.lock().await.stop("test").await?;
             fs::remove_file(dir.join("stop"))?;
             return Ok(());
         }
