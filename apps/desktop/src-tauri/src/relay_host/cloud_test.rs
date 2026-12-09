@@ -370,6 +370,113 @@ async fn account_revocation_during_polish_discards_the_reply() -> Result<()> {
     Ok(())
 }
 
+#[tokio::test]
+async fn loopback_cloud_speech_and_polish_share_a_warm_session() -> Result<()> {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    crate::credentials::isolate_preview_credentials();
+    let dir = tempfile::tempdir()?;
+    let provider = MockServer::start().await;
+    let authority = MockServer::start().await;
+    let auth_path = "/koel.cloud.v1.PairingService/AuthorizeClient";
+    Mock::given(method("POST"))
+        .and(path(auth_path))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+        .mount(&authority)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/audio/transcriptions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"text": "Fixture speech"})))
+        .expect(4)
+        .mount(&provider)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "choices": [{"message": {"content": "Fixture speech."}}]
+        })))
+        .expect(4)
+        .mount(&provider)
+        .await;
+
+    let mut config = stub_config(*provider.address())?;
+    config.speech_presets[0].verified_at = Some(1);
+    config.ai_presets[0].verified_at = Some(1);
+    let mut access = account::Client::new(&authority.uri())?;
+    access.token = Some("loopback-fixture".into());
+    let transport = Transport::Lan {
+        bind: "127.0.0.1:0".parse()?,
+    };
+    let key = SecretKey::generate();
+    let node = Node::bind(key, transport.clone()).await?;
+    let mut pcm = vec![0; SAMPLE_RATE as usize * 2];
+    pcm.extend(crate::stt::silence::pcm_tone(0.3, 2.0, SAMPLE_RATE));
+    pcm.extend(vec![0; SAMPLE_RATE as usize * 2]);
+    let speech = WhisperCompatProvider::build_wav(&pcm, SAMPLE_RATE);
+    let polish = br#"{"v":1,"kind":"polish","text":"Fixture speech"}"#;
+    for warm in [false, true] {
+        let access = if warm {
+            access.with_authorization_cache()
+        } else {
+            access.clone()
+        };
+        let host = bind_host(
+            dir.path(),
+            &Settings {
+                bind: Some("192.168.4.10:49152".parse()?),
+                ..Settings::default()
+            },
+            false,
+            tokio::sync::watch::channel(None).1,
+            &config,
+            Arc::new(RwLock::new(HashSet::from([node.addr().id]))),
+            Arc::new(ModelBudget::new()),
+            Checks::new(&config, None),
+            Arc::new(pairing::Pairing::new(None)),
+            tokio::sync::watch::channel(None).0,
+            Some(Node::bind(SecretKey::generate(), transport.clone()).await?),
+            Some(access),
+        )
+        .await?;
+        let mut session = None;
+        let before = authority.received_requests().await.unwrap().len();
+        if warm {
+            let started = Instant::now();
+            let mut admitted = node.connect(host.addr().clone()).await?;
+            admitted.request(br#"{"v":1,"kind":"locators"}"#).await?;
+            eprintln!("loopback warm-up: {:?}", started.elapsed());
+            session = Some(admitted);
+        }
+        for (kind, payload) in [("speech", speech.as_slice()), ("polish", polish)].repeat(2) {
+            let started = Instant::now();
+            if session.is_none() {
+                session = Some(node.connect(host.addr().clone()).await?);
+            }
+            let admitted = session.as_mut().unwrap();
+            assert_eq!(admitted.selected_path(), Some(NetworkPath::Direct));
+            let answer = admitted.request(payload).await?;
+            let elapsed = started.elapsed();
+            if kind == "speech" {
+                assert_eq!(answer, b"Fixture speech");
+            } else {
+                let answer: Value = serde_json::from_slice(&answer)?;
+                assert_eq!(answer["text"], "Fixture speech");
+            }
+            eprintln!("loopback warm={warm} {kind}: {elapsed:?}");
+            if !warm {
+                session = None;
+            }
+        }
+        let calls = authority.received_requests().await.unwrap().len() - before;
+        assert_eq!(calls, if warm { 1 } else { 8 });
+        drop(session);
+        host.shutdown().await?;
+    }
+    node.close().await;
+    Ok(())
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Grant {
     Allowed,
