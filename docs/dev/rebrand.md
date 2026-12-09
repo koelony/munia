@@ -28,12 +28,11 @@ pose immediately. The recording capsule uses the dark palette with Slate and Red
 
 ## Legacy references
 
-| Class | References and follow-up |
-|---|---|
-| Compatibility | Retain `dev.oratype.mac` and `dev.oratype.mac.dev`, `oratype` binary and Rust crate names, `oratype.db`, existing Application Support and WebKit paths, Keychain services `OraType` / `OraType Dev`, and logging paths. An in-place Tauri update keeps its installed bundle path. The updated app presents Munia’s name and icon, and fresh downloads use `Munia.app`. Startup registers the Munia login item from the saved preference before retiring legacy items. If registration fails, an existing legacy login item and the enabled preference are kept so startup can retry. Verify a signed in-place update and a fresh install separately. |
-| Compatibility | The Typelite → OraType migration and Keychain fallback support direct upgrades from older versions. New preset exports use `.munia-presets.json`. Retain the import format markers for dictionaries and preset shares, preference keys, mute recovery flags, CLI and environment variables (including `ORATYPE_*`), Tauri labels, commands, events and Objective-C classes. The website keeps its existing theme storage key. |
-| Historical | Published versions before 1.2.0 used Typelite, and 1.2.x used OraType. KoelType was a working name on the rebrand branch. Keep version-specific release notes, old package and app filenames, historical plans, benchmarks, research, eval samples and legacy fixtures. Set the release version separately when cutting a release. |
-| Externally controlled | Keep the existing updater endpoint and public key, and the `Typelite Signing` identity, until a signed upgrade passes on a disposable macOS account. The existing update URL points to the release manifest. The code repository remains `koelony/koeltype`. The GitHub About text, hosted domains, Worker name and signing/Cloudflare secrets belong to their services. The deployed legacy Worker serves `oratype.sennettlau.me` and redirects `typelite.sennettlau.me`. Its [configuration and source](https://github.com/koelony/koeltype/tree/8a8841690bbe1df9d4e51eb639a3da5f548c5327/site) remain in Git history. The separate website and any production routing are managed outside the app release. |
+The [current rename plan](../plans/2026-12-09-rename-to-munia/index.md) lists the
+Mac profile and credential migrations, compatibility names, and the parts of
+the update and signing setup that must stay in place. The [earlier rename plan](../plans/2026-10-20-rename-oratype/index.md)
+records the historical releases and redirects. Coordinate website, routing and
+signing changes with their respective maintainers.
 
 ## Provenance and sync
 
@@ -70,5 +69,5 @@ with synthetic state. The README GIFs come from the former website’s scripted 
 Capture a native version of those demos on an isolated Apple Silicon macOS account if needed. Use non-sensitive generated speech and a disposable text field.
 Before signoff, verify microphone and Accessibility permission continuity, login at startup,
 Keychain access, built-in AI/speech, native tray and capsule placement, and the signed update
-from the last OraType release. Confirm a manually replaced app bundle starts with the saved
+from the last Munia release. Confirm a manually replaced app bundle starts with the saved
 settings and login item enabled.

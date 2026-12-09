@@ -22,7 +22,7 @@ lives in **`output/promo-<version>/`** (git-ignored), so every release looks the
 - **1920×1080, 30 fps**, H.264 (`yuv420p`, CRF 16) with AAC 192 kbit/s, **10–15 s**.
 - **Three to five shots:** a title card (the version and one headline), one to three shots of
   the new feature on real stills, and the end card (name, free and open source, the site
-  `oratype.sennettlau.me`).
+  `koelony.com/munia/`).
 - **Real UI only.** Stills come from the app's own components in the capture harness
   (`apps/desktop/tools/capture-app`), never a drawing of a screen that does not exist. Numbers in captions
   come from the release's measurements; claim nothing that was not measured or shipped.

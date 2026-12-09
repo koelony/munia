@@ -29,9 +29,9 @@ available in the x64 developer shell, setting `CMAKE_GENERATOR=Ninja` avoids the
 project paths. Set `LIBCLANG_PATH` to the folder containing `libclang.dll` if bindgen cannot find
 it. Whisper's bindings must be generated for the Windows ABI.
 
-For MinGW development builds, `ORATYPE_WIN_VULKAN_SDK` can point to a Vulkan SDK with `include/`
+For MinGW development builds, `MUNIA_WIN_VULKAN_SDK` can point to a Vulkan SDK with `include/`
 headers and a GNU `lib/libvulkan.dll.a` import library. CMake finds `glslc` on `PATH` or uses the
-compiler supplied through `ORATYPE_WIN_GLSLC`. The portable package uses MSVC.
+compiler supplied through `MUNIA_WIN_GLSLC`. The portable package uses MSVC.
 
 ## Test
 
@@ -46,4 +46,16 @@ cargo test --locked --target x86_64-pc-windows-msvc --lib -- --test-threads=1
 For a debug run with local AI, use Git Bash from `apps/desktop` to run
 `bash scripts/fetch-llama-server-windows.sh` first. It stages the verified runtime under
 `src-tauri/binaries/win-vulkan-x64`. You can also reuse the pinned archive by setting
-`ORATYPE_LLAMA_ZIP_CACHE` to its path.
+`MUNIA_LLAMA_ZIP_CACHE` to its path.
+
+### Publisher shown by Windows
+
+The base Tauri bundle configuration sets the metadata publisher to Koelony. The
+executable's CompanyName and the installer's publisher metadata inherit it. The
+executable's ProductName and FileDescription follow the bundle product name
+(Munia or Munia Dev), and LegalCopyright identifies Koelony. A Windows trust
+prompt determines its verified publisher from the Authenticode signature. An
+unsigned installer may still show Unknown publisher. The profile identifier and
+Credential Manager service used by existing Windows installs stay the same.
+See [Tauri publisher metadata](https://v2.tauri.app/distribute/microsoft-store/)
+and [how Windows checks the signature for UAC prompts](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/user-account-control/how-it-works).

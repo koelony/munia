@@ -1,6 +1,6 @@
 # Language evaluations
 
-A dataset and runner for measuring how well OraType **polishes** dictations and **recognises
+A dataset and runner for measuring how well Munia **polishes** dictations and **recognises
 speech**, in every language, through the app's own code. It needs only text and audio, so an
 agent can run it, read the failures and improve the dataset or the polish prompt on its own.
 The design is plan [`language-evals`](../docs/plans/2026-10-09-language-evals/index.md); the
@@ -124,7 +124,7 @@ or both of:
 - `terms`: dictionary words the clip says. Each must appear spelled exactly as written, case
   included (ASCII terms as whole words).
 - `must_not_contain`: dictionary words the clip does not say, usually because a sound-alike is
-  said ("or type" for OraType). The recognizer must not force them in.
+  said ("or type" for OraType in the archived audio fixtures). The recognizer must not force them in.
 
 The score is the error rate after converting the answer into the reference's script (Whisper
 often writes Cantonese in the wrong script; that is reported as a separate `script` check, and
@@ -171,7 +171,7 @@ than a wrong transcript. Because the filter used a fine-tuned Qwen3-ASR model ra
 recognizer family, clips where it exceeded 10% CER were excluded before sampling, which leans the
 subset towards Qwen3-ASR models (on stock `Qwen/Qwen3-ASR-1.7B` BF16, 16/20 Common Voice and 38/40
 FLEURS clips are at or below 10% CER, with the remaining 6 clips at 10.3%-11.8%). Clips with digits
-were left out (the sets write `120` for a spoken 一百二十). Every clip must also pass OraType's
+were left out (the sets write `120` for a spoken 一百二十). Every clip must also pass Munia's
 voice check (`stt/silence.rs`: at least 200 ms louder than −45 dBFS and 12 dB above the noise
 floor), or the app drops it as "no speech" and the case measures the voice check, not the
 recognizer. Two FLEURS recordings failed it (loudest 20 ms at −41 and −46 dBFS), so

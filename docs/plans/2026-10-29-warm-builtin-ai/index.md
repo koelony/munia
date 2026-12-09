@@ -15,7 +15,7 @@ Status: building - 2026-10-29
   any other.
 - Switching between the user's languages costs under a second instead of 5–15 s.
 - The user can trade that speed for memory: "Fast language switching" is a setting, on by default.
-- Not a goal: servers the user runs (an OpenAI-compatible URL or an API key). OraType does not
+- Not a goal: servers the user runs (an OpenAI-compatible URL or an API key). Munia does not
   start them and cannot choose their slots.
 - Not a goal: Ask, Translate and selected-text edits. Their instructions differ from Dictate's;
   they use whichever slot the server picks.
@@ -39,7 +39,7 @@ Status: building - 2026-10-29
   reading it at its next batch (2048 tokens, at most about 4 s), and the next language is not
   sent. Reason: a warm-up that runs beside a dictation shares the GPU with it and makes it
   slower (13.7 s instead of about 10 s in the dev build).
-- **The warm-up uses an app OraType does not know** (the General context). Reason: the app's part
+- **The warm-up uses an app Munia does not know** (the General context). Reason: the app's part
   of the instructions comes last, inside the last ~512 tokens, where llama-server keeps a
   checkpoint; a dictation in any app then re-reads only that part (about 2 s on Qwen 3.5 4B).
 - **No warm-up for a start on demand** (a dictation that finds no server). Reason: the dictation

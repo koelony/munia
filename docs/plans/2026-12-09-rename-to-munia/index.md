@@ -2,7 +2,7 @@
 
 Munia uses its current name for the desktop executable, Mac identifier, credentials, logs, developer tooling, and visible text. The first launch carries forward the installed profile. Windows metadata names Koelony as the publisher across bundle variants.
 
-Status: building (2026-12-09)
+Status: ready for review (2026-12-09)
 
 ## Goals and non-goals
 
@@ -29,5 +29,5 @@ Status: building (2026-12-09)
 
 ## Open questions
 
-- The release that ships the identifier change needs the new What's New permission notice. The release owner assigns its version.
+- The release owner assigns the version and can fold the Mac permission notice into that version's What's New entry.
 - If Windows still shows an unknown publisher in a trust prompt, that installation needs an Authenticode signature from the desired publisher.

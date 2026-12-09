@@ -8,6 +8,8 @@ repository, its releases and the update feed) lead to the new name.
 
 Status: done (2026-10-20)
 
+Superseded for current identities by [rename-to-munia](../2026-12-09-rename-to-munia/index.md).
+
 ## Goals and non-goals
 
 - Every name a user or contributor sees says OraType: the app, menus, windows, notices, release

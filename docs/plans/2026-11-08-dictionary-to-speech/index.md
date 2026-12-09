@@ -1,7 +1,7 @@
 # Dictionary to the speech model
 
 The personal dictionary used to reach only polish. By then a name the recognizer misheard
-("Senate" for Sennett, "or type" for OraType) is already wrong, and polish can only guess. This
+("Senate" for Sennett, "or type" for Munia) is already wrong, and polish can only guess. This
 plan gives the dictionary's words to the speech recognizer as well, so the names come out
 spelled as the user writes them.
 
@@ -70,6 +70,6 @@ dictionary did not change, and runs were no slower.
 
 - Chinese names that are homophones of common words (葉梓聰 heard as 叶子涌 after 鰂魚涌) were
   not fixed by either model. Whether a pronunciation in the dictionary entry helps is untested.
-- Whether the targets of correction rules ("or type" → "OraType") should be sent as well.
+- Whether the targets of correction rules ("or type" → "Munia") should be sent as well.
 - Real recordings: the clips are macOS `say` voices, which pronounce some names oddly (Tauri as
   "Tory").

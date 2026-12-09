@@ -1,6 +1,6 @@
 # Qwen3-ASR-0.6B-HK-Cantonese for Macs with less memory
 
-The OraType team's fine-tune of Qwen3-ASR 0.6B for Hong Kong Cantonese with English mixed in
+The Munia team's fine-tune of Qwen3-ASR 0.6B for Hong Kong Cantonese with English mixed in
 ([`joe2643/Qwen3-ASR-0.6B-Cantonese-HK-GGUF`](https://huggingface.co/joe2643/Qwen3-ASR-0.6B-Cantonese-HK-GGUF),
 Apache-2.0) becomes a second built-in Qwen3-ASR model, **Qwen3-ASR-0.6B-HK-Cantonese**, next to
 Qwen3-ASR-1.7B-HK-Cantonese (plan [`hk-cantonese-asr`](../2026-11-10-hk-cantonese-asr/index.md)).
@@ -21,7 +21,7 @@ Status: building - 2026-11-14.
 ## Key decisions
 
 - **Q6_K at revision 9b67dd0** with the fine-tune's own Q8_0 projector (709 MB in all). Reason:
-  it passed as many of OraType's 41 speech clips as the 1.7B (34) at about half the time and
+  it passed as many of Munia's 41 speech clips as the 1.7B (34) at about half the time and
   1 GB less memory; Q4_K_M missed one more English clip for 5–8% more speed, Q8_0 is slower and
   missed one more Cantonese clip
   ([report](../../benchmarks/reports/2026-11-14-hk-cantonese-0.6b/README.md)).
@@ -61,6 +61,6 @@ both write Hong Kong characters.
 ## Open questions
 
 - Real voices on an 8 GB Mac: the clips are synthetic and were measured on a 32 GB M1 Pro.
-- Mandarin: like the 1.7B it writes Mandarin speech in Traditional characters, and OraType does
+- Mandarin: like the 1.7B it writes Mandarin speech in Traditional characters, and Munia does
   not convert text that is already Traditional. Users whose list has both Cantonese and
   Simplified Mandarin get this model; watch for reports.
