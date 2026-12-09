@@ -16,9 +16,9 @@ internal const val RELAY_HOST_MAX_WAV_BYTES = 960_044
 
 /**
  * What the bridge speaks, logged once per dictation session and connection test so field logs
- * show the transport: koel-relay 2ac02de's wire v1 over direct LAN QUIC with UDP GSO off.
+ * show the transport: koel-relay 2ac02de's wire v1 over QUIC with UDP GSO off.
  */
-internal const val RELAY_TRANSPORT_NOTE = "koel-connect/1 (koel-relay 2ac02de wire v1), direct LAN QUIC, gso=off"
+internal const val RELAY_TRANSPORT_NOTE = "koel-connect/1 (koel-relay 2ac02de wire v1), QUIC, gso=off"
 
 /** KoelRelay frames carry at most 1 MiB (`MAX_PAYLOAD_BYTES`). */
 internal const val RELAY_MAX_REQUEST_BYTES = 1024 * 1024

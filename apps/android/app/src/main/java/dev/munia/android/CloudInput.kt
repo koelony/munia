@@ -108,7 +108,14 @@ internal object CloudInput {
         else if (!inputActive) worker.execute { if (!inputActive) close() }
     }
 
-    /** Network and account preference changes invalidate in-flight admission as well as idle sessions. */
+    /** Let iroh repair the existing connection when Android changes routes. */
+    fun networkChanged(context: Context) {
+        if (!BuildConfig.DEBUG || !RelayNative.available) return
+        RelayNative.networkChanged()
+        if (inputActive) warm(context)
+    }
+
+    /** Account preference changes invalidate in-flight admission as well as idle sessions. */
     fun routeChanged(context: Context, warm: Boolean = true) {
         if (!BuildConfig.DEBUG) return
         generation++
@@ -207,7 +214,7 @@ internal object CloudInput {
                 current()
                 val started = SystemClock.elapsedRealtime()
                 try {
-                    openPreferred(app, device)
+                    openMultipath(app, device)
                 } catch (error: Exception) {
                     gate.invalidate()
                     throw error
@@ -232,18 +239,17 @@ internal object CloudInput {
         }
     }
 
-    private fun openPreferred(app: Context, device: RelayDevice): Long {
+    private fun openMultipath(app: Context, device: RelayDevice): Long {
         val host = device.hostEndpointId
         val seed = PhoneIdentity.accountSeed(app)
         val ca = bundledRelayCa(app)
         val known = accountDirectLocators(app, host)
         val handle = RelayNative.openCloud(seed, host, device.locator, ca, known)
         val initialPath = RelayNative.path(handle)
-        val relayed = initialPath == "relay"
         MuniaLog.i("Cloud admission known_direct=${known != null} initial_path=$initialPath")
 
-        // The authenticated lookup also warms host authorization. On the relay, it can bootstrap
-        // direct admission before the first payload. No account service stores the locators.
+        // This authenticated lookup warms host authorization and records hints for future dials.
+        // iroh discovers and migrates paths on the same session while input is active.
         val reply = try {
             RelayNative.requestTimed(handle, """{"v":1,"kind":"locators"}""".encodeToByteArray(), ACCOUNT_GATE_BUDGET_MS)
         } catch (error: RelayException) {
@@ -263,12 +269,7 @@ internal object CloudInput {
         val updated = found.nativeLocators != known
         MuniaLog.i("Cloud locator lookup count=${1 + found.extraLocators.size} tailscale=${found.hasTailnet} updated=$updated")
         rememberAccountLocators(app, found)
-        if (!relayed || !updated) return handle
-        val direct = runCatching { RelayNative.openCloudDirect(seed, host, found.nativeLocators) }
-            .onFailure { MuniaLog.i("Cloud direct upgrade outcome=${RelayFailure.of(it).kind}") }
-            .getOrNull() ?: return handle
-        RelayNative.close(handle)
-        return direct
+        return handle
     }
 
     fun finished(app: Context, failure: RelayFailure?) {

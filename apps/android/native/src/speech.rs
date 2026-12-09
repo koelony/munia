@@ -61,7 +61,7 @@ pub async fn bind(key: SecretKey) -> Result<Endpoint, Failure> {
     bind_direct(key, transport_config()).await
 }
 
-pub(crate) async fn bind_direct(key: SecretKey, config: QuicTransportConfig) -> Result<Endpoint, Failure> {
+async fn bind_direct(key: SecretKey, config: QuicTransportConfig) -> Result<Endpoint, Failure> {
     let bind: SocketAddr = SocketAddr::from(([0, 0, 0, 0], 0));
     Endpoint::builder(presets::Minimal)
         .secret_key(key)
@@ -123,11 +123,19 @@ async fn read(recv: &mut RecvStream, expected: &[u8]) -> Result<(u8, Vec<u8>), F
 }
 
 /// Connects, authenticates the pinned Host by its key and waits for admission.
-pub async fn connect(endpoint: &Endpoint, peer: EndpointAddr) -> Result<Session, Failure> {
+pub async fn connect(endpoint: &Endpoint, peer: EndpointAddr, observe: bool) -> Result<Session, Failure> {
+    #[cfg(all(feature = "cloud-dev", target_os = "android"))]
+    let started = tokio::time::Instant::now();
     let conn = timeout(CONNECT_TIMEOUT, endpoint.connect(peer, ALPN))
         .await
         .map_err(|_| Failure::new("timeout", "connect timed out"))?
         .map_err(|error| Failure::new("unreachable", error))?;
+    #[cfg(all(feature = "cloud-dev", target_os = "android"))]
+    if observe {
+        watch_paths(&conn, started);
+    }
+    #[cfg(not(all(feature = "cloud-dev", target_os = "android")))]
+    let _ = observe;
     let admitted = timeout(CONNECT_TIMEOUT, async {
         let (mut send, mut recv) = conn.open_bi().await.map_err(|error| Failure::new("network", error))?;
         write(&mut send, HELLO, &[]).await?;
@@ -161,14 +169,7 @@ impl Session {
     }
 
     pub fn path(&self) -> &'static str {
-        let paths = self.conn.paths();
-        match paths.iter().find(|path| path.is_selected()).map(|path| path.remote_addr().clone()) {
-            Some(iroh::TransportAddr::Ip(SocketAddr::V4(addr)))
-                if matches!(addr.ip().octets(), [100, 64..=127, _, _]) => "tailscale",
-            Some(iroh::TransportAddr::Ip(_)) => "direct",
-            Some(iroh::TransportAddr::Relay(_)) => "relay",
-            _ => "unknown",
-        }
+        selected_path(&self.conn)
     }
 
     /// One request and its result, within [REQUEST_TIMEOUT].
@@ -186,6 +187,66 @@ impl Session {
         .await
         .map_err(|_| Failure::new("timeout", "request timed out"))??;
         if kind == RESULT { Ok(data) } else { Err(Failure::new("host-failed", "host could not process the request")) }
+    }
+}
+
+fn selected_path(conn: &Connection) -> &'static str {
+    conn.paths().iter().find(|path| path.is_selected())
+        .map_or("unknown", |path| path_kind(path.remote_addr()))
+}
+
+#[cfg(all(feature = "cloud-dev", target_os = "android"))]
+fn watch_paths(conn: &Connection, started: tokio::time::Instant) {
+    use futures_util::StreamExt;
+    use iroh::endpoint::PathEvent;
+
+    let mut events = conn.path_events();
+    let conn = conn.clone();
+    let mut previous = selected_path(&conn);
+    log_cloud_path(format!(
+        "Cloud session path={previous} elapsed_ms={}",
+        started.elapsed().as_millis(),
+    ));
+    tokio::spawn(async move {
+        while let Some(event) = events.next().await {
+            let path = match event {
+                PathEvent::Selected { remote_addr, .. } => path_kind(&remote_addr),
+                PathEvent::Lagged { .. } => selected_path(&conn),
+                _ => continue,
+            };
+            if previous != path {
+                log_cloud_path(format!(
+                    "Cloud path changed from={previous} to={path} elapsed_ms={}",
+                    started.elapsed().as_millis(),
+                ));
+                previous = path;
+            }
+        }
+    });
+}
+
+fn path_kind(addr: &iroh::TransportAddr) -> &'static str {
+    match addr {
+        iroh::TransportAddr::Ip(SocketAddr::V4(addr))
+            if matches!(addr.ip().octets(), [100, 64..=127, _, _]) => "tailscale",
+        iroh::TransportAddr::Ip(_) => "direct",
+        iroh::TransportAddr::Relay(_) => "relay",
+        _ => "unknown",
+    }
+}
+
+#[cfg(all(feature = "cloud-dev", target_os = "android"))]
+fn log_cloud_path(message: String) {
+    use std::ffi::{c_char, c_int, CString};
+
+    #[link(name = "log")]
+    unsafe extern "C" {
+        fn __android_log_write(priority: c_int, tag: *const c_char, text: *const c_char) -> c_int;
+    }
+
+    if let Ok(message) = CString::new(message) {
+        // SAFETY: both arguments point to NUL-terminated strings valid during the call.
+        unsafe { __android_log_write(4, c"Munia".as_ptr(), message.as_ptr()) };
     }
 }
 
