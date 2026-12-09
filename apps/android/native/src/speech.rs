@@ -41,19 +41,31 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(240);
 
 /// Transport tuning shared by the speech and pairing endpoints.
 pub fn transport_config() -> QuicTransportConfig {
+    transport_builder().build()
+}
+
+fn transport_builder() -> iroh::endpoint::QuicTransportConfigBuilder {
     QuicTransportConfig::builder()
         .max_concurrent_bidi_streams(1u32.into())
         .max_concurrent_uni_streams(0u32.into())
         .enable_segmentation_offload(false)
-        .build()
+}
+
+#[cfg(feature = "cloud-dev")]
+pub fn cloud_transport_config() -> QuicTransportConfig {
+    transport_builder().keep_alive_interval(Duration::from_secs(15)).build()
 }
 
 /// Binds a direct-LAN endpoint like koel-relay's `Transport::Lan` node, with [transport_config].
 pub async fn bind(key: SecretKey) -> Result<Endpoint, Failure> {
+    bind_direct(key, transport_config()).await
+}
+
+async fn bind_direct(key: SecretKey, config: QuicTransportConfig) -> Result<Endpoint, Failure> {
     let bind: SocketAddr = SocketAddr::from(([0, 0, 0, 0], 0));
     Endpoint::builder(presets::Minimal)
         .secret_key(key)
-        .transport_config(transport_config())
+        .transport_config(config)
         .clear_address_lookup()
         .portmapper_config(PortmapperConfig::Disabled)
         .clear_ip_transports()
@@ -69,6 +81,7 @@ pub struct Session {
     conn: Connection,
     send: SendStream,
     recv: RecvStream,
+    pub(crate) last_upload: Option<Duration>,
 }
 
 impl Drop for Session {
@@ -110,11 +123,19 @@ async fn read(recv: &mut RecvStream, expected: &[u8]) -> Result<(u8, Vec<u8>), F
 }
 
 /// Connects, authenticates the pinned Host by its key and waits for admission.
-pub async fn connect(endpoint: &Endpoint, peer: EndpointAddr) -> Result<Session, Failure> {
+pub async fn connect(endpoint: &Endpoint, peer: EndpointAddr, observe: bool) -> Result<Session, Failure> {
+    #[cfg(all(feature = "cloud-dev", target_os = "android"))]
+    let started = tokio::time::Instant::now();
     let conn = timeout(CONNECT_TIMEOUT, endpoint.connect(peer, ALPN))
         .await
         .map_err(|_| Failure::new("timeout", "connect timed out"))?
         .map_err(|error| Failure::new("unreachable", error))?;
+    #[cfg(all(feature = "cloud-dev", target_os = "android"))]
+    if observe {
+        watch_paths(&conn, started);
+    }
+    #[cfg(not(all(feature = "cloud-dev", target_os = "android")))]
+    let _ = observe;
     let admitted = timeout(CONNECT_TIMEOUT, async {
         let (mut send, mut recv) = conn.open_bi().await.map_err(|error| Failure::new("network", error))?;
         write(&mut send, HELLO, &[]).await?;
@@ -125,7 +146,7 @@ pub async fn connect(endpoint: &Endpoint, peer: EndpointAddr) -> Result<Session,
     .map_err(|_| Failure::new("timeout", "admission timed out"))
     .and_then(|result| result);
     match admitted {
-        Ok((send, recv)) => Ok(Session { conn, send, recv }),
+        Ok((send, recv)) => Ok(Session { conn, send, recv, last_upload: None }),
         Err(failure) => {
             let refused = match conn.close_reason() {
                 Some(ConnectionError::ApplicationClosed(close)) if close.error_code == DENIED.into() => {
@@ -143,29 +164,89 @@ pub async fn connect(endpoint: &Endpoint, peer: EndpointAddr) -> Result<Session,
 }
 
 impl Session {
+    pub(crate) fn is_open(&self) -> bool {
+        self.conn.close_reason().is_none()
+    }
+
     pub fn path(&self) -> &'static str {
-        let paths = self.conn.paths();
-        match paths.iter().find(|path| path.is_selected()).map(|path| path.remote_addr().clone()) {
-            Some(iroh::TransportAddr::Ip(SocketAddr::V4(addr)))
-                if matches!(addr.ip().octets(), [100, 64..=127, _, _]) => "tailscale",
-            Some(iroh::TransportAddr::Ip(_)) => "direct",
-            Some(iroh::TransportAddr::Relay(_)) => "relay",
-            _ => "unknown",
-        }
+        selected_path(&self.conn)
     }
 
     /// One request and its result, within [REQUEST_TIMEOUT].
     pub async fn request(&mut self, payload: &[u8]) -> Result<Vec<u8>, Failure> {
+        self.last_upload = None;
         if payload.len() > MAX_PAYLOAD_BYTES {
             return Err(Failure::new("too-large", "request exceeds 1 MiB"));
         }
         let (kind, data) = timeout(REQUEST_TIMEOUT, async {
+            let start = tokio::time::Instant::now();
             write(&mut self.send, REQUEST, payload).await?;
+            self.last_upload = Some(start.elapsed());
             read(&mut self.recv, &[RESULT, HANDLER_FAILED]).await
         })
         .await
         .map_err(|_| Failure::new("timeout", "request timed out"))??;
         if kind == RESULT { Ok(data) } else { Err(Failure::new("host-failed", "host could not process the request")) }
+    }
+}
+
+fn selected_path(conn: &Connection) -> &'static str {
+    conn.paths().iter().find(|path| path.is_selected())
+        .map_or("unknown", |path| path_kind(path.remote_addr()))
+}
+
+#[cfg(all(feature = "cloud-dev", target_os = "android"))]
+fn watch_paths(conn: &Connection, started: tokio::time::Instant) {
+    use futures_util::StreamExt;
+    use iroh::endpoint::PathEvent;
+
+    let mut events = conn.path_events();
+    let conn = conn.clone();
+    let mut previous = selected_path(&conn);
+    log_cloud_path(format!(
+        "Cloud session path={previous} elapsed_ms={}",
+        started.elapsed().as_millis(),
+    ));
+    tokio::spawn(async move {
+        while let Some(event) = events.next().await {
+            let path = match event {
+                PathEvent::Selected { remote_addr, .. } => path_kind(&remote_addr),
+                PathEvent::Lagged { .. } => selected_path(&conn),
+                _ => continue,
+            };
+            if previous != path {
+                log_cloud_path(format!(
+                    "Cloud path changed from={previous} to={path} elapsed_ms={}",
+                    started.elapsed().as_millis(),
+                ));
+                previous = path;
+            }
+        }
+    });
+}
+
+fn path_kind(addr: &iroh::TransportAddr) -> &'static str {
+    match addr {
+        iroh::TransportAddr::Ip(SocketAddr::V4(addr))
+            if matches!(addr.ip().octets(), [100, 64..=127, _, _]) => "tailscale",
+        iroh::TransportAddr::Ip(_) => "direct",
+        iroh::TransportAddr::Relay(_) => "relay",
+        _ => "unknown",
+    }
+}
+
+#[cfg(all(feature = "cloud-dev", target_os = "android"))]
+fn log_cloud_path(message: String) {
+    use std::ffi::{c_char, c_int, CString};
+
+    #[link(name = "log")]
+    unsafe extern "C" {
+        fn __android_log_write(priority: c_int, tag: *const c_char, text: *const c_char) -> c_int;
+    }
+
+    if let Ok(message) = CString::new(message) {
+        // SAFETY: both arguments point to NUL-terminated strings valid during the call.
+        unsafe { __android_log_write(4, c"Munia".as_ptr(), message.as_ptr()) };
     }
 }
 
