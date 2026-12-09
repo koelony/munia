@@ -92,7 +92,9 @@ internal object RelayClient {
             polish != null -> polishWorker
             else -> worker
         }
+        val submitted = SystemClock.elapsedRealtime()
         executor.execute {
+            val dequeued = SystemClock.elapsedRealtime()
             val bytes = try {
                 payload ?: wave?.readBytes()
             } catch (_: Exception) {
@@ -166,7 +168,8 @@ internal object RelayClient {
                 val outcome = failure?.kind ?: "ok"
                 MuniaLog.i("Relay $job path=$path outcome=$outcome reused=${timing.reused} connect_ms=${timing.connectMillis} " +
                     "account_cached=${timing.accountCached ?: "n/a"} account_ms=${timing.accountMillis} " +
-                    "upload_enqueue_ms=$uploadMillis request_ms=$requestMillis total_ms=${SystemClock.elapsedRealtime() - started}")
+                    "queue_ms=${dequeued - submitted} upload_enqueue_ms=$uploadMillis request_ms=$requestMillis " +
+                    "total_ms=${SystemClock.elapsedRealtime() - submitted}")
                 main.post {
                     if (event is RelayEvent.Transcript && polish == null) {
                         val setup = SpeechSetup(app)
