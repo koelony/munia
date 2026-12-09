@@ -48,7 +48,7 @@ internal class FloatingBubbleWindows(private val manager: WindowManager) {
     }
 
     fun place(
-        view: View, x: Int, y: Int, width: Int, height: Int, title: String,
+        view: View, x: Int, y: Int, width: Int, height: Int, role: String, reason: String,
         touchable: Boolean = true, allowOffscreen: Boolean = false,
     ) {
         val current = attached[view]
@@ -69,7 +69,7 @@ internal class FloatingBubbleWindows(private val manager: WindowManager) {
             this.y = y
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
-            setTitle(title)
+            setTitle("Munia bubble $role")
             setFitInsetsTypes(0)
         }
         runCatching {
@@ -79,19 +79,20 @@ internal class FloatingBubbleWindows(private val manager: WindowManager) {
             .onSuccess {
                 attached[view] = params
                 when {
-                    current == null -> MuniaLog.i("Bubble window added touchable=$touchable focusable=false")
-                    current.flags != flags -> MuniaLog.i("Bubble window flags changed touchable=$touchable focusable=false")
+                    current == null -> MuniaLog.i("Bubble window added role=$role reason=$reason touchable=$touchable focusable=false")
+                    current.flags != flags -> MuniaLog.i("Bubble window flags changed role=$role touchable=$touchable focusable=false")
                 }
             }
             .onFailure { MuniaLog.i("Bubble window placement failed (${it.javaClass.simpleName})") }
     }
 
-    fun remove(view: View?) {
+    fun remove(view: View?, reason: String) {
         if (view == null) return
         val params = attached.remove(view) ?: return
         accessibilityIds.remove(view)
         val touchable = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE == 0
-        MuniaLog.i("Bubble window remove requested touchable=$touchable")
+        val role = params.title.toString().substringAfterLast(' ')
+        MuniaLog.i("Bubble window remove requested role=$role reason=$reason touchable=$touchable")
         runCatching { manager.removeViewImmediate(view) }
             .onFailure { runCatching { manager.removeView(view) } }
     }
