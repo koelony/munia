@@ -23,6 +23,7 @@ import kotlin.math.sqrt
 /** Draws the bubble and its hints on a non-touchable surface. Input stays in two small windows. */
 internal class FloatingBubbleArtwork(
     context: Context,
+    private val screenCoordinates: Boolean = true,
     private val motionAllowed: () -> Boolean = ValueAnimator::areAnimatorsEnabled,
 ) : View(context) {
     private val colors = context.brand
@@ -51,6 +52,7 @@ internal class FloatingBubbleArtwork(
     private var edge = BubbleEdge.RIGHT
     private var size = BUBBLE_SIZE_DEFAULT_DP.toFloat()
     private var idleHints = true
+    private var verticalHints = true
     private var picked: BubbleAction? = null
     private var direction = BubbleGestureOutcome.NONE
     private val mic = icon(R.drawable.ic_microphone)
@@ -157,10 +159,12 @@ internal class FloatingBubbleArtwork(
         y.move(cy, immediate = true)
     }
 
-    fun gesture(offset: BubbleOffset, showHints: Boolean, idle: Boolean, selection: BubbleAction?, gesture: BubbleGestureOutcome) {
+    fun gesture(offset: BubbleOffset, showHints: Boolean, idle: Boolean, selection: BubbleAction?,
+        gesture: BubbleGestureOutcome, includeVertical: Boolean = true) {
         dragX.move(offset.x, immediate = true)
         dragY.move(offset.y, immediate = true)
         idleHints = idle
+        verticalHints = includeVertical
         picked = selection
         direction = gesture
         reveal.move(if (showHints) 1f else 0f)
@@ -237,7 +241,7 @@ internal class FloatingBubbleArtwork(
         if (shown <= .001f) return
         // WindowManager can apply a resize or move after the gesture has advanced.
         // Translate from the window's current frame so that either frame draws at the same screen position.
-        getLocationOnScreen(screenLocation)
+        if (screenCoordinates) getLocationOnScreen(screenLocation)
         canvas.save()
         canvas.translate(-screenLocation[0].toFloat(), -screenLocation[1].toFloat())
         canvas.scale(density, density)
@@ -349,10 +353,12 @@ internal class FloatingBubbleArtwork(
         val cx = x.value / density
         val cy = y.value / density
         val distance = (46f + size * .58f) * reveal.value
-        drawHint(canvas, cx, cy - distance, if (idleHints) translate else cancel,
-            if (idleHints) BubbleAction.TRANSLATE else BubbleAction.CANCEL, opacity, BubbleGestureOutcome.UP)
-        drawHint(canvas, cx, cy + distance, if (idleHints) mic else cancel,
-            if (idleHints) BubbleAction.DICTATE else BubbleAction.CANCEL, opacity, BubbleGestureOutcome.DOWN)
+        if (verticalHints) {
+            drawHint(canvas, cx, cy - distance, if (idleHints) translate else cancel,
+                if (idleHints) BubbleAction.TRANSLATE else BubbleAction.CANCEL, opacity, BubbleGestureOutcome.UP)
+            drawHint(canvas, cx, cy + distance, if (idleHints) mic else cancel,
+                if (idleHints) BubbleAction.DICTATE else BubbleAction.CANCEL, opacity, BubbleGestureOutcome.DOWN)
+        }
         if (idleHints) drawHint(canvas, cx - edge.outward * distance, cy, settings, BubbleAction.SETTINGS, opacity, direction)
     }
 
