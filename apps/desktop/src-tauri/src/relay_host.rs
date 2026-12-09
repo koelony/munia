@@ -34,6 +34,7 @@ use crate::{
     stt::{
         builtin::{BuiltinConfig, BuiltinProvider},
         llama_asr::{self, LlamaAsrConfig, LlamaAsrProvider},
+        silence::{log_decision, NoSpeechGuard, SpeechProfile},
         whisper_compat::{WhisperCompatConfig, WhisperCompatProvider},
         SttConfig, SttProvider,
     },
@@ -1145,6 +1146,7 @@ async fn bind_host(
         api_key,
         language: config.speech_language().map(str::to_owned),
         sample_rate: SAMPLE_RATE,
+        speech_profile: SpeechProfile::Relay,
         vocabulary: Vec::new(),
     };
     let speech_endpoint = match &speech_backend {
@@ -1442,6 +1444,11 @@ async fn bind_host(
                         return relay_models::reply(result);
                     }
                 };
+                let activity = stt_config.voice_activity(pcm);
+                if !activity.has_speech_with_profile(stt_config.speech_profile) {
+                    log_decision("Relay host", &activity, Some(NoSpeechGuard::VoiceCheck));
+                    return Ok(Vec::new());
+                }
                 let _job = jobs.try_acquire().map_err(|_| HandlerError)?;
                 let _permit = inference.acquire().await.map_err(|_| HandlerError)?;
                 check_admission()?;
@@ -1684,7 +1691,15 @@ mod tests {
         account::reconcile(&relay, &access).await?;
         let audio = synthetic_chunk(8);
         let mut session = client.connect(address.clone()).await?;
-        assert_eq!(session.request(&audio).await?, b"First speech server");
+        // The speech stub expects just one upload. Digital silence gets an empty reply locally.
+        let silence = vec![0; SAMPLE_RATE as usize * 580 / 1000 * 2];
+        let silence = WhisperCompatProvider::build_wav(&silence, SAMPLE_RATE);
+        assert!(session.request(&silence).await?.is_empty());
+        let word = WhisperCompatProvider::build_wav(
+            include_bytes!("../tests/fixtures/relay-short-cantonese.pcm"),
+            SAMPLE_RATE,
+        );
+        assert_eq!(session.request(&word).await?, b"First speech server");
 
         config.speech_presets[0].base_url = format!("{}/v1", second.uri());
         config.speech_presets[0].verified_at = None;

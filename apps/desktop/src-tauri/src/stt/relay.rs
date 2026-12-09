@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use crate::error::AppError;
 use crate::relay_client::{parse_endpoint_id, transcribe_pcm_for_preset};
 
-use super::silence::{log_decision, NoSpeechGuard, VoiceActivity};
+use super::silence::{log_decision, NoSpeechGuard, SpeechProfile, VoiceActivity};
 use super::{SttConfig, SttProvider, TranscriptEvent};
 
 /// Max buffered PCM: ~24 MB (~12.5 min at 16 kHz 16-bit mono), sent in <=30 s WAV chunks.
@@ -91,8 +91,9 @@ impl SttProvider for RelaySttProvider {
         if let Some(probe) = self.upload_probe.as_ref() {
             probe.note_audio(pcm.len(), sample_rate);
         }
-        let activity = VoiceActivity::measure(&pcm, sample_rate);
-        if !activity.has_speech() {
+        let profile = SpeechProfile::Relay;
+        let activity = VoiceActivity::measure_with_profile(&pcm, sample_rate, profile);
+        if !activity.has_speech_with_profile(profile) {
             log_decision(
                 &self.config.provider_name,
                 &activity,

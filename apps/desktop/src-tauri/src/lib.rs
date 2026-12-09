@@ -977,6 +977,23 @@ mod tests {
             tracing::info!(target: "munia_lib::relay_host::account", provider_ms = 7, "Relay speech");
             tracing::info!(target: "koel_relay", from = "relay", to = "direct", elapsed_ms = 16, "KoelRelay session path changed");
             tracing::info!(target: "munia_lib::relay_host", listener = "cloud", cause = "user_toggle", "Relay host stopped");
+            let activity = stt::silence::VoiceActivity {
+                duration_ms: 580,
+                peak_db: -12.0,
+                noise_floor_db: -52.0,
+                voiced_ms: 220,
+            };
+            stt::silence::log_decision(
+                "fixture",
+                &activity,
+                Some(stt::silence::NoSpeechGuard::VoiceCheck),
+            );
+            assert!(stt::silence::accept_transcript(
+                "fixture",
+                &activity,
+                Some("我哋嘅生活。".into())
+            )
+            .is_none());
             tracing::info!(target: "munia_lib::pipeline", "Unrelated event");
         });
         let output = std::fs::read_to_string(path).unwrap();
@@ -985,10 +1002,14 @@ mod tests {
             "Relay host stopped",
             "provider_ms=7",
             "KoelRelay session path changed",
+            "580 ms, peak -12 dBFS, noise floor -52 dBFS, voiced 220 ms",
+            "no speech (voice check)",
+            "no speech (hallucination guard)",
         ] {
             assert!(output.contains(expected), "missing {expected}");
         }
         assert!(!output.contains("Unrelated event"));
+        assert!(!output.contains("我哋嘅生活"));
         assert!(!default.exists());
     }
 }
@@ -1468,7 +1489,7 @@ fn logging_subscriber(
 
     #[cfg(feature = "relay-dev")]
     let filter = EnvFilter::new(
-        "off,munia_lib::relay_host=info,munia_lib::relay_client=info,munia_lib::stt::relay=info,koel_relay=info",
+        "off,munia_lib::relay_host=info,munia_lib::relay_client=info,munia_lib::stt::relay=info,munia_lib::stt::silence=info,koel_relay=info",
     );
     #[cfg(not(feature = "relay-dev"))]
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {

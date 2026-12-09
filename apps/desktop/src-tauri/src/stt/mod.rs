@@ -30,6 +30,9 @@ pub struct SttConfig {
     /// Language hint (ISO code). `None` lets the server auto-detect.
     pub language: Option<String>,
     pub sample_rate: u32,
+    /// How to measure voice in this recording. Remote PCM uses the same rule on every host.
+    #[serde(skip, default = "silence::SpeechProfile::current")]
+    pub speech_profile: silence::SpeechProfile,
     /// Plan `dictionary-to-speech`: the personal dictionary's words, which the recognizer is
     /// told to expect (see [`vocabulary::speech_prompt`]). Empty sends nothing.
     #[serde(default)]
@@ -42,8 +45,15 @@ impl Default for SttConfig {
             api_key: String::new(),
             language: None,
             sample_rate: 16000,
+            speech_profile: silence::SpeechProfile::current(),
             vocabulary: Vec::new(),
         }
+    }
+}
+
+impl SttConfig {
+    pub(crate) fn voice_activity(&self, pcm: &[u8]) -> silence::VoiceActivity {
+        silence::VoiceActivity::measure_with_profile(pcm, self.sample_rate, self.speech_profile)
     }
 }
 

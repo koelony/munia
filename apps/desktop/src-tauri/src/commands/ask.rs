@@ -932,6 +932,7 @@ fn build_ask_stt_config(
         language: config.speech_language().map(str::to_string),
         sample_rate: 16000,
         vocabulary,
+        ..SttConfig::default()
     }
 }
 
