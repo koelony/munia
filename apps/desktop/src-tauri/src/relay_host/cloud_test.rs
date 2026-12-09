@@ -67,7 +67,7 @@ async fn local_cloud_speech_and_translation() -> Result<()> {
         rt.settings.account = Some(test_registration(host_id));
         rt.settings.enabled = Some(true);
         rt.settings.bind = Some("10.0.2.2:40123".parse()?);
-        rt.settings.speech_preset_id = Some(config.active_speech_preset_id.clone());
+        rt.model_config = Some((config.clone(), Checks::new(&config, None)));
         drop(rt);
         account::approve(
             &relay,
@@ -77,7 +77,7 @@ async fn local_cloud_speech_and_translation() -> Result<()> {
             req["id"].as_str().context("Missing pairing ID")?,
         )
         .await?;
-        account::reconcile(&relay, &config, &client).await?;
+        account::reconcile(&relay, &client).await?;
         ensure!(relay.runtime.lock().await.cloud.is_some());
         relay.runtime.lock().await.stop().await?;
     }
@@ -89,7 +89,8 @@ async fn local_cloud_speech_and_translation() -> Result<()> {
     );
     eprintln!("registration and pairing {:?}", start.elapsed());
     let relay = RelayHost::new(dir.path().into(), None);
-    account::reconcile(&relay, &config, &client).await?;
+    relay.runtime.lock().await.model_config = Some((config.clone(), Checks::new(&config, None)));
+    account::reconcile(&relay, &client).await?;
     let node = Node::bind_dev_relay(client_key.clone(), url.clone(), ca.clone()).await?;
     let mut session = node
         .connect(EndpointAddr::new(host_id).with_relay_url(url.clone()))
@@ -144,7 +145,7 @@ async fn local_cloud_speech_and_translation() -> Result<()> {
     )
     .await?;
     let start = Instant::now();
-    account::reconcile(&relay, &config, &client).await?;
+    account::reconcile(&relay, &client).await?;
     ensure!(relay.runtime.lock().await.cloud.is_none());
     eprintln!("close after revocation observed {:?}", start.elapsed());
     ensure!(session
@@ -221,10 +222,10 @@ async fn interactive_cloud_host() -> Result<()> {
         SystemCredentialVault.set_secret(NS, vault_id, &token)?;
         rt.settings.enabled = Some(true);
         rt.settings.bind = Some("10.0.2.2:40123".parse()?);
-        rt.settings.speech_preset_id = Some(config.active_speech_preset_id.clone());
         rt.settings.account = Some(test_registration(key.public()));
         rt.settings.save(&relay.settings_file)?;
     }
+    rt.model_config = Some((config.clone(), Checks::new(&config, None)));
     drop(rt);
     client.token = SystemCredentialVault.get_secret(NS, vault_id)?;
     let token = client
@@ -239,7 +240,7 @@ async fn interactive_cloud_host() -> Result<()> {
             fs::remove_file(dir.join("stop"))?;
             return Ok(());
         }
-        account::reconcile(&relay, &config, &client).await?;
+        account::reconcile(&relay, &client).await?;
         let granted = relay.runtime.lock().await.cloud.is_some();
         if previous != Some(granted) {
             eprintln!("saved host serving relay = {granted}");

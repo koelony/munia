@@ -53,6 +53,8 @@ pub fn is_relay_dev_bundle_id(identifier: &str) -> bool {
                 .and_then(|rest| rest.strip_prefix('.'))
                 .is_some_and(|suffix| !suffix.is_empty()))
 }
+const SPEECH_SETUP_REQUIRED: &str = "Set up a Speech preset before hosting";
+const MODEL_RELOAD_DEBOUNCE: Duration = Duration::from_millis(1500);
 const CHUNK_JOB_LIMIT: usize = 2;
 const SPEECH_HTTP_TIMEOUT: Duration = Duration::from_secs(90);
 const SPEECH_JOB_TIMEOUT: Duration = Duration::from_secs(100);
@@ -115,6 +117,7 @@ impl Settings {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
+    enabled: bool,
     running: bool,
     tailscale: Option<Tailnet>,
     allow_tailscale: bool,
@@ -243,6 +246,7 @@ impl Runtime {
                 (Some(config), Some(remaining))
             });
         Status {
+            enabled: self.settings.enabled == Some(true),
             running: self.host.is_some(),
             tailscale: self.tailscale.borrow().clone(),
             allow_tailscale: self.tailnet().is_some(),
@@ -316,20 +320,40 @@ impl Runtime {
         self.stop_offer().await;
         self.model_config = None;
         #[cfg(debug_assertions)]
-        if let Some(cloud) = self.cloud.take() {
-            cloud.shutdown().await?;
-        }
-        if let Some(host) = self.host.take() {
-            host.shutdown()
+        let cloud_result = match self.cloud.take() {
+            Some(cloud) => cloud.shutdown().await,
+            None => Ok(()),
+        };
+        let lan_result = match self.host.take() {
+            Some(host) => host
+                .shutdown()
                 .await
-                .map_err(|_| anyhow!("Could not shut down the Relay Host"))?;
+                .map_err(|_| anyhow!("Could not shut down the Relay Host")),
+            None => Ok(()),
+        };
+        #[cfg(debug_assertions)]
+        cloud_result?;
+        lan_result
+    }
+
+    async fn reload_models(&mut self, data_dir: &Path, config: &AppConfig) {
+        if self.settings.enabled != Some(true) {
+            return;
         }
-        Ok(())
+        if let Err(error) = self.stop().await {
+            self.error = Some(error.to_string());
+            return;
+        }
+        self.start(data_dir, config).await;
     }
 
     async fn start(&mut self, data_dir: &Path, config: &AppConfig) {
+        if !relay_speech_preset_ready(config.active_speech_preset()) {
+            self.error = Some(SPEECH_SETUP_REQUIRED.into());
+            return;
+        }
         let checks = Checks::new(config, self.app.clone());
-        match bind_host(
+        let host = bind_host(
             data_dir,
             &self.settings,
             self.tailnet().is_some(),
@@ -345,11 +369,12 @@ impl Runtime {
             #[cfg(debug_assertions)]
             None,
         )
-        .await
-        {
+        .await;
+        // The account relay can still bind when the local UDP listener cannot.
+        self.model_config = Some((config.clone(), checks));
+        match host {
             Ok(host) => {
                 self.host = Some(host);
-                self.model_config = Some((config.clone(), checks));
                 self.error = None;
             }
             Err(error) => self.error = Some(error.to_string()),
@@ -513,17 +538,20 @@ impl RelayHost {
 
 pub async fn init(app: &tauri::AppHandle, data_dir: PathBuf, config: &AppConfig) {
     let relay = RelayHost::new(data_dir, Some(app.clone()));
+    let manager = app.state::<ConfigManager>();
+    let changes = manager.subscribe_hosted_models();
     {
         let mut runtime = relay.runtime.lock().await;
         runtime.tailscale.send_replace(tailscale::detect().await);
         if runtime.settings.enabled == Some(true) {
             runtime.settings.bind = suggested_lan_socket(runtime.settings.bind);
+            manager.set_host_models_locked(true);
             runtime.start(&relay.data_dir, config).await;
-            app.state::<ConfigManager>()
-                .set_host_models_locked(runtime.host.is_some());
+            manager.finish_host_models_transition(true);
         }
     }
     app.manage(relay);
+    watch_hosted_models(app.clone(), changes);
     #[cfg(debug_assertions)]
     account::start_monitor(app.clone());
     let app = app.clone();
@@ -533,6 +561,46 @@ pub async fn init(app: &tauri::AppHandle, data_dir: PathBuf, config: &AppConfig)
             let relay = app.state::<RelayHost>();
             if relay.runtime.lock().await.settings.enabled == Some(true) {
                 refresh_network(&app).await;
+            }
+        }
+    });
+}
+
+fn watch_hosted_models(app: tauri::AppHandle, mut changes: tokio::sync::watch::Receiver<()>) {
+    tauri::async_runtime::spawn(async move {
+        while changes.changed().await.is_ok() {
+            // Give consecutive saves and the credential/verification writes time to settle.
+            loop {
+                match tokio::time::timeout(MODEL_RELOAD_DEBOUNCE, changes.changed()).await {
+                    Ok(Ok(())) => continue,
+                    Ok(Err(_)) => return,
+                    Err(_) => break,
+                }
+            }
+            let relay = app.state::<RelayHost>();
+            {
+                let _transition = relay.config_transition.lock().await;
+                let mut runtime = relay.runtime.lock().await;
+                if runtime.settings.enabled != Some(true) {
+                    continue;
+                }
+                let manager = app.state::<ConfigManager>();
+                manager.set_host_models_locked(true);
+                // One snapshot includes writes received while waiting for the transition lock.
+                changes.borrow_and_update();
+                match manager.load().await {
+                    Ok(config) => runtime.reload_models(&relay.data_dir, &config).await,
+                    Err(error) => runtime.error = Some(error.to_string()),
+                }
+                manager.finish_host_models_transition(true);
+            }
+            let _ = app.emit("relay-pairing-changed", ());
+            #[cfg(debug_assertions)]
+            {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = account::refresh_role(&app).await;
+                });
             }
         }
     });
@@ -569,7 +637,7 @@ async fn update_tailnet(
         manager.load().await.map_err(|e| e.to_string())
     })
     .await;
-    manager.set_host_models_locked(rt.host.is_some());
+    manager.finish_host_models_transition(rt.settings.enabled == Some(true));
     result
 }
 
@@ -654,9 +722,7 @@ pub async fn set_relay_enabled(
         .config_transition
         .try_lock()
         .map_err(|_| "Finish the current model or host change before hosting")?;
-    if enabled {
-        config.set_host_models_locked(true);
-    }
+    config.set_host_models_locked(true);
     let change = async {
         let mut cfg = config
             .load()
@@ -671,12 +737,12 @@ pub async fn set_relay_enabled(
                     .iter()
                     .filter(|preset| relay_speech_preset_ready(preset))
                     .max_by_key(|preset| preset.verified_at)
-                    .ok_or("Set up a Speech preset before hosting")?;
+                    .ok_or(SPEECH_SETUP_REQUIRED)?;
                 cfg.active_speech_preset_id = preset.id.clone();
             }
         }
         if enabled && !relay_speech_preset_ready(cfg.active_speech_preset()) {
-            return Err("Set up a Speech preset before hosting".to_string());
+            return Err(SPEECH_SETUP_REQUIRED.into());
         }
         let bind = if enabled && bind.is_empty() {
             suggested_lan_socket(None)
@@ -708,7 +774,7 @@ pub async fn set_relay_enabled(
         Ok(status)
     }
     .await;
-    config.set_host_models_locked(relay.runtime.lock().await.host.is_some());
+    config.finish_host_models_transition(relay.is_hosting().await);
     let status = change?;
     let _ = app.emit("relay-pairing-changed", ());
     #[cfg(debug_assertions)]
@@ -1441,6 +1507,140 @@ mod tests {
 
     #[cfg(debug_assertions)]
     #[tokio::test]
+    async fn reloading_an_enabled_host_serves_the_new_speech_endpoint() -> Result<()> {
+        use wiremock::matchers::{body_partial_json, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        crate::credentials::isolate_preview_credentials();
+        let dir = tempfile::tempdir()?;
+        let first = MockServer::start().await;
+        let second = MockServer::start().await;
+        for (server, marker) in [
+            (&first, "First speech server"),
+            (&second, "Second speech server"),
+        ] {
+            Mock::given(method("POST"))
+                .and(path("/v1/audio/transcriptions"))
+                .respond_with(
+                    ResponseTemplate::new(200).set_body_json(serde_json::json!({"text": marker})),
+                )
+                .expect(1)
+                .mount(server)
+                .await;
+        }
+        let directory = MockServer::start().await;
+        for (rpc, response) in [
+            ("DeviceService/SetRole", serde_json::json!({})),
+            (
+                "PairingService/ListApproved",
+                serde_json::json!({"username":"fixture"}),
+            ),
+        ] {
+            Mock::given(method("POST"))
+                .and(path(format!("/koel.cloud.v1.{rpc}")))
+                .respond_with(ResponseTemplate::new(200).set_body_json(response))
+                .expect(3)
+                .mount(&directory)
+                .await;
+        }
+        for (ready, count) in [(true, 2), (false, 1)] {
+            Mock::given(method("POST"))
+                .and(path("/koel.cloud.v1.DeviceService/Heartbeat"))
+                .and(body_partial_json(serde_json::json!({"speechReady":ready})))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+                .expect(count)
+                .mount(&directory)
+                .await;
+        }
+        let mut access = account::Client::new(&directory.uri())?;
+        access.token = Some("test-only".into());
+        // The wildcard route lets the fixture use loopback without changing the product's
+        // private-address validation or depending on a Wi-Fi interface.
+        let port = UdpSocket::bind("127.0.0.1:0")?.local_addr()?.port();
+        let bind = SocketAddr::from(([192, 168, 4, 10], port));
+        let mut preset = SpeechPreset::server(
+            "reload-fixture",
+            "Speech fixture",
+            &format!("{}/v1", first.uri()),
+            "test-only",
+        );
+        preset.verified_at = Some(1);
+        preset.language = "en".into();
+        let mut config = AppConfig {
+            active_speech_preset_id: preset.id.clone(),
+            speech_presets: vec![preset],
+            ..AppConfig::new_install_default()
+        };
+        let relay = RelayHost::new(dir.path().into(), None);
+        let client = Node::bind(
+            SecretKey::generate(),
+            Transport::Lan {
+                bind: "127.0.0.1:0".parse()?,
+            },
+        )
+        .await?;
+        let host_id = {
+            let mut rt = relay.runtime.lock().await;
+            rt.settings.enabled = Some(true);
+            rt.settings.bind = Some(bind);
+            rt.tailscale.send_replace(Some(Tailnet {
+                ip: "100.64.0.3".parse()?,
+                dns: None,
+            }));
+            relay.approve(&mut rt, client.addr().id, None)?;
+            rt.start(dir.path(), &config).await;
+            assert!(rt.status().running, "{:?}", rt.status().error);
+            let host_id = rt.host.as_ref().unwrap().addr().id;
+            rt.settings.account = Some(account::Registration {
+                origin: directory.uri(),
+                username: "fixture".into(),
+                host: host_id,
+                name: "Fixture".into(),
+                relay_url: "https://relay.invalid".into(),
+                grants: HashMap::new(),
+                awaiting_validation: HashSet::new(),
+                last_path: account::PresencePath::Unknown,
+                checked_at: None,
+                suspended: false,
+            });
+            host_id
+        };
+        let address =
+            EndpointAddr::new(host_id).with_ip_addr(SocketAddr::from(([127, 0, 0, 1], port)));
+        account::reconcile(&relay, &access).await?;
+        let audio = synthetic_chunk(8);
+        let mut session = client.connect(address.clone()).await?;
+        assert_eq!(session.request(&audio).await?, b"First speech server");
+
+        config.speech_presets[0].base_url = format!("{}/v1", second.uri());
+        config.speech_presets[0].verified_at = None;
+        {
+            let mut rt = relay.runtime.lock().await;
+            rt.reload_models(dir.path(), &config).await;
+            assert!(rt.status().enabled);
+            assert!(!rt.status().running);
+            assert_eq!(rt.status().error.as_deref(), Some(SPEECH_SETUP_REQUIRED));
+        }
+        account::reconcile(&relay, &access).await?;
+        drop(session);
+
+        config.speech_presets[0].verified_at = Some(2);
+        {
+            let mut rt = relay.runtime.lock().await;
+            rt.reload_models(dir.path(), &config).await;
+            assert!(rt.status().running, "{:?}", rt.status().error);
+            assert!(rt.status().pairing_config.is_none());
+        }
+        account::reconcile(&relay, &access).await?;
+        let mut session = client.connect(address).await?;
+        assert_eq!(session.request(&audio).await?, b"Second speech server");
+        relay.runtime.lock().await.stop().await?;
+        client.close().await;
+        Ok(())
+    }
+
+    #[cfg(debug_assertions)]
+    #[tokio::test]
     async fn real_model_results_update_capabilities_through_the_relay_handler() -> Result<()> {
         use crate::relay_health::Health;
 
@@ -1814,6 +2014,7 @@ mod tests {
         let mut preset =
             SpeechPreset::server("relay-local-test", "Local stub", &stub_url, "test-only");
         preset.language = "en".to_string();
+        preset.verified_at = Some(1);
         let ai =
             crate::storage::AiPreset::server("relay-ai-test", "AI stub", &stub_url, "test-chat");
         let config = AppConfig {

@@ -88,7 +88,7 @@ pub async fn save_web_search(
     let mut config = state.load().await.map_err(|e| e.to_string())?;
     let previous_provider = config.web_search.provider;
     state.with_models_editable(|| {
-        if let Some(key) = api_key {
+        if let Some(key) = api_key.as_deref() {
             if provider != SearchProviderKind::None {
                 let vault = SystemCredentialVault;
                 if key.trim().is_empty() {
@@ -108,6 +108,10 @@ pub async fn save_web_search(
         }
         Ok(())
     })?;
+    #[cfg(feature = "relay-dev")]
+    if api_key.is_some() || previous_provider != provider {
+        state.notify_hosted_models_changed();
+    }
     config.web_search = next;
     state.save(&config).await.map_err(|e| e.to_string())?;
     tracing::info!(

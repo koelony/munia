@@ -2797,8 +2797,7 @@ fn stored_presets_need_migration(value: &serde_json::Value) -> bool {
 }
 
 #[cfg(feature = "relay-dev")]
-pub(crate) const HOST_MODELS_LOCKED: &str =
-    "Turn off hosting before changing this device’s models.";
+pub(crate) const HOST_MODELS_LOCKED: &str = "The host is changing. Try again in a moment.";
 
 #[cfg(feature = "relay-dev")]
 fn hosted_model_settings(config: &AppConfig) -> serde_json::Value {
@@ -2830,6 +2829,10 @@ pub struct ConfigManager<R: tauri::Runtime = tauri::Wry> {
     cache: Mutex<Option<AppConfig>>,
     #[cfg(feature = "relay-dev")]
     host_models_locked: std::sync::atomic::AtomicBool,
+    #[cfg(feature = "relay-dev")]
+    host_enabled: std::sync::atomic::AtomicBool,
+    #[cfg(feature = "relay-dev")]
+    hosted_models_changed: tokio::sync::watch::Sender<()>,
 }
 
 impl<R: tauri::Runtime> ConfigManager<R> {
@@ -2840,6 +2843,10 @@ impl<R: tauri::Runtime> ConfigManager<R> {
             cache: Mutex::new(None),
             #[cfg(feature = "relay-dev")]
             host_models_locked: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(feature = "relay-dev")]
+            host_enabled: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(feature = "relay-dev")]
+            hosted_models_changed: tokio::sync::watch::channel(()).0,
         }
     }
 
@@ -2897,6 +2904,25 @@ impl<R: tauri::Runtime> ConfigManager<R> {
             .store(locked, std::sync::atomic::Ordering::Relaxed);
     }
 
+    #[cfg(feature = "relay-dev")]
+    pub(crate) fn finish_host_models_transition(&self, enabled: bool) {
+        let _cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        self.host_enabled
+            .store(enabled, std::sync::atomic::Ordering::Relaxed);
+        self.host_models_locked
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    #[cfg(feature = "relay-dev")]
+    pub(crate) fn subscribe_hosted_models(&self) -> tokio::sync::watch::Receiver<()> {
+        self.hosted_models_changed.subscribe()
+    }
+
+    #[cfg(feature = "relay-dev")]
+    pub(crate) fn notify_hosted_models_changed(&self) {
+        self.hosted_models_changed.send_replace(());
+    }
+
     /// Protect side effects (credential writes and deleting model files) that cannot be
     /// rolled back by rejecting the later config save.
     pub(crate) fn with_models_editable<T>(
@@ -2934,18 +2960,26 @@ impl<R: tauri::Runtime> ConfigManager<R> {
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
 
         #[cfg(feature = "relay-dev")]
-        if self
-            .host_models_locked
-            .load(std::sync::atomic::Ordering::Relaxed)
-            && cache.as_ref().is_none_or(|current| {
-                hosted_model_settings(current) != hosted_model_settings(&config)
-            })
+        let models_changed = cache
+            .as_ref()
+            .is_none_or(|current| hosted_model_settings(current) != hosted_model_settings(&config));
+        #[cfg(feature = "relay-dev")]
         {
-            anyhow::bail!(HOST_MODELS_LOCKED);
+            use std::sync::atomic::Ordering::Relaxed;
+            if models_changed && self.host_models_locked.load(Relaxed) {
+                anyhow::bail!(HOST_MODELS_LOCKED);
+            }
+            if self.host_enabled.load(Relaxed) && config.active_speech_preset().is_relay() {
+                anyhow::bail!("A host must use its own Speech preset.");
+            }
         }
 
         self.persist_config(&config)?;
         *cache = Some(config);
+        #[cfg(feature = "relay-dev")]
+        if models_changed {
+            self.notify_hosted_models_changed();
+        }
         Ok(())
     }
 
@@ -3320,7 +3354,7 @@ mod tests {
 
     #[cfg(feature = "relay-dev")]
     #[tokio::test]
-    async fn hosting_rejects_model_and_snapshotted_setting_changes_at_the_store() {
+    async fn host_transitions_block_edits_but_hosting_allows_local_model_changes() {
         use tauri::test::{mock_builder, mock_context, noop_assets};
         let dir = tempfile::tempdir().unwrap();
         let app = mock_builder()
@@ -3332,6 +3366,7 @@ mod tests {
             ..ConfigManager::new(app.handle().clone())
         };
         let original = manager.load().await.unwrap();
+        let mut changes = manager.subscribe_hosted_models();
         manager.set_host_models_locked(true);
         let mut speech = original.clone();
         speech.speech_presets[0].language = "fr".into();
@@ -3357,9 +3392,23 @@ mod tests {
             manager.load().await.unwrap().measure_typing_speed,
             unrelated.measure_typing_speed
         );
-        manager.set_host_models_locked(false);
-        unrelated.polish_style = "minimal".into();
+        assert!(!changes.has_changed().unwrap());
+        manager.finish_host_models_transition(true);
+        unrelated.polish_style = "professional".into();
         manager.save(&unrelated).await.unwrap();
+        assert!(changes.has_changed().unwrap());
+        changes.borrow_and_update();
+        manager.with_models_editable(|| Ok(())).unwrap();
+        assert!(!changes.has_changed().unwrap());
+
+        let mut remote = unrelated.clone();
+        remote.active_speech_preset_id = remote
+            .upsert_relay_speech_preset("Other device", "lan", &"a".repeat(64), Some(1))
+            .id;
+        assert!(manager.save(&remote).await.is_err());
+        assert!(!changes.has_changed().unwrap());
+        manager.finish_host_models_transition(false);
+        manager.save(&remote).await.unwrap();
     }
 
     #[test]

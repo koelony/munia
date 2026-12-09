@@ -46,8 +46,6 @@ struct CloudListenerSettings {
     direct_bind: SocketAddr,
     wildcard: bool,
     host: EndpointId,
-    speech: SpeechPreset,
-    ai: crate::storage::AiPreset,
     token: Option<String>,
 }
 
@@ -429,7 +427,6 @@ async fn stop_cloud(rt: &mut Runtime) -> Result<()> {
 async fn update_host(
     relay: &RelayHost,
     rt: &mut Runtime,
-    config: &AppConfig,
     clients: HashSet<EndpointId>,
     access: &Client,
 ) -> Result<()> {
@@ -439,6 +436,11 @@ async fn update_host(
     {
         return stop_cloud(rt).await;
     }
+    // Network reconciliation uses the applied snapshot, even if a newer save is
+    // still being debounced. Reloading always shuts down the old cloud listeners.
+    let Some((config, checks)) = rt.model_config.clone() else {
+        return stop_cloud(rt).await;
+    };
     let account = rt
         .settings
         .account
@@ -461,8 +463,6 @@ async fn update_host(
         direct_bind,
         wildcard,
         host: account.host,
-        speech: config.active_speech_preset().clone(),
-        ai: config.active_ai_preset().clone(),
         token: access.token.clone(),
     };
     if let Some(cloud) = rt.cloud.as_ref().filter(|cloud| cloud.settings == settings) {
@@ -488,17 +488,6 @@ async fn update_host(
         "Host identity changed. Register this device again."
     );
     let clients = Arc::new(RwLock::new(clients));
-    let checks = rt
-        .model_config
-        .as_ref()
-        .filter(|(host, _)| {
-            host.active_speech_preset() == config.active_speech_preset()
-                && host.active_ai_preset() == config.active_ai_preset()
-        })
-        .map_or_else(
-            || Checks::new(config, rt.app.clone()),
-            |(_, checks)| checks.clone(),
-        );
     let direct_result = async {
         let node = Node::bind(
             key.clone(),
@@ -512,7 +501,7 @@ async fn update_host(
             &direct_settings,
             wildcard,
             rt.tailscale.subscribe(),
-            config,
+            &config,
             clients.clone(),
             rt.models.clone(),
             checks.clone(),
@@ -538,7 +527,7 @@ async fn update_host(
             &direct_settings,
             wildcard,
             rt.tailscale.subscribe(),
-            config,
+            &config,
             clients.clone(),
             rt.models.clone(),
             checks.clone(),
@@ -574,11 +563,7 @@ fn speech_ready(settings: &Settings, config: &AppConfig) -> bool {
 }
 
 /// Account commands and the monitor serialize through account_lock. LAN operations can continue during RPCs.
-pub(super) async fn reconcile(
-    relay: &RelayHost,
-    config: &AppConfig,
-    client: &Client,
-) -> Result<()> {
+pub(super) async fn reconcile(relay: &RelayHost, client: &Client) -> Result<()> {
     let (mut registration, hosting, speech_ready) = {
         let rt = relay.runtime.lock().await;
         let Some(mut account) = rt.settings.account.clone() else {
@@ -591,7 +576,11 @@ pub(super) async fn reconcile(
         (
             account,
             rt.settings.enabled == Some(true),
-            rt.host.is_some() && speech_ready(&rt.settings, config),
+            rt.host.is_some()
+                && rt
+                    .model_config
+                    .as_ref()
+                    .is_some_and(|(config, _)| speech_ready(&rt.settings, config)),
         )
     };
     let validation = async {
@@ -621,12 +610,6 @@ pub(super) async fn reconcile(
         rt.settings.account = Some(registration);
         rt.account_save_pending = true;
     }
-    if resolve_active_speech_preset(config).is_ok()
-        && rt.settings.speech_preset_id.as_deref() != Some(config.active_speech_preset_id.as_str())
-    {
-        rt.settings.speech_preset_id = Some(config.active_speech_preset_id.clone());
-        rt.account_save_pending = true;
-    }
     if rt.account_save_pending {
         if let Err(e) = rt.settings.save(&relay.settings_file) {
             stop_cloud(&mut rt).await?;
@@ -634,7 +617,7 @@ pub(super) async fn reconcile(
         }
         rt.account_save_pending = false;
     }
-    update_host(relay, &mut rt, config, clients, client).await
+    update_host(relay, &mut rt, clients, client).await
 }
 
 pub(super) async fn refresh_role(app: &tauri::AppHandle) -> Result<()> {
@@ -653,8 +636,7 @@ pub(super) async fn refresh_role(app: &tauri::AppHandle) -> Result<()> {
     let mut client = Client::new(&origin)?;
     client.load_session().await?;
     let _operation = relay.account_lock.lock().await;
-    let config = app.state::<ConfigManager>().load().await?;
-    reconcile(&relay, &config, &client).await?;
+    reconcile(&relay, &client).await?;
     let _ = app.emit("relay-pairing-changed", ());
     Ok(())
 }
@@ -684,8 +666,7 @@ pub(super) fn start_monitor(app: tauri::AppHandle) {
                         let mut client = Client::new(&origin)?;
                         client.load_session().await?;
                         let _operation = relay.account_lock.lock().await;
-                        let config = app.state::<ConfigManager>().load().await?;
-                        reconcile(&relay, &config, &client).await
+                        reconcile(&relay, &client).await
                     }
                     .await;
                     if let Err(e) = result {
@@ -729,7 +710,7 @@ pub async fn cloud_account(
     fields: Value,
 ) -> Result<Value, Value> {
     let client_device = app.state::<crate::relay_client::RelayClient>();
-    let result = run(&config, &relay, &client_device, &api, &action, fields)
+    let result = run(&relay, &client_device, &api, &action, fields)
         .await
         .map_err(|e| match e.downcast_ref::<AuthResponseStatus>() {
             Some(status) => json!({ "status": status.0 }),
@@ -786,7 +767,6 @@ fn account_status_value(rt: &Runtime) -> Value {
 }
 
 async fn run(
-    manager: &ConfigManager,
     relay: &RelayHost,
     client_device: &crate::relay_client::RelayClient,
     api: &str,
@@ -964,7 +944,7 @@ async fn run(
                     }
                 }
             }
-            reconcile(relay, &manager.load().await?, &client).await?;
+            reconcile(relay, &client).await?;
             return Ok(json!({
                 "username": user,
                 "displayName": response.get("displayName"),
@@ -1056,7 +1036,7 @@ async fn run(
                     name.into(),
                 )
                 .await?;
-            reconcile(relay, &manager.load().await?, &client).await?;
+            reconcile(relay, &client).await?;
             return Ok(json!({"endpoint":key.public()}));
         }
         "newAccountKey" => {
@@ -1103,7 +1083,7 @@ async fn run(
             let endpoint = parse_endpoint_id(row["client"].as_str().context("Missing client")?)?;
             let host = parse_endpoint_id(row["host"].as_str().context("Missing host")?)?;
             approve(relay, &client, host, endpoint, id).await?;
-            reconcile(relay, &manager.load().await?, &client).await?;
+            reconcile(relay, &client).await?;
         }
         "relayUrl" => {
             let url = fields["relay"].as_str().context("Missing relay URL")?;
@@ -1135,7 +1115,7 @@ async fn run(
             };
             let response = client.rpc(method, fields, true).await?;
             if action == "revoke" {
-                reconcile(relay, &manager.load().await?, &client).await?;
+                reconcile(relay, &client).await?;
             }
             return Ok(response);
         }
