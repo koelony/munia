@@ -58,6 +58,12 @@ For an agent login or local-service build, pass the matching expected values wit
 `-Pandroid.testInstrumentationRunnerArguments.expectedRelayCa=true` when bundling a CA.
 The tests exercise the deployment settings without contacting either service.
 
+For a field-test APK, add `-PdiagnosticsLog=true` to `:app:assembleDebug`. The debug-only
+**Settings → Diagnostics** section can share or clear a private log of timings and errors from
+roughly the last 24 hours. The option is off by default and has no effect on release builds.
+Use `:app:verifyDebugDiagnosticsPackaging` and `:app:verifyReleaseDiagnosticsPackaging` to check
+the corresponding APK for the diagnostics code, share provider and native bridge.
+
 ## App and voice keyboard
 
 Home shows **Set up first** until you grant microphone access, enable

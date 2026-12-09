@@ -1,0 +1,88 @@
+package dev.munia.android
+
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.time.Instant
+
+class DiagnosticsStoreTest {
+    @get:Rule val folder = TemporaryFolder()
+    private var time = Instant.parse("2026-01-01T00:15:00Z").toEpochMilli()
+
+    @Test fun retainsTimestampsVersionAndReviewedKotlinAndNativeEvents() {
+        val store = DiagnosticsStore(folder.root, "0.1.0 (1)", { time })
+        val events = listOf(
+            "Relay transport: $RELAY_TRANSPORT_NOTE",
+            "Cloud session path=relay elapsed_ms=23",
+            "Cloud path changed from=relay to=tailscale elapsed_ms=101",
+            "Cloud warm path=tailscale outcome=ok reused=true account_cached=true account_ms=0 connect_ms=12 total_ms=19",
+            "Relay speech path=relay outcome=timeout reused=false connect_ms=10 account_cached=n/a account_ms=0 " +
+                "queue_ms=10 upload_enqueue_ms=-1 request_ms=10000 total_ms=10020",
+            "Account DeviceService/List: transport SocketTimeoutException after 110ms",
+            "IME input view started restarting=false voice_allowed=true elapsed_ms=38",
+            "Bubble window event changes=3 own_keyboard=false overlay=true editor_eligible=true",
+            "Floating bubble delivery: copy focused_editor_changed",
+            "Dictation commit: 30 chars, gaps=0, last=true, inserted=true",
+            "Pairing request ended after 8 ms: failed kind=invalid-pairing (cancelled)",
+        )
+        events.forEach { store.append(time, it) }
+        assertEquals(events.map { "2026-01-01T00:15:00Z Munia 0.1.0 (1) $it" }, store.snapshot()?.readLines())
+    }
+
+    @Test fun sensitivePayloadsCannotReachSegmentsOrTheShareFile() {
+        val store = DiagnosticsStore(folder.root, "0.1.0 (1)", { time })
+        val endpoint = "abcdef0123456789".repeat(4)
+        val messages = listOf(
+            "Dictation commit: my private transcript",
+            "Translate: a translated sentence",
+            "Clipboard contents: private clipboard",
+            "Account DeviceService/List: HTTP 401 Casey Example casey@example.test",
+            "Account DeviceService/List: bearer-token-A9_k",
+            "Pairing approved: saved Mac $endpoint",
+            "Pairing request start: host=abcdef01 at 198.51.100.6:443",
+            "Cloud path changed from=relay to=[2001:db8::1] elapsed_ms=1",
+            "Cloud session path=https://fixture.example.test elapsed_ms=2",
+            "IME window hidden\nprivate transcript",
+            "Floating bubble delivery: copy casey@example.test",
+            "Relay error: RelayException kind=bearer-token-A9_k",
+        )
+        messages.forEach { store.append(time, it) }
+        val snapshot = checkNotNull(store.snapshot())
+        assertEquals(messages.size, snapshot.readLines().size)
+        assertTrue(snapshot.readLines().all { it.endsWith("Unrecognized event omitted") })
+        val stored = folder.root.walk().filter { it.isFile }.joinToString { it.readText() }
+        for (secret in listOf("private transcript", "translated sentence", "private clipboard", "Casey Example",
+            "casey@example.test", "bearer-token-A9_k", "abcdef01", endpoint, "198.51.100.6",
+            "2001:db8::1", "fixture.example.test")) {
+            assertFalse(secret, stored.contains(secret))
+        }
+    }
+
+    @Test fun aNewExportDoesNotReuseThePreviousSharePath() {
+        val store = DiagnosticsStore(folder.root, "0.1.0 (1)", { time })
+        store.append(time, "IME window hidden")
+        val first = checkNotNull(store.snapshot())
+        store.append(time, "IME window shown content_ready=true")
+        val second = checkNotNull(store.snapshot())
+        assertNotEquals(first, second)
+        assertFalse(first.exists())
+        assertTrue(second.readText().contains("IME window shown"))
+    }
+
+    @Test fun rotatesByAgeAndSizeAndClearsTheShareFile() {
+        val store = DiagnosticsStore(folder.root, "0.1.0 (1)", { time }, logLimit = 440, segmentLimit = 130)
+        store.append(time, "IME window hidden")
+        time += 24 * 3_600_000L + 1
+        store.append(time, "IME window shown content_ready=true")
+        assertEquals(1, store.snapshot()?.readLines()?.size)
+        repeat(30) { store.append(time, "IME input started restarting=false has_editor=true") }
+        val export = checkNotNull(store.snapshot())
+        assertTrue(export.length() in 1..440)
+        assertTrue(folder.root.listFiles().orEmpty().filter { it.isFile }.sumOf { it.length() } <= 440)
+        assertFalse(export.readText().contains("window hidden"))
+        store.clear()
+        assertFalse(export.exists())
+        assertNull(store.snapshot())
+    }
+}

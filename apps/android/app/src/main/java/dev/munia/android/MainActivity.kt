@@ -930,6 +930,7 @@ class MainActivity : Activity() {
                 }
             }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
         })
+        if (BuildConfig.DIAGNOSTICS_LOG) addDevSettings(this, page)
     }
 
     private fun settingsSection(title: String) {

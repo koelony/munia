@@ -7,6 +7,8 @@
 //! stable `kind:` prefix that Kotlin maps to user-facing states. Audio, transcripts and keys are
 //! never logged.
 
+#[cfg(all(feature = "diagnostics-log", target_os = "android"))]
+mod diagnostics;
 mod pair;
 mod speech;
 mod short_pairing;
