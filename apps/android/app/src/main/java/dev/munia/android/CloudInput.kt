@@ -238,7 +238,9 @@ internal object CloudInput {
         val ca = bundledRelayCa(app)
         val known = accountDirectLocators(app, host)
         val handle = RelayNative.openCloud(seed, host, device.locator, ca, known)
-        val relayed = RelayNative.path(handle) == "relay"
+        val initialPath = RelayNative.path(handle)
+        val relayed = initialPath == "relay"
+        MuniaLog.i("Cloud admission known_direct=${known != null} initial_path=$initialPath")
 
         // The authenticated lookup also warms host authorization. On the relay, it can bootstrap
         // direct admission before the first payload. No account service stores the locators.
@@ -246,24 +248,38 @@ internal object CloudInput {
             RelayNative.requestTimed(handle, """{"v":1,"kind":"locators"}""".encodeToByteArray(), ACCOUNT_GATE_BUDGET_MS)
         } catch (error: RelayException) {
             // A legacy host may reject this optional request without breaking the stream.
-            if (RelayFailure.of(error) == RelayFailure.HOST_FAILED) return handle
+            val failure = RelayFailure.of(error)
+            MuniaLog.i("Cloud locator lookup outcome=${failure.kind}")
+            if (failure == RelayFailure.HOST_FAILED) return handle
             RelayNative.close(handle)
             return RelayNative.openCloud(seed, host, device.locator, ca, known)
         }
         val found = runCatching { RelayDevice.parse(reply) }.getOrNull()
-            ?.takeIf { it.hostEndpointId == host && !it.locator.startsWith("https://") } ?: return handle
+            ?.takeIf { it.hostEndpointId == host }
+        if (found == null) {
+            MuniaLog.i("Cloud locator lookup outcome=unavailable")
+            return handle
+        }
+        val updated = found.nativeLocators != known
+        MuniaLog.i("Cloud locator lookup count=${1 + found.extraLocators.size} tailscale=${found.hasTailnet} updated=$updated")
         rememberAccountLocators(app, found)
-        if (!relayed || found.nativeLocators == known) return handle
-        val direct = runCatching { RelayNative.openCloudDirect(seed, host, found.nativeLocators) }.getOrNull()
-            ?: return handle
+        if (!relayed || !updated) return handle
+        val direct = runCatching { RelayNative.openCloudDirect(seed, host, found.nativeLocators) }
+            .onFailure { MuniaLog.i("Cloud direct upgrade outcome=${RelayFailure.of(it).kind}") }
+            .getOrNull() ?: return handle
         RelayNative.close(handle)
         return direct
     }
 
-    fun finished(failed: Boolean) {
-        if (failed) invalidate()
-        else if (inputActive) scheduleIdleClose()
-        else close()
+    fun finished(app: Context, failure: RelayFailure?) {
+        if (failure != null) {
+            invalidate()
+            if (failure.hostMayReturn) main.post { if (inputActive) warm(app) }
+        } else if (inputActive) {
+            scheduleIdleClose()
+        } else {
+            close()
+        }
     }
 
     private fun scheduleIdleClose() {

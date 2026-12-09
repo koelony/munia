@@ -161,8 +161,9 @@ internal object RelayClient {
                 } finally {
                     if (!cloud && handle != 0L) RelayNative.close(handle)
                 }
-                if (cloud) CloudInput.finished(event is RelayEvent.Failed)
-                val outcome = (event as? RelayEvent.Failed)?.failure?.kind ?: "ok"
+                val failure = (event as? RelayEvent.Failed)?.failure
+                if (cloud) CloudInput.finished(app, failure)
+                val outcome = failure?.kind ?: "ok"
                 MuniaLog.i("Relay $job path=$path outcome=$outcome reused=${timing.reused} connect_ms=${timing.connectMillis} " +
                     "account_cached=${timing.accountCached ?: "n/a"} account_ms=${timing.accountMillis} " +
                     "upload_enqueue_ms=$uploadMillis request_ms=$requestMillis total_ms=${SystemClock.elapsedRealtime() - started}")
