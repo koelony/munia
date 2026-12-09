@@ -1420,7 +1420,7 @@ fn init_logging(file_logging: bool) {
 
     #[cfg(feature = "relay-dev")]
     let filter = EnvFilter::new(
-        "off,oratype_lib::relay_host=info,oratype_lib::relay_client=info,oratype_lib::stt::relay=info",
+        "off,oratype_lib::relay_host=info,oratype_lib::relay_client=info,oratype_lib::stt::relay=info,koel_relay=info",
     );
     #[cfg(not(feature = "relay-dev"))]
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {

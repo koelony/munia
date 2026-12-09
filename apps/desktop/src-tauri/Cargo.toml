@@ -38,7 +38,7 @@ tauri-build = { version = "=2.6.3", features = [] }
 [dependencies]
 clap = { version = "4", features = ["derive"], optional = true }
 # KoelRelay v0.1.0
-koel-connect = { package = "koel-relay", git = "https://github.com/koelony/koel-relay", rev = "e8b6ee5fc3c4b8784c1200b83558525378f67fb0", default-features = false, optional = true }
+koel-connect = { package = "koel-relay", git = "https://github.com/koelony/koel-relay", rev = "c3ab436f9b4b1bb0d45299d8da889c5311796e63", default-features = false, optional = true }
 # Keep the 2.11 runtime lock until the macOS overlays support Tao’s newer window layout.
 tauri = { version = "=2.11.6", features = ["tray-icon", "macos-private-api"] }
 tauri-plugin-global-shortcut = "2"

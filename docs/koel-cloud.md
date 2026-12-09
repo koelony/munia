@@ -55,8 +55,8 @@ from `relay-ca.der` in the Relay Dev app data directory.
 
 ## Work on Munia and KoelRelay together
 
-Cargo fetches [KoelRelay v0.1.0](https://github.com/koelony/koel-relay/releases/tag/v0.1.0)
-at the revision pinned in the desktop Cargo manifest, `e8b6ee5fc3c4b8784c1200b83558525378f67fb0`.
+Cargo fetches KoelRelay at the revision pinned in the desktop Cargo manifest,
+`c3ab436f9b4b1bb0d45299d8da889c5311796e63`. This revision adds multipath sessions to the Cloud host.
 For local changes to both projects, put this in a local TOML file outside the Munia checkout
 and substitute your local KoelRelay path.
 
@@ -137,22 +137,30 @@ covers operator access, credentials, backups, migration recovery and infrastruct
 ## Account authorization during Android input
 
 Android caches a successful availability and grant check for up to 30 minutes for the same
-account session and selected host. A route change or request failure invalidates the cache.
+account session and selected host. An account or host change or a request failure invalidates
+the cache. A change in the Android network is passed to iroh so it can repair the existing path.
 While an input surface is active, Android can reuse its ordered, authenticated stream. It closes
 the session when input ends or after 110 seconds without a request. A request that may have been
 sent is never replayed automatically.
 
 The host also caches successful authorization for up to 30 minutes per admitted endpoint. The
 host still refreshes the grant list on its regular monitor schedule and closes sessions for any
-removed endpoint on both listeners. A refresh that fails closes the cloud listeners. Account
+removed endpoint on the Cloud listener. A refresh that fails closes the cloud listeners. Account
 changes replace the listeners, and grant changes discard cached authorizations. A remote
 revocation can take until the next grant refresh reaches the host. A warm cache therefore trades
 an immediate account round trip on each request for the host's existing refresh window.
 
-Cloud locators are served on the authenticated stream. The desktop advertises the configured
-LAN address on the Cloud UDP port and includes the Tailscale address if the listener can accept
-it. Android tries known locators with a 750 ms head start. If it starts over the relay, it can
-learn fresh locators there and try direct before sending audio or text.
+Cloud uses one iroh endpoint with UDP and the configured relay. With no cached direct locators,
+the phone makes first contact through the relay using the pinned host identity. Both devices use
+QUIC address discovery (QAD on UDP 7842) and exchange candidates in the authenticated connection.
+The selected route can change while that connection stays open. When direct UDP is unavailable,
+iroh can continue sending through the relay. The apps keep external address lookup disabled.
+Known LAN and Tailscale locators can assist later dials and are served on the authenticated
+stream. The configured Cloud UDP listener uses the host's LAN port plus one.
+
+Path-selection logs include the previous path, the new path and elapsed time since the watcher
+started. A Tailscale address can provide a direct iroh path, even if Tailscale itself forwards
+that traffic through a DERP relay.
 
 Phone logs record connection and account time, QUIC upload enqueue time, request time and total.
 Host logs record the listener, account cache use, provider call durations and handler time after

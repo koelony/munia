@@ -1160,8 +1160,14 @@ async fn bind_host(
     let config = Arc::new(config.clone());
     let store = Arc::new(crate::llm::language_library::store::LibraryStore::in_app_data(data_dir));
     let admission = Arc::clone(&admitted);
+    let address = node.addr();
+    let relayed = address.relay_urls().next().is_some();
+    let direct = address.ip_addrs().next().is_some();
     #[cfg(debug_assertions)]
-    let observed = if node.addr().relay_urls().next().is_some() {
+    let observed = if relayed && direct {
+        // QUIC can switch paths on the same connection. The transport logs each selection.
+        account::PresencePath::Unknown
+    } else if relayed {
         account::PresencePath::Relay
     } else if wildcard {
         // A wildcard socket accepts both Wi-Fi and tailnet traffic. The handler has no peer address.
@@ -1171,10 +1177,10 @@ async fn bind_host(
     } else {
         account::PresencePath::Lan
     };
-    let listener = if node.addr().relay_urls().next().is_some() {
-        "relay"
-    } else {
-        "direct"
+    let listener = match (relayed, direct) {
+        (true, true) => "multipath",
+        (true, false) => "relay",
+        _ => "direct",
     };
     let handler = move |peer, wav: Vec<u8>| {
         let translation_client = translation_client.clone();

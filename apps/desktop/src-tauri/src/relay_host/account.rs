@@ -33,8 +33,7 @@ pub(super) struct Registration {
 }
 
 pub(super) struct CloudHost {
-    relay: Option<Host>,
-    direct: Option<Host>,
+    listener: Host,
     clients: ApprovedClients,
     settings: CloudListenerSettings,
     authorization: Arc<std::sync::Mutex<AuthorizationCache>>,
@@ -53,20 +52,8 @@ struct CloudListenerSettings {
 
 impl CloudHost {
     pub(super) async fn shutdown(self) -> Result<()> {
-        let relay = async {
-            if let Some(host) = self.relay {
-                host.shutdown().await?;
-            }
-            Ok::<_, anyhow::Error>(())
-        };
-        let direct = async {
-            if let Some(host) = self.direct {
-                host.shutdown().await?;
-            }
-            Ok::<_, anyhow::Error>(())
-        };
-        let (relay, direct) = tokio::join!(relay, direct);
-        relay.and(direct)
+        self.listener.shutdown().await?;
+        Ok(())
     }
 }
 
@@ -538,9 +525,7 @@ async fn update_host(
                 .lock()
                 .map_err(|_| anyhow!("Authorization unavailable"))?;
             if changed {
-                for host in cloud.direct.iter().chain(&cloud.relay) {
-                    host.replace_clients(&clients);
-                }
+                cloud.listener.replace_clients(&clients);
             }
             authorization.reset();
         }
@@ -563,72 +548,48 @@ async fn update_host(
         .authorization
         .clone()
         .expect("new authorization cache");
-    let direct_result = async {
-        let node = Node::bind(
-            key.clone(),
-            Transport::Lan {
-                bind: listener_address(direct_bind, wildcard)?,
-            },
-        )
-        .await?;
-        bind_host(
-            &relay.data_dir,
-            &direct_settings,
-            wildcard,
-            rt.tailscale.subscribe(),
-            &config,
-            clients.clone(),
-            rt.models.clone(),
-            checks.clone(),
-            rt.pairing.clone(),
-            rt.last_path.clone(),
-            Some(node),
-            Some(access.clone()),
-        )
-        .await
-    }
-    .await;
-    if direct_result.is_err() {
-        tracing::warn!("Koel Cloud direct listener unavailable");
-    }
-    let relay_result = async {
-        let url = settings.relay_url.parse()?;
-        let node = match fs::read(relay.data_dir.join("relay-ca.der")) {
-            Ok(ca) => Node::bind_dev_relay(key, url, ca).await?,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                Node::bind(key, Transport::RelayOnly { url }).await?
-            }
-            Err(err) => return Err(err).context("Could not read configured relay CA"),
-        };
-        bind_host(
-            &relay.data_dir,
-            &direct_settings,
-            wildcard,
-            rt.tailscale.subscribe(),
-            &config,
-            clients.clone(),
-            rt.models.clone(),
-            checks.clone(),
-            rt.pairing.clone(),
-            rt.last_path.clone(),
-            Some(node),
-            Some(Client {
-                advertise_direct: direct_result.is_ok(),
-                ..access.clone()
-            }),
-        )
-        .await
-    }
-    .await;
-    let (relay, direct) = match (relay_result, direct_result) {
-        (Ok(relay), Ok(direct)) => (Some(relay), Some(direct)),
-        (Ok(relay), Err(_)) => (Some(relay), None),
-        (Err(_), Ok(direct)) => (None, Some(direct)),
-        (Err(error), Err(_)) => return Err(error).context("Could not start Koel Cloud relay"),
+    let url: koel_connect::RelayUrl = settings.relay_url.parse()?;
+    let ca = match fs::read(relay.data_dir.join("relay-ca.der")) {
+        Ok(ca) => Some(ca),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+        Err(err) => return Err(err).context("Could not read configured relay CA"),
     };
+    let bind = listener_address(direct_bind, wildcard)?;
+    let node = match &ca {
+        Some(ca) => Node::bind_dev_multipath(key.clone(), url.clone(), bind, ca.clone()).await,
+        None => Node::bind_multipath(key.clone(), url.clone(), bind).await,
+    };
+    let (node, advertise_direct) = match node {
+        Ok(node) => (node, true),
+        Err(_) => {
+            tracing::warn!("Koel Cloud direct listener unavailable; using relay");
+            let node = match ca {
+                Some(ca) => Node::bind_dev_relay(key, url, ca).await?,
+                None => Node::bind(key, Transport::RelayOnly { url }).await?,
+            };
+            (node, false)
+        }
+    };
+    let listener = bind_host(
+        &relay.data_dir,
+        &direct_settings,
+        wildcard,
+        rt.tailscale.subscribe(),
+        &config,
+        clients.clone(),
+        rt.models.clone(),
+        checks.clone(),
+        rt.pairing.clone(),
+        rt.last_path.clone(),
+        Some(node),
+        Some(Client {
+            advertise_direct,
+            ..access
+        }),
+    )
+    .await?;
     rt.cloud = Some(CloudHost {
-        relay,
-        direct,
+        listener,
         clients,
         settings,
         authorization,
@@ -843,8 +804,8 @@ fn account_status_value(rt: &Runtime) -> Value {
         "expired": rt.settings.account.as_ref().is_some_and(|a| a.suspended),
         "hostEndpoint": host_endpoint,
         "cloudRunning": rt.cloud.is_some(),
-        "cloudRelay": rt.cloud.as_ref().is_some_and(|host| host.relay.is_some()),
-        "cloudDirect": rt.cloud.as_ref().is_some_and(|host| host.direct.is_some()),
+        "cloudRelay": rt.cloud.as_ref().is_some_and(|host| host.listener.addr().relay_urls().next().is_some()),
+        "cloudDirect": rt.cloud.as_ref().is_some_and(|host| host.listener.addr().ip_addrs().next().is_some()),
         "approvedClients": approved_clients,
     })
 }
