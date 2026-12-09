@@ -133,3 +133,28 @@ covers operator access, credentials, backups, migration recovery and infrastruct
   upgrade with the signed release APK.
 - Before opening registration, verify account admission and revocation, quotas, monitoring and
   outage recovery with an end-to-end staging smoke test.
+
+## Account authorization during Android input
+
+Android caches a successful availability and grant check for up to 30 minutes for the same
+account session and selected host. A route change or request failure invalidates the cache.
+While an input surface is active, Android can reuse its ordered, authenticated stream. It closes
+the session when input ends or after 110 seconds without a request. A request that may have been
+sent is never replayed automatically.
+
+The host also caches successful authorization for up to 30 minutes per admitted endpoint. The
+host still refreshes the grant list on its regular monitor schedule and closes sessions for any
+removed endpoint on both listeners. A refresh that fails closes the cloud listeners. Account
+changes replace the listeners, and grant changes discard cached authorizations. A remote
+revocation can take until the next grant refresh reaches the host. A warm cache therefore trades
+an immediate account round trip on each request for the host's existing refresh window.
+
+Cloud locators are served on the authenticated stream. The desktop advertises the configured
+LAN address on the Cloud UDP port and includes the Tailscale address if the listener can accept
+it. Android tries known locators with a 750 ms head start. If it starts over the relay, it can
+learn fresh locators there and try direct before sending audio or text.
+
+Phone logs record connection and account time, QUIC upload enqueue time, request time and total.
+Host logs record the listener, account cache use, provider call durations and handler time after
+the request frame arrives. QUIC enqueue time is a client-side measurement and excludes the
+remaining transit time.

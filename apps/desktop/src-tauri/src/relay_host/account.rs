@@ -37,6 +37,8 @@ pub(super) struct CloudHost {
     direct: Option<Host>,
     clients: ApprovedClients,
     settings: CloudListenerSettings,
+    authorization: Arc<std::sync::Mutex<AuthorizationCache>>,
+    grants: HashMap<EndpointId, String>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -65,6 +67,25 @@ impl CloudHost {
         };
         let (relay, direct) = tokio::join!(relay, direct);
         relay.and(direct)
+    }
+}
+
+const AUTHORIZATION_TTL: Duration = Duration::from_secs(30 * 60);
+
+#[derive(Default)]
+struct AuthorizationCache {
+    generation: u64,
+    accepted: HashMap<EndpointId, tokio::time::Instant>,
+}
+
+impl AuthorizationCache {
+    fn fresh(&self, peer: EndpointId, now: tokio::time::Instant) -> bool {
+        self.accepted.get(&peer).is_some_and(|until| now < *until)
+    }
+
+    fn reset(&mut self) {
+        self.generation += 1;
+        self.accepted.clear();
     }
 }
 
@@ -99,6 +120,8 @@ pub(super) struct Client {
     origin: String,
     http: reqwest::Client,
     pub(super) token: Option<String>,
+    authorization: Option<Arc<std::sync::Mutex<AuthorizationCache>>>,
+    pub(super) advertise_direct: bool,
 }
 
 #[derive(Debug)]
@@ -150,7 +173,16 @@ impl Client {
             )
             .build()?,
             token: None,
+            authorization: None,
+            advertise_direct: true,
         })
+    }
+
+    pub(super) fn with_authorization_cache(&self) -> Self {
+        Self {
+            authorization: Some(Arc::new(std::sync::Mutex::default())),
+            ..self.clone()
+        }
     }
 
     async fn load_session(&mut self) -> Result<()> {
@@ -253,14 +285,43 @@ impl Client {
         &self,
         peer: EndpointId,
     ) -> std::result::Result<(), HandlerError> {
-        self.rpc(
-            "PairingService/AuthorizeClient",
-            json!({"client": peer.to_string()}),
-            true,
-        )
-        .await
-        .map(|_| ())
-        .map_err(|_| HandlerError)
+        let start = tokio::time::Instant::now();
+        let generation = if let Some(cache) = &self.authorization {
+            let cache = cache.lock().map_err(|_| HandlerError)?;
+            if cache.fresh(peer, start) {
+                tracing::info!(cached = true, account_ms = 0, "Koel Cloud authorization");
+                return Ok(());
+            }
+            Some(cache.generation)
+        } else {
+            None
+        };
+        let result = self
+            .rpc(
+                "PairingService/AuthorizeClient",
+                json!({"client": peer.to_string()}),
+                true,
+            )
+            .await;
+        tracing::info!(
+            cached = false,
+            account_ms = start.elapsed().as_millis(),
+            success = result.is_ok(),
+            "Koel Cloud authorization"
+        );
+        if let (Some(cache), Some(generation)) = (&self.authorization, generation) {
+            let mut cache = cache.lock().map_err(|_| HandlerError)?;
+            // A refresh may have revoked or replaced the grant while the RPC was in flight.
+            if cache.generation != generation {
+                return Err(HandlerError);
+            }
+            if result.is_ok() {
+                cache.accepted.insert(peer, start + AUTHORIZATION_TTL);
+            } else {
+                cache.accepted.remove(&peer);
+            }
+        }
+        result.map(|_| ()).map_err(|_| HandlerError)
     }
 
     async fn validate(&self, registration: &Registration, speech_ready: bool) -> Result<Approved> {
@@ -465,19 +526,28 @@ async fn update_host(
         host: account.host,
         token: access.token.clone(),
     };
-    if let Some(cloud) = rt.cloud.as_ref().filter(|cloud| cloud.settings == settings) {
-        if *cloud
+    if let Some(cloud) = rt.cloud.as_mut().filter(|cloud| cloud.settings == settings) {
+        let changed = *cloud
             .clients
             .read()
             .map_err(|_| anyhow!("Admission unavailable"))?
-            != clients
-        {
-            for host in cloud.direct.iter().chain(&cloud.relay) {
-                host.replace_clients(&clients);
+            != clients;
+        if changed || cloud.grants != account.grants {
+            let mut authorization = cloud
+                .authorization
+                .lock()
+                .map_err(|_| anyhow!("Authorization unavailable"))?;
+            if changed {
+                for host in cloud.direct.iter().chain(&cloud.relay) {
+                    host.replace_clients(&clients);
+                }
             }
+            authorization.reset();
         }
+        cloud.grants.clone_from(&account.grants);
         return Ok(());
     }
+    let grants = account.grants.clone();
     stop_cloud(rt).await?;
     if clients.is_empty() {
         return Ok(());
@@ -488,6 +558,11 @@ async fn update_host(
         "Host identity changed. Register this device again."
     );
     let clients = Arc::new(RwLock::new(clients));
+    let access = access.with_authorization_cache();
+    let authorization = access
+        .authorization
+        .clone()
+        .expect("new authorization cache");
     let direct_result = async {
         let node = Node::bind(
             key.clone(),
@@ -513,6 +588,9 @@ async fn update_host(
         .await
     }
     .await;
+    if direct_result.is_err() {
+        tracing::warn!("Koel Cloud direct listener unavailable");
+    }
     let relay_result = async {
         let url = settings.relay_url.parse()?;
         let node = match fs::read(relay.data_dir.join("relay-ca.der")) {
@@ -534,7 +612,10 @@ async fn update_host(
             rt.pairing.clone(),
             rt.last_path.clone(),
             Some(node),
-            Some(access.clone()),
+            Some(Client {
+                advertise_direct: direct_result.is_ok(),
+                ..access.clone()
+            }),
         )
         .await
     }
@@ -550,6 +631,8 @@ async fn update_host(
         direct,
         clients,
         settings,
+        authorization,
+        grants,
     });
     Ok(())
 }
@@ -1359,6 +1442,50 @@ mod tests {
                 .await
                 .unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn authorize_caches_success_until_expiry_or_grant_refresh() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        let endpoint = "/koel.cloud.v1.PairingService/AuthorizeClient";
+        Mock::given(method("POST"))
+            .and(path(endpoint))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+            .mount(&server)
+            .await;
+        let peer = SecretKey::generate().public();
+        let cache = Arc::new(std::sync::Mutex::new(AuthorizationCache::default()));
+        let client = Client {
+            token: Some("fixture-session".into()),
+            authorization: Some(cache.clone()),
+            ..Client::new(&server.uri()).unwrap()
+        };
+        client.authorize(peer).await.unwrap();
+        client.clone().authorize(peer).await.unwrap();
+        assert_eq!(server.received_requests().await.unwrap().len(), 1);
+        {
+            let mut cache = cache.lock().unwrap();
+            let expiry = cache.accepted[&peer];
+            assert!(cache.fresh(peer, expiry - Duration::from_millis(1)));
+            assert!(!cache.fresh(peer, expiry));
+            cache.accepted.insert(peer, tokio::time::Instant::now());
+        }
+        client.authorize(peer).await.unwrap();
+        assert_eq!(server.received_requests().await.unwrap().len(), 2);
+        cache.lock().unwrap().reset();
+        server.reset().await;
+        Mock::given(method("POST"))
+            .and(path(endpoint))
+            .respond_with(ResponseTemplate::new(403))
+            .expect(2)
+            .mount(&server)
+            .await;
+        assert!(client.authorize(peer).await.is_err());
+        assert!(client.authorize(peer).await.is_err());
+        assert!(cache.lock().unwrap().accepted.is_empty());
     }
 
     #[tokio::test]

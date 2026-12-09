@@ -1008,6 +1008,25 @@ fn parse_request(payload: &[u8]) -> Result<Request<'_>, HandlerError> {
     Ok(Request::Translate { text, target })
 }
 
+struct HostRequestTiming {
+    start: std::time::Instant,
+    kind: &'static str,
+    listener: &'static str,
+    received_bytes: usize,
+}
+
+impl Drop for HostRequestTiming {
+    fn drop(&mut self) {
+        tracing::info!(
+            kind = self.kind,
+            listener = self.listener,
+            received_bytes = self.received_bytes,
+            host_total_ms = self.start.elapsed().as_millis(),
+            "Relay host request"
+        );
+    }
+}
+
 #[derive(Clone, Debug)]
 enum RelaySpeechBackend {
     OpenaiCompatible(WhisperCompatConfig),
@@ -1142,7 +1161,7 @@ async fn bind_host(
     let store = Arc::new(crate::llm::language_library::store::LibraryStore::in_app_data(data_dir));
     let admission = Arc::clone(&admitted);
     #[cfg(debug_assertions)]
-    let observed = if cloud {
+    let observed = if node.addr().relay_urls().next().is_some() {
         account::PresencePath::Relay
     } else if wildcard {
         // A wildcard socket accepts both Wi-Fi and tailnet traffic. The handler has no peer address.
@@ -1151,6 +1170,11 @@ async fn bind_host(
         account::PresencePath::Tailscale
     } else {
         account::PresencePath::Lan
+    };
+    let listener = if node.addr().relay_urls().next().is_some() {
+        "relay"
+    } else {
+        "direct"
     };
     let handler = move |peer, wav: Vec<u8>| {
         let translation_client = translation_client.clone();
@@ -1171,6 +1195,20 @@ async fn bind_host(
         let client = client.clone();
         async move {
             let request = parse_request(&wav)?;
+            let _timing = HostRequestTiming {
+                start: std::time::Instant::now(),
+                listener,
+                received_bytes: wav.len(),
+                kind: match &request {
+                    Request::Capabilities => "capabilities",
+                    Request::Locators => "locators",
+                    Request::Speech(_) => "speech",
+                    Request::Translate { .. } => "translate",
+                    Request::Polish(_) => "polish",
+                    Request::Chat(_) => "chat",
+                    Request::Search { .. } => "search",
+                },
+            };
             let check_admission = || {
                 admission
                     .read()
@@ -1219,13 +1257,29 @@ async fn bind_host(
                 last_path.send_replace(Some(observed));
                 let pcm = match request {
                     Request::Locators => {
-                        let extra_locators = tailnet
+                        #[cfg(debug_assertions)]
+                        if account_access
+                            .as_ref()
+                            .is_some_and(|access| !access.advertise_direct)
+                        {
+                            return Err(HandlerError);
+                        }
+                        let extra_locators: Vec<_> = tailnet
                             .borrow()
                             .as_ref()
                             .filter(|_| wildcard)
                             .map(|net| SocketAddr::new(net.ip.into(), primary.port()))
+                            .filter(|addr| *addr != primary)
                             .into_iter()
                             .collect();
+                        if cloud {
+                            tracing::info!(
+                                listener,
+                                direct_locators = 1 + extra_locators.len(),
+                                tailscale = !extra_locators.is_empty(),
+                                "Koel Cloud locator advertisement"
+                            );
+                        }
                         return serde_json::to_vec(&ConnectionConfig {
                             version: 1,
                             transport: "lan",
@@ -1240,7 +1294,8 @@ async fn bind_host(
                     Request::Translate { text, target } => {
                         return models
                             .run(peer, false, SPEECH_JOB_TIMEOUT, authorize_model(), async {
-                                crate::pipeline::relay_translate(
+                                let started = std::time::Instant::now();
+                                let answer = crate::pipeline::relay_translate(
                                     &config,
                                     &store,
                                     translation_client,
@@ -1248,9 +1303,12 @@ async fn bind_host(
                                     target,
                                     &checks.polish,
                                 )
-                                .await
-                                .map(String::into_bytes)
-                                .ok_or(Failure::Failed)
+                                .await;
+                                tracing::info!(
+                                    provider_ms = started.elapsed().as_millis(),
+                                    "Relay translation provider"
+                                );
+                                answer.map(String::into_bytes).ok_or(Failure::Failed)
                             })
                             .await
                             .map_err(|_| HandlerError);
@@ -1267,6 +1325,7 @@ async fn bind_host(
                                         &config, &store, &text,
                                     );
                                     let messages = crate::llm::openai::polish_messages(&req);
+                                    let started = std::time::Instant::now();
                                     let answer = relay_models::completion(
                                         &config,
                                         &translation_client,
@@ -1274,7 +1333,12 @@ async fn bind_host(
                                         8192,
                                         &checks.polish,
                                     )
-                                    .await?;
+                                    .await;
+                                    tracing::info!(
+                                        provider_ms = started.elapsed().as_millis(),
+                                        "Relay polish provider"
+                                    );
+                                    let answer = answer?;
                                     let text =
                                         if crate::llm::output_guard::rejection(&text, &answer)
                                             .is_some()
@@ -1353,6 +1417,7 @@ async fn bind_host(
                 let _job = jobs.try_acquire().map_err(|_| HandlerError)?;
                 let _permit = inference.acquire().await.map_err(|_| HandlerError)?;
                 check_admission()?;
+                let provider_started = std::time::Instant::now();
                 let probe = UploadProbe::default();
                 let mut provider: Box<dyn SttProvider> = match speech_backend.as_ref() {
                     RelaySpeechBackend::OpenaiCompatible(cfg) => Box::new(
@@ -1367,44 +1432,32 @@ async fn bind_host(
                     }
                 };
                 provider.set_upload_probe(probe.clone());
-                if let Err(error) = provider.connect(&stt_config).await {
-                    tracing::warn!(
-                        %peer,
-                        backend = provider.name(),
-                        error = %error,
-                        "Relay speech connect failed"
-                    );
+                if provider.connect(&stt_config).await.is_err() {
+                    tracing::warn!(backend = provider.name(), "Relay speech connect failed");
                     return Err(HandlerError);
                 }
-                if let Err(error) = provider.send_audio(pcm).await {
+                if provider.send_audio(pcm).await.is_err() {
                     tracing::warn!(
-                        %peer,
                         backend = provider.name(),
-                        error = %error,
                         "Relay speech audio buffer failed"
                     );
                     return Err(HandlerError);
                 }
-                let answer = tokio::time::timeout(SPEECH_JOB_TIMEOUT, provider.disconnect())
-                    .await
-                    .map_err(|_| {
-                        tracing::warn!(%peer, backend = provider.name(), "Relay speech timed out");
-                        HandlerError
-                    })?;
+                let answer = tokio::time::timeout(SPEECH_JOB_TIMEOUT, provider.disconnect()).await;
                 let marks = probe.snapshot();
+                tracing::info!(
+                    backend = provider.name(),
+                    provider_ms = provider_started.elapsed().as_millis(),
+                    provider_upload_ms = marks
+                        .started_at
+                        .zip(marks.finished_at)
+                        .map(|(start, end)| end.saturating_duration_since(start).as_millis()),
+                    success = answer.as_ref().is_ok_and(|result| result.is_ok()),
+                    "Relay speech provider"
+                );
+                let answer = answer.map_err(|_| HandlerError)?;
                 if answer.is_err() || marks.started_at.is_some() {
                     checks.speech.record(&answer);
-                }
-                if let (Some(start), Some(end)) = (marks.started_at, marks.finished_at) {
-                    tracing::info!(
-                        %peer,
-                        backend = provider.name(),
-                        wav_bytes = marks.wav_bytes,
-                        upload_ms = end.saturating_duration_since(start).as_millis(),
-                        success = answer.is_ok(),
-                        transcript_bytes = answer.as_ref().ok().and_then(Option::as_ref).map_or(0, String::len),
-                        "Relay Speech response"
-                    );
                 }
                 let detected_language = provider.detected_language();
                 let answered_as_qwen3_asr = provider.answered_as_qwen3_asr();
@@ -1423,15 +1476,7 @@ async fn bind_host(
                         };
                         Ok(text.into_bytes())
                     }
-                    Err(error) => {
-                        tracing::warn!(
-                            %peer,
-                            backend = provider.name(),
-                            error = %error,
-                            "Relay speech failed"
-                        );
-                        Err(HandlerError)
-                    }
+                    Err(_) => Err(HandlerError),
                 }
             };
             #[cfg(debug_assertions)]
