@@ -56,6 +56,7 @@ internal class FloatingBubbleWindows(private val manager: WindowManager) {
             current.width = width
             current.height = height
             runCatching { manager.updateViewLayout(view, current) }
+                .onFailure { MuniaLog.i("Bubble window layout update failed (${it.javaClass.simpleName})") }
             return
         }
         val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -76,13 +77,19 @@ internal class FloatingBubbleWindows(private val manager: WindowManager) {
             setFitInsetsTypes(0)
         }
         runCatching { manager.addView(view, params) }
-            .onSuccess { attached[view] = params }
+            .onSuccess {
+                attached[view] = params
+                MuniaLog.i("Bubble window added touchable=$touchable focusable=false")
+            }
             .onFailure { MuniaLog.i("Floating overlay addView failed (${it.javaClass.simpleName})") }
     }
 
     fun remove(view: View?) {
-        if (view == null || attached.remove(view) == null) return
+        if (view == null) return
+        val params = attached.remove(view) ?: return
         accessibilityIds.remove(view)
+        val touchable = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE == 0
+        MuniaLog.i("Bubble window remove requested touchable=$touchable")
         runCatching { manager.removeViewImmediate(view) }
             .onFailure { runCatching { manager.removeView(view) } }
     }

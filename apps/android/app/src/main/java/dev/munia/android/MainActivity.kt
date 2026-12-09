@@ -188,6 +188,7 @@ class MainActivity : Activity() {
                 val showing = insets.isVisible(WindowInsets.Type.ime())
                 if (showing != imeVisible) {
                     imeVisible = showing
+                    MuniaLog.i("Munia activity IME visibility changed shown=$showing")
                     bottomNavigation?.visibility = if (showing) View.GONE else View.VISIBLE
                     // Make room for the steps and the field while a keyboard is up.
                     guideArt?.visibility = if (showing) View.GONE else View.VISIBLE
@@ -348,7 +349,7 @@ class MainActivity : Activity() {
         relayStatus = null
         pairingTick.removeCallbacksAndMessages(null)
         if (screen == Screen.PAIR && next != Screen.PAIR) endPairing()
-        inputMethod.hideSoftInputFromWindow(root.windowToken, 0)
+        hideEditorKeyboard("screen_change")
         if (next != screen) flock.restart()
         screen = next
         if (next.tabTitle != null) navigation.edit().putString("tab", next.name).apply()
@@ -383,6 +384,11 @@ class MainActivity : Activity() {
         updateAccountAttention()
         root.requestFocus()
         observeHomeHealth()
+    }
+
+    private fun hideEditorKeyboard(cause: String) {
+        MuniaLog.i("Munia activity IME hide requested cause=$cause")
+        inputMethod.hideSoftInputFromWindow(root.windowToken, 0)
     }
 
     private fun applyBottomInsets() {
@@ -705,7 +711,7 @@ class MainActivity : Activity() {
         val panel = VoicePanel(
             this, capture,
             beforeStart = {
-                inputMethod.hideSoftInputFromWindow(root.windowToken, 0)
+                hideEditorKeyboard("voice_start")
                 root.requestFocus()
             },
             openSetup = { display(Screen.SETTINGS) },
@@ -803,7 +809,7 @@ class MainActivity : Activity() {
                     }
                     KeyboardGuideStep.FINISHED -> action("Practise again") {
                         root.requestFocus()
-                        inputMethod.hideSoftInputFromWindow(root.windowToken, 0)
+                        hideEditorKeyboard("practice_reset")
                         practiceArrived = false
                         move { flow = KeyboardGuideFlow(muniaEnabled()) }
                     }
@@ -1302,7 +1308,7 @@ class MainActivity : Activity() {
             toggle.stateDescription = if (expanded) "Expanded" else "Collapsed"
             toggle.text = if (expanded) "Pair manually  ▴" else "Pair manually  ▾"
             if (!expanded) {
-                inputMethod.hideSoftInputFromWindow(root.windowToken, 0)
+                hideEditorKeyboard("manual_pairing_collapsed")
                 toggle.requestFocus()
             }
         }.apply {
@@ -1483,7 +1489,7 @@ class MainActivity : Activity() {
             return
         }
         val device = payload.device
-        inputMethod.hideSoftInputFromWindow(root.windowToken, 0)
+        hideEditorKeyboard("open_speech_setup")
         if (payload.requestsConnection) return startPairing(payload, RelayPairingTransport, preview = false)
         setup.relay = device
         display(Screen.SETTINGS)
