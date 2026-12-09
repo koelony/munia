@@ -20,7 +20,7 @@ internal const val WAVE_HEADER_BYTES = 44
  * patched by [finish].
  */
 internal class WaveFile(directory: File) {
-    val file = File(directory, "take-${System.nanoTime()}.wav")
+    val file = File(directory, "$processPrefix${System.nanoTime()}.wav")
     private var output: BufferedOutputStream? = null
     private val bytes = ByteBuffer.allocate(CHUNK_BYTES).order(ByteOrder.LITTLE_ENDIAN)
 
@@ -65,13 +65,16 @@ internal class WaveFile(directory: File) {
 
     companion object {
         private const val CHUNK_BYTES = 4096
+        private val processPrefix = "take-${System.nanoTime()}-"
         /** Leaves room for the OS and other apps after the take is fully written. */
         internal const val STORAGE_RESERVE_BYTES = 64L * 1024 * 1024
 
         fun directory(context: Context) = File(context.cacheDir, "voice")
 
         fun clear(directory: File) {
-            directory.listFiles { file -> file.name.startsWith("take-") }?.forEach(File::delete)
+            directory.listFiles { file ->
+                file.name.startsWith("take-") && !file.name.startsWith(processPrefix)
+            }?.forEach(File::delete)
         }
 
         /** Whole seconds of PCM that fit beside [STORAGE_RESERVE_BYTES], capped at [limitSeconds]. */
