@@ -559,6 +559,8 @@ impl RelayHost {
 }
 
 pub async fn init(app: &tauri::AppHandle, data_dir: PathBuf, config: &AppConfig) {
+    #[cfg(all(feature = "relay-dev-logs", debug_assertions))]
+    crate::relay_account_http::start_hourly_diagnostics();
     let relay = RelayHost::new(data_dir, Some(app.clone()));
     let manager = app.state::<ConfigManager>();
     let changes = manager.subscribe_hosted_models();

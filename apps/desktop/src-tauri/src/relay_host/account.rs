@@ -133,15 +133,6 @@ pub(super) struct Client {
 }
 
 #[derive(Debug)]
-struct MissingSession;
-impl std::fmt::Display for MissingSession {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(SIGN_IN)
-    }
-}
-impl std::error::Error for MissingSession {}
-
-#[derive(Debug)]
 struct AuthResponseStatus(u16);
 
 impl std::fmt::Display for AuthResponseStatus {
@@ -203,9 +194,13 @@ impl Client {
         Ok(())
     }
 
-    async fn rpc(&self, method: &str, body: Value, authenticated: bool) -> Result<Value> {
+    async fn rpc(&self, method: &'static str, body: Value, authenticated: bool) -> Result<Value> {
         let token = if authenticated {
-            Some(self.token.as_deref().ok_or(MissingSession)?)
+            Some(
+                self.token
+                    .as_deref()
+                    .ok_or_else(|| budget::missing_session(&self.origin))?,
+            )
         } else {
             None
         };
@@ -221,7 +216,7 @@ impl Client {
         if let Some(token) = token {
             request = request.bearer_auth(token);
         }
-        let response = budget::send(&self.origin, method, request).await?;
+        let response = budget::send(method, request).await?;
         budget::after_response(&self.origin, token, &response).await?;
         if method == "DeviceService/Register" {
             match response.status() {
@@ -240,7 +235,7 @@ impl Client {
         Ok(response.json().await?)
     }
 
-    async fn auth_rpc(&self, method: &str, fields: Value) -> Result<Value> {
+    async fn auth_rpc(&self, method: &'static str, fields: Value) -> Result<Value> {
         self.rpc(method, fields, false).await.map_err(|error| {
             if error.is::<RateLimited>() {
                 return AuthResponseStatus(429).into();
@@ -393,7 +388,7 @@ impl Validation {
             Ok(rows) => return Self::Online(rows),
             Err(err) => err,
         };
-        if err.is::<MissingSession>() || err.is::<SessionExpired>() {
+        if err.is::<SessionExpired>() {
             return Self::Expired;
         }
         if err.is::<RateLimited>() {
@@ -716,17 +711,16 @@ pub(super) async fn reconcile(relay: &RelayHost, client: &Client) -> Result<()> 
 pub(super) async fn refresh_role(app: &tauri::AppHandle) -> Result<()> {
     let relay = app.state::<RelayHost>();
     let _operation = relay.account_lock.lock().await;
-    let Some(origin) = relay
-        .runtime
-        .lock()
-        .await
-        .settings
-        .account
-        .as_ref()
-        .filter(|account| !account.suspended)
-        .map(|account| account.origin.clone())
-    else {
-        return Ok(());
+    let origin = {
+        let rt = relay.runtime.lock().await;
+        let Some(account) = &rt.settings.account else {
+            return Ok(());
+        };
+        if account.suspended {
+            let _ = budget::missing_session(&account.origin);
+            return Ok(());
+        }
+        account.origin.clone()
     };
     let mut client = Client::new(&origin)?;
     client.load_session().await?;
@@ -912,6 +906,8 @@ async fn run(
                 SystemCredentialVault.set_secret("account-dev", &origin, &stored_token)
             })
             .await?;
+            #[cfg(feature = "relay-dev-logs")]
+            budget::session_saved(&client.origin, &token);
             let _operation = relay.account_lock.lock().await;
             let (old, hosting) = {
                 let mut rt = relay.runtime.lock().await;

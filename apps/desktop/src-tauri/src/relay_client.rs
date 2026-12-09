@@ -436,7 +436,7 @@ impl AccountRpcClient {
         })
         .await?
         .filter(|value| !value.is_empty())
-        .ok_or(crate::relay_account_http::SessionExpired)?;
+        .ok_or_else(|| crate::relay_account_http::missing_session(&origin))?;
         crate::relay_account_http::check_session(&origin, &token)?;
         Self::with_token(origin, token)
     }
@@ -457,7 +457,7 @@ impl AccountRpcClient {
         })
     }
 
-    async fn rpc(&self, method: &str, body: Value) -> Result<Value> {
+    async fn rpc(&self, method: &'static str, body: Value) -> Result<Value> {
         use crate::relay_account_http as budget;
         budget::before_request(&self.origin, Some(&self.token))?;
         let request = self
@@ -466,7 +466,7 @@ impl AccountRpcClient {
             .header("Connect-Protocol-Version", "1")
             .bearer_auth(&self.token)
             .json(&body);
-        let response = budget::send(&self.origin, method, request).await?;
+        let response = budget::send(method, request).await?;
         budget::after_response(&self.origin, Some(&self.token), &response).await?;
         if method == "PairingService/Get"
             && matches!(response.status().as_u16(), 400 | 403 | 404 | 412)
