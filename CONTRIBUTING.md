@@ -87,6 +87,9 @@ The build uses the Cargo feature `dev-build` (log folder, Keychain service, tool
 
 The [brand and rename checklist](docs/dev/rebrand.md) covers product metadata, icons and persisted identities.
 
+Use `-PdiagnosticsLog=true` for Android dev and field-test APKs. Leave it out of release
+builds. See [Android development builds](apps/android/README.md#koel-cloud-development-builds).
+
 ### The offline gate
 
 Every pull request must pass the offline gate with no warnings. Run these commands from the

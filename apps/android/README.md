@@ -17,6 +17,17 @@ target. Desktop build tooling is independent of Android.
 
 ### Koel Cloud development builds
 
+For dev and field-test APKs, include `-PdiagnosticsLog=true`. Leave it out of release builds.
+
+```sh
+./gradlew :app:assembleDebug -PisolatedCloudApp=true -PdiagnosticsLog=true
+```
+
+In this debug build, **Settings → Diagnostics** shares or clears a private log of timings and
+errors from roughly the last 24 hours. The log excludes speech and transcript text.
+Use `:app:verifyDebugDiagnosticsPackaging` and `:app:verifyReleaseDiagnosticsPackaging` to check
+the corresponding APK for the diagnostics code, share provider and native bridge.
+
 **Sign in with Google** is the regular debug **Account** tab’s only sign-in action.
 The first successful sign-in creates the account. Use `-PisolatedCloudApp=true` to install
 the separate `dev.munia.android.clouddev` package. The isolated build also defaults to
@@ -37,7 +48,7 @@ For a local test Worker and TLS relay on the emulator host:
 KOEL_API_URL=http://10.0.2.2:8787 \
 KOEL_RELAY_URL=https://10.0.2.2:8443 \
 KOEL_RELAY_CA=/path/to/relay-ca.pem \
-./gradlew :app:installDebug -PisolatedCloudApp=true -PagentTestLogin=true
+./gradlew :app:installDebug -PisolatedCloudApp=true -PdiagnosticsLog=true -PagentTestLogin=true
 ```
 
 Use disposable accounts on the local Worker. The app keeps sessions scoped to their API
@@ -57,12 +68,6 @@ For an agent login or local-service build, pass the matching expected values wit
 `-Pandroid.testInstrumentationRunnerArguments.expectedRelay=...`, and
 `-Pandroid.testInstrumentationRunnerArguments.expectedRelayCa=true` when bundling a CA.
 The tests exercise the deployment settings without contacting either service.
-
-For a field-test APK, add `-PdiagnosticsLog=true` to `:app:assembleDebug`. The debug-only
-**Settings → Diagnostics** section can share or clear a private log of timings and errors from
-roughly the last 24 hours. The option is off by default and has no effect on release builds.
-Use `:app:verifyDebugDiagnosticsPackaging` and `:app:verifyReleaseDiagnosticsPackaging` to check
-the corresponding APK for the diagnostics code, share provider and native bridge.
 
 ## App and voice keyboard
 

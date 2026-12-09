@@ -79,6 +79,8 @@ MIT. Keep the required copyright and permission notices in `LICENSE` and
 
 ## Testing and logs
 
+- Include `-PdiagnosticsLog=true` in Android dev and field-test builds. Leave it out of
+  release builds. See [Android development builds](apps/android/README.md#koel-cloud-development-builds).
 - Run the [offline gate](CONTRIBUTING.md#the-offline-gate) from the repository root.
 - End-to-end against real servers: `bash apps/desktop/scripts/e2e.sh` (whisper.cpp + an OpenAI-compatible
   chat server; set `ORATYPE_E2E_AI_URL` etc., see `apps/desktop/src-tauri/tests/e2e_services.rs`). Speech
