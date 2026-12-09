@@ -3,7 +3,7 @@
 The built-in setup suggested for Cantonese (plan
 [`language-model-suggestions`](../2026-10-16-language-model-suggestions/index.md)) felt slow on a
 Mac. The same two models in smaller files are faster at the same quality on our evaluation, so
-OraType now downloads those: Qwen3-ASR 1.7B as Q4_K_M with its Q8_0 audio projector, and Qwen 3.5
+Munia now downloads those: Qwen3-ASR 1.7B as Q4_K_M with its Q8_0 audio projector, and Qwen 3.5
 4B as Q4_0. Macs that already have the earlier files keep working with them, and Settings offers
 the faster files as an update.
 

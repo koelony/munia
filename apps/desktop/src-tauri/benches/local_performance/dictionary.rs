@@ -4,11 +4,11 @@ use std::hint::black_box;
 use std::path::PathBuf;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use oratype_lib::dictionary_io::{
+use munia_lib::dictionary_io::{
     commit_dictionary_import, export_dictionary_json, parse_dictionary_import, ImportFormat,
     ParsedDictionaryImport, ParsedDictionaryRow, MAX_IMPORT_BYTES,
 };
-use oratype_lib::storage::{CorrectionRule, DictionaryEntry, DictionaryStore};
+use munia_lib::storage::{CorrectionRule, DictionaryEntry, DictionaryStore};
 use serde_json::{json, Value};
 use tokio::runtime::Runtime;
 
@@ -49,7 +49,7 @@ impl Fixture {
             .collect();
         // Keep the input independent of production export formatting and implementation.
         let json = json!({
-            "format": "oratype_dictionary",
+            "format": "munia_dictionary",
             "version": 1,
             "dictionary": dictionary.iter().map(|entry| json!({
                 "word": entry.word, "pronunciation": entry.pronunciation,
@@ -112,7 +112,7 @@ impl ScratchStore {
             .unwrap()
             .as_nanos();
         let directory = std::env::temp_dir().join(format!(
-            "oratype-dictionary-bench-{}-{nonce}",
+            "munia-dictionary-bench-{}-{nonce}",
             std::process::id()
         ));
         // Never reuse a pre-existing directory or operate on the user's database.

@@ -24,7 +24,6 @@ pub mod pipeline;
 pub mod platform;
 pub mod readiness;
 pub mod recording_deadline;
-pub mod rename_migration;
 pub mod search_server;
 pub mod selection;
 pub mod shortcut_gate;
@@ -147,7 +146,6 @@ fn reconcile_auto_start_preference(
     desired_enabled: bool,
     current_enabled: Result<bool, String>,
     needs_refresh: bool,
-    legacy_enabled: bool,
     apply: impl FnOnce(bool) -> Result<(), String>,
 ) -> AutoStartSyncOutcome {
     let current_enabled = match current_enabled {
@@ -176,7 +174,7 @@ fn reconcile_auto_start_preference(
         Err(error) => {
             let action = if desired_enabled { "enable" } else { "disable" };
             AutoStartSyncOutcome {
-                config_auto_start: current_enabled || (desired_enabled && legacy_enabled),
+                config_auto_start: current_enabled,
                 error: Some(format!("Failed to {action} launch at startup: {error}")),
             }
         }
@@ -188,7 +186,7 @@ fn reconcile_auto_start_preference(
 /// On macOS every app has an *activation policy*:
 /// - `ActivationPolicy::Regular` is a normal app: Dock icon, and its own menu bar when focused.
 /// - `ActivationPolicy::Accessory` is a menu-bar utility: no Dock icon and no app menu bar,
-///   but it can still open windows. OraType's tray (menu-bar) icon keeps working either way.
+///   but it can still open windows. Munia's tray (menu-bar) icon keeps working either way.
 ///
 /// Switching the policy while the app runs can hide its windows, so if the main window was
 /// visible it is shown and focused again afterwards. `set_activation_policy` is queued on the
@@ -321,20 +319,10 @@ fn sync_auto_start_preference(
             "Launch at login plist points to a stale executable; refreshing for {APP_NAME}"
         );
     }
-    #[cfg(target_os = "macos")]
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
-    #[cfg(target_os = "macos")]
-    let legacy_enabled = home
-        .as_deref()
-        .is_some_and(rename_migration::has_legacy_login_item);
-    #[cfg(not(target_os = "macos"))]
-    let legacy_enabled = false;
-
     let outcome = reconcile_auto_start_preference(
         config.auto_start,
         current_enabled,
         needs_refresh,
-        legacy_enabled,
         |enabled| {
             if enabled {
                 autolaunch.enable()
@@ -347,11 +335,6 @@ fn sync_auto_start_preference(
 
     if let Some(error) = &outcome.error {
         tracing::warn!("{error}");
-    } else {
-        #[cfg(target_os = "macos")]
-        if let Some(home) = home.as_deref() {
-            rename_migration::remove_legacy_login_items(home);
-        }
     }
 
     if config.auto_start != outcome.config_auto_start {
@@ -509,8 +492,8 @@ mod tests {
 
     #[test]
     fn cli_action_parser_supports_first_and_later_instance_arguments() {
-        let toggle = vec!["/usr/bin/oratype".to_string(), "toggle".to_string()];
-        let ask = vec!["OraType.exe".to_string(), "ask".to_string()];
+        let toggle = vec!["/usr/bin/fixture".to_string(), "toggle".to_string()];
+        let ask = vec!["Fixture.exe".to_string(), "ask".to_string()];
 
         assert_eq!(parse_cli_action(&toggle), Some(CliAction::Toggle));
         assert_eq!(parse_cli_action(&ask), Some(CliAction::Ask));
@@ -519,11 +502,11 @@ mod tests {
     #[test]
     fn cli_action_parser_does_not_hijack_urls_or_ambiguous_commands() {
         let url_arg = vec![
-            "oratype".to_string(),
-            "oratype://auth/callback?mode=toggle".to_string(),
+            "fixture".to_string(),
+            "fixture://auth/callback?mode=toggle".to_string(),
         ];
         let ambiguous = vec![
-            "oratype".to_string(),
+            "fixture".to_string(),
             "toggle".to_string(),
             "ask".to_string(),
         ];
@@ -534,7 +517,7 @@ mod tests {
 
     #[test]
     fn cli_toggle_and_ask_are_gated_until_onboarding_is_finished() {
-        // Plan `onboarding-shortcut-gate`: `oratype toggle` is a dictation, `oratype ask` is Ask.
+        // Plan `onboarding-shortcut-gate`: `munia toggle` is a dictation, `munia ask` is Ask.
         use shortcut_gate::{ShortcutGate, ShortcutGateRequest};
         let toggle = cli_action_role(CliAction::Toggle);
         let ask = cli_action_role(CliAction::Ask);
@@ -737,7 +720,7 @@ mod tests {
 
     #[test]
     fn auto_start_sync_uses_actual_state_when_enable_fails() {
-        let outcome = reconcile_auto_start_preference(true, Ok(false), false, false, |_| {
+        let outcome = reconcile_auto_start_preference(true, Ok(false), false, |_| {
             Err("Login item failed".to_string())
         });
 
@@ -749,17 +732,8 @@ mod tests {
     }
 
     #[test]
-    fn auto_start_sync_preserves_an_enabled_legacy_preference_on_failure() {
-        let outcome = reconcile_auto_start_preference(true, Ok(false), false, true, |_| {
-            Err("Login item failed".to_string())
-        });
-        assert!(outcome.config_auto_start);
-        assert!(outcome.error.is_some());
-    }
-
-    #[test]
     fn auto_start_sync_keeps_preference_when_apply_succeeds() {
-        let outcome = reconcile_auto_start_preference(true, Ok(false), false, false, |_| Ok(()));
+        let outcome = reconcile_auto_start_preference(true, Ok(false), false, |_| Ok(()));
 
         assert!(outcome.config_auto_start);
         assert_eq!(outcome.error, None);
@@ -774,17 +748,17 @@ mod tests {
     <key>Label</key>
     <string>Munia</string>
     <key>ProgramArguments</key>
-    <array><string>/Applications/Munia.app/Contents/MacOS/oratype</string></array>
+    <array><string>/Applications/Munia.app/Contents/MacOS/munia</string></array>
     <key>RunAtLoad</key>
     <true/>
   </dict>
 </plist>"#;
-        let current_exe = std::path::Path::new("/Applications/Munia.app/Contents/MacOS/oratype");
+        let current_exe = std::path::Path::new("/Applications/Munia.app/Contents/MacOS/munia");
         let needs_refresh = launch_agent_needs_refresh(plist, current_exe);
         assert!(!needs_refresh);
 
         let mut called = false;
-        let outcome = reconcile_auto_start_preference(true, Ok(true), needs_refresh, false, |_| {
+        let outcome = reconcile_auto_start_preference(true, Ok(true), needs_refresh, |_| {
             called = true;
             Ok(())
         });
@@ -796,10 +770,10 @@ mod tests {
 
     #[test]
     fn auto_start_sync_refreshes_when_enabled_and_path_is_stale() {
-        let current_exe = std::path::Path::new("/Applications/Munia.app/Contents/MacOS/oratype");
+        let current_exe = std::path::Path::new("/Applications/Munia.app/Contents/MacOS/munia");
         for stale_exe in [
-            "/Applications/OraType.app/Contents/MacOS/oratype",
-            "/Users/example/Downloads/Munia.app/Contents/MacOS/oratype",
+            "/Applications/Munia.app/Contents/MacOS/previous-binary",
+            "/Users/example/Downloads/Munia.app/Contents/MacOS/munia",
         ] {
             let plist = format!(
                 r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -820,7 +794,7 @@ mod tests {
 
             let mut applied = None;
             let outcome =
-                reconcile_auto_start_preference(true, Ok(true), needs_refresh, false, |enabled| {
+                reconcile_auto_start_preference(true, Ok(true), needs_refresh, |enabled| {
                     applied = Some(enabled);
                     Ok(())
                 });
@@ -839,34 +813,34 @@ mod tests {
     <string>Munia</string>
     <key>ProgramArguments</key>
     <array>
-      <string>/Applications/R&amp;D/Munia.app/Contents/MacOS/oratype</string>
+      <string>/Applications/R&amp;D/Munia.app/Contents/MacOS/munia</string>
       <string>--background</string>
     </array>
   </dict>
 </plist>"#;
         assert!(!launch_agent_needs_refresh(
             multiline_escaped,
-            std::path::Path::new("/Applications/R&D/Munia.app/Contents/MacOS/oratype"),
+            std::path::Path::new("/Applications/R&D/Munia.app/Contents/MacOS/munia"),
         ));
 
         let missing_program_args =
             r#"<plist version="1.0"><dict><key>Label</key><string>Munia</string></dict></plist>"#;
         assert!(launch_agent_needs_refresh(
             missing_program_args,
-            std::path::Path::new("/Applications/Munia.app/Contents/MacOS/oratype"),
+            std::path::Path::new("/Applications/Munia.app/Contents/MacOS/munia"),
         ));
 
         let empty_program_args = r#"<plist version="1.0"><dict><key>ProgramArguments</key><array><string>   </string></array></dict></plist>"#;
         assert!(launch_agent_needs_refresh(
             empty_program_args,
-            std::path::Path::new("/Applications/Munia.app/Contents/MacOS/oratype"),
+            std::path::Path::new("/Applications/Munia.app/Contents/MacOS/munia"),
         ));
     }
 
     #[test]
     fn auto_start_sync_does_not_refresh_when_disabled() {
         let mut called = false;
-        let outcome = reconcile_auto_start_preference(false, Ok(false), true, false, |_| {
+        let outcome = reconcile_auto_start_preference(false, Ok(false), true, |_| {
             called = true;
             Ok(())
         });
@@ -1080,10 +1054,10 @@ fn apply_linux_workarounds() {
         let env = LinuxLaunchEnv::current();
         let plan = linux_workaround_plan(
             &env,
-            env_flag_enabled("ORATYPE_DISABLE_WEBKIT_DMABUF"),
-            env_flag_enabled("ORATYPE_DISABLE_WEBKIT_COMPOSITING"),
-            env_flag_enabled("ORATYPE_FORCE_GDK_X11"),
-            env_flag_enabled("ORATYPE_FORCE_SOFTWARE_GL"),
+            env_flag_enabled("MUNIA_DISABLE_WEBKIT_DMABUF"),
+            env_flag_enabled("MUNIA_DISABLE_WEBKIT_COMPOSITING"),
+            env_flag_enabled("MUNIA_FORCE_GDK_X11"),
+            env_flag_enabled("MUNIA_FORCE_SOFTWARE_GL"),
         );
 
         if plan.disable_dmabuf {
@@ -1323,14 +1297,7 @@ pub(crate) const APP_NAME: &str = "Munia";
 #[cfg(feature = "dev-build")]
 pub(crate) const APP_NAME: &str = "Munia Dev";
 
-/// The log folder's name under `~/Library/Logs`. The development build (`dev-build` feature)
-/// writes to its own folder, so its log never mixes with the release app's.
-#[cfg(all(target_os = "macos", not(feature = "dev-build")))]
-const LOG_FOLDER: &str = "OraType";
-#[cfg(all(target_os = "macos", feature = "dev-build"))]
-const LOG_FOLDER: &str = "OraType Dev";
-
-/// Where the log file lives: `~/Library/Logs/OraType/oratype.log` on macOS and
+/// Where the log file lives: `~/Library/Logs/Munia/munia.log` on macOS and
 /// `%LOCALAPPDATA%\Munia\Logs\munia.log` on Windows. The log holds timings, sizes and
 /// errors only, never dictated text.
 fn log_file_path() -> Option<std::path::PathBuf> {
@@ -1340,8 +1307,8 @@ fn log_file_path() -> Option<std::path::PathBuf> {
         Some(
             std::path::PathBuf::from(home)
                 .join("Library/Logs")
-                .join(LOG_FOLDER)
-                .join("oratype.log"),
+                .join(APP_NAME)
+                .join("munia.log"),
         )
     }
     #[cfg(target_os = "windows")]
@@ -1353,11 +1320,11 @@ fn log_file_path() -> Option<std::path::PathBuf> {
     }
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     {
-        Some(std::env::temp_dir().join("oratype").join("oratype.log"))
+        Some(std::env::temp_dir().join("munia").join("munia.log"))
     }
 }
 
-/// Keep one previous log: rename the current file to `oratype.log.1` once it passes 5 MB.
+/// Keep one previous log: rename the current file to `munia.log.1` once it passes 5 MB.
 fn open_log_file(path: &std::path::Path) -> Option<std::fs::File> {
     const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
     std::fs::create_dir_all(path.parent()?).ok()?;
@@ -1380,9 +1347,7 @@ fn init_logging() {
     use tracing_subscriber::util::SubscriberInitExt;
 
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-        EnvFilter::new(
-            "info,oratype_lib=debug,hyper_util=warn,reqwest=warn,tao=warn,whisper_rs=warn",
-        )
+        EnvFilter::new("info,munia_lib=debug,hyper_util=warn,reqwest=warn,tao=warn,whisper_rs=warn")
     });
     let file_layer = log_file_path()
         .and_then(|path| open_log_file(&path))
@@ -1409,10 +1374,8 @@ pub fn run() {
 
     apply_linux_workarounds();
 
+    let context = tauri::generate_context!();
     init_logging();
-
-    // Move Typelite's folders before anything reads them. Keep the installed bundle path.
-    rename_migration::run();
 
     #[cfg(target_os = "linux")]
     log_linux_launch_diagnostics(xinitthreads_status);
@@ -1433,7 +1396,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_clipboard_manager::init())
-        // Register the login item under Munia; startup sync retires the legacy login items.
+        // Register the login item under the current app name.
         .plugin(
             tauri_plugin_autostart::Builder::new()
                 .app_name(APP_NAME)
@@ -1480,10 +1443,7 @@ pub fn run() {
             // Initialize data directory and database
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
-            #[cfg(target_os = "windows")]
             let db_path = data_dir.join("munia.db");
-            #[cfg(not(target_os = "windows"))]
-            let db_path = data_dir.join("oratype.db");
             // Unmute the output if a previous run crashed while it held the mute.
             audio::output_mute::init(&data_dir);
 
@@ -1982,7 +1942,7 @@ pub fn run() {
             speed_stats::reset_speed_stats,
             speed_stats::dismiss_typing_nudge,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(|_app, _event| {
             if let tauri::RunEvent::Exit = _event {
@@ -2008,7 +1968,7 @@ pub fn run() {
                 llm::builtin::server().stop();
                 // Plan `language-model-suggestions`: and the built-in speech server.
                 llm::builtin::speech_server().stop();
-                // Plan `searxng-setup`: the Built-in search server runs only while OraType runs.
+                // Plan `searxng-setup`: the Built-in search server runs only while Munia runs.
                 search_server::server().stop();
             }
             #[cfg(target_os = "macos")]

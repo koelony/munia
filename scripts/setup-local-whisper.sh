@@ -21,10 +21,10 @@ set -euo pipefail
 PORT="${PORT:-8178}"
 HOST="${HOST:-127.0.0.1}"
 MODEL="${MODEL:-large-v3-turbo-q5_0}"
-LABEL="dev.oratype.whisper-server"
+LABEL="dev.koelony.munia.whisper-server"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 MODEL_DIR="$HOME/.local/share/whisper"
-LOG="$HOME/Library/Logs/oratype-whisper-server.log"
+LOG="$HOME/Library/Logs/munia-whisper-server.log"
 HF_BASE="https://huggingface.co/ggerganov/whisper.cpp/resolve/main"
 
 # Known-good SHA-256 values for the models we suggest. Other models are verified against the
@@ -113,7 +113,7 @@ for _ in $(seq 1 60); do
 done
 curl -fs -o /dev/null "http://127.0.0.1:$PORT/" || fail "The server did not start. Check $LOG"
 
-TMP_WAV="$(mktemp -t oratype-test).wav"
+TMP_WAV="$(mktemp -t munia-test).wav"
 python3 - "$TMP_WAV" <<'PYEOF'
 import sys, wave
 w = wave.open(sys.argv[1], "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)

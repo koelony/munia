@@ -1,6 +1,6 @@
 mod support;
 
-use oratype_lib::{commands::dictionary, commands::translation, storage::DictionaryStore};
+use munia_lib::{commands::dictionary, commands::translation, storage::DictionaryStore};
 use serde_json::json;
 use support::invoke;
 use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime};

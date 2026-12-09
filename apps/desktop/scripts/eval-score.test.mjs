@@ -153,29 +153,29 @@ describe('cursor context', () => {
 
 describe('speech dictionary checks', () => {
   const clip = {
-    text: 'Please ask Niamh to update OraType.',
-    terms: ['Niamh', 'OraType'],
-    dictionary: ['Niamh', 'OraType'],
+    text: 'Please ask Niamh to update Seabryn.',
+    terms: ['Niamh', 'Seabryn'],
+    dictionary: ['Niamh', 'Seabryn'],
   }
   it('needs each term spelled exactly', () => {
-    expect(scoreSpeech(clip, { output: 'Please ask Niamh to update OraType.' }, EN).pass).toBe(true)
-    const wrong = scoreSpeech(clip, { output: 'Please ask Niamh to update Oratype.' }, EN)
+    expect(scoreSpeech(clip, { output: 'Please ask Niamh to update Seabryn.' }, EN).pass).toBe(true)
+    const wrong = scoreSpeech(clip, { output: 'Please ask Niamh to update seabryn.' }, EN)
     expect(wrong.pass).toBe(false)
-    expect(wrong.failed).toContainEqual(['terms', 'OraType'])
+    expect(wrong.failed).toContainEqual(['terms', 'Seabryn'])
   })
   it('fails a dictionary word that was not said', () => {
     const negative = {
-      text: 'Please sign here or type your name.',
-      dictionary: ['OraType'],
-      must_not_contain: ['OraType'],
+      text: 'Please sketch a gray sun in the box below.',
+      dictionary: ['Greyson'],
+      must_not_contain: ['Greyson'],
     }
-    const forced = scoreSpeech(negative, { output: 'Please sign here OraType your name.' }, EN)
-    expect(forced.failed).toContainEqual(['must_not_contain', 'OraType'])
+    const forced = scoreSpeech(negative, { output: 'Please sketch a Greyson in the box below.' }, EN)
+    expect(forced.failed).toContainEqual(['must_not_contain', 'Greyson'])
     expect(forced.pass).toBe(false)
   })
   it('matches ASCII terms as whole words and Chinese terms anywhere', () => {
-    expect(hasTerm('OraTypes', 'OraType')).toBe(false)
-    expect(hasTerm('同OraType講', 'OraType')).toBe(true)
+    expect(hasTerm('Seabryns', 'Seabryn')).toBe(false)
+    expect(hasTerm('同Seabryn講', 'Seabryn')).toBe(true)
     expect(hasTerm('同葉梓聰開會', '葉梓聰')).toBe(true)
   })
 })
@@ -215,7 +215,7 @@ describe('summary and baseline', () => {
 
 describe('dataset check', () => {
   const root = () => {
-    const dir = mkdtempSync(join(tmpdir(), 'oratype-evals-'))
+    const dir = mkdtempSync(join(tmpdir(), 'munia-evals-'))
     writeFileSync(
       join(dir, 'languages.json'),
       JSON.stringify({ en: { unit: 'word', fillers: ['um'] } }),
@@ -341,7 +341,7 @@ function wav16(frames, { channels = 1, float = false, samples = [] } = {}) {
 
 describe('fetched clip conversion', () => {
   it('turns 32-bit float stereo into 16 kHz mono 16-bit PCM', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'oratype-evals-'))
+    const dir = mkdtempSync(join(tmpdir(), 'munia-evals-'))
     const source = wav16(3, { channels: 2, float: true, samples: [0.5, 0.5, -1, 0, 2, 2] })
     const out = toWav16(source)
     const path = join(dir, 'out.wav')
