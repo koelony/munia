@@ -1439,7 +1439,7 @@ class MainActivity : Activity() {
                     if (status.isAttachedToWindow) showCheck(status, device, setup.relayCheck)
                     done()
                 }
-                RelayEvent.Connecting, RelayEvent.Sending -> {
+                RelayEvent.Connecting, RelayEvent.WaitingForConnection, RelayEvent.Sending -> {
                     status.text = getString(R.string.relay_connecting)
                     status.setTextColor(brand.ink)
                 }

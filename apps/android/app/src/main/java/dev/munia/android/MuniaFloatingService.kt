@@ -56,7 +56,7 @@ import kotlin.math.roundToInt
  * an active keyboard without switching input methods.
  */
 class MuniaFloatingService : AccessibilityService() {
-    private enum class NoticeAction { DISMISS, REQUEST_MIC, OPEN_SETTINGS }
+    private enum class NoticeAction { DISMISS, REQUEST_MIC, OPEN_SETTINGS, RETRY }
 
     private val stateMachine = FloatingBubbleStateMachine(FloatingBubbleState.HIDDEN)
     private val main = Handler(Looper.getMainLooper())
@@ -84,8 +84,13 @@ class MuniaFloatingService : AccessibilityService() {
     private var readbackTask: Runnable? = null
     private var rawReason: RawDictationReason? = null
     private var gapCount = 0
+    private var firstGapFailure: RelayFailure? = null
     private var editorAnchor: BubbleEditorSnapshot? = null
-    private var pendingTap: Runnable? = null
+    private var pendingTap: Any? = null
+    private var stopHealth: (() -> Unit)? = null
+    private var healthNotice: HealthNotice? = null
+    private var waitingForConnection = false
+    private val recoveredText = mutableListOf<String>()
     private var destination: BubbleDestination<AccessibilityNodeInfo>? = null
     private val inputSessions = BubbleInputSessions()
     private var inputMethodEditor: InputMethod? = null
@@ -462,10 +467,12 @@ class MuniaFloatingService : AccessibilityService() {
         deferHide: Boolean = true,
     ) {
         if (ownKeyboard || screenOff) {
+            hideHealth()
             detachOverlay()
             return
         }
         if (!isBubbleEnabled()) {
+            hideHealth()
             main.removeCallbacks(hideRunnable)
             if (!stateMachine.isBusy) hideOverlay(force = false)
             return
@@ -490,6 +497,7 @@ class MuniaFloatingService : AccessibilityService() {
             return
         }
         if (focusedIsPassword) {
+            hideHealth()
             main.removeCallbacks(hideRunnable)
             if (!stateMachine.isBusy && stateMachine.state != FloatingBubbleState.ERROR) hideOverlay(force = false)
             return
@@ -497,8 +505,10 @@ class MuniaFloatingService : AccessibilityService() {
         if (editableFocused) {
             main.removeCallbacks(hideRunnable)
             if (stateMachine.show() || !overlayAttached) renderOverlay()
+            showHealth()
             return
         }
+        hideHealth()
 
         if (!stateMachine.isBusy && stateMachine.state != FloatingBubbleState.ERROR &&
             stateMachine.state != FloatingBubbleState.RESULT_PENDING
@@ -641,33 +651,28 @@ class MuniaFloatingService : AccessibilityService() {
         destination = fallback?.let(::BubbleDestination)
         editorAnchor = fallback?.node?.editorSnapshot()
 
-        val health = RelayHealth.checkOnTap(this)
-        if (showConnectionProblem(health.notice)) return
-
-        val proceed = Runnable {
+        val tap = Any()
+        pendingTap = tap
+        RelayHealth.withSelection(this) { origin ->
+            if (pendingTap !== tap) return@withSelection
             pendingTap = null
             if (ownKeyboard || screenOff || !isBubbleEnabled() || !canStartInRecordedEditor()) {
                 recordedInput = null
                 destination = null
                 editorAnchor = null
-            } else if (!showConnectionProblem(RelayHealth.notice(this))) {
-                val relay = SpeechSetup(this).relay
-                when {
-                    relay == null -> showConnectionProblem(HealthNotice("Choose a service host", "", true))
-                    !RelayNative.available -> showTransientError(RelayFailure.UNAVAILABLE.title(), NoticeAction.OPEN_SETTINGS)
-                    !canRecord() -> {
-                        showTransientError(getString(R.string.floating_bubble_mic_required), NoticeAction.REQUEST_MIC)
-                        openMicrophonePermission()
-                    }
-                    else -> startRecordingWithForegroundService(relay, mode)
+                return@withSelection
+            }
+            val relay = origin.device
+            when {
+                relay == null -> showTransientError("Choose a service host", NoticeAction.OPEN_SETTINGS)
+                !RelayNative.available -> showTransientError(RelayFailure.UNAVAILABLE.title(), NoticeAction.OPEN_SETTINGS)
+                !canRecord() -> {
+                    showTransientError(getString(R.string.floating_bubble_mic_required), NoticeAction.REQUEST_MIC)
+                    openMicrophonePermission()
                 }
+                else -> startRecordingWithForegroundService(relay, mode, origin)
             }
         }
-        if (health.checking) {
-            // Give a quick check a chance to finish. Voice always pre-empts an outstanding probe.
-            pendingTap = proceed
-            main.postDelayed(proceed, TAP_CHECK_GRACE_MS)
-        } else proceed.run()
     }
 
     private fun canStartInRecordedEditor(): Boolean {
@@ -675,26 +680,36 @@ class MuniaFloatingService : AccessibilityService() {
             (recordedInput?.session?.packageName != null || destination?.isValid == true)
     }
 
-    private fun showConnectionProblem(notice: HealthNotice?): Boolean {
-        if (notice?.error != true) return false
-        showTransientError(notice.title, NoticeAction.OPEN_SETTINGS, notice.advice)
-        return true
+    private fun showHealth() {
+        if (stopHealth != null) return
+        stopHealth = RelayHealth.observe(this) { notice ->
+            if (healthNotice != notice) {
+                healthNotice = notice
+                if (stateMachine.state == FloatingBubbleState.IDLE && editableFocused) renderOverlay()
+            }
+        }
+    }
+
+    private fun hideHealth() {
+        stopHealth?.invoke()
+        stopHealth = null
+        healthNotice = null
     }
 
     private fun cancelPendingTap() {
-        pendingTap?.let(main::removeCallbacks)
         pendingTap = null
     }
 
-    private fun startRecordingWithForegroundService(relay: RelayDevice, mode: VoiceMode) {
+    private fun startRecordingWithForegroundService(relay: RelayDevice, mode: VoiceMode, origin: HealthTarget) {
         val token = ++job
-        val route = DictationRoute(this, relay) { token == job }
+        val route = DictationRoute(this, origin) { token == job }
+        waitingForConnection = false
+        recoveredText.clear()
         val translation = if (mode == VoiceMode.TRANSLATE) TranslationTake(voicePrefs.target) else null
         voiceMode = mode
         targetTitle = translation?.target?.title
         completion = false
         main.removeCallbacks(completionRunnable)
-        val origin = RelayHealth.origin(this, relay)
         RelayHealth.voiceActive(this, true)
         startingFgs = true
         if (!stateMachine.isVisible) stateMachine.show()
@@ -717,7 +732,7 @@ class MuniaFloatingService : AccessibilityService() {
             ) {
                 cancelActiveSession(resetToIdle = true)
             } else if (ready && route.isCurrent()) {
-                beginCapture(token, relay, route, origin, translation)
+                beginCapture(token, relay, route, route.origin, translation)
             } else {
                 FloatingMicForegroundService.stop()
                 val message = when {
@@ -739,6 +754,7 @@ class MuniaFloatingService : AccessibilityService() {
         rawReason = null
         recordingNote = null
         gapCount = 0
+        firstGapFailure = null
         result.clear()
         val pipeline = if (translation != null) null else DictationSections(this, relay, origin, route::isCurrent, ::renderOverlay, {}) { section, outcome ->
             if (token == job) deliverSection(relay, section, outcome)
@@ -804,6 +820,8 @@ class MuniaFloatingService : AccessibilityService() {
         editorAnchor = null
         startingFgs = false
         translating = false
+        waitingForConnection = false
+        recoveredText.clear()
         main.removeCallbacks(tickRunnable)
         readbackTask?.let(main::removeCallbacks)
         readbackTask = null
@@ -859,18 +877,14 @@ class MuniaFloatingService : AccessibilityService() {
     private fun dictationListener(
         token: Int, relay: RelayDevice, route: DictationRoute, pipeline: DictationSections?, translation: TranslationTake?,
     ) = object : RelayDictation.Listener {
-        override fun reconnecting() {
-            if (token != job || pipeline?.polishing == true || translating) return
-            val label = getString(R.string.relay_connecting)
-            detailLabel?.text = label
-            if (stateMachine.state == FloatingBubbleState.PROCESSING) {
-                statusLabel?.text = label
-            }
-            renderOverlay()
+        override fun connectionPending(waiting: Boolean) {
+            if (token != job) return
+            waitingForConnection = waiting
+            if (pipeline?.polishing != true && !translating) renderOverlay()
         }
 
         override fun progress(done: Int, pending: Int) {
-            if (token != job || pipeline?.polishing == true || translating) return
+            if (token != job || pipeline?.polishing == true || translating || waitingForConnection) return
             val line = when {
                 pending > 0 -> resources.getQuantityString(R.plurals.relay_parts_pending, pending, pending)
                 done > 0 -> resources.getQuantityString(R.plurals.relay_parts_done, done, done)
@@ -896,11 +910,11 @@ class MuniaFloatingService : AccessibilityService() {
         dictation = null
         val failure = translation.failure
         if (failure != null || source.isBlank()) {
-            showTransientError(failure?.title(relay) ?: getString(R.string.floating_bubble_no_speech))
+            showTranslationFailure(source, failure?.title(relay) ?: getString(R.string.floating_bubble_no_speech))
             return
         }
         if (!route.isCurrent()) {
-            showTransientError(getString(R.string.floating_bubble_route_changed), NoticeAction.OPEN_SETTINGS)
+            showTranslationFailure(source, getString(R.string.floating_bubble_route_changed))
             return
         }
         translating = true
@@ -909,23 +923,38 @@ class MuniaFloatingService : AccessibilityService() {
         RelayClient.translate(this, relay, source, translation.target, route) { event ->
             if (token != job) return@translate
             when (event) {
-                RelayEvent.Reconnecting -> {
-                    statusLabel?.setText(R.string.relay_connecting)
+                RelayEvent.Reconnecting, RelayEvent.WaitingForConnection -> {
+                    statusLabel?.setText(R.string.relay_waiting_for_connection)
+                    renderOverlay()
+                }
+                RelayEvent.Sending -> {
+                    statusLabel?.text = getString(R.string.floating_bubble_translating, translation.target.title)
                     renderOverlay()
                 }
                 is RelayEvent.Transcript -> {
                     translating = false
-                    if (event.text.isBlank()) showTransientError(getString(R.string.floating_bubble_translate_failed))
+                    if (event.text.isBlank()) showTranslationFailure(source, getString(R.string.floating_bubble_translate_failed))
                     else deliverSection(relay, DictationSection(source, emptyList(), true), DictationResult(event.text))
                 }
                 is RelayEvent.Failed -> {
                     translating = false
-                    if (!route.isCurrent()) {
-                        showTransientError(getString(R.string.floating_bubble_route_changed), NoticeAction.OPEN_SETTINGS)
-                    } else showTransientError(event.failure.title(relay))
+                    showTranslationFailure(source, if (route.isCurrent()) event.failure.title(relay)
+                        else getString(R.string.floating_bubble_route_changed))
                 }
                 else -> Unit
             }
+        }
+    }
+
+    private fun showTranslationFailure(source: String, message: String) {
+        if (source.isBlank()) {
+            showTransientError(message)
+        } else {
+            result.deliver(source) { false }
+            noticeDetail = message
+            RelayHealth.voiceActive(this, false)
+            stateMachine.finishPending()
+            renderOverlay()
         }
     }
 
@@ -1031,8 +1060,10 @@ class MuniaFloatingService : AccessibilityService() {
         val (device, section, outcome) = delivery
         result.deliver(outcome.text) { inserted }
         if (inserted) insertedAny = true
+        if (outcome.text.isNotBlank()) recoveredText.add(outcome.text)
         if (outcome.rawReason != null) rawReason = outcome.rawReason
         gapCount += section.gaps.size
+        if (firstGapFailure == null) firstGapFailure = section.gaps.firstOrNull()?.second
         if (!section.last) {
             if (outcome.rawReason != null) recordingNote = rawDictationNotice(this, outcome.rawReason, inserted)
             statusLabel?.setText(R.string.floating_bubble_processing)
@@ -1050,15 +1081,22 @@ class MuniaFloatingService : AccessibilityService() {
             else null
         val rawNotice = rawReason?.let { rawDictationNotice(this, it, !result.pending) }
         noticeDetail = listOfNotNull(gapNotice, rawNotice).joinToString("\n")
+        if (!result.pending && (gapCount > 0 || rawReason?.meansFailure == true)) {
+            result.deliver(stitch(recoveredText)) { false }
+        }
+        recoveredText.clear()
         when {
             result.pending -> {
                 stateMachine.finishPending()
                 renderOverlay()
             }
-            !insertedAny && section.gaps.isNotEmpty() -> {
-                val failure = section.gaps.first().second
-                showTransientError(failure.title(device),
-                    if (failure == RelayFailure.NOT_APPROVED) NoticeAction.OPEN_SETTINGS else NoticeAction.DISMISS)
+            !insertedAny && firstGapFailure != null -> {
+                val failure = checkNotNull(firstGapFailure)
+                showTransientError(failure.title(device), when {
+                    failure == RelayFailure.NOT_APPROVED -> NoticeAction.OPEN_SETTINGS
+                    failure.hostMayReturn -> NoticeAction.RETRY
+                    else -> NoticeAction.DISMISS
+                })
             }
             insertedAny -> {
                 stateMachine.finishInserted()
@@ -1256,11 +1294,16 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun onNoticeTapped() {
+        if (stateMachine.state == FloatingBubbleState.IDLE && healthNotice?.retry == true) {
+            RelayHealth.retry(this)
+            return
+        }
         val action = noticeAction
         dismissNotice()
         when (action) {
             NoticeAction.REQUEST_MIC -> openMicrophonePermission()
             NoticeAction.OPEN_SETTINGS -> openSpeechSettings()
+            NoticeAction.RETRY -> RelayHealth.retry(this)
             NoticeAction.DISMISS -> Unit
         }
     }
@@ -1446,7 +1489,8 @@ class MuniaFloatingService : AccessibilityService() {
 
     private fun renderPill(bounds: BubbleBounds, cx: Float, cy: Float) {
         val pill = checkNotNull(expandedPill)
-        if (!stateMachine.isExpanded) {
+        val connection = healthNotice.takeIf { stateMachine.state == FloatingBubbleState.IDLE && editableFocused && !completion }
+        if (!stateMachine.isExpanded && connection == null) {
             windows.remove(pill)
             return
         }
@@ -1457,18 +1501,22 @@ class MuniaFloatingService : AccessibilityService() {
         val working = state == FloatingBubbleState.PROCESSING
         val copy = state == FloatingBubbleState.RESULT_PENDING
         val error = state == FloatingBubbleState.ERROR
-        val card = error || copy || state == FloatingBubbleState.RESULT_NOTICE
-        val settings = error && noticeAction != NoticeAction.DISMISS
+        val card = error || copy || state == FloatingBubbleState.RESULT_NOTICE || connection != null
+        val settings = error && noticeAction != NoticeAction.DISMISS || connection?.retry == true
         val polishing = sections?.polishing == true
         val raw = working && polishing
         val showDetail = when {
             recording && startingFgs -> getString(R.string.voice_opening)
             recording && polishing -> getString(R.string.relay_polishing_section)
+            recording && waitingForConnection -> getString(R.string.relay_waiting_for_connection)
             recording -> recordingNote.orEmpty()
             else -> ""
         }
         val status = when {
             working && polishing -> getString(R.string.relay_polishing)
+            working && waitingForConnection -> getString(R.string.relay_waiting_for_connection)
+            working && statusLabel?.text == getString(R.string.relay_waiting_for_connection) && !translating ->
+                getString(R.string.floating_bubble_processing)
             working -> statusLabel?.text?.takeIf { it.isNotBlank() }?.toString()
                 ?: getString(R.string.floating_bubble_processing)
             else -> ""
@@ -1500,7 +1548,7 @@ class MuniaFloatingService : AccessibilityService() {
         val widthLimit = if (card) minOf(maxWidth, dp(216)) else maxWidth
         val padding = if (card) 0 else ui.dp(12)
 
-        renderFeedbackCard(card, copy, error, settings)
+        renderFeedbackCard(card, copy, error, settings, connection)
         rawButton?.visibility = if (raw) View.VISIBLE else View.GONE
         val wrapPolish = raw && !polishFitsInline(widthLimit - padding * 2)
         pillRow?.apply {
@@ -1542,7 +1590,8 @@ class MuniaFloatingService : AccessibilityService() {
             ?: bounds.usableBottom
         val y = (cy - pill.measuredHeight / 2).roundToInt()
             .coerceIn(bounds.safeTop, (bottom - pill.measuredHeight).coerceAtLeast(bounds.safeTop))
-        windows.place(pill, x.roundToInt(), y, pill.measuredWidth, pill.measuredHeight)
+        windows.place(pill, x.roundToInt(), y, pill.measuredWidth, pill.measuredHeight,
+            touchable = stateMachine.isExpanded || healthNotice?.retry == true)
     }
 
     private fun placeBubble(bounds: BubbleBounds, dock: BubblePosition, bubble: View, scene: FloatingBubbleArtwork) {
@@ -1565,14 +1614,14 @@ class MuniaFloatingService : AccessibilityService() {
         return status.measuredWidth + raw.measuredWidth <= availableWidth
     }
 
-    private fun renderFeedbackCard(card: Boolean, copy: Boolean, error: Boolean, settings: Boolean) {
+    private fun renderFeedbackCard(card: Boolean, copy: Boolean, error: Boolean, settings: Boolean, connection: HealthNotice?) {
         feedbackCard?.visibility = if (card) View.VISIBLE else View.GONE
         feedbackTitle?.apply {
-            text = if (copy) getString(R.string.floating_bubble_copy_ready) else stateMachine.statusMessage.orEmpty()
+            text = if (copy) getString(R.string.floating_bubble_copy_ready) else connection?.title ?: stateMachine.statusMessage.orEmpty()
             setTextColor(if (error) context.brand.redText else context.brand.ink)
         }
         feedbackAdvice?.apply {
-            val advice = noticeDetail.takeIf { error || copy }.orEmpty()
+            val advice = noticeDetail.takeIf { error || copy } ?: connection?.advice.orEmpty()
             text = advice
             visibility = if (advice.isBlank()) View.GONE else View.VISIBLE
         }
@@ -1587,13 +1636,18 @@ class MuniaFloatingService : AccessibilityService() {
         copyButton?.visibility = if (copy) View.VISIBLE else View.GONE
         settingsButton?.apply {
             visibility = if (settings) View.VISIBLE else View.GONE
-            setText(if (noticeAction == NoticeAction.REQUEST_MIC) R.string.floating_settings_allow_mic else R.string.voice_open_setup)
+            setText(when {
+                connection?.retry == true || noticeAction == NoticeAction.RETRY -> R.string.relay_retry
+                noticeAction == NoticeAction.REQUEST_MIC -> R.string.floating_settings_allow_mic
+                else -> R.string.voice_open_setup
+            })
         }
-        dismissButton?.visibility = if (copy || settings) View.VISIBLE else View.GONE
+        dismissButton?.visibility = if (copy || (settings && connection == null)) View.VISIBLE else View.GONE
     }
 
     private fun hideOverlay(force: Boolean) {
         if (!stateMachine.hide(force = force) && !force) return
+        hideHealth()
         main.removeCallbacks(noticeDismissRunnable)
         noticeAction = NoticeAction.DISMISS
         if (force) {
@@ -1629,6 +1683,7 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun detachOverlay() {
+        hideHealth()
         clearOverlayControls()
         artwork?.dispose()
         if (::windows.isInitialized) windows.remove(artwork)
@@ -1887,7 +1942,6 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     companion object {
-        private const val TAP_CHECK_GRACE_MS = 150L
         private const val HIDE_DEBOUNCE_MS = 350L
         private const val DOCK_RECHECK_MS = 100L
         private const val ERROR_NOTICE_MS = 3_500L

@@ -10,6 +10,7 @@ import android.net.NetworkRequest
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import java.util.concurrent.Executors
 import org.json.JSONObject
 
 internal enum class ServiceHealth { UNKNOWN, OK, DOWN }
@@ -34,9 +35,13 @@ internal fun capabilitiesHealth(json: String): HostHealth {
 
 internal data class HealthTarget(val device: RelayDevice?, val accountSession: String? = null, val problem: String? = null)
 
-internal data class HealthNotice(val title: String, val advice: String, val error: Boolean)
-
-internal data class TapHealth(val notice: HealthNotice?, val checking: Boolean)
+internal data class HealthNotice(
+    val title: String,
+    val advice: String,
+    val error: Boolean,
+    val retry: Boolean = false,
+    val needsSetup: Boolean = error && !retry,
+)
 
 private const val HEALTHY_PERIOD = 30_000L
 private const val BLOCKED_PERIOD = 5_000L
@@ -55,16 +60,26 @@ internal class ConnectionChecks(
     private var checkedAt = 0L
     private var visible = false
     private var busy = false
-    private var tapRequested = false
+    private var retryRequested = false
     private var generation = 0
     private var cancelProbe: (() -> Unit)? = null
     private var cancelTimer: (() -> Unit)? = null
 
     fun notice() = healthNotice(target, result)
 
+    fun retry() {
+        if (busy || target.device == null || target.problem != null) return
+        if (retryRequested && (cancelProbe != null || cancelTimer != null)) return
+        stop()
+        result = null
+        retryRequested = true
+        publish(target, result)
+        schedule()
+    }
+
     fun update(newTarget: HealthTarget, networkChanged: Boolean = false) {
         if (newTarget != target || networkChanged) {
-            tapRequested = false
+            retryRequested = false
             target = newTarget
             result = null
             stop()
@@ -76,21 +91,21 @@ internal class ConnectionChecks(
     fun setVisible(value: Boolean) {
         if (visible == value) return
         visible = value
-        if (value) schedule() else if (!tapRequested) stop()
+        if (value) schedule() else if (!retryRequested) stop()
     }
 
     fun setBusy(value: Boolean) {
         if (busy == value) return
         busy = value
         if (value) {
-            tapRequested = false
+            retryRequested = false
             stop()
         } else schedule()
     }
 
     fun report(origin: HealthTarget, update: (HostHealth) -> HostHealth) {
         if (origin != target || origin.device == null || target.problem != null) return
-        tapRequested = false
+        retryRequested = false
         stop()
         accept(update(result ?: HostHealth()))
     }
@@ -113,19 +128,6 @@ internal class ConnectionChecks(
 
     private fun HostHealth.blocksVoice() = failure != null || speech == ServiceHealth.DOWN
 
-    /** A tap can refresh a stale result without making the overlay a polling surface. */
-    fun requestOnTap(): Boolean {
-        if (busy || target.device == null || target.problem != null) return false
-        if (result != null && now() - checkedAt < period()) return false
-        tapRequested = true
-        if (cancelProbe == null) {
-            cancelTimer?.invoke()
-            cancelTimer = null
-            schedule(immediately = true)
-        }
-        return true
-    }
-
     private fun period() = when {
         result?.blocksVoice() == true -> BLOCKED_PERIOD
         result?.polish == ServiceHealth.DOWN -> POLISH_DOWN_PERIOD
@@ -133,7 +135,7 @@ internal class ConnectionChecks(
     }
 
     private fun schedule(immediately: Boolean = false) {
-        if ((!visible && !tapRequested) || busy || target.device == null || target.problem != null) return
+        if ((!visible && !retryRequested) || busy || target.device == null || target.problem != null) return
         if (cancelProbe != null || cancelTimer != null) return
         val delay = if (result == null || immediately) 0 else (checkedAt + period() - now()).coerceAtLeast(0)
         cancelTimer = later(delay) {
@@ -145,12 +147,12 @@ internal class ConnectionChecks(
     private fun attempt(retry: Boolean) {
         val id = ++generation
         cancelProbe = probe(target, RELAY_CHECK_ATTEMPT_MS) { health ->
-            if (id == generation && (visible || tapRequested) && !busy) {
+            if (id == generation && (visible || retryRequested) && !busy) {
                 cancelProbe = null
                 when {
                     // An explicit check can pre-empt a capability probe without changing visibility.
                     health == null -> {
-                        tapRequested = false
+                        retryRequested = false
                         schedule(immediately = true)
                     }
                     health.failure != null && retry -> attempt(retry = false)
@@ -161,7 +163,7 @@ internal class ConnectionChecks(
     }
 
     private fun accept(health: HostHealth) {
-        tapRequested = false
+        retryRequested = false
         result = health
         checkedAt = now()
         publish(target, result)
@@ -175,6 +177,10 @@ internal object RelayHealth {
     private val talkers = mutableSetOf<Any>()
     private var transportActive = false
     private var app: Context? = null
+    private val metadata = Executors.newSingleThreadExecutor()
+    @Volatile private var selection: HealthTarget? = null
+    private var revision = 0
+    private var refreshQueued = false
     private data class NetworkRoute(val default: Boolean, val internet: Boolean, val validated: Boolean, val links: LinkProperties?)
     private var networks = emptyMap<Network, NetworkRoute>()
     private val checks = ConnectionChecks(SystemClock::elapsedRealtime, { wait, action ->
@@ -186,7 +192,9 @@ internal object RelayHealth {
 
     private val preferences = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == null || key in setOf("relay", "token", "expired", "selected-host", "selected-host-name", "use-account-host")) {
-            main.post { app?.let { checks.update(target(it)) } }
+            selection = null
+            revision++
+            refresh()
         }
     }
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
@@ -194,7 +202,6 @@ internal object RelayHealth {
         override fun onLost(network: Network) = changed()
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = changed()
         override fun onLinkPropertiesChanged(network: Network, links: LinkProperties) = changed()
-
     }
     private val defaultNetworkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) = changed()
@@ -202,59 +209,78 @@ internal object RelayHealth {
     }
 
     private fun changed() {
-        main.post {
-            val context = app ?: return@post
-            val current = routes(context)
-            val different = networks != current
-            networks = current
-            checks.update(target(context), networkChanged = different)
-        }
+        main.post { if (listeners.isNotEmpty()) refresh() }
     }
 
-    fun observe(context: Context, listener: (HealthNotice?) -> Unit): () -> Unit {
+    private fun initialize(context: Context) {
+        if (app != null) return
         val current = context.applicationContext
-        if (listeners.isEmpty()) {
-            current.getSharedPreferences("speech_setup", Context.MODE_PRIVATE).registerOnSharedPreferenceChangeListener(preferences)
+        app = current
+        metadata.execute {
+            current.getSharedPreferences("speech_setup", Context.MODE_PRIVATE)
+                .registerOnSharedPreferenceChangeListener(preferences)
             accountPreferences(current).registerOnSharedPreferenceChangeListener(preferences)
             current.getSystemService(ConnectivityManager::class.java).apply {
                 registerNetworkCallback(NetworkRequest.Builder().clearCapabilities().build(), networkCallback)
                 registerDefaultNetworkCallback(defaultNetworkCallback)
             }
         }
+    }
+
+    fun observe(context: Context, listener: (HealthNotice?) -> Unit): () -> Unit {
+        initialize(context)
         listeners.add(listener)
-        refresh(current)
+        listener(checks.notice().takeIf { selection != null })
         checks.setVisible(true)
         checks.refreshBlocked()
+        refresh()
         return {
             listeners.remove(listener)
-            if (listeners.isEmpty()) {
-                checks.setVisible(false)
-                current.getSystemService(ConnectivityManager::class.java).apply {
-                    unregisterNetworkCallback(networkCallback)
-                    unregisterNetworkCallback(defaultNetworkCallback)
-                }
-                current.getSharedPreferences("speech_setup", Context.MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(preferences)
-                accountPreferences(current).unregisterOnSharedPreferenceChangeListener(preferences)
-            }
+            if (listeners.isEmpty()) checks.setVisible(false)
         }
     }
 
-    fun checkOnTap(context: Context): TapHealth {
-        refresh(context.applicationContext)
-        return TapHealth(checks.notice(), checks.requestOnTap())
+    fun retry(context: Context) {
+        initialize(context)
+        checks.retry()
+        refresh()
     }
 
-    fun notice(context: Context): HealthNotice? {
-        refresh(context.applicationContext)
-        return checks.notice()
+    /** Resolves the recording target without gating capture on a network probe. */
+    fun withSelection(context: Context, done: (HealthTarget) -> Unit) {
+        initialize(context)
+        loadSelection(done)
     }
 
-    private fun refresh(context: Context) {
-        app = context
-        val latest = routes(context)
-        val networkChanged = latest != networks
-        networks = latest
-        checks.update(target(context), networkChanged)
+    fun isSelected(origin: HealthTarget): Boolean =
+        selection?.let { it.device == origin.device && it.accountSession == origin.accountSession } == true
+
+    fun onMetadata(action: () -> Unit) = metadata.execute(action)
+
+    private fun refresh() {
+        if (refreshQueued || app == null) return
+        refreshQueued = true
+        loadSelection { refreshQueued = false }
+    }
+
+    private fun loadSelection(done: (HealthTarget) -> Unit) {
+        val context = checkNotNull(app)
+        val epoch = revision
+        metadata.execute {
+            val latest = routes(context)
+            val current = target(context, latest.isEmpty())
+            main.post {
+                if (epoch != revision) {
+                    loadSelection(done)
+                    return@post
+                }
+                val different = latest != networks
+                networks = latest
+                selection = current
+                checks.update(current, networkChanged = different)
+                done(current)
+            }
+        }
     }
 
     fun voiceActive(owner: Any, active: Boolean) {
@@ -277,7 +303,7 @@ internal object RelayHealth {
     }
 
     fun report(origin: HealthTarget, failure: RelayFailure?, service: ServiceHealthKind) {
-        if (!current(origin)) return
+        if (!isSelected(origin)) return
         when (failure) {
             null -> checks.report(origin) { old ->
                 when (service) {
@@ -294,13 +320,7 @@ internal object RelayHealth {
     }
 
     fun admitted(origin: HealthTarget) {
-        if (current(origin)) checks.report(origin) { it.copy(failure = null) }
-    }
-
-    private fun current(origin: HealthTarget): Boolean {
-        val device = origin.device ?: return false
-        val context = app ?: return true
-        return SpeechSetup(context).relay == device && this.origin(context, device) == origin
+        if (isSelected(origin)) checks.report(origin) { it.copy(failure = null) }
     }
 
     @Suppress("DEPRECATION")
@@ -316,14 +336,14 @@ internal object RelayHealth {
         }.toMap()
     }
 
-    private fun target(context: Context): HealthTarget {
+    private fun target(context: Context, noNetwork: Boolean): HealthTarget {
         val device = SpeechSetup(context).relay
         val account = accountPreferences(context)
         val problem = when {
             device == null && BuildConfig.DEBUG && account.getBoolean("expired", false) -> "Sign in again"
             device == null && BuildConfig.DEBUG && !account.contains("token") -> "Sign in or pair a device"
             device == null -> "Choose a service host"
-            networks.isEmpty() -> "No network connection"
+            noNetwork -> "No network connection"
             else -> null
         }
         return (device?.let { origin(context, it) } ?: HealthTarget(null)).copy(problem = problem)
@@ -338,20 +358,20 @@ internal object RelayHealth {
 internal fun healthNotice(target: HealthTarget, health: HostHealth?): HealthNotice? {
     val device = target.device
     return when {
-        target.problem != null -> HealthNotice(target.problem,
-            if (device == null) "Open device settings to choose how to connect."
-            else "Connect to Wi-Fi or another network and try again.", true)
-        device == null -> null
-        health?.failure != null -> HealthNotice("Can't connect to ${device.title}",
+        device == null -> target.problem?.let { HealthNotice(it, "Open device settings to choose how to connect.", true) }
+        target.problem != null -> HealthNotice("Can't reach ${device.title}",
+            "Connect to Wi-Fi or another network and try again.", error = false, retry = true)
+        health == null -> HealthNotice("Connecting to ${device.title}…", "", false)
+        health.failure != null -> HealthNotice("Can't reach ${device.title}",
             when (health.failure) {
                 RelayFailure.ACCOUNT_SESSION -> "Sign in again in Account."
                 RelayFailure.ACCOUNT_OFFLINE -> "Try again when Koel Cloud is back."
                 RelayFailure.NOT_APPROVED -> "Allow this device on the host, then try again."
                 else -> "Make sure that device is on and hosting in Munia."
-            }, true)
-        health?.speech == ServiceHealth.DOWN -> HealthNotice("Speech isn't responding on ${device.title}",
-            "Check Speech on that device, then try again.", true)
-        health?.polish == ServiceHealth.DOWN -> HealthNotice("Polish isn't responding on ${device.title}",
+            }, error = false, retry = true)
+        health.speech == ServiceHealth.DOWN -> HealthNotice("Speech isn't responding on ${device.title}",
+            "Check Speech on that device, then try again.", error = false, retry = true)
+        health.polish == ServiceHealth.DOWN -> HealthNotice("Polish isn't responding on ${device.title}",
             "Dictation will insert raw text. Translate may not work.", false)
         else -> null
     }

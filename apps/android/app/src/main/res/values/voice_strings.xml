@@ -35,6 +35,8 @@
         <item quantity="one">%1$d part transcribed</item>
         <item quantity="other">%1$d parts transcribed</item>
     </plurals>
+    <string name="relay_waiting_for_connection">Waiting for connection…</string>
+    <string name="relay_retry">Retry</string>
     <string name="relay_connecting">Connecting to the paired device…</string>
     <string name="voice_finishing">Finishing recording…</string>
     <string name="voice_dictating">Recording dictation</string>
