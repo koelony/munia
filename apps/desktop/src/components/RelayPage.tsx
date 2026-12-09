@@ -467,7 +467,7 @@ export function RelayPage() {
           )}
         </section>
 
-        {!hosting && (
+        {status && !hosting && (
           <>
             <RelayClientCard />
             <LocalRelayPairing />
