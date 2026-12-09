@@ -80,6 +80,7 @@ internal object DiagnosticsEvents {
         Bubble IME dock sample keyboard=(?:bottom|clear|unknown) layout_changed=@b
         Bubble window (?:placement failed \(@e\)|(?:added|flags changed) touchable=@b focusable=false|remove requested touchable=@b)
         Bubble connection card (?:retry|dismissed|reopened)
+        Bubble visibility show=@b reason=(?:screen_off|munia_ime|disabled|editor_focused|ime_visible|password|non_editor_window|no_active_window|no_editable_focus)
     """.trimIndent().lineSequence().map { template ->
         Regex(fields.entries.fold(template) { pattern, (field, values) -> pattern.replace(field, values) })
     }.toList()
