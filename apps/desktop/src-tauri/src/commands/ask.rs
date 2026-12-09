@@ -2251,7 +2251,7 @@ mod tests {
 
     #[test]
     fn ask_body_uses_low_output_cap_and_no_web_search() {
-        let body = build_byok_ask_body("What is Munia?", "test-model").unwrap();
+        let body = build_byok_ask_body("What is a sundial?", "test-model").unwrap();
 
         assert_eq!(body["model"], "test-model");
         assert_eq!(body["max_tokens"], ASK_OUTPUT_TOKEN_LIMIT);
@@ -2319,7 +2319,7 @@ mod tests {
             VoiceIntentKind::AskSelection
         );
         assert_eq!(
-            route_ask_intent("What is Munia?", false, Some("en"), flags).kind,
+            route_ask_intent("What is a sundial?", false, Some("en"), flags).kind,
             VoiceIntentKind::OpenQuestion
         );
     }
@@ -2723,7 +2723,8 @@ mod tests {
             .extra_request_fields
             .insert("temperature".to_string(), json!(0.9));
 
-        let body = build_byok_ask_body_for_config(&config, "What is Munia?", None, None).unwrap();
+        let body =
+            build_byok_ask_body_for_config(&config, "What is a sundial?", None, None).unwrap();
 
         assert_eq!(body["model"], "qwen3:4b");
         assert_eq!(body["max_tokens"], ASK_OUTPUT_TOKEN_LIMIT);
@@ -2792,10 +2793,11 @@ mod tests {
     fn ask_dictation_stt_config_uses_key_and_preset_language() {
         let mut config = storage::AppConfig::default();
 
-        let stt_config = build_ask_stt_config(&config, "sk-test".to_string(), vec!["Munia".into()]);
+        let stt_config =
+            build_ask_stt_config(&config, "sk-test".to_string(), vec!["Seabryn".into()]);
         assert_eq!(stt_config.api_key, "sk-test");
         assert_eq!(stt_config.language, None);
-        assert_eq!(stt_config.vocabulary, vec!["Munia".to_string()]);
+        assert_eq!(stt_config.vocabulary, vec!["Seabryn".to_string()]);
 
         config.speech_presets[0].language = "en".to_string();
         let stt_config = build_ask_stt_config(&config, String::new(), Vec::new());
@@ -2860,7 +2862,7 @@ mod tests {
     fn pending_ask_message_is_consumed_once() {
         let state = AskDictationState::default();
         state.set_pending_result(AskDictationResult::new(
-            "What is Munia?".to_string(),
+            "What is a sundial?".to_string(),
             "A voice app.".to_string(),
             VoiceIntentKind::OpenQuestion,
             AskDictationResultMetadata::popup(false, false),

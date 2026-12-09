@@ -5616,7 +5616,7 @@ mod tests {
     async fn dictionary_store_ignores_disabled_correction_rules_for_prompt() {
         let store = temp_dictionary_store("correction-rules-disabled");
 
-        store.add_correction("泰普莱特", "Munia").await.unwrap();
+        store.add_correction("海布林", "Seabryn").await.unwrap();
         let rules = store.correction_rules().await.unwrap();
         store
             .set_correction_enabled(rules[0].id, false)
@@ -5636,7 +5636,7 @@ mod tests {
         let entries = store.list().await.unwrap();
 
         store
-            .update(entries[0].id, "Munia", Some("type light"))
+            .update(entries[0].id, "Seabryn", Some("sea brin"))
             .await
             .unwrap();
         assert!(store
@@ -5645,8 +5645,8 @@ mod tests {
             .is_err());
 
         let updated = store.list().await.unwrap();
-        assert_eq!(updated[0].word, "Munia");
-        assert_eq!(updated[0].pronunciation.as_deref(), Some("type light"));
+        assert_eq!(updated[0].word, "Seabryn");
+        assert_eq!(updated[0].pronunciation.as_deref(), Some("sea brin"));
     }
 
     #[tokio::test]
@@ -5657,7 +5657,7 @@ mod tests {
         let rules = store.correction_rules().await.unwrap();
 
         store
-            .update_correction(rules[0].id, "type light", "Munia", false)
+            .update_correction(rules[0].id, "sea brin", "Seabryn", false)
             .await
             .unwrap();
         assert!(store
@@ -5666,8 +5666,8 @@ mod tests {
             .is_err());
 
         let updated = store.correction_rules().await.unwrap();
-        assert_eq!(updated[0].pattern, "type light");
-        assert_eq!(updated[0].replacement, "Munia");
+        assert_eq!(updated[0].pattern, "sea brin");
+        assert_eq!(updated[0].replacement, "Seabryn");
         assert!(!updated[0].enabled);
     }
 
@@ -5725,7 +5725,7 @@ mod tests {
                     word TEXT NOT NULL,
                     pronunciation TEXT
                 );
-                INSERT INTO dictionary (word) VALUES ('Munia');",
+                INSERT INTO dictionary (word) VALUES ('Seabryn');",
             )
             .unwrap();
         }
@@ -5733,7 +5733,7 @@ mod tests {
         let store = DictionaryStore::new(path.clone()).unwrap();
         let words = store.list().await.unwrap();
         assert_eq!(words.len(), 1);
-        assert_eq!(words[0].word, "Munia");
+        assert_eq!(words[0].word, "Seabryn");
 
         let conn = Connection::open(&path).unwrap();
         let leftovers: i64 = conn

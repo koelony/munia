@@ -72,7 +72,7 @@ function askResult(
   overrides: Partial<Awaited<ReturnType<typeof stopAskDictation>>> = {},
 ): AskDictationResult {
   return {
-    question: 'What is Munia?',
+    question: 'What is a sundial?',
     answer: 'It turns speech into useful text.',
     intent: 'open_question' as const,
     output: 'popupAnswer' as const,
@@ -146,7 +146,7 @@ describe('AskPanel', () => {
     act(() => tauriEventMock.emit('ask:result', askResult()))
 
     await waitFor(() => {
-      expect(screen.getByText('What is Munia?')).toBeDefined()
+      expect(screen.getByText('What is a sundial?')).toBeDefined()
       expect(screen.getByText('It turns speech into useful text.')).toBeDefined()
     })
     expect(screen.getByTestId('ask-floating-note')).toBeDefined()
@@ -217,7 +217,7 @@ describe('AskPanel', () => {
     await emitWhenListening('ask:result', askResult({ usedSelectedText: true }))
 
     const question = await screen.findByTestId('ask-panel-question')
-    expect(question.textContent).toBe('About the highlight · What is Munia?')
+    expect(question.textContent).toBe('About the highlight · What is a sundial?')
   })
 
   it('closes the panel through the app from its close button', async () => {
@@ -370,7 +370,7 @@ describe('AskPanel', () => {
 
     expect(abortAskDictation).not.toHaveBeenCalled()
     resolveStop({
-      question: 'What is Munia?',
+      question: 'What is a sundial?',
       answer: 'It turns speech into useful text.',
       intent: 'open_question',
       output: 'popupAnswer',

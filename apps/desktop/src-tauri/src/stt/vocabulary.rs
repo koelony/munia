@@ -1,7 +1,7 @@
 //! Plan `dictionary-to-speech`: the personal dictionary, given to the speech recognizer.
 //!
 //! Polish has always seen the dictionary, but by then a name the recognizer misheard ("Senate"
-//! for "Sennett", "or type" for "Munia") is already wrong and polish can only guess. Each
+//! for "Sennett", "sea brin" for "Seabryn") is already wrong and polish can only guess. Each
 //! engine can be told which words to expect:
 //!
 //! - an OpenAI-compatible transcription upload sends them as the `prompt` field. Whisper servers
@@ -19,7 +19,7 @@ pub const MAX_CHARS: usize = 400;
 /// A dictionary entry longer than this is a phrase or a note, not a word to listen for.
 const MAX_WORD_CHARS: usize = 40;
 
-/// The words as the recognizer gets them, "Munia, Sennett, Tauri", or `None` when there is
+/// The words as the recognizer gets them, "Seabryn, Sennett, Tauri", or `None` when there is
 /// nothing to send. Blank and over-long entries are skipped, repeats (any case) are sent once,
 /// and the list stops at [`MAX_WORDS`] words or [`MAX_CHARS`] characters, in dictionary order.
 pub fn speech_prompt(words: &[String]) -> Option<String> {
@@ -148,8 +148,8 @@ mod tests {
     #[test]
     fn joins_the_words_with_commas() {
         assert_eq!(
-            speech_prompt(&words(&["Munia", "Sennett", "鰂魚涌"])).as_deref(),
-            Some("Munia, Sennett, 鰂魚涌")
+            speech_prompt(&words(&["Seabryn", "Sennett", "鰂魚涌"])).as_deref(),
+            Some("Seabryn, Sennett, 鰂魚涌")
         );
         assert_eq!(speech_prompt(&[]), None);
         assert_eq!(speech_prompt(&words(&["  ", ""])), None);
@@ -160,15 +160,15 @@ mod tests {
         let long = "a".repeat(MAX_WORD_CHARS + 1);
         assert_eq!(
             speech_prompt(&words(&[
-                " Ora   Type ",
-                "munia",
-                "ORA TYPE",
+                " Grey   Son ",
+                "seabryn",
+                "GREY SON",
                 &long,
                 "a\u{7}b",
                 "Tauri"
             ]))
             .as_deref(),
-            Some("Ora Type, munia, Tauri")
+            Some("Grey Son, seabryn, Tauri")
         );
     }
 
@@ -187,19 +187,19 @@ mod tests {
 
     #[test]
     fn a_list_of_dictionary_words_is_an_echo() {
-        let dictionary = words(&["Munia", "Sennett", "Tauri"]);
-        assert!(is_prompt_echo("Munia, Sennett, Tauri.", &dictionary));
+        let dictionary = words(&["Seabryn", "Sennett", "Tauri"]);
+        assert!(is_prompt_echo("Seabryn, Sennett, Tauri.", &dictionary));
         assert!(is_prompt_echo("Sennett，Tauri", &dictionary));
-        assert!(!is_prompt_echo("Munia", &dictionary));
-        assert!(!is_prompt_echo("Ask Sennett about Munia.", &dictionary));
-        assert!(!is_prompt_echo("Munia, and the rest", &dictionary));
-        assert!(!is_prompt_echo("Munia, Sennett", &[]));
+        assert!(!is_prompt_echo("Seabryn", &dictionary));
+        assert!(!is_prompt_echo("Ask Sennett about Seabryn.", &dictionary));
+        assert!(!is_prompt_echo("Seabryn, and the rest", &dictionary));
+        assert!(!is_prompt_echo("Seabryn, Sennett", &[]));
     }
 
     #[test]
     fn prefix_aware_echo_catches_truncated_prompt_tails_without_false_positives() {
         let dictionary = words(&[
-            "Munia",
+            "Seabryn",
             "Sennett",
             "鰂魚涌",
             "太古坊",
@@ -212,14 +212,14 @@ mod tests {
         // Truncated comma-delimited prompt echoes are caught by prefix-aware check,
         // while strict `is_prompt_echo` stays false (preserving external behavior).
         for truncated in [
-            "Munia, Sennett, 鰂魚",
-            "Munia, Sennett, 鰂",
-            "Munia, Senn",
+            "Seabryn, Sennett, 鰂魚",
+            "Seabryn, Sennett, 鰂",
+            "Seabryn, Senn",
             "鰂魚涌，太古",
-            "Munia, Sennett, Hong Kong Obser",
-            "Munia, Sennett, Munia, Senn",
-            "Munia, Sennett, 鰂魚涌, 太古坊, 港",
-            "Munia Sennett 鰂魚涌 太古",
+            "Seabryn, Sennett, Hong Kong Obser",
+            "Seabryn, Sennett, Seabryn, Senn",
+            "Seabryn, Sennett, 鰂魚涌, 太古坊, 港",
+            "Seabryn Sennett 鰂魚涌 太古",
         ] {
             assert!(
                 !is_prompt_echo(truncated, &dictionary),
@@ -235,7 +235,7 @@ mod tests {
         let hk_dict = words(&[
             "香港",
             "今日",
-            "Munia",
+            "Seabryn",
             "Sennett",
             "鰂魚涌",
             "太古坊",
@@ -244,14 +244,14 @@ mod tests {
             "我哋",
         ]);
         for genuine in [
-            "Munia",
-            "Ora",
-            "Munia，我",
+            "Seabryn",
+            "Sea",
+            "Seabryn，我",
             "香港，今",
             "鰂魚涌太古坊",
             "港鐵中環站",
-            "我陣間用 Munia 寫完份報告就去鰂魚涌食飯。",
-            "Munia, Sennett，聽日見",
+            "我陣間用 Seabryn 寫完份報告就去鰂魚涌食飯。",
+            "Seabryn, Sennett，聽日見",
             "港鐵、八達通都好方便",
             "去鰂魚涌，太古坊嗰邊開會",
         ] {
@@ -262,9 +262,9 @@ mod tests {
         }
 
         // Single-word and empty dictionaries never trigger prefix-aware suppression.
-        let single = words(&["Munia"]);
-        assert!(!is_prompt_echo_prefix_aware("Munia", &single));
-        assert!(!is_prompt_echo_prefix_aware("OraTy", &single));
-        assert!(!is_prompt_echo_prefix_aware("Munia, Sennett", &[]));
+        let single = words(&["Seabryn"]);
+        assert!(!is_prompt_echo_prefix_aware("Seabryn", &single));
+        assert!(!is_prompt_echo_prefix_aware("Seabr", &single));
+        assert!(!is_prompt_echo_prefix_aware("Seabryn, Sennett", &[]));
     }
 }

@@ -5259,7 +5259,7 @@ mod tests {
         let (mut config, store) = config_with_cantonese_preset();
         config.your_languages = Some(vec!["zh-Hant-HK".to_string(), "en".to_string()]);
         with_hint(&mut config, "en", "meeting");
-        let words = vec!["Munia".to_string()];
+        let words = vec!["Seabryn".to_string()];
         let requests = warm_up_requests(&config, Some(&store), &words, &[]);
         assert_eq!(requests.len(), 2);
         for (index, (slot, request)) in requests.iter().enumerate() {

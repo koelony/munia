@@ -148,7 +148,7 @@ async fn builtin_qwen3_asr_keeps_spoken_cantonese() {
     japanese
         .connect(&SttConfig {
             language: Some(fixed.language),
-            vocabulary: ["Sennett", "Joe", "Munia", "鰂魚涌", "GitHub"]
+            vocabulary: ["Sennett", "Joe", "Seabryn", "鰂魚涌", "GitHub"]
                 .map(str::to_string)
                 .to_vec(),
             ..stt_config

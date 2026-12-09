@@ -142,7 +142,7 @@ vi.mock('../../../lib/tauri', () => ({
   startAskFlow: vi.fn().mockResolvedValue(undefined),
   startAskDictation: vi.fn().mockResolvedValue(undefined),
   stopAskDictation: vi.fn().mockResolvedValue({
-    question: 'What is Munia?',
+    question: 'What is a sundial?',
     answer: 'A concise answer.',
   }),
   abortAskDictation: vi.fn().mockResolvedValue(undefined),

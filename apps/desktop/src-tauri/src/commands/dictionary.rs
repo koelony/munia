@@ -200,14 +200,14 @@ mod tests {
     #[test]
     fn validate_dictionary_inputs_counts_unicode_scalars_and_normalizes_optional_value() {
         let (word, pronunciation) =
-            validate_dictionary_inputs("  Munia  ".to_string(), Some("  type light  ".to_string()))
+            validate_dictionary_inputs("  Seabryn  ".to_string(), Some("  sea brin  ".to_string()))
                 .unwrap();
-        assert_eq!(word, "Munia");
-        assert_eq!(pronunciation.as_deref(), Some("type light"));
+        assert_eq!(word, "Seabryn");
+        assert_eq!(pronunciation.as_deref(), Some("sea brin"));
 
         assert!(validate_dictionary_inputs("你".repeat(100), None).is_ok());
         assert!(validate_dictionary_inputs("你".repeat(101), None).is_err());
-        assert!(validate_dictionary_inputs("Munia".to_string(), Some(" ".to_string())).is_ok());
+        assert!(validate_dictionary_inputs("Seabryn".to_string(), Some(" ".to_string())).is_ok());
     }
 
     #[test]

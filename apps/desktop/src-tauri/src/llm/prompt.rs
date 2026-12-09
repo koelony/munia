@@ -1499,9 +1499,9 @@ mod tests {
 
     #[test]
     fn test_build_prompt_with_dictionary() {
-        let dict = vec!["Munia".to_string(), "Tauri".to_string()];
+        let dict = vec!["Seabryn".to_string(), "Tauri".to_string()];
         let prompt = build_system_prompt(AppType::General, &dict, "", "preserve", false, "", false);
-        assert!(prompt.contains("\"Munia\""));
+        assert!(prompt.contains("\"Seabryn\""));
         assert!(prompt.contains("\"Tauri\""));
     }
 

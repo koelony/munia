@@ -148,23 +148,23 @@ describe('DictionaryPane', () => {
   })
 
   it.each([
-    { pronunciation: ' type light ', savedPronunciation: 'type light' },
+    { pronunciation: ' sea brin ', savedPronunciation: 'sea brin' },
     { pronunciation: '   ', savedPronunciation: null },
   ])(
     'adds a trimmed word with pronunciation $savedPronunciation and refreshes the list',
     async ({ pronunciation, savedPronunciation }) => {
       vi.mocked(tauri.getDictionary).mockResolvedValueOnce([
-        { id: 1, word: 'Munia', pronunciation: savedPronunciation },
+        { id: 1, word: 'Seabryn', pronunciation: savedPronunciation },
       ])
       render(<DictionaryPane />)
-      fireEvent.change(screen.getByPlaceholderText('Word'), { target: { value: ' Munia ' } })
+      fireEvent.change(screen.getByPlaceholderText('Word'), { target: { value: ' Seabryn ' } })
       fireEvent.change(screen.getByPlaceholderText('Pronunciation optional'), {
         target: { value: pronunciation },
       })
       fireEvent.click(screen.getByRole('button', { name: 'Add' }))
 
-      expect(await screen.findByText('Munia')).toBeInTheDocument()
-      expect(tauri.addDictionaryEntry).toHaveBeenCalledWith('Munia', savedPronunciation)
+      expect(await screen.findByText('Seabryn')).toBeInTheDocument()
+      expect(tauri.addDictionaryEntry).toHaveBeenCalledWith('Seabryn', savedPronunciation)
       expect(screen.getByPlaceholderText('Word')).toHaveValue('')
       expect(screen.getByPlaceholderText('Pronunciation optional')).toHaveValue('')
       expect(tauri.getCorrectionRules).toHaveBeenCalledTimes(1)
@@ -177,19 +177,19 @@ describe('DictionaryPane', () => {
     expect(wordAdd).toBeDisabled()
     fireEvent.change(screen.getByPlaceholderText('Word'), { target: { value: '   ' } })
     expect(wordAdd).toBeDisabled()
-    fireEvent.change(screen.getByPlaceholderText('Word'), { target: { value: 'Munia' } })
+    fireEvent.change(screen.getByPlaceholderText('Word'), { target: { value: 'Seabryn' } })
     expect(wordAdd).toBeEnabled()
 
     fireEvent.click(screen.getByRole('button', { name: 'Corrections' }))
     const correctionAdd = screen.getByRole('button', { name: 'Add correction' })
     expect(correctionAdd).toBeDisabled()
     fireEvent.change(screen.getByPlaceholderText('Wrong phrase'), {
-      target: { value: 'type light' },
+      target: { value: 'sea brin' },
     })
     fireEvent.change(screen.getByPlaceholderText('Correct phrase'), { target: { value: '   ' } })
     expect(correctionAdd).toBeDisabled()
     fireEvent.change(screen.getByPlaceholderText('Correct phrase'), {
-      target: { value: 'Munia' },
+      target: { value: 'Seabryn' },
     })
     expect(correctionAdd).toBeEnabled()
     expect(tauri.addDictionaryEntry).not.toHaveBeenCalled()
@@ -242,25 +242,25 @@ describe('DictionaryPane', () => {
       }),
     )
     render(<DictionaryPane />)
-    fireEvent.change(screen.getByPlaceholderText('Word'), { target: { value: 'Munia' } })
+    fireEvent.change(screen.getByPlaceholderText('Word'), { target: { value: 'Seabryn' } })
     fireEvent.change(screen.getByPlaceholderText('Pronunciation optional'), {
-      target: { value: 'type light' },
+      target: { value: 'sea brin' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
-    expect(screen.getByPlaceholderText('Word')).toHaveValue('Munia')
+    expect(screen.getByPlaceholderText('Word')).toHaveValue('Seabryn')
     expect(tauri.getDictionary).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Corrections' }))
     fireEvent.change(screen.getByPlaceholderText('Wrong phrase'), {
-      target: { value: 'type light' },
+      target: { value: 'sea brin' },
     })
     fireEvent.change(screen.getByPlaceholderText('Correct phrase'), {
-      target: { value: 'Munia' },
+      target: { value: 'Seabryn' },
     })
 
     await act(async () => finishAdd())
     expect(tauri.getDictionary).toHaveBeenCalledTimes(1)
-    expect(screen.getByPlaceholderText('Wrong phrase')).toHaveValue('type light')
-    expect(screen.getByPlaceholderText('Correct phrase')).toHaveValue('Munia')
+    expect(screen.getByPlaceholderText('Wrong phrase')).toHaveValue('sea brin')
+    expect(screen.getByPlaceholderText('Correct phrase')).toHaveValue('Seabryn')
     fireEvent.click(screen.getByRole('button', { name: 'Words' }))
     expect(screen.getByPlaceholderText('Word')).toHaveValue('')
     expect(screen.getByPlaceholderText('Pronunciation optional')).toHaveValue('')
@@ -271,11 +271,11 @@ describe('DictionaryPane', () => {
     vi.mocked(tauri.getDictionary).mockRejectedValueOnce(new Error('Read failed'))
     useAppStore.setState({ dictionary: [{ id: 1, word: 'Existing', pronunciation: null }] })
     render(<DictionaryPane />)
-    fireEvent.change(screen.getByPlaceholderText('Word'), { target: { value: 'Munia' } })
+    fireEvent.change(screen.getByPlaceholderText('Word'), { target: { value: 'Seabryn' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('dictionary.failedToAdd'))
-    expect(tauri.addDictionaryEntry).toHaveBeenCalledWith('Munia', null)
+    expect(tauri.addDictionaryEntry).toHaveBeenCalledWith('Seabryn', null)
     expect(screen.getByPlaceholderText('Word')).toHaveValue('')
     expect(screen.getByText('Existing')).toBeInTheDocument()
   })
@@ -283,10 +283,10 @@ describe('DictionaryPane', () => {
   it('searches words, pronunciations, wrong phrases, and replacements locally', () => {
     useAppStore.setState({
       dictionary: [
-        { id: 1, word: 'Munia', pronunciation: 'type light' },
+        { id: 1, word: 'Seabryn', pronunciation: 'sea brin' },
         { id: 2, word: 'MeloLab', pronunciation: 'mee-lo' },
       ],
-      correctionRules: [{ id: 3, pattern: 'type light', replacement: 'Munia', enabled: true }],
+      correctionRules: [{ id: 3, pattern: 'sea brin', replacement: 'Seabryn', enabled: true }],
     })
     render(<DictionaryPane />)
 
@@ -294,19 +294,19 @@ describe('DictionaryPane', () => {
       target: { value: 'mee-lo' },
     })
     expect(screen.getByText('MeloLab')).toBeInTheDocument()
-    expect(screen.queryByText('Munia')).toBeNull()
+    expect(screen.queryByText('Seabryn')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Corrections' }))
     fireEvent.change(screen.getByPlaceholderText('Search dictionary'), {
-      target: { value: 'type light' },
+      target: { value: 'sea brin' },
     })
-    expect(screen.getByText('type light')).toBeInTheDocument()
+    expect(screen.getByText('sea brin')).toBeInTheDocument()
   })
 
   it('edits dictionary and correction rows inline', async () => {
     useAppStore.setState({
       dictionary: [{ id: 1, word: 'Token', pronunciation: null }],
-      correctionRules: [{ id: 2, pattern: 'type light', replacement: 'Munia', enabled: true }],
+      correctionRules: [{ id: 2, pattern: 'sea brin', replacement: 'Seabryn', enabled: true }],
     })
     render(<DictionaryPane />)
 
@@ -322,7 +322,7 @@ describe('DictionaryPane', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Corrections' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Edit correction type light' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit correction sea brin' }))
     fireEvent.change(screen.getByLabelText('Wrong phrase'), { target: { value: 'token' } })
     fireEvent.change(screen.getByLabelText('Correct phrase'), { target: { value: 'Token' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save edit' }))
@@ -345,8 +345,8 @@ describe('DictionaryPane', () => {
       skippedInvalid: 1,
       errors: [{ row: 4, code: 'dictionary_word_too_long' }],
     })
-    const file = new File(['Munia'], 'terms.txt', { type: 'text/plain' })
-    const bytes = new TextEncoder().encode('Munia')
+    const file = new File(['Seabryn'], 'terms.txt', { type: 'text/plain' })
+    const bytes = new TextEncoder().encode('Seabryn')
     Object.defineProperty(file, 'arrayBuffer', {
       value: vi.fn().mockResolvedValue(bytes.buffer),
     })

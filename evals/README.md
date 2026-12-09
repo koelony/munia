@@ -52,6 +52,12 @@ dictation: language routing, the polish prompt, `LlmProvider::polish` with its c
 answer, and the dictation language guard; for speech, the recognition provider with the voice
 check and hallucination filters. Scoring is plain Node in `scripts/evals/score.mjs`.
 
+The speech corpus contains 101 cases. The vocabulary refresh replaced the spoken input in
+five synthetic cases: `sp-en-009`, `sp-en-013`, `sp-yue-009`, `sp-yue-012`, and `sp-zh-009`.
+The new filenames keep local synthesis from picking up cached versions of the old clips.
+Eight other cases have only vocabulary or expectation edits, so their recordings still match.
+The case IDs and split sizes stay the same. Earlier benchmark reports describe the original inputs.
+
 ## Layout
 
 ```
@@ -124,7 +130,7 @@ or both of:
 - `terms`: dictionary words the clip says. Each must appear spelled exactly as written, case
   included (ASCII terms as whole words).
 - `must_not_contain`: dictionary words the clip does not say, usually because a sound-alike is
-  said ("or type" for OraType in the archived audio fixtures). The recognizer must not force them in.
+  said (“gray sun” with the dictionary term Greyson). The recognizer must not force them in.
 
 The score is the error rate after converting the answer into the reference's script (Whisper
 often writes Cantonese in the wrong script; that is reported as a separate `script` check, and
