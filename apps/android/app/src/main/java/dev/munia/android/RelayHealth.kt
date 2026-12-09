@@ -176,6 +176,7 @@ internal object RelayHealth {
     private val listeners = mutableSetOf<(HealthNotice?) -> Unit>()
     private val talkers = mutableSetOf<Any>()
     private var transportActive = false
+    private var loggedState = ""
     private var app: Context? = null
     private val metadata = Executors.newSingleThreadExecutor()
     @Volatile private var selection: HealthTarget? = null
@@ -350,6 +351,18 @@ internal object RelayHealth {
     }
 
     private fun publish(target: HealthTarget, health: HostHealth?) {
+        val state = when {
+            target.device == null -> "no_host"
+            target.problem != null || health?.failure != null -> "offline"
+            health == null -> "connecting"
+            health.speech == ServiceHealth.DOWN -> "speech_down"
+            health.polish == ServiceHealth.DOWN -> "polish_down"
+            else -> "ready"
+        }
+        if (loggedState != state) {
+            loggedState = state
+            MuniaLog.i("Voice connection state=$state")
+        }
         val notice = healthNotice(target, health)
         listeners.toList().forEach { it(notice) }
     }

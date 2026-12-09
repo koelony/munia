@@ -237,6 +237,11 @@ fn path_kind(addr: &iroh::TransportAddr) -> &'static str {
 
 #[cfg(all(feature = "cloud-dev", target_os = "android"))]
 fn log_cloud_path(message: String) {
+    #[cfg(feature = "diagnostics-log")]
+    if crate::diagnostics::forward(&message) {
+        return;
+    }
+
     use std::ffi::{c_char, c_int, CString};
 
     #[link(name = "log")]

@@ -12,6 +12,7 @@ crate-type = ["cdylib"]
 
 [features]
 cloud-dev = ["dep:futures-util"]
+diagnostics-log = ["cloud-dev"]
 
 [dependencies]
 base64 = "0.22"

@@ -1,0 +1,9 @@
+<resources>
+    <string name="diagnostics_title">Diagnostics</string>
+    <string name="diagnostics_description">Records timings and errors, never what you said.</string>
+    <string name="diagnostics_share">Share diagnostics log</string>
+    <string name="diagnostics_clear">Clear</string>
+    <string name="diagnostics_empty">There are no diagnostics to share yet.</string>
+    <string name="diagnostics_cleared">Diagnostics cleared.</string>
+    <string name="diagnostics_failed">Couldn’t access the diagnostics log.</string>
+</resources>
