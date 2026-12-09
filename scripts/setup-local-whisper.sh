@@ -22,8 +22,6 @@ PORT="${PORT:-8178}"
 HOST="${HOST:-127.0.0.1}"
 MODEL="${MODEL:-large-v3-turbo-q5_0}"
 LABEL="dev.koelony.munia.whisper-server"
-# The prior installer used this LaunchAgent label. Retire it on install or uninstall.
-LEGACY_LABEL="dev.oratype.whisper-server"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 MODEL_DIR="$HOME/.local/share/whisper"
 LOG="$HOME/Library/Logs/munia-whisper-server.log"
@@ -38,17 +36,8 @@ declare -a MODELS=(
 say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
 fail() { printf '\033[31mError:\033[0m %s\n' "$*" >&2; exit 1; }
 
-retire_legacy_agent() {
-  local old_plist="$HOME/Library/LaunchAgents/$LEGACY_LABEL.plist"
-  if [[ -f "$old_plist" ]]; then
-    launchctl bootout "gui/$(id -u)/$LEGACY_LABEL" 2>/dev/null || true
-    rm -f "$old_plist"
-  fi
-}
-
 uninstall() {
   say "Stopping $LABEL"
-  retire_legacy_agent
   launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
   rm -f "$PLIST"
   say "Removed the login item. The model stays in $MODEL_DIR; delete it yourself if you like."
@@ -115,7 +104,6 @@ cat > "$PLIST" <<PLISTEOF
 PLISTEOF
 
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
-retire_legacy_agent
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
 
 say "Waiting for the server to load the model"

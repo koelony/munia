@@ -6,30 +6,6 @@ use crate::storage::AppConfig;
 
 /// Developer builds only look up keys from their own flavor.
 const SERVICE_NAME: &str = crate::APP_NAME;
-// Read the credential vault service used by the corresponding previous build on a miss.
-#[cfg(any(
-    test,
-    all(
-        not(feature = "dev-build"),
-        any(target_os = "macos", target_os = "windows", target_os = "linux")
-    )
-))]
-const PREVIOUS_RELEASE_SERVICE: &str = "OraType";
-#[cfg(all(
-    feature = "dev-build",
-    any(target_os = "macos", target_os = "windows", target_os = "linux")
-))]
-const PREVIOUS_DEV_SERVICE: &str = "OraType Dev";
-#[cfg(all(
-    any(target_os = "macos", target_os = "windows", target_os = "linux"),
-    not(feature = "dev-build")
-))]
-const LEGACY_SERVICES: &[&str] = &[PREVIOUS_RELEASE_SERVICE, "Typelite"];
-#[cfg(all(
-    any(target_os = "macos", target_os = "windows", target_os = "linux"),
-    feature = "dev-build"
-))]
-const LEGACY_SERVICES: &[&str] = &[PREVIOUS_DEV_SERVICE, "Typelite Dev"];
 const API_KEY_ACCOUNT_SUFFIX: &str = "api_key";
 const STORED_CREDENTIAL_VERSION: u8 = 1;
 
@@ -136,38 +112,11 @@ fn write_system_secret(_account: &str, _secret: &str) -> Result<()> {
 
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 fn read_system_secret(account: &str) -> Result<Option<String>> {
-    copy_credential_on_miss(
-        SERVICE_NAME,
-        LEGACY_SERVICES,
-        |service| match keyring::Entry::new(service, account)?.get_password() {
-            Ok(secret) => Ok(Some(secret)),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(error) => Err(anyhow!("read system credential vault {account}: {error}")),
-        },
-        |secret| write_system_secret(account, secret),
-    )
-}
-
-/// Keep the serialized payload intact, including timestamps from older builds.
-#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux", test))]
-fn copy_credential_on_miss(
-    current: &str,
-    legacy: &[&str],
-    read: impl Fn(&str) -> Result<Option<String>>,
-    write: impl Fn(&str) -> Result<()>,
-) -> Result<Option<String>> {
-    if let Some(secret) = read(current)? {
-        return Ok(Some(secret));
+    match system_entry(account)?.get_password() {
+        Ok(secret) => Ok(Some(secret)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(error) => Err(anyhow!("read system credential vault {account}: {error}")),
     }
-    for service in legacy {
-        if let Some(secret) = read(service)? {
-            if let Err(error) = write(&secret) {
-                tracing::warn!("Credentials: could not copy a legacy credential: {error}");
-            }
-            return Ok(Some(secret));
-        }
-    }
-    Ok(None)
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
@@ -179,14 +128,6 @@ fn read_system_secret(_account: &str) -> Result<Option<String>> {
 
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 fn delete_system_secret(account: &str) -> Result<()> {
-    // If a legacy deletion fails, retain the current item so it cannot be
-    // resurrected by the next read.
-    for service in LEGACY_SERVICES {
-        match keyring::Entry::new(service, account)?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => {}
-            Err(error) => return Err(anyhow!("delete legacy credential {account}: {error}")),
-        }
-    }
     match system_entry(account)?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(error) => Err(anyhow!("delete system credential vault {account}: {error}")),
@@ -312,88 +253,6 @@ mod tests {
                 })
                 .map(|(_, _, secret)| secret.clone()))
         }
-    }
-
-    #[test]
-    fn on_miss_the_newest_legacy_secret_is_copied_verbatim() {
-        use std::{cell::RefCell, collections::HashMap};
-        for (legacy, expected) in [
-            (vec![("Typelite", "older")], "older"),
-            (
-                vec![(PREVIOUS_RELEASE_SERVICE, "recent"), ("Typelite", "older")],
-                "recent",
-            ),
-        ] {
-            let values = RefCell::new(HashMap::<String, String>::from_iter(
-                legacy
-                    .into_iter()
-                    .map(|(service, value)| (service.to_string(), value.to_string())),
-            ));
-            let copy = || {
-                copy_credential_on_miss(
-                    "fixture-current",
-                    &[PREVIOUS_RELEASE_SERVICE, "Typelite"],
-                    |service| Ok(values.borrow().get(service).cloned()),
-                    |value| {
-                        values
-                            .borrow_mut()
-                            .insert("fixture-current".into(), value.into());
-                        Ok(())
-                    },
-                )
-            };
-            assert_eq!(copy().unwrap().as_deref(), Some(expected));
-            assert_eq!(
-                values.borrow().get("fixture-current").map(String::as_str),
-                Some(expected)
-            );
-            values.borrow_mut().remove(PREVIOUS_RELEASE_SERVICE);
-            values.borrow_mut().remove("Typelite");
-            assert_eq!(copy().unwrap().as_deref(), Some(expected));
-        }
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    #[ignore = "uses a temporary macOS Keychain file and synthetic items"]
-    fn copies_a_real_keychain_fixture_without_accessing_the_default_keychain() -> Result<()> {
-        use security_framework::os::macos::keychain::CreateOptions;
-        let dir = tempfile::tempdir()?;
-        let file = dir.path().join("migration-fixture.keychain");
-        let keychain = CreateOptions::new()
-            .password("disposable test keychain")
-            .create(&file)?;
-        let result = (|| -> Result<()> {
-            let legacy = "fixture legacy service";
-            let current = "fixture current service";
-            let account = "migration-fixture";
-            let payload = encode_stored_credential("synthetic test value", "2026-12-09T00:00:00Z")?;
-            keychain.set_generic_password(legacy, account, payload.as_bytes())?;
-            let migrated = copy_credential_on_miss(
-                current,
-                &[legacy],
-                |service| match keychain.find_generic_password(service, account) {
-                    Ok((value, _)) => Ok(Some(String::from_utf8(value.to_vec())?)),
-                    Err(error) if error.code() == -25300 => Ok(None),
-                    Err(error) => Err(error.into()),
-                },
-                |value| Ok(keychain.set_generic_password(current, account, value.as_bytes())?),
-            )?;
-            assert_eq!(migrated.as_deref(), Some(payload.as_str()));
-            for service in [legacy, current] {
-                let (value, _) = keychain.find_generic_password(service, account)?;
-                assert_eq!(&*value, payload.as_bytes());
-            }
-            Ok(())
-        })();
-        drop(keychain);
-        let cleanup = std::process::Command::new("/usr/bin/security")
-            .arg("delete-keychain")
-            .arg(&file)
-            .status()?;
-        result?;
-        anyhow::ensure!(cleanup.success(), "could not delete the fixture keychain");
-        Ok(())
     }
 
     #[test]

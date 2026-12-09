@@ -24,7 +24,6 @@ pub mod pipeline;
 pub mod platform;
 pub mod readiness;
 pub mod recording_deadline;
-pub mod rename_migration;
 pub mod search_server;
 pub mod selection;
 pub mod shortcut_gate;
@@ -147,7 +146,6 @@ fn reconcile_auto_start_preference(
     desired_enabled: bool,
     current_enabled: Result<bool, String>,
     needs_refresh: bool,
-    legacy_enabled: bool,
     apply: impl FnOnce(bool) -> Result<(), String>,
 ) -> AutoStartSyncOutcome {
     let current_enabled = match current_enabled {
@@ -176,7 +174,7 @@ fn reconcile_auto_start_preference(
         Err(error) => {
             let action = if desired_enabled { "enable" } else { "disable" };
             AutoStartSyncOutcome {
-                config_auto_start: current_enabled || (desired_enabled && legacy_enabled),
+                config_auto_start: current_enabled,
                 error: Some(format!("Failed to {action} launch at startup: {error}")),
             }
         }
@@ -321,20 +319,10 @@ fn sync_auto_start_preference(
             "Launch at login plist points to a stale executable; refreshing for {APP_NAME}"
         );
     }
-    #[cfg(target_os = "macos")]
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
-    #[cfg(target_os = "macos")]
-    let legacy_enabled = home.as_deref().is_some_and(|home| {
-        rename_migration::has_legacy_login_item(home, &app.config().identifier)
-    });
-    #[cfg(not(target_os = "macos"))]
-    let legacy_enabled = false;
-
     let outcome = reconcile_auto_start_preference(
         config.auto_start,
         current_enabled,
         needs_refresh,
-        legacy_enabled,
         |enabled| {
             if enabled {
                 autolaunch.enable()
@@ -347,11 +335,6 @@ fn sync_auto_start_preference(
 
     if let Some(error) = &outcome.error {
         tracing::warn!("{error}");
-    } else {
-        #[cfg(target_os = "macos")]
-        if let Some(home) = home.as_deref() {
-            rename_migration::remove_legacy_login_items(home, &app.config().identifier);
-        }
     }
 
     if config.auto_start != outcome.config_auto_start {
@@ -737,7 +720,7 @@ mod tests {
 
     #[test]
     fn auto_start_sync_uses_actual_state_when_enable_fails() {
-        let outcome = reconcile_auto_start_preference(true, Ok(false), false, false, |_| {
+        let outcome = reconcile_auto_start_preference(true, Ok(false), false, |_| {
             Err("Login item failed".to_string())
         });
 
@@ -749,17 +732,8 @@ mod tests {
     }
 
     #[test]
-    fn auto_start_sync_preserves_an_enabled_legacy_preference_on_failure() {
-        let outcome = reconcile_auto_start_preference(true, Ok(false), false, true, |_| {
-            Err("Login item failed".to_string())
-        });
-        assert!(outcome.config_auto_start);
-        assert!(outcome.error.is_some());
-    }
-
-    #[test]
     fn auto_start_sync_keeps_preference_when_apply_succeeds() {
-        let outcome = reconcile_auto_start_preference(true, Ok(false), false, false, |_| Ok(()));
+        let outcome = reconcile_auto_start_preference(true, Ok(false), false, |_| Ok(()));
 
         assert!(outcome.config_auto_start);
         assert_eq!(outcome.error, None);
@@ -784,7 +758,7 @@ mod tests {
         assert!(!needs_refresh);
 
         let mut called = false;
-        let outcome = reconcile_auto_start_preference(true, Ok(true), needs_refresh, false, |_| {
+        let outcome = reconcile_auto_start_preference(true, Ok(true), needs_refresh, |_| {
             called = true;
             Ok(())
         });
@@ -820,7 +794,7 @@ mod tests {
 
             let mut applied = None;
             let outcome =
-                reconcile_auto_start_preference(true, Ok(true), needs_refresh, false, |enabled| {
+                reconcile_auto_start_preference(true, Ok(true), needs_refresh, |enabled| {
                     applied = Some(enabled);
                     Ok(())
                 });
@@ -866,7 +840,7 @@ mod tests {
     #[test]
     fn auto_start_sync_does_not_refresh_when_disabled() {
         let mut called = false;
-        let outcome = reconcile_auto_start_preference(false, Ok(false), true, false, |_| {
+        let outcome = reconcile_auto_start_preference(false, Ok(false), true, |_| {
             called = true;
             Ok(())
         });
@@ -1326,14 +1300,14 @@ pub(crate) const APP_NAME: &str = "Munia Dev";
 /// Where the log file lives: `~/Library/Logs/Munia/munia.log` on macOS and
 /// `%LOCALAPPDATA%\Munia\Logs\munia.log` on Windows. The log holds timings, sizes and
 /// errors only, never dictated text.
-fn log_file_path(_identifier: &str) -> Option<std::path::PathBuf> {
+fn log_file_path() -> Option<std::path::PathBuf> {
     #[cfg(target_os = "macos")]
     {
         let home = std::env::var_os("HOME")?;
         Some(
             std::path::PathBuf::from(home)
                 .join("Library/Logs")
-                .join(rename_migration::log_folder(_identifier))
+                .join(APP_NAME)
                 .join("munia.log"),
         )
     }
@@ -1368,14 +1342,14 @@ fn open_log_file(path: &std::path::Path) -> Option<std::fs::File> {
 }
 
 /// Log to stderr and to the log file. `RUST_LOG` still overrides the default levels.
-fn init_logging(identifier: &str) {
+fn init_logging() {
     use tracing_subscriber::layer::SubscriberExt;
     use tracing_subscriber::util::SubscriberInitExt;
 
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
         EnvFilter::new("info,munia_lib=debug,hyper_util=warn,reqwest=warn,tao=warn,whisper_rs=warn")
     });
-    let file_layer = log_file_path(identifier)
+    let file_layer = log_file_path()
         .and_then(|path| open_log_file(&path))
         .map(|file| {
             tracing_subscriber::fmt::layer()
@@ -1389,7 +1363,7 @@ fn init_logging(identifier: &str) {
         .with(file_layer)
         .init();
 
-    if let Some(path) = log_file_path(identifier) {
+    if let Some(path) = log_file_path() {
         tracing::info!("Logging to {}", path.display());
     }
 }
@@ -1401,18 +1375,7 @@ pub fn run() {
     apply_linux_workarounds();
 
     let context = tauri::generate_context!();
-    let identifier = &context.config().identifier;
-    #[cfg(target_os = "macos")]
-    if let Some(home) = std::env::var_os("HOME") {
-        if let Err(error) = rename_migration::run(identifier) {
-            eprintln!("Could not migrate the Munia profile: {error}");
-            return;
-        }
-        if let Err(error) = rename_migration::move_logs(std::path::Path::new(&home), identifier) {
-            eprintln!("Could not migrate the Munia logs: {error}");
-        }
-    }
-    init_logging(identifier);
+    init_logging();
 
     #[cfg(target_os = "linux")]
     log_linux_launch_diagnostics(xinitthreads_status);
@@ -1433,7 +1396,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_clipboard_manager::init())
-        // Register the login item under Munia; startup sync retires the legacy login items.
+        // Register the login item under the current app name.
         .plugin(
             tauri_plugin_autostart::Builder::new()
                 .app_name(APP_NAME)
@@ -1480,8 +1443,7 @@ pub fn run() {
             // Initialize data directory and database
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
-            rename_migration::move_database(&data_dir)?;
-            let db_path = data_dir.join(rename_migration::DATABASE);
+            let db_path = data_dir.join("munia.db");
             // Unmute the output if a previous run crashed while it held the mute.
             audio::output_mute::init(&data_dir);
 

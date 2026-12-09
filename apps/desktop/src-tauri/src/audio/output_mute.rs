@@ -106,13 +106,6 @@ static STATE: Mutex<MuteState> = Mutex::new(MuteState {
 /// Call once at startup with the app data folder. Repairs a mute left by a crash.
 pub fn init(data_dir: &std::path::Path) {
     let path = data_dir.join(FLAG_FILE_NAME);
-    for legacy in crate::rename_migration::LEGACY_MUTE_FLAGS.map(|name| data_dir.join(name)) {
-        if path.exists() {
-            let _ = std::fs::remove_file(&legacy);
-        } else {
-            let _ = std::fs::rename(&legacy, &path);
-        }
-    }
     let _ = FLAG_PATH.set(path.clone());
     #[cfg(target_os = "macos")]
     restore_after_crash(&coreaudio_backend::DefaultOutput, &FileFlag(path));

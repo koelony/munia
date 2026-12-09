@@ -9,16 +9,7 @@ use std::fmt;
 pub const MAX_IMPORT_BYTES: usize = 1024 * 1024;
 pub const MAX_IMPORT_ROWS: usize = 10_000;
 const CSV_MARKER: &str = "# munia_dictionary";
-// Headers in previously exported dictionaries. Keep both spellings for import.
-const LEGACY_CSV_MARKER: &str = "# typelite_dictionary";
-const PREVIOUS_CSV_MARKER: &str = "# oratype_dictionary";
 const JSON_FORMAT: &str = "munia_dictionary";
-const LEGACY_JSON_FORMAT: &str = "typelite_dictionary";
-const PREVIOUS_JSON_FORMAT: &str = "oratype_dictionary";
-
-fn is_csv_marker(value: &str) -> bool {
-    matches!(value, CSV_MARKER | LEGACY_CSV_MARKER | PREVIOUS_CSV_MARKER)
-}
 const CSV_HEADER: [&str; 6] = [
     "type",
     "word",
@@ -144,16 +135,12 @@ fn parse_csv(text: &str) -> Result<ParsedDictionaryImport, DictionaryImportError
         .map_err(|_| DictionaryImportError::InvalidStructure)?;
 
     let marked = first.len() == 2
-        && first
-            .get(0)
-            .is_some_and(|value| is_csv_marker(value.trim()))
+        && first.get(0).is_some_and(|value| value.trim() == CSV_MARKER)
         && first.get(1).is_some_and(|value| value.trim() == "1");
-    if first.get(0).is_some_and(|value| {
-        let value = value.trim();
-        [CSV_MARKER, LEGACY_CSV_MARKER, PREVIOUS_CSV_MARKER]
-            .iter()
-            .any(|marker| value.starts_with(marker))
-    }) && !marked
+    if first
+        .get(0)
+        .is_some_and(|value| value.trim().starts_with(CSV_MARKER))
+        && !marked
     {
         return Err(DictionaryImportError::InvalidStructure);
     }
@@ -222,10 +209,8 @@ fn parse_json(text: &str) -> Result<ParsedDictionaryImport, DictionaryImportErro
         .as_object()
         .ok_or(DictionaryImportError::InvalidStructure)?;
     if let Some(format) = object.get("format") {
-        if !matches!(
-            format.as_str(),
-            Some(JSON_FORMAT | LEGACY_JSON_FORMAT | PREVIOUS_JSON_FORMAT)
-        ) || object.get("version").and_then(serde_json::Value::as_u64) != Some(1)
+        if !matches!(format.as_str(), Some(JSON_FORMAT))
+            || object.get("version").and_then(serde_json::Value::as_u64) != Some(1)
         {
             return Err(DictionaryImportError::InvalidStructure);
         }
@@ -750,25 +735,6 @@ mod tests {
                 enabled: true,
             }
         );
-    }
-
-    #[test]
-    fn legacy_csv_and_json_exports_still_import() {
-        for format in [LEGACY_JSON_FORMAT, PREVIOUS_JSON_FORMAT] {
-            let csv = format!(
-                "# {format},1\ntype,word,pronunciation,wrong_phrase,corrected_phrase,enabled\ndictionary,Qwen,,,,true\n"
-            );
-            let parsed = parse_dictionary_import(csv.as_bytes(), ImportFormat::Csv).unwrap();
-            assert_eq!(parsed.rows.len(), 1);
-            let json = serde_json::json!({
-                "format": format, "version": 1, "dictionary": [{"word": "Qwen"}]
-            })
-            .to_string();
-            let parsed = parse_dictionary_import(json.as_bytes(), ImportFormat::Json).unwrap();
-            assert_eq!(parsed.rows.len(), 1);
-        }
-        let other = r#"{"format":"other_dictionary","version":1,"dictionary":[{"word":"Qwen"}]}"#;
-        assert!(parse_dictionary_import(other.as_bytes(), ImportFormat::Json).is_err());
     }
 
     #[test]
