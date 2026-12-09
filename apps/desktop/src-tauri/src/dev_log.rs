@@ -175,7 +175,7 @@ mod tests {
     #[test]
     fn dev_log_startup_prunes_entries_and_files_at_the_age_cutoff() {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("oratype.log");
+        let path = directory.path().join("munia.log");
         let rotated = path.with_extension("log.1");
         let older = event(time(0), "expired\n  expired details");
         let recent = event(time(1800), "recent\n  recent details");
@@ -217,7 +217,7 @@ mod tests {
     #[test]
     fn dev_log_startup_keeps_the_latest_complete_entries_in_oversize_files() {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("oratype.log");
+        let path = directory.path().join("munia.log");
         let rotated = path.with_extension("log.1");
         let latest = event(time(60), "last entry");
         let oversized = event(time(0), "earlier entry").repeat(50) + &latest;

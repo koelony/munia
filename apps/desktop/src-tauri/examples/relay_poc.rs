@@ -12,10 +12,10 @@ use koel_connect::{
     EndpointAddr, EndpointId, HandlerError, Node, Path as NetworkPath, RelayUrl, SecretKey,
     Transport,
 };
-use oratype_lib::relay_wav::{
+use munia_lib::relay_wav::{
     canonical_pcm, read_identity, MAX_PCM_BYTES, MAX_WAV_SECONDS, SAMPLE_RATE, WAV_HEADER_BYTES,
 };
-use oratype_lib::stt::{
+use munia_lib::stt::{
     builtin::engine,
     silence::{accept_transcript, VoiceActivity},
 };

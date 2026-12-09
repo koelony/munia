@@ -1,6 +1,6 @@
 {
   "productName": "Munia Dev Relay",
-  "identifier": "dev.oratype.mac.relay-dev",
+  "identifier": "dev.koelony.munia.relay-dev",
   "bundle": {
     "icon": [
       "icons/dev/32x32.png",

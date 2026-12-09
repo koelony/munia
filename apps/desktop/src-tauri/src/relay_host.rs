@@ -40,7 +40,7 @@ use crate::{
     timing::UploadProbe,
 };
 
-pub const BUNDLE_ID: &str = "dev.oratype.mac.relay-dev";
+pub const BUNDLE_ID: &str = "dev.koelony.munia.relay-dev";
 
 /// Relay Dev builds must not share the stable app's data. Besides the canonical
 /// `BUNDLE_ID`, debug builds accept `BUNDLE_ID.<suffix>` so an isolated preview instance (with its
@@ -1569,12 +1569,14 @@ mod tests {
     fn relay_dev_bundle_ids_require_the_base_or_a_nonempty_suffix() {
         assert!(is_relay_dev_bundle_id(BUNDLE_ID));
         assert_eq!(
-            is_relay_dev_bundle_id("dev.oratype.mac.relay-dev.ui-preview"),
+            is_relay_dev_bundle_id("dev.koelony.munia.relay-dev.ui-preview"),
             cfg!(debug_assertions)
         );
-        assert!(!is_relay_dev_bundle_id("dev.oratype.mac"));
-        assert!(!is_relay_dev_bundle_id("dev.oratype.mac.relay-dev."));
-        assert!(!is_relay_dev_bundle_id("dev.oratype.mac.relay-development"));
+        assert!(!is_relay_dev_bundle_id("dev.koelony.munia"));
+        assert!(!is_relay_dev_bundle_id("dev.koelony.munia.relay-dev."));
+        assert!(!is_relay_dev_bundle_id(
+            "dev.koelony.munia.relay-development"
+        ));
     }
 
     #[cfg(debug_assertions)]

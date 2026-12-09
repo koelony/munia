@@ -8,8 +8,8 @@ import os
 from pathlib import Path
 import tempfile
 
-STABLE_ID = "dev.oratype.mac"
-RELAY_DEV_ID = "dev.oratype.mac.relay-dev"
+STABLE_ID = "dev.koelony.munia"
+RELAY_DEV_ID = "dev.koelony.munia.relay-dev"
 
 
 def save_private_json(path, value):
