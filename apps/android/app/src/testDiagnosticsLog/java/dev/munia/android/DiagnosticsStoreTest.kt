@@ -70,6 +70,54 @@ class DiagnosticsStoreTest {
         assertTrue(second.readText().contains("IME window shown"))
     }
 
+    @Test fun startupPrunesIndividualEntriesInsideTheCutoffHour() {
+        val store = DiagnosticsStore(folder.root, "0.1.0 (1)", { time })
+        store.append(time, "IME window hidden")
+        time += 20 * MINUTE
+        store.append(time, "IME window shown content_ready=true")
+        val segment = folder.root.listFiles().orEmpty().single()
+        assertEquals(2, segment.readLines().size)
+
+        time += DAY - 10 * MINUTE
+        DiagnosticsStore(folder.root, "0.1.0 (1)", { time }).pruneExpired()
+        assertTrue(segment.readLines().single().endsWith("IME window shown content_ready=true"))
+    }
+
+    @Test fun aWriteRemovesAnExpiredEntryAndTheSnapshotThatContainsIt() {
+        val store = DiagnosticsStore(folder.root, "0.1.0 (1)", { time })
+        store.append(time, "IME window hidden")
+        time += DAY - MINUTE
+        val export = checkNotNull(store.snapshot())
+        assertTrue(export.setLastModified(time))
+        time += 2 * MINUTE
+        store.append(time, "IME window shown content_ready=true")
+        assertFalse(export.exists())
+        val files = folder.root.walk().filter { it.isFile }.toList()
+        assertEquals(1, files.size)
+        assertTrue(files.single().readLines().single().endsWith("IME window shown content_ready=true"))
+    }
+
+    @Test fun startupAndContinuedWritesKeepAllFilesWithinTheBudget() {
+        val limit = 440L
+        val store = DiagnosticsStore(folder.root, "0.1.0 (1)", { time }, logLimit = limit, segmentLimit = 130)
+        repeat(30) { store.append(time, "IME window hidden") }
+        val first = checkNotNull(store.snapshot())
+        val interruptedShare = java.io.File(folder.root, "snapshot.tmp").apply { writeBytes(ByteArray(440)) }
+        val hour = time / (60 * MINUTE)
+        java.io.File(folder.root, "$hour-999.log").writeText(first.readText().repeat(5))
+        val restarted = DiagnosticsStore(folder.root, "0.1.0 (1)", { time }, logLimit = limit, segmentLimit = 130)
+        restarted.pruneExpired()
+        assertFalse(interruptedShare.exists())
+        assertTrue(folder.root.listFiles().orEmpty().filter { it.isFile }.sumOf { it.length() } <= limit)
+        repeat(30) {
+            restarted.append(time, "IME window shown content_ready=true")
+            assertTrue(folder.root.walk().filter { it.isFile }.sumOf { it.length() } <= 3 * limit)
+        }
+        val second = checkNotNull(restarted.snapshot())
+        assertFalse(first.exists())
+        assertTrue(second.readLines().all { it.endsWith("IME window shown content_ready=true") })
+    }
+
     @Test fun rotatesByAgeAndSizeAndClearsTheShareFile() {
         val store = DiagnosticsStore(folder.root, "0.1.0 (1)", { time }, logLimit = 440, segmentLimit = 130)
         store.append(time, "IME window hidden")
@@ -84,5 +132,10 @@ class DiagnosticsStoreTest {
         store.clear()
         assertFalse(export.exists())
         assertNull(store.snapshot())
+    }
+
+    private companion object {
+        const val MINUTE = 60_000L
+        const val DAY = 24 * 60 * MINUTE
     }
 }
