@@ -78,7 +78,8 @@ internal object DiagnosticsEvents {
         Bubble editor action (?:set_text|set_selection) accepted=@b
         Bubble activity requested cause=(?:microphone_permission|speech_setup)
         Bubble IME dock sample keyboard=(?:bottom|clear|unknown) layout_changed=@b
-        Bubble window (?:layout update failed \(@e\)|added touchable=@b focusable=false|remove requested touchable=@b)
+        Bubble window (?:placement failed \(@e\)|(?:added|flags changed) touchable=@b focusable=false|remove requested touchable=@b)
+        Bubble connection card (?:retry|dismissed|reopened)
     """.trimIndent().lineSequence().map { template ->
         Regex(fields.entries.fold(template) { pattern, (field, values) -> pattern.replace(field, values) })
     }.toList()

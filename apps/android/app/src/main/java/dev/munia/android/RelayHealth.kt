@@ -41,6 +41,7 @@ internal data class HealthNotice(
     val error: Boolean,
     val retry: Boolean = false,
     val needsSetup: Boolean = error && !retry,
+    val checking: Boolean = false,
 )
 
 private const val HEALTHY_PERIOD = 30_000L
@@ -374,7 +375,7 @@ internal fun healthNotice(target: HealthTarget, health: HostHealth?): HealthNoti
         device == null -> target.problem?.let { HealthNotice(it, "Open device settings to choose how to connect.", true) }
         target.problem != null -> HealthNotice("Can't reach ${device.title}",
             "Connect to Wi-Fi or another network and try again.", error = false, retry = true)
-        health == null -> HealthNotice("Connecting to ${device.title}…", "", false)
+        health == null -> HealthNotice("Connecting to ${device.title}…", "", false, checking = true)
         health.failure != null -> HealthNotice("Can't reach ${device.title}",
             when (health.failure) {
                 RelayFailure.ACCOUNT_SESSION -> "Sign in again in Account."
