@@ -21,6 +21,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ImageView
 import android.widget.TextView
+import android.widget.Switch
 import kotlin.math.roundToInt
 
 internal class Brand private constructor(night: Boolean) {
@@ -56,6 +57,21 @@ internal val Context.brand: Brand
 
 /** Android's minimum touch target for every interactive control. */
 internal const val MIN_TOUCH_DP = 48
+
+internal fun Context.brandSwitch(copy: String) = Switch(this).apply {
+    val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+    trackTintList = ColorStateList(states, intArrayOf(brand.slate, brand.line))
+    thumbTintList = ColorStateList.valueOf(brand.white)
+    contentDescription = copy
+    minimumWidth = dp(MIN_TOUCH_DP)
+    minHeight = dp(MIN_TOUCH_DP)
+}
+
+internal fun Button.neutralDisabledStyle() {
+    isEnabled = false
+    setTextColor(context.brand.soft)
+    background = context.rounded(context.brand.surface2, 12)
+}
 
 internal fun Context.dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
 
