@@ -1194,7 +1194,7 @@ fn handle_recording_shortcut(handle: tauri::AppHandle, action: RecordingShortcut
                 let pipeline = handle.state::<pipeline::PipelineHandle>();
                 if let Err(e) = pipeline.start_with_options(options).await {
                     tracing::error!("Failed to start recording: {}", e);
-                    let _ = handle.emit("pipeline:error", e.to_string());
+                    let _ = crate::capsule_state::publish_error(&handle, e.to_string());
                 }
             });
         }
@@ -1207,7 +1207,7 @@ fn handle_recording_shortcut(handle: tauri::AppHandle, action: RecordingShortcut
                 let pipeline = handle.state::<pipeline::PipelineHandle>();
                 if let Err(e) = pipeline.stop().await {
                     tracing::error!("Failed to stop recording: {}", e);
-                    let _ = handle.emit("pipeline:error", e.to_string());
+                    let _ = crate::capsule_state::publish_error(&handle, e.to_string());
                 }
             });
         }

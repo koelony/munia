@@ -66,7 +66,7 @@ pub fn selection_preview(selected_text: &str) -> Option<String> {
 /// Shows "Didn't catch that" in the capsule: nothing was heard, so nothing is asked.
 pub(crate) fn show_no_speech(app: &tauri::AppHandle) {
     tracing::info!("Ask: no speech; nothing is asked");
-    let _ = app.emit("pipeline:error", crate::pipeline::no_speech_user_error());
+    let _ = crate::capsule_state::publish_error(app, crate::pipeline::no_speech_user_error());
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -589,7 +589,7 @@ pub enum PendingAskMessage {
 }
 
 fn emit_capsule_state(app: &tauri::AppHandle, state: PipelineState) {
-    let _ = app.emit("pipeline:state", state);
+    let _ = crate::capsule_state::publish_state(app, state);
 }
 
 pub(crate) fn show_answer_window(
@@ -1482,7 +1482,7 @@ pub(crate) async fn start_reserved_ask_dictation(
             crate::readiness::start_error(&config, crate::readiness::Feature::Ask)
         {
             tracing::info!("Not starting Ask: {}", user_error.code);
-            let _ = app.emit("pipeline:error", user_error);
+            let _ = crate::capsule_state::publish_error(&app, user_error);
             state.clear_starting();
             return Ok(AskDictationStartResult::empty());
         }

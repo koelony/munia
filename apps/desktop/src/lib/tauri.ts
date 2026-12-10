@@ -1232,6 +1232,10 @@ export function setCopyPillHitRect(rect: [number, number, number, number] | null
   return invoke('set_copy_pill_hit_rect', { rect })
 }
 
+export function reportCapsuleShowFailure(): Promise<void> {
+  return invoke('report_capsule_show_failure')
+}
+
 export async function setCapsuleErrorVisible(visible: boolean): Promise<void> {
   return invoke('set_capsule_error_visible', { visible })
 }

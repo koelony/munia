@@ -359,7 +359,8 @@ export function Capsule() {
   useEffect(() => {
     const offer = useAppStore.getState().copyOffer
     if (pipelineState === 'idle' || !offer) return
-    if (pipelineState === 'outputting' && offer.selectionSession !== undefined) return
+    // Rust owns selection review lifetime, including dismissal at the start of a run.
+    if (offer.selectionSession !== undefined) return
     setCopyOffer(null)
     dismissCopyOffer().catch(() => {})
   }, [pipelineState, setCopyOffer])

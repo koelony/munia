@@ -265,6 +265,7 @@ pub(crate) fn dismiss_capsule_error(app: &tauri::AppHandle) {
             {
                 #[cfg(target_os = "windows")]
                 refresh_escape_reservation(&window);
+                crate::capsule_state::clear_error(app, None);
                 let _ = app.emit_to("capsule", "capsule:dismiss_error", ());
             }
         }
