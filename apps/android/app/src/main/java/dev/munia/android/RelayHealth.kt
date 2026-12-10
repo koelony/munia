@@ -48,12 +48,15 @@ private const val HEALTHY_PERIOD = 30_000L
 private const val BLOCKED_PERIOD = 5_000L
 private const val POLISH_DOWN_PERIOD = 10_000L
 internal const val RELAY_CHECK_ATTEMPT_MS = 2_800L
+/** A check that may open a connection: Koel Cloud admission plus a relay or direct dial. */
+internal const val RELAY_CONNECT_ATTEMPT_MS = 10_000L
 
 /** Main-thread scheduler. UI visibility and voice activity are shared across surfaces. */
 internal class ConnectionChecks(
     private val now: () -> Long,
     private val later: (Long, () -> Unit) -> (() -> Unit),
-    private val probe: (HealthTarget, Long, (HostHealth?) -> Unit) -> (() -> Unit),
+    /** `connect` asks for a check that opens a connection when none is open; otherwise it only uses an open one. */
+    private val probe: (HealthTarget, Long, Boolean, (HostHealth?) -> Unit) -> (() -> Unit),
     private val publish: (HealthTarget, HostHealth?) -> Unit,
 ) {
     private var target = HealthTarget(null)
@@ -62,6 +65,8 @@ internal class ConnectionChecks(
     private var visible = false
     private var busy = false
     private var retryRequested = false
+    // Set by Retry or a network change: the next check may dial instead of reusing an open connection.
+    private var connectRequested = false
     private var generation = 0
     private var cancelProbe: (() -> Unit)? = null
     private var cancelTimer: (() -> Unit)? = null
@@ -74,6 +79,7 @@ internal class ConnectionChecks(
         stop()
         result = null
         retryRequested = true
+        connectRequested = true
         publish(target, result)
         schedule()
     }
@@ -81,6 +87,7 @@ internal class ConnectionChecks(
     fun update(newTarget: HealthTarget, networkChanged: Boolean = false) {
         if (newTarget != target || networkChanged) {
             retryRequested = false
+            connectRequested = networkChanged
             target = newTarget
             result = null
             stop()
@@ -147,7 +154,8 @@ internal class ConnectionChecks(
 
     private fun attempt(retry: Boolean) {
         val id = ++generation
-        cancelProbe = probe(target, RELAY_CHECK_ATTEMPT_MS) { health ->
+        val connect = connectRequested
+        cancelProbe = probe(target, if (connect) RELAY_CONNECT_ATTEMPT_MS else RELAY_CHECK_ATTEMPT_MS, connect) { health ->
             if (id == generation && (visible || retryRequested) && !busy) {
                 cancelProbe = null
                 when {
@@ -165,6 +173,7 @@ internal class ConnectionChecks(
 
     private fun accept(health: HostHealth) {
         retryRequested = false
+        connectRequested = false
         result = health
         checkedAt = now()
         publish(target, result)
@@ -190,7 +199,7 @@ internal object RelayHealth {
         main.postDelayed(task, wait)
         val cancel: () -> Unit = { main.removeCallbacks(task) }
         cancel
-    }, { target, budget, done -> RelayProbe.start(checkNotNull(app), target, budget, done) }, ::publish)
+    }, { target, budget, connect, done -> RelayProbe.start(checkNotNull(app), target, budget, connect, done) }, ::publish)
 
     private val preferences = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == null || key in setOf("relay", "token", "expired", "selected-host", "selected-host-name", "use-account-host")) {
@@ -244,8 +253,11 @@ internal object RelayHealth {
 
     fun retry(context: Context) {
         initialize(context)
-        checks.retry()
-        refresh()
+        // Retry counts as use, so an idle Koel Cloud session is wanted again before the check dials it.
+        CloudInput.retry(context) {
+            checks.retry()
+            refresh()
+        }
     }
 
     /** Resolves the recording target without gating capture on a network probe. */

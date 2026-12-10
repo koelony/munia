@@ -29,16 +29,16 @@ class ConnectionChecksTest {
         }
     }
 
-    private class Attempt(val target: HealthTarget, val reply: (HostHealth?) -> Unit) {
+    private class Attempt(val target: HealthTarget, val connect: Boolean, val reply: (HostHealth?) -> Unit) {
         var cancelled = false
     }
 
     private val clock = Clock()
     private val attempts = mutableListOf<Attempt>()
     private var result: HostHealth? = null
-    private val checks = ConnectionChecks({ clock.time }, clock::later, { target, budget, done ->
-        assertEquals(2_800L, budget)
-        val attempt = Attempt(target, done)
+    private val checks = ConnectionChecks({ clock.time }, clock::later, { target, budget, connect, done ->
+        assertEquals(if (connect) 10_000L else 2_800L, budget)
+        val attempt = Attempt(target, connect, done)
         attempts.add(attempt)
         val cancel: () -> Unit = { attempt.cancelled = true }
         cancel
@@ -168,6 +168,36 @@ class ConnectionChecksTest {
         assertNull(checks.notice())
         clock.advance(35_000)
         assertEquals(3, attempts.size)
+    }
+
+    @Test fun retryAndNetworkChangesDialButRoutineChecksOnlyAskAnOpenConnection() {
+        checks.update(first)
+        checks.setVisible(true)
+        clock.advance(0)
+        assertFalse(attempts.single().connect)
+        attempts.last().reply(down)
+        assertFalse(attempts.last().connect)
+        attempts.last().reply(down)
+        clock.advance(5_000)
+        assertFalse(attempts.last().connect)
+        attempts.last().reply(down)
+        attempts.last().reply(down)
+        // A dropped cloud session is only redialled when the person asks for it.
+        checks.retry()
+        clock.advance(0)
+        assertTrue(attempts.last().connect)
+        attempts.last().reply(down)
+        assertTrue(attempts.last().connect)
+        attempts.last().reply(HostHealth())
+        clock.advance(30_000)
+        assertFalse(attempts.last().connect)
+        attempts.last().reply(HostHealth())
+        checks.update(first, networkChanged = true)
+        clock.advance(0)
+        assertTrue(attempts.last().connect)
+        attempts.last().reply(HostHealth())
+        clock.advance(30_000)
+        assertFalse(attempts.last().connect)
     }
 
     @Test fun noNetworkKeepsAHostSelectableAndVoiceCancelsAnOutstandingRetry() {
