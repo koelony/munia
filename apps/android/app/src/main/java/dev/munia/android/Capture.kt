@@ -104,7 +104,7 @@ internal class Capture(context: Context) {
         onLevel: (peak: Int) -> Unit,
         onResult: (Result<VoiceRecording>) -> Unit,
     ) {
-        if (active) return
+        if (active || worker.isShutdown) return
         val take = Take(WaveFile(directory), chunker, onChunk)
         current = take
         worker.execute {
@@ -114,8 +114,8 @@ internal class Capture(context: Context) {
                 if (current === take) {
                     current = null
                     onResult(result)
-                } else if (result.isSuccess) {
-                    worker.execute { take.file.delete() }
+                } else {
+                    result.getOrNull()?.file?.let { file -> RelayHealth.onMetadata { file.delete() } }
                 }
             }
         }
