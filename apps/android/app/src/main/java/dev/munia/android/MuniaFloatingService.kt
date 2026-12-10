@@ -1095,6 +1095,19 @@ class MuniaFloatingService : AccessibilityService() {
                     finishDelivery(delivery, inserted)
                     drainDeliveries()
                 }
+                MuniaLog.i("Bubble input connection probe surrounding=${if (context == null) "none" else "ok"}")
+                // An input connection left over from before an app switch accepts commitText and drops it, and
+                // answers no surrounding-text query (WhatsApp after returning to it). Write through the focused
+                // field instead; that write is checked against the field's own text.
+                if (context == null && current != null && prepareFieldFallback()) {
+                    preparingInputDelivery = false
+                    logDelivery("input_connection", "silent_using_field")
+                    if (!writeTranscript(transcript)) {
+                        finishDelivery(delivery, inserted = false)
+                        drainDeliveries()
+                    }
+                    return@post
+                }
                 if (current == null || runCatching { current.commitText(spaced) }.isFailure) {
                     logDelivery("copy", rejection ?: if (current == null) "connection_lost" else "commit_failed")
                     complete(false)
@@ -1107,11 +1120,27 @@ class MuniaFloatingService : AccessibilityService() {
                     sameEditor = { inputSessions.target == editor },
                     read = { current.getSurroundingText(tail.length, 0)?.confirms(tail) },
                 ) { verified ->
-                    logDelivery("input_connection", verified.delivery)
-                    complete(verified == EditorReadback.MATCH)
+                    // Some editors stop answering surrounding-text queries but still show the text.
+                    val seen = verified != EditorReadback.MATCH && !focusedIsPassword &&
+                        findFocusedInputNode()?.text?.toString()?.endsWith(tail) == true
+                    logDelivery("input_connection", if (seen) "committed_confirmed_field" else verified.delivery)
+                    complete(verified == EditorReadback.MATCH || seen)
                 }
             }
         }
+    }
+
+    /** Points the accessibility write at the focused field, when it takes ACTION_SET_TEXT. */
+    private fun prepareFieldFallback(): Boolean {
+        if (ownKeyboard || focusedIsPassword) return false
+        val node = findFocusedInputNode() ?: return false
+        if (isNodePassword(node)) return false
+        if (node.actionList.none { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }) return false
+        val field = node.fieldIdentity() ?: return false
+        val anchor = node.editorSnapshot() ?: return false
+        destination = BubbleDestination(field)
+        editorAnchor = anchor
+        return true
     }
 
     private fun logDelivery(path: String, outcome: String) {

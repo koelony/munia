@@ -43,6 +43,12 @@ class DiagnosticsStoreTest {
             "Bubble connection card reopened",
             "Bubble visibility show=false reason=non_editor_window",
             "Floating bubble delivery: copy focused_editor_changed",
+            "Floating bubble delivery: input_connection silent_using_field",
+            "Floating bubble delivery: input_connection committed_confirmed_field",
+            "Bubble input connection probe surrounding=none",
+            "Bubble take finished inserted_any=true copy_offered=false gaps=0 raw_reason=none note=false",
+            "Cloud session dropped; redialling",
+            "Cloud retry wanted=true",
             "Dictation commit: 30 chars, gaps=0, last=true, inserted=true",
             "Pairing request ended after 8 ms: failed kind=invalid-pairing (cancelled)",
         )
