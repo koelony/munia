@@ -1,0 +1,18 @@
+package dev.munia.android
+
+private val accountUsername = Regex("[a-z0-9_-]{1,64}")
+
+internal fun validateAccountRegistration(username: String, password: String): String? =
+    when {
+        !accountUsername.matches(username) -> "Use 1–64 lowercase letters, digits, _ or -."
+        password.length !in 12..256 -> "Use a password of 12–256 characters."
+        else -> null
+    }
+
+internal fun accountAuthError(status: Int): String? = when (status) {
+    400 -> "Invalid username or password."
+    401 -> "Invalid credentials"
+    409 -> "Username unavailable"
+    429 -> "Too many attempts. Try again in five minutes."
+    else -> null
+}

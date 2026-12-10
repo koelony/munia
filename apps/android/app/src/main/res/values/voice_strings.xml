@@ -1,0 +1,46 @@
+<resources>
+    <string name="home_setup_allow">Allow</string>
+    <string name="home_setup_connect">Connect</string>
+    <string name="home_setup_keyboard">Set up</string>
+    <string name="voice_open_setup">Open device settings</string>
+    <string name="cursor_pad">◀   Drag to move cursor   ▶</string>
+    <string name="cursor_pad_description">Cursor trackpad. Drag left or right to move the cursor.</string>
+    <string name="voice_hint">Tap Dictate or Translate, then speak.</string>
+    <string name="voice_opening">Opening microphone…</string>
+    <string name="pairing_connecting">Connecting to %1$s…</string>
+    <string name="pairing_expires">Request expires in %1$s</string>
+    <string name="pairing_answer">Waiting for the other device to answer…</string>
+    <string name="relay_finishing">Transcribing the last part on the paired device…</string>
+    <string name="relay_polishing">Polishing…</string>
+    <string name="relay_polishing_section">Polishing the previous section…</string>
+    <string name="relay_use_raw_text">Use raw text</string>
+    <string name="relay_raw_inserted">Inserted raw text.</string>
+    <string name="relay_raw_kept">Kept raw text.</string>
+    <string name="relay_raw_failed">Polish was unavailable. %1$s</string>
+    <string name="relay_raw_timeout">Polish took too long. %1$s</string>
+    <string name="relay_raw_too_long">This section was too long to polish. %1$s</string>
+    <string name="relay_raw_cancelled">Polish cancelled. %1$s</string>
+    <string name="relay_raw_route_changed">The selected device or account changed. %1$s</string>
+    <string name="relay_raw_update_host">Update Munia on the selected device to use polish. %1$s</string>
+    <string name="relay_raw_not_configured">Set up AI polish on the selected device. %1$s</string>
+    <string name="relay_raw_host_busy">The selected device is busy. %1$s</string>
+    <string name="relay_raw_gap">This section had a transcription gap. %1$s</string>
+    <string name="relay_part_inserted">Inserted what you said so far. Still listening.</string>
+    <string name="relay_session_hint">1 min left in this part. Munia keeps listening.</string>
+    <plurals name="relay_parts_pending">
+        <item quantity="one">Transcribing %1$d part on the paired device…</item>
+        <item quantity="other">Transcribing %1$d parts on the paired device…</item>
+    </plurals>
+    <plurals name="relay_parts_done">
+        <item quantity="one">%1$d part transcribed</item>
+        <item quantity="other">%1$d parts transcribed</item>
+    </plurals>
+    <string name="relay_connecting">Connecting to the paired device…</string>
+    <string name="voice_finishing">Finishing recording…</string>
+    <string name="voice_dictating">Recording dictation</string>
+    <string name="voice_translating">Recording for %1$s</string>
+    <string name="voice_target">To %1$s  ▾</string>
+    <string name="voice_target_long">Translate to %1$s  ▾</string>
+    <string name="voice_choose_target">Translation language, %1$s. Change language</string>
+    <string name="guide_step_complete">✓  Step %1$d of %2$d</string>
+</resources>

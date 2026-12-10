@@ -1,0 +1,23 @@
+<!-- Debug builds only: munia-preview://pair replays the pairing screens with a stand-in transport. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <application android:networkSecurityConfig="@xml/local_account_network">
+        <activity android:name=".MainActivity" android:exported="true" tools:node="merge">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="munia-preview" android:host="pair" />
+                <data android:scheme="munia-preview" android:host="account" />
+                <data android:scheme="munia-preview" android:host="settings" />
+            </intent-filter>
+        </activity>
+        <service android:name=".CloudStayConnectedService" android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+        <activity android:name=".ImeTestActivity" android:exported="false"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
+    </application>
+</manifest>

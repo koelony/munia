@@ -1,0 +1,150 @@
+# Munia for Android
+
+A native Kotlin app with Munia Keyboard, Dictate and Translate. Voice input uses a paired
+device over Relay.
+
+## Build
+
+Use JDK 17 and Android SDK Platform 36. From this directory:
+
+```sh
+./gradlew :app:assembleDebug :app:lintDebug
+```
+
+The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. Its package is
+`dev.munia.android`, with Android 13 (API 33) as the minimum and API 36 as the
+target. Desktop build tooling is independent of Android.
+
+### Koel Cloud development builds
+
+**Sign in with Google** is the regular debug **Account** tab’s only sign-in action.
+The first successful sign-in creates the account. Use `-PisolatedCloudApp=true` to install
+the separate `dev.munia.android.clouddev` package. The isolated build also defaults to
+Google-only sign-in. Add `-PagentTestLogin=true` to expose password sign-in and
+registration under **Test login (agents)**.
+
+The debug build defaults to `https://api-dev.koelony.com` and
+`https://relay-dev.koelony.com`. Set `KOEL_API_URL`, `KOEL_RELAY_URL`, or
+`KOEL_RELAY_CA` as environment variables or as Gradle properties (for example
+`-PKOEL_API_URL=...`). A Gradle property takes precedence over its environment variable.
+`KOEL_RELAY_CA` takes a path to a public X.509 CA certificate in DER or PEM format.
+Leave it unset to use WebPKI. The build bundles the certificate, so changing an endpoint
+or CA requires rebuilding the APK.
+
+For a local test Worker and TLS relay on the emulator host:
+
+```sh
+KOEL_API_URL=http://10.0.2.2:8787 \
+KOEL_RELAY_URL=https://10.0.2.2:8443 \
+KOEL_RELAY_CA=/path/to/relay-ca.pem \
+./gradlew :app:installDebug -PisolatedCloudApp=true -PagentTestLogin=true
+```
+
+Use disposable accounts on the local Worker. The app keeps sessions scoped to their API
+origin and asks for sign-in again if an existing session cannot be matched to the build.
+Upgrading ignores the old saved relay CA and removes the old URL preferences. Changing
+the relay origin also invalidates the previous connection check.
+
+Run the JVM and connected Android suites against the regular debug build:
+
+```sh
+./gradlew :app:testDebugUnitTest :app:connectedDebugAndroidTest -PisolatedCloudApp=true
+```
+
+For an agent login or local-service build, pass the matching expected values with
+`-Pandroid.testInstrumentationRunnerArguments.expectedAgentLogin=true`,
+`-Pandroid.testInstrumentationRunnerArguments.expectedApi=...`,
+`-Pandroid.testInstrumentationRunnerArguments.expectedRelay=...`, and
+`-Pandroid.testInstrumentationRunnerArguments.expectedRelayCa=true` when bundling a CA.
+The tests exercise the deployment settings without contacting either service.
+
+## Account API traffic
+
+The debug app checks its saved session once when the app starts. It loads the
+device directory when the user opens Account or the host picker. A listed host
+may be offline. Selecting it probes the actual Relay connection. Speech and
+translation reuse the connection, and a checked selection is cached for 30
+minutes. A rejected admission can recheck the selection once.
+
+Stay connected uses transport and Relay keepalives without calling the account
+API. An unauthorized session requires sign-in. Throttled calls observe
+`Retry-After` or use exponential backoff. Diagnostics record API endpoint names,
+status and duration. An hourly line groups the totals by endpoint and HTTP
+status, including an empty hour. Status 0 means no HTTP response. The app
+logs when an expired session stops account traffic and when sign-in restores
+it. In a build with diagnostic capture, these same events appear in the
+exported diagnostics file.
+
+Update the account Worker to support stale host presence before rolling out this
+build. Run the new Android build alongside the event-driven desktop host.
+
+## App and voice keyboard
+
+Home shows **Set up first** until you grant microphone access, enable
+Munia Keyboard and connect a device. A connection can be a saved pairing or a Koel Cloud sign-in.
+The **Try voice input** area and its **Language settings** link then appear.
+The keyboard setup step and **Open keyboard guide** lead to the replayable guide. It
+can open the system keyboard settings and picker, and lets you practise
+recording in the app or in a text field with Munia Keyboard. The IME is
+voice-only. Tap **Dictate** or **Translate** to start capture, then stop or
+cancel. While recording, a red dot, the elapsed time and an input meter show
+that audio is arriving. A take that stayed near silence is flagged as very low
+input. The keyboard keeps one height across idle, recording and result states.
+Tap the globe for Android's next input method, or hold for the system picker. If
+Android has no next choice, the globe opens the picker.
+
+**Settings** brings together Devices, Keyboard and Appearance. System, Light or Dark
+applies to both the app and the keyboard.
+**Translation languages** stores the default target and language bookmarks
+by locale tag, independently of the input method and OS locale. The
+Translate practice and keyboard show the selected target. **About** links to
+the public project and its resources.
+
+Home requests Android microphone permission during setup. The keyboard requests
+it when recording is requested. Capture is mono PCM16 at 16 kHz. As on desktop, a recording can run
+for up to 10 minutes (the desktop Auto limit in
+`apps/desktop/src-tauri/src/stt/capabilities.rs`). One-off notices appear at 60
+and 10 seconds remaining, and capture stops 250 ms before the limit. Samples
+stream to a WAV file in app-private cache instead of memory. The limit shrinks
+when free storage, less a 64 MiB reserve, cannot hold a full take, and capture
+does not start with under 5 seconds of space. The screen stays on while
+recording. The file is deleted after each take, on cancel, when the surface
+closes during capture, and on the next launch after a crash.
+Password and non-text fields offer the input-method control without recording.
+Dictate and Translate ask you to pair a device if one hasn’t been set up.
+
+## Pair a device
+
+In **Settings → Devices**, scan the QR code from Relay on the other device, or open
+**Pair manually** and paste the full copied pairing code. The optional IP address and
+port field selects an address
+already in that code. For a version 2 code, approve the request on the other device.
+For a version 1 code, use **Copy this device’s Endpoint ID** and approve that ID there.
+
+**Test connection** checks whether the paired device admits this one. When an approved
+Koel Cloud pairing is available, **Force relay** uses it for Dictate and Translate.
+Turning it off restores the selected direct pairing.
+
+Page titles and the wordmark use Chiron GoRound TC 700, converted to TTF from
+`apps/desktop/src/brand/fonts/goround-latin-700.woff2`. Its SIL Open Font License
+ships in `assets/licenses`.
+
+The launcher image is copied from `apps/desktop/src-tauri/icons/icon.png`,
+rendered from `apps/desktop/src/brand/munia-art.json` by
+`apps/desktop/scripts/render-brand-svgs.mjs`.
+
+The four top-level tabs share a branch and perched Munia in the trailing space
+of the app header. The branch comes from `apps/desktop/src/components/HomePage/HomeScenery.tsx`,
+the perched geometry comes from `apps/desktop/src/brand/MuniaFinch.tsx`, and the
+wing poses come from `finch.css`. Munia flies in once and stays perched across
+tab changes. Three faint Koels pass below the page headings in staggered lanes using
+the desktop flock geometry. The flock pauses when the activity or tab layer
+is hidden. With system animation disabled, only the branch and perched Munia
+show. Android day/night swatches follow `palette.css` and `finch.css` in the same
+desktop brand directory.
+Munia's eye is neutral in both themes and its beak stays Koel Red. The Koel
+mascot's separate artwork retains its own palette.
+
+The T3 Android emulator may start with `-no-audio`. Low-input samples on that
+emulator can verify recording and stop controls, while intelligible speech
+capture needs an audio-enabled test device.
