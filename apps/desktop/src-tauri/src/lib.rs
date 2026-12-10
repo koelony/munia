@@ -1546,7 +1546,7 @@ pub fn run() {
             app.manage(hands_free::runtime::HandsFreeState::default());
             app.manage(commands::hands_free::HandsFreeSetupState::default());
             app.manage(ask_panel::AskPanelState::default());
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
             app.manage(overlay_window::CapsuleErrorVisibility::default());
             #[cfg(not(target_os = "windows"))]
             app.manage(copy_pill_hit_test::CopyPillHitTest::default());
