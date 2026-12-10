@@ -129,6 +129,8 @@ class MuniaFloatingService : AccessibilityService() {
     private val recheckKeyboardDock = Runnable { updateDockBounds(recheck = false) }
     private var tucked = false
     private var touching = false
+    /** The dragged bird's centre on screen while a move is in progress; the artwork strip follows it. */
+    private var dragCenterY: Float? = null
     private var completion = false
     private var recordingNote: String? = null
 
@@ -1567,7 +1569,7 @@ class MuniaFloatingService : AccessibilityService() {
             else -> BubblePose.IDLE
         }
         val returning = !overlayAttached && artworkShown
-        placeArtwork(scene, bounds, cy, reason)
+        placeArtwork(scene, bounds, dragCenterY ?: cy, reason)
         if (!touching) placeBubble(bounds, dock, bubble, scene, returning, reason)
         artworkShown = artworkShown || windows.contains(scene)
         val alert = dismissedHealthNotice.takeIf { idleHealth != null }
@@ -1584,8 +1586,10 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun placeArtwork(scene: FloatingBubbleArtwork, bounds: BubbleBounds, cy: Float, reason: String) {
-        // The bird and its swipe hints fit inside a strip. Dragging can move it anywhere.
-        val height = if (touchTracker.dragging) bounds.screenHeight else minOf(dp(240), bounds.screenHeight)
+        // The bird and its swipe hints fit inside a strip of fixed height centred on the bird. A drag
+        // moves the strip with the bird and never resizes it: after a resize, Android can show the
+        // previous frame in the new window for a moment, so the bird slid in from above or below.
+        val height = minOf(dp(240), bounds.screenHeight)
         val top = (cy.roundToInt() - height / 2).coerceIn(0, bounds.screenHeight - height)
         windows.place(scene, 0, top, -1, height, "artwork", reason, touchable = false)
     }
@@ -1800,6 +1804,7 @@ class MuniaFloatingService : AccessibilityService() {
         main.removeCallbacks(completionRunnable)
         completion = false
         touching = false
+        dragCenterY = null
         if (::touchTracker.isInitialized) touchTracker.cancel()
         copyPreviewLabel?.text = null
         copyPreviewLabel?.visibility = View.GONE
@@ -1925,22 +1930,26 @@ class MuniaFloatingService : AccessibilityService() {
         var lastX = 0f
         var lastY = 0f
         var dragBounds: BubbleBounds? = null
-        fun lift(bounds: BubbleBounds) {
-            artwork?.let { scene ->
-                placeArtwork(scene, bounds, checkNotNull(dockPosition).y + bounds.bubbleHeight / 2f, "drag")
-                scene.lift()
-            }
+        fun lift() {
+            artwork?.lift()
             compactBubble?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         }
         fun follow(position: Pair<Int, Int>, bounds: BubbleBounds) {
-            artwork?.dragTo(position.first + bounds.bubbleWidth / 2f, position.second + bounds.bubbleHeight / 2f)
+            val cx = position.first + bounds.bubbleWidth / 2f
+            val cy = position.second + bounds.bubbleHeight / 2f
+            dragCenterY = cy
+            // Move the strip first, so the bird keeps the same place inside it and any frame shows it under the finger.
+            artwork?.let { scene ->
+                placeArtwork(scene, bounds, cy, "drag")
+                scene.dragTo(cx, cy)
+            }
         }
         fun checkLift() {
             if (!touching || stateMachine.state != initialState || touchTracker.dragging) return
             val bounds = dragBounds ?: return
             // A long pull can cross the distance before the flick window expires and then pause.
             touchTracker.onMove(lastX, lastY, SystemClock.uptimeMillis(), bounds)?.let {
-                lift(bounds)
+                lift()
                 follow(it, bounds)
             }
         }
@@ -1980,7 +1989,7 @@ class MuniaFloatingService : AccessibilityService() {
                         val wasDragging = touchTracker.dragging
                         val moving = touchTracker.onMove(lastX, lastY, event.eventTime, bounds)
                         if (moving != null) {
-                            if (!wasDragging) lift(bounds)
+                            if (!wasDragging) lift()
                             follow(moving, bounds)
                         } else if (touchTracker.revealHints(event.rawX, event.rawY)) {
                             val direction = touchTracker.selection(event.rawX, event.rawY)
@@ -2003,6 +2012,7 @@ class MuniaFloatingService : AccessibilityService() {
                     main.removeCallbacks(pull)
                     main.removeCallbacks(hold)
                     touching = false
+                    dragCenterY = null
                     artwork?.release()
                     val display = checkNotNull(dockDisplay)
                     val releasePosition = touchTracker.dropPosition(event.rawX, event.rawY, checkNotNull(dragBounds))
@@ -2031,6 +2041,7 @@ class MuniaFloatingService : AccessibilityService() {
                     main.removeCallbacks(pull)
                     main.removeCallbacks(hold)
                     touching = false
+                    dragCenterY = null
                     touchTracker.cancel()
                     artwork?.release()
                     if (overlayAttached) renderOverlay()
