@@ -20,7 +20,7 @@ internal object DiagnosticsEvents {
         "fallback_snapshot_unavailable", "text_or_selection_changed", "set_text_rejected", "editor_info_changed",
         "editor_pane_changed", "editor_unknown_after_restart", "editor_window_changed", "editor_window_title_changed",
         "focused_editor_changed", "focused_package_changed", "input_restarted_during_query", "input_session_changed",
-        "package_changed",
+        "package_changed", "committed_confirmed_field", "silent_using_field",
     ).joinToString("|", "(?:", ")")
 
     private val fields = mapOf(
@@ -59,6 +59,8 @@ internal object DiagnosticsEvents {
         Cloud admission known_direct=@b initial_path=@p
         Cloud locator lookup (?:outcome=(?:@f|unavailable)|count=@n tailscale=@b updated=@b)
         Cloud session path=@p elapsed_ms=@n
+        Cloud session dropped; redialling
+        Cloud retry wanted=@b
         Cloud path changed from=@p to=@p elapsed_ms=@n
         Account @a: (?:HTTP [1-5][0-9]{2}|second connection at @nms|transport @e after @nms)
         Koel Cloud API endpoint=@a status=@s duration_ms=@n
@@ -94,6 +96,8 @@ internal object DiagnosticsEvents {
         Bubble window event changes=-?@n own_keyboard=@b overlay=@b editor_eligible=@b
         Bubble focus changed eligible=@b node_focused=@b input_session=@b overlay=@b
         Bubble editor action (?:set_text|set_selection) accepted=@b
+        Bubble input connection probe surrounding=(?:ok|none)
+        Bubble take finished inserted_any=@b copy_offered=@b gaps=@n raw_reason=[a-z_]{1,40} note=@b
         Bubble activity requested cause=(?:microphone_permission|speech_setup)
         Bubble IME dock sample keyboard=(?:bottom|clear|unknown) layout_changed=@b
         Bubble window placement failed \(@e\)
