@@ -58,6 +58,13 @@ internal class WaveFile(directory: File) {
         RandomAccessFile(file, "rw").use { it.write(header(data)) }
     }
 
+    /** Finalizes the receiver's chunk and returns the capture's next, unopened file. */
+    fun finishChunk(samples: Int): WaveFile {
+        close()
+        finish(samples)
+        return WaveFile(checkNotNull(file.parentFile))
+    }
+
     fun delete() {
         close()
         file.delete()
