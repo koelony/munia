@@ -1,6 +1,7 @@
 pub mod app_detector;
 pub mod ask_panel;
 pub mod audio;
+mod capsule_state;
 pub mod commands;
 pub mod copy_pill;
 mod copy_pill_hit_test;
@@ -1415,6 +1416,7 @@ pub fn run() {
             }
             restore_main_window(app);
         }))
+        .manage(capsule_state::CapsuleState::default())
         .setup(|app| {
             // Open devtools only when the "devtools" feature is explicitly enabled
             #[cfg(feature = "devtools")]
@@ -1849,6 +1851,9 @@ pub fn run() {
             copy_pill_hit_test::set_copy_pill_hit_rect,
             overlay_window::set_overlay_visible,
             overlay_window::set_capsule_error_visible,
+            capsule_state::get_capsule_snapshot,
+            capsule_state::report_capsule_show_failure,
+            capsule_state::dismiss_snapshot_error,
             ask_panel::copy_ask_text,
             ask_panel::insert_ask_text,
             commands::audio::list_input_devices,
