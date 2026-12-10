@@ -5,6 +5,7 @@ import android.app.Activity
 import android.os.Looper
 import java.time.Duration
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -16,6 +17,17 @@ import org.robolectric.util.ReflectionHelpers
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class BubbleGuideArtTest {
+    @Test fun dragHoldsPressureAfterRippleAndReboundsOnlyOnRelease() {
+        fun sample(t: Float) = GuidePress(t, .16f, .74f, 5000f)
+        assertEquals(1f, sample(.05f).scale, 0f)
+        assertTrue(sample(.18f).ripple in 0.1f..0.9f)
+        assertEquals(1f, sample(.73f).pressure, 0f)
+        assertEquals(.87f, sample(.73f).scale, .001f)
+        assertTrue(sample(.765f).scale > 1f)
+        assertEquals(0f, sample(.80f).pressure, 0f)
+        assertEquals(1f, sample(.80f).scale, .001f)
+    }
+
     @Test fun disabledAnimationsKeepEachVisiblePageOnItsStaticFrame() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup()
         fun setScale(scale: Float) = ReflectionHelpers.callStaticMethod<Void>(ValueAnimator::class.java,
@@ -23,8 +35,8 @@ class BubbleGuideArtTest {
         val previous = ValueAnimator.getDurationScale()
         try {
             setScale(0f)
-            for ((page, frame) in listOf(OnboardingStep.TALK to .43f, OnboardingStep.GESTURES to .51f,
-                OnboardingStep.MOVE to .76f, OnboardingStep.TROUBLE to .50f)) {
+            for ((page, frame) in listOf(OnboardingStep.TALK to .575f, OnboardingStep.GESTURES to .51f,
+                OnboardingStep.MOVE to .65f, OnboardingStep.TROUBLE to .623f)) {
                 val guide = BubbleGuideArt(activity.get(), page)
                 activity.get().setContentView(guide)
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))

@@ -316,17 +316,14 @@ internal class KeyboardGuideArt(context: Context) : View(context) {
         val x = from.x + (to.x - from.x) * k
         val y = from.y + (to.y - from.y) * k
 
-        // A ring opens at each tap.
-        for (tap in floatArrayOf(TAP_FIELD_AT, SWITCH_AT, DICTATE_AT + 0.06f)) {
-            val ring = span(t, tap, tap + 0.06f)
-            if (ring <= 0f || ring >= 1f) continue
-            stroke.color = colors.slate
-            stroke.strokeWidth = dp(1.5f)
-            stroke.alpha = ((1f - ring) * 220).toInt()
-            canvas.drawCircle(x, y, dp(6f) + dp(12f) * ring, stroke)
-            stroke.alpha = 255
+        val tap = when {
+            t >= DICTATE_AT + .06f -> DICTATE_AT + .06f
+            t >= SWITCH_AT -> SWITCH_AT
+            else -> TAP_FIELD_AT
         }
-        drawGuideFinger(canvas, x, y, dp(10f), colors.ink, fill, stroke)
+        val release = if (!animating && t >= DICTATE_AT + .06f) 1f else tap + .026f
+        val press = GuidePress(t, tap, release, CYCLE_MS.toFloat())
+        drawGuideFinger(canvas, x, y, dp(10f), colors, fill, stroke, press)
     }
 
     private class Stop(val at: Float, val x: Float, val y: Float)
@@ -343,17 +340,4 @@ internal class KeyboardGuideArt(context: Context) : View(context) {
         /** The frame shown without animations: Munia Keyboard up, Dictate tapped, text arriving. */
         const val STATIC_FRAME = 0.80f
     }
-}
-
-
-internal fun drawGuideFinger(canvas: Canvas, x: Float, y: Float, radius: Float, ink: Int, fill: Paint, stroke: Paint) {
-    fill.color = ink
-    fill.alpha = 70
-    canvas.drawCircle(x, y, radius, fill)
-    fill.alpha = 255
-    stroke.color = ink
-    stroke.strokeWidth = radius * .15f
-    stroke.alpha = 150
-    canvas.drawCircle(x, y, radius, stroke)
-    stroke.alpha = 255
 }

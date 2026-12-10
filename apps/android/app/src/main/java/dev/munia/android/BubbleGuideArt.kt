@@ -27,10 +27,10 @@ internal class BubbleGuideArt(context: Context, private val step: OnboardingStep
         else -> 6500L
     }
     private val staticFrame = when (step) {
-        OnboardingStep.TALK -> .43f
+        OnboardingStep.TALK -> .575f
         OnboardingStep.GESTURES -> .51f
-        OnboardingStep.MOVE -> .76f
-        OnboardingStep.TROUBLE -> .50f
+        OnboardingStep.MOVE -> .65f
+        OnboardingStep.TROUBLE -> .623f
         else -> error("No bubble guide for $step")
     }
     internal var progress = staticFrame
@@ -87,7 +87,9 @@ internal class BubbleGuideArt(context: Context, private val step: OnboardingStep
 
     // Coordinates in the illustration's 200 × 180 drawing space, independent of device density.
     private data class Scene(
-        val bubble: BubbleDrawingFrame = BubbleDrawingFrame(),
+        val bubble: BubbleDrawingFrame,
+        val press: GuidePress,
+        val contactX: Float = DOCK_X, val contactY: Float = DOCK_Y,
         val x: Float = DOCK_X, val y: Float = DOCK_Y,
         val fingerX: Float = REST_X, val fingerY: Float = REST_Y,
         val typed: Float = 0f, val sheet: Float = 0f, val card: Float = 0f,
@@ -116,7 +118,8 @@ internal class BubbleGuideArt(context: Context, private val step: OnboardingStep
         painter.draw(canvas, scene.bubble)
         canvas.restore()
         if (scene.card > 0f) drawCard(canvas, scene.card)
-        drawGuideFinger(canvas, scene.fingerX, scene.fingerY, 8f, colors.ink, fill, stroke)
+        drawGuideFinger(canvas, scene.fingerX, scene.fingerY, 8f, colors, fill, stroke,
+            scene.press, scene.contactX, scene.contactY)
         if (alpha < 1f) canvas.restore()
         canvas.restore()
     }
@@ -134,7 +137,9 @@ internal class BubbleGuideArt(context: Context, private val step: OnboardingStep
         val phase = if (pose == BubblePose.WORKING) (t - .58f) * cycle / 71400f
             else ((t - .74f) * cycle / 620f).coerceIn(0f, 1f)
         return Scene(BubbleDrawingFrame(pose = pose, scale = 1f - .07f * press,
-            phase = phase, level = pulse(t)), fingerX = mix(REST_X, DOCK_X, touch),
+            phase = phase, level = pulse(t)),
+            press = if (t < .56f) press(t, .15f, .19f) else press(t, .56f, .59f),
+            fingerX = mix(REST_X, DOCK_X, touch),
             fingerY = mix(REST_Y, DOCK_Y, touch), typed = ease(t, .75f, .91f))
     }
 
@@ -157,7 +162,8 @@ internal class BubbleGuideArt(context: Context, private val step: OnboardingStep
             picked = action.takeIf { local in 0.42f..0.64f },
             pose = if (recording) BubblePose.RECORDING else BubblePose.IDLE,
             mode = if (part == 1) VoiceMode.TRANSLATE else VoiceMode.DICTATE, level = pulse(t),
-        ), fingerX = mix(REST_X, DOCK_X + dx * BUBBLE_SCALE, reach),
+        ), press = GuidePress(local, .19f, .60f, cycle / 3f),
+            fingerX = mix(REST_X, DOCK_X + dx * BUBBLE_SCALE, reach),
             fingerY = mix(REST_Y, DOCK_Y + dy * BUBBLE_SCALE, reach),
             sheet = if (part == 2) beat(local, .61f, .73f, .83f, .96f) else 0f)
     }
@@ -168,8 +174,8 @@ internal class BubbleGuideArt(context: Context, private val step: OnboardingStep
         val x = mix(DOCK_X, 51f, ease(t, .48f, .73f))
         val y = mix(DOCK_Y, 57f, ease(t, .32f, .47f))
         return Scene(BubbleDrawingFrame(scale = 1f + .14f * lift,
-            edge = if (t >= .72f) BubbleEdge.LEFT else BubbleEdge.RIGHT), x, y,
-            mix(REST_X, x, reach), mix(REST_Y, y, reach))
+            edge = if (t >= .72f) BubbleEdge.LEFT else BubbleEdge.RIGHT), press(t, .16f, .74f), x = x, y = y,
+            fingerX = mix(REST_X, x, reach), fingerY = mix(REST_Y, y, reach))
     }
 
     private fun trouble(t: Float): Scene {
@@ -186,6 +192,13 @@ internal class BubbleGuideArt(context: Context, private val step: OnboardingStep
         return Scene(BubbleDrawingFrame(pose = pose, connectionAlert = t >= .62f, level = pulse(t),
             reveal = drag, idleHints = false, offsetY = 26f * drag,
             picked = BubbleAction.CANCEL.takeIf { t in 0.20f..0.25f }, direction = BubbleGestureOutcome.DOWN),
+            press = when {
+                t >= .83f -> press(t, .83f, .85f)
+                t >= .61f -> press(t, .61f, .64f)
+                else -> press(t, .13f, .25f)
+            },
+            contactX = if (t in 0.61f..0.82f) 84f else DOCK_X,
+            contactY = if (t in 0.61f..0.82f) 123f else DOCK_Y,
             fingerX = mix(mix(REST_X, DOCK_X, swipe + reopen), 84f, dismiss),
             fingerY = mix(mix(REST_Y, DOCK_Y + 26f * drag * BUBBLE_SCALE, swipe + reopen), 123f, dismiss),
             card = card)
@@ -253,6 +266,8 @@ internal class BubbleGuideArt(context: Context, private val step: OnboardingStep
         val fraction = ((t - start) / (end - start)).coerceIn(0f, 1f)
         return ((1.0 - cos(PI * fraction)) / 2.0).toFloat()
     }
+
+    private fun press(t: Float, down: Float, up: Float) = GuidePress(t, down, up, cycle.toFloat())
 
     private fun beat(t: Float, start: Float, arrive: Float, leave: Float, end: Float) =
         ease(t, start, arrive) - ease(t, leave, end)

@@ -35,6 +35,7 @@ internal class Brand private constructor(night: Boolean) {
     val ink = shade("#2A2926", "#E6E2DA", night)
     val soft = shade("#625F59", "#A19D95", night)
     val slate = shade("#3B5B78", "#93ABC1", night)
+    val slateDeep = shade("#2B455D", "#B3C7D9", night)
     val onSlate = shade("#FFFFFF", "#1E1E1D", night)
     val red = Color.parseColor("#D0201A")
     val redDeep = Color.parseColor("#B01B16")
