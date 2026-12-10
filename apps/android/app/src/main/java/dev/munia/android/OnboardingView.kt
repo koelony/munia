@@ -338,7 +338,7 @@ internal class OnboardingView(
             )
         }
         parent.addView(ui.brandCard().apply {
-            addView(bubbleIllustration(), LinearLayout.LayoutParams(-1, ui.dp(if (step == OnboardingStep.TROUBLE) 90 else 118)))
+            addView(BubbleGuideArt(ui, step), LinearLayout.LayoutParams(-1, ui.dp(180)))
             rows.forEachIndexed { index, item ->
                 if (index != 0) deviceRowDivider()
                 addView(ui.row().apply {
@@ -367,41 +367,6 @@ internal class OnboardingView(
         })
     }
 
-    private fun bubbleIllustration() = FrameLayout(ui).apply {
-        val art = FloatingBubbleArtwork(ui, screenCoordinates = false) { false }
-        addView(art, FrameLayout.LayoutParams(-1, -1))
-        art.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
-            paintBubble(art, view.width, view.height, BUBBLE_SIZE_DEFAULT_DP, BubbleEdge.RIGHT, step)
-        }
-        val trace = when (step) {
-            OnboardingStep.TALK -> "●"
-            OnboardingStep.MOVE -> "⟷"
-            else -> null
-        }
-        if (trace != null) {
-            addView(ui.label(trace, 22f, colors.slate).apply { inaccessibleDecoration() },
-                FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM))
-        }
-    }
-
-    private fun paintBubble(art: FloatingBubbleArtwork, width: Int, height: Int, size: Int,
-        side: BubbleEdge, guide: OnboardingStep?) {
-        val edgeSize = ui.dp(size / 2) + ui.dp(9)
-        val x = when (guide) {
-            OnboardingStep.GESTURES -> width * .70f
-            null -> if (side == BubbleEdge.LEFT) edgeSize.toFloat() else (width - edgeSize).toFloat()
-            else -> width / 2f
-        }
-        art.showAt(x, height / 2f, size, side, tucked = false, immediate = true)
-        art.stage(BubblePose.IDLE, VoiceMode.DICTATE, connectionAlert = guide == OnboardingStep.TROUBLE)
-        if (guide == OnboardingStep.TALK) art.pressed()
-        if (guide == OnboardingStep.MOVE) art.lift()
-        if (guide == OnboardingStep.GESTURES) {
-            art.gesture(BubbleOffset(0f, 0f), true, true, BubbleAction.SETTINGS, BubbleGestureOutcome.LEFT,
-                includeVertical = false)
-        }
-    }
-
     private fun bubbleSettings(parent: LinearLayout) {
         var size = state.bubbleSize
         var side = state.bubbleSide
@@ -414,8 +379,15 @@ internal class OnboardingView(
         fun edgeLayout() = FrameLayout.LayoutParams(ui.dp(1), -1,
             if (side == BubbleEdge.LEFT) Gravity.START else Gravity.END)
 
+        fun paintBubble() {
+            val inset = ui.dp(size / 2) + ui.dp(9)
+            val x = if (side == BubbleEdge.LEFT) inset else art.width - inset
+            art.showAt(x.toFloat(), art.height / 2f, size, side, tucked = false, immediate = true)
+            art.stage(BubblePose.IDLE, VoiceMode.DICTATE)
+        }
+
         fun update() {
-            paintBubble(art, art.width, art.height, size, side, null)
+            paintBubble()
             bubbleStyle(side, size, mode)
         }
         parent.addView(FrameLayout(ui).apply {
@@ -423,8 +395,8 @@ internal class OnboardingView(
             setBackgroundColor(colors.paper)
             addView(edge, edgeLayout())
             addView(art, FrameLayout.LayoutParams(-1, -1))
-            art.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
-                paintBubble(art, view.width, view.height, size, side, null)
+            art.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                paintBubble()
             }
         }, LinearLayout.LayoutParams(-1, ui.dp(90)))
         parent.gap(18)

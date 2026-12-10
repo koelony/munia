@@ -146,6 +146,7 @@ android {
     }
 
     buildFeatures { buildConfig = true }
+    testOptions.unitTests.isIncludeAndroidResources = true
 
     listOf("debug", "release").forEach { variant ->
         val hooks = if (variant == "debug" && diagnosticsLog) "diagnosticsLog" else "standard"
