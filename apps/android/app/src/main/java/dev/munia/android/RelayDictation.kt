@@ -10,10 +10,13 @@ import android.os.SystemClock
  * text once all of its chunks are resolved; failures become named gaps rather than losing text.
  */
 internal class RelayDictation(
-    private val context: Context,
-    private val device: RelayDevice,
+    context: Context,
+    device: RelayDevice,
     private val listener: Listener,
-    private val route: DictationRoute? = null,
+    route: DictationRoute? = null,
+    private val upload: (CapturedChunk, (RelayEvent) -> Unit) -> (() -> Unit) = { piece, onEvent ->
+        RelayClient.transcribe(context, device, piece.file, keepFile = true, route = route, onEvent = onEvent)
+    },
 ) {
     interface Listener {
         /** Chunks resolved and still pending across all sessions, for a progress line. */
@@ -38,6 +41,7 @@ internal class RelayDictation(
     private var cancelled = false
     private data class Pending(val piece: CapturedChunk, val session: Session)
     private val waiting = ArrayDeque<Pending>()
+    private var cancelUpload: (() -> Unit)? = null
     private var uploading = false
 
     private val current get() = sessions.last()
@@ -80,6 +84,8 @@ internal class RelayDictation(
     /** Stops listening: unsent chunks are deleted and late results are ignored. */
     fun cancel() {
         cancelled = true
+        cancelUpload?.invoke()
+        cancelUpload = null
         waiting.forEach { deleteChunk(it.piece) }
         waiting.clear()
     }
@@ -96,8 +102,8 @@ internal class RelayDictation(
         val rejection = relayRejection((piece.endMs - piece.startMs).toInt(), 0)
         if (rejection != null) return resolve(piece, session, null, rejection)
         val started = SystemClock.elapsedRealtime()
-        RelayClient.transcribe(context, device, piece.file, keepFile = true, route = route) { event ->
-            if (cancelled) return@transcribe
+        cancelUpload = upload(piece) { event ->
+            if (cancelled) return@upload
             val took = SystemClock.elapsedRealtime() - started
             when (event) {
                 RelayEvent.WaitingForConnection, RelayEvent.Reconnecting -> listener.connectionPending(true)
@@ -119,6 +125,7 @@ internal class RelayDictation(
     private fun resolve(
         piece: CapturedChunk, session: Session, text: String?, failure: RelayFailure?, expireQueue: Boolean = false,
     ) {
+        cancelUpload = null
         waiting.removeFirst()
         uploading = false
         listener.connectionPending(false)

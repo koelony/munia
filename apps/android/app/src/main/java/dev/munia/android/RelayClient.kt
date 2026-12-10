@@ -83,7 +83,7 @@ internal object RelayClient {
         run(context, device, null, payload = payload, retry = false, polish = attempt, onEvent = onEvent)
 
     private fun run(context: Context, device: RelayDevice, wave: File?, keepFile: Boolean = false, payload: ByteArray? = null, retry: Boolean = true,
-        polish: PolishAttempt? = null, route: DictationRoute? = null, onEvent: (RelayEvent) -> Unit) {
+        polish: PolishAttempt? = null, route: DictationRoute? = null, onEvent: (RelayEvent) -> Unit): () -> Unit {
         val app = context.applicationContext
         val cloud = BuildConfig.DEBUG && device.locator.startsWith("https://")
         val executor = when {
@@ -228,6 +228,7 @@ internal object RelayClient {
                 result.finish(RelayEvent.Failed(RelayFailure.of(error)))
             }
         }
+        return result::cancel
     }
 
     private fun post(onEvent: (RelayEvent) -> Unit, event: RelayEvent) {
@@ -275,6 +276,13 @@ private class RelayJobResult(private val main: Handler, private val onEvent: (Re
 
     val ended get() = deadline.ended
     val expired get() = deadline.expired
+
+    fun cancel() {
+        deadline.finish()
+        main.removeCallbacks(connectionTimeout)
+        main.removeCallbacks(requestTimeout)
+        main.removeCallbacks(waitingNotice)
+    }
 
     fun awaitConnection() {
         main.postDelayed(waitingNotice, 150)
