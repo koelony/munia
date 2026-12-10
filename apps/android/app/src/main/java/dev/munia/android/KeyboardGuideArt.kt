@@ -326,15 +326,7 @@ internal class KeyboardGuideArt(context: Context) : View(context) {
             canvas.drawCircle(x, y, dp(6f) + dp(12f) * ring, stroke)
             stroke.alpha = 255
         }
-        fill.color = colors.ink
-        fill.alpha = 70
-        canvas.drawCircle(x, y, dp(10f), fill)
-        fill.alpha = 255
-        stroke.color = colors.ink
-        stroke.strokeWidth = dp(1.5f)
-        stroke.alpha = 150
-        canvas.drawCircle(x, y, dp(10f), stroke)
-        stroke.alpha = 255
+        drawGuideFinger(canvas, x, y, dp(10f), colors.ink, fill, stroke)
     }
 
     private class Stop(val at: Float, val x: Float, val y: Float)
@@ -351,4 +343,17 @@ internal class KeyboardGuideArt(context: Context) : View(context) {
         /** The frame shown without animations: Munia Keyboard up, Dictate tapped, text arriving. */
         const val STATIC_FRAME = 0.80f
     }
+}
+
+
+internal fun drawGuideFinger(canvas: Canvas, x: Float, y: Float, radius: Float, ink: Int, fill: Paint, stroke: Paint) {
+    fill.color = ink
+    fill.alpha = 70
+    canvas.drawCircle(x, y, radius, fill)
+    fill.alpha = 255
+    stroke.color = ink
+    stroke.strokeWidth = radius * .15f
+    stroke.alpha = 150
+    canvas.drawCircle(x, y, radius, stroke)
+    stroke.alpha = 255
 }
