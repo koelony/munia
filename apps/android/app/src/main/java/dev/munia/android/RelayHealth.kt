@@ -227,6 +227,7 @@ internal object RelayHealth {
         if (app != null) return
         val current = context.applicationContext
         app = current
+        CloudInput.start(current)
         metadata.execute {
             current.getSharedPreferences("speech_setup", Context.MODE_PRIVATE)
                 .registerOnSharedPreferenceChangeListener(preferences)
