@@ -1,6 +1,7 @@
 pub mod app_detector;
 pub mod ask_panel;
 pub mod audio;
+mod capsule_diagnostics;
 mod capsule_state;
 pub mod commands;
 pub mod copy_pill;
@@ -1394,7 +1395,12 @@ pub fn run() {
         }
     }
 
-    tauri::Builder::default()
+    capsule_diagnostics::start();
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder =
+        builder.on_web_content_process_terminate(capsule_diagnostics::webcontent_terminated);
+    builder
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_clipboard_manager::init())
         // Register the login item under the current app name.
@@ -1853,6 +1859,7 @@ pub fn run() {
             overlay_window::set_capsule_error_visible,
             capsule_state::get_capsule_snapshot,
             capsule_state::report_capsule_show_failure,
+            capsule_diagnostics::report_capsule_visibility,
             capsule_state::dismiss_snapshot_error,
             ask_panel::copy_ask_text,
             ask_panel::insert_ask_text,

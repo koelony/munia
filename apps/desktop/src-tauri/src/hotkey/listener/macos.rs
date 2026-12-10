@@ -266,6 +266,7 @@ mod event_tap {
             user_info: *mut c_void,
         ) -> CfMachPortRef;
         fn CGEventTapEnable(tap: CfMachPortRef, enable: bool);
+        fn CGEventTapIsEnabled(tap: CfMachPortRef) -> bool;
         fn CGEventGetIntegerValueField(event: CgEventRef, field: CgEventField) -> i64;
         fn CGEventGetFlags(event: CgEventRef) -> CgEventFlags;
     }
@@ -516,6 +517,7 @@ mod event_tap {
 
         let kind = match event_type {
             TAP_DISABLED_BY_TIMEOUT | TAP_DISABLED_BY_USER_INPUT => {
+                let mut enabled = false;
                 if let Some(tap) = context
                     .handles
                     .tap
@@ -523,8 +525,17 @@ mod event_tap {
                     .unwrap_or_else(|e| e.into_inner())
                     .as_ref()
                 {
-                    unsafe { CGEventTapEnable(*tap, true) };
+                    unsafe {
+                        CGEventTapEnable(*tap, true);
+                        enabled = CGEventTapIsEnabled(*tap);
+                    }
                 }
+                crate::capsule_diagnostics::key_event(
+                    crate::capsule_diagnostics::KeyDiagnostic::TapReset {
+                        timeout: event_type == TAP_DISABLED_BY_TIMEOUT,
+                        enabled,
+                    },
+                );
                 let output = context
                     .logic
                     .lock()

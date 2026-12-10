@@ -43,7 +43,7 @@ fn contains_cursor(
 }
 
 #[cfg(not(target_os = "windows"))]
-fn cursor_inside(window: &WebviewWindow, rect: [f64; 4]) -> Option<bool> {
+fn cursor_hit(window: &WebviewWindow, rect: [f64; 4]) -> Option<(bool, f64, f64)> {
     let origin = window.outer_position().ok()?;
     let cursor = window.cursor_position().ok()?;
     let window_scale = window.scale_factor().ok()?;
@@ -52,12 +52,10 @@ fn cursor_inside(window: &WebviewWindow, rect: [f64; 4]) -> Option<bool> {
     let cursor_scale = window.primary_monitor().ok()??.scale_factor();
     #[cfg(not(target_os = "macos"))]
     let cursor_scale = window_scale;
-    Some(contains_cursor(
-        rect,
-        origin,
-        window_scale,
-        cursor,
+    Some((
+        contains_cursor(rect, origin, window_scale, cursor, cursor_scale),
         cursor_scale,
+        window_scale,
     ))
 }
 
@@ -89,23 +87,44 @@ fn track_cursor(window: WebviewWindow, rect: Option<[f64; 4]>) {
     std::thread::spawn(move || {
         let shared = window.state::<CopyPillHitTest>();
         let mut passing = false;
+        let mut last_observation = None;
         loop {
             let rect = {
                 let mut state = shared.0.lock().unwrap_or_else(|error| error.into_inner());
                 if state
                     .finish_if_dismissed(passing, || window.set_ignore_cursor_events(false).is_ok())
                 {
+                    if passing {
+                        tracing::info!(target: crate::capsule_diagnostics::LOG_TARGET, ignore_mouse = false, "Capsule review released mouse");
+                    }
                     break;
                 }
                 state.rect
             };
-            if let Some(inside) = rect.and_then(|rect| cursor_inside(&window, rect)) {
+            let hit = rect.and_then(|rect| cursor_hit(&window, rect));
+            if let Some((inside, _, _)) = hit {
                 if inside == passing && window.set_ignore_cursor_events(!inside).is_ok() {
                     if !inside {
                         crate::overlay_window::clear_web_hover(&window);
                     }
                     passing = !inside;
                 }
+            }
+            let observation = (hit, passing);
+            if last_observation != Some(observation) {
+                let (inside, cursor_scale, window_scale) = match hit {
+                    Some((inside, cursor, window)) => (Some(inside), Some(cursor), Some(window)),
+                    None => (None, None, None),
+                };
+                tracing::info!(target: crate::capsule_diagnostics::LOG_TARGET,
+                    at_ms = crate::capsule_diagnostics::elapsed_ms(),
+                    ?inside,
+                    ?cursor_scale,
+                    ?window_scale,
+                    ignore_mouse = passing,
+                    "Capsule review hit test"
+                );
+                last_observation = Some(observation);
             }
             std::thread::sleep(Duration::from_millis(16));
         }

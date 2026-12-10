@@ -12,6 +12,8 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     revision: u64,
+    #[serde(skip)]
+    run_generation: u64,
     state: PipelineState,
     voice_mode: Option<crate::voice_intent::VoiceMode>,
     review_revision: u64,
@@ -26,6 +28,7 @@ impl Default for Snapshot {
     fn default() -> Self {
         Self {
             revision: 0,
+            run_generation: 0,
             state: PipelineState::Idle,
             voice_mode: None,
             review_revision: 0,
@@ -45,6 +48,21 @@ impl Snapshot {
     }
 
     fn set_state(&mut self, state: PipelineState) {
+        if self.state != state
+            && matches!(
+                state,
+                PipelineState::Preparing | PipelineState::AskRecording
+            )
+        {
+            self.run_generation += 1;
+        }
+        tracing::info!(target: crate::capsule_diagnostics::LOG_TARGET,
+            at_ms = crate::capsule_diagnostics::elapsed_ms(),
+            revision = self.revision,
+            run = self.run_generation,
+            ?state,
+            "Capsule run state"
+        );
         self.state = state;
         if state == PipelineState::Idle {
             self.voice_mode = None;
@@ -131,6 +149,13 @@ pub(crate) fn publish_review(app: &AppHandle, offer: Option<CopyOffer>) -> tauri
     update(app, |s| {
         s.review.clone_from(&offer);
         s.review_revision = s.revision;
+        tracing::info!(target: crate::capsule_diagnostics::LOG_TARGET,
+            at_ms = crate::capsule_diagnostics::elapsed_ms(),
+            revision = s.revision,
+            run = s.run_generation,
+            open = s.review.is_some(),
+            "Capsule review"
+        );
     });
     match offer {
         Some(offer) => app.emit_to("capsule", "translation:selection_preview", offer),
@@ -163,19 +188,41 @@ pub fn dismiss_snapshot_error(window: WebviewWindow, revision: u64) {
 }
 
 #[tauri::command]
-pub fn get_capsule_snapshot(window: WebviewWindow, known: Option<u64>) -> Option<Snapshot> {
+pub fn get_capsule_snapshot(
+    window: WebviewWindow,
+    known: Option<u64>,
+    page: Option<bool>,
+) -> Option<Snapshot> {
     if window.label() != "capsule" {
         return None;
     }
     let state = window.state::<CapsuleState>();
     let mut snapshot = state.0.lock().unwrap_or_else(|e| e.into_inner());
+    static LAST_ACK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u64::MAX);
+    if let Some(reload) = page {
+        tracing::info!(target: crate::capsule_diagnostics::LOG_TARGET,
+            at_ms = crate::capsule_diagnostics::elapsed_ms(),
+            reload,
+            revision = snapshot.revision,
+            "Capsule page ready"
+        );
+    }
+    if let Some(ack) = known {
+        if LAST_ACK.swap(ack, std::sync::atomic::Ordering::Relaxed) != ack {
+            tracing::info!(target: crate::capsule_diagnostics::LOG_TARGET,
+                at_ms = crate::capsule_diagnostics::elapsed_ms(),
+                ack,
+                "Capsule snapshot acknowledged"
+            );
+        }
+    }
     snapshot.since(known, Instant::now())
 }
 
 #[tauri::command]
 pub fn report_capsule_show_failure(window: WebviewWindow) {
     if window.label() == "capsule" {
-        tracing::warn!("Capsule show failed; retrying while requested");
+        tracing::warn!(target: crate::capsule_diagnostics::LOG_TARGET, "Capsule show failed; retrying while requested");
     }
 }
 

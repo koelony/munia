@@ -35,7 +35,10 @@ it('recovers after registration, ignores an older read and repairs a missed dism
   const apply = vi.fn()
   const stop = syncCapsuleSnapshot(apply)
   await vi.advanceTimersByTimeAsync(0)
-  expect(invoke).toHaveBeenCalledWith('get_capsule_snapshot', { known: null })
+  expect(invoke).toHaveBeenCalledWith(
+    'get_capsule_snapshot',
+    expect.objectContaining({ known: null }),
+  )
   const push = vi.mocked(listen).mock.calls[0][1]
   const reviewing: CapsuleSnapshot = {
     ...recording,
@@ -52,7 +55,10 @@ it('recovers after registration, ignores an older read and repairs a missed dism
   const dismissed = { ...reviewing, revision: 4, reviewRevision: 4, review: null }
   vi.mocked(invoke).mockResolvedValueOnce(dismissed)
   await vi.advanceTimersByTimeAsync(3000)
-  expect(invoke).toHaveBeenLastCalledWith('get_capsule_snapshot', { known: 3 })
+  expect(invoke).toHaveBeenLastCalledWith(
+    'get_capsule_snapshot',
+    expect.objectContaining({ known: 3 }),
+  )
   expect(apply).toHaveBeenLastCalledWith(dismissed, reviewing)
   stop()
   expect(off).toHaveBeenCalledOnce()

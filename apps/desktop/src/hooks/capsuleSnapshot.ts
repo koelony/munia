@@ -13,6 +13,8 @@ export interface CapsuleSnapshot {
   error: PipelineErrorPayload | null
 }
 
+let reportedPage = false
+
 /** Register before reading. A delayed read must never undo a newer push. The
  * conditional read also repairs a lost final event while the page remains open. */
 export function syncCapsuleSnapshot(
@@ -37,8 +39,16 @@ export function syncCapsuleSnapshot(
       receive(
         await invoke<CapsuleSnapshot | null>('get_capsule_snapshot', {
           known: previous?.revision ?? null,
+          page: reportedPage
+            ? null
+            : (
+                performance.getEntriesByType?.('navigation')[0] as
+                  | PerformanceNavigationTiming
+                  | undefined
+              )?.type === 'reload',
         }),
       )
+      reportedPage = true
     } catch {
       // The next read retries an unavailable bridge.
     } finally {
