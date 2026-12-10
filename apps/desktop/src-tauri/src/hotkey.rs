@@ -1303,7 +1303,9 @@ fn current_escape_action(handle: &tauri::AppHandle) -> EscapeAction {
 /// The Escape gate for the native key listener: true when Escape is Munia's (it is then
 /// swallowed). Runs on the listener thread for each Escape press, so it only reads state.
 pub fn escape_gate(handle: &tauri::AppHandle) -> bool {
-    current_escape_action(handle) != EscapeAction::PassThrough
+    let action = current_escape_action(handle);
+    crate::capsule_diagnostics::key_event(crate::capsule_diagnostics::KeyDiagnostic::Gate(action));
+    action != EscapeAction::PassThrough
 }
 
 /// Escape was pressed while it is Munia's: cancel the run exactly like the pill's cancel
@@ -1311,27 +1313,37 @@ pub fn escape_gate(handle: &tauri::AppHandle) -> bool {
 /// pill or the Ask panel. Runs off the listener thread, because stopping audio capture may take
 /// a moment.
 fn cancel_active_run(handle: tauri::AppHandle) {
-    tauri::async_runtime::spawn_blocking(move || match current_escape_action(&handle) {
-        EscapeAction::CancelAsk => {
-            tracing::info!("Escape: cancelling Ask");
-            commands::ask::cancel_ask_run(&handle);
+    tauri::async_runtime::spawn_blocking(move || {
+        let action = current_escape_action(&handle);
+        tracing::info!(target: crate::capsule_diagnostics::LOG_TARGET,
+            at_ms = crate::capsule_diagnostics::elapsed_ms(),
+            ?action,
+            "Capsule Escape dispatch"
+        );
+        match action {
+            EscapeAction::CancelAsk => {
+                tracing::info!("Escape: cancelling Ask");
+                commands::ask::cancel_ask_run(&handle);
+            }
+            EscapeAction::AbortRun => {
+                tracing::info!("Escape: cancelling the current run");
+                handle.state::<pipeline::PipelineHandle>().abort();
+            }
+            EscapeAction::CloseCopyPill => {
+                tracing::info!("Escape: closing the Copy pill");
+                handle
+                    .state::<pipeline::PipelineHandle>()
+                    .dismiss_copy_offer();
+            }
+            EscapeAction::CloseAskPanel => {
+                tracing::info!("Escape: closing the Ask panel");
+                crate::ask_panel::close(&handle);
+            }
+            EscapeAction::CloseCapsuleError => {
+                crate::overlay_window::dismiss_capsule_error(&handle)
+            }
+            EscapeAction::PassThrough => {}
         }
-        EscapeAction::AbortRun => {
-            tracing::info!("Escape: cancelling the current run");
-            handle.state::<pipeline::PipelineHandle>().abort();
-        }
-        EscapeAction::CloseCopyPill => {
-            tracing::info!("Escape: closing the Copy pill");
-            handle
-                .state::<pipeline::PipelineHandle>()
-                .dismiss_copy_offer();
-        }
-        EscapeAction::CloseAskPanel => {
-            tracing::info!("Escape: closing the Ask panel");
-            crate::ask_panel::close(&handle);
-        }
-        EscapeAction::CloseCapsuleError => crate::overlay_window::dismiss_capsule_error(&handle),
-        EscapeAction::PassThrough => {}
     });
 }
 

@@ -8,7 +8,12 @@ import {
 } from '../stores/appStore'
 import { NAME_MAX_WIDTH, useTranslatePill } from '../components/Capsule/translatePill'
 import { WAVEFORM_BARS } from '../lib/waveform'
-import { reportCapsuleShowFailure, setCapsuleFrame, setOverlayVisible } from '../lib/tauri'
+import {
+  reportCapsuleVisibility,
+  reportCapsuleShowFailure,
+  setCapsuleFrame,
+  setOverlayVisible,
+} from '../lib/tauri'
 
 export interface CapsuleSize {
   width: number
@@ -706,6 +711,7 @@ export function useCapsuleResize(
           await win.hide().catch(() => {})
         }
         visible.current = false
+        void reportCapsuleVisibility(false).catch(() => {})
         await applySize(windowWidth, windowHeight)
         return
       }
@@ -732,11 +738,13 @@ export function useCapsuleResize(
         try {
           await showCapsuleWindow(win, onWindows)
           visible.current = true
+          void reportCapsuleVisibility(true).catch(() => {})
           break
         } catch {
           visible.current = false
           if (!reportedFailure) {
             reportedFailure = true
+            void reportCapsuleVisibility(true).catch(() => {})
             void reportCapsuleShowFailure().catch(() => {})
           }
           if (!(await pause(1000))) return
@@ -817,6 +825,7 @@ export function useCapsuleResize(
       await getCurrentWindow()
         .setPosition(new LogicalPosition(origin.x, origin.y))
         .catch(() => {})
+      void reportCapsuleVisibility(true).catch(() => {})
       if (fade) {
         await fadeTo(element, 1)
         element.style.transition = ''
