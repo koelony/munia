@@ -52,6 +52,16 @@ class WaveFileTest {
         assertEquals(19_200_036, header.getInt(4))
     }
 
+    @Test fun stoppingBeforeTheNextChunkOpensKeepsTheDeliveredWave() {
+        val delivered = WaveFile(folder.root)
+        delivered.open()
+        delivered.append(shortArrayOf(1, 2), 2)
+        val next = delivered.finishChunk(2)
+        next.delete()
+        assertEquals(WAVE_HEADER_BYTES + 4L, delivered.file.length())
+        assertArrayEquals(byteArrayOf(1, 0, 2, 0), delivered.file.readBytes().takeLast(4).toByteArray())
+    }
+
     @Test fun deleteRemovesTheTemporaryFile() {
         val wave = WaveFile(folder.root)
         wave.open()

@@ -164,7 +164,6 @@ internal class Capture(context: Context) {
         var count = 0
         var chunkSamples = 0
         var chunkIndex = 0
-        var storageShort = false
         var peak = 0
         var windowPeak = 0
         var windowSamples = 0
@@ -196,11 +195,8 @@ internal class Capture(context: Context) {
                     chunker.reset()
                     deliver(take, chunkIndex++, count - chunkSamples, chunkSamples, last = false)
                     chunkSamples = 0
-                    if (!chunkStorageOk()) {
-                        storageShort = true
-                        break
-                    }
-                    take.file = WaveFile(directory).also(WaveFile::open)
+                    if (!chunkStorageOk()) break
+                    take.file.open()
                 }
                 if (windowSamples >= LEVEL_WINDOW_SAMPLES) {
                     val level = windowPeak
@@ -217,7 +213,7 @@ internal class Capture(context: Context) {
         if (take.discarded) throw CancellationException()
         check(count > 0) { "No audio samples were captured." }
         if (chunked) {
-            if (chunkSamples > 0 && !storageShort) deliver(take, chunkIndex, count - chunkSamples, chunkSamples, last = true)
+            if (chunkSamples > 0) deliver(take, chunkIndex, count - chunkSamples, chunkSamples, last = true)
             else take.file.delete()
             return VoiceRecording(count, peak, reachedLimit, limitSeconds)
         }
@@ -228,12 +224,12 @@ internal class Capture(context: Context) {
     /** Finishes the current chunk file and hands it to the receiver, or deletes it if none. */
     private fun deliver(take: Take, index: Int, startSample: Int, samples: Int, last: Boolean) {
         val wave = take.file
-        wave.close()
-        wave.finish(samples)
+        take.file = wave.finishChunk(samples)
         val piece = CapturedChunk(index, wave.file, startSample * 1000L / SAMPLE_RATE,
             (startSample + samples) * 1000L / SAMPLE_RATE, last)
         main.post {
-            if (current === take && !take.discarded) take.onChunk?.invoke(piece) else piece.file.delete()
+            val receiver = take.onChunk
+            if (current === take && !take.discarded && receiver != null) receiver(piece) else piece.file.delete()
         }
     }
 
