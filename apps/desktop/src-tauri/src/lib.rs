@@ -556,6 +556,19 @@ mod tests {
     }
 
     #[test]
+    fn desktop_startup_creates_the_capsule_and_defers_ask_on_macos() {
+        let context = desktop_context();
+        let windows = &context.config().app.windows;
+        let creates = |label| windows.iter().find(|w| w.label == label).unwrap().create;
+        assert!(creates("capsule"));
+        assert!(creates("main"));
+        assert_eq!(
+            creates("ask"),
+            !cfg!(all(target_os = "macos", not(feature = "devtools")))
+        );
+    }
+
+    #[test]
     fn ask_window_config_uses_floating_note_chrome() {
         let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let tauri_config: serde_json::Value = serde_json::from_str(
@@ -1370,13 +1383,30 @@ fn init_logging() {
     }
 }
 
+fn desktop_context() -> tauri::Context<tauri::Wry> {
+    let mut context = tauri::generate_context!();
+    if cfg!(all(target_os = "macos", not(feature = "devtools"))) {
+        // The Ask page reads the pending native answer after installing its listeners.
+        if let Some(ask) = context
+            .config_mut()
+            .app
+            .windows
+            .iter_mut()
+            .find(|w| w.label == "ask")
+        {
+            ask.create = false;
+        }
+    }
+    context
+}
+
 pub fn run() {
     #[cfg(target_os = "linux")]
     let xinitthreads_status = linux_x11::init_xlib_threads();
 
     apply_linux_workarounds();
 
-    let context = tauri::generate_context!();
+    let context = desktop_context();
     init_logging();
 
     #[cfg(target_os = "linux")]
