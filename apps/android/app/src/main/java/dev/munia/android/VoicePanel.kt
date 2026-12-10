@@ -1,6 +1,8 @@
 package dev.munia.android
 
 import android.animation.LayoutTransition
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -27,8 +29,8 @@ internal class VoicePanel(
     private val capture: Capture,
     private val targetInHeader: Boolean = false,
     private val beforeStart: () -> Unit = {},
-    /** Inserts a Relay transcript into the focused field; returns false when no field took it. */
-    private val insert: ((String) -> Boolean)? = null,
+    /** Inserts a Relay transcript into the focused field and reports confirmation. */
+    private val insert: ((String, () -> Boolean, () -> Boolean, (Boolean) -> Unit) -> Unit)? = null,
     /** Opens the device pairing section in Settings. */
     private val openSetup: (() -> Unit)? = null,
     private val onSettingsActionChanged: (Boolean) -> Unit = {},
@@ -38,10 +40,15 @@ internal class VoicePanel(
     private val requestPermission: () -> Unit,
 ) {
     /** Increments whenever a take or Relay job is superseded, so stale results are ignored. */
-    private var job = 0
+    @Volatile private var job = 0
     private var sending = false
+    private var opening = false
+    private var waitingForConnection = false
+    private var resultCanRetry = false
+    private var copyText: String? = null
     private var dictation: RelayDictation? = null
-    private var polish: PolishAttempt? = null
+    private var sections: DictationSections? = null
+    private val polishing get() = sections?.polishing == true
     private var connectionNotice: HealthNotice? = null
     private var mayShowConnection = true
     private var selectableResult = false
@@ -49,9 +56,7 @@ internal class VoicePanel(
         mayShowConnection = true
         if (connectionNotice != null) refreshConnectionNotice()
     }
-    private var finishPolish: ((String?, RawDictationReason?) -> Unit)? = null
     private val polishHandler = Handler(Looper.getMainLooper())
-    private val polishDeadline = Runnable { updatePolishDeadline() }
     private var sessionStartedAt = 0L
     private var hinted = false
     private var recordedMs = 0L
@@ -84,6 +89,16 @@ internal class VoicePanel(
         minimumHeight = context.dp(52)
         visibility = View.GONE
     }
+    private val retryAction = context.control(context.getString(R.string.relay_retry), Color.TRANSPARENT, colors.slate) {
+        if (resultCanRetry && copyText == null) idle()
+        RelayHealth.retry(context)
+    }.apply { visibility = View.GONE }
+    private val copyAction = context.control(context.getString(android.R.string.copy), Color.TRANSPARENT, colors.slate) {
+        copyText?.let {
+            context.getSystemService(ClipboardManager::class.java)
+                .setPrimaryClip(ClipData.newPlainText("Munia", it))
+        }
+    }.apply { visibility = View.GONE }
     private val meterRow = context.row().apply {
         if (targetInHeader) minimumHeight = context.dp(MIN_TOUCH_DP)
         addView(View(context).apply {
@@ -118,6 +133,8 @@ internal class VoicePanel(
         } else {
             addStatusLines()
             addView(useRawText, LinearLayout.LayoutParams(-2, -2))
+            addView(retryAction, LinearLayout.LayoutParams(-2, -2))
+            addView(copyAction, LinearLayout.LayoutParams(-2, -2))
             addView(meterRow, block())
             addView(targetControls, LinearLayout.LayoutParams(if (openLanguages == null) -2 else -1, -2).apply {
                 bottomMargin = context.dp(2)
@@ -142,8 +159,12 @@ internal class VoicePanel(
     private fun keyboardControls() = object : LinearLayout(context) {
         private val auxiliary = FrameLayout(context).apply {
             addView(meterRow, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL))
-            accessory?.let { addView(it, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL)) }
+            addView(context.row().apply {
+                accessory?.let { addView(it, LinearLayout.LayoutParams(0, -2, 1f)) }
+                addView(retryAction, LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(4) })
+            }, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL))
             addView(useRawText, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
+            addView(copyAction, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
         }
         private val actions = actionSlot()
 
@@ -180,7 +201,7 @@ internal class VoicePanel(
             }
         }
         settingsAction.visibility = if (openSettings) View.VISIBLE else View.GONE
-        accessory?.showControl(!openSettings)
+        accessory?.showControl(!openSettings && copyText == null)
         ready.visibility = if (openSettings) View.INVISIBLE else View.VISIBLE
         targetControls.visibility = when {
             !openSettings -> View.VISIBLE
@@ -191,7 +212,7 @@ internal class VoicePanel(
 
     private fun rawTextControl() =
         context.control(context.getString(R.string.relay_use_raw_text), Color.TRANSPARENT, colors.slate) {
-            finishPolish?.invoke(null, RawDictationReason.CANCELLED)
+            sections?.useRawText()
         }.apply {
             setPaddingRelative(0, paddingTop, paddingEnd, paddingBottom)
             visibility = View.GONE
@@ -267,24 +288,36 @@ internal class VoicePanel(
     }
 
     private fun startRecording(choice: VoiceMode) {
-        if (capture.active || sending || settingsAction.visibility == View.VISIBLE) return
-        val setup = SpeechSetup(context)
-        val relay = setup.relay
-        setupProblem(relay)?.let { (title, advice) ->
-            idle(title, advice, error = true, needsSetup = true)
-            return
-        }
-        if (relay == null) return
+        if (capture.active || sending || opening || settingsAction.visibility == View.VISIBLE) return
         if (!context.canRecord()) {
             pending = choice
             requestPermission()
             return
         }
+        val token = ++job
+        opening = true
+        RelayHealth.withSelection(context) { origin ->
+            if (token != job) return@withSelection
+            opening = false
+            val relay = origin.device
+            setupProblem(relay)?.let { (title, advice) ->
+                idle(title, advice, error = true, needsSetup = true)
+                return@withSelection
+            }
+            if (relay != null) startCapture(choice, token, relay, origin)
+        }
+    }
+
+    private fun startCapture(choice: VoiceMode, token: Int, relay: RelayDevice, origin: HealthTarget) {
         beforeStart()
         val selected = preferences.target
         val language = selected.title
         MuniaLog.i("$choice start: surface=${if (targetInHeader) "keyboard" else "app"} backend=RELAY chunked")
-        val token = ++job
+        waitingForConnection = false
+        resultCanRetry = false
+        copyText = null
+        copyAction.visibility = View.GONE
+        retryAction.visibility = View.GONE
         mayShowConnection = false
         polishHandler.removeCallbacks(showConnectionAfterResult)
         RelayHealth.voiceActive(this, true)
@@ -317,9 +350,8 @@ internal class VoicePanel(
         insertedAny = false
         recordedMs = 0
         val translation = if (choice == VoiceMode.TRANSLATE) TranslationTake(selected) else null
-        val origin = RelayHealth.origin(context, relay)
-        val route = if (translation == null) DictationRoute(context, relay) else null
-        val session = RelayDictation(context, relay, dictationListener(relay, token, dictating, translation, route, origin), route)
+        val route = DictationRoute(context, origin) { token == job }
+        val session = RelayDictation(context, relay, dictationListener(relay, token, dictating, translation, route), route)
         dictation = session
         capture.start(ChunkPolicy.MAX_RECORDING_SECONDS, Chunker(), { piece ->
             recordedMs = piece.endMs
@@ -330,7 +362,7 @@ internal class VoicePanel(
                 { take ->
                     MuniaLog.i("Take finished: ${take.milliseconds} ms in chunks, lowInput=${take.lowInput}")
                     sending = true
-                    if (polish == null) busy(context.getString(R.string.relay_finishing)) else showPolishing()
+                    if (!polishing) busy(speechProgress()) else showPolishing()
                     session.recordingEnded()
                 },
                 {
@@ -344,30 +376,32 @@ internal class VoicePanel(
         }
     }
 
-    private data class DictationSection(val text: String, val gaps: List<Pair<ChunkSpan, RelayFailure>>, val last: Boolean)
-
     /** Shows chunk progress and commits completed sections in recording order. */
     private fun dictationListener(
         device: RelayDevice,
         token: Int,
         dictating: String,
         translation: TranslationTake?,
-        route: DictationRoute?,
-        origin: HealthTarget,
+        route: DictationRoute,
     ) = object : RelayDictation.Listener {
-        private val sections = ArrayDeque<DictationSection>()
         private val gapsSoFar = mutableListOf<Pair<ChunkSpan, RelayFailure>>()
 
-        private fun sameRoute() = route?.isCurrent() == true
+        private val recovered = mutableListOf<String>()
+        private var polishFailed = false
+        private fun sameRoute() = route.isCurrent()
 
-        override fun reconnecting() {
-            if (token != job || polish != null) return
-            detail.text = "Reconnecting…"
-            detail.visibility = View.VISIBLE
+        override fun connectionPending(waiting: Boolean) {
+            if (token != job) return
+            waitingForConnection = waiting
+            if (polishing) return
+            if (capture.active) {
+                detail.text = if (waiting) speechProgress() else ""
+                detail.visibility = if (waiting) View.VISIBLE else View.GONE
+            } else if (sending) busy(speechProgress())
         }
 
         override fun progress(done: Int, pending: Int) {
-            if (token != job || polish != null) return
+            if (token != job || polishing || waitingForConnection) return
             val line = when {
                 pending > 0 -> context.resources.getQuantityString(R.plurals.relay_parts_pending, pending, pending)
                 done > 0 -> context.resources.getQuantityString(R.plurals.relay_parts_done, done, done)
@@ -392,73 +426,83 @@ internal class VoicePanel(
                 val failure = translation.failure
                 if (failure != null || source.isBlank()) {
                     sending = false
-                    idle(failure?.title(device) ?: "No speech recognised", failure?.advice(context, device)
-                        ?: "Nothing was transcribed.", error = failure != null)
+                    translationFailed(source, failure?.title(device) ?: "No speech recognised",
+                        failure?.advice(device.locator) ?: "Nothing was transcribed.", failure?.hostMayReturn == true)
                     return
                 }
                 busy("Translating to ${translation.target.title}…")
-                RelayClient.translate(context, device, source, translation.target) { event ->
+                RelayClient.translate(context, device, source, translation.target, route) { event ->
                     if (token != job) return@translate
                     when (event) {
-                        RelayEvent.Reconnecting -> busy("Reconnecting…")
+                        RelayEvent.Reconnecting, RelayEvent.WaitingForConnection ->
+                            busy(context.getString(R.string.relay_waiting_for_connection))
+                        RelayEvent.Sending -> busy("Translating to ${translation.target.title}…")
                         is RelayEvent.Transcript -> {
-                            sending = false
-                            if (event.text.isBlank()) idle("Translation failed", "The paired device returned no text.", error = true)
-                            else if (insert == null) idle("Translated", event.text, transcript = true)
-                            else if (insert.invoke(event.text)) idle("Inserted", "Translated to ${translation.target.title}.")
-                            else idle("Translated", "The text field closed, so nothing was inserted.")
+                            if (event.text.isBlank()) {
+                                sending = false
+                                translationFailed(source, "Translation failed", "The paired device returned no text.")
+                            } else if (insert == null) {
+                                sending = false
+                                idle("Translated", event.text, transcript = true)
+                            } else {
+                                tryInsert(event.text, token, ::sameRoute) { inserted ->
+                                    if (token != job) return@tryInsert
+                                    sending = false
+                                    if (inserted) idle("Inserted", "Translated to ${translation.target.title}.")
+                                    else idle("Text wasn’t inserted", event.text, error = true, transcript = true, copy = event.text)
+                                }
+                            }
                         }
                         is RelayEvent.Failed -> {
                             sending = false
-                            idle(event.failure.title(device), event.failure.advice(context, device), error = true)
+                            translationFailed(source, event.failure.title(device), event.failure.advice(device.locator), event.failure.hostMayReturn)
                         }
                         else -> Unit
                     }
                 }
                 return
             }
-            sections.addLast(DictationSection(text, gaps, last))
-            drainSections()
+            val pipeline = sections ?: DictationSections(
+                context, device, route.origin, ::sameRoute, ::showPolishing, ::hidePolishing, ::deliver,
+            ).also { sections = it }
+            pipeline.add(text, gaps, last)
         }
 
-        private fun drainSections() {
-            while (token == job && polish == null && sections.isNotEmpty()) {
-                val section = sections.removeFirst()
-                val raw = section.text
-                val rawReason = when {
-                    raw.isBlank() -> null
-                    section.gaps.isNotEmpty() -> RawDictationReason.TRANSCRIPTION_GAP
-                    !sameRoute() -> RawDictationReason.HOST_CHANGED
-                    else -> null
+        private val deliveries = ArrayDeque<Pair<DictationSection, DictationResult>>()
+        private var delivering = false
+
+        private fun deliver(section: DictationSection, result: DictationResult) {
+            deliveries.addLast(section to result)
+            deliverNext()
+        }
+
+        private fun deliverNext() {
+            if (delivering || token != job || deliveries.isEmpty()) return
+            val (section, result) = deliveries.removeFirst()
+            delivering = true
+            if (transcript.isEmpty() && result.text.isNotBlank() && insert != null) {
+                tryInsert(result.text, token, ::sameRoute) { inserted ->
+                    if (token != job) return@tryInsert
+                    finishDelivery(section, result, inserted)
+                    delivering = false
+                    deliverNext()
                 }
-                if (raw.isBlank() || rawReason != null) {
-                    deliver(section, DictationResult(raw, rawReason))
-                    continue
-                }
-                val payload = polishPayload(raw)
-                if (payload == null) {
-                    deliver(section, DictationResult(raw, RawDictationReason.TOO_LONG))
-                    continue
-                }
-                polishSection(device, raw, payload, ::sameRoute, origin) { result ->
-                    if (token != job) return@polishSection
-                    deliver(section, result)
-                    drainSections()
-                }
+            } else {
+                finishDelivery(section, result, false)
+                delivering = false
+                deliverNext()
             }
         }
 
-        private fun deliver(section: DictationSection, result: DictationResult) {
+        private fun finishDelivery(section: DictationSection, result: DictationResult, inserted: Boolean) {
             val text = result.text
             val gaps = section.gaps
             val last = section.last
-            val inserted = text.isNotBlank() && insert?.invoke(text) == true
+            if (text.isNotBlank()) recovered.add(text)
             if (inserted) insertedAny = true
             if (text.isNotBlank() && !inserted) transcript.add(text)
-            if (sameRoute() && gaps.any { it.second == RelayFailure.NOT_APPROVED }) {
-                remember(device, RelayCheck(RelayFailure.NOT_APPROVED, ""))
-            }
             gapsSoFar.addAll(gaps)
+            if (result.rawReason?.meansFailure == true) polishFailed = true
             showPolishNotice(result.rawReason, inserted)
             MuniaLog.i("Dictation commit: ${text.length} chars, gaps=${gaps.size}, last=$last, inserted=$inserted")
             val gapNote = (if (last) gapsSoFar else gaps).takeIf { it.isNotEmpty() }?.let { list ->
@@ -473,15 +517,19 @@ internal class VoicePanel(
             }
             sending = false
             dictation = null
+            sections = null
             val length = clock(((recordedMs + 500) / 1000).toInt())
             if (insert != null) {
                 when {
                     transcript.isNotEmpty() -> idle("Text wasn’t inserted · $length",
-                        listOfNotNull(gapNote, stitch(transcript)).joinToString("\n"), transcript = true)
+                        listOfNotNull(gapNote, stitch(transcript)).joinToString("\n"), error = true,
+                        transcript = true, copy = stitch(transcript))
                     !insertedAny && gapsSoFar.isNotEmpty() -> gapsSoFar.first().second.let {
-                        idle(it.title(), "${it.advice(context, device)} Nothing was inserted.", error = true)
+                        idle(it.title(), "${it.advice(device.locator)} Nothing was inserted.", error = true, retry = it.hostMayReturn)
                     }
-                    gapNote != null -> idle("Inserted with a gap · $length", gapNote, error = true)
+                    gapNote != null -> idle("Inserted with a gap · $length", gapNote, error = true, copy = stitch(recovered))
+                    insertedAny && polishFailed ->
+                        idle("Raw text inserted · $length", error = true, copy = stitch(recovered))
                     insertedAny -> idle("Inserted · $length")
                     else -> idle("No speech recognised · $length", "Nothing was inserted.")
                 }
@@ -489,7 +537,7 @@ internal class VoicePanel(
                 val all = stitch(transcript)
                 when {
                     all.isBlank() && gapsSoFar.isNotEmpty() -> gapsSoFar.first().second.let {
-                        idle(it.title(), it.advice(context, device), error = true)
+                        idle(it.title(), it.advice(device.locator), error = true, retry = it.hostMayReturn)
                     }
                     gapNote != null -> idle("Transcribed with a gap · $length", "$gapNote\n$all", error = true, transcript = true)
                     all.isNotBlank() -> idle("Transcribed · $length", all, transcript = true)
@@ -497,51 +545,6 @@ internal class VoicePanel(
                 }
             }
         }
-    }
-
-    private fun polishSection(
-        device: RelayDevice,
-        raw: String,
-        request: PolishRequest,
-        sameRoute: () -> Boolean,
-        origin: HealthTarget,
-        deliver: (DictationResult) -> Unit,
-    ) {
-        val attempt = PolishAttempt(raw, request.timeoutMillis, SystemClock::elapsedRealtime, sameRoute)
-        polish = attempt
-        fun finish(answer: String?, reason: RawDictationReason?) {
-            val result = attempt.complete(answer, reason) ?: return
-            discardPolish()
-            deliver(result)
-        }
-        finishPolish = ::finish
-        showPolishing()
-        updatePolishDeadline()
-        RelayClient.polish(context, device, request.payload, attempt) { event ->
-            if (polish !== attempt) return@polish
-            when (event) {
-                RelayEvent.Sending -> updatePolishDeadline()
-                is RelayEvent.Transcript -> {
-                    val reply = readPolishResponse(event.text)
-                    if (reply.text != null && sameRoute()) RelayHealth.report(origin, null, ServiceHealthKind.POLISH)
-                    finish(reply.text, reply.failure)
-                }
-                is RelayEvent.Failed -> finish(null, when (event.failure) {
-                    RelayFailure.TIMEOUT -> RawDictationReason.TIMED_OUT
-                    RelayFailure.HOST_FAILED -> RawDictationReason.UPDATE_HOST
-                    RelayFailure.ACCOUNT_ACCESS, RelayFailure.ACCOUNT_SESSION -> RawDictationReason.HOST_CHANGED
-                    else -> RawDictationReason.POLISH_FAILED
-                })
-                else -> Unit
-            }
-        }
-    }
-
-    private fun updatePolishDeadline() {
-        val remaining = polish?.timeLeftMillis() ?: return
-        polishHandler.removeCallbacks(polishDeadline)
-        if (remaining > 0) polishHandler.postDelayed(polishDeadline, remaining)
-        else finishPolish?.invoke(null, RawDictationReason.TIMED_OUT)
     }
 
     private fun showPolishing() {
@@ -559,37 +562,35 @@ internal class VoicePanel(
     }
 
     private fun discardPolish() {
-        polish?.abandon()
-        polish = null
-        finishPolish = null
-        polishHandler.removeCallbacks(polishDeadline)
+        sections?.discard()
+        sections = null
+        hidePolishing()
+    }
+
+    private fun hidePolishing() {
         useRawText.visibility = View.GONE
         useRawWhileRecording?.visibility = View.GONE
     }
 
     private fun showPolishNotice(reason: RawDictationReason?, inserted: Boolean) {
         if (reason == null) return
-        val message = when (reason) {
-            RawDictationReason.POLISH_FAILED -> R.string.relay_raw_failed
-            RawDictationReason.TIMED_OUT -> R.string.relay_raw_timeout
-            RawDictationReason.TOO_LONG -> R.string.relay_raw_too_long
-            RawDictationReason.CANCELLED -> R.string.relay_raw_cancelled
-            RawDictationReason.HOST_CHANGED -> R.string.relay_raw_route_changed
-            RawDictationReason.TRANSCRIPTION_GAP -> R.string.relay_raw_gap
-            RawDictationReason.UPDATE_HOST -> R.string.relay_raw_update_host
-            RawDictationReason.NOT_CONFIGURED -> R.string.relay_raw_not_configured
-            RawDictationReason.HOST_BUSY -> R.string.relay_raw_host_busy
-        }
-        polishNotice.text = context.getString(message, context.getString(
-            if (inserted) R.string.relay_raw_inserted else R.string.relay_raw_kept,
-        ))
+        polishNotice.text = rawDictationNotice(context, reason, inserted)
         polishNotice.visibility = View.VISIBLE
     }
 
-    /** Records the latest admission result for the Mac that is still saved. */
-    private fun remember(device: RelayDevice, check: RelayCheck) {
-        val setup = SpeechSetup(context)
-        if (setup.relay == device) setup.relayCheck = check
+    private fun speechProgress() = context.getString(
+        if (waitingForConnection) R.string.relay_waiting_for_connection else R.string.relay_finishing,
+    )
+
+    private fun tryInsert(text: String, token: Int, canInsert: () -> Boolean, done: (Boolean) -> Unit) {
+        val write = insert
+        if (write == null || !canInsert()) done(false)
+        else write(text, { token == job }, canInsert, done)
+    }
+
+    private fun translationFailed(source: String, title: String, advice: String, retry: Boolean = false) {
+        val text = source.takeIf(String::isNotBlank)
+        idle(title, if (text == null) advice else "$advice\n$text", error = true, transcript = text != null, copy = text, retry = retry)
     }
 
     /** A Relay job is in flight: the actions stay visible but disabled. */
@@ -645,6 +646,10 @@ internal class VoicePanel(
 
     fun discard() {
         job++
+        opening = false
+        pending = null
+        copyText = null
+        copyAction.visibility = View.GONE
         polishHandler.removeCallbacks(showConnectionAfterResult)
         RelayHealth.voiceActive(this, false)
         discardPolish()
@@ -677,10 +682,10 @@ internal class VoicePanel(
     }
 
     private fun refreshConnectionNotice() {
-        if (!mayShowConnection || capture.active || sending || polish != null) return
+        if (!mayShowConnection || capture.active || sending || polishing || selectableResult) return
         val notice = connectionNotice
-        showIdleActions(notice?.error == true)
-        if (selectableResult) return
+        retryAction.visibility = if (notice?.retry == true && copyText == null) View.VISIBLE else View.GONE
+        showIdleActions(notice?.needsSetup == true)
         if (notice != null) polishNotice.visibility = View.GONE
         headline.text = notice?.title.orEmpty()
         headline.setTextColor(if (notice?.error == true) colors.redText else colors.soft)
@@ -691,13 +696,18 @@ internal class VoicePanel(
     }
 
     private fun idle(title: String = "", note: CharSequence = "", error: Boolean = false,
-        transcript: Boolean = false, needsSetup: Boolean = false) {
+        transcript: Boolean = false, needsSetup: Boolean = false, copy: String? = null, retry: Boolean = false) {
         endTimer()
         RelayHealth.voiceActive(this, false)
         polishHandler.removeCallbacks(showConnectionAfterResult)
         mayShowConnection = title.isEmpty()
+        resultCanRetry = retry
+        retryAction.visibility = if (retry) View.VISIBLE else View.GONE
+        copyText = copy?.takeIf(String::isNotBlank)
+        copyAction.visibility = if (copyText != null) View.VISIBLE else View.GONE
         selectableResult = transcript
-        if (title.isNotEmpty()) polishHandler.postDelayed(showConnectionAfterResult, 4_000)
+        if (title.isNotEmpty() && !error && polishNotice.visibility != View.VISIBLE)
+            polishHandler.postDelayed(showConnectionAfterResult, 4_000)
         setReadyEnabled(true)
         detail.setTextColor(if (transcript) colors.ink else colors.soft)
         detail.setTextIsSelectable(transcript)

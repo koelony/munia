@@ -1,6 +1,9 @@
+import com.android.build.api.artifact.SingleArtifact
+import groovy.json.JsonSlurper
 import java.net.URI
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
+import java.util.zip.ZipFile
 
 plugins {
     id("com.android.application") version "8.12.0"
@@ -50,9 +53,65 @@ val bundleKoelRelayCa = tasks.register<BundleKoelRelayCa>("bundleKoelRelayCa") {
     outputDirectory.set(layout.buildDirectory.dir("generated/res/koelRelayCa"))
 }
 
+val featureFile = rootProject.layout.projectDirectory.file("../../features.json")
+val featureText = providers.fileContents(featureFile).asText.getOrElse("{}")
+val features = try {
+    JsonSlurper().parseText(featureText) as? Map<*, *>
+} catch (error: Exception) {
+    throw GradleException("features.json must contain a JSON object of feature names and booleans.", error)
+} ?: throw GradleException("features.json must contain a JSON object of feature names and booleans.")
+val knownFeatures = setOf("floatingBubble")
+features.forEach { (name, value) ->
+    require(name in knownFeatures) { "Unknown feature '$name' in features.json." }
+    require(value is Boolean) { "Feature '$name' in features.json must be true or false." }
+}
+val floatingBubble = features["floatingBubble"] == true
+val diagnosticsLog = providers.gradleProperty("diagnosticsLog").orNull == "true"
+
 androidComponents {
+    onVariants { variant ->
+        if (floatingBubble) {
+            variant.sources.manifests.addStaticManifestFile("src/floatingBubble/AndroidManifest.xml")
+        }
+        val apkDirectory = variant.artifacts.get(SingleArtifact.APK)
+        val expectsDiagnostics = variant.buildType == "debug" && diagnosticsLog
+        val variantTaskName = variant.name.replaceFirstChar { it.uppercase() }
+        tasks.register("verify" + variantTaskName + "DiagnosticsPackaging") {
+            description = "Checks the APK for the expected presence or absence of diagnostics code and sharing."
+            inputs.dir(apkDirectory)
+            doLast {
+                val apks = apkDirectory.get().asFile.listFiles { file -> file.extension == "apk" }.orEmpty()
+                check(apks.isNotEmpty()) { "No APK to verify" }
+                apks.forEach { apk ->
+                    ZipFile(apk).use { zip ->
+                        fun contains(entry: String, value: String): Boolean =
+                            zip.getEntry(entry)?.let {
+                                val contents = zip.getInputStream(it).use { stream -> stream.readBytes() }
+                                contents.toString(Charsets.ISO_8859_1).contains(value) ||
+                                    contents.toString(Charsets.UTF_16LE).contains(value)
+                            } == true
+
+                        val containsStore = zip.entries().asSequence()
+                            .filter { it.name.startsWith("classes") && it.name.endsWith(".dex") }
+                            .any { contains(it.name, "Ldev/munia/android/DiagnosticsStore;") }
+                        val containsProvider = contains("AndroidManifest.xml", "dev.munia.android.DiagnosticsFileProvider")
+                        val containsUi = contains("resources.arsc", "diagnostics_share")
+                        val containsReplay = contains("resources.arsc", "diagnostics_onboarding_replay")
+                        val containsNativeSink = contains("lib/arm64-v8a/librelay_jni.so",
+                            "Java_dev_munia_android_DiagnosticsBridge_registerNativeLog")
+                        check(listOf(containsStore, containsProvider, containsUi, containsReplay, containsNativeSink).all { it == expectsDiagnostics }) {
+                            "Unexpected diagnostics in " + apk.name +
+                                " (expected=$expectsDiagnostics code=$containsStore provider=$containsProvider ui=$containsUi replay=$containsReplay native=$containsNativeSink)"
+                        }
+                        logger.lifecycle(apk.name + " diagnostics enabled=" + expectsDiagnostics)
+                    }
+                }
+            }
+        }
+    }
     onVariants(selector().withBuildType("debug")) { variant ->
         variant.sources.res?.addGeneratedSourceDirectory(bundleKoelRelayCa, BundleKoelRelayCa::outputDirectory)
+        if (diagnosticsLog) variant.sources.manifests.addStaticManifestFile("src/diagnosticsLog/AndroidManifest.xml")
     }
 }
 
@@ -66,6 +125,8 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        buildConfigField("boolean", "FLOATING_BUBBLE", floatingBubble.toString())
+        buildConfigField("boolean", "DIAGNOSTICS_LOG", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The KoelRelay JNI bridge is built for 64-bit ARM phones and Apple Silicon emulators.
         ndk { abiFilters += "arm64-v8a" }
@@ -77,6 +138,7 @@ android {
 
     val agentTestLogin = providers.gradleProperty("agentTestLogin").orNull == "true"
     buildTypes.getByName("debug") {
+        buildConfigField("boolean", "DIAGNOSTICS_LOG", diagnosticsLog.toString())
         buildConfigField("boolean", "AGENT_TEST_LOGIN", agentTestLogin.toString())
         buildConfigField("String", "KOEL_API_URL", "\"$koelApiUrl\"")
         buildConfigField("String", "KOEL_RELAY_URL", "\"$koelRelayUrl\"")
@@ -84,10 +146,16 @@ android {
     }
 
     buildFeatures { buildConfig = true }
+    testOptions.unitTests.isIncludeAndroidResources = true
 
     listOf("debug", "release").forEach { variant ->
+        val hooks = if (variant == "debug" && diagnosticsLog) "diagnosticsLog" else "standard"
+        sourceSets[variant].java.srcDir("src/$hooks/java")
+        if (hooks == "diagnosticsLog") sourceSets[variant].res.srcDir("src/$hooks/res")
         sourceSets[variant].jniLibs.srcDir(layout.buildDirectory.dir("relay-jni/$variant"))
     }
+
+    if (diagnosticsLog) sourceSets["testDebug"].java.srcDir("src/testDiagnosticsLog/java")
 
     lint {
         // The Relay bridge ships for arm64-v8a only; RelayNative reports it as unavailable elsewhere.
@@ -113,6 +181,9 @@ val nativeTask = tasks.register<Exec>("buildRelayJni$suffix") {
     )
     outputs.dir(output)
     environment("MUNIA_CLOUD_DEBUG", if (variant == "debug") "1" else "0")
+    val nativeDiagnostics = variant == "debug" && diagnosticsLog
+    inputs.property("diagnosticsLog", nativeDiagnostics)
+    environment("MUNIA_DIAGNOSTICS_LOG", if (nativeDiagnostics) "1" else "0")
     environment("ANDROID_HOME", android.sdkDirectory.absolutePath)
     commandLine(native.resolve("build.sh").absolutePath, output.get().asFile.absolutePath)
 }
@@ -125,6 +196,7 @@ kotlin {
 }
 
 dependencies {
+    implementation("androidx.dynamicanimation:dynamicanimation:1.1.0")
     debugImplementation("androidx.credentials:credentials:1.5.0")
     debugImplementation("androidx.credentials:credentials-play-services-auth:1.5.0")
     debugImplementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
@@ -133,5 +205,6 @@ dependencies {
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("com.google.zxing:core:3.5.4")
     testImplementation("junit:junit:4.13.2")
+    testDebugImplementation("org.robolectric:robolectric:4.16.1")
     androidTestImplementation("androidx.test:runner:1.7.0")
 }

@@ -3,6 +3,8 @@ package dev.munia.android
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Rule
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.nio.ByteBuffer
@@ -50,6 +52,16 @@ class WaveFileTest {
         assertEquals(19_200_036, header.getInt(4))
     }
 
+    @Test fun stoppingBeforeTheNextChunkOpensKeepsTheDeliveredWave() {
+        val delivered = WaveFile(folder.root)
+        delivered.open()
+        delivered.append(shortArrayOf(1, 2), 2)
+        val next = delivered.finishChunk(2)
+        next.delete()
+        assertEquals(WAVE_HEADER_BYTES + 4L, delivered.file.length())
+        assertArrayEquals(byteArrayOf(1, 0, 2, 0), delivered.file.readBytes().takeLast(4).toByteArray())
+    }
+
     @Test fun deleteRemovesTheTemporaryFile() {
         val wave = WaveFile(folder.root)
         wave.open()
@@ -71,4 +83,12 @@ class WaveFileTest {
         assertEquals(30, WaveFile.affordableSeconds(reserve + 30L * BYTES_PER_SECOND + 1, 600))
         assertEquals(0, WaveFile.affordableSeconds(reserve - 1, 600))
     }
+    @Test fun cacheCleanupKeepsAudioQueuedByAnotherInputSurface() {
+        val stale = folder.newFile("take-old.wav")
+        val current = WaveFile(folder.root).file.apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        WaveFile.clear(folder.root)
+        assertFalse(stale.exists())
+        assertTrue(current.exists())
+    }
+
 }

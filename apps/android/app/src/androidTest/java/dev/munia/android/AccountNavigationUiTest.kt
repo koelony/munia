@@ -164,55 +164,36 @@ class AccountNavigationUiTest {
         }
     }
 
-    @Test fun checklistRequiresMicrophoneConnectionAndKeyboardBeforeShowingTry() {
+    @Test fun homeOffersVoicePracticeWithoutEnablingTheKeyboard() {
         val inputMethod = context.getSystemService(InputMethodManager::class.java)
         val wasEnabled = inputMethod.enabledInputMethodList.any { it.id == component }
         val previousIme = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
         try {
             shell("ime disable $component")
-            var home = launch("HOME")
-            assertGate(home)
-            await("checklist layout") { (find(home, "Connect")?.width ?: 0) > 0 }
-            onMain {
-                val connect = requireNotNull(find(home, "Connect"))
-                val keyboard = requireNotNull(find(home, "Set up"))
-                assertEquals(connect.width, keyboard.width)
-                assertEquals(boundsX(connect), boundsX(keyboard))
-                assertTrue((keyboard.parent as View).top < (connect.parent as View).top)
+            if (arguments.getString("expectMicrophonePrompt") == "true") {
+                assertFalse("Reset the test app's microphone grant before this run", context.canRecord())
             }
+            if (!context.canRecord()) {
+                assertText(launch("HOME"), "Allow microphone access")
+                runner.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
+            }
+            val homeWithoutHost = launch("HOME")
+            assertText(homeWithoutHost, "Connect when you’re ready")
+            onMain { assertNull(find(homeWithoutHost, "Dictate")) }
 
             val config = SpeechSetup(context)
             val pairing = RelayDevice("10.254.254.254:48123", "ab".repeat(32), "Fixture device")
             config.relay = pairing
             assertEquals(pairing, config.relay)
-            home = launch("HOME")
-            assertGate(home)
-            onMain { assertEquals("Connect a device, complete", find(home, "Connect a device")?.contentDescription) }
-
-            shell("ime enable $component")
-            if (arguments.getString("expectMicrophonePrompt") == "true") {
-                assertFalse("Reset the test app's microphone grant before this run", context.canRecord())
-            }
-            if (!context.canRecord()) {
-                await("only microphone remains") { find(home, "Enable Munia Keyboard, complete") != null }
-                assertGate(home)
-                runner.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
-            }
-            home = launch("HOME")
+            val home = launch("HOME")
             assertText(home, "Try voice input")
             assertText(home, "Translate")
             onMain {
-                assertNull(find(home, "Set up first"))
                 val link = requireNotNull(find(home, "Language settings")) as TextView
                 assertTrue(link.paintFlags and Paint.UNDERLINE_TEXT_FLAG != 0)
             }
             click(home, "Language settings")
             assertText(home, "Translation languages")
-
-            shell("ime disable $component")
-            home = launch("HOME")
-            assertGate(home)
-            assertText(home, "Enable Munia Keyboard")
         } finally {
             if (wasEnabled) shell("ime enable $component")
             previousIme?.takeIf { it.matches(Regex("[a-zA-Z0-9_./]+")) }?.let { shell("ime set $it") }
@@ -283,15 +264,6 @@ class AccountNavigationUiTest {
         }
     }
 
-    private fun assertGate(home: MainActivity) {
-        assertText(home, "Set up first")
-        onMain {
-            for (copy in listOf("Try voice input", "Dictate", "Translate", "Language settings")) {
-                assertNull(copy, find(home, copy))
-            }
-        }
-    }
-
     private fun launch(tab: String? = null): MainActivity {
         finishActivity()
         if (tab != null) navigation.edit().putString("tab", tab).commit()
@@ -329,12 +301,6 @@ class AccountNavigationUiTest {
         if (view is ViewGroup) {
             repeat(view.childCount) { yieldAll(descendants(view.getChildAt(it))) }
         }
-    }
-
-    private fun boundsX(view: View): Int {
-        val location = IntArray(2)
-        view.getLocationOnScreen(location)
-        return location[0]
     }
 
     private fun paints(view: View): Boolean {

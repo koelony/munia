@@ -11,14 +11,19 @@ import kotlin.math.log10
  * A quiet input meter for the recording state: rounded bars that scroll left as levels arrive, like
  * the desktop capsule waveform. It only reports input; it has no idle animation.
  */
-internal class LevelMeter(context: Context) : View(context) {
-    private val levels = FloatArray(BARS)
+internal class LevelMeter(context: Context, private val bars: Int = BARS) : View(context) {
+    private val levels = FloatArray(bars)
     private var head = 0
     private val bar = RectF()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.brand.slate }
     private val floor = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.brand.line }
 
     init { inaccessibleDecoration() }
+
+    fun setLevelColor(color: Int) {
+        paint.color = color
+        invalidate()
+    }
 
     fun reset() {
         levels.fill(0f)
@@ -29,17 +34,17 @@ internal class LevelMeter(context: Context) : View(context) {
     /** [peak] is the absolute PCM16 peak since the previous call. */
     fun push(peak: Int) {
         levels[head] = normalize(peak)
-        head = (head + 1) % BARS
+        head = (head + 1) % bars
         invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
-        val step = width / BARS.toFloat()
+        val step = width / bars.toFloat()
         val thickness = step * .55f
         val middle = height / 2f
         val minimum = thickness
-        for (index in 0 until BARS) {
-            val level = levels[(head + index) % BARS]
+        for (index in 0 until bars) {
+            val level = levels[(head + index) % bars]
             val extent = maxOf(minimum, level * height)
             val left = index * step + (step - thickness) / 2
             bar.set(left, middle - extent / 2, left + thickness, middle + extent / 2)

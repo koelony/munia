@@ -5,19 +5,22 @@ import android.os.SystemClock
 
 /**
  * One long Relay dictation, on the main thread. Chunks from [Capture] upload in recording order
- * while recording continues ([RelayClient] runs one request at a time). A failed chunk is retried
- * once. Each session (normally the whole recording, or 15 minutes at a time) commits its stitched
+ * while recording continues ([RelayClient] runs one request at a time). Connection admission may retry before a chunk is sent.
+ * Each session (normally the whole recording, or 15 minutes at a time) commits its stitched
  * text once all of its chunks are resolved; failures become named gaps rather than losing text.
  */
 internal class RelayDictation(
-    private val context: Context,
-    private val device: RelayDevice,
+    context: Context,
+    device: RelayDevice,
     private val listener: Listener,
-    private val route: DictationRoute? = null,
+    route: DictationRoute? = null,
+    private val upload: (CapturedChunk, (RelayEvent) -> Unit) -> (() -> Unit) = { piece, onEvent ->
+        RelayClient.transcribe(context, device, piece.file, keepFile = true, route = route, onEvent = onEvent)
+    },
 ) {
     interface Listener {
         /** Chunks resolved and still pending across all sessions, for a progress line. */
-        fun reconnecting()
+        fun connectionPending(waiting: Boolean)
 
         fun progress(done: Int, pending: Int)
 
@@ -36,7 +39,10 @@ internal class RelayDictation(
     private var rolloverPending = false
     private var recordingFinished = false
     private var cancelled = false
-    private val waiting = mutableMapOf<Int, CapturedChunk>()
+    private data class Pending(val piece: CapturedChunk, val session: Session)
+    private val waiting = ArrayDeque<Pending>()
+    private var cancelUpload: (() -> Unit)? = null
+    private var uploading = false
 
     private val current get() = sessions.last()
 
@@ -50,7 +56,7 @@ internal class RelayDictation(
     }
 
     fun chunk(piece: CapturedChunk) {
-        if (cancelled) return run { piece.file.delete() }
+        if (cancelled) return deleteChunk(piece)
         val session = current
         session.ledger.add(ChunkSpan(piece.index, piece.startMs, piece.endMs))
         if (piece.last || rolloverPending) {
@@ -59,9 +65,9 @@ internal class RelayDictation(
             rolloverPending = false
             if (!piece.last) sessions += Session(session.number + 1)
         }
-        waiting[piece.index] = piece
-        send(piece, session, attempt = 1)
+        waiting.addLast(Pending(piece, session))
         report()
+        sendNext()
     }
 
     /** Recording ended without a final chunk (for example nothing after the last cut). */
@@ -78,43 +84,67 @@ internal class RelayDictation(
     /** Stops listening: unsent chunks are deleted and late results are ignored. */
     fun cancel() {
         cancelled = true
-        waiting.values.forEach { it.file.delete() }
+        cancelUpload?.invoke()
+        cancelUpload = null
+        waiting.forEach { deleteChunk(it.piece) }
         waiting.clear()
     }
 
-    private fun send(piece: CapturedChunk, session: Session, attempt: Int) {
-        val seconds = (piece.endMs - piece.startMs) / 1000.0
-        val bytes = piece.file.length()
-        val rejection = relayRejection((piece.endMs - piece.startMs).toInt(), bytes)
+    private fun sendNext() {
+        if (cancelled || uploading) return
+        val next = waiting.firstOrNull() ?: return
+        uploading = true
+        send(next)
+    }
+
+    private fun send(next: Pending) {
+        val (piece, session) = next
+        val rejection = relayRejection((piece.endMs - piece.startMs).toInt(), 0)
         if (rejection != null) return resolve(piece, session, null, rejection)
         val started = SystemClock.elapsedRealtime()
-        MuniaLog.i("Chunk ${piece.index} queued: ${"%.1f".format(seconds)} s, $bytes bytes, attempt $attempt")
-        RelayClient.transcribe(context, device, piece.file, keepFile = true, route = route) { event ->
-            if (cancelled) return@transcribe
+        cancelUpload = upload(piece) { event ->
+            if (cancelled) return@upload
             val took = SystemClock.elapsedRealtime() - started
             when (event) {
-                RelayEvent.Reconnecting -> listener.reconnecting()
+                RelayEvent.WaitingForConnection, RelayEvent.Reconnecting -> listener.connectionPending(true)
+                RelayEvent.Sending -> listener.connectionPending(false)
                 RelayEvent.NoSpeech -> resolve(piece, session, "", null)
                 is RelayEvent.Transcript -> {
                     MuniaLog.i("Chunk ${piece.index} done: $took ms, ${event.text.length} chars")
                     resolve(piece, session, event.text, null)
                 }
                 is RelayEvent.Failed -> {
-                    MuniaLog.i("Chunk ${piece.index} failed: ${event.failure.kind} after $took ms, attempt $attempt")
-                    if (attempt == 1 && event.failure.retryable && !device.locator.startsWith("https://")) send(piece, session, attempt = 2)
-                    else resolve(piece, session, null, event.failure)
+                    MuniaLog.i("Chunk ${piece.index} failed: ${event.failure.kind} after $took ms")
+                    resolve(piece, session, null, event.failure, expireQueue = event.admissionExpired)
                 }
                 else -> Unit
             }
         }
     }
 
-    private fun resolve(piece: CapturedChunk, session: Session, text: String?, failure: RelayFailure?) {
-        waiting.remove(piece.index)
-        piece.file.delete()
+    private fun resolve(
+        piece: CapturedChunk, session: Session, text: String?, failure: RelayFailure?, expireQueue: Boolean = false,
+    ) {
+        cancelUpload = null
+        waiting.removeFirst()
+        uploading = false
+        listener.connectionPending(false)
+        deleteChunk(piece)
         if (text != null) session.ledger.done(piece.index, text) else session.ledger.failed(piece.index, failure ?: RelayFailure.OTHER)
+        if (expireQueue) {
+            while (waiting.isNotEmpty()) {
+                val next = waiting.removeFirst()
+                next.session.ledger.failed(next.piece.index, RelayFailure.TIMEOUT)
+                deleteChunk(next.piece)
+            }
+        }
         report()
         settle()
+        sendNext()
+    }
+
+    private fun deleteChunk(piece: CapturedChunk) {
+        RelayHealth.onMetadata { piece.file.delete() }
     }
 
     private fun settle() {
@@ -131,9 +161,3 @@ internal class RelayDictation(
         listener.progress(sessions.sumOf { it.ledger.resolved }, sessions.sumOf { it.ledger.pending })
     }
 }
-
-/** Whether sending the same chunk again could succeed. */
-internal val RelayFailure.retryable: Boolean
-    get() = this != RelayFailure.NOT_APPROVED && this != RelayFailure.UNAVAILABLE &&
-        this != RelayFailure.INVALID_PAIRING && this != RelayFailure.TOO_LARGE &&
-        this != RelayFailure.ACCOUNT_SESSION

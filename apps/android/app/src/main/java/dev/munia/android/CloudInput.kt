@@ -8,7 +8,6 @@ import android.content.SharedPreferences
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
-import android.os.PowerManager
 import android.os.SystemClock
 import android.os.Handler
 import android.os.HandlerThread
@@ -19,43 +18,9 @@ import org.json.JSONObject
 
 internal const val ACCOUNT_GATE_BUDGET_MS = 5_000L
 internal const val CLOUD_GATE_TTL_MS = 30 * 60 * 1_000L
-internal const val CLOUD_RECENT_USE_MS = 10 * 60 * 1_000L
 internal const val CLOUD_KEEPALIVE_MS = 60_000L
-
-/** Screen and input state use elapsed time so the screen-off grace can include deep sleep. */
-internal class CloudConnectionLifetime {
-    private var lastInput: Long? = null
-    private var screenOffAt: Long? = null
-
-    fun used(now: Long) { lastInput = now }
-    fun forgetInput() { lastInput = null }
-    fun screenGraceExpired(now: Long): Boolean =
-        screenOffAt?.let { now - it >= CLOUD_RECENT_USE_MS } == true
-
-    fun screenChanged(interactive: Boolean, now: Long, inputActive: Boolean) {
-        if (interactive) {
-            if (screenOffAt != null && lastInput != null) used(now)
-            screenOffAt = null
-        } else if (screenOffAt == null) {
-            if (!inputActive && lastInput?.let { now - it >= CLOUD_RECENT_USE_MS } == true) forgetInput()
-            screenOffAt = now
-        }
-    }
-
-    fun deadline(now: Long, inputActive: Boolean, persistent: Boolean): Long? {
-        if (persistent) return Long.MAX_VALUE
-        val last = lastInput ?: return null
-        val off = screenOffAt
-        if (off != null) return (off + CLOUD_RECENT_USE_MS).takeIf { now < it }
-        if (inputActive) return Long.MAX_VALUE
-        val deadline = last + CLOUD_RECENT_USE_MS
-        if (now >= deadline) {
-            forgetInput()
-            return null
-        }
-        return deadline
-    }
-}
+/** Longest wait between automatic redials while the host stays unreachable. */
+internal const val CLOUD_REDIAL_MAX_MS = 15 * 60 * 1_000L
 
 internal class CloudGate(private val now: () -> Long) {
     private var key: HealthTarget? = null
@@ -106,17 +71,39 @@ internal class CloudSession(
     }
 }
 
-/** One passive dial per route/network event. An idle tick only reuses a live transport. */
+/**
+ * Automatic dials for the always-on session. A dropped session is redialled on the keepalive tick,
+ * waiting 1, 2, 4 … up to 15 minutes between failed attempts so an unreachable host costs little.
+ * A network change, screen-on, Retry or a take rearms it for an immediate dial.
+ */
 internal class WarmDial {
-    private var tried = false
+    private var nextAt: Long? = null // null: dial now.
+    private var wait = CLOUD_KEEPALIVE_MS
 
-    fun shouldOpen(): Boolean {
-        if (tried) return false
-        tried = true
+    fun shouldOpen(now: Long): Boolean {
+        val at = nextAt
+        if (at != null && now < at) return false
+        nextAt = now + wait
+        wait = minOf(wait * 2, CLOUD_REDIAL_MAX_MS)
         return true
     }
 
-    fun rearm() { tried = false }
+    fun connected() {
+        nextAt = Long.MAX_VALUE
+        wait = CLOUD_KEEPALIVE_MS
+    }
+
+    /** The open session closed: dial at once, then back off. Returns whether this is news. */
+    fun dropped(now: Long): Boolean {
+        if (nextAt != Long.MAX_VALUE) return false
+        nextAt = now
+        return true
+    }
+
+    fun rearm() {
+        nextAt = null
+        wait = CLOUD_KEEPALIVE_MS
+    }
 }
 
 /** All cloud requests, warm-up, and native handle disposal run on the same worker. */
@@ -131,25 +118,19 @@ internal object CloudInput {
     private val gate = CloudGate(SystemClock::elapsedRealtime)
     private val warmDial = WarmDial()
     private val session = CloudSession(RelayNative::isOpen, RelayNative::close)
-    private val owners = mutableSetOf<Any>() // Lifecycle thread only.
-    private val lifetime = CloudConnectionLifetime()
     private var persistentStatus: ((RelayDevice?) -> Unit)? = null
     @Volatile private var wanted = false
     @Volatile private var generation = 0L
     private val maintenanceQueued = AtomicBoolean()
     private var lastRequest = 0L // Worker thread only.
-    private val tick = Runnable { observedContext?.let { updateLifetime(it) } }
+    private val tick = Runnable { observedContext?.let { maintain(it) } }
     private val networkUpdate = Runnable { observedContext?.let { networkChanged(it) } }
     private val screenEvents = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            val interactive = intent.action == Intent.ACTION_SCREEN_ON
-            val now = SystemClock.elapsedRealtime()
-            if (interactive && persistentStatus == null && lifetime.screenGraceExpired(now)) {
-                worker.execute { close() }
-            }
-            lifetime.screenChanged(interactive, now, owners.isNotEmpty())
-            if (interactive) RelayNative.networkChanged()
-            updateLifetime(context)
+            // Doze often drops the socket while the screen is off. Check it now, and redial at once if it went.
+            RelayNative.networkChanged()
+            worker.execute { warmDial.rearm() }
+            maintain(context)
         }
     }
     private val networkEvents = object : ConnectivityManager.NetworkCallback() {
@@ -177,12 +158,8 @@ internal object CloudInput {
             it.registerOnSharedPreferenceChangeListener(routePreferences)
         }
         if (!RelayNative.available) return
-        lifetime.screenChanged(app.getSystemService(PowerManager::class.java).isInteractive,
-            SystemClock.elapsedRealtime(), owners.isNotEmpty())
-        app.registerReceiver(screenEvents, IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_ON)
-            addAction(Intent.ACTION_SCREEN_OFF)
-        }, null, control, Context.RECEIVER_NOT_EXPORTED)
+        app.registerReceiver(screenEvents, IntentFilter(Intent.ACTION_SCREEN_ON), null, control,
+            Context.RECEIVER_NOT_EXPORTED)
         app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkEvents)
     }
 
@@ -193,15 +170,45 @@ internal object CloudInput {
         var connectMillis = 0L
     }
 
-    fun setActive(context: Context, owner: Any, active: Boolean) {
+    /**
+     * Starts the always-on session once the app has a selected Koel Cloud host. The session stays open, with a
+     * keepalive each minute, until the host changes or the user signs out; a dropped one is redialled with backoff.
+     */
+    fun start(context: Context) {
         if (!BuildConfig.DEBUG) return
         val app = context.applicationContext
         control.post {
-            if (!RelayNative.available || (!active && owner !in owners)) return@post
+            if (!RelayNative.available) return@post
             observeAccount(app)
-            if (active) owners.add(owner) else owners.remove(owner)
-            if (selectedAccountRelay(app) != null) lifetime.used(SystemClock.elapsedRealtime())
-            updateLifetime(app)
+            maintain(app)
+        }
+    }
+
+    /** A voice surface opened or closed. Opening one skips any redial backoff so a take finds a live session. */
+    fun setActive(context: Context, @Suppress("UNUSED_PARAMETER") owner: Any, active: Boolean) {
+        if (!BuildConfig.DEBUG) return
+        val app = context.applicationContext
+        control.post {
+            if (!RelayNative.available) return@post
+            observeAccount(app)
+            if (active) worker.execute { warmDial.rearm() }
+            maintain(app)
+        }
+    }
+
+    /** Retry from a connection card: skip the redial backoff, dial now, then run [then] on the main thread. */
+    fun retry(context: Context, then: () -> Unit) {
+        if (!BuildConfig.DEBUG || !RelayNative.available) {
+            main.post(then)
+            return
+        }
+        val app = context.applicationContext
+        control.post {
+            observeAccount(app)
+            worker.execute { warmDial.rearm() }
+            maintain(app)
+            MuniaLog.i("Cloud retry wanted=$wanted")
+            main.post(then)
         }
     }
 
@@ -212,16 +219,7 @@ internal object CloudInput {
             if (!RelayNative.available) return@post
             observeAccount(app)
             persistentStatus = status
-            updateLifetime(app)
-        }
-    }
-
-    fun disconnect(context: Context) {
-        if (!BuildConfig.DEBUG) return
-        val app = context.applicationContext
-        control.post {
-            lifetime.forgetInput()
-            changeRoute(app, warm = false)
+            maintain(app)
         }
     }
 
@@ -233,19 +231,17 @@ internal object CloudInput {
     private fun networkChanged(context: Context) {
         RelayNative.networkChanged()
         worker.execute { warmDial.rearm() }
-        if (wanted) updateLifetime(context)
+        if (wanted) maintain(context)
     }
 
-    private fun updateLifetime(context: Context, start: Boolean = true) {
+    /** Keeps the session open whenever a Koel Cloud host is selected; closes it only when none is. */
+    private fun maintain(context: Context, start: Boolean = true) {
         control.removeCallbacks(tick)
-        val now = SystemClock.elapsedRealtime()
-        val deadline = lifetime.deadline(now, owners.isNotEmpty(), persistentStatus != null)
-        val eligibleUntil = deadline?.takeIf { selectedAccountRelay(context) != null }
         val wasWanted = wanted
-        wanted = eligibleUntil != null
-        if (eligibleUntil != null) {
+        wanted = selectedAccountRelay(context) != null
+        if (wanted) {
             if (start) warm(context)
-            control.postDelayed(tick, minOf(CLOUD_KEEPALIVE_MS, eligibleUntil - now))
+            control.postDelayed(tick, CLOUD_KEEPALIVE_MS)
         } else if (wasWanted) {
             worker.execute { if (!wanted) close() }
         }
@@ -265,7 +261,7 @@ internal object CloudInput {
             invalidate()
             warmDial.rearm()
         }
-        updateLifetime(context, start = warm)
+        maintain(context, start = warm)
     }
 
     private fun warm(context: Context) {
@@ -277,27 +273,18 @@ internal object CloudInput {
         worker.execute {
             if (!wanted || epoch != generation) {
                 maintenanceQueued.set(false)
-                if (wanted) control.post { updateLifetime(app) }
+                if (wanted) control.post { maintain(app) }
                 return@execute
             }
             val existing = session.reuse(target)
-            if (existing == 0L && !warmDial.shouldOpen()) {
+            if (existing == 0L && !mayRedial()) {
                 maintenanceQueued.set(false)
                 return@execute
             }
             val started = SystemClock.elapsedRealtime()
             var path = "unknown"
             val result = runCatching {
-                val handle = if (existing != 0L) existing else {
-                    close()
-                    RelayProbe.enterForeground(reportBusy = false)
-                    try {
-                        openTransport(app, device).also { session.install(target, it) }
-                    } catch (error: Exception) {
-                        RelayProbe.leaveForeground(reportBusy = false)
-                        throw error
-                    }
-                }
+                val handle = if (existing != 0L) existing else redial(app, device, target)
                 if (!wanted || epoch != generation) throw RelayException("invalid-pairing: input closed")
                 if (SystemClock.elapsedRealtime() - lastRequest >= CLOUD_KEEPALIVE_MS) {
                     try {
@@ -320,11 +307,33 @@ internal object CloudInput {
                         publishPersistent(null)
                     }
                 } else if (wanted) {
-                    updateLifetime(app)
+                    maintain(app)
                 }
             }
             val outcome = result.exceptionOrNull()?.let { RelayFailure.of(it).kind } ?: "ok"
             MuniaLog.i("Cloud warm path=$path outcome=$outcome total_ms=${SystemClock.elapsedRealtime() - started}")
+        }
+    }
+
+    /** Runs on [worker], with no live session. Whether the redial backoff allows a dial now. */
+    private fun mayRedial(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (warmDial.dropped(now)) MuniaLog.i("Cloud session dropped; redialling")
+        return warmDial.shouldOpen(now)
+    }
+
+    /** Runs on [worker]. Opens the warm session without a Worker call; the account was admitted at its first dial. */
+    private fun redial(app: Context, device: RelayDevice, target: HealthTarget): Long {
+        close()
+        RelayProbe.enterForeground(reportBusy = false)
+        try {
+            return openTransport(app, device).also {
+                session.install(target, it)
+                warmDial.connected()
+            }
+        } catch (error: Exception) {
+            RelayProbe.leaveForeground(reportBusy = false)
+            throw error
         }
     }
 
@@ -351,10 +360,12 @@ internal object CloudInput {
             }
             var sending = false
             val result = runCatching {
-                // Passive model and status probes never validate via the Worker.
-                // If no warm stream is ready, let the ordinary transport-only probe run.
+                // Passive model and status probes never validate via the Worker. A dropped session is redialled
+                // here (within the backoff) so a status check doesn't report offline while a dial would work.
                 val handle = if (!explicit) {
-                    session.reuse(target).takeIf { it != 0L } ?: throw RelayException("unreachable: no warm connection")
+                    session.reuse(target).takeIf { it != 0L }
+                        ?: target.device?.takeIf { mayRedial() }?.let { redial(app, it, target) }
+                        ?: throw RelayException("unreachable: no warm connection")
                 } else connect(app, target, retry, ::remaining, ensureCurrent = {
                     if (cancelled.get() || !wanted || remaining() <= 0)
                         throw RelayException("timeout: probe ended")
@@ -364,7 +375,7 @@ internal object CloudInput {
                     RelayNative.requestTimed(handle, if (capabilities) CAPABILITIES else LOCATORS,
                         remaining().coerceIn(1, ACCOUNT_GATE_BUDGET_MS))
                 } catch (error: RelayException) {
-                    if (RelayFailure.of(error) != RelayFailure.HOST_FAILED) throw error
+                    if (!capabilities || RelayFailure.of(error) != RelayFailure.HOST_FAILED) throw error
                     ""
                 }
                 lastRequest = SystemClock.elapsedRealtime()
@@ -446,6 +457,7 @@ internal object CloudInput {
             })
             current()
             session.install(target, opened)
+            warmDial.connected()
             lastRequest = SystemClock.elapsedRealtime()
             return opened
         } catch (error: Exception) {

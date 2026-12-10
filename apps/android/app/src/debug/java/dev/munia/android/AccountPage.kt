@@ -114,7 +114,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         page.addView(control, LinearLayout.LayoutParams(if (primary) -1 else -2, -2))
     }
 
-    private fun task(title: String, onSuccess: () -> Unit = {}, work: () -> Unit) {
+    private fun task(title: String, onSuccess: () -> Unit = {}, onFinished: ((String?) -> Unit)? = null, work: () -> Unit) {
         if (busy) return
         busy = true
         notice = title
@@ -137,6 +137,9 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                             else -> error?.message.orEmpty()
                         }
                     if (error == null) onSuccess()
+                    onFinished?.invoke(notice.takeIf { error != null }.let {
+                        if (error != null && it.isNullOrBlank()) "Couldn’t sign in. Try again." else it
+                    })
                     render()
                 }
             }
@@ -277,7 +280,9 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         )
     }
 
-    private fun google(link: Boolean) = task("Waiting for Google…") {
+    fun onboardingSignIn(done: (String?) -> Unit) = google(false, done)
+
+    private fun google(link: Boolean, done: ((String?) -> Unit)? = null) = task("Waiting for Google…", onFinished = done) {
         check(service.api == "https://api-dev.koelony.com") { "Google sign-in requires the Koel Cloud API." }
         val nonce = service.rpc("AuthService/BeginGoogleSignIn", auth = false).getString("nonce")
         val option = GetSignInWithGoogleOption.Builder("387296637240-ntfkl0c6bep5ddqilkltihushg5dfb28.apps.googleusercontent.com")
@@ -494,7 +499,9 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                         .setNegativeButton("Cancel", null)
                         .setPositiveButton(action) { _, _ ->
                             task(if (revoked) "Removing…" else "Revoking…") {
-                                service.rpc("DeviceService/$action", data("endpoint" to endpoint))
+                                val token = checkNotNull(prefs.getString("token", null))
+                                service.rpc("DeviceService/$action", data("endpoint" to endpoint), expectedToken = token)
+                                service.clearRevokedRoute(token, endpoint, phoneRevoked = false)
                                 refresh()
                             }
                         }.show()
@@ -570,6 +577,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
     fun renderHostPicker(
         container: LinearLayout,
         onServiceAvailabilityChanged: (Boolean) -> Unit = {},
+        onHostReadinessChanged: (Boolean) -> Unit = {},
         onSelected: () -> Unit,
     ) {
         val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -606,6 +614,12 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             val candidates = rows.filter {
                 isCloudHostCandidate(it.optString("role"), it.optBoolean("revoked"))
             }
+            val admittedEndpoint = prefs.getString("admitted-host", null)
+            val selectedIsReady = connectingEndpoint == null && candidates.any {
+                val endpoint = it.optString("endpoint")
+                endpoint == selected?.hostEndpointId && endpoint == admittedEndpoint && endpoint != failedEndpoint
+            }
+            onHostReadinessChanged(selectedIsReady)
             onServiceAvailabilityChanged(true)
             prompt.visibility = if (candidates.isEmpty()) View.GONE else View.VISIBLE
             status.setText(R.string.cloud_no_host_available)
@@ -621,13 +635,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                     val result = runCatching {
                         val token = checkNotNull(prefs.getString("token", null))
                         service.rpc("PairingService/SelectHost", data("host" to endpoint), expectedToken = token)
-                        check(prefs.getString("token", null) == token)
-                        prefs.edit()
-                            .remove("admitted-host")
-                            .putString("selected-host", endpoint)
-                            .putString("selected-host-name", name)
-                            .putBoolean("use-account-host", true)
-                            .apply()
+                        service.selectHost(token, endpoint, name)
                     }
                     panel.post {
                         if (!panel.isAttachedToWindow) return@post
@@ -653,7 +661,8 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                             if (!panel.isAttachedToWindow || selectedAccountRelay(this) != device) return@check
                             when (event) {
                                 is RelayEvent.Connected -> {
-                                    prefs.edit().putString("admitted-host", endpoint).apply()
+                                    service.rememberAdmission(device)
+                                    showRows(latestRows)
                                     onSelected()
                                 }
                                 is RelayEvent.Failed -> {
@@ -714,7 +723,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                                     connectingEndpoint != null || event == RelayEvent.CheckCancelled) return@checkBackground
                                 when (event) {
                                     is RelayEvent.Connected -> {
-                                        prefs.edit().putString("admitted-host", selected.hostEndpointId).apply()
+                                        service.rememberAdmission(selected)
                                         failedEndpoint = null
                                     }
                                     is RelayEvent.Failed -> failedEndpoint = selected.hostEndpointId
@@ -733,6 +742,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                             else -> "Koel Cloud is offline"
                         }
                         error.visibility = View.VISIBLE
+                        onHostReadinessChanged(false)
                         onServiceAvailabilityChanged(false)
                     }
                 }
@@ -751,6 +761,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
 
     private fun refresh() {
         val token = prefs.getString("token", null) ?: return
+        val selected = prefs.getString("selected-host", null)
         val devices = service.rpc("DeviceService/List", expectedToken = token)
         if (prefs.getString("token", null) != token) return
         val rows = devices.optJSONArray("devices")
@@ -759,14 +770,12 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             (0 until (rows?.length() ?: 0))
                 .map { rows!!.getJSONObject(it) }
                 .find { it.optString("endpoint") == endpoint }
-        val selected = selectedAccountRelay(this)?.hostEndpointId
-        val selectedRevoked = selected != null && (0 until (rows?.length() ?: 0)).any {
+        val phoneRevoked = own?.optBoolean("revoked") == true
+        val hostUnavailable = selected != null && (0 until (rows?.length() ?: 0)).none {
             val row = rows!!.getJSONObject(it)
-            row.optString("endpoint") == selected && row.optBoolean("revoked")
+            row.optString("endpoint") == selected && !row.optBoolean("revoked")
         }
-        if (own?.optBoolean("revoked") == true || selectedRevoked) {
-            host.runOnUiThread { CloudInput.routeChanged(this, warm = false) }
-        }
+        if (phoneRevoked || hostUnavailable) service.clearRevokedRoute(token, selected, phoneRevoked)
         prefs
             .edit()
             .putString("devices", devices.toString())
