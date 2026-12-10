@@ -375,7 +375,7 @@ internal object CloudInput {
                     RelayNative.requestTimed(handle, if (capabilities) CAPABILITIES else LOCATORS,
                         remaining().coerceIn(1, ACCOUNT_GATE_BUDGET_MS))
                 } catch (error: RelayException) {
-                    if (RelayFailure.of(error) != RelayFailure.HOST_FAILED) throw error
+                    if (!capabilities || RelayFailure.of(error) != RelayFailure.HOST_FAILED) throw error
                     ""
                 }
                 lastRequest = SystemClock.elapsedRealtime()
