@@ -998,10 +998,13 @@ mod tests {
                 Some("我哋嘅生活。".into())
             )
             .is_none());
+            tracing::info!(target: capsule_diagnostics::LOG_TARGET, ack = 7, "Capsule snapshot acknowledged");
             tracing::info!(target: "munia_lib::pipeline", "Unrelated event");
         });
         let output = std::fs::read_to_string(path).unwrap();
         for expected in [
+            "Capsule snapshot acknowledged",
+            "ack=7",
             "Relay host started",
             "Relay host stopped",
             "provider_ms=7",
@@ -1496,7 +1499,13 @@ fn logging_subscriber(
         "off,munia_lib::relay_host=info,munia_lib::relay_client=info,munia_lib::stt::relay=info,munia_lib::stt::silence=info,koel_relay=info",
     );
     #[cfg(all(feature = "relay-dev", feature = "relay-dev-logs"))]
-    let filter = filter.add_directive("munia_lib::relay_account_http=info".parse().unwrap());
+    let filter = filter
+        .add_directive("munia_lib::relay_account_http=info".parse().unwrap())
+        .add_directive(
+            format!("{}=info", capsule_diagnostics::LOG_TARGET)
+                .parse()
+                .unwrap(),
+        );
     #[cfg(not(feature = "relay-dev"))]
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
         EnvFilter::new("info,munia_lib=debug,hyper_util=warn,reqwest=warn,tao=warn,whisper_rs=warn")
