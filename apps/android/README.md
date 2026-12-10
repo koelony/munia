@@ -80,8 +80,12 @@ may be offline. Selecting it probes the actual Relay connection. Speech and
 translation reuse the connection, and a checked selection is cached for 30
 minutes. A rejected admission can recheck the selection once.
 
-Stay connected uses transport and Relay keepalives without calling the account
-API. An unauthorized session requires sign-in. Throttled calls observe
+While a Koel Cloud host is selected, the app keeps one session to it open,
+screen on or off, with a keepalive each minute. Keepalives and redials use the
+transport and Relay only, without calling the account API. A dropped session is
+redialled at once, then after 1, 2, 4 and up to 15 minutes while the host stays
+unreachable. Turning the screen on, a network change, Retry or opening a voice
+surface redials immediately. Stay connected adds only the status notification. An unauthorized session requires sign-in. Throttled calls observe
 `Retry-After` or use exponential backoff. Diagnostics record API endpoint names,
 status and duration. An hourly line groups the totals by endpoint and HTTP
 status, including an empty hour. Status 0 means no HTTP response. The app
