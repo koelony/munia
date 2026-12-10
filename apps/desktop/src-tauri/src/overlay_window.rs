@@ -214,19 +214,19 @@ pub fn is_own_overlay_hwnd(hwnd: isize) -> bool {
 
 /// The capsule's transient error is rendered by the webview, so its visibility is
 /// published separately from the backend-owned Ask and result cards.
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 #[derive(Default)]
 pub(crate) struct CapsuleErrorVisibility(std::sync::atomic::AtomicBool);
 
 pub(crate) fn capsule_error_visible(app: &tauri::AppHandle) -> bool {
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
         use std::sync::atomic::Ordering;
         use tauri::Manager;
         app.try_state::<CapsuleErrorVisibility>()
             .is_some_and(|error| error.0.load(Ordering::Acquire))
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         let _ = app;
         false
@@ -235,7 +235,7 @@ pub(crate) fn capsule_error_visible(app: &tauri::AppHandle) -> bool {
 
 #[tauri::command]
 pub fn set_capsule_error_visible(window: tauri::WebviewWindow, visible: bool) {
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
         use std::sync::atomic::Ordering;
         use tauri::Manager;
@@ -244,15 +244,16 @@ pub fn set_capsule_error_visible(window: tauri::WebviewWindow, visible: bool) {
                 .state::<CapsuleErrorVisibility>()
                 .0
                 .store(visible, Ordering::Release);
+            #[cfg(target_os = "windows")]
             refresh_escape_reservation(&window);
         }
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let _ = (window, visible);
 }
 
 pub(crate) fn dismiss_capsule_error(app: &tauri::AppHandle) {
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
         use std::sync::atomic::Ordering;
         use tauri::{Emitter, Manager};
@@ -262,12 +263,13 @@ pub(crate) fn dismiss_capsule_error(app: &tauri::AppHandle) {
                 .0
                 .swap(false, Ordering::AcqRel)
             {
+                #[cfg(target_os = "windows")]
                 refresh_escape_reservation(&window);
                 let _ = app.emit_to("capsule", "capsule:dismiss_error", ());
             }
         }
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let _ = app;
 }
 

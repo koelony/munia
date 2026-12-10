@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import { useAppStore } from '../../../stores/appStore'
-import { cycleTranslationTarget, stopAskFlow } from '../../../lib/tauri'
+import { cycleTranslationTarget, setCapsuleErrorVisible, stopAskFlow } from '../../../lib/tauri'
 import { Capsule } from '../index'
 
 vi.mock('framer-motion', () => ({
@@ -32,6 +32,7 @@ vi.mock('../../../hooks/useCapsuleResize', async (importOriginal) => ({
 }))
 
 vi.mock('../../../lib/tauri', () => ({
+  setCapsuleErrorVisible: vi.fn().mockResolvedValue(undefined),
   abortAskDictation: vi.fn().mockResolvedValue(undefined),
   abortRecording: vi.fn().mockResolvedValue(undefined),
   cycleTranslationTarget: vi.fn().mockResolvedValue({
@@ -67,6 +68,20 @@ describe('Capsule flow states', () => {
       activeVoiceMode: null,
       partialTranscript: '',
     })
+  })
+
+  it('arms Escape for an idle macOS error and releases it on dismissal', () => {
+    const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel')
+    try {
+      render(<Capsule />)
+      expect(setCapsuleErrorVisible).toHaveBeenLastCalledWith(false)
+      act(() => useAppStore.getState().setPipelineError('Synthetic error'))
+      expect(setCapsuleErrorVisible).toHaveBeenLastCalledWith(true)
+      act(() => useAppStore.getState().setPipelineError(null))
+      expect(setCapsuleErrorVisible).toHaveBeenLastCalledWith(false)
+    } finally {
+      platform.mockRestore()
+    }
   })
 
   it('renders preparing state', () => {
