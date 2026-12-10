@@ -23,6 +23,15 @@ jobs:
         working-directory: apps/desktop
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Prepare Koel Cloud build
+        uses: ./.github/actions/koel-cloud-build
+        with:
+          platform: desktop
+          mode: 'test'
+          api-url: ${{ vars.KOEL_API_URL }}
+          relay-url: ${{ vars.KOEL_RELAY_URL }}
 
       - name: Rust toolchain (from rust-toolchain.toml)
         run: |
@@ -77,3 +86,7 @@ jobs:
       - name: Performance baseline consistency
         working-directory: .
         run: node scripts/benchmark-baseline.mjs --check
+
+      - name: Release pipeline scripts
+        working-directory: .
+        run: node --test scripts/tests/release-pipeline.test.mjs

@@ -27,6 +27,15 @@ jobs:
         working-directory: apps/desktop
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Prepare Koel Cloud build
+        uses: ./.github/actions/koel-cloud-build
+        with:
+          platform: desktop
+          mode: 'release'
+          api-url: ${{ vars.KOEL_API_URL }}
+          relay-url: ${{ vars.KOEL_RELAY_URL }}
 
       # The self-signed certificate goes into its own keychain, and codesign may use it
       # without a prompt. It is self-signed, so the runner must also be told to trust it for

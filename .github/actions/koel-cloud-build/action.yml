@@ -1,0 +1,24 @@
+name: Prepare Koel Cloud build
+description: Map public service origins for desktop and Android builds.
+inputs:
+  platform:
+    required: true
+    description: desktop or android
+  mode:
+    required: true
+    description: test or release
+  api-url:
+    description: Account API origin
+  relay-url:
+    description: TLS relay origin
+runs:
+  using: composite
+  steps:
+    - run: node scripts/koel-cloud-build.mjs "$BUILD_PLATFORM" "$BUILD_MODE"
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        BUILD_PLATFORM: ${{ inputs.platform }}
+        BUILD_MODE: ${{ inputs.mode }}
+        KOEL_API_URL: ${{ inputs.api-url }}
+        KOEL_RELAY_URL: ${{ inputs.relay-url }}

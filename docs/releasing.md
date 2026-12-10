@@ -203,3 +203,84 @@ environment, so the steps are:
 
 Changing the signer loses every user's Accessibility grant once, so do it with a release whose
 What's New says so.
+
+## Run the release check before tagging
+
+From the repository root with Node and an authenticated GitHub CLI:
+
+```sh
+node scripts/release-check.mjs desktop --version X.Y.Z
+node scripts/release-check.mjs android --version X.Y.Z
+```
+
+The script checks version metadata, What's New, build feature flags and the names of GitHub
+settings. It checks `/healthz` on any configured service origins. It cannot read the values of
+GitHub secrets or confirm that Google OAuth will accept a new APK certificate. Use the workflow's
+manual dry run and a signed-app smoke test for those checks. The script never creates a tag, pushes
+or publishes.
+
+The Android check and the tagged Android workflow require the
+[first Android release checklist (#156)](https://github.com/koelony/munia/issues/156)
+to be closed. They fail if GitHub is unreachable or the checklist state cannot be verified.
+The manual workflow dry run warns and continues with the build. If a maintainer approves an
+exception for an open checklist, pass `--allow-open-android-checklist` to the local preflight.
+For the tagged workflow, set the `release` environment variable
+`ANDROID_ALLOW_OPEN_RELEASE_CHECKLIST` to `true` for that run and remove it afterward.
+The override still requires a confirmed GitHub response.
+
+### Build configuration and signing inventory
+
+Create the settings in the repository or environment shown. Keep backups of signing keys in
+approved private storage.
+
+| Name | Where | Purpose and how to set it | What happens without it |
+| --- | --- | --- | --- |
+| `APPLE_CERTIFICATE` | Repository secret | Base64 export of the macOS signing identity as a PKCS#12 file. Follow [Signing](#signing). | macOS release import fails. |
+| `APPLE_CERTIFICATE_PASSWORD` | Repository secret | Password for that PKCS#12 export. | The certificate cannot be imported if it is password-protected. |
+| `TAURI_SIGNING_PRIVATE_KEY` | Repository secret | Existing desktop updater key. Follow [Updates](#updates) for creation and the matching public key. | Signed desktop updater packaging fails. |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Repository secret | Password for the desktop updater key, when the key uses one. | The signer cannot open a password-protected key. |
+| `KOEL_API_URL` | Repository variable | Account API origin issued by the service operator. Use only the public HTTPS production origin in a Koel Cloud release. | A release with Koel Cloud fails validation. Development builds can use app defaults. |
+| `KOEL_RELAY_URL` | Repository variable | TLS relay origin issued by the relay operator. Use only the public HTTPS production origin in a Koel Cloud release. | A release with Koel Cloud fails validation. Development builds can use app defaults. |
+| `ANDROID_ALLOW_OPEN_RELEASE_CHECKLIST` | `release` environment variable | Optional maintainer-approved exception. Set to `true` for a tagged Android run with an open checklist. | An open checklist blocks the tagged release. |
+| `ANDROID_KEYSTORE_BASE64` | `release` environment secret | Base64 of the authorized Android release keystore. Follow the [Android signing guide](https://developer.android.com/studio/publish/app-signing). | The Android signing job cannot run. |
+| `ANDROID_KEYSTORE_PASSWORD` | `release` environment secret | Password for that keystore. | The signer cannot open the keystore. |
+| `ANDROID_KEY_ALIAS` | `release` environment secret | Alias of the authorized entry in the keystore. | The signer cannot find the signing key. |
+| `ANDROID_KEY_PASSWORD` | `release` environment secret | Password of the signing entry. Use the keystore password as well if they are the same. | The signer cannot unlock the signing key. |
+| `GITHUB_TOKEN` | Automatic Actions credential | GitHub issues it per job. The Android build reads the release checklist. The publishing jobs request permission to write release contents. | A build cannot create its draft release without the publishing permission. |
+
+[Koel Cloud CI configuration](../.github/koel-cloud.json) records which platform releases
+include Koel Cloud. When the desktop depends on KoelRelay, Cargo fetches the public repository
+at the revision in the desktop manifest. Update the platform's release flag in the same
+change that enables Koel Cloud in the signed application. These flags control validation and do not
+enable an app feature. The workflow also checks for the desktop account debug guard being removed
+and for an Android account service in the release source set. Update those checks if the app's
+release wiring changes. The workflows set `VITE_KOEL_API_URL` and `VITE_KOEL_RELAY_URL` for desktop
+and `KOEL_API_URL` and `KOEL_RELAY_URL` for Android when the repository variables are set. Keep
+password test login and test CA certificates out of release builds. Production service credentials
+stay on the services, not in GitHub's client builds.
+
+## Android APK releases
+
+Android has separate version metadata and tags. When Android is present, use the
+[Android release workflow](../.github/workflows/android-release.yml). A manual run assembles,
+signs and verifies the ARM64 APK, then uploads the APK and its checksum as workflow artifacts.
+A manual run on a branch without Android skips the build. Tags without the app fail with a message.
+Create the `release` environment and restrict it to approved dry-run branches and protected
+`android-v*` tags before adding the signing secrets.
+
+Before tagging, increase `versionName` and `versionCode` in `apps/android/app/build.gradle.kts`,
+match the JNI package and lockfile version, and add a `## X.Y.Z` entry to
+`apps/android/CHANGELOG.md`. Run the Android release check and the manual workflow.
+Verify that the APK installs over the last release with the same signing certificate. A release
+that uses Google sign-in needs the signing certificate registered for its package before rollout.
+
+An authorized `android-vX.Y.Z` tag creates a **draft prerelease** with the signed APK and
+`SHA256SUMS.txt`. The workflow verifies the APK signature and matches its certificate against
+the configured signing entry before uploading. It cleans the temporary keystore and marks the
+prerelease explicitly as not latest. When reviewing or publishing the draft, keep it a prerelease
+and keep **Set as the latest release** off. The desktop updater reads `releases/latest` and must
+continue to see a desktop release. [GitHub release settings](https://docs.github.com/en/rest/releases/releases#create-a-release)
+
+The Android workflow uses the Linux NDK host and Bash on an Ubuntu runner. The preview JNI
+build script uses an empty Bash array for release Cargo flags, which fails under macOS Bash
+3.2 with nounset. Use Bash 4 or newer for a local Android APK build. Desktop packaging and artifact names stay the same.

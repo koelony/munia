@@ -1,0 +1,132 @@
+name: Android release
+
+on:
+  push:
+    tags: ['android-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    outputs:
+      android: ${{ steps.detect.outputs.android }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check for Android source
+        id: detect
+        run: |
+          if [[ -f apps/android/app/build.gradle.kts ]]; then
+            echo 'android=true' >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
+            echo '::error::This tag does not contain the Android app. Tag a commit after Android merges.'
+            exit 1
+          else
+            echo 'Android is absent on this branch; no APK to build.'
+            echo 'android=false' >> "$GITHUB_OUTPUT"
+          fi
+
+  apk:
+    needs: source
+    if: needs.source.outputs.android == 'true'
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      issues: read
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Prepare Koel Cloud build
+        uses: ./.github/actions/koel-cloud-build
+        with:
+          platform: android
+          mode: release
+          api-url: ${{ vars.KOEL_API_URL }}
+          relay-url: ${{ vars.KOEL_RELAY_URL }}
+      - name: Validate Android version and release checklist
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANDROID_ALLOW_OPEN_RELEASE_CHECKLIST: ${{ vars.ANDROID_ALLOW_OPEN_RELEASE_CHECKLIST }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
+            version=${GITHUB_REF_NAME#android-v}
+            set -- android --metadata-only --version "$version"
+            if [[ "$ANDROID_ALLOW_OPEN_RELEASE_CHECKLIST" == true ]]; then
+              set -- "$@" --allow-open-android-checklist
+            fi
+            node scripts/release-check.mjs "$@"
+          else
+            version=$(node scripts/release-check.mjs android --print-build-version)
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Install the Android SDK and Rust target
+        run: |
+          set -euo pipefail
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.1.12297006'
+          echo "ANDROID_BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.1.12297006" >> "$GITHUB_ENV"
+          rustup target add aarch64-linux-android
+      - name: Assemble unsigned release APK
+        working-directory: apps/android
+        run: bash ./gradlew --no-daemon :app:assembleRelease
+      - name: Sign and verify the APK
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          bash scripts/sign-android-apk.sh apps/android/app/build/outputs/apk/release/app-release-unsigned.apk \
+            "android-release/Munia-Android-$VERSION-arm64.apk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: android-signed-apk
+          path: android-release/
+          if-no-files-found: error
+          retention-days: 7
+
+  draft:
+    needs: apk
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: android-signed-apk
+          path: android-release
+      - name: Create Android draft prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.apk.outputs.version }}
+        working-directory: android-release
+        run: |
+          set -euo pipefail
+          apk="Munia-Android-$VERSION-arm64.apk"
+          test "$GITHUB_REF_NAME" = "android-v$VERSION"
+          test -s "$apk"
+          sha256sum -c SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --draft --prerelease --latest=false --verify-tag --title "Munia Android $VERSION" \
+            --notes "Verify the ARM64 APK with SHA256SUMS.txt before installing it." \
+            "$apk" SHA256SUMS.txt
