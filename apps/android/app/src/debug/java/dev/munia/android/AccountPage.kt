@@ -499,7 +499,9 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                         .setNegativeButton("Cancel", null)
                         .setPositiveButton(action) { _, _ ->
                             task(if (revoked) "Removing…" else "Revoking…") {
-                                service.rpc("DeviceService/$action", data("endpoint" to endpoint))
+                                val token = checkNotNull(prefs.getString("token", null))
+                                service.rpc("DeviceService/$action", data("endpoint" to endpoint), expectedToken = token)
+                                service.clearRevokedRoute(token, endpoint, phoneRevoked = false)
                                 refresh()
                             }
                         }.show()
@@ -633,13 +635,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                     val result = runCatching {
                         val token = checkNotNull(prefs.getString("token", null))
                         service.rpc("PairingService/SelectHost", data("host" to endpoint), expectedToken = token)
-                        check(prefs.getString("token", null) == token)
-                        prefs.edit()
-                            .remove("admitted-host")
-                            .putString("selected-host", endpoint)
-                            .putString("selected-host-name", name)
-                            .putBoolean("use-account-host", true)
-                            .apply()
+                        service.selectHost(token, endpoint, name)
                     }
                     panel.post {
                         if (!panel.isAttachedToWindow) return@post
@@ -665,7 +661,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                             if (!panel.isAttachedToWindow || selectedAccountRelay(this) != device) return@check
                             when (event) {
                                 is RelayEvent.Connected -> {
-                                    prefs.edit().putString("admitted-host", endpoint).apply()
+                                    service.rememberAdmission(device)
                                     showRows(latestRows)
                                     onSelected()
                                 }
@@ -727,7 +723,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                                     connectingEndpoint != null || event == RelayEvent.CheckCancelled) return@checkBackground
                                 when (event) {
                                     is RelayEvent.Connected -> {
-                                        prefs.edit().putString("admitted-host", selected.hostEndpointId).apply()
+                                        service.rememberAdmission(selected)
                                         failedEndpoint = null
                                     }
                                     is RelayEvent.Failed -> failedEndpoint = selected.hostEndpointId
@@ -765,6 +761,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
 
     private fun refresh() {
         val token = prefs.getString("token", null) ?: return
+        val selected = prefs.getString("selected-host", null)
         val devices = service.rpc("DeviceService/List", expectedToken = token)
         if (prefs.getString("token", null) != token) return
         val rows = devices.optJSONArray("devices")
@@ -773,14 +770,12 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             (0 until (rows?.length() ?: 0))
                 .map { rows!!.getJSONObject(it) }
                 .find { it.optString("endpoint") == endpoint }
-        val selected = selectedAccountRelay(this)?.hostEndpointId
-        val selectedRevoked = selected != null && (0 until (rows?.length() ?: 0)).any {
+        val phoneRevoked = own?.optBoolean("revoked") == true
+        val hostUnavailable = selected != null && (0 until (rows?.length() ?: 0)).none {
             val row = rows!!.getJSONObject(it)
-            row.optString("endpoint") == selected && row.optBoolean("revoked")
+            row.optString("endpoint") == selected && !row.optBoolean("revoked")
         }
-        if (own?.optBoolean("revoked") == true || selectedRevoked) {
-            host.runOnUiThread { CloudInput.routeChanged(this, warm = false) }
-        }
+        if (phoneRevoked || hostUnavailable) service.clearRevokedRoute(token, selected, phoneRevoked)
         prefs
             .edit()
             .putString("devices", devices.toString())
