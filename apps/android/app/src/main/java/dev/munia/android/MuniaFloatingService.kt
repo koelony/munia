@@ -1154,6 +1154,9 @@ class MuniaFloatingService : AccessibilityService() {
         if (!result.pending && (gapCount > 0 || rawReason?.meansFailure == true)) {
             result.deliver(stitch(recoveredText)) { false }
         }
+        // Why a take ends with a Copy card or a note even when its text went in. No text is logged.
+        MuniaLog.i("Bubble take finished inserted_any=$insertedAny copy_offered=${result.pending} " +
+            "gaps=$gapCount raw_reason=${rawReason?.name?.lowercase() ?: "none"} note=${noticeDetail.isNotBlank()}")
         recoveredText.clear()
         when {
             result.pending -> {
