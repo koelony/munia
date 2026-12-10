@@ -82,6 +82,7 @@ export function useTauriEvents(windowLabel: 'main' | 'capsule' = 'main') {
       setPartialTranscript,
       setFinalTranscript,
       appendPolishedChunk,
+      setPolishedText,
       setPipelineState,
       setRecordingDeadline,
       setActiveVoiceMode,
@@ -123,6 +124,7 @@ export function useTauriEvents(windowLabel: 'main' | 'capsule' = 'main') {
       setPipelineState(state)
       if (state === 'preparing' || state === 'idle') {
         setRecordingDeadline(null)
+        setPolishedText('')
       }
       if (state === 'preparing' || state === 'recording') {
         // A dictation or translation run includes no highlight (plan `ask-panel-above-pill`),

@@ -70,6 +70,24 @@ describe('useTauriEvents', () => {
     expect(result.current).toBe(initialRender)
   })
 
+  it('releases streamed output between takes', () => {
+    render(<HookHarness />)
+    const state = (payload: string) => eventListeners.get('pipeline:state')?.({ payload })
+    const chunk = () => eventListeners.get('llm:chunk')?.({ payload: 'fixture' })
+    act(() => {
+      state('preparing')
+      chunk()
+      state('idle')
+    })
+    expect(useAppStore.getState().polishedText).toBe('')
+    act(() => {
+      chunk()
+      state('preparing')
+      chunk()
+    })
+    expect(useAppStore.getState().polishedText).toBe('fixture')
+  })
+
   it('clears hotkey registration errors when the backend reports recovery', async () => {
     render(<HookHarness />)
 
