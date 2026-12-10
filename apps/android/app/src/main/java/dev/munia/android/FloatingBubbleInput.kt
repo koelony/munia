@@ -54,6 +54,8 @@ internal class BubbleInputDestination<T>(
 ) {
     private var invalid: String? = null
     val knowsPanePath: Boolean get() = panePath != null
+    /** The editor focused when the take started, for a write when the active window no longer reports it. */
+    val fieldNode: T? get() = this.field?.node
 
     fun invalidate(reason: String) {
         if (invalid == null) invalid = reason

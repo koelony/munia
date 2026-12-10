@@ -98,6 +98,9 @@ internal object DiagnosticsEvents {
         Bubble editor action (?:set_text|set_selection) accepted=@b
         Bubble input connection probe surrounding=(?:ok|none)
         Bubble take finished inserted_any=@b copy_offered=@b gaps=@n raw_reason=[a-z_]{1,40} note=@b
+        Bubble field fallback unavailable reason=[a-z_]{1,40}
+        Bubble field fallback using the take's editor
+        Bubble copy tapped copied=@b
         Bubble activity requested cause=(?:microphone_permission|speech_setup)
         Bubble IME dock sample keyboard=(?:bottom|clear|unknown) layout_changed=@b
         Bubble window placement failed \(@e\)

@@ -49,6 +49,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import kotlin.math.roundToInt
 
 /**
@@ -1122,7 +1123,7 @@ class MuniaFloatingService : AccessibilityService() {
                 ) { verified ->
                     // Some editors stop answering surrounding-text queries but still show the text.
                     val seen = verified != EditorReadback.MATCH && !focusedIsPassword &&
-                        findFocusedInputNode()?.text?.toString()?.endsWith(tail) == true
+                        (findFocusedInputNode() ?: recordedFieldNode())?.text?.toString()?.endsWith(tail) == true
                     logDelivery("input_connection", if (seen) "committed_confirmed_field" else verified.delivery)
                     complete(verified == EditorReadback.MATCH || seen)
                 }
@@ -1132,15 +1133,36 @@ class MuniaFloatingService : AccessibilityService() {
 
     /** Points the accessibility write at the focused field, when it takes ACTION_SET_TEXT. */
     private fun prepareFieldFallback(): Boolean {
-        if (ownKeyboard || focusedIsPassword) return false
-        val node = findFocusedInputNode() ?: return false
-        if (isNodePassword(node)) return false
-        if (node.actionList.none { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }) return false
-        val field = node.fieldIdentity() ?: return false
-        val anchor = node.editorSnapshot() ?: return false
+        val reason = fieldFallbackRejection() ?: return true
+        MuniaLog.i("Bubble field fallback unavailable reason=$reason")
+        return false
+    }
+
+    private fun fieldFallbackRejection(): String? {
+        if (ownKeyboard) return "own_keyboard"
+        if (focusedIsPassword) return "password"
+        // The active window can be the keyboard or the bubble itself while the take's editor keeps focus.
+        val focused = findFocusedInputNode()
+        val node = focused ?: recordedFieldNode() ?: return "no_focused_field"
+        if (focused == null) MuniaLog.i("Bubble field fallback using the take's editor")
+        if (isNodePassword(node)) return "password"
+        if (node.actionList.none { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }) return "no_set_text"
+        val field = node.fieldIdentity() ?: return "not_editable"
+        val anchor = node.editorSnapshot() ?: return "no_snapshot"
         destination = BubbleDestination(field)
         editorAnchor = anchor
-        return true
+        return null
+    }
+
+    /** The editor focused when the take started, if it still has input focus. */
+    private fun recordedFieldNode(): AccessibilityNodeInfo? {
+        val node = recordedInput?.fieldNode ?: return null
+        if (!node.refresh() || !node.isFocused || !node.isEditable || isNodePassword(node)) return null
+        // A field keeps input focus inside its window after the user moves to another app.
+        val otherApp = getWindows().any {
+            it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive && it.id != node.windowId
+        }
+        return node.takeUnless { otherApp }
     }
 
     private fun logDelivery(path: String, outcome: String) {
@@ -1284,7 +1306,7 @@ class MuniaFloatingService : AccessibilityService() {
             return false
         }
         val root = getRootInActiveWindow(0)
-        val node = findFocusedInputNode(root) ?: return rejected("focus_unknown")
+        val node = findFocusedInputNode(root) ?: recordedFieldNode() ?: return rejected("focus_unknown")
         val field = node.fieldIdentity() ?: return rejected("editor_not_eligible")
         if (destination?.accepts(field) != true) return rejected("field_changed")
         val original = recordedInput ?: return rejected("input_session_unavailable")
@@ -1304,13 +1326,13 @@ class MuniaFloatingService : AccessibilityService() {
         val check = InsertReadback(field, anchor, edit)
         readback = check
         // Chrome can accept SET_TEXT before the updated value becomes visible to accessibility.
-        val verified = findFocusedInputNode()
+        val verified = findFocusedInputNode() ?: recordedFieldNode()
         if (check.matches(verified)) finishReadback(check, verified)
         else {
             val token = job
             val task = Runnable {
                 if (token == job && readback === check) {
-                    val latest = findFocusedInputNode()
+                    val latest = findFocusedInputNode() ?: recordedFieldNode()
                     check.observe(latest)
                     finishReadback(check, latest)
                     drainDeliveries()
@@ -1360,8 +1382,13 @@ class MuniaFloatingService : AccessibilityService() {
         clip.description.extras = android.os.PersistableBundle().apply {
             putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
         }
-        if (runCatching { clipboard.setPrimaryClip(clip) }.isSuccess) dismissNotice()
-        else {
+        val copied = runCatching { clipboard.setPrimaryClip(clip) }.isSuccess
+        MuniaLog.i("Bubble copy tapped copied=$copied")
+        if (copied) {
+            dismissNotice()
+            // Android 13+ draws its own clipboard confirmation, but it is small and some devices hide it.
+            Toast.makeText(this, R.string.floating_bubble_copied, Toast.LENGTH_SHORT).show()
+        } else {
             noticeDetail = getString(R.string.floating_bubble_copy_failed)
             renderOverlay()
         }
