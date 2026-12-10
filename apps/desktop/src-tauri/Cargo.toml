@@ -5,7 +5,8 @@ description = "AI-powered speech-to-text and text polishing desktop app"
 authors = ["Sennett Lau"]
 license = "MIT"
 edition = "2021"
-rust-version = "1.85"
+# yaocc uses AArch64 NEON dot-product intrinsics stabilized in Rust 1.98.
+rust-version = "1.98"
 
 [lib]
 name = "munia_lib"
@@ -15,7 +16,19 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 name = "local_performance"
 harness = false
 
+[[example]]
+name = "relay_poc"
+required-features = ["relay-poc"]
+
+[[example]]
+name = "relay_pair"
+required-features = ["relay-dev"]
+
 [features]
+relay-dev = ["koel-connect/dev-relay-ca", "dev-build", "relay-poc", "dep:tempfile", "dep:subtle"]
+# Enable file logging for isolated field-test bundles in relay-dev debug builds.
+relay-dev-logs = []
+relay-poc = ["dep:clap", "dep:koel-connect", "tokio/process", "tokio/rt-multi-thread", "tokio/signal"]
 devtools = ["tauri/devtools"]
 # A development build that installs next to the release app (`npm run build:dev-app`): its own
 # log folder and Keychain entries. The bundle id and name come from tauri.dev-build.conf.json.
@@ -25,6 +38,9 @@ dev-build = []
 tauri-build = { version = "=2.6.3", features = [] }
 
 [dependencies]
+clap = { version = "4", features = ["derive"], optional = true }
+# KoelRelay v0.1.0
+koel-connect = { package = "koel-relay", git = "https://github.com/koelony/koel-relay", rev = "eb4d978772dbb5982854cfb543fe5d81ef2a6d75", default-features = false, optional = true }
 # Keep the 2.11 runtime lock until the macOS overlays support Tao’s newer window layout.
 tauri = { version = "=2.11.6", features = ["tray-icon", "macos-private-api"] }
 tauri-plugin-global-shortcut = "2"
@@ -42,6 +58,8 @@ enigo = "0.2"
 tokio = { version = "1", features = ["rt", "macros", "sync", "time", "test-util"] }
 reqwest = { version = "0.12", features = ["json", "stream", "multipart"] }
 anyhow = "1"
+subtle = { version = "2", optional = true }
+tempfile = { version = "3", optional = true }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 futures-util = "0.3"

@@ -87,22 +87,30 @@ pub async fn save_web_search(
     let next = validated_config(provider, &base_url)?;
     let mut config = state.load().await.map_err(|e| e.to_string())?;
     let previous_provider = config.web_search.provider;
-    if let Some(key) = api_key {
-        if provider != SearchProviderKind::None {
-            let vault = SystemCredentialVault;
-            if key.trim().is_empty() {
-                vault
-                    .remove_secret(CREDENTIAL_NAMESPACE, provider.id())
-                    .map_err(|e| e.to_string())?;
-            } else {
-                vault
-                    .set_secret(CREDENTIAL_NAMESPACE, provider.id(), key.trim())
-                    .map_err(|e| e.to_string())?;
+    state.with_models_editable(|| {
+        if let Some(key) = api_key.as_deref() {
+            if provider != SearchProviderKind::None {
+                let vault = SystemCredentialVault;
+                if key.trim().is_empty() {
+                    vault
+                        .remove_secret(CREDENTIAL_NAMESPACE, provider.id())
+                        .map_err(|e| e.to_string())?;
+                } else {
+                    vault
+                        .set_secret(CREDENTIAL_NAMESPACE, provider.id(), key.trim())
+                        .map_err(|e| e.to_string())?;
+                }
             }
         }
-    }
-    if previous_provider != provider && previous_provider != SearchProviderKind::None {
-        let _ = SystemCredentialVault.remove_secret(CREDENTIAL_NAMESPACE, previous_provider.id());
+        if previous_provider != provider && previous_provider != SearchProviderKind::None {
+            let _ =
+                SystemCredentialVault.remove_secret(CREDENTIAL_NAMESPACE, previous_provider.id());
+        }
+        Ok(())
+    })?;
+    #[cfg(feature = "relay-dev")]
+    if api_key.is_some() || previous_provider != provider {
+        state.notify_hosted_models_changed();
     }
     config.web_search = next;
     state.save(&config).await.map_err(|e| e.to_string())?;
@@ -126,11 +134,14 @@ pub async fn remove_web_search(
     ensure_main_window(&window)?;
     let mut config = state.load().await.map_err(|e| e.to_string())?;
     let provider = config.web_search.provider;
-    if provider != SearchProviderKind::None {
-        SystemCredentialVault
-            .remove_secret(CREDENTIAL_NAMESPACE, provider.id())
-            .map_err(|e| e.to_string())?;
-    }
+    state.with_models_editable(|| {
+        if provider != SearchProviderKind::None {
+            SystemCredentialVault
+                .remove_secret(CREDENTIAL_NAMESPACE, provider.id())
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    })?;
     config.web_search = WebSearchConfig::default();
     state.save(&config).await.map_err(|e| e.to_string())?;
     tracing::info!("Web search settings removed");

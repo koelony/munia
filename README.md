@@ -50,8 +50,8 @@ The Windows build is unsigned. If SmartScreen warns when you open the official d
 
 ### Build from source on macOS
 
-You need Rust ([rustup](https://rustup.rs/)), Node.js 22.12 or later, the Xcode Command Line Tools
-and CMake.
+You need Rust 1.98 or newer ([rustup](https://rustup.rs/)), Node.js 22.12 or later, the Xcode
+Command Line Tools and CMake.
 
 ```bash
 git clone https://github.com/koelony/munia.git

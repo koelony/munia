@@ -1,7 +1,15 @@
-import { Home, Settings, BookOpen, Info } from 'lucide-react'
+import {
+  useRefreshRemoteModels,
+  useRelayHostStatus,
+  useRemoteModels,
+} from '../../hooks/useRelaySources'
+import { accountRpc, type AccountProfile } from '../../lib/cloudAccount'
+import { useEffect } from 'react'
+import { Home, Settings, BookOpen, Radio, Info, CircleUserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useRoute, type Route } from '../../lib/router'
 import { useAppStore } from '../../stores/appStore'
+import { modelNotResponding, type RelayModel } from '../../lib/relayUi'
 import {
   activeAiPreset,
   activeSpeechPreset,
@@ -29,6 +37,9 @@ const baseNavItems: NavItem[] = [
 /** Pinned to the bottom of the sidebar, apart from the main tabs. */
 const bottomNavItem: NavItem = { id: 'about', labelKey: 'nav.about', icon: Info }
 
+const relayNavItem: NavItem = { id: 'relay', labelKey: 'nav.relay', icon: Radio }
+const accountNavItem: NavItem = { id: 'account', labelKey: 'nav.account', icon: CircleUserRound }
+
 interface Props {
   children: React.ReactNode
 }
@@ -37,8 +48,10 @@ function NavButton({
   item,
   active,
   onSelect,
+  notice,
 }: {
   item: NavItem
+  notice?: string
   active: boolean
   onSelect: (id: Route) => void
 }) {
@@ -49,12 +62,14 @@ function NavButton({
     <button
       type="button"
       onClick={() => onSelect(id)}
-      aria-label={label}
+      aria-label={notice ? label + ' · ' + notice : label}
+      title={notice}
       aria-current={active ? 'page' : undefined}
       className="nav-item"
     >
       <Icon size={15} strokeWidth={2} />
       {label}
+      {notice && <span className="status-dot ms-auto" data-state="error" aria-hidden="true" />}
     </button>
   )
 }
@@ -98,6 +113,16 @@ function ConnectionStatus() {
   const searchHealth = useAppStore((s) => s.searchHealth)
   const speech = activeSpeechPreset(config)
   const ai = activeAiPreset(config)
+  const remote = useRemoteModels()
+  const host = useRelayHostStatus()
+  const hostedModels = host?.running ? host.models : null
+  const remoteLabel = (model: RelayModel) =>
+    remote?.models?.[model] ?? (remote?.offline ? t('relayClient.offline') : t('status.off'))
+  const modelState = (model: RelayModel, localState: EndpointState): EndpointState => {
+    if (modelNotResponding(remote ? remote.models : hostedModels, model)) return 'error'
+    if (!remote) return localState
+    return remote.offline ? 'error' : remote.models?.[model] ? 'ok' : 'off'
+  }
 
   return (
     <div
@@ -107,23 +132,78 @@ function ConnectionStatus() {
       className="mx-1 mt-2 mb-1.5 flex flex-col gap-1.5 border-t border-hairline px-1.5 pt-2.5 pb-1 text-[11.5px] text-text-secondary"
     >
       <StatusLine
-        label={`${t('status.speech')} · ${speech.name || t('presets.unnamed')}`}
-        state={endpointState(speechHealth, speech.id)}
+        label={`${t('status.speech')} · ${remote ? remoteLabel('speech') : speech.name || t('presets.unnamed')}`}
+        state={modelState('speech', endpointState(speechHealth, speech.id))}
       />
       <StatusLine
-        label={`${t('status.ai')} · ${ai.name || t('presets.unnamed')}`}
-        state={endpointState(aiHealth, ai.id)}
+        label={`${t('status.ai')} · ${remote ? remoteLabel('polish') : ai.name || t('presets.unnamed')}`}
+        state={modelState('polish', endpointState(aiHealth, ai.id))}
       />
       <StatusLine
-        label={`${t('status.search')} · ${searchName(config.web_search, t)}`}
-        state={searchState(config, searchHealth)}
+        label={`${t('status.search')} · ${remote ? remoteLabel('search') : searchName(config.web_search, t)}`}
+        state={modelState('search', searchState(config, searchHealth))}
       />
     </div>
   )
 }
 
 export function MainLayout({ children }: Props) {
+  useRefreshRemoteModels()
   const { route, navigate } = useRoute()
+  const accountDev = useAppStore((s) => s.platformCapabilities?.accountDev)
+  const accountWarning = useAppStore((s) => s.accountWarning)
+  useEffect(() => {
+    if (!accountDev) return
+    let active = true
+    let sessionRequested = false
+    async function poll() {
+      const user = localStorage.getItem('account-user')
+      if (!user) {
+        sessionRequested = false
+        if (active) {
+          useAppStore.setState({ accountWarning: null, accountProfile: null })
+        }
+        return
+      }
+      try {
+        const status = await accountRpc<{ warning: string | null }>('status')
+        if (!active) return
+        if (status.warning) {
+          useAppStore.setState({ accountWarning: status.warning })
+          return
+        }
+        const current = useAppStore.getState()
+        if (current.accountWarning === 'Sign in again') return
+        if (sessionRequested || current.accountProfile?.username === user) {
+          if (current.accountWarning === 'Offline') useAppStore.setState({ accountWarning: null })
+          return
+        }
+        sessionRequested = true
+        const profile = await accountRpc<AccountProfile>('session')
+        if (active && localStorage.getItem('account-user') === user) {
+          useAppStore.setState({
+            accountWarning: null,
+            accountProfile: profile?.username === user ? profile : null,
+          })
+        }
+      } catch (error) {
+        if (active) {
+          if (/401|Sign in again/.test(String(error)))
+            useAppStore.setState({ accountWarning: 'Sign in again' })
+          else if (!/credential access/i.test(String(error)))
+            useAppStore.setState({ accountWarning: 'Offline' })
+        }
+      }
+    }
+    void poll()
+    const timer = setInterval(poll, 5000)
+    return () => {
+      active = false
+      clearInterval(timer)
+    }
+  }, [accountDev])
+  const relayAvailable = useAppStore((s) => s.platformCapabilities?.relayDev)
+  const cloudPage = (route === 'relay' && relayAvailable) || (route === 'account' && accountDev)
   const { t } = useTranslation()
 
   return (
@@ -144,6 +224,17 @@ export function MainLayout({ children }: Props) {
           {baseNavItems.map((item) => (
             <NavButton key={item.id} item={item} active={route === item.id} onSelect={navigate} />
           ))}
+          {relayAvailable && (
+            <NavButton item={relayNavItem} active={route === 'relay'} onSelect={navigate} />
+          )}
+          {accountDev && (
+            <NavButton
+              item={accountNavItem}
+              active={route === 'account'}
+              notice={accountWarning === 'Sign in again' ? accountWarning : undefined}
+              onSelect={navigate}
+            />
+          )}
         </nav>
 
         <div className="flex-1" />
@@ -151,12 +242,14 @@ export function MainLayout({ children }: Props) {
         <NavButton item={bottomNavItem} active={route === bottomNavItem.id} onSelect={navigate} />
       </aside>
 
-      <main className="content-surface flex min-w-0 flex-1 flex-col">
+      <main
+        className={`content-surface flex min-w-0 flex-1 flex-col ${cloudPage ? 'cloud-content' : ''}`}
+      >
         {/* Keeps page content below the drag strip. */}
         <div className="h-7 flex-none" aria-hidden="true" />
-        <AccessibilityBanner />
+        {!cloudPage && <AccessibilityBanner />}
         <div className="relative isolate min-h-0 flex-1">
-          {route !== 'about' && <HomeScenery />}
+          {route !== 'about' && !cloudPage && <HomeScenery />}
           {children}
         </div>
       </main>

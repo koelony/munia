@@ -1,3 +1,4 @@
+import { useRelayHostStatus, useRemoteModels } from '../../hooks/useRelaySources'
 import { HomeFinch } from './HomeScenery'
 import { useState } from 'react'
 import { openUrl } from '@tauri-apps/plugin-opener'
@@ -304,6 +305,8 @@ function TourLink() {
 }
 
 export function HomePage() {
+  const hosting = useRelayHostStatus()?.running
+  const remote = useRemoteModels()
   const { t } = useTranslation()
 
   return (
@@ -317,8 +320,12 @@ export function HomePage() {
       subtitle={t('home.subtitle')}
     >
       <UpdateBar />
-      <FinishSetup />
-      <LanguageSetupCard />
+      {!hosting && !remote && (
+        <>
+          <FinishSetup />
+          <LanguageSetupCard />
+        </>
+      )}
       <ShortcutTiles />
       <TourLink />
       <div className="mt-[22px]">

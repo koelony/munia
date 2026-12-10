@@ -13,6 +13,8 @@ import { AI_SERVICE } from '../Speech/services'
 import { AppLogo } from '../AppLogo'
 import { ContextAdaptationApps } from './ContextAdaptationApps'
 import { AppStyleMappingDialog } from './AppStyleMappingDialog'
+import { ModelPlacement } from './ModelPlacement'
+import { useModelPlacement } from '../../hooks/useRelaySources'
 import { ManageAppMappingsDialog } from './ManageAppMappingsDialog'
 
 const POLISH_STYLES: PolishStyle[] = ['minimal', 'clean', 'structured', 'professional']
@@ -31,6 +33,7 @@ const STYLE_KEY: Record<PolishStyle, string> = {
  * AI in use, a Built-in AI group holds "Fast language switching" (plan `warm-builtin-ai`).
  */
 export function LlmPane() {
+  const placement = useModelPlacement()
   const config = useAppStore((s) => s.config)
   const updateConfig = useAppStore((s) => s.updateConfig)
   const lastContext = useAppStore((s) => s.lastContext)
@@ -108,228 +111,241 @@ export function LlmPane() {
 
   return (
     <div>
-      <EngineChoice service={AI_SERVICE} />
+      <ModelPlacement placement={placement} model="polish" />
+      <div
+        className={
+          placement.choose || placement.hosting || placement.remote
+            ? '[&>section:first-child]:mt-[22px]'
+            : ''
+        }
+      >
+        {!placement.remote && (
+          <div className="mt-[22px] first:mt-0">
+            <EngineChoice service={AI_SERVICE} />
+          </div>
+        )}
 
-      {isBuiltinAi(activeAiPreset(config)) && (
-        <Group label={t('settings.groupBuiltinAi')}>
-          <Row
-            label={t('settings.fastLanguageSwitching')}
-            help={t('settings.fastLanguageSwitchingHelp')}
-          >
-            <Toggle
-              checked={config.builtin_ai_language_slots}
-              onChange={(checked) => updateConfig({ builtin_ai_language_slots: checked })}
+        {!placement.remote && isBuiltinAi(activeAiPreset(config)) && (
+          <Group label={t('settings.groupBuiltinAi')}>
+            <Row
               label={t('settings.fastLanguageSwitching')}
-              hideLabel
-            />
-          </Row>
-        </Group>
-      )}
-
-      <Group label={t('settings.groupPolish')}>
-        <Row label={t('settings.enableAiPolish')} help={t('settings.enableAiPolishHelp')}>
-          <Toggle
-            checked={config.polish_enabled}
-            onChange={(checked) => updateConfig({ polish_enabled: checked })}
-            label={t('settings.enableAiPolish')}
-            hideLabel
-          />
-        </Row>
-
-        {config.polish_enabled && (
-          <Row label={t('settings.polishStyle')} layout="stacked">
-            <div
-              role="radiogroup"
-              aria-label={t('settings.polishStyle')}
-              className="option-cards option-cards-four w-full"
+              help={t('settings.fastLanguageSwitchingHelp')}
             >
-              {POLISH_STYLES.map((style) => (
-                <button
-                  key={style}
-                  type="button"
-                  role="radio"
-                  aria-checked={config.polish_style === style}
-                  onClick={() => updateConfig({ polish_style: style })}
-                  className="option-card"
-                >
-                  <span className="option-card-title">
-                    {t(`settings.polishStyle${STYLE_KEY[style]}`)}
-                  </span>
-                  <span className="option-card-detail">
-                    {t(`settings.polishStyle${STYLE_KEY[style]}Detail`)}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </Row>
-        )}
-
-        <Row
-          label={t('settings.contextAdaptation')}
-          help={
-            <>
-              <span className="block">{t('settings.contextAdaptationHelp')}</span>
-              <ContextAdaptationApps
-                disabled={!config.polish_enabled || !config.context_adaptation_enabled}
-              />
-              {appMappings.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setManageMappingsOpen(true)}
-                  className="link-button mt-1"
-                >
-                  {t('settings.manageAppMappings')}
-                </button>
-              )}
-            </>
-          }
-        >
-          <Toggle
-            checked={config.context_adaptation_enabled}
-            disabled={!config.polish_enabled}
-            onChange={(checked) => updateConfig({ context_adaptation_enabled: checked })}
-            label={t('settings.contextAdaptation')}
-            hideLabel
-          />
-        </Row>
-
-        {lastContext && (
-          <Row
-            label={t('settings.lastDictationContext')}
-            help={
-              showBrowserAccessHint ? (
-                <span className="text-warning">{t('settings.browserAccessHint')}</span>
-              ) : undefined
-            }
-          >
-            <span className="flex min-w-0 items-center gap-1.5 text-[12px] text-text-secondary">
-              <AppLogo iconKey={lastContext.iconKey} family={lastContext.family} />
-              <span className="min-w-0 truncate">{lastContext.appLabel}</span>
-            </span>
-            {(mappingCandidate || appMappings.length > 0) && (
-              <div className="relative flex-none">
-                <button
-                  ref={appStyleMenuButtonRef}
-                  type="button"
-                  aria-label={t('settings.appStyleMenu')}
-                  title={t('settings.appStyleMenu')}
-                  aria-expanded={appStyleMenuOpen}
-                  onClick={() => setAppStyleMenuOpen((open) => !open)}
-                  className="btn-icon"
-                >
-                  <MoreHorizontal size={15} />
-                </button>
-                {appStyleMenuOpen && (
-                  <>
-                    <div className="fixed inset-0 z-30" onClick={() => closeAppStyleMenu(true)} />
-                    <div className="menu absolute right-0 top-8 z-40 min-w-[210px] py-1">
-                      {mappingCandidate && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            closeAppStyleMenu()
-                            setEditingMapping(null)
-                            setAppStyleDialogOpen(true)
-                          }}
-                          className="menu-item"
-                        >
-                          {t('settings.useDifferentWritingStyle')}
-                        </button>
-                      )}
-                      {appMappings.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            closeAppStyleMenu()
-                            setManageMappingsOpen(true)
-                          }}
-                          className="menu-item"
-                        >
-                          {t('settings.manageAppMappings')}
-                        </button>
-                      )}
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
-          </Row>
-        )}
-      </Group>
-
-      <div className="mx-1 mt-4">
-        <button
-          type="button"
-          aria-expanded={polishAdvancedOpen}
-          onClick={() => setPolishAdvancedOpen((open) => !open)}
-          className="disclosure"
-        >
-          {t('settings.groupAdvanced')}
-        </button>
-      </div>
-      {polishAdvancedOpen && (
-        <Group flush className="mt-2">
-          {config.polish_enabled && (
-            <Row label={t('settings.cursorContext')} help={t('settings.cursorContextDesc')}>
               <Toggle
-                checked={config.cursor_context_enabled}
-                onChange={(checked) => updateConfig({ cursor_context_enabled: checked })}
-                label={t('settings.cursorContext')}
+                checked={config.builtin_ai_language_slots}
+                onChange={(checked) => updateConfig({ builtin_ai_language_slots: checked })}
+                label={t('settings.fastLanguageSwitching')}
                 hideLabel
               />
             </Row>
-          )}
+          </Group>
+        )}
+
+        <Group label={t('settings.groupPolish')}>
+          <Row label={t('settings.enableAiPolish')} help={t('settings.enableAiPolishHelp')}>
+            <Toggle
+              checked={config.polish_enabled}
+              onChange={(checked) => updateConfig({ polish_enabled: checked })}
+              label={t('settings.enableAiPolish')}
+              hideLabel
+            />
+          </Row>
 
           {config.polish_enabled && (
+            <Row label={t('settings.polishStyle')} layout="stacked">
+              <div
+                role="radiogroup"
+                aria-label={t('settings.polishStyle')}
+                className="option-cards option-cards-four w-full"
+              >
+                {POLISH_STYLES.map((style) => (
+                  <button
+                    key={style}
+                    type="button"
+                    role="radio"
+                    aria-checked={config.polish_style === style}
+                    onClick={() => updateConfig({ polish_style: style })}
+                    className="option-card"
+                  >
+                    <span className="option-card-title">
+                      {t(`settings.polishStyle${STYLE_KEY[style]}`)}
+                    </span>
+                    <span className="option-card-detail">
+                      {t(`settings.polishStyle${STYLE_KEY[style]}Detail`)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </Row>
+          )}
+
+          <Row
+            label={t('settings.contextAdaptation')}
+            help={
+              <>
+                <span className="block">{t('settings.contextAdaptationHelp')}</span>
+                <ContextAdaptationApps
+                  disabled={!config.polish_enabled || !config.context_adaptation_enabled}
+                />
+                {appMappings.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setManageMappingsOpen(true)}
+                    className="link-button mt-1"
+                  >
+                    {t('settings.manageAppMappings')}
+                  </button>
+                )}
+              </>
+            }
+          >
+            <Toggle
+              checked={config.context_adaptation_enabled}
+              disabled={!config.polish_enabled}
+              onChange={(checked) => updateConfig({ context_adaptation_enabled: checked })}
+              label={t('settings.contextAdaptation')}
+              hideLabel
+            />
+          </Row>
+
+          {lastContext && (
             <Row
-              label={t('settings.customPolishInstructions')}
-              help={t('settings.customPolishInstructionsCount', { count: polishPromptLength })}
-              layout="stacked"
+              label={t('settings.lastDictationContext')}
+              help={
+                showBrowserAccessHint ? (
+                  <span className="text-warning">{t('settings.browserAccessHint')}</span>
+                ) : undefined
+              }
             >
-              <textarea
-                aria-label={t('settings.customPolishInstructions')}
-                value={config.polish_custom_prompt}
-                onChange={(e) => updateConfig({ polish_custom_prompt: e.target.value })}
-                maxLength={2000}
-                rows={4}
-                placeholder={t('settings.customPolishInstructionsPlaceholder')}
-                className="field w-full resize-y"
-              />
+              <span className="flex min-w-0 items-center gap-1.5 text-[12px] text-text-secondary">
+                <AppLogo iconKey={lastContext.iconKey} family={lastContext.family} />
+                <span className="min-w-0 truncate">{lastContext.appLabel}</span>
+              </span>
+              {(mappingCandidate || appMappings.length > 0) && (
+                <div className="relative flex-none">
+                  <button
+                    ref={appStyleMenuButtonRef}
+                    type="button"
+                    aria-label={t('settings.appStyleMenu')}
+                    title={t('settings.appStyleMenu')}
+                    aria-expanded={appStyleMenuOpen}
+                    onClick={() => setAppStyleMenuOpen((open) => !open)}
+                    className="btn-icon"
+                  >
+                    <MoreHorizontal size={15} />
+                  </button>
+                  {appStyleMenuOpen && (
+                    <>
+                      <div className="fixed inset-0 z-30" onClick={() => closeAppStyleMenu(true)} />
+                      <div className="menu absolute right-0 top-8 z-40 min-w-[210px] py-1">
+                        {mappingCandidate && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              closeAppStyleMenu()
+                              setEditingMapping(null)
+                              setAppStyleDialogOpen(true)
+                            }}
+                            className="menu-item"
+                          >
+                            {t('settings.useDifferentWritingStyle')}
+                          </button>
+                        )}
+                        {appMappings.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              closeAppStyleMenu()
+                              setManageMappingsOpen(true)
+                            }}
+                            className="menu-item"
+                          >
+                            {t('settings.manageAppMappings')}
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
             </Row>
           )}
         </Group>
-      )}
 
-      {appStyleDialogOpen && lastContext && (
-        <AppStyleMappingDialog
-          candidate={editingMapping ? null : mappingCandidate}
-          mapping={editingMapping}
-          context={lastContext}
-          config={config}
-          onCancel={() => {
-            setAppStyleDialogOpen(false)
-            setEditingMapping(null)
-          }}
-          onSaved={async () => {
-            await refreshAppMappings()
-            setAppStyleDialogOpen(false)
-            setEditingMapping(null)
-          }}
-        />
-      )}
+        <div className="mx-1 mt-4">
+          <button
+            type="button"
+            aria-expanded={polishAdvancedOpen}
+            onClick={() => setPolishAdvancedOpen((open) => !open)}
+            className="disclosure"
+          >
+            {t('settings.groupAdvanced')}
+          </button>
+        </div>
+        {polishAdvancedOpen && (
+          <Group flush className="mt-2">
+            {config.polish_enabled && (
+              <Row label={t('settings.cursorContext')} help={t('settings.cursorContextDesc')}>
+                <Toggle
+                  checked={config.cursor_context_enabled}
+                  onChange={(checked) => updateConfig({ cursor_context_enabled: checked })}
+                  label={t('settings.cursorContext')}
+                  hideLabel
+                />
+              </Row>
+            )}
 
-      {manageMappingsOpen && (
-        <ManageAppMappingsDialog
-          mappings={appMappings}
-          onCancel={() => setManageMappingsOpen(false)}
-          onChanged={refreshAppMappings}
-          onEdit={(mapping) => {
-            setManageMappingsOpen(false)
-            setEditingMapping(mapping)
-            setAppStyleDialogOpen(true)
-          }}
-        />
-      )}
+            {config.polish_enabled && (
+              <Row
+                label={t('settings.customPolishInstructions')}
+                help={t('settings.customPolishInstructionsCount', { count: polishPromptLength })}
+                layout="stacked"
+              >
+                <textarea
+                  aria-label={t('settings.customPolishInstructions')}
+                  value={config.polish_custom_prompt}
+                  onChange={(e) => updateConfig({ polish_custom_prompt: e.target.value })}
+                  maxLength={2000}
+                  rows={4}
+                  placeholder={t('settings.customPolishInstructionsPlaceholder')}
+                  className="field w-full resize-y"
+                />
+              </Row>
+            )}
+          </Group>
+        )}
+
+        {appStyleDialogOpen && lastContext && (
+          <AppStyleMappingDialog
+            candidate={editingMapping ? null : mappingCandidate}
+            mapping={editingMapping}
+            context={lastContext}
+            config={config}
+            onCancel={() => {
+              setAppStyleDialogOpen(false)
+              setEditingMapping(null)
+            }}
+            onSaved={async () => {
+              await refreshAppMappings()
+              setAppStyleDialogOpen(false)
+              setEditingMapping(null)
+            }}
+          />
+        )}
+
+        {manageMappingsOpen && (
+          <ManageAppMappingsDialog
+            mappings={appMappings}
+            onCancel={() => setManageMappingsOpen(false)}
+            onChanged={refreshAppMappings}
+            onEdit={(mapping) => {
+              setManageMappingsOpen(false)
+              setEditingMapping(mapping)
+              setAppStyleDialogOpen(true)
+            }}
+          />
+        )}
+      </div>
     </div>
   )
 }

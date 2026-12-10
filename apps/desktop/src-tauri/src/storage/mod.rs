@@ -633,6 +633,10 @@ const LEGACY_BUILTIN_PRESET_NAME: &str = "Built-in (this Mac)";
 /// `quick-speech-setup`).
 pub const BUILTIN_WHISPER_PRESET_ID: &str = "builtin-speech-this-mac";
 
+/// Id of the paired Relay Host speech preset used by Desktop Relay Client (`relay-dev`).
+pub const RELAY_SPEECH_PRESET_ID: &str = "relay-speech-host";
+const DIRECT_SPEECH_PRESET_ID: &str = "relay-speech-direct";
+
 /// How a speech preset turns audio into text.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
@@ -650,6 +654,8 @@ pub enum SpeechProviderKind {
     /// `elevenlabs-speech`).
     #[serde(rename = "elevenlabs")]
     ElevenLabs,
+    /// Forward audio to a paired remote Munia host over KoelRelay (`relay-dev`).
+    Relay,
 }
 
 /// A saved speech-to-text setup. Usually an OpenAI-compatible
@@ -753,6 +759,38 @@ impl SpeechPreset {
         self.kind == SpeechProviderKind::ElevenLabs
     }
 
+    /// A paired Relay Host speech preset (`relay-dev`).
+    /// `base_url` holds the relay URL and `model` holds the paired host's 64-hex Endpoint ID.
+    pub fn relay(host_name: &str, relay_url: &str, host_endpoint_id: &str) -> Self {
+        let name = host_name.trim();
+        let display_name = if name.is_empty() {
+            "Koelony Relay".to_string()
+        } else {
+            name.to_string()
+        };
+        Self {
+            id: if relay_url == "lan" {
+                DIRECT_SPEECH_PRESET_ID
+            } else {
+                RELAY_SPEECH_PRESET_ID
+            }
+            .to_owned(),
+            name: display_name,
+            kind: SpeechProviderKind::Relay,
+            base_url: normalize_preset_base_url(relay_url),
+            model: host_endpoint_id.trim().to_ascii_lowercase(),
+            model_file: String::new(),
+            language: SPEECH_LANGUAGE_AUTO.to_string(),
+            builtin: false,
+            verified_at: None,
+        }
+    }
+
+    /// True when the preset forwards audio over KoelRelay to a paired desktop host.
+    pub fn is_relay(&self) -> bool {
+        self.kind == SpeechProviderKind::Relay
+    }
+
     /// The speech templates of a new config.
     pub fn builtin_templates() -> Vec<Self> {
         vec![Self::builtin_default()]
@@ -798,7 +836,7 @@ impl SpeechPreset {
             && self.base_url == other.base_url
             && self.model == other.model
             && self.model_file == other.model_file
-            && (self.is_builtin_whisper() || self.language == other.language)
+            && (self.is_builtin_whisper() || self.is_relay() || self.language == other.language)
     }
 }
 
@@ -1155,6 +1193,9 @@ pub struct AppConfig {
     /// Saved speech-to-text endpoints. Never empty after `normalize_values`.
     pub speech_presets: Vec<SpeechPreset>,
     pub active_speech_preset_id: String,
+    /// Preset to restore when the user leaves a paired host.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speech_preset_before_relay: Option<String>,
     /// Saved chat (AI polish) endpoints. Never empty after `normalize_values`.
     pub ai_presets: Vec<AiPreset>,
     pub active_ai_preset_id: String,
@@ -1283,6 +1324,7 @@ impl Default for AppConfig {
         Self {
             speech_presets: SpeechPreset::builtin_templates(),
             active_speech_preset_id: BUILTIN_SPEECH_PRESET_ID.to_string(),
+            speech_preset_before_relay: None,
             ai_presets: AiPreset::builtin_templates(),
             active_ai_preset_id: BUILTIN_AI_PRESET_ID.to_string(),
             polish_enabled: true,
@@ -1506,8 +1548,12 @@ impl AppConfig {
     }
 
     /// AI is ready when the active AI preset passed a Test since it last changed.
+    pub fn uses_relay_models(&self) -> bool {
+        cfg!(feature = "relay-dev") && self.active_speech_preset().is_relay()
+    }
+
     pub fn ai_ready(&self) -> bool {
-        self.active_ai_preset().verified_at.is_some()
+        self.uses_relay_models() || self.active_ai_preset().verified_at.is_some()
     }
 
     /// Marks the stored speech preset with the tested preset's id as verified, but only when
@@ -1515,6 +1561,68 @@ impl AppConfig {
     /// when the preset was marked.
     pub fn mark_speech_verified(&mut self, tested: &SpeechPreset, at: u64) -> bool {
         mark_verified(&mut self.speech_presets, tested, at)
+    }
+
+    /// Inserts or updates the paired Relay Host speech preset and makes it active.
+    /// Keeps an existing `verified_at` when the target host and relay URL did not change,
+    /// unless an explicit newer `verified_at` is supplied.
+    pub fn upsert_relay_speech_preset(
+        &mut self,
+        host_name: &str,
+        relay_url: &str,
+        host_endpoint_id: &str,
+        verified_at: Option<u64>,
+    ) -> SpeechPreset {
+        if !self.active_speech_preset().is_relay() {
+            self.speech_preset_before_relay = Some(self.active_speech_preset_id.clone());
+        }
+        // Earlier builds used the account preset id for a standalone direct pairing too.
+        // Give that entry its own id before adding an account host alongside it.
+        if let Some(direct) = self.speech_presets.iter_mut().find(|preset| {
+            preset.id == RELAY_SPEECH_PRESET_ID && preset.is_relay() && preset.base_url == "lan"
+        }) {
+            direct.id = DIRECT_SPEECH_PRESET_ID.into();
+            if self.active_speech_preset_id == RELAY_SPEECH_PRESET_ID {
+                self.active_speech_preset_id = DIRECT_SPEECH_PRESET_ID.into();
+            }
+        }
+        let mut fresh = SpeechPreset::relay(host_name, relay_url, host_endpoint_id);
+        fresh.verified_at = verified_at;
+        let preset = match self.speech_presets.iter_mut().find(|preset| {
+            preset.is_relay() && (preset.base_url == "lan") == (fresh.base_url == "lan")
+        }) {
+            Some(existing) => {
+                let preserved_verified = if existing.same_connection(&fresh) {
+                    verified_at.or(existing.verified_at)
+                } else {
+                    verified_at
+                };
+                let language = existing.language.clone();
+                *existing = fresh;
+                existing.language = language;
+                existing.verified_at = preserved_verified;
+                existing.clone()
+            }
+            None => {
+                self.speech_presets.push(fresh.clone());
+                fresh
+            }
+        };
+        self.active_speech_preset_id = preset.id.clone();
+        preset
+    }
+
+    pub fn restore_speech_preset_after_relay(&mut self) {
+        let previous = self.speech_preset_before_relay.take();
+        if self.active_speech_preset().is_relay() {
+            self.active_speech_preset_id = previous
+                .filter(|id| {
+                    self.speech_presets
+                        .iter()
+                        .any(|p| p.id == *id && !p.is_relay())
+                })
+                .unwrap_or_else(|| BUILTIN_SPEECH_PRESET_ID.to_owned());
+        }
     }
 
     /// Plan `quick-speech-setup`: adds (or updates) the "Built-in (on-device)" preset for an
@@ -2688,10 +2796,43 @@ fn stored_presets_need_migration(value: &serde_json::Value) -> bool {
         .is_none_or(|version| version < u64::from(BUILTIN_PRESETS_VERSION))
 }
 
+#[cfg(feature = "relay-dev")]
+pub(crate) const HOST_MODELS_LOCKED: &str = "The host is changing. Try again in a moment.";
+
+#[cfg(feature = "relay-dev")]
+fn hosted_model_settings(config: &AppConfig) -> serde_json::Value {
+    serde_json::json!({
+        "speech": config.speech_presets,
+        "speech_id": config.active_speech_preset_id,
+        "ai": config.ai_presets,
+        "ai_id": config.active_ai_preset_id,
+        "search": config.web_search,
+        "polish_enabled": config.polish_enabled,
+        "polish_style": config.polish_style,
+        "polish_prompt": config.polish_custom_prompt,
+        "polish_script": config.polish_chinese_script,
+        "scenes": config.custom_scenes,
+        "active_scene": config.active_scene,
+        "scene_overrides": config.system_scene_overrides,
+        "family_scenes": config.family_scene_assignments,
+        "languages": config.your_languages,
+        "translation": config.translation,
+        "speech_backend": config.builtin_speech_backend,
+        "ai_backend": config.builtin_ai_backend,
+        "ai_slots": config.builtin_ai_language_slots,
+    })
+}
+
 pub struct ConfigManager<R: tauri::Runtime = tauri::Wry> {
     app_handle: tauri::AppHandle<R>,
     settings_path: PathBuf,
     cache: Mutex<Option<AppConfig>>,
+    #[cfg(feature = "relay-dev")]
+    host_models_locked: std::sync::atomic::AtomicBool,
+    #[cfg(feature = "relay-dev")]
+    host_enabled: std::sync::atomic::AtomicBool,
+    #[cfg(feature = "relay-dev")]
+    hosted_models_changed: tokio::sync::watch::Sender<()>,
 }
 
 impl<R: tauri::Runtime> ConfigManager<R> {
@@ -2700,12 +2841,19 @@ impl<R: tauri::Runtime> ConfigManager<R> {
             app_handle,
             settings_path: "settings.json".into(),
             cache: Mutex::new(None),
+            #[cfg(feature = "relay-dev")]
+            host_models_locked: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(feature = "relay-dev")]
+            host_enabled: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(feature = "relay-dev")]
+            hosted_models_changed: tokio::sync::watch::channel(()).0,
         }
     }
 
     pub async fn load(&self) -> Result<AppConfig> {
-        if let Some(config) = self.cache.lock().unwrap_or_else(|e| e.into_inner()).clone() {
-            return Ok(config);
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(config) = cache.as_ref() {
+            return Ok(config.clone());
         }
 
         let mut migrated = false;
@@ -2734,7 +2882,7 @@ impl<R: tauri::Runtime> ConfigManager<R> {
             }
         }
 
-        *self.cache.lock().unwrap_or_else(|e| e.into_inner()) = Some(config.clone());
+        *cache = Some(config.clone());
         Ok(config)
     }
 
@@ -2749,13 +2897,89 @@ impl<R: tauri::Runtime> ConfigManager<R> {
             .unwrap_or(false)
     }
 
+    #[cfg(feature = "relay-dev")]
+    pub(crate) fn set_host_models_locked(&self, locked: bool) {
+        let _cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        self.host_models_locked
+            .store(locked, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    #[cfg(feature = "relay-dev")]
+    pub(crate) fn finish_host_models_transition(&self, enabled: bool) {
+        let _cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        self.host_enabled
+            .store(enabled, std::sync::atomic::Ordering::Relaxed);
+        self.host_models_locked
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    #[cfg(feature = "relay-dev")]
+    pub(crate) fn subscribe_hosted_models(&self) -> tokio::sync::watch::Receiver<()> {
+        self.hosted_models_changed.subscribe()
+    }
+
+    #[cfg(feature = "relay-dev")]
+    pub(crate) fn notify_hosted_models_changed(&self) {
+        self.hosted_models_changed.send_replace(());
+    }
+
+    /// Protect side effects (credential writes and deleting model files) that cannot be
+    /// rolled back by rejecting the later config save.
+    pub(crate) fn with_models_editable<T>(
+        &self,
+        edit: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        #[cfg(feature = "relay-dev")]
+        let _cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        #[cfg(feature = "relay-dev")]
+        if self
+            .host_models_locked
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return Err(HOST_MODELS_LOCKED.into());
+        }
+        edit()
+    }
+
+    #[cfg(feature = "relay-dev")]
+    pub(crate) fn finish_host_speech_transition(&self, local_speech_id: &str) -> Result<AppConfig> {
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        let mut config = cache
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("Could not read Speech settings"))?;
+        config.active_speech_preset_id = local_speech_id.into();
+        config.speech_preset_before_relay = None;
+        self.persist_config(&config)?;
+        *cache = Some(config.clone());
+        Ok(config)
+    }
+
     pub async fn save(&self, config: &AppConfig) -> Result<()> {
         let mut config = config.clone();
         config.normalize_values();
-        *self.cache.lock().unwrap_or_else(|e| e.into_inner()) = Some(config.clone());
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+
+        #[cfg(feature = "relay-dev")]
+        let models_changed = cache
+            .as_ref()
+            .is_none_or(|current| hosted_model_settings(current) != hosted_model_settings(&config));
+        #[cfg(feature = "relay-dev")]
+        {
+            use std::sync::atomic::Ordering::Relaxed;
+            if models_changed && self.host_models_locked.load(Relaxed) {
+                anyhow::bail!(HOST_MODELS_LOCKED);
+            }
+            if self.host_enabled.load(Relaxed) && config.active_speech_preset().is_relay() {
+                anyhow::bail!("A host must use its own Speech preset.");
+            }
+        }
 
         self.persist_config(&config)?;
-
+        *cache = Some(config);
+        #[cfg(feature = "relay-dev")]
+        if models_changed {
+            self.notify_hosted_models_changed();
+        }
         Ok(())
     }
 
@@ -3128,6 +3352,88 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "relay-dev")]
+    #[tokio::test]
+    async fn host_transitions_block_edits_but_hosting_allows_local_model_changes() {
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+        let dir = tempfile::tempdir().unwrap();
+        let app = mock_builder()
+            .plugin(tauri_plugin_store::Builder::default().build())
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let manager = ConfigManager {
+            settings_path: dir.path().join("settings.json"),
+            ..ConfigManager::new(app.handle().clone())
+        };
+        let original = manager.load().await.unwrap();
+        let mut changes = manager.subscribe_hosted_models();
+        manager.set_host_models_locked(true);
+        let mut speech = original.clone();
+        speech.speech_presets[0].language = "fr".into();
+        let mut ai = original.clone();
+        ai.ai_presets[0].name = "New AI".into();
+        let mut search = original.clone();
+        search.web_search.provider = crate::web_search::SearchProviderKind::Searxng;
+        let mut style = original.clone();
+        style.polish_style = "professional".into();
+        for changed in [speech, ai, search, style] {
+            assert_eq!(
+                manager.save(&changed).await.unwrap_err().to_string(),
+                HOST_MODELS_LOCKED
+            );
+        }
+        assert!(manager
+            .with_models_editable::<()>(|| panic!("must not edit credentials"))
+            .is_err());
+        let mut unrelated = original.clone();
+        unrelated.measure_typing_speed = !original.measure_typing_speed;
+        manager.save(&unrelated).await.unwrap();
+        assert_eq!(
+            manager.load().await.unwrap().measure_typing_speed,
+            unrelated.measure_typing_speed
+        );
+        assert!(!changes.has_changed().unwrap());
+        manager.finish_host_models_transition(true);
+        unrelated.polish_style = "professional".into();
+        manager.save(&unrelated).await.unwrap();
+        assert!(changes.has_changed().unwrap());
+        changes.borrow_and_update();
+        manager.with_models_editable(|| Ok(())).unwrap();
+        assert!(!changes.has_changed().unwrap());
+
+        let mut remote = unrelated.clone();
+        remote.active_speech_preset_id = remote
+            .upsert_relay_speech_preset("Other device", "lan", &"a".repeat(64), Some(1))
+            .id;
+        assert!(manager.save(&remote).await.is_err());
+        assert!(!changes.has_changed().unwrap());
+        manager.finish_host_models_transition(false);
+        manager.save(&remote).await.unwrap();
+    }
+
+    #[test]
+    fn account_and_direct_hosts_preserve_all_local_models_when_switching_back() {
+        let mut config = AppConfig::new_install_default();
+        let original = config.clone();
+        let direct = config.upsert_relay_speech_preset("Direct", "lan", &"a".repeat(64), Some(1));
+        let cloud = config.upsert_relay_speech_preset(
+            "Cloud",
+            "https://relay.example.invalid",
+            &"b".repeat(64),
+            Some(1),
+        );
+        assert_ne!(direct.id, cloud.id);
+        assert!(config.speech_presets.iter().any(|p| p.id == direct.id));
+        config.active_speech_preset_id = direct.id;
+        config.restore_speech_preset_after_relay();
+        assert_eq!(
+            config.active_speech_preset_id,
+            original.active_speech_preset_id
+        );
+        assert_eq!(config.active_ai_preset_id, original.active_ai_preset_id);
+        assert_eq!(config.web_search, original.web_search);
+    }
+
     #[tokio::test]
     async fn loading_a_legacy_settings_file_persists_migration_and_keeps_sibling_keys() {
         use tauri::test::{mock_builder, mock_context, noop_assets};
@@ -3392,6 +3698,36 @@ mod tests {
         assert_eq!(value["kind"], "qwen_cloud");
         let back: SpeechPreset = serde_json::from_value(value).unwrap();
         assert_eq!(back.kind, SpeechProviderKind::QwenCloud);
+    }
+
+    #[test]
+    fn relay_kind_round_trips_and_ignores_language_changes_for_verification() {
+        let host_id = "a".repeat(64);
+        let preset = SpeechPreset::relay("Workstation", "https://relay-dev.koelony.com/", &host_id);
+        assert!(preset.is_relay());
+        assert_eq!(preset.id, RELAY_SPEECH_PRESET_ID);
+        assert_eq!(preset.base_url, "https://relay-dev.koelony.com");
+        assert_eq!(preset.model, host_id);
+
+        let value = serde_json::to_value(&preset).unwrap();
+        assert_eq!(value["kind"], "relay");
+        let back: SpeechPreset = serde_json::from_value(value).unwrap();
+        assert_eq!(back.kind, SpeechProviderKind::Relay);
+
+        let mut other_lang = back.clone();
+        other_lang.language = "yue".to_string();
+        assert!(back.same_connection(&other_lang));
+
+        let mut config = AppConfig::default();
+        let saved = config.upsert_relay_speech_preset(
+            "Workstation",
+            "https://relay-dev.koelony.com",
+            &host_id,
+            Some(12345),
+        );
+        assert_eq!(config.active_speech_preset_id, RELAY_SPEECH_PRESET_ID);
+        assert_eq!(saved.verified_at, Some(12345));
+        assert!(config.speech_ready());
     }
 
     #[test]

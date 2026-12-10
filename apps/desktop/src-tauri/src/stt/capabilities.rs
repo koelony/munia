@@ -189,4 +189,18 @@ mod tests {
         assert_eq!(too_high.effective_max_seconds, 720);
         assert_eq!(too_high.requested_seconds, 9_999);
     }
+
+    #[test]
+    fn relay_presets_use_the_client_buffer_limit() {
+        let mut config = config(RecordingLimitMode::Auto, 60);
+        config.upsert_relay_speech_preset(
+            "Workstation",
+            "https://relay-dev.koelony.com",
+            &"c".repeat(64),
+            Some(1),
+        );
+        let resolved = resolve_recording_limit(&config);
+        assert_eq!(resolved.capability.provider_id, "relay-speech-host");
+        assert_eq!(resolved.effective_max_seconds, 600);
+    }
 }

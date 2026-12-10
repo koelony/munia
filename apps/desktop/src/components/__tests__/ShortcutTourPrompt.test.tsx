@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ShortcutTourPrompt } from '../ShortcutTourPrompt'
 import * as tauri from '../../lib/tauri'
-import { useAppStore } from '../../stores/appStore'
+import { SHORTCUT_TOUR_FIRST_STEP, useAppStore } from '../../stores/appStore'
 
 vi.mock('../../lib/tauri')
 
@@ -66,7 +66,7 @@ describe('ShortcutTourPrompt', () => {
     const state = useAppStore.getState()
     expect(state.onboardingCompleted).toBe(false)
     expect(state.onboardingTour).toBe(true)
-    expect(state.onboardingStep).toBe(6)
+    expect(state.onboardingStep).toBe(SHORTCUT_TOUR_FIRST_STEP)
     expect(state.config.shortcut_tour_prompt_dismissed).toBe(true)
   })
 

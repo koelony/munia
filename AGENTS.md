@@ -36,8 +36,8 @@ repeat an entry unless its "Reopen when" conditions are met.
 
 - Everything must be free and open source. No paid APIs or cloud STT/LLM by default; a cloud
   service is used only when the user opts in with their own key (plan `qwen-cloud-speech`).
-- Must be reliable and safe: no telemetry, no cloud sign-in, audio stays on the user's machines
-  unless they choose such a service.
+- Sign-in is never required. Koel Cloud is optional, and Munia must work without an account.
+- Must be reliable and safe: no telemetry. Audio stays on the user's devices unless they choose a service.
 - Updates (plan `auto-update`): the update check fetches only `latest.json` from GitHub Releases
   (on by default, off in Settings → System → Updates) and sends nothing about the user.
 - "No history" is about content: Munia never stores what the user said (audio, transcripts,
@@ -78,6 +78,11 @@ MIT. Keep the required copyright and permission notices in `LICENSE` and
 `THIRD_PARTY_NOTICES.md` intact. Do not copy code from GPL projects.
 
 ## Testing and logs
+
+- For Koel Cloud build settings, service environments and local tests, read [Koel Cloud setup
+  and deployment](docs/koel-cloud.md).
+- Include `--debug --features relay-dev,relay-dev-logs` in desktop Koel Cloud dev and field-test
+  builds. Leave the dev features out of release builds.
 
 - Run the [offline gate](CONTRIBUTING.md#the-offline-gate) from the repository root.
 - End-to-end against real servers: `bash apps/desktop/scripts/e2e.sh` (whisper.cpp + an OpenAI-compatible
@@ -173,7 +178,7 @@ MIT. Keep the required copyright and permission notices in `LICENSE` and
   about 13 tokens per second, plus the transcript's tokens, so a ten-minute dictation needs
   `--ctx-size 12288`.
 - Only Command Line Tools are installed on this Mac. `xcodebuild` needs full Xcode.
-- The global Rust default is pinned to 1.85.0 on purpose. Use `rustup override set stable` per
-  project instead of changing the default.
+- The desktop app requires Rust 1.98 or newer. The repository selects stable. Use
+  `cargo +1.98.0` when checking the minimum without changing the machine's default.
 - Windows auto-creates "block" firewall rules for a new listening exe the first time it runs.
   They override allow rules, so check for them.

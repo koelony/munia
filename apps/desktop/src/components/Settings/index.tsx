@@ -79,7 +79,7 @@ export function Settings() {
               role="tab"
               aria-selected={activePane === id}
               onClick={() => setActivePane(id)}
-              className="toolbar-tab"
+              className="toolbar-tab relative"
             >
               <Icon size={20} strokeWidth={1.8} aria-hidden="true" />
               {t(labelKey)}

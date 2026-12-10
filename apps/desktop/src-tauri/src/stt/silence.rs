@@ -45,6 +45,9 @@ const SILENT_WINDOW_DB: f64 = -100.0;
 pub enum SpeechProfile {
     MacOs,
     Windows,
+    /// PCM captured by another device, independent of the host platform. Keep this
+    /// profile in sync with Android's RelayVoice.
+    Relay,
 }
 
 impl SpeechProfile {
@@ -58,7 +61,7 @@ impl SpeechProfile {
 
     const fn absolute_floor_db(self) -> f64 {
         match self {
-            Self::MacOs => ABSOLUTE_FLOOR_DB,
+            Self::MacOs | Self::Relay => ABSOLUTE_FLOOR_DB,
             Self::Windows => WINDOWS_ABSOLUTE_FLOOR_DB,
         }
     }
@@ -135,7 +138,7 @@ impl VoiceActivity {
     /// True when the recording holds enough voice under the requested profile.
     pub fn has_speech_with_profile(&self, profile: SpeechProfile) -> bool {
         match profile {
-            SpeechProfile::MacOs => self.voiced_ms >= MIN_VOICED_MS,
+            SpeechProfile::MacOs | SpeechProfile::Relay => self.voiced_ms >= MIN_VOICED_MS,
             SpeechProfile::Windows => {
                 self.voiced_ms >= MIN_VOICED_MS
                     || (self.voiced_ms >= WINDOWS_SNR_MIN_VOICED_MS
@@ -198,8 +201,8 @@ pub fn log_decision(provider: &str, activity: &VoiceActivity, guard: Option<NoSp
         None => "speech".to_string(),
     };
     tracing::info!(
-        "{provider}: speech check: {:.1} s, peak {:.0} dBFS, noise floor {:.0} dBFS, voiced {} ms: {decision}",
-        f64::from(activity.duration_ms) / 1000.0,
+        "{provider}: speech check: {} ms, peak {:.0} dBFS, noise floor {:.0} dBFS, voiced {} ms: {decision}",
+        activity.duration_ms,
         activity.peak_db,
         activity.noise_floor_db,
         activity.voiced_ms,
@@ -377,6 +380,52 @@ mod tests {
             activity.duration_ms, activity.peak_db, activity.noise_floor_db, activity.voiced_ms
         );
         activity
+    }
+
+    #[test]
+    fn relay_profile_rejects_silence_noise_and_a_click_but_keeps_a_short_word() {
+        let profile = SpeechProfile::Relay;
+        let mut click = vec![0.0; RATE as usize / 2];
+        add_click(&mut click, 250);
+        for samples in [
+            vec![0.0; RATE as usize * 58 / 100],
+            hiss(-55.0, 0.58),
+            hiss(-38.0, 0.58),
+            click,
+        ] {
+            let activity = VoiceActivity::measure_with_profile(&to_pcm(&samples), RATE, profile);
+            assert!(!activity.has_speech_with_profile(profile), "{activity:?}");
+        }
+
+        // 580 ms of PCM16 mono including the synthetic Cantonese word 好 (macOS Sinji).
+        let pcm = include_bytes!("../../tests/fixtures/relay-short-cantonese.pcm");
+        let activity = VoiceActivity::measure_with_profile(pcm, RATE, profile);
+        assert_eq!(activity.duration_ms, 580);
+        assert_eq!(activity.voiced_ms, 340);
+        assert!(activity.has_speech_with_profile(profile));
+        assert!(accept_transcript("fixture", &activity, Some("我哋嘅生活。".into())).is_none());
+        assert_eq!(
+            accept_transcript("fixture", &activity, Some("好".into())).as_deref(),
+            Some("好")
+        );
+    }
+
+    #[test]
+    fn relay_does_not_inherit_the_hosts_quiet_windows_exception() {
+        let mut transient = vec![0.0; RATE as usize * 58 / 100];
+        transient[2560..5120].copy_from_slice(&hiss(-50.0, 0.16));
+        let pcm = to_pcm(&transient);
+        for (profile, expected) in [
+            (SpeechProfile::Windows, true),
+            (SpeechProfile::Relay, false),
+        ] {
+            let activity = VoiceActivity::measure_with_profile(&pcm, RATE, profile);
+            assert_eq!(
+                activity.has_speech_with_profile(profile),
+                expected,
+                "{activity:?}"
+            );
+        }
     }
 
     #[test]

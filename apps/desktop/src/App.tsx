@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import i18n from './i18n'
 import { setSiMode } from './i18n/siMode'
 import { useTauriEvents } from './hooks/useTauriEvents'
@@ -19,11 +19,24 @@ import { Settings } from './components/Settings'
 import { DictionaryPage } from './components/DictionaryPage'
 import { AboutPage } from './components/AboutPage'
 import { Onboarding } from './components/Onboarding'
+import type { MockRelayHosts } from './components/Onboarding/useOnboardingRelay'
 import { MainLayout } from './components/MainLayout'
 import { HomePage } from './components/HomePage'
 import { AskPanel } from './components/AskPanel'
 import { ToastContainer } from './components/Toast'
 import { ShortcutTourPrompt } from './components/ShortcutTourPrompt'
+
+const RelayPage = lazy(() =>
+  import('./components/RelayPage').then(({ RelayPage }) => ({ default: RelayPage })),
+)
+
+const AccountPage = lazy(() =>
+  import('./components/AccountPage').then(({ AccountPage }) => ({ default: AccountPage })),
+)
+
+const RelayPairing = lazy(() =>
+  import('./components/RelayPairing').then(({ RelayPairing }) => ({ default: RelayPairing })),
+)
 
 function CapsuleApp() {
   useTauriEvents('capsule')
@@ -93,15 +106,26 @@ function MainApp() {
   const setCorrectionRules = useAppStore((s) => s.setCorrectionRules)
   const setAccessibilityTrusted = useAppStore((s) => s.setAccessibilityTrusted)
   const setPlatformCapabilities = useAppStore((s) => s.setPlatformCapabilities)
+  const relayAvailable = useAppStore((s) => s.platformCapabilities?.relayDev)
+  const accountAvailable = useAppStore((s) => s.platformCapabilities?.accountDev)
   const setHotkeyRegistrationError = useAppStore((s) => s.setHotkeyRegistrationError)
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState(false)
+  const [previewOnboarding, setPreviewOnboarding] = useState<{
+    mockHosts?: MockRelayHosts
+  } | null>(null)
   const { route } = useRoute()
 
   useEffect(() => {
     loadOnboardingCompleted().then(async (done) => {
       setOnboardingCompleted(done)
-      if (done) {
+      if (!done) {
+        try {
+          setPlatformCapabilities(await getPlatformCapabilities())
+        } catch (error) {
+          console.error('Failed to load platform capabilities:', error)
+        }
+      } else {
         try {
           const [
             config,
@@ -171,13 +195,46 @@ function MainApp() {
       </div>
     )
   if (!onboardingCompleted) return <Onboarding />
+  if (import.meta.env.DEV && accountAvailable && previewOnboarding) {
+    return (
+      <Onboarding
+        mockHosts={previewOnboarding.mockHosts}
+        onPreviewClose={() => setPreviewOnboarding(null)}
+      />
+    )
+  }
 
   return (
     <MainLayout>
-      {route === 'home' && <HomePage />}
+      {(route === 'home' ||
+        (route === 'relay' && !relayAvailable) ||
+        (route === 'account' && !accountAvailable)) && <HomePage />}
+      {route === 'account' && accountAvailable && (
+        <Suspense>
+          <AccountPage />
+        </Suspense>
+      )}
+      {route === 'relay' && relayAvailable && (
+        <Suspense>
+          <RelayPage />
+        </Suspense>
+      )}
+      {relayAvailable && (
+        <Suspense>
+          <RelayPairing />
+        </Suspense>
+      )}
       {route === 'settings' && <Settings />}
       {route === 'dictionary' && <DictionaryPage />}
-      {route === 'about' && <AboutPage />}
+      {route === 'about' && (
+        <AboutPage
+          onPreviewOnboarding={
+            import.meta.env.DEV && accountAvailable
+              ? (mockHosts) => setPreviewOnboarding({ mockHosts })
+              : undefined
+          }
+        />
+      )}
       <ShortcutTourPrompt />
       <ToastContainer />
     </MainLayout>

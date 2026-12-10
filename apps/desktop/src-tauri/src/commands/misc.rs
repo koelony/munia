@@ -1057,9 +1057,53 @@ pub fn request_accessibility_permission() -> bool {
     pipeline::request_accessibility_permission()
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopCapabilities {
+    #[serde(flatten)]
+    platform: platform::PlatformCapabilities,
+    #[cfg(feature = "relay-dev")]
+    relay_dev: bool,
+    #[cfg(all(feature = "relay-dev", debug_assertions))]
+    account_dev: bool,
+    #[cfg(all(feature = "relay-dev", debug_assertions))]
+    default_device_name: Option<String>,
+}
+
+#[cfg(all(feature = "relay-dev", debug_assertions))]
+fn default_device_name() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    let name = std::process::Command::new("/usr/sbin/scutil")
+        .args(["--get", "ComputerName"])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok());
+
+    #[cfg(target_os = "windows")]
+    let name = std::env::var("COMPUTERNAME").ok();
+
+    #[cfg(target_os = "linux")]
+    let name = std::fs::read_to_string("/proc/sys/kernel/hostname").ok();
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    let name: Option<String> = None;
+
+    name.map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+}
+
 #[tauri::command]
-pub fn get_platform_capabilities() -> platform::PlatformCapabilities {
-    platform::capabilities()
+pub fn get_platform_capabilities() -> DesktopCapabilities {
+    DesktopCapabilities {
+        platform: platform::capabilities(),
+        #[cfg(feature = "relay-dev")]
+        relay_dev: true,
+        #[cfg(all(feature = "relay-dev", debug_assertions))]
+        account_dev: true,
+        #[cfg(all(feature = "relay-dev", debug_assertions))]
+        default_device_name: default_device_name(),
+    }
 }
 
 #[tauri::command]

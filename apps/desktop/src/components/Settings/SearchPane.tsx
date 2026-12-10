@@ -1,4 +1,6 @@
 import { useTranslation } from 'react-i18next'
+import { ModelPlacement } from './ModelPlacement'
+import { useModelPlacement } from '../../hooks/useRelaySources'
 import { Group, Row } from '../ui/Group'
 import { WebSearchSetup } from '../WebSearch/WebSearchSetup'
 
@@ -9,13 +11,17 @@ import { WebSearchSetup } from '../WebSearch/WebSearchSetup'
  */
 export function SearchPane() {
   const { t } = useTranslation()
+  const placement = useModelPlacement()
   return (
     <div>
-      <Group label={t('webSearch.group')}>
-        <Row label={t('webSearch.uses')} help={t('webSearch.help')} layout="stacked">
-          <WebSearchSetup idPrefix="settings-web-search" />
-        </Row>
-      </Group>
+      <ModelPlacement placement={placement} model="search" />
+      {!placement.remote && (
+        <Group label={t('webSearch.group')}>
+          <Row label={t('webSearch.uses')} help={t('webSearch.help')} layout="stacked">
+            <WebSearchSetup idPrefix="settings-web-search" />
+          </Row>
+        </Group>
+      )}
     </div>
   )
 }

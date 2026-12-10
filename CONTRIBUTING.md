@@ -29,7 +29,7 @@ TypeScript:
 
 You need:
 
-- **Rust.** Install [rustup](https://rustup.rs/). The repository's `rust-toolchain.toml` selects
+- **Rust 1.98 or newer.** Install [rustup](https://rustup.rs/). The repository's `rust-toolchain.toml` selects
   the stable toolchain with `rustfmt` and `clippy`, so `cargo` inside the repository uses it
   automatically.
 - **Node.js** 22.12 or later, with npm.
@@ -75,6 +75,9 @@ It is a separate app, so it never touches the release app's data:
 | Log | `~/Library/Logs/Munia/munia.log` | `~/Library/Logs/Munia Dev/munia.log` |
 | Accessibility and Microphone | its own grant | its own grant (reset with `tccutil reset Accessibility dev.koelony.munia.dev`) |
 
+Development logs rotate during use and keep up to 10 MiB between the two files.
+Startup and ongoing writes remove entries older than 24 hours.
+
 The development build starts with a fresh setup and no keys; copy a preset over with the share buttons on its Settings card
 (export it in one app, import it in the other). Both apps listen for the same shortcuts, so **quit the release app
 (or give one of them other shortcuts) while you test**. Drive it without the keyboard with
@@ -85,9 +88,15 @@ from `app-icon.svg` there).
 The build uses the Cargo feature `dev-build` (log folder, Keychain service, tooltip) and
 `src-tauri/tauri.dev-build.conf.json` (name and bundle id). Releases are never built with them.
 
+For desktop Koel Cloud dev and field-test builds, include `--debug --features relay-dev,relay-dev-logs`.
+See the [Relay Dev build guide](docs/relay-xperia-dev.md#build-and-open).
+
 The [brand and rename checklist](docs/dev/rebrand.md) covers product metadata, icons and persisted identities.
 
 ### The offline gate
+
+For Koel Cloud development builds and account/relay test environments, see the
+[Koel Cloud setup and deployment guide](docs/koel-cloud.md).
 
 Every pull request must pass the offline gate with no warnings. Run these commands from the
 repository root after building the frontend with `npm --prefix apps/desktop run build`.

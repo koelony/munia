@@ -74,6 +74,28 @@ beforeEach(() => {
 afterEach(() => cleanup())
 
 describe('SttSetupStep', () => {
+  it('switches between the Relay panel and local model setup', async () => {
+    const onRelayTabChange = vi.fn(async (_relay: boolean) => {})
+    render(
+      <SttSetupStep
+        onSkip={vi.fn()}
+        relayPanel={<p>Using Studio device — model setup skipped</p>}
+        onRelayTabChange={onRelayTabChange}
+      />,
+    )
+    const relay = screen.getByRole('tab', { name: 'Your devices through Relay' })
+    fireEvent.click(relay)
+    await waitFor(() => expect(relay).toHaveAttribute('aria-selected', 'true'))
+    expect(screen.getByRole('tabpanel', { name: 'Your devices through Relay' })).toHaveTextContent(
+      'Using Studio device — model setup skipped',
+    )
+    expect(screen.queryByRole('radiogroup', { name: 'Model' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: 'Built-in' }))
+    expect(await screen.findByRole('radiogroup', { name: 'Model' })).toBeVisible()
+    expect(onRelayTabChange.mock.calls).toEqual([[true], [false]])
+    expect(tauri.startSpeechSetup).not.toHaveBeenCalled()
+  })
+
   describe('Built-in card', () => {
     it('not set up: model cards, the hardware note and one button, Set up', async () => {
       await renderStep()

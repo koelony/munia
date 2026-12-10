@@ -178,7 +178,7 @@ pub async fn check_connection(
     let wav = WhisperCompatProvider::build_wav(&[0u8; 3200], 16_000);
     let body = build_request_body(&config.model, &wav, 16_000, None);
     let started = std::time::Instant::now();
-    let resp = client
+    let resp = crate::http_client::for_url(client, &config.endpoint)
         .post(&config.endpoint)
         .bearer_auth(api_key)
         .json(&body)
@@ -212,11 +212,13 @@ pub struct QwenCloudProvider {
 
 impl QwenCloudProvider {
     pub fn new(config: QwenCloudConfig, client: Option<reqwest::Client>) -> Self {
+        let network = client.unwrap_or_default();
+        let client = crate::http_client::for_url(&network, &config.endpoint).clone();
         Self {
             config,
             stt_config: None,
             audio_buffer: Vec::new(),
-            client: client.unwrap_or_default(),
+            client,
             upload_probe: None,
         }
     }

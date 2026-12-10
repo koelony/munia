@@ -5,6 +5,8 @@ import { getSttRecordingCapability, type ResolvedSttRecordingLimit } from '../..
 import { activeSpeechPreset } from '../../lib/connectionStatus'
 import { LANGUAGES } from '../../lib/constants'
 import { Group, Row } from '../ui/Group'
+import { ModelPlacement } from './ModelPlacement'
+import { useModelPlacement } from '../../hooks/useRelaySources'
 import { SpeechEngineChoice } from '../Speech/SpeechEngineChoice'
 
 const RECORDING_LIMIT_PRESETS = [30, 60, 120, 300, 600, 1800, 3600]
@@ -22,6 +24,7 @@ function formatRecordingDuration(
 }
 
 export function SttPane() {
+  const placement = useModelPlacement()
   const config = useAppStore((s) => s.config)
   const updateConfig = useAppStore((s) => s.updateConfig)
   const { t } = useTranslation()
@@ -134,7 +137,12 @@ export function SttPane() {
 
   return (
     <div>
-      <SpeechEngineChoice />
+      <ModelPlacement placement={placement} model="speech" />
+      {!placement.remote && (
+        <div className="mt-[22px] first:mt-0">
+          <SpeechEngineChoice />
+        </div>
+      )}
 
       <Group label={t('speech.languageGroup')}>
         <Row label={t('speech.spokenLanguage')} help={t('speech.spokenLanguageHelp')}>

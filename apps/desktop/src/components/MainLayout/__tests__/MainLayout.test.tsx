@@ -4,6 +4,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MainLayout } from '../index'
 import { useAppStore } from '../../../stores/appStore'
 import { activeAiPreset, activeSpeechPreset } from '../../../lib/connectionStatus'
+import { invoke } from '@tauri-apps/api/core'
+
+vi.mock('@tauri-apps/api/core', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tauri-apps/api/core')>()),
+  invoke: vi.fn().mockResolvedValue(null),
+}))
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn().mockResolvedValue(() => {}) }))
 
 const MOTION_PROPS = new Set([
   'initial',
@@ -44,6 +51,8 @@ vi.mock('react-i18next', () => ({
         'nav.home': 'Home',
         'nav.ask': 'Ask',
         'nav.settings': 'Settings',
+        'nav.relay': 'Relay',
+        'nav.account': 'Account',
         'nav.dictionary': 'Dictionary',
         'nav.about': 'About',
         'nav.mainNavigation': 'Main navigation',
@@ -53,7 +62,9 @@ vi.mock('react-i18next', () => ({
 
 afterEach(() => {
   cleanup()
+  useAppStore.setState(useAppStore.getInitialState())
   window.location.hash = ''
+  vi.mocked(invoke).mockReset().mockResolvedValue(null)
 })
 
 describe('MainLayout', () => {
@@ -74,6 +85,39 @@ describe('MainLayout', () => {
     expect(screen.getByRole('button', { name: label })).toHaveAttribute('aria-current', 'page')
     expect(screen.getAllByRole('button', { current: 'page' })).toHaveLength(1)
     expect(screen.getByText('Page content')).toBeInTheDocument()
+  })
+
+  it('puts Account below Relay and links its session warning to the Account page', () => {
+    useAppStore.setState({
+      platformCapabilities: {
+        os: 'macos',
+        sessionType: 'unknown',
+        globalHotkeyReliable: true,
+        keyboardOutputReliable: true,
+        clipboardAutoPasteReliable: true,
+        relayDev: true,
+        accountDev: true,
+      },
+    })
+    render(<MainLayout>Page content</MainLayout>)
+
+    const account = screen.getByRole('button', { name: 'Account' })
+    expect(screen.getByRole('button', { name: 'Relay' }).nextElementSibling).toBe(account)
+    fireEvent.click(account)
+    expect(window.location.hash).toBe('#/account')
+    act(() => window.dispatchEvent(new HashChangeEvent('hashchange')))
+    expect(account).toHaveAttribute('aria-current', 'page')
+
+    act(() => useAppStore.setState({ accountWarning: 'Sign in again' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(window.location.hash).toBe('#/settings')
+    fireEvent.click(screen.getByRole('button', { name: 'Account · Sign in again' }))
+    expect(window.location.hash).toBe('#/account')
+  })
+
+  it('hides Account without the dev capability', () => {
+    render(<MainLayout>Page content</MainLayout>)
+    expect(screen.queryByRole('button', { name: 'Account' })).not.toBeInTheDocument()
   })
 
   it('keeps a single scenery layer mounted across Home, Settings and Dictionary', () => {
@@ -155,4 +199,54 @@ describe('MainLayout', () => {
     expect(status).toHaveTextContent('status.search · 10.0.0.2:8888')
     expect(status.querySelectorAll('.status-dot')[2]).toHaveAttribute('data-state', 'unknown')
   })
+
+  it.each(['host', 'client'] as const)(
+    'turns off the green dot for a nonresponding model on the %s',
+    async (role) => {
+      const { config, platformCapabilities } = useAppStore.getState()
+      const speech = {
+        ...activeSpeechPreset(config),
+        ...(role === 'client'
+          ? { id: 'fixture-relay', name: 'Studio', kind: 'relay' as const, base_url: 'lan' }
+          : {}),
+      }
+      useAppStore.setState({
+        platformCapabilities: {
+          ...platformCapabilities,
+          os: 'macos',
+          sessionType: 'unknown',
+          globalHotkeyReliable: true,
+          keyboardOutputReliable: true,
+          clipboardAutoPasteReliable: true,
+          relayDev: true,
+          accountDev: false,
+        },
+        config: {
+          ...config,
+          speech_presets: [speech],
+          active_speech_preset_id: speech.id,
+        },
+        speechHealth: { presetId: speech.id, ok: true },
+        aiHealth: { presetId: activeAiPreset(config).id, ok: true },
+      })
+      const models = {
+        speech: 'Studio Speech',
+        polish: 'Studio AI',
+        search: null,
+        health: { speech: 'down', polish: 'ok' },
+      }
+      vi.mocked(invoke).mockImplementation(async (command) => {
+        if (command === 'relay_client_capabilities') return models
+        if (command === 'relay_status') return { running: role === 'host', models }
+        return null
+      })
+      const { findByTestId } = render(<MainLayout>Page content</MainLayout>)
+      const status = await findByTestId('connection-status')
+      await screen.findByText('status.error')
+      const dots = status.querySelectorAll('.status-dot')
+      expect(dots[0]).toHaveAttribute('data-state', 'error')
+      expect(dots[1]).toHaveAttribute('data-state', 'ok')
+      expect(invoke).not.toHaveBeenCalledWith('relay_status', { checkModels: true })
+    },
+  )
 })

@@ -1,11 +1,13 @@
 import React from 'react'
+import { invoke } from '@tauri-apps/api/core'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Onboarding, TOTAL_STEPS } from '../index'
 import * as tauri from '../../../lib/tauri'
-import { useAppStore } from '../../../stores/appStore'
+import { SHORTCUT_TOUR_FIRST_STEP, useAppStore } from '../../../stores/appStore'
 
 vi.mock('../../../lib/tauri')
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 
 vi.mock('framer-motion', () => ({
   useReducedMotion: () => false,
@@ -33,6 +35,7 @@ vi.mock('../OnboardingLayout', () => ({
     subtitle,
     onClose,
     onSkip,
+    cloudStep,
   }: {
     children: React.ReactNode
     onBack: () => void
@@ -45,6 +48,7 @@ vi.mock('../OnboardingLayout', () => ({
     subtitle?: string
     onClose?: () => void
     onSkip?: () => void
+    cloudStep?: boolean
   }) => (
     <div data-testid="layout" data-total-steps={totalSteps} data-can-next={String(canNext)}>
       <h1>{title}</h1>
@@ -62,9 +66,11 @@ vi.mock('../OnboardingLayout', () => ({
           Skip
         </button>
       )}
-      <button type="button" onClick={onNext} disabled={!canNext}>
-        {nextLabel}
-      </button>
+      {!cloudStep && (
+        <button type="button" onClick={onNext} disabled={!canNext}>
+          {nextLabel}
+        </button>
+      )}
       {children}
     </div>
   ),
@@ -83,9 +89,10 @@ vi.mock('../WelcomeStep', () => ({
 vi.mock('../MicrophoneStep', () => ({ MicrophoneStep: () => <div>Microphone step</div> }))
 vi.mock('../LanguagesStep', () => ({ LanguagesStep: () => <div>Languages step</div> }))
 vi.mock('../SttSetupStep', () => ({
-  SttSetupStep: ({ onSkip }: { onSkip: () => void }) => (
+  SttSetupStep: ({ onSkip, relayPanel }: { onSkip: () => void; relayPanel?: React.ReactNode }) => (
     <div>
       Speech step
+      {relayPanel}
       <button type="button" onClick={onSkip}>
         Skip speech
       </button>
@@ -126,17 +133,22 @@ vi.mock('../ExercisePage', () => ({
   ),
 }))
 
+const CLOUD = 3
+const SPEECH = 4
+const AI = 5
+const WEB = 6
+
 /** Step index of each shortcut page (plan `tutorial-one-page`). */
 const PAGE = {
-  dictateSetup: 6,
-  correction: 7,
-  fillers: 8,
-  translateSetup: 9,
-  speakTranslate: 10,
-  selectionTranslate: 11,
-  askSetup: 12,
-  question: 13,
-  edit: 14,
+  dictateSetup: SHORTCUT_TOUR_FIRST_STEP,
+  correction: SHORTCUT_TOUR_FIRST_STEP + 1,
+  fillers: SHORTCUT_TOUR_FIRST_STEP + 2,
+  translateSetup: SHORTCUT_TOUR_FIRST_STEP + 3,
+  speakTranslate: SHORTCUT_TOUR_FIRST_STEP + 4,
+  selectionTranslate: SHORTCUT_TOUR_FIRST_STEP + 5,
+  askSetup: SHORTCUT_TOUR_FIRST_STEP + 6,
+  question: SHORTCUT_TOUR_FIRST_STEP + 7,
+  edit: SHORTCUT_TOUR_FIRST_STEP + 8,
 }
 
 function layout() {
@@ -164,6 +176,7 @@ function goToStep(step: number) {
 beforeEach(() => {
   useAppStore.setState(useAppStore.getInitialState())
   vi.clearAllMocks()
+  vi.mocked(invoke).mockReset()
   vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel')
   vi.mocked(tauri.getMicrophonePermission).mockResolvedValue('not_determined')
   vi.mocked(tauri.getAutomationPermission).mockResolvedValue('granted')
@@ -178,11 +191,13 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
+  localStorage.clear()
 })
 
 describe('Onboarding flow', () => {
   it('has the six setup steps (web search optional), then a setup page and two exercise pages per shortcut', () => {
-    expect(TOTAL_STEPS).toBe(15)
+    expect(TOTAL_STEPS).toBe(16)
     render(<Onboarding />)
     expect(layout()).toHaveAttribute('data-total-steps', '15')
 
@@ -203,7 +218,8 @@ describe('Onboarding flow', () => {
       ['Ask a question', 'Exercise page question'],
       ['Edit by voice', 'Exercise page edit'],
     ]
-    expected.forEach(([title, content], step) => {
+    expected.forEach(([title, content], index) => {
+      const step = index < CLOUD ? index : index + 1
       goToStep(step)
       expect(screen.getByRole('heading', { name: title })).toBeInTheDocument()
       expect(screen.getByText(content)).toBeInTheDocument()
@@ -269,42 +285,42 @@ describe('Onboarding flow', () => {
   })
 
   it('unlocks Next on the service steps once the active preset passed a test', () => {
-    useAppStore.setState({ onboardingStep: 3 })
+    useAppStore.setState({ onboardingStep: SPEECH })
     render(<Onboarding />)
     expect(layout()).toHaveAttribute('data-can-next', 'false')
     act(() => setReady(true, false))
     expect(layout()).toHaveAttribute('data-can-next', 'true')
 
-    goToStep(4)
+    goToStep(AI)
     expect(layout()).toHaveAttribute('data-can-next', 'false')
     act(() => setReady(true, true))
     expect(layout()).toHaveAttribute('data-can-next', 'true')
   })
 
   it('"Skip for now" on the speech step moves on to the AI step', async () => {
-    useAppStore.setState({ onboardingStep: 3 })
+    useAppStore.setState({ onboardingStep: SPEECH })
     render(<Onboarding />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Skip speech' }))
 
-    await waitFor(() => expect(useAppStore.getState().onboardingStep).toBe(4))
+    await waitFor(() => expect(useAppStore.getState().onboardingStep).toBe(AI))
     expect(useAppStore.getState().onboardingCompleted).toBe(false)
   })
 
   it('skipping the AI step opens the optional web search step (plan `ask-web-search`)', async () => {
-    useAppStore.setState({ onboardingStep: 4 })
+    useAppStore.setState({ onboardingStep: AI })
     render(<Onboarding />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Skip AI' }))
 
-    await waitFor(() => expect(useAppStore.getState().onboardingStep).toBe(5))
+    await waitFor(() => expect(useAppStore.getState().onboardingStep).toBe(WEB))
     expect(screen.getByText('Web search step')).toBeInTheDocument()
     expect(layout()).toHaveAttribute('data-can-next', 'true')
     expect(useAppStore.getState().onboardingCompleted).toBe(false)
   })
 
   it('skipping the web search step finishes onboarding and opens Home when AI is not set', async () => {
-    useAppStore.setState({ onboardingStep: 5 })
+    useAppStore.setState({ onboardingStep: WEB })
     render(<Onboarding />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Skip web search' }))
@@ -319,20 +335,20 @@ describe('Onboarding flow', () => {
 
   it('after the web search step, finishes when speech is not ready even though AI is', async () => {
     act(() => setReady(false, true))
-    useAppStore.setState({ onboardingStep: 4 })
+    useAppStore.setState({ onboardingStep: AI })
     render(<Onboarding />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
-    await waitFor(() => expect(useAppStore.getState().onboardingStep).toBe(5))
+    await waitFor(() => expect(useAppStore.getState().onboardingStep).toBe(WEB))
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
 
     await waitFor(() => expect(useAppStore.getState().onboardingCompleted).toBe(true))
-    expect(useAppStore.getState().onboardingStep).toBe(5)
+    expect(useAppStore.getState().onboardingStep).toBe(WEB)
   })
 
   it('after the web search step, continues to the shortcut steps when both are ready', async () => {
     act(() => setReady(true, true))
-    useAppStore.setState({ onboardingStep: 5 })
+    useAppStore.setState({ onboardingStep: WEB })
     render(<Onboarding />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
@@ -459,7 +475,7 @@ describe('Onboarding shortcut gate (plan onboarding-shortcut-gate)', () => {
   it('allows no shortcut on the welcome, microphone, languages, speech and AI steps', async () => {
     render(<Onboarding />)
     await waitFor(() => expect(tauri.setShortcutGate).toHaveBeenCalledWith([]))
-    for (const step of [1, 2, 3, 4]) {
+    for (const step of [1, 2, SPEECH, AI]) {
       goToStep(step)
       expect(lastGate()).toEqual([])
     }
@@ -488,7 +504,7 @@ describe('Onboarding shortcut gate (plan onboarding-shortcut-gate)', () => {
     expect(lastGate()).toEqual(['ask'])
 
     // Back to a setup step closes the gate again.
-    goToStep(3)
+    goToStep(SPEECH)
     expect(lastGate()).toEqual([])
   })
 
@@ -508,7 +524,7 @@ describe('Onboarding shortcut gate (plan onboarding-shortcut-gate)', () => {
   })
 
   it('opens every shortcut when the AI step is skipped and onboarding ends early', async () => {
-    useAppStore.setState({ onboardingStep: 5 })
+    useAppStore.setState({ onboardingStep: WEB })
     render(<Onboarding />)
     fireEvent.click(screen.getByRole('button', { name: 'Skip web search' }))
 
@@ -544,7 +560,7 @@ describe('Onboarding shortcut gate (plan onboarding-shortcut-gate)', () => {
   it('still finishes when the gate call fails', async () => {
     vi.mocked(tauri.setShortcutGate).mockRejectedValue('no backend')
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
-    useAppStore.setState({ onboardingStep: 5 })
+    useAppStore.setState({ onboardingStep: WEB })
     render(<Onboarding />)
     fireEvent.click(screen.getByRole('button', { name: 'Skip web search' }))
 
@@ -579,7 +595,7 @@ describe('Onboarding → Your languages', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
 
-    await waitFor(() => expect(useAppStore.getState().onboardingStep).toBe(3))
+    await waitFor(() => expect(useAppStore.getState().onboardingStep).toBe(SPEECH))
     expect(tauri.setYourLanguages).toHaveBeenCalledWith(['en', 'zh-Hant-HK'])
     expect(useAppStore.getState().config.your_languages).toEqual(['en', 'zh-Hant-HK'])
   })
@@ -593,8 +609,153 @@ describe('Onboarding → Your languages', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
 
-    await waitFor(() => expect(useAppStore.getState().onboardingStep).toBe(3))
+    await waitFor(() => expect(useAppStore.getState().onboardingStep).toBe(SPEECH))
     expect(tauri.setYourLanguages).not.toHaveBeenCalled()
     expect(useAppStore.getState().config.your_languages).toEqual(['ja'])
+  })
+})
+
+describe('Optional Koel Cloud step', () => {
+  beforeEach(() => {
+    useAppStore.setState({
+      onboardingStep: CLOUD,
+      platformCapabilities: {
+        os: 'macos',
+        sessionType: 'unknown',
+        globalHotkeyReliable: true,
+        keyboardOutputReliable: true,
+        clipboardAutoPasteReliable: true,
+        accountDev: true,
+        relayDev: true,
+        defaultDeviceName: 'Example workstation',
+      },
+    })
+  })
+
+  it('lets an unsigned user skip to Speech and return', async () => {
+    render(<Onboarding />)
+    expect(screen.getByRole('heading', { name: 'Koel Cloud' })).toBeVisible()
+    expect(layout()).toHaveAttribute('data-total-steps', '16')
+    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }))
+    expect(await screen.findByRole('heading', { name: 'Speech recognition' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(await screen.findByRole('button', { name: 'Sign in with Google' })).toBeVisible()
+    expect(invoke).not.toHaveBeenCalledWith('cloud_account', expect.anything())
+  })
+
+  it('signs in, preserves the edited device name, and continues when no host is ready', async () => {
+    vi.mocked(invoke).mockImplementation(async (_command, args) => {
+      const action = (args as { action?: string } | undefined)?.action
+      if (action === 'google' || action === 'session') {
+        return { username: 'fixture', displayName: 'Example account' }
+      }
+      return { devices: [] }
+    })
+    render(<Onboarding />)
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }))
+    await screen.findByText(/No other hosts yet/)
+    const name = screen.getByRole('textbox', { name: 'This device’s name' })
+    expect(name).toHaveValue('Example workstation')
+    fireEvent.change(name, { target: { value: 'Editing station' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Continue model setup' }))
+    await screen.findByText('Speech step')
+    expect(localStorage.getItem('account-device-name')).toBe('Editing station')
+    expect(screen.queryByText(/No other hosts yet/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(await screen.findByRole('textbox', { name: 'This device’s name' })).toHaveValue(
+      'Editing station',
+    )
+  })
+
+  it('registers the edited name, verifies the selected host and skips to AI', async () => {
+    localStorage.setItem('account-user', 'fixture')
+    const seen = Math.floor(Date.now() / 1000)
+    vi.mocked(invoke).mockImplementation(async (command, args) => {
+      if ((args as { action?: string } | undefined)?.action === 'list') {
+        return {
+          devices: [
+            {
+              name: 'Ready station',
+              endpoint: 'ready-host',
+              role: 'host',
+              seen,
+              speechReady: true,
+            },
+            { name: 'Idle station', endpoint: 'idle-host', role: 'host', seen, speechReady: false },
+            {
+              name: 'Offline station',
+              endpoint: 'offline-host',
+              role: 'host',
+              seen: seen - 120,
+              speechReady: true,
+            },
+          ],
+        }
+      }
+      if ((args as { action?: string })?.action === 'register') return { endpoint: 'this-client' }
+      if (command === 'relay_client_request_pairing') return { approvedHostId: 'ready-host' }
+      if (command === 'relay_client_test_connection') {
+        return { connected: true, hostEndpointId: 'ready-host' }
+      }
+      if (command === 'relay_client_use_for_speech') return { speechVerified: true }
+      return {}
+    })
+    const config = useAppStore.getState().config
+    vi.mocked(tauri.getConfig)
+      .mockResolvedValueOnce(config)
+      .mockResolvedValue({
+        ...config,
+        speech_presets: [{ ...config.speech_presets[0], kind: 'relay', verified_at: 1 }],
+      })
+    render(<Onboarding />)
+    const host = await screen.findByRole('radio', { name: /Ready station/ })
+    expect(screen.getAllByRole('radio')).toHaveLength(3)
+    expect(screen.getByRole('radio', { name: /Offline station/ })).toBeEnabled()
+    expect(screen.getByRole('radio', { name: /Idle station/ })).toBeEnabled()
+    fireEvent.click(host)
+    fireEvent.change(screen.getByRole('textbox', { name: 'This device’s name' }), {
+      target: { value: 'Editing station' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Skip speech model setup/ }))
+    expect(await screen.findByText('AI step')).toBeVisible()
+    expect(layout()).toHaveAttribute('data-total-steps', '15')
+    expect(invoke).toHaveBeenCalledWith(
+      'cloud_account',
+      expect.objectContaining({
+        action: 'register',
+        fields: expect.objectContaining({ name: 'Editing station' }),
+      }),
+    )
+    expect(invoke).toHaveBeenCalledWith(
+      'relay_client_request_pairing',
+      expect.objectContaining({ hostEndpointId: 'ready-host' }),
+    )
+    expect(invoke).toHaveBeenCalledWith('relay_client_test_connection', expect.anything())
+    expect(invoke).toHaveBeenCalledWith('relay_client_use_for_speech', { enabled: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(await screen.findByText('Using Ready station — model setup skipped')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Continue model setup' }))
+    expect(await screen.findByText('Speech step')).toBeVisible()
+    expect(layout()).toHaveAttribute('data-total-steps', '16')
+  })
+
+  it('lets a developer preview a choice of two hosts without contacting Relay', async () => {
+    render(<Onboarding mockHosts={2} onPreviewClose={() => {}} />)
+    expect(screen.getAllByRole('radio')).toHaveLength(2)
+    expect(
+      screen.queryByRole('button', { name: /Skip speech model setup/ }),
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('radio', { name: /Desk device/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Skip speech model setup/ }))
+    expect(await screen.findByText('AI step')).toBeVisible()
+    expect(invoke).not.toHaveBeenCalled()
+  })
+
+  it('ignores preview props in a release build', () => {
+    vi.stubEnv('DEV', false)
+    render(<Onboarding mockHosts={2} onPreviewClose={() => {}} />)
+    expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeVisible()
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Close tour' })).not.toBeInTheDocument()
   })
 })

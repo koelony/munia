@@ -210,6 +210,22 @@ fn llm_polish_user_error(error: &crate::error::AppError) -> crate::error::UserEr
         return error.to_user_error();
     }
 
+    #[cfg(feature = "relay-dev")]
+    if let crate::error::AppError::Config(message) = error {
+        let code = match message.as_str() {
+            crate::relay_client::HOST_BUSY => Some("relay_host_busy"),
+            crate::relay_client::UPDATE_HOST => Some("relay_host_update"),
+            _ => None,
+        };
+        if let Some(code) = code {
+            return crate::error::UserError {
+                code: code.into(),
+                details: None,
+                retry_count: 0,
+            };
+        }
+    }
+
     crate::error::UserError {
         code: "llm_failed".to_string(),
         details: Some(error.to_string()),
@@ -473,6 +489,98 @@ fn polish_request(
         text_before_cursor: None,
         voice_intent: voice_intent.clone(),
     }
+}
+
+/// Mobile peers provide just the transcript. Build this request with the host's preferences.
+#[cfg(feature = "relay-dev")]
+pub(crate) fn relay_polish_request(
+    config: &storage::AppConfig,
+    store: &llm::language_library::store::LibraryStore,
+    text: &str,
+) -> PolishRequest {
+    let context = app_detector::types::ContextProfile::general_native();
+    let scene = storage::automatic_scene_prompt(config, context.family, None).unwrap_or_default();
+    let language = language_parts(config, Some(store), false, "", true, text, None);
+    polish_request(
+        config,
+        context.summary(),
+        scene,
+        vec![],
+        vec![],
+        text,
+        language,
+        false,
+        String::new(),
+        None,
+        &crate::voice_intent::VoiceIntent {
+            kind: crate::voice_intent::VoiceIntentKind::DictateInsert,
+            placement: crate::voice_intent::VoiceOutputPlacement::InsertAtCursor,
+            confidence: 1.0,
+            search_provider: None,
+            payload: None,
+            grammar_locale: None,
+            fallback_reason: None,
+        },
+        None,
+    )
+}
+
+/// Translate an admitted phone's transcript with the desktop language profile and AI preset.
+#[cfg(feature = "relay-dev")]
+pub(crate) async fn relay_translate(
+    config: &storage::AppConfig,
+    store: &llm::language_library::store::LibraryStore,
+    client: crate::http_client::Clients,
+    text: &str,
+    target: String,
+    health: &crate::relay_health::Check,
+) -> Option<String> {
+    use crate::voice_intent::{VoiceIntent, VoiceIntentKind, VoiceOutputPlacement};
+    if !config.polish_enabled {
+        return None;
+    }
+    let intent = VoiceIntent::from_parts(
+        VoiceIntentKind::TranslateInsert,
+        VoiceOutputPlacement::InsertAtCursor,
+        1.0,
+        None,
+        None,
+        None,
+        None,
+    )
+    .ok()?;
+    let language = language_parts(config, Some(store), true, &target, false, text, None);
+    let context = app_detector::types::ContextProfile::general_native();
+    let scene = storage::automatic_scene_prompt(config, context.family, None).unwrap_or_default();
+    let preset = request_ai_preset(config, true, &target);
+    let secret = resolve_llm_preset_secret(&preset.id, &SystemCredentialVault).ok()?;
+    let settings = llm::builtin::llm_config(preset, secret).await.ok()?;
+    let req = polish_request(
+        config,
+        context.summary(),
+        scene,
+        vec![],
+        vec![],
+        text,
+        language,
+        true,
+        target,
+        None,
+        &intent,
+        None,
+    );
+    use llm::LlmProvider;
+    let result = llm::openai::OpenAiProvider::for_relay_translation(client)
+        .polish(&settings, &req, None)
+        .await;
+    if result
+        .as_ref()
+        .map_or(true, |response| !response.polished_text.trim().is_empty())
+    {
+        health.record(&result);
+    }
+    let response = result.ok()?;
+    (!response.polished_text.trim().is_empty()).then_some(response.polished_text)
 }
 
 /// Plan `cursor-context`: the read started at recording start, or `None` when there was none, it
@@ -1903,6 +2011,7 @@ impl PipelineHandle {
                 .unwrap_or_else(|e| e.into_inner())
                 .clone()
                 .unwrap_or_default(),
+            ..SttConfig::default()
         };
 
         // Plan `speed-board`: the provider notes when its upload starts and ends, for the Speed
@@ -2838,14 +2947,7 @@ impl PipelineHandle {
             && voice_intent.kind == crate::voice_intent::VoiceIntentKind::DictateInsert;
         let (translate_enabled, target_lang) =
             request_translation(&voice_intent, provider_text, config);
-        let ai_preset = request_ai_preset(config, translate_enabled, &target_lang);
-        let llm_api_key = match resolve_llm_preset_secret(&ai_preset.id, &SystemCredentialVault) {
-            Ok(secret) => secret,
-            Err(error) => {
-                tracing::warn!("Failed to read LLM credential: {error}");
-                String::new()
-            }
-        };
+        let remote_models = config.uses_relay_models();
 
         // Polish off: paste the raw transcript. (The AI preset API key is optional.)
         if !config.polish_enabled {
@@ -2907,26 +3009,25 @@ impl PipelineHandle {
         self.set_state(PipelineState::Polishing);
         let llm_start = std::time::Instant::now();
 
-        // Plan `ai-polish-setup`: for the Built-in preset this starts Munia's own server when
-        // needed.
-        *self
-            .last_ai_preset_id
-            .lock()
-            .unwrap_or_else(|error| error.into_inner()) = Some(ai_preset.id.clone());
-        let llm_config = llm::builtin::llm_config(ai_preset, llm_api_key).await;
-        let provider = llm::create_provider(Some(self.shared_client.clone()));
-
-        let streaming_strategy = (provider_plan.allow_streaming && !review_selection)
-            .then(|| streaming_insert_strategy_for_runtime(config, selected_text.as_deref()))
-            .flatten()
-            // Plan `copy-when-no-field`: never stream into something that is not a text field; the
-            // final
-            // result then goes through the Copy pill check instead.
-            .filter(|_| {
-                crate::copy_pill::streaming_allowed(copy_pill.as_ref(), || {
-                    tokio::task::block_in_place(output::focus::check_focus)
-                })
-            });
+        let ai_preset = config.active_ai_preset();
+        if !remote_models {
+            *self
+                .last_ai_preset_id
+                .lock()
+                .unwrap_or_else(|error| error.into_inner()) = Some(ai_preset.id.clone());
+        }
+        let streaming_strategy =
+            (!remote_models && provider_plan.allow_streaming && !review_selection)
+                .then(|| streaming_insert_strategy_for_runtime(config, selected_text.as_deref()))
+                .flatten()
+                // Plan `copy-when-no-field`: never stream into something that is not a text field; the
+                // final
+                // result then goes through the Copy pill check instead.
+                .filter(|_| {
+                    crate::copy_pill::streaming_allowed(copy_pill.as_ref(), || {
+                        tokio::task::block_in_place(output::focus::check_focus)
+                    })
+                });
         // Plan `copy-when-no-field`: the focused field's length before typing, to tell afterwards
         // whether the typed text landed (keystrokes into something that is not a field report
         // success).
@@ -3026,17 +3127,29 @@ impl PipelineHandle {
             req.text_before_cursor = take_text_before_cursor(read).await;
         }
 
-        let polish_result = match llm_config {
-            Ok(mut llm_config) => {
-                if let Some(slot) = slot {
-                    llm_config
-                        .extra_request_fields
-                        .insert("id_slot".to_string(), slot.into());
-                }
-                provider.polish(&llm_config, &req, Some(&on_chunk)).await
+        let polish_result = async {
+            #[cfg(feature = "relay-dev")]
+            if remote_models {
+                return crate::relay_client::polish_for_preset(config.active_speech_preset(), &req)
+                    .await;
             }
-            Err(error) => Err(error),
-        };
+            let ai_preset = request_ai_preset(config, req.translate_enabled, &req.target_lang);
+            let llm_api_key = resolve_llm_preset_secret(&ai_preset.id, &SystemCredentialVault)
+                .unwrap_or_else(|error| {
+                    tracing::warn!("Failed to read LLM credential: {error}");
+                    String::new()
+                });
+            let mut llm_config = llm::builtin::llm_config(ai_preset, llm_api_key).await?;
+            if let Some(slot) = slot {
+                llm_config
+                    .extra_request_fields
+                    .insert("id_slot".to_string(), slot.into());
+            }
+            llm::create_provider(Some(self.shared_client.clone()))
+                .polish(&llm_config, &req, Some(&on_chunk))
+                .await
+        }
+        .await;
         drop(on_chunk);
         let streaming_report = match streaming_worker.take() {
             Some(worker) => worker.finish().await,
@@ -3452,6 +3565,13 @@ impl PipelineHandle {
                     &self.app_handle,
                     llm_polish_user_error(&e),
                 );
+                if remote_models && !plain_dictation && !provider_text.trim().is_empty() {
+                    self.hold_for_copy_pill(
+                        provider_text,
+                        &crate::copy_pill::CopyPillRun { target_lang: None },
+                        crate::copy_pill::HoldReason::NoTextField,
+                    );
+                }
                 if selected_text_has_content(selected_text_for_execution.as_deref())
                     || voice_intent_requires_generated_output(voice_intent.kind)
                 {
@@ -4191,8 +4311,7 @@ impl PipelineHandle {
 
     async fn pre_warm_endpoint(&self, endpoint: &str) {
         tracing::debug!("Pre-warming HTTP connection to {}", endpoint);
-        if let Err(error) = self
-            .shared_client
+        if let Err(error) = crate::http_client::for_url(&self.shared_client, endpoint)
             .head(endpoint)
             .timeout(std::time::Duration::from_secs(5))
             .send()
@@ -4205,6 +4324,10 @@ impl PipelineHandle {
     /// Pre-warm the active STT and LLM hosts concurrently so the next dictation can reuse TLS.
     /// Called after startup and whenever provider connection settings change.
     pub async fn pre_warm(&self) {
+        // Relay Dev contacts its configured Speech service only for an admitted WAV request.
+        if cfg!(feature = "relay-dev") {
+            return;
+        }
         let config = self.load_config().await;
 
         let stt_endpoint =
@@ -4854,6 +4977,18 @@ mod tests {
         ));
         assert_eq!(err.code, "llm_quota_exceeded");
         assert_eq!(err.details.as_deref(), Some("quota exceeded"));
+    }
+
+    #[cfg(feature = "relay-dev")]
+    #[test]
+    fn llm_polish_user_error_explains_relay_host_busy_and_old_peers() {
+        for (message, expected) in [
+            (crate::relay_client::HOST_BUSY, "relay_host_busy"),
+            (crate::relay_client::UPDATE_HOST, "relay_host_update"),
+        ] {
+            let err = llm_polish_user_error(&crate::error::AppError::Config(message.into()));
+            assert_eq!(err.code, expected);
+        }
     }
 
     #[test]

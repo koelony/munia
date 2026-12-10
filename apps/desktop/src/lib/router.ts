@@ -1,12 +1,17 @@
 import { useState, useEffect, useCallback } from 'react'
 
-/** Main-window pages: the three sidebar tabs plus About, pinned at the bottom of the sidebar. */
-export type Route = 'home' | 'settings' | 'dictionary' | 'about'
+/** Main-window pages: the sidebar tabs plus About, pinned at the bottom of the sidebar. */
+export type Route = 'home' | 'settings' | 'dictionary' | 'relay' | 'account' | 'about'
 
 export function parseHash(): Route {
   const hash = window.location.hash.replace('#/', '')
-  if (hash === 'dictionary' || hash === 'about') return hash
-  if (hash === 'settings' || hash.startsWith('settings?')) return 'settings'
+  if (hash === 'dictionary' || hash === 'relay' || hash === 'account' || hash === 'about')
+    return hash
+  if (hash === 'settings') return 'settings'
+  if (hash.startsWith('settings?')) {
+    const pane = new URLSearchParams(hash.slice('settings?'.length)).get('pane')
+    return pane === 'account' ? 'account' : 'settings'
+  }
   return 'home'
 }
 

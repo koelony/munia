@@ -1,0 +1,449 @@
+import { LoaderCircle } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { parsePairingAddress } from '../lib/manualPairing'
+import { useTranslation } from 'react-i18next'
+import { useEffect, useRef, useState } from 'react'
+import { accountOrigin, accountRpc } from '../lib/cloudAccount'
+import {
+  getRelayClientStatus,
+  pairLocalRelay,
+  requestRelayClientPairing,
+  setRelayClientUseForSpeech,
+  testRelayClientConnection,
+  type RelayClientStatus,
+} from '../lib/relayClient'
+import { useRoute } from '../lib/router'
+import { useRelaySources, useRemoteModels } from '../hooks/useRelaySources'
+import { testSpeechPreset } from '../lib/tauri'
+import { selectSpeechPreset } from './Speech/saveSpeech'
+import { DeviceRow } from './DeviceRows'
+import { isRelaySpeech, useAppStore } from '../stores/appStore'
+import { activeSpeechPreset } from '../lib/connectionStatus'
+import { Group, Row } from './ui/Group'
+
+type DirectoryHost = {
+  endpoint: string
+  name: string
+  role: string
+  platform?: string
+  seen?: number
+  revoked?: boolean
+  speechReady?: boolean
+  speechPresetName?: string
+  polishPresetName?: string
+  searchPresetName?: string
+}
+
+export function RelayClientCard({
+  compact = false,
+  summary,
+}: {
+  compact?: boolean
+  summary?: ReactNode
+}) {
+  const { t } = useTranslation()
+  const { signedIn, local, warning } = useRelaySources()
+  const active = useAppStore((state) => activeSpeechPreset(state.config))
+  const remote = isRelaySpeech(active)
+  const remoteModels = useRemoteModels()
+  const { navigate } = useRoute()
+  const [status, setStatus] = useState<RelayClientStatus | null>(null)
+  const [hosts, setHosts] = useState<DirectoryHost[]>([])
+  const [offline, setOffline] = useState(false)
+  const [pending, setPending] = useState<string | null>(null)
+  const [notice, setNotice] = useState('')
+  const [reachableHost, setReachableHost] = useState<string | null>(null)
+  const [unreachableHost, setUnreachableHost] = useState<string | null>(null)
+  const connecting = useRef(false)
+  const direct = local
+
+  useEffect(() => {
+    if (!signedIn) return
+    let active = true
+    async function refresh() {
+      try {
+        const [current, directory] = await Promise.all([
+          getRelayClientStatus(),
+          accountRpc<{ devices?: DirectoryHost[] }>('list'),
+        ])
+        if (!active || connecting.current) return
+        setStatus(current)
+        setHosts(
+          (directory.devices ?? []).filter(
+            (device) =>
+              device.role === 'host' &&
+              !device.revoked &&
+              device.endpoint !== current.clientEndpointId,
+          ),
+        )
+        setOffline(false)
+      } catch {
+        if (active) setOffline(true)
+      }
+    }
+    void refresh()
+    return () => {
+      active = false
+    }
+  }, [signedIn])
+
+  async function connect(host: DirectoryHost) {
+    if (connecting.current) return
+    connecting.current = true
+    setPending(host.endpoint)
+    setNotice('')
+    try {
+      const api = accountOrigin()
+      if (host.endpoint !== status?.approvedHostId) {
+        await requestRelayClientPairing(api, host.endpoint, host.name)
+      }
+      const checked = await testRelayClientConnection(api)
+      if (checked.hostEndpointId !== host.endpoint) throw new Error(t('relayClient.unavailable'))
+      setReachableHost(host.endpoint)
+      setUnreachableHost(null)
+      setStatus(await setRelayClientUseForSpeech(true))
+    } catch (error) {
+      setUnreachableHost(host.endpoint)
+      setNotice(String(error))
+    } finally {
+      connecting.current = false
+      setPending(null)
+    }
+  }
+
+  async function connectDirect() {
+    if (!direct || connecting.current) return
+    connecting.current = true
+    setPending('local')
+    setNotice('')
+    try {
+      await testSpeechPreset(direct, '')
+      if (active.id !== direct.id) await selectSpeechPreset(direct.id)
+    } catch (error) {
+      setNotice(String(error))
+    } finally {
+      connecting.current = false
+      setPending(null)
+    }
+  }
+
+  async function chooseThisDevice() {
+    if (!remote || connecting.current) return
+    connecting.current = true
+    setPending('this-device')
+    setNotice('')
+    try {
+      setStatus(await setRelayClientUseForSpeech(false))
+    } catch (error) {
+      setNotice(String(error))
+    } finally {
+      connecting.current = false
+      setPending(null)
+    }
+  }
+
+  if (!compact && !signedIn && !direct) return null
+  const selected = remote && active.base_url !== 'lan' ? active.model : null
+  if (compact) {
+    const cloudOffline = offline || warning === 'Offline'
+    const shown = pending ?? (active.id === direct?.id ? 'local' : (selected ?? 'this-device'))
+    const fallback = selected && !hosts.some((host) => host.endpoint === selected)
+    const hasAnotherDevice = direct || fallback || (signedIn && hosts.length > 0)
+    const online =
+      (reachableHost === shown && !remoteModels?.offline && unreachableHost !== shown) ||
+      (remoteModels &&
+        !remoteModels.offline &&
+        Boolean(remoteModels.models) &&
+        (shown === 'local' || (!cloudOffline && hosts.some((host) => host.endpoint === shown))))
+    return (
+      <Group>
+        <Row
+          label={t('deviceRows.modelsRunOn')}
+          help={
+            <>
+              {t('deviceRows.modelsRunOnHelp')}{' '}
+              <a className="link-button inline-block max-w-full" href="#/relay">
+                {t(hasAnotherDevice ? 'deviceRows.manageInRelay' : 'deviceRows.connectInRelay')}
+              </a>
+            </>
+          }
+          htmlFor="models-run-on"
+        >
+          {pending ? (
+            <span role="status" aria-label={t('relayClient.connectingHost')}>
+              <LoaderCircle size={13} className="motion-safe:animate-spin" aria-hidden="true" />
+            </span>
+          ) : online ? (
+            <span
+              className="status-dot"
+              data-state="ok"
+              role="img"
+              aria-label={t('deviceRows.inUse')}
+            />
+          ) : null}
+          <select
+            id="models-run-on"
+            className="popup max-w-[190px]"
+            value={shown}
+            disabled={pending !== null}
+            onChange={(event) => {
+              const value = event.currentTarget.value
+              if (value === 'this-device') void chooseThisDevice()
+              else if (value === 'local') void connectDirect()
+              else {
+                const host = hosts.find((device) => device.endpoint === value)
+                if (host) void connect(host)
+              }
+            }}
+          >
+            <option value="this-device">{t('deviceRows.thisDevice')}</option>
+            {direct && <option value="local">{direct.name}</option>}
+            {fallback && (
+              <option value={selected} disabled>
+                {active.name}
+              </option>
+            )}
+            {signedIn &&
+              hosts.map((host) => {
+                return (
+                  <option key={host.endpoint} value={host.endpoint} disabled={cloudOffline}>
+                    {host.name}
+                  </option>
+                )
+              })}
+          </select>
+        </Row>
+        {summary}
+        {notice && (
+          <Row>
+            <p role="alert">{notice}</p>
+          </Row>
+        )}
+      </Group>
+    )
+  }
+  return (
+    <Group label={t('relayClient.choose')}>
+      <button
+        type="button"
+        className="row w-full !py-0 text-start enabled:hover:bg-bg-secondary"
+        disabled={pending !== null}
+        onClick={() => void chooseThisDevice()}
+      >
+        <DeviceRow name={t('deviceRows.thisDevice')} inUse={!remote} />
+      </button>
+      {direct && (
+        <button
+          type="button"
+          className="row w-full !py-0 text-start enabled:hover:bg-bg-secondary"
+          disabled={pending !== null}
+          onClick={() => void connectDirect()}
+        >
+          <DeviceRow
+            name={direct.name}
+            detail={t('deviceRows.direct')}
+            inUse={active.id === direct.id}
+            connecting={pending === 'local'}
+          />
+        </button>
+      )}
+      {signedIn &&
+        (offline || warning === 'Offline' ? (
+          <Row help={t('relayClient.offline')} />
+        ) : !status ? (
+          <Row help={t('relayClient.loading')} />
+        ) : !status.registered ? (
+          <Row help={t('relayClient.registerHelp')}>
+            <button type="button" className="btn-secondary" onClick={() => navigate('account')}>
+              {t('relayClient.register')}
+            </button>
+          </Row>
+        ) : hosts.length === 0 ? (
+          <Row help={t('relayClient.none')} />
+        ) : (
+          hosts.map((host) => {
+            const connected =
+              selected === host.endpoint &&
+              (reachableHost === host.endpoint || Boolean(remoteModels?.models)) &&
+              !remoteModels?.offline &&
+              unreachableHost !== host.endpoint
+            const failed =
+              unreachableHost === host.endpoint ||
+              (selected === host.endpoint && remoteModels?.offline)
+            return (
+              <button
+                key={host.endpoint}
+                type="button"
+                className="row w-full !py-0 text-start enabled:hover:bg-bg-secondary"
+                data-host-id={host.endpoint}
+                disabled={pending !== null}
+                onClick={() => void connect(host)}
+              >
+                <DeviceRow
+                  name={host.name}
+                  platform={host.platform}
+                  detail={failed ? t('relayClient.offline') : host.speechPresetName}
+                  inUse={connected}
+                  connecting={pending === host.endpoint}
+                  dimmed={failed}
+                />
+              </button>
+            )
+          })
+        ))}
+      {notice && (
+        <Row>
+          <p role="alert">{notice}</p>
+        </Row>
+      )}
+    </Group>
+  )
+}
+
+export function LocalRelayPairing() {
+  const { t } = useTranslation()
+  const [code, setCode] = useState('')
+  const [ip, setIp] = useState('')
+  const [port, setPort] = useState('')
+  const [expanded, setExpanded] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+  const active = useAppStore((state) =>
+    state.config.speech_presets?.find(
+      (preset) =>
+        preset.id === state.config.active_speech_preset_id &&
+        preset.kind === 'relay' &&
+        preset.base_url === 'lan',
+    ),
+  )
+  return (
+    <Group label={t('relayClient.connect')}>
+      {active && <Row label={active.name} help={t('relayClient.usingLocal')} />}
+      <Row help={t('relayClient.localHelp')}>
+        <button
+          type="button"
+          className="btn-secondary"
+          aria-expanded={expanded}
+          aria-controls="local-relay-fields"
+          onClick={() => setExpanded(!expanded)}
+        >
+          {t('relayClient.manual')}
+        </button>
+      </Row>
+      {expanded && (
+        <Row>
+          <form
+            id="local-relay-fields"
+            className="w-full space-y-3"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (busy) return
+              setError('')
+              setNotice('')
+              const address = ip.trim()
+              const portNumber = port.trim()
+              let locator: string | undefined
+              if (address || portNumber) {
+                const octets = address.split('.')
+                if (
+                  octets.length !== 4 ||
+                  octets.some((octet) => !/^\d{1,3}$/.test(octet) || Number(octet) > 255)
+                ) {
+                  setError(t('relayClient.invalidIp'))
+                  return
+                }
+                if (
+                  !/^\d{1,5}$/.test(portNumber) ||
+                  Number(portNumber) < 1 ||
+                  Number(portNumber) > 65535
+                ) {
+                  setError(t('relayClient.invalidPort'))
+                  return
+                }
+                locator = `${octets.map(Number).join('.')}:${Number(portNumber)}`
+              }
+              if (!code.trim()) {
+                setError(t('relayClient.missingCode'))
+                return
+              }
+              setBusy(true)
+              setNotice(t('relayClient.connecting'))
+              void pairLocalRelay(code.trim(), locator)
+                .then(
+                  (result) => {
+                    setCode('')
+                    setNotice(result.pathLabel)
+                  },
+                  (problem) => {
+                    setNotice('')
+                    setError(String(problem))
+                  },
+                )
+                .finally(() => setBusy(false))
+            }}
+          >
+            <p className="text-[12px] text-text-secondary">{t('relayClient.instructions')}</p>
+            <div className="grid grid-cols-[2fr_1fr] gap-2">
+              <label className="text-[12px]">
+                {t('relayClient.ip')}
+                <input
+                  className="field mt-1 w-full"
+                  onPaste={(event) => {
+                    event.preventDefault()
+                    const pasted = parsePairingAddress(event.clipboardData.getData('text/plain'))
+                    if (!pasted) {
+                      setError(t('relayClient.invalidIp'))
+                      return
+                    }
+                    setError('')
+                    setIp(pasted.ip)
+                    if (pasted.port) setPort(pasted.port)
+                    if (pasted.code) setCode(pasted.code)
+                  }}
+                  value={ip}
+                  onChange={(event) => setIp(event.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </label>
+              <label className="text-[12px]">
+                {t('relayClient.port')}
+                <input
+                  className="field mt-1 w-full"
+                  value={port}
+                  onChange={(event) => setPort(event.target.value)}
+                  inputMode="numeric"
+                  autoComplete="off"
+                />
+              </label>
+            </div>
+            <label className="block text-[12px]">
+              {t('relayClient.code')}
+              <input
+                className="field mt-1 w-full"
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </label>
+            <button className="btn-secondary" disabled={busy}>
+              {t('relayClient.pair')}
+            </button>
+          </form>
+        </Row>
+      )}
+      {error && (
+        <Row>
+          <p role="alert">{error}</p>
+        </Row>
+      )}
+      {notice && (
+        <Row>
+          <p role="status">{notice}</p>
+        </Row>
+      )}
+    </Group>
+  )
+}
