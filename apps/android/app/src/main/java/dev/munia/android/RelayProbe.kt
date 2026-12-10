@@ -65,9 +65,9 @@ internal object RelayProbe {
         }
     }
 
-    fun start(context: Context, target: HealthTarget, budget: Long, done: (HostHealth?) -> Unit): () -> Unit {
+    fun start(context: Context, target: HealthTarget, budget: Long, connect: Boolean, done: (HostHealth?) -> Unit): () -> Unit {
         var settled = false
-        val stop = run(context, target, Mode.CAPABILITIES, budget) { result ->
+        val stop = run(context, target, Mode.CAPABILITIES, budget, connect = connect) { result ->
             if (!settled) {
                 settled = true
                 done(result.fold({ capabilitiesHealth(it.optString("reply")) },
@@ -145,12 +145,14 @@ internal object RelayProbe {
         mode: Mode,
         budget: Long? = null,
         retry: Boolean = false,
+        connect: Boolean = false,
         reconnecting: () -> Unit = {},
         done: (Result<JSONObject>) -> Unit,
     ): () -> Unit {
         val app = context.applicationContext
         if (target.device?.locator?.startsWith("https://") == true) {
-            CloudInput.probe(app, target, mode == Mode.CAPABILITIES, mode == Mode.EXPLICIT_LOCATORS,
+            // A passive check only asks an open connection. Retry and network changes may dial a new one.
+            CloudInput.probe(app, target, mode == Mode.CAPABILITIES, mode == Mode.EXPLICIT_LOCATORS || connect,
                 budget, retry, reconnecting, done)?.let { return it }
             if (mode == Mode.CAPABILITIES) {
                 main.post { done(Result.failure(RelayException("unreachable: no active cloud connection"))) }

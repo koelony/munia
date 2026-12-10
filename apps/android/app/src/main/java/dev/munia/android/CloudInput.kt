@@ -205,6 +205,27 @@ internal object CloudInput {
         }
     }
 
+    /**
+     * Retry from a connection card. A session dropped without a network change (a lift, a tunnel) is never
+     * redialled by the warm-up, and after ten idle minutes it is not wanted at all. Mark it used, let the warm
+     * dial try again, then run [then] on the main thread.
+     */
+    fun retry(context: Context, then: () -> Unit) {
+        if (!BuildConfig.DEBUG || !RelayNative.available) {
+            main.post(then)
+            return
+        }
+        val app = context.applicationContext
+        control.post {
+            observeAccount(app)
+            if (selectedAccountRelay(app) != null) lifetime.used(SystemClock.elapsedRealtime())
+            worker.execute { warmDial.rearm() }
+            updateLifetime(app)
+            MuniaLog.i("Cloud retry wanted=$wanted")
+            main.post(then)
+        }
+    }
+
     fun setPersistent(context: Context, status: ((RelayDevice?) -> Unit)?) {
         if (!BuildConfig.DEBUG) return
         val app = context.applicationContext
