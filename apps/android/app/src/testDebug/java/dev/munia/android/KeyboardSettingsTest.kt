@@ -3,12 +3,14 @@ package dev.munia.android
 import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Looper
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
@@ -109,4 +111,20 @@ class KeyboardSettingsTest {
         controller.pause().stop().destroy()
     }
 
+    @Test fun keyboardLinkOpensSettingsInANewTask() {
+        val keyboard = Robolectric.buildService(MuniaKeyboard::class.java).create()
+        val service = keyboard.get()
+        val frame = service.onCreateInputView()
+        service.onStartInputView(EditorInfo(), false)
+        val link = checkNotNull(frame.findViewByDescription("Open Munia settings"))
+        assertTrue(link.minimumHeight >= service.dp(48) && link.minimumWidth >= service.dp(48))
+        link.performClick()
+        val intent = shadowOf(service).nextStartedActivity
+        assertEquals(ComponentName(service, MainActivity::class.java), intent.component)
+        assertTrue(intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+        val activity = Robolectric.buildActivity(MainActivity::class.java, intent).setup()
+        assertFalse(toggle(activity.get()).isChecked)
+        activity.pause().stop().destroy()
+        keyboard.destroy()
+    }
 }

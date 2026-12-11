@@ -98,4 +98,6 @@
     <string name="keyboard_settings_enable_title">Enable Munia Keyboard?</string>
     <string name="keyboard_settings_explanation">Turn on Munia Keyboard in Android’s keyboard settings.</string>
     <string name="keyboard_settings_open">Open keyboard settings</string>
+    <string name="keyboard_settings_link">Settings</string>
+    <string name="keyboard_settings_link_description">Open Munia settings</string>
 </resources>
