@@ -94,4 +94,8 @@
     <string name="floating_settings_access_explanation">Accessibility lets Munia show the bubble and insert at the cursor in the same field. Munia checks for password fields and reads nearby text when inserting. In supported plain-text fields without a keyboard connection, it checks the field text and selection to insert safely.</string>
     <string name="floating_settings_open_accessibility">Open Accessibility settings</string>
     <string name="floating_settings_allow_mic">Allow microphone</string>
+    <string name="keyboard_settings_summary">Dictate or translate in text fields.</string>
+    <string name="keyboard_settings_enable_title">Enable Munia Keyboard?</string>
+    <string name="keyboard_settings_explanation">Turn on Munia Keyboard in Android’s keyboard settings.</string>
+    <string name="keyboard_settings_open">Open keyboard settings</string>
 </resources>

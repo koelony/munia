@@ -28,6 +28,7 @@ class DiagnosticsStoreTest {
             "Koel Cloud account transition=session-expired",
             "Koel Cloud account transition=polling-stopped",
             "Koel Cloud account transition=polling-resumed",
+            "keyboard toggle off component=2 enabled=false selected=true",
             "IME input view started restarting=false voice_allowed=true elapsed_ms=38",
             "Bubble window event changes=3 own_keyboard=false overlay=true editor_eligible=true",
             "Bubble window flags changed role=card touchable=true focusable=false",
