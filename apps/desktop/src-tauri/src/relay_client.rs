@@ -973,12 +973,15 @@ async fn wait_for_host_refresh(
     host: EndpointId,
     selecting: bool,
 ) -> Result<()> {
+    // Selection validation and the host's refresh can take place at the same time.
+    // Never open again until both the minimum interval and validation have completed.
+    let retry_at = tokio::time::Instant::now() + Duration::from_secs(if selecting { 2 } else { 1 });
     let (status, selected) = rpc.get_pairing("").await?;
     ensure!(
         status == "approved" && selected == Some(host),
         "Select an available host"
     );
-    tokio::time::sleep(Duration::from_secs(if selecting { 2 } else { 1 })).await;
+    tokio::time::sleep_until(retry_at).await;
     Ok(())
 }
 
@@ -1866,6 +1869,31 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_different_host_stops_the_retry_before_the_minimum_interval() {
+        use wiremock::{matchers::path, Mock, MockServer, ResponseTemplate};
+        let server = MockServer::start().await;
+        let host = SecretKey::generate().public();
+        let changed = SecretKey::generate().public();
+        Mock::given(path("/koel.cloud.v1.PairingService/Get"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(
+                    json!({"request":{"status":"approved","host":changed.to_string()}}),
+                ),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let rpc = AccountRpcClient::with_token(server.uri(), "fixture".into()).unwrap();
+        let result = tokio::time::timeout(
+            Duration::from_secs(1),
+            wait_for_host_refresh(&rpc, host, true),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.unwrap_err().to_string(), "Select an available host");
     }
 
     #[tokio::test]
