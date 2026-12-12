@@ -7,6 +7,8 @@
 //! stable `kind:` prefix that Kotlin maps to user-facing states. Audio, transcripts and keys are
 //! never logged.
 
+#[cfg(all(feature = "diagnostics-log", target_os = "android"))]
+mod diagnostics;
 mod pair;
 mod speech;
 mod short_pairing;
@@ -270,6 +272,34 @@ fn cloud_peer(host: EndpointId, url: iroh::RelayUrl, direct: Option<EndpointAddr
     peer
 }
 
+async fn locator_reply(
+    request: impl std::future::Future<Output = Result<Vec<u8>, Failure>>,
+    budget: std::time::Duration,
+) -> Result<String, Failure> {
+    let data = tokio::time::timeout(budget, request).await
+        .map_err(|_| Failure::new("timeout", "locator request timed out"))??;
+    String::from_utf8(data).map_err(|error| Failure::new("bad-response", error))
+}
+
+#[cfg(test)]
+mod locator_tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn reports_rpc_failure_after_admission() {
+        let request = async { Err(Failure::new("network", "closed")) };
+        assert!(matches!(locator_reply(request, Duration::from_secs(3)).await,
+            Err(Failure { kind: "network", .. })));
+    }
+
+    #[tokio::test]
+    async fn bounds_an_unanswered_locator_request() {
+        assert!(matches!(locator_reply(std::future::pending(), Duration::ZERO).await,
+            Err(Failure { kind: "timeout", .. })));
+    }
+}
+
 async fn probe_session(
     cancel: &Notify,
     connect: impl std::future::Future<Output = Result<(Endpoint, speech::Session), Failure>>,
@@ -291,18 +321,22 @@ async fn probe_session(
             let path = session.path();
             let request: &[u8] = if locators { br#"{"v":1,"kind":"locators"}"# }
                 else { br#"{"v":1,"kind":"capabilities"}"# };
-            let response = if explicit {
-                session.request(request).await.ok()
+            let health = if locators {
+                locator_reply(session.request(request), Duration::from_secs(3)).await
             } else {
-                tokio::time::timeout(Duration::from_secs(if locators { 3 } else { 4 }), session.request(request)).await
-                    .ok().and_then(Result::ok)
+                // Older hosts may reject the optional capabilities request.
+                let response = if explicit {
+                    session.request(request).await.ok()
+                } else {
+                    tokio::time::timeout(Duration::from_secs(4), session.request(request)).await
+                        .ok().and_then(Result::ok)
+                };
+                Ok(response.and_then(|data| String::from_utf8(data).ok()).unwrap_or_default())
             };
-            // Admission succeeded even when an older host rejects the optional request.
-            let health = response.and_then(|data| String::from_utf8(data).ok()).unwrap_or_default();
             drop(session);
             // Give the transport a chance to unregister without delaying the result.
             let _ = tokio::time::timeout(Duration::from_millis(100), endpoint.close()).await;
-            Ok(serde_json::json!({"path": path, "reply": health}).to_string())
+            Ok(serde_json::json!({"path": path, "reply": health?}).to_string())
         } => result,
     }
 }

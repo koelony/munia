@@ -120,8 +120,8 @@ internal class CloudStayConnectedService : Service() {
 
         fun disable(context: Context) {
             accountPreferences(context).edit().remove(KEY).apply()
+            // Only the notification stops; the Koel Cloud session itself stays open while a host is selected.
             CloudInput.setPersistent(context, null)
-            CloudInput.disconnect(context)
             context.stopService(Intent(context, CloudStayConnectedService::class.java))
         }
     }

@@ -31,19 +31,16 @@ class AccountNavigationTest {
         }
     }
 
-    @Test fun tryVoiceInputRequiresAllThreeSetupSteps() {
+    @Test fun tryVoiceInputRequiresMicrophoneAndConnection() {
         // Exercise the actual private UI state without adding an entry point to the approved app.
         val state = Class.forName("dev.munia.android.MainActivity\$HomeState")
-        val constructor = state.getDeclaredConstructor(Boolean::class.java, Boolean::class.java, Boolean::class.java)
+        val constructor = state.getDeclaredConstructor(Boolean::class.java, Boolean::class.java)
             .apply { isAccessible = true }
         val ready = state.getDeclaredMethod("getReady").apply { isAccessible = true }
         for (microphone in listOf(false, true)) {
             for (connection in listOf(false, true)) {
-                for (keyboard in listOf(false, true)) {
-                    val actual = ready.invoke(constructor.newInstance(microphone, connection, keyboard))
-                    assertEquals("mic=$microphone connection=$connection keyboard=$keyboard",
-                        microphone && connection && keyboard, actual)
-                }
+                val actual = ready.invoke(constructor.newInstance(microphone, connection))
+                assertEquals("mic=$microphone connection=$connection", microphone && connection, actual)
             }
         }
     }

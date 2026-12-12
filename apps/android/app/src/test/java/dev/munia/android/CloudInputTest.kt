@@ -65,16 +65,32 @@ class CloudInputTest {
         assertEquals(listOf(11L, 22L), closed)
     }
 
-    @Test fun anIdleDayDialsOnlyOnceAndNeverRefreshesTheAccountGate() {
+    @Test fun aLiveSessionIsNeverRedialledAndADroppedOneBacksOffToFifteenMinutes() {
         val warm = WarmDial()
-        var dials = 0
+        var now = 0L
+        assertTrue(warm.shouldOpen(now))
+        warm.connected()
+        // A connected day: every keepalive tick finds the session live, so nothing dials.
         repeat(24 * 60) {
-            if (warm.shouldOpen()) dials++
+            now += CLOUD_KEEPALIVE_MS
+            assertFalse(warm.shouldOpen(now))
         }
-        assertEquals(1, dials)
+        // The session drops (a lift): dial at once, then 1, 2, 4, 8, 15, 15 minutes apart.
+        assertTrue(warm.dropped(now))
+        assertFalse(warm.dropped(now))
+        val dials = mutableListOf<Long>()
+        val start = now
+        repeat(60) {
+            if (warm.shouldOpen(now)) dials += (now - start) / 60_000
+            now += CLOUD_KEEPALIVE_MS
+        }
+        assertEquals(listOf(0L, 1L, 3L, 7L, 15L, 30L, 45L), dials)
+        // Screen-on, a network change, Retry or a take skips the wait.
         warm.rearm()
-        assertTrue(warm.shouldOpen())
-        assertFalse(warm.shouldOpen())
+        assertTrue(warm.shouldOpen(now))
+        assertFalse(warm.shouldOpen(now))
+        warm.connected()
+        assertTrue(warm.dropped(now))
     }
 
     @Test fun sixtyFourDictationsInAnEightHourDayUseOnlySixteenGrantChecks() {

@@ -73,7 +73,7 @@ internal fun accountLabel(prefs: SharedPreferences, includeEmail: Boolean = fals
     }
 }
 
-internal class AccountService(context: Context) {
+internal class AccountService(private val context: Context) {
     val prefs = accountPreferences(context)
     val api = BuildConfig.KOEL_API_URL
 
@@ -226,6 +226,35 @@ internal class AccountService(context: Context) {
         }
     }
 
+    fun selectHost(token: String, endpoint: String, name: String) = synchronized(migrationLock) {
+        check(prefs.getString("token", null) == token)
+        prefs.edit().remove("admitted-host").putString("selected-host", endpoint)
+            .putString("selected-host-name", name).putBoolean("use-account-host", true).apply()
+    }
+
+    fun rememberAdmission(device: RelayDevice) = synchronized(migrationLock) {
+        if (selectedAccountRelay(context) == device)
+            prefs.edit().putString("admitted-host", device.hostEndpointId).apply()
+    }
+
+    /** Apply only to the session and selection that the successful server response describes. */
+    fun clearRevokedRoute(token: String, expectedHost: String?, phoneRevoked: Boolean) = synchronized(migrationLock) {
+        if (prefs.getString("token", null) != token) return
+        if (!phoneRevoked && (expectedHost == null || prefs.getString("selected-host", null) != expectedHost)) return
+        prefs.edit().apply {
+            remove("selected-host")
+            remove("selected-host-name")
+            remove("admitted-host")
+            remove("approved-host")
+            remove("account-locator-host")
+            remove("account-direct-locators")
+            remove(CloudStayConnectedService.KEY)
+            if (phoneRevoked) remove("registered")
+        }.apply()
+        CloudStayConnectedService.disable(context)
+        CloudInput.routeChanged(context, warm = false)
+    }
+
     fun clearSession(expired: Boolean = false) = synchronized(migrationLock) {
         prefs
             .edit()
@@ -244,10 +273,17 @@ private class AccountSessionEnded :
 
 /** Re-read the existing grant. A delayed admission may never create or restore a selection. */
 internal fun requireCurrentAccountSelection(context: Context, host: String, budgetMs: Long) {
-    val grant = AccountService(context).gate("PairingService/Get", minOf(budgetMs, ACCOUNT_GATE_BUDGET_MS))
-        .optJSONObject("request")
-    if (grant?.optString("host") != host || grant.optString("status") != "approved")
-        throw RelayException("account-access: selected host changed")
+    val service = AccountService(context)
+    val token = service.prefs.getString("token", null) ?: throw RelayException("account-session: sign in again")
+    try {
+        val grant = service.gate("PairingService/Get", minOf(budgetMs, ACCOUNT_GATE_BUDGET_MS))
+            .optJSONObject("request")
+        if (grant?.optString("host") != host || grant.optString("status") != "approved")
+            throw RelayException("account-access: selected host changed")
+    } catch (error: RelayException) {
+        if (error.kind == "account-access") service.clearRevokedRoute(token, host, phoneRevoked = false)
+        throw error
+    }
 }
 
 internal fun selectedAccountRelay(context: Context): RelayDevice? {

@@ -65,34 +65,64 @@ internal object RelayProbe {
         }
     }
 
-    fun start(context: Context, target: HealthTarget, budget: Long, done: (HostHealth?) -> Unit): () -> Unit =
-        run(context, target, Mode.CAPABILITIES, budget) { result ->
-            done(result.fold({ capabilitiesHealth(it.optString("reply")) },
-                { if (it is VoiceInUse) null else HostHealth(failure = RelayFailure.of(it)) }))
+    fun start(context: Context, target: HealthTarget, budget: Long, connect: Boolean, done: (HostHealth?) -> Unit): () -> Unit {
+        var settled = false
+        val stop = run(context, target, Mode.CAPABILITIES, budget, connect = connect) { result ->
+            if (!settled) {
+                settled = true
+                done(result.fold({ capabilitiesHealth(it.optString("reply")) },
+                    { if (it is VoiceInUse) null else HostHealth(failure = RelayFailure.of(it)) }))
+            }
         }
+        val timeout = Runnable {
+            if (!settled) {
+                settled = true
+                stop()
+                done(HostHealth(failure = RelayFailure.TIMEOUT))
+            }
+        }
+        main.postDelayed(timeout, budget)
+        return {
+            main.removeCallbacks(timeout)
+            if (!settled) {
+                settled = true
+                stop()
+            }
+        }
+    }
 
     fun check(context: Context, device: RelayDevice, retry: Boolean, done: (RelayEvent) -> Unit) {
         main.post { done(RelayEvent.Connecting) }
         val app = context.applicationContext
-        run(app, RelayHealth.origin(app, device), Mode.EXPLICIT_LOCATORS, retry = retry,
-            reconnecting = { main.post { done(RelayEvent.Reconnecting) } }) { result ->
-            done(connectionEvent(app, device, result, publishPresence = true))
+        RelayHealth.onMetadata {
+            val target = RelayHealth.origin(app, device)
+            run(app, target, Mode.EXPLICIT_LOCATORS, retry = retry,
+                reconnecting = { main.post { done(RelayEvent.Reconnecting) } }) { result ->
+                publishConnection(app, device, result, done, publishPresence = true)
+            }
         }
     }
 
     fun checkBackground(context: Context, device: RelayDevice, done: (RelayEvent) -> Unit) {
         val app = context.applicationContext
-        val target = RelayHealth.origin(app, device)
-        fun attempt(retry: Boolean) {
-            run(app, target, Mode.BACKGROUND_LOCATORS, RELAY_CHECK_ATTEMPT_MS) { result ->
-                if (retry && result.isFailure && result.exceptionOrNull() !is VoiceInUse) {
-                    attempt(false)
-                } else {
-                    done(connectionEvent(app, device, result))
+        RelayHealth.onMetadata {
+            val target = RelayHealth.origin(app, device)
+            fun attempt(retry: Boolean) {
+                run(app, target, Mode.BACKGROUND_LOCATORS, RELAY_CHECK_ATTEMPT_MS) { result ->
+                    if (retry && result.isFailure && result.exceptionOrNull() !is VoiceInUse) attempt(false)
+                    else publishConnection(app, device, result, done)
                 }
             }
+            attempt(true)
         }
-        attempt(true)
+    }
+
+    private fun publishConnection(app: Context, device: RelayDevice, result: Result<JSONObject>,
+        done: (RelayEvent) -> Unit, publishPresence: Boolean = false) {
+        RelayHealth.onMetadata {
+            val event = connectionEvent(app, device, result, publishPresence)
+            main.post { done(event) }
+        }
     }
 
     private fun connectionEvent(app: Context, device: RelayDevice, result: Result<JSONObject>,
@@ -115,12 +145,14 @@ internal object RelayProbe {
         mode: Mode,
         budget: Long? = null,
         retry: Boolean = false,
+        connect: Boolean = false,
         reconnecting: () -> Unit = {},
         done: (Result<JSONObject>) -> Unit,
     ): () -> Unit {
         val app = context.applicationContext
         if (target.device?.locator?.startsWith("https://") == true) {
-            CloudInput.probe(app, target, mode == Mode.CAPABILITIES, mode == Mode.EXPLICIT_LOCATORS,
+            // A passive check only asks an open connection. Retry and network changes may dial a new one.
+            CloudInput.probe(app, target, mode == Mode.CAPABILITIES, mode == Mode.EXPLICIT_LOCATORS || connect,
                 budget, retry, reconnecting, done)?.let { return it }
             if (mode == Mode.CAPABILITIES) {
                 main.post { done(Result.failure(RelayException("unreachable: no active cloud connection"))) }

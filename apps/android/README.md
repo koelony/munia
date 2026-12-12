@@ -17,6 +17,20 @@ target. Desktop build tooling is independent of Android.
 
 ### Koel Cloud development builds
 
+For dev and field-test APKs, include `-PdiagnosticsLog=true`. Leave it out of release builds.
+
+```sh
+./gradlew :app:assembleDebug -PisolatedCloudApp=true -PdiagnosticsLog=true
+```
+
+In this debug build, **Settings → Diagnostics** shares or clears a private log of timings and
+errors. Startup and ongoing writes prune entries older than 24 hours. The files use at most
+4.5 MiB total, including the share snapshot and its staging file. The log excludes speech
+and transcript text. **Show onboarding again** opens step 1 and leaves your account,
+paired devices and app settings in place.
+Use `:app:verifyDebugDiagnosticsPackaging` and `:app:verifyReleaseDiagnosticsPackaging` to check
+the corresponding APK for the diagnostics code, share provider and native bridge.
+
 **Sign in with Google** is the regular debug **Account** tab’s only sign-in action.
 The first successful sign-in creates the account. Use `-PisolatedCloudApp=true` to install
 the separate `dev.munia.android.clouddev` package. The isolated build also defaults to
@@ -37,7 +51,7 @@ For a local test Worker and TLS relay on the emulator host:
 KOEL_API_URL=http://10.0.2.2:8787 \
 KOEL_RELAY_URL=https://10.0.2.2:8443 \
 KOEL_RELAY_CA=/path/to/relay-ca.pem \
-./gradlew :app:installDebug -PisolatedCloudApp=true -PagentTestLogin=true
+./gradlew :app:installDebug -PisolatedCloudApp=true -PdiagnosticsLog=true -PagentTestLogin=true
 ```
 
 Use disposable accounts on the local Worker. The app keeps sessions scoped to their API
@@ -66,8 +80,12 @@ may be offline. Selecting it probes the actual Relay connection. Speech and
 translation reuse the connection, and a checked selection is cached for 30
 minutes. A rejected admission can recheck the selection once.
 
-Stay connected uses transport and Relay keepalives without calling the account
-API. An unauthorized session requires sign-in. Throttled calls observe
+While a Koel Cloud host is selected, the app keeps one session to it open,
+screen on or off, with a keepalive each minute. Keepalives and redials use the
+transport and Relay only, without calling the account API. A dropped session is
+redialled at once, then after 1, 2, 4 and up to 15 minutes while the host stays
+unreachable. Turning the screen on, a network change, Retry or opening a voice
+surface redials immediately. Stay connected adds only the status notification. An unauthorized session requires sign-in. Throttled calls observe
 `Retry-After` or use exponential backoff. Diagnostics record API endpoint names,
 status and duration. An hourly line groups the totals by endpoint and HTTP
 status, including an empty hour. Status 0 means no HTTP response. The app
@@ -80,10 +98,12 @@ build. Run the new Android build alongside the event-driven desktop host.
 
 ## App and voice keyboard
 
-Home shows **Set up first** until you grant microphone access, enable
-Munia Keyboard and connect a device. A connection can be a saved pairing or a Koel Cloud sign-in.
-The **Try voice input** area and its **Language settings** link then appear.
-The keyboard setup step and **Open keyboard guide** lead to the replayable guide. It
+On first launch, grant microphone access, then connect over Koel Cloud in supported dev builds
+or scan a Relay pairing code. Choose Munia Keyboard, the floating bubble on supported builds,
+or both. The app remembers your place when you open Android settings. If you skip the connection,
+Home offers a link to connect later. **Try voice input** and **Language settings** are available
+once the microphone is allowed and a device is connected.
+**Open keyboard guide** leads to the replayable guide. It
 can open the system keyboard settings and picker, and lets you practise
 recording in the app or in a text field with Munia Keyboard. The IME is
 voice-only. Tap **Dictate** or **Translate** to start capture, then stop or

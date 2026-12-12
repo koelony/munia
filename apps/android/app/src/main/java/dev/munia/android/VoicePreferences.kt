@@ -30,7 +30,7 @@ internal fun filterLanguages(languages: List<TranslationLanguage>, query: String
 }
 
 internal class VoicePreferences(context: Context) {
-    private val prefs = context.getSharedPreferences("voice_preferences", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences(FloatingBubbleContract.PREFS_NAME, Context.MODE_PRIVATE)
 
     var appearance: Appearance
         get() = Appearance.entries.firstOrNull { it.name == prefs.getString("appearance", null) } ?: Appearance.SYSTEM
@@ -40,6 +40,39 @@ internal class VoicePreferences(context: Context) {
         get() = TranslationLanguage.entries.firstOrNull { it.tag == prefs.getString("target", null) }
             ?: TranslationLanguage.ENGLISH
         set(value) { prefs.edit().putString("target", value.tag).apply() }
+
+    var floatingBubbleEnabled: Boolean
+        get() = prefs.getBoolean(FloatingBubbleContract.KEY_ENABLED, FloatingBubbleContract.DEFAULT_ENABLED)
+        set(value) { prefs.edit().putBoolean(FloatingBubbleContract.KEY_ENABLED, value).apply() }
+
+    var floatingBubbleSize: Int
+        get() = bubbleSize(prefs.getInt(FloatingBubbleContract.KEY_SIZE, BUBBLE_SIZE_DEFAULT_DP))
+        set(value) { prefs.edit().putInt(FloatingBubbleContract.KEY_SIZE, bubbleSize(value)).apply() }
+
+    var floatingBubbleSide: BubbleEdge
+        get() = BubbleEdge.entries.firstOrNull { it.name == prefs.getString(FloatingBubbleContract.KEY_SIDE, null) }
+            ?: BubbleEdge.RIGHT
+        set(value) { prefs.edit().putString(FloatingBubbleContract.KEY_SIDE, value.name).apply() }
+
+    fun floatingBubbleBottomFraction(orientation: Int): Float {
+        val default = if (orientation == Configuration.ORIENTATION_LANDSCAPE) BUBBLE_DEFAULT_LANDSCAPE_FRACTION
+            else BUBBLE_DEFAULT_PORTRAIT_FRACTION
+        return prefs.getFloat(bubbleBottomKey(orientation), default).takeIf { it in 0f..1f } ?: default
+    }
+
+    fun saveFloatingBubbleDock(side: BubbleEdge, orientation: Int, bottomFraction: Float) {
+        prefs.edit().putString(FloatingBubbleContract.KEY_SIDE, side.name)
+            .putFloat(bubbleBottomKey(orientation), bottomFraction).apply()
+    }
+
+    private fun bubbleBottomKey(orientation: Int) = if (orientation == Configuration.ORIENTATION_LANDSCAPE) {
+        FloatingBubbleContract.KEY_LANDSCAPE_BOTTOM
+    } else FloatingBubbleContract.KEY_PORTRAIT_BOTTOM
+
+    var floatingBubbleTapMode: VoiceMode
+        get() = VoiceMode.entries.firstOrNull { it.name == prefs.getString("floating_bubble_tap_mode", null) }
+            ?: VoiceMode.DICTATE
+        set(value) { prefs.edit().putString("floating_bubble_tap_mode", value.name).apply() }
 
     val favorites: Set<String> get() = prefs.getStringSet("favorites", emptySet()).orEmpty()
 

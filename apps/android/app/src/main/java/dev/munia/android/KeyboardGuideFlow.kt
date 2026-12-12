@@ -8,9 +8,9 @@ internal enum class KeyboardGuideStep(val title: String, val help: String) {
     FINISHED("You’re ready: use Munia Keyboard in any app", ""),
 }
 
-internal class KeyboardGuideFlow(enabled: Boolean) {
+internal class KeyboardGuideFlow(enabled: Boolean, restored: KeyboardGuideStep? = null) {
     private var first = if (enabled) KeyboardGuideStep.TAP else KeyboardGuideStep.ENABLE
-    var step = first
+    var step = restored?.takeIf { enabled && it >= first } ?: first
         private set
     private var reviewing = false
     val total get() = KeyboardGuideStep.FINISHED.ordinal - first.ordinal

@@ -9,6 +9,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
 import android.view.Gravity
 import android.view.View
 import android.text.InputType
@@ -21,6 +22,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ImageView
 import android.widget.TextView
+import android.widget.Switch
 import kotlin.math.roundToInt
 
 internal class Brand private constructor(night: Boolean) {
@@ -33,6 +35,7 @@ internal class Brand private constructor(night: Boolean) {
     val ink = shade("#2A2926", "#E6E2DA", night)
     val soft = shade("#625F59", "#A19D95", night)
     val slate = shade("#3B5B78", "#93ABC1", night)
+    val slateDeep = shade("#2B455D", "#B3C7D9", night)
     val onSlate = shade("#FFFFFF", "#1E1E1D", night)
     val red = Color.parseColor("#D0201A")
     val redDeep = Color.parseColor("#B01B16")
@@ -56,6 +59,27 @@ internal val Context.brand: Brand
 
 /** Android's minimum touch target for every interactive control. */
 internal const val MIN_TOUCH_DP = 48
+
+internal fun Context.brandSwitch(copy: String) = Switch(this).apply {
+    trackTintList = null
+    trackDrawable = StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_checked), rounded(brand.slate, 8).apply {
+            setSize(dp(36), dp(16))
+        })
+        addState(intArrayOf(), rounded(brand.line, 8).apply { setSize(dp(36), dp(16)) })
+    }
+    splitTrack = false
+    thumbTintList = ColorStateList.valueOf(brand.white)
+    contentDescription = copy
+    minimumWidth = dp(MIN_TOUCH_DP)
+    minHeight = dp(MIN_TOUCH_DP)
+}
+
+internal fun Button.neutralDisabledStyle() {
+    isEnabled = false
+    setTextColor(context.brand.soft)
+    background = context.rounded(context.brand.surface2, 12)
+}
 
 internal fun Context.dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
 

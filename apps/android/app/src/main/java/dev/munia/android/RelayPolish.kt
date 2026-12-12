@@ -46,16 +46,32 @@ internal fun readPolishResponse(reply: String): PolishResponse {
     else PolishResponse(text)
 }
 
+internal val RawDictationReason.meansFailure: Boolean
+    get() = this != RawDictationReason.CANCELLED && this != RawDictationReason.NOT_CONFIGURED
+
 internal data class DictationResult(val text: String, val rawReason: RawDictationReason? = null)
 
 /** The route and authenticated account in use when the recording started. */
-internal class DictationRoute(context: Context, private val device: RelayDevice) {
+internal class DictationRoute(
+    context: Context,
+    selected: HealthTarget,
+    private val active: () -> Boolean = { true },
+) {
     private val app = context.applicationContext
-    private val account = if (device.locator.startsWith("https://")) accountPreferences(app) else null
-    private val session = account?.getString("token", null)
+    val origin = selected.copy(problem = null)
+    private val device = checkNotNull(origin.device)
 
-    fun isCurrent(): Boolean = SpeechSetup(app).relay == device &&
-        (account == null || (session != null && account.getString("token", null) == session))
+    fun isCurrent(): Boolean = active() && RelayHealth.isSelected(origin)
+
+    fun isCurrentOnWorker(): Boolean {
+        val live = active()
+        val sameDevice = SpeechSetup(app).relay == device
+        val sameAccount = RelayHealth.origin(app, device).accountSession == origin.accountSession
+        if (!live || !sameDevice || !sameAccount) {
+            MuniaLog.i("Voice route invalidated: active=$live same_device=$sameDevice same_account=$sameAccount")
+        }
+        return live && sameDevice && sameAccount
+    }
 }
 
 /** Shares the deadline and cancellation state between the panel and its Relay worker. */

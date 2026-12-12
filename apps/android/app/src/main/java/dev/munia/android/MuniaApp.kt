@@ -7,5 +7,6 @@ class MuniaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         RelayNative.initialize(this)
+        if (BuildConfig.DIAGNOSTICS_LOG) initializeDevHooks(this)
     }
 }

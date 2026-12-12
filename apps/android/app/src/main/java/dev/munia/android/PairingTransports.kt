@@ -28,7 +28,7 @@ internal object RelayPairingTransport : PairingTransport {
         val body = requestBody(payload.token, deviceName)
         val lock = Any()
         var cancel = RelayNative.pairToken()
-        MuniaLog.i("Pairing request start: host=${MuniaLog.short(device.hostEndpointId)} at ${device.locator}")
+        MuniaLog.i("Pairing request started")
         val started = android.os.SystemClock.elapsedRealtime()
         Thread({
             var handle = 0L

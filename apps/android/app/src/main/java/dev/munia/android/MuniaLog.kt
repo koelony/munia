@@ -11,8 +11,6 @@ internal object MuniaLog {
 
     fun i(message: String) {
         Log.i(TAG, message)
+        if (BuildConfig.DIAGNOSTICS_LOG) captureDevLog(message)
     }
-
-    /** The first 8 hex digits of a public Endpoint ID, enough to tell Macs apart. */
-    fun short(endpointId: String) = endpointId.take(8)
 }
