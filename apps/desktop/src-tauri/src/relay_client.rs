@@ -964,13 +964,22 @@ async fn connect_saved_preset_with_policy(
         saved.approved_host_id == Some(host) && saved.api_origin.as_deref() == Some(origin),
         "The selected host changed"
     );
+    wait_for_host_refresh(&rpc, host, selecting).await?;
+    open().await
+}
+
+async fn wait_for_host_refresh(
+    rpc: &AccountRpcClient,
+    host: EndpointId,
+    selecting: bool,
+) -> Result<()> {
     let (status, selected) = rpc.get_pairing("").await?;
     ensure!(
         status == "approved" && selected == Some(host),
         "Select an available host"
     );
     tokio::time::sleep(Duration::from_secs(if selecting { 2 } else { 1 })).await;
-    open().await
+    Ok(())
 }
 
 struct CloudRoute {
@@ -1827,6 +1836,36 @@ mod tests {
         };
         let relay = async { Err(anyhow!("Relay unavailable")) };
         assert_eq!(prefer_direct(direct, relay).await.unwrap(), "tailnet");
+    }
+
+    /// Run alone with cargo test --lib --features relay-dev,relay-dev-logs
+    /// admission_samples -- --ignored --nocapture.
+    #[tokio::test]
+    #[ignore = "wall clock samples"]
+    async fn admission_samples() {
+        use wiremock::{matchers::path, Mock, MockServer, ResponseTemplate};
+        let server = MockServer::start().await;
+        let host = SecretKey::generate().public();
+        Mock::given(path("/koel.cloud.v1.PairingService/Get"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({"request":{"status":"approved","host":host.to_string()}}))
+                    .set_delay(Duration::from_millis(400)),
+            )
+            .expect(28)
+            .mount(&server)
+            .await;
+        let rpc = AccountRpcClient::with_token(server.uri(), "fixture".into()).unwrap();
+        for i in 0..14 {
+            for selecting in [false, true] {
+                let start = std::time::Instant::now();
+                wait_for_host_refresh(&rpc, host, selecting).await.unwrap();
+                let elapsed = start.elapsed().as_secs_f64() * 1000.;
+                if i >= 2 {
+                    println!("sample selecting-{selecting} {elapsed}");
+                }
+            }
+        }
     }
 
     #[tokio::test]
