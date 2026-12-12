@@ -30,6 +30,23 @@ class AccountReconnectTest {
         assertEquals(1_500L, elapsed)
     }
 
+    @Test fun aSuccessfulSelectionCheckCountsTowardsTheHostRefreshDelay() {
+        for (checkMs in listOf(400L, 1_500L, 2_300L)) {
+            var elapsed = 0L
+            var opens = 0
+            val waits = mutableListOf<Long>()
+            val handle = openAccountHost(false, {}, { deadline ->
+                if (++opens == 1) throw RelayException("not-approved: pending")
+                assertEquals(checkMs + 12_000L, deadline)
+                42L
+            }, { waits.add(it); elapsed += it }, { elapsed }, { elapsed += checkMs })
+            assertEquals(42L, handle)
+            assertEquals(2, opens)
+            assertEquals(maxOf(checkMs, 1_500L), elapsed)
+            assertEquals(if (checkMs < 1_500L) listOf(1_500L - checkMs) else emptyList(), waits)
+        }
+    }
+
     @Test fun revokedSelectionFailsOnTheFirstDenialAndPersistentDenialsAreBounded() {
         var elapsed = 0L
         fun denied(validate: (Long) -> Unit) = assertThrows(RelayException::class.java) {
