@@ -1555,3 +1555,36 @@ mod tests {
         assert_eq!(in_flight["validated"], false);
     }
 }
+
+/// Run alone with cargo test --lib --features relay-dev,relay-dev-logs
+/// account_pool_samples -- --ignored --nocapture. Does not touch the vault.
+#[tokio::test]
+#[ignore = "local timing samples"]
+async fn account_pool_samples() -> Result<()> {
+    use wiremock::{matchers::method, Mock, MockServer, ResponseTemplate};
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"ok":true})))
+        .expect(660)
+        .mount(&server)
+        .await;
+    let origin = server.uri();
+    for i in 0..220 {
+        for method in [
+            "AuthService/GetSession",
+            "DeviceService/List",
+            "PairingService/ListPending",
+        ] {
+            let start = std::time::Instant::now();
+            let mut client = Client::new(&origin)?;
+            client.token = Some("fixture".into());
+            let result = client.rpc(method, json!({}), true).await?;
+            let elapsed = start.elapsed().as_secs_f64() * 1000.;
+            assert_eq!(result["ok"], true);
+            if i >= 20 {
+                println!("sample {method} {elapsed}");
+            }
+        }
+    }
+    Ok(())
+}
