@@ -15,9 +15,6 @@ import {
   getHotkeyRegistrationError,
 } from './lib/tauri'
 import { Capsule } from './components/Capsule'
-import { Settings } from './components/Settings'
-import { DictionaryPage } from './components/DictionaryPage'
-import { AboutPage } from './components/AboutPage'
 import { Onboarding } from './components/Onboarding'
 import type { MockRelayHosts } from './components/Onboarding/useOnboardingRelay'
 import { MainLayout } from './components/MainLayout'
@@ -25,6 +22,18 @@ import { HomePage } from './components/HomePage'
 import { AskPanel } from './components/AskPanel'
 import { ToastContainer } from './components/Toast'
 import { ShortcutTourPrompt } from './components/ShortcutTourPrompt'
+
+const Settings = lazy(() =>
+  import('./components/Settings').then(({ Settings }) => ({ default: Settings })),
+)
+
+const DictionaryPage = lazy(() =>
+  import('./components/DictionaryPage').then(({ DictionaryPage }) => ({ default: DictionaryPage })),
+)
+
+const AboutPage = lazy(() =>
+  import('./components/AboutPage').then(({ AboutPage }) => ({ default: AboutPage })),
+)
 
 const RelayPage = lazy(() =>
   import('./components/RelayPage').then(({ RelayPage }) => ({ default: RelayPage })),
@@ -224,17 +233,19 @@ function MainApp() {
           <RelayPairing />
         </Suspense>
       )}
-      {route === 'settings' && <Settings />}
-      {route === 'dictionary' && <DictionaryPage />}
-      {route === 'about' && (
-        <AboutPage
-          onPreviewOnboarding={
-            import.meta.env.DEV && accountAvailable
-              ? (mockHosts) => setPreviewOnboarding({ mockHosts })
-              : undefined
-          }
-        />
-      )}
+      <Suspense>
+        {route === 'settings' && <Settings />}
+        {route === 'dictionary' && <DictionaryPage />}
+        {route === 'about' && (
+          <AboutPage
+            onPreviewOnboarding={
+              import.meta.env.DEV && accountAvailable
+                ? (mockHosts) => setPreviewOnboarding({ mockHosts })
+                : undefined
+            }
+          />
+        )}
+      </Suspense>
       <ShortcutTourPrompt />
       <ToastContainer />
     </MainLayout>
