@@ -442,14 +442,7 @@ impl AccountRpcClient {
     }
 
     fn with_token(origin: String, token: String) -> Result<Self> {
-        let http = crate::http_client::scoped(
-            reqwest::Client::builder()
-                .connect_timeout(Duration::from_secs(8))
-                .timeout(Duration::from_secs(15))
-                .redirect(reqwest::redirect::Policy::none()),
-            &origin,
-        )
-        .build()?;
+        let http = crate::http_client::account(&origin)?;
         Ok(Self {
             origin,
             http,

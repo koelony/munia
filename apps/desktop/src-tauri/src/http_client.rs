@@ -28,6 +28,31 @@ pub(crate) fn scoped(builder: ClientBuilder, address: &str) -> ClientBuilder {
     }
 }
 
+/// Share connections, never credentials. Each RPC sets its own authorization
+/// header, and reqwest keys its connection pool by destination.
+#[cfg(feature = "relay-dev")]
+pub(crate) fn account(address: &str) -> reqwest::Result<Client> {
+    static LOCAL: OnceLock<Client> = OnceLock::new();
+    static NETWORK: OnceLock<Client> = OnceLock::new();
+    let pool = if is_loopback(address) {
+        &LOCAL
+    } else {
+        &NETWORK
+    };
+    if let Some(client) = pool.get() {
+        return Ok(client.clone());
+    }
+    let client = scoped(
+        Client::builder()
+            .connect_timeout(Duration::from_secs(8))
+            .timeout(Duration::from_secs(15))
+            .redirect(reqwest::redirect::Policy::none()),
+        address,
+    )
+    .build()?;
+    Ok(pool.get_or_init(|| client).clone())
+}
+
 const HTTP_POOL_IDLE_TIMEOUT_SECS: u64 = 10 * 60;
 const HTTP_TCP_KEEPALIVE_SECS: u64 = 60;
 
