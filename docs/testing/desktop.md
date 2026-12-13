@@ -42,13 +42,13 @@ Test names below are relative to `apps/desktop`. Frontend component suites live 
 Build the frontend with `VITE_KOEL_API_URL` and `VITE_KOEL_RELAY_URL` exported for a local
 Worker and relay. The defaults use the hosted dev services. Set `VITE_AGENT_TEST_LOGIN=1`
 when exercising disposable password accounts. The normal Account screen uses Google sign-in.
-Use the `relay-dev` feature and its dedicated bundle ID for the debug app. See
-[Account development settings](../account-ux.md#desktop-local-build) for the complete setup.
+Use the [Relay Dev configuration](../relay-xperia-dev.md#build-and-open) for the debug app.
+It enables both sides of Cloud integration and uses a dedicated bundle ID.
 
-For offline verification on a compatible Desktop build host, run `npm test`,
-`npm run lint` and `npm run build` in `apps/desktop`. From `src-tauri`, run
-`cargo test --locked --features relay-dev --lib -- --test-threads=1` and
-`cargo build --locked`. Leave the live-service tests ignored.
+For offline verification, run `npm test`, `npm run lint` and `npm run build` in
+`apps/desktop`. Repeat the frontend tests and build with `-- --mode cloud-integration`.
+From `src-tauri`, run `cargo test --locked --lib -- --test-threads=1` with and without
+`--features cloud-integration,relay-dev-logs`. Leave the live-service tests ignored.
 
 ## Fixtures
 

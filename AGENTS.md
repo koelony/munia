@@ -81,8 +81,8 @@ MIT. Keep the required copyright and permission notices in `LICENSE` and
 
 - For Koel Cloud build settings, service environments and local tests, read [Koel Cloud setup
   and deployment](docs/koel-cloud.md).
-- Include `--debug --features relay-dev,relay-dev-logs` in desktop Koel Cloud dev and field-test
-  builds. Leave the dev features out of release builds.
+- Use `--debug --config src-tauri/tauri.relay-dev.conf.json` for desktop Koel Cloud dev and
+  field-test builds. Use the default configuration for releases.
 
 - Run the [offline gate](CONTRIBUTING.md#the-offline-gate) from the repository root.
 - End-to-end against real servers: `bash apps/desktop/scripts/e2e.sh` (whisper.cpp + an OpenAI-compatible
