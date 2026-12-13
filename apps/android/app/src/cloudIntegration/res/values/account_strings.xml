@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="cloud_no_host_available">No host available</string>
+    <string name="account_cloud_usage">Cloud usage</string>
+    <string name="account_words_left">Words left this week: %1$s</string>
+    <string name="account_words_unlimited">Unlimited with Lite</string>
 </resources>

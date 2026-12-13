@@ -19,6 +19,7 @@ import android.view.View
 import android.widget.*
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
+import java.text.NumberFormat
 import org.json.JSONObject
 
 internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
@@ -37,6 +38,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
     private var busy = false
     private var offline = false
     private var notice = ""
+    private var cloudUsage: Pair<String, String>? = null
     private val inputs = mutableMapOf<String, EditText>()
     private val drafts = mutableMapOf<String, String>()
 
@@ -48,7 +50,10 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         this.scroll = scroll
         this.pairing = pairing
         render()
-        if (!pairing && prefs.contains("token") && !busy) task("Refreshing…") { refresh() }
+        if (!pairing && prefs.contains("token") && !busy) {
+            task("Refreshing…") { refresh() }
+            refreshWordUsage()
+        }
     }
 
     fun detach() {
@@ -59,6 +64,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         showInactive = false
         renaming = false
         scroll = null
+        cloudUsage = null
         if (!busy) notice = ""
     }
 
@@ -326,6 +332,29 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             register(name)
         }
         refresh()
+        host.runOnUiThread { if (scroll != null && !pairing) refreshWordUsage() }
+    }
+
+    private fun refreshWordUsage() {
+        val token = prefs.getString("token", null) ?: return
+        val target = scroll ?: return
+        Thread {
+            val value = runCatching { service.rpc("UsageService/GetCurrent", expectedToken = token) }.getOrNull()
+            val caption = value?.let { usage ->
+                when (usage.optString("plan")) {
+                    "free" -> NumberFormat.getIntegerInstance()
+                        .format((usage.optLong("limit") - usage.optLong("weekUsed")).coerceAtLeast(0))
+                    "lite" -> getString(R.string.account_words_unlimited)
+                    else -> null
+                }
+            }
+            host.runOnUiThread {
+                if (host.isDestroyed || host.isFinishing || scroll !== target ||
+                    prefs.getString("token", null) != token) return@runOnUiThread
+                cloudUsage = caption?.let { token to it }
+                render()
+            }
+        }.start()
     }
 
     private fun devices(): List<JSONObject> {
@@ -370,6 +399,10 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         label(title, 19f, strong = true).apply { isAccessibilityHeading = true }
 
     private fun signedIn() {
+        cloudUsage?.takeIf { it.first == prefs.getString("token", null) }?.second?.let { value ->
+            section(getString(R.string.account_cloud_usage))
+            caption(getString(R.string.account_words_left, value))
+        }
         val rows = devices()
         val id = PhoneIdentity.accountId(this)
         val own = rows.find { it.optString("endpoint") == id }
