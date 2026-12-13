@@ -9,6 +9,7 @@ import org.json.JSONObject
 internal object CloudInput {
     val worker: Executor get() = error("Cloud integration is disabled")
 
+    fun nextOfflineCheck(target: HealthTarget): Long? = null
     fun start(context: Context) = Unit
     fun setActive(context: Context, owner: Any, active: Boolean) = Unit
     fun retry(context: Context, then: () -> Unit) = then()
