@@ -30,6 +30,7 @@ Options for `polish` and `speech`:
 | `--n 3` | Samples per polish case (temperature noise); default 3. |
 | `--context prompt.chatgpt` | The app dictated into, a built-in profile id (`apps/desktop/src-tauri/src/app_detector/profiles.rs`); default: a general app. |
 | `--languages en,zh-Hant-HK` | The user's language list for polish routing (default: the app's default list). |
+| `--detected yue` | Simulate one detected speech code for a polish run. Omit to route on hints alone. Use separate runs for different codes. |
 | `--baseline <file>\|none` | Compare with this baseline; default `evals/baselines/<kind>-<model>.json` if it exists. |
 | `--save-baseline` | Write the results into that baseline file (only when intended, see AGENTS.md). |
 | `--cursor-context off` | Polish: do not give cases their `before_cursor` text. |
