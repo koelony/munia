@@ -223,3 +223,16 @@ changes. The fields are limited to service activity and session state.
 Update the account Worker to remove the presence gate before rolling out
 these clients. Older clients can still send heartbeats. They may hide a new
 host if they rely on its last heartbeat to decide whether it can be selected.
+
+
+### Selected host offline
+
+Desktop background status checks back off for 1, 2, 4, 8 and then 15 minutes
+after the selected device cannot be reached. Focus and network-driven refreshes
+use the same deadline. Retry and a take can attempt the connection immediately.
+Passive probes do not ask the account service to refresh pairing grants.
+The account sidebar reads local IPC status every 30 seconds as a fallback and
+validates the profile once per sign-in in that view. The native host reconciles
+the account at startup and on host state changes. Idle network scans do not
+unconditionally read the Worker. An unknown incoming peer uses the existing
+host authorization limit.
