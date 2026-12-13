@@ -126,9 +126,8 @@ class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var page: LinearLayout
     private lateinit var scroll: ScrollView
-    private var keyboardState: TextView? = null
-    private var enableKeyboard: Button? = null
-    private var chooseKeyboard: Button? = null
+    private var keyboardToggle: Switch? = null
+    private val keyboardComponent by lazy { ComponentName(this, MuniaKeyboard::class.java) }
     private var awaitingBubbleAccess = false
     private var floatingShowToggle: Switch? = null
     private var floatingOptions: LinearLayout? = null
@@ -351,9 +350,7 @@ class MainActivity : Activity() {
         guideTimer.removeCallbacksAndMessages(null)
         guideArt = null
         practiceArrived = false
-        keyboardState = null
-        enableKeyboard = null
-        chooseKeyboard = null
+        keyboardToggle = null
         floatingShowToggle = null
         floatingOptions = null
         floatingSize = null
@@ -639,7 +636,7 @@ class MainActivity : Activity() {
             OnboardingStep.KEYBOARD -> if (muniaEnabled()) {
                 onboarding.advance()
             } else {
-                startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                openKeyboardSettings()
                 return
             }
             OnboardingStep.DONE -> {
@@ -685,17 +682,67 @@ class MainActivity : Activity() {
     }
 
     private fun keyboardSetup() {
-        val keyboardCard = card(null, CardArt.SPRIG)
-        keyboardState = label("", 14f, brand.soft).also(keyboardCard::addView)
-        keyboardCard.gap(11)
-        enableKeyboard = button("Enable Munia", Emphasis.SECONDARY) {
-            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
-        }.also(keyboardCard::addView)
-        keyboardCard.gap(7)
-        chooseKeyboard = button("Choose Munia Keyboard", Emphasis.SECONDARY) {
-            inputMethod.showInputMethodPicker()
-        }.also(keyboardCard::addView)
+        val title = getString(R.string.keyboard_name)
+        val keyboardCard = card(null).apply { setPadding(paddingLeft, paddingLeft, paddingLeft, paddingLeft) }
+        keyboardCard.addView(row().apply {
+            setBaselineAligned(false)
+            weighted(column().apply {
+                addView(label(title, 15f, strong = true))
+                gap(4)
+                addView(label(getString(R.string.keyboard_settings_summary), 14f, brand.soft))
+            })
+            val toggle = brandSwitch(title)
+            keyboardToggle = toggle
+            addView(toggle, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(12) })
+        })
         refreshKeyboard()
+    }
+
+    private fun toggleKeyboard(toggle: Switch) {
+        val turnOn = toggle.isChecked
+        val restored = if (turnOn) restoreKeyboardComponent() else {
+            packageManager.setComponentEnabledSetting(keyboardComponent,
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+            false
+        }
+        refreshKeyboard()
+        val state = packageManager.getComponentEnabledSetting(keyboardComponent)
+        MuniaLog.i("keyboard toggle ${if (turnOn) "on" else "off"} component=$state enabled=${toggle.isChecked} selected=${muniaSelected()}")
+        if (!turnOn || toggle.isChecked) return
+
+        // Android rebuilds the IME list asynchronously and can remember a previously enabled IME.
+        fun checkRegistration(attempt: Int) {
+            toggle.isEnabled = true
+            if (keyboardToggle !== toggle || !resumed || isFinishing || isDestroyed) return
+            refreshKeyboard()
+            if (toggle.isChecked) return
+            if (restored && attempt < 20 && inputMethod.inputMethodList.none {
+                    ComponentName(it.packageName, it.serviceName) == keyboardComponent
+                }) {
+                toggle.isEnabled = false
+                toggle.postDelayed({ checkRegistration(attempt + 1) }, 150)
+                return
+            }
+            AlertDialog.Builder(this)
+                .setTitle(R.string.keyboard_settings_enable_title)
+                .setMessage(R.string.keyboard_settings_explanation)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.keyboard_settings_open) { _, _ -> openKeyboardSettings() }
+                .show()
+        }
+        checkRegistration(0)
+    }
+
+    private fun restoreKeyboardComponent(): Boolean {
+        if (packageManager.getComponentEnabledSetting(keyboardComponent) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED) return false
+        packageManager.setComponentEnabledSetting(keyboardComponent,
+            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, PackageManager.DONT_KILL_APP)
+        return true
+    }
+
+    private fun openKeyboardSettings() {
+        restoreKeyboardComponent()
+        startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
     }
 
     private fun floatingBubbleSetup() {
@@ -911,7 +958,7 @@ class MainActivity : Activity() {
         }
         val primary = if (inOnboarding) button("Next", Emphasis.PRIMARY) {
             when (flow.step) {
-                KeyboardGuideStep.ENABLE -> startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                KeyboardGuideStep.ENABLE -> openKeyboardSettings()
                 KeyboardGuideStep.SWITCH -> inputMethod.showInputMethodPicker()
                 KeyboardGuideStep.FINISHED -> {
                     onboarding.advance()
@@ -956,7 +1003,7 @@ class MainActivity : Activity() {
                 }
                 if (!inOnboarding) when (step) {
                     KeyboardGuideStep.ENABLE -> action("Enable Munia") {
-                        startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                        openKeyboardSettings()
                     }
                     KeyboardGuideStep.SWITCH -> action("Choose Munia Keyboard") { inputMethod.showInputMethodPicker() }
                     KeyboardGuideStep.SPEAK -> if (setup.relay == null) action("Pair a device") {
@@ -996,23 +1043,19 @@ class MainActivity : Activity() {
     }
 
     private fun muniaEnabled(): Boolean {
-        val expected = ComponentName(this, MuniaKeyboard::class.java)
-        return inputMethod.enabledInputMethodList.any { ComponentName(it.packageName, it.serviceName) == expected }
+        // PackageManager changes immediately. InputMethodManager may still hold the old list.
+        return packageManager.getComponentEnabledSetting(keyboardComponent) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED &&
+            inputMethod.enabledInputMethodList.any { ComponentName(it.packageName, it.serviceName) == keyboardComponent }
     }
 
     private fun refreshKeyboard() {
         val enabled = muniaEnabled()
         val selected = muniaSelected()
-        keyboardState?.text = when {
-            selected -> "Munia Keyboard is selected."
-            enabled -> "Munia is enabled. Choose it as your keyboard."
-            else -> "Enable Munia in system settings to use it in a text field."
+        keyboardToggle?.let { toggle ->
+            toggle.setOnCheckedChangeListener(null)
+            toggle.isChecked = enabled
+            toggle.setOnCheckedChangeListener { _, _ -> toggleKeyboard(toggle) }
         }
-        keyboardState?.setTextColor(if (selected) brand.success else brand.soft)
-        enableKeyboard?.visibility = if (enabled) View.GONE else View.VISIBLE
-        chooseKeyboard?.visibility = if (enabled && !selected) View.VISIBLE else View.GONE
-        chooseKeyboard?.isEnabled = enabled
-        chooseKeyboard?.alpha = if (enabled) 1f else 0.50f
         updateGuide?.invoke(enabled, selected)
     }
 
