@@ -29,6 +29,7 @@ class CloudIntegrationTest {
         val info = app.packageManager.getPackageInfo(app.packageName,
             PackageManager.GET_ACTIVITIES or PackageManager.GET_SERVICES or PackageManager.GET_PERMISSIONS)
         assertEquals(enabled, Manifest.permission.INTERNET in info.requestedPermissions.orEmpty())
+        assertEquals(enabled, Manifest.permission.CAMERA in info.requestedPermissions.orEmpty())
         assertEquals(enabled, info.services.orEmpty().any { it.name.endsWith(".MuniaKeyboard") })
         assertEquals(enabled, info.services.orEmpty().any { it.name.endsWith(".CloudStayConnectedService") })
         assertEquals(BuildConfig.FLOATING_BUBBLE, info.services.orEmpty().any { it.name.endsWith(".MuniaFloatingService") })

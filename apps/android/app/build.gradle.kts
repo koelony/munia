@@ -225,11 +225,11 @@ dependencies {
         debugImplementation("androidx.credentials:credentials-play-services-auth:1.5.0")
         debugImplementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
         debugImplementation("com.squareup.okhttp3:okhttp:4.12.1")
+        debugImplementation("com.google.zxing:core:3.5.4")
+        debugImplementation("com.journeyapps:zxing-android-embedded:4.3.0")
     }
     implementation("androidx.dynamicanimation:dynamicanimation:1.1.0")
     implementation("org.bouncycastle:bcprov-jdk18on:1.83")
-    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
-    implementation("com.google.zxing:core:3.5.4")
     testImplementation("junit:junit:4.13.2")
     testDebugImplementation("org.robolectric:robolectric:4.16.1")
     androidTestImplementation("androidx.test:runner:1.7.0")

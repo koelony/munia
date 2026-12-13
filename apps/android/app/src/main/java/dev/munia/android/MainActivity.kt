@@ -51,6 +51,9 @@ import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 
+internal const val QR_TEXT = "dev.munia.android.relayQrText"
+internal const val QR_ERROR = "dev.munia.android.relayQrError"
+
 class MainActivity : Activity() {
     internal enum class Screen(val tabTitle: String? = null, val tabIcon: Int = 0, val filledTabIcon: Int = 0) {
         HOME("Home", R.drawable.ic_nav_home, R.drawable.ic_nav_home_filled),
@@ -1644,7 +1647,7 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     private fun scanRelayQr() {
         relayError?.visibility = View.GONE
-        startActivityForResult(Intent(this, RelayQrActivity::class.java), RELAY_QR)
+        openRelayQrScanner(RELAY_QR)
     }
 
     @Deprecated("Receives the native scanner Activity result.")

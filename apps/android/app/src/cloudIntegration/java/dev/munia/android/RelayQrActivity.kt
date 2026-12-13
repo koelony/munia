@@ -109,5 +109,6 @@ class RelayQrActivity : Activity() {
     }
 }
 
-internal const val QR_TEXT = "dev.munia.android.relayQrText"
-internal const val QR_ERROR = "dev.munia.android.relayQrError"
+internal fun Activity.openRelayQrScanner(requestCode: Int) {
+    startActivityForResult(Intent(this, RelayQrActivity::class.java), requestCode)
+}
