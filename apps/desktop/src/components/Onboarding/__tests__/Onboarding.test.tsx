@@ -617,6 +617,7 @@ describe('Onboarding → Your languages', () => {
 
 describe('Optional Koel Cloud step', () => {
   beforeEach(() => {
+    vi.stubEnv('MUNIA_CLOUD_INTEGRATION', 'true')
     useAppStore.setState({
       onboardingStep: CLOUD,
       platformCapabilities: {
@@ -630,6 +631,15 @@ describe('Optional Koel Cloud step', () => {
         defaultDeviceName: 'Example workstation',
       },
     })
+  })
+
+  it('resumes a saved Cloud step at local Speech setup in an OFF build', () => {
+    vi.stubEnv('MUNIA_CLOUD_INTEGRATION', 'false')
+    localStorage.setItem('account-user', 'fixture-user')
+    render(<Onboarding />)
+    expect(screen.getByRole('heading', { name: 'Speech recognition' })).toBeVisible()
+    expect(screen.queryByRole('heading', { name: 'Koel Cloud' })).toBeNull()
+    expect(invoke).not.toHaveBeenCalledWith('cloud_account', expect.anything())
   })
 
   it('lets an unsigned user skip to Speech and return', async () => {

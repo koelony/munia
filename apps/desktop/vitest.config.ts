@@ -1,10 +1,11 @@
 import { configDefaults, defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
   test: {
     environment: 'jsdom',
+    env: { MUNIA_CLOUD_INTEGRATION: String(mode === 'cloud-integration') },
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}'],
@@ -21,4 +22,4 @@ export default defineConfig({
     // Plan `ask-panel-select-text`: a test reads globals.css (?raw) to check selectable styles.
     css: { include: [/globals\.css/] },
   },
-})
+}))

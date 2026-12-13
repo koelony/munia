@@ -62,6 +62,8 @@ vi.mock('react-i18next', () => ({
 
 afterEach(() => {
   cleanup()
+  localStorage.clear()
+  vi.unstubAllEnvs()
   useAppStore.setState(useAppStore.getInitialState())
   window.location.hash = ''
   vi.mocked(invoke).mockReset().mockResolvedValue(null)
@@ -88,6 +90,7 @@ describe('MainLayout', () => {
   })
 
   it('puts Account below Relay and links its session warning to the Account page', () => {
+    vi.stubEnv('MUNIA_CLOUD_INTEGRATION', 'true')
     useAppStore.setState({
       platformCapabilities: {
         os: 'macos',
@@ -114,6 +117,37 @@ describe('MainLayout', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Account · Sign in again' }))
     expect(window.location.hash).toBe('#/account')
   })
+
+  it.each(['false', 'true'])(
+    'only starts Cloud and Relay checks in an enabled build (%s)',
+    (enabled) => {
+      vi.stubEnv('MUNIA_CLOUD_INTEGRATION', enabled)
+      localStorage.setItem('account-user', 'fixture-user')
+      const { config } = useAppStore.getState()
+      const speech = { ...activeSpeechPreset(config), kind: 'relay' as const, base_url: 'lan' }
+      useAppStore.setState({
+        platformCapabilities: {
+          os: 'macos',
+          sessionType: 'unknown',
+          globalHotkeyReliable: true,
+          keyboardOutputReliable: true,
+          clipboardAutoPasteReliable: true,
+          relayDev: true,
+          accountDev: true,
+        },
+        config: { ...config, speech_presets: [speech], active_speech_preset_id: speech.id },
+      })
+      render(<MainLayout>Page content</MainLayout>)
+
+      const isEnabled = enabled === 'true'
+      expect(Boolean(screen.queryByRole('button', { name: 'Account' }))).toBe(isEnabled)
+      expect(Boolean(screen.queryByRole('button', { name: 'Relay' }))).toBe(isEnabled)
+      const commands = vi.mocked(invoke).mock.calls.map(([command]) => command)
+      expect(commands.includes('relay_status')).toBe(isEnabled)
+      expect(commands.includes('relay_client_capabilities')).toBe(isEnabled)
+      expect(commands.includes('cloud_account')).toBe(isEnabled)
+    },
+  )
 
   it('hides Account without the dev capability', () => {
     render(<MainLayout>Page content</MainLayout>)
@@ -203,6 +237,7 @@ describe('MainLayout', () => {
   it.each(['host', 'client'] as const)(
     'turns off the green dot for a nonresponding model on the %s',
     async (role) => {
+      vi.stubEnv('MUNIA_CLOUD_INTEGRATION', 'true')
       const { config, platformCapabilities } = useAppStore.getState()
       const speech = {
         ...activeSpeechPreset(config),

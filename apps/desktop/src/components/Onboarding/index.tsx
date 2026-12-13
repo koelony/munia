@@ -1,3 +1,4 @@
+import { cloudIntegrationEnabled } from '../../lib/cloudIntegration'
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useTranslation } from 'react-i18next'
@@ -74,9 +75,12 @@ export function Onboarding({
   const setSavedStep = useAppStore((s) => s.setOnboardingStep)
   const [previewStep, setPreviewStep] = useState(KOEL_CLOUD_STEP)
   const preview = import.meta.env.DEV && onPreviewClose !== undefined
-  const step = preview ? previewStep : savedStep
+  const cloudAvailable = useAppStore(
+    (s) => cloudIntegrationEnabled() && s.platformCapabilities?.accountDev === true,
+  )
+  const currentStep = preview ? previewStep : savedStep
+  const step = !cloudAvailable && currentStep === KOEL_CLOUD_STEP ? SPEECH_STEP : currentStep
   const setStep = preview ? setPreviewStep : setSavedStep
-  const cloudAvailable = useAppStore((s) => s.platformCapabilities?.accountDev === true)
   const relayStep = step === KOEL_CLOUD_STEP || step === SPEECH_STEP
   const relay = useOnboardingRelay(cloudAvailable && relayStep, mockHosts)
   const [relayChoice, setRelayChoice] = useState<RelayHostChoice | null>(null)

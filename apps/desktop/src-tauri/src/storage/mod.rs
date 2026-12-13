@@ -1961,6 +1961,10 @@ impl AppConfig {
 
     pub(crate) fn normalize_values(&mut self) {
         self.normalize_presets();
+        #[cfg(not(feature = "relay-dev"))]
+        if self.active_speech_preset().is_relay() {
+            self.restore_speech_preset_after_relay();
+        }
         self.hands_free.normalize();
         self.polish_style = normalize_polish_style(&self.polish_style).to_string();
         self.polish_custom_prompt = sanitize_polish_custom_prompt(&self.polish_custom_prompt);
@@ -3728,6 +3732,31 @@ mod tests {
         assert_eq!(config.active_speech_preset_id, RELAY_SPEECH_PRESET_ID);
         assert_eq!(saved.verified_at, Some(12345));
         assert!(config.speech_ready());
+    }
+
+    #[test]
+    fn stored_relay_speech_selection_respects_the_build() {
+        for url in ["lan", "https://relay.example.test"] {
+            let mut config = AppConfig::default();
+            let local = config.active_speech_preset_id.clone();
+            let relay = config.upsert_relay_speech_preset(
+                "Example workstation",
+                url,
+                &"b".repeat(64),
+                None,
+            );
+            let stored = serde_json::to_value(config).unwrap();
+
+            let loaded = AppConfig::from_stored_value(stored).unwrap();
+
+            let active = if cfg!(feature = "relay-dev") {
+                relay.id
+            } else {
+                local
+            };
+            assert_eq!(loaded.active_speech_preset_id, active);
+            assert!(loaded.speech_presets.iter().any(SpeechPreset::is_relay));
+        }
     }
 
     #[test]

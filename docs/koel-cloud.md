@@ -1,6 +1,8 @@
 # Koel Cloud setup and deployment
 
-Koel Cloud is optional. You can use Munia locally or pair directly without signing in.
+Koel Cloud is optional. Default desktop builds run locally or use providers configured
+by the user. In a development build with Cloud integration enabled, devices can also
+pair directly without signing in.
 
 - **The account API** signs users in, registers devices, lists hosts and checks which devices can use
   a host. It runs as a Cloudflare Worker with a D1 database.
@@ -24,16 +26,16 @@ at runtime. The optional relay CA certificate is public trust material, not its 
 
 | App | Setting | Default | Example and where it is read |
 | --- | --- | --- | --- |
-| Desktop | Cargo feature and build profile | Account disabled | Use `--debug --features relay-dev`. The native account capability requires both `relay-dev` and debug assertions. Use the Relay Dev Tauri bundle configuration to keep settings separate. |
-| Desktop | `relay-dev-logs` | Isolated UI previews skip the file log | Include it in every `--debug --features relay-dev,relay-dev-logs` dev and field-test build. |
+| Desktop | Cloud integration | OFF in standard and production builds | Use `--debug --config src-tauri/tauri.relay-dev.conf.json`. The overlay enables Cargo's `cloud-integration` feature, selects Vite's `cloud-integration` mode, and uses an isolated bundle identity. |
+| Desktop | `relay-dev-logs` | OFF | The Relay Dev overlay enables file diagnostics for debug builds, including isolated field-test previews. |
 | Desktop | `VITE_KOEL_API_URL` | `https://api-dev.koelony.com` | `http://localhost:8787` for a local Worker. Vite compiles it into `cloudAccount.ts`; the frontend sends it to the native account command. |
 | Desktop | `VITE_KOEL_RELAY_URL` | `https://relay-dev.koelony.com` | `https://localhost:8443` for a local TLS relay. Vite reads it in `cloudAccount.ts`, and Rust reads it at compile time as the relay fallback in `relay_client.rs`. Export it for both builds. |
 | Desktop | `VITE_AGENT_TEST_LOGIN` | Unset | Set to `1` to expose the password test forms in `AccountPage.tsx`. Leave it unset for Google sign-in. |
-| Android | Debug build | Release APK omits Koel Cloud account support | Use `:app:assembleDebug`. Gradle supplies the public endpoints only to the debug source set and enables the JNI `cloud-dev` feature only for that build. |
+| Android | `cloudIntegration` | OFF in standard debug and release builds | Use `:app:assembleDebug -PisolatedCloudApp=true -PdiagnosticsLog=true` to enable Cloud integration in an isolated development build. The Gradle property overrides the debug default. |
 | Android | `KOEL_API_URL` | `https://api-dev.koelony.com` | `-PKOEL_API_URL=http://10.0.2.2:8787` for the emulator's host. Gradle writes `BuildConfig.KOEL_API_URL`. Use HTTPS for hosted origins. The loopback and emulator-host HTTP origins are for local tests. |
 | Android | `KOEL_RELAY_URL` | `https://relay-dev.koelony.com` | `-PKOEL_RELAY_URL=https://10.0.2.2:8443` for the local TLS relay. Gradle writes `BuildConfig.KOEL_RELAY_URL`. A relay origin must use HTTPS. |
 | Android | `KOEL_RELAY_CA` | Unset; use WebPKI | `-PKOEL_RELAY_CA=/path/to/test-ca.der`. Gradle bundles the public X.509 CA in the debug resources. PEM and DER are accepted. Hostname checks remain enabled. |
-| Android | `isolatedCloudApp` | Absent; application ID `dev.munia.android` | `-PisolatedCloudApp=true` adds the debug suffix `.clouddev`. Gradle checks for the property's presence. This app has separate data and a separate Google client registration. |
+| Android | `isolatedCloudApp` | Absent; application ID `dev.munia.android` | `-PisolatedCloudApp=true` adds the debug suffix `.clouddev`. This also defaults Cloud integration to ON. This app has separate data and a separate Google client registration. |
 | Android | `agentTestLogin` | False | `-PagentTestLogin=true` exposes password test forms through `BuildConfig.AGENT_TEST_LOGIN` in the debug account screen. |
 
 An Android `-P` setting takes precedence over the corresponding environment variable for the three
@@ -57,10 +59,13 @@ from `relay-ca.der` in the Relay Dev app data directory.
 
 ## Desktop diagnostics for dev and field tests
 
-Include `--debug --features relay-dev,relay-dev-logs` in desktop Koel Cloud dev and field-test
-builds. The `relay-dev-logs` feature has an effect only with `relay-dev` and debug assertions,
-including bundles with a `…relay-dev.ui-preview` or `…relay-dev.ui-preview.*` identifier.
-Leave the dev features out of release builds.
+Select the Relay Dev Tauri configuration and build with `--debug` for development and field
+tests. The overlay enables Cargo's `cloud-integration` feature, which uses the existing
+`relay-dev` implementation, and Vite's `MUNIA_CLOUD_INTEGRATION` define. It also enables
+`relay-dev-logs`, including for bundles with a `…relay-dev.ui-preview` or
+`…relay-dev.ui-preview.*` identifier. Use the standard Tauri configuration for releases.
+With the standard configuration, Account, Relay, device pickers and Cloud onboarding are
+hidden. Native Relay startup, monitoring and IPC commands are compiled out.
 
 Relay Dev writes Speech, Polish and account timings, the chosen route and path changes,
 and host start and stop events with their causes. Standard Relay Dev bundles use
@@ -86,7 +91,7 @@ koel-relay = { path = "/absolute/path/to/koel-relay" }
 ```
 
 From `apps/desktop/src-tauri`, run
-`cargo --config /path/to/local-koel-relay.toml check --features relay-dev`.
+`cargo --config /path/to/local-koel-relay.toml check --features cloud-integration`.
 The override can update `Cargo.lock` to use the local source. Run the check again without
 the override before committing and verify that the lockfile points to the pinned Git
 revision. Keep the local config outside the commit.
@@ -146,9 +151,8 @@ covers operator access, credentials, backups, migration recovery and infrastruct
   still needed. A health-only Worker does not provide sign-in or device APIs.
 - A production relay with TLS, monitoring and account-driven admission is still needed. Hosted
   dev uses a manual list, even for devices registered with the account API.
-- Desktop account features currently require debug assertions and `relay-dev`. Android account
-  features currently ship only in debug. Add release support before pointing either release at
-  a production service.
+- The current client configurations enable Koel Cloud for debug builds. Releasing clients with
+  the integration requires production build settings and service origins.
 - Android has no configured release signing key in these workflows. The maintainer needs to
   provision the signing identity, register its certificate for Google sign-in and verify an
   upgrade with the signed release APK.
@@ -210,7 +214,7 @@ and revocations. Removing a device on the host refreshes the allowlist and
 closes its connection. A change from elsewhere is picked up at the next
 explicit host refresh or account check.
 
-Build desktop with `relay-dev,relay-dev-logs` to record each account API call
+Build desktop with the Relay Dev configuration to record each account API call
 in its diagnostic log. An hourly summary groups completed calls by endpoint
 and HTTP status. Status 0 means no HTTP response. The log also shows
 `session-expired`, `polling-stopped` and `polling-resumed` when sign-in state

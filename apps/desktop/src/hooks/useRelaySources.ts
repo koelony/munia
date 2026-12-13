@@ -1,3 +1,4 @@
+import { cloudIntegrationEnabled } from '../lib/cloudIntegration'
 import { invoke } from '@tauri-apps/api/core'
 import { activeSpeechPreset } from '../lib/connectionStatus'
 import type { RelayCapabilities } from '../lib/relayUi'
@@ -18,19 +19,23 @@ export function useRelaySources() {
       (preset) => isRelaySpeech(preset) && preset.base_url === 'lan',
     ),
   )
-  const hasAccount = Boolean(capability?.accountDev && localStorage.getItem('account-user'))
+  const enabled = cloudIntegrationEnabled()
+  const hasAccount =
+    enabled && Boolean(capability?.accountDev && localStorage.getItem('account-user'))
   const signedIn = hasAccount && warning !== 'Sign in again'
   return {
     signedIn,
     cloudConnected: signedIn && !warning,
-    warning,
-    local,
-    relayDev: capability?.relayDev,
+    warning: enabled ? warning : null,
+    local: enabled ? local : undefined,
+    relayDev: enabled && capability?.relayDev,
   }
 }
 
 export function useRelayHostStatus() {
-  const relayDev = useAppStore((state) => state.platformCapabilities?.relayDev)
+  const relayDev = useAppStore(
+    (state) => cloudIntegrationEnabled() && state.platformCapabilities?.relayDev,
+  )
   const [status, setStatus] = useState<RelayStatus | null>(null)
   useEffect(() => {
     if (!relayDev) return
@@ -63,7 +68,7 @@ export function useRelayHostStatus() {
 
 export function useRefreshRemoteModels() {
   const active = useAppStore((s) => activeSpeechPreset(s.savedConfig ?? s.config))
-  const relayDev = useAppStore((s) => s.platformCapabilities?.relayDev)
+  const relayDev = useAppStore((s) => cloudIntegrationEnabled() && s.platformCapabilities?.relayDev)
   const warning = useAppStore((s) => s.accountWarning)
   const key = relayModelKey(active)
   const cloud = active.base_url !== 'lan'
@@ -99,7 +104,7 @@ export function useRemoteModels() {
   const warning = useAppStore((s) => s.accountWarning)
   const result = useAppStore((s) => s.remoteModels)
   const key = relayModelKey(preset)
-  if (!key) return null
+  if (!cloudIntegrationEnabled() || !key) return null
   const current = result?.key === key ? result : undefined
   return {
     preset,
@@ -110,7 +115,9 @@ export function useRemoteModels() {
 
 export function useModelPlacement() {
   const host = useRelayHostStatus()
-  const relayDev = useAppStore((state) => state.platformCapabilities?.relayDev)
+  const relayDev = useAppStore(
+    (state) => cloudIntegrationEnabled() && state.platformCapabilities?.relayDev,
+  )
   const remote = useRemoteModels()
   const hosting = host?.enabled ?? host?.running ?? false
   return {

@@ -1,13 +1,18 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { invoke } from '@tauri-apps/api/core'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import * as relay from '../../lib/relay'
 import { translate } from '../../test-utils/i18nMock'
 import { RelayPage } from '../RelayPage'
 import { useAppStore } from '../../stores/appStore'
 
+beforeEach(() => {
+  vi.stubEnv('MUNIA_CLOUD_INTEGRATION', 'true')
+})
+
 afterEach(() => {
+  vi.unstubAllEnvs()
   cleanup()
   vi.useRealTimers()
   useAppStore.setState(useAppStore.getInitialState())

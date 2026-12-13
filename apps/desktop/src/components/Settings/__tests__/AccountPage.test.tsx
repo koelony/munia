@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { invoke } from '@tauri-apps/api/core'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useAppStore } from '../../../stores/appStore'
 import { AccountPage } from '../../AccountPage'
 
@@ -8,6 +8,10 @@ import { translate } from '../../../test-utils/i18nMock'
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: translate }) }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
+
+beforeEach(() => {
+  vi.stubEnv('MUNIA_CLOUD_INTEGRATION', 'true')
+})
 
 afterEach(() => {
   cleanup()

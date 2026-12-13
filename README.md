@@ -172,6 +172,7 @@ See [media generation](docs/media/README.md) for recording and Copy capsule stil
 | Document | Covers |
 |---|---|
 | [Guides](docs/guides/README.md) | Choose a setup: built-in, your own server, or a cloud key |
+| [Koel Cloud development](docs/koel-cloud.md#build-settings) | Enable Cloud integration for development and field tests. Standard desktop builds have it OFF. |
 | [Speech recognition](docs/guides/speech/README.md) | Connections and supported services |
 | [AI polish](docs/guides/ai-polish/README.md) | Connections, services and turning off thinking |
 | [Choosing models](docs/guides/models/README.md) | Speech and polish models by hardware |

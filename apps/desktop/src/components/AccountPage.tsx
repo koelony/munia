@@ -1,3 +1,4 @@
+import { cloudIntegrationEnabled } from '../lib/cloudIntegration'
 import { ChevronRight, Cloud } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -93,7 +94,11 @@ export function AccountPage() {
   const warning = useAppStore((s) => s.accountWarning)
   const profile = useAppStore((s) => s.accountProfile)
   const relayClientAvailable = useAppStore((s) =>
-    Boolean(s.platformCapabilities?.relayDev && s.platformCapabilities?.accountDev),
+    Boolean(
+      cloudIntegrationEnabled() &&
+      s.platformCapabilities?.relayDev &&
+      s.platformCapabilities?.accountDev,
+    ),
   )
   const expired = warning === 'Sign in again'
   const [user, setUser] = useState(username)
@@ -528,7 +533,9 @@ export function AccountPage() {
 export function AccountRelay() {
   const { t } = useTranslation()
   const { navigate } = useRoute()
-  const available = useAppStore((s) => s.platformCapabilities?.accountDev)
+  const available = useAppStore(
+    (s) => cloudIntegrationEnabled() && s.platformCapabilities?.accountDev,
+  )
   const warning = useAppStore((s) => s.accountWarning)
   const profile = useAppStore((s) => s.accountProfile)
   const user = username()

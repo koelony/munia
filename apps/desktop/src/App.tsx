@@ -35,17 +35,23 @@ const AboutPage = lazy(() =>
   import('./components/AboutPage').then(({ AboutPage }) => ({ default: AboutPage })),
 )
 
-const RelayPage = lazy(() =>
-  import('./components/RelayPage').then(({ RelayPage }) => ({ default: RelayPage })),
-)
+// Keep the dedicated Cloud and Relay page chunks out of the standard build.
+const cloudIntegration = import.meta.env.MUNIA_CLOUD_INTEGRATION === 'true'
+const RelayPage = cloudIntegration
+  ? lazy(() => import('./components/RelayPage').then(({ RelayPage }) => ({ default: RelayPage })))
+  : () => null
 
-const AccountPage = lazy(() =>
-  import('./components/AccountPage').then(({ AccountPage }) => ({ default: AccountPage })),
-)
+const AccountPage = cloudIntegration
+  ? lazy(() =>
+      import('./components/AccountPage').then(({ AccountPage }) => ({ default: AccountPage })),
+    )
+  : () => null
 
-const RelayPairing = lazy(() =>
-  import('./components/RelayPairing').then(({ RelayPairing }) => ({ default: RelayPairing })),
-)
+const RelayPairing = cloudIntegration
+  ? lazy(() =>
+      import('./components/RelayPairing').then(({ RelayPairing }) => ({ default: RelayPairing })),
+    )
+  : () => null
 
 function CapsuleApp() {
   useTauriEvents('capsule')
@@ -115,8 +121,10 @@ function MainApp() {
   const setCorrectionRules = useAppStore((s) => s.setCorrectionRules)
   const setAccessibilityTrusted = useAppStore((s) => s.setAccessibilityTrusted)
   const setPlatformCapabilities = useAppStore((s) => s.setPlatformCapabilities)
-  const relayAvailable = useAppStore((s) => s.platformCapabilities?.relayDev)
-  const accountAvailable = useAppStore((s) => s.platformCapabilities?.accountDev)
+  const relayAvailable = useAppStore((s) => cloudIntegration && s.platformCapabilities?.relayDev)
+  const accountAvailable = useAppStore(
+    (s) => cloudIntegration && s.platformCapabilities?.accountDev,
+  )
   const setHotkeyRegistrationError = useAppStore((s) => s.setHotkeyRegistrationError)
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState(false)
