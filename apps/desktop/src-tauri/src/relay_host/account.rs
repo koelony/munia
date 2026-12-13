@@ -163,14 +163,7 @@ impl Client {
         );
         Ok(Self {
             origin: url.origin().ascii_serialization(),
-            http: crate::http_client::scoped(
-                reqwest::Client::builder()
-                    .connect_timeout(Duration::from_secs(8))
-                    .timeout(Duration::from_secs(15))
-                    .redirect(reqwest::redirect::Policy::none()),
-                url.as_str(),
-            )
-            .build()?,
+            http: crate::http_client::account(url.as_str())?,
             token: None,
             authorization: None,
             advertise_direct: true,
@@ -1554,4 +1547,75 @@ mod tests {
         assert_eq!(in_flight["pairingId"], "pair-2");
         assert_eq!(in_flight["validated"], false);
     }
+}
+
+/// Run alone with cargo test --lib --features relay-dev,relay-dev-logs
+/// account_pool_samples -- --ignored --nocapture. Does not touch the vault.
+#[tokio::test]
+#[ignore = "local timing samples"]
+async fn account_pool_samples() -> Result<()> {
+    use wiremock::{matchers::method, Mock, MockServer, ResponseTemplate};
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"ok":true})))
+        .expect(660)
+        .mount(&server)
+        .await;
+    let origin = server.uri();
+    for i in 0..220 {
+        for method in [
+            "AuthService/GetSession",
+            "DeviceService/List",
+            "PairingService/ListPending",
+        ] {
+            let start = std::time::Instant::now();
+            let mut client = Client::new(&origin)?;
+            client.token = Some("fixture".into());
+            let result = client.rpc(method, json!({}), true).await?;
+            let elapsed = start.elapsed().as_secs_f64() * 1000.;
+            assert_eq!(result["ok"], true);
+            if i >= 20 {
+                println!("sample {method} {elapsed}");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn pooled_account_requests_keep_credentials_per_call_and_reject_redirects() {
+    use wiremock::matchers::{header, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let origin = MockServer::start().await;
+    let other = MockServer::start().await;
+    Mock::given(wiremock::matchers::any())
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&other)
+        .await;
+    for token in ["first", "second"] {
+        Mock::given(path("/koel.cloud.v1.DeviceService/List"))
+            .and(header("Authorization", format!("Bearer {token}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+            .expect(1)
+            .mount(&origin)
+            .await;
+        let mut client = Client::new(&origin.uri()).unwrap();
+        client.token = Some(token.into());
+        client
+            .rpc("DeviceService/List", json!({}), true)
+            .await
+            .unwrap();
+    }
+    Mock::given(path("/koel.cloud.v1.AuthService/GetSession"))
+        .respond_with(ResponseTemplate::new(307).insert_header("Location", other.uri()))
+        .expect(1)
+        .mount(&origin)
+        .await;
+    let mut client = Client::new(&origin.uri()).unwrap();
+    client.token = Some("second".into());
+    assert!(client
+        .rpc("AuthService/GetSession", json!({}), true)
+        .await
+        .is_err());
 }
