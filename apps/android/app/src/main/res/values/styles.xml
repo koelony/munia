@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">Munia</string>
+    <string name="keyboard_name">Munia Keyboard</string>
+    <string name="keyboard_subtype">Voice</string>
+    <style name="Theme.Munia" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowBackground">@color/munia_paper</item>
+        <item name="android:colorAccent">@color/munia_slate</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>
