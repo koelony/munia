@@ -16,7 +16,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
-internal const val ACCOUNT_GATE_BUDGET_MS = 5_000L
 internal const val CLOUD_GATE_TTL_MS = 30 * 60 * 1_000L
 internal const val CLOUD_KEEPALIVE_MS = 60_000L
 /** Longest wait between automatic redials while the host stays unreachable. */
@@ -151,7 +150,7 @@ internal object CloudInput {
     }
 
     private fun observeAccount(context: Context) {
-        if (!BuildConfig.DEBUG || observedPreferences != null) return
+        if (observedPreferences != null) return
         val app = context.applicationContext
         observedContext = app
         observedPreferences = accountPreferences(app).also {
@@ -163,19 +162,11 @@ internal object CloudInput {
         app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkEvents)
     }
 
-    class Timing {
-        var reused = false
-        var accountCached: Boolean? = null
-        var accountMillis = 0L
-        var connectMillis = 0L
-    }
-
     /**
      * Starts the always-on session once the app has a selected Koel Cloud host. The session stays open, with a
      * keepalive each minute, until the host changes or the user signs out; a dropped one is redialled with backoff.
      */
     fun start(context: Context) {
-        if (!BuildConfig.DEBUG) return
         val app = context.applicationContext
         control.post {
             if (!RelayNative.available) return@post
@@ -186,7 +177,6 @@ internal object CloudInput {
 
     /** A voice surface opened or closed. Opening one skips any redial backoff so a take finds a live session. */
     fun setActive(context: Context, @Suppress("UNUSED_PARAMETER") owner: Any, active: Boolean) {
-        if (!BuildConfig.DEBUG) return
         val app = context.applicationContext
         control.post {
             if (!RelayNative.available) return@post
@@ -198,7 +188,7 @@ internal object CloudInput {
 
     /** Retry from a connection card: skip the redial backoff, dial now, then run [then] on the main thread. */
     fun retry(context: Context, then: () -> Unit) {
-        if (!BuildConfig.DEBUG || !RelayNative.available) {
+        if (!RelayNative.available) {
             main.post(then)
             return
         }
@@ -213,7 +203,6 @@ internal object CloudInput {
     }
 
     fun setPersistent(context: Context, status: ((RelayDevice?) -> Unit)?) {
-        if (!BuildConfig.DEBUG) return
         val app = context.applicationContext
         control.post {
             if (!RelayNative.available) return@post
@@ -249,7 +238,6 @@ internal object CloudInput {
 
     /** Account preference changes invalidate in-flight admission as well as idle sessions. */
     fun routeChanged(context: Context, warm: Boolean = true) {
-        if (!BuildConfig.DEBUG) return
         val app = context.applicationContext
         control.post { changeRoute(app, warm) }
     }
@@ -348,7 +336,7 @@ internal object CloudInput {
         reconnecting: () -> Unit,
         done: (Result<JSONObject>) -> Unit,
     ): (() -> Unit)? {
-        if (!BuildConfig.DEBUG || !wanted || target.accountSession == null) return null
+        if (!wanted || target.accountSession == null) return null
         val cancelled = AtomicBoolean()
         val deadline = budget?.let { SystemClock.elapsedRealtime() + it }
         fun remaining() = deadline?.minus(SystemClock.elapsedRealtime()) ?: ACCOUNT_GATE_BUDGET_MS
@@ -393,7 +381,7 @@ internal object CloudInput {
         retry: Boolean,
         remaining: () -> Long,
         ensureCurrent: () -> Unit,
-        timing: Timing,
+        timing: RelayRequestTiming,
         reconnecting: () -> Unit = {},
     ): Long {
         val device = checkNotNull(target.device)

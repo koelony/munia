@@ -170,16 +170,17 @@ class MainActivity : Activity() {
         capture = Capture(this)
         setup = SpeechSetup(this)
         preferences = VoicePreferences(this)
-        onboarding = onboardingPreferences.restore(BuildConfig.DEBUG, BuildConfig.FLOATING_BUBBLE)
+        onboarding = onboardingPreferences.restore(BuildConfig.CLOUD_INTEGRATION, BuildConfig.FLOATING_BUBBLE)
         awaitingBubbleAccess = savedInstanceState?.getBoolean("awaitingBubbleAccess") == true
         draft = savedInstanceState?.getString("draft").orEmpty()
         screen = restoreScreen(
             savedInstanceState?.getString("screen") ?: navigation.getString("tab", null),
-            accountAvailable = BuildConfig.DEBUG,
+            cloudIntegration = BuildConfig.CLOUD_INTEGRATION,
         )
         // A pairing token never survives the process, so a restored pairing screen starts over.
         if (screen == Screen.PAIR) screen = parentScreen
-        if (savedInstanceState?.containsKey("screen") != true && !onboardingPreferences.complete &&
+        if (BuildConfig.CLOUD_INTEGRATION && savedInstanceState?.containsKey("screen") != true &&
+            !onboardingPreferences.complete &&
             (onboardingPreferences.started || !navigation.contains("tab")) && !intent.hasExtra(EXTRA_OPEN)
         ) {
             onboardingPreferences.save(onboarding)
@@ -238,6 +239,7 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        if (!BuildConfig.CLOUD_INTEGRATION) return
         contentResolver.registerContentObserver(
             Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD), false, keyboardObserver,
         )
@@ -253,24 +255,23 @@ class MainActivity : Activity() {
                 Settings.Secure.getUriFor(Settings.Secure.ACCESSIBILITY_ENABLED), false, accessibilityObserver,
             )
         }
-        if (BuildConfig.DEBUG) {
-            accountPrefs.registerOnSharedPreferenceChangeListener(accountListener)
-            AccountPresence.startup(this)
-        }
+        accountPrefs.registerOnSharedPreferenceChangeListener(accountListener)
+        AccountPresence.startup(this)
         updateAccountAttention()
     }
 
     override fun onResume() {
         super.onResume()
         resumed = true
+        flock.foreground = true
+        scenery.foreground = true
+        if (!BuildConfig.CLOUD_INTEGRATION) return
         if (pendingCloudNotificationStart) {
             pendingCloudNotificationStart = false
             setStayConnected(true)
         } else {
             CloudStayConnectedService.resumeIfEnabled(this)
         }
-        flock.foreground = true
-        scenery.foreground = true
         refreshHome()
         observeHomeHealth()
         CloudInput.setActive(this, this, voicePanel != null)
@@ -284,7 +285,7 @@ class MainActivity : Activity() {
     }
 
     private fun observeHomeHealth() {
-        if (resumed && screen == Screen.HOME && stopHomeHealth == null) {
+        if (BuildConfig.CLOUD_INTEGRATION && resumed && screen == Screen.HOME && stopHomeHealth == null) {
             homeHealth?.let { stopHomeHealth = RelayHealth.observe(this, it) }
         }
     }
@@ -296,7 +297,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         resumed = false
-        CloudInput.setActive(this, this, false)
+        if (BuildConfig.CLOUD_INTEGRATION) CloudInput.setActive(this, this, false)
         stopObservingHome()
         flock.foreground = false
         scenery.foreground = false
@@ -305,7 +306,7 @@ class MainActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus && ::setup.isInitialized) {
+        if (BuildConfig.CLOUD_INTEGRATION && hasFocus && ::setup.isInitialized) {
             refreshKeyboard()
             refreshFloatingBubble()
         }
@@ -313,13 +314,14 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
+        if (!BuildConfig.CLOUD_INTEGRATION) return
         voicePanel?.discard()
         contentResolver.unregisterContentObserver(keyboardObserver)
         if (BuildConfig.FLOATING_BUBBLE) {
             contentResolver.unregisterContentObserver(accessibilityObserver)
             floatingPrefs.unregisterOnSharedPreferenceChangeListener(floatingStyleObserver)
         }
-        if (BuildConfig.DEBUG) accountPrefs.unregisterOnSharedPreferenceChangeListener(accountListener)
+        accountPrefs.unregisterOnSharedPreferenceChangeListener(accountListener)
     }
 
     override fun onDestroy() {
@@ -341,7 +343,7 @@ class MainActivity : Activity() {
     }
 
     private fun display(next: Screen) {
-        CloudInput.setActive(this, this, false)
+        if (BuildConfig.CLOUD_INTEGRATION) CloudInput.setActive(this, this, false)
         stopObservingHome()
         homeHealth = null
         if (screen == Screen.ACCOUNT || screen == Screen.ACCOUNT_PAIRING) accountPage.detach()
@@ -368,7 +370,9 @@ class MainActivity : Activity() {
         hideEditorKeyboard("screen_change")
         if (next != screen) flock.restart()
         screen = next
-        if (next.tabTitle != null) navigation.edit().putString("tab", next.name).apply()
+        if (next.tabTitle != null && (BuildConfig.CLOUD_INTEGRATION || onboardingPreferences.complete)) {
+            navigation.edit().putString("tab", next.name).apply()
+        }
         updateBackCallback()
         root.removeAllViews()
         val decorationVisibility = if (next.tabTitle != null) View.VISIBLE else View.GONE
@@ -397,7 +401,7 @@ class MainActivity : Activity() {
             Screen.ONBOARDING -> error("Onboarding has its own layout")
         }
         bottomNavigation = if (next.tabTitle != null) {
-            BottomNavigation(this, topLevelTabs(BuildConfig.DEBUG), next) { tab ->
+            BottomNavigation(this, topLevelTabs(BuildConfig.CLOUD_INTEGRATION), next) { tab ->
                 if (tab != screen) display(tab)
             }.also {
                 it.visibility = if (imeVisible) View.GONE else View.VISIBLE
@@ -422,7 +426,7 @@ class MainActivity : Activity() {
     }
 
     private fun updateAccountAttention() {
-        if (BuildConfig.DEBUG) bottomNavigation?.showAccountAttention(accountPrefs.getBoolean("expired", false))
+        if (BuildConfig.CLOUD_INTEGRATION) bottomNavigation?.showAccountAttention(accountPrefs.getBoolean("expired", false))
     }
 
     private fun updateBackCallback() {
@@ -480,6 +484,10 @@ class MainActivity : Activity() {
     }
 
     private fun home() {
+        if (!BuildConfig.CLOUD_INTEGRATION) {
+            page.brandPageHeading("Home", null)
+            return
+        }
         val state = currentHomeState()
         homeState = state
         if (state.ready) {
@@ -1046,12 +1054,14 @@ class MainActivity : Activity() {
 
     private fun settings() {
         page.brandPageHeading("Settings", null)
-        settingsSection("Devices")
-        showRelay()
-        page.gap(25)
-        settingsSection("Keyboard")
-        keyboardSetup()
-        page.gap(25)
+        if (BuildConfig.CLOUD_INTEGRATION) {
+            settingsSection("Devices")
+            showRelay()
+            page.gap(25)
+            settingsSection("Keyboard")
+            keyboardSetup()
+            page.gap(25)
+        }
         if (BuildConfig.FLOATING_BUBBLE) {
             settingsSection(getString(R.string.floating_settings_title))
             floatingBubbleSetup()
@@ -1092,7 +1102,7 @@ class MainActivity : Activity() {
         })
         if (BuildConfig.DIAGNOSTICS_LOG) addDevSettings(this, page) {
             onboarding = OnboardingFlow(
-                cloudAvailable = BuildConfig.DEBUG,
+                cloudAvailable = BuildConfig.CLOUD_INTEGRATION,
                 bubbleAvailable = BuildConfig.FLOATING_BUBBLE,
                 bubble = preferences.floatingBubbleEnabled && floatingBubbleServiceEnabled(),
                 keyboard = muniaEnabled(),
@@ -1351,7 +1361,9 @@ class MainActivity : Activity() {
         val product = card("Munia")
         product.addView(label("Android preview", 14f, brand.slate, strong = true))
         product.gap(7)
-        product.addView(label("Dictate can transcribe on a paired device over Relay. Both Dictate and Translate use Relay.", 14f, brand.soft))
+        if (BuildConfig.CLOUD_INTEGRATION) {
+            product.addView(label("Dictate can transcribe on a paired device over Relay. Both Dictate and Translate use Relay.", 14f, brand.soft))
+        }
         val error = label("", 14f, brand.redText).apply {
             visibility = View.GONE
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -1415,7 +1427,7 @@ class MainActivity : Activity() {
             localControls.removeAllViews()
             localPairingControls(localControls, saved, active)
         }
-        if (BuildConfig.DEBUG) relayAccountEntry(::refreshLocalControls)
+        if (BuildConfig.CLOUD_INTEGRATION) relayAccountEntry(::refreshLocalControls)
         if (localControls != null) {
             card("Paired directly").addView(localControls)
             refreshLocalControls()
@@ -1564,7 +1576,7 @@ class MainActivity : Activity() {
     }
 
     private fun pairingNetworkHint(): TextView {
-        val services = if (BuildConfig.DEBUG) "Koel Cloud or Tailscale" else "Tailscale"
+        val services = if (BuildConfig.CLOUD_INTEGRATION) "Koel Cloud or Tailscale" else "Tailscale"
         val copy = "Without $services, both devices need to be on the same network or Wi-Fi."
         val links = SpannableString(copy)
         fun link(title: String, open: () -> Unit) {
@@ -1573,7 +1585,7 @@ class MainActivity : Activity() {
                 override fun onClick(widget: View) = open()
             }, start, start + title.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        if (BuildConfig.DEBUG) link("Koel Cloud") { display(Screen.ACCOUNT) }
+        if (BuildConfig.CLOUD_INTEGRATION) link("Koel Cloud") { display(Screen.ACCOUNT) }
         link("Tailscale", ::openTailscaleGuide)
         return label("", 14f, brand.soft).apply {
             text = links
@@ -1835,14 +1847,14 @@ class MainActivity : Activity() {
     }
 
     private fun handleOpenExtra(intent: Intent?) {
-        if (intent?.getStringExtra(EXTRA_OPEN) != OPEN_SPEECH_SETUP) return
+        if (!BuildConfig.CLOUD_INTEGRATION || intent?.getStringExtra(EXTRA_OPEN) != OPEN_SPEECH_SETUP) return
         display(Screen.SETTINGS)
     }
 
     /** Debug builds only: `munia-preview://pair?status=…&qr=…` replays pairing screens without a Mac. */
     private fun handlePreviewLink(intent: Intent?) {
         val link = intent?.data ?: return
-        if (!BuildConfig.DEBUG || link.scheme != "munia-preview") return
+        if (!BuildConfig.CLOUD_INTEGRATION || link.scheme != "munia-preview") return
         if (link.host == "account") {
             display(Screen.ACCOUNT)
             return
@@ -1882,13 +1894,18 @@ class MainActivity : Activity() {
             it.tabTitle != null && (accountAvailable || it != Screen.ACCOUNT)
         }
 
-        /** The screen to reopen from saved state; the old per-mode guides became the keyboard guide. */
-        internal fun restoreScreen(name: String?, accountAvailable: Boolean = true): Screen = when (name) {
-            "GUIDES", "DICTATE_GUIDE", "TRANSLATE_GUIDE" -> Screen.KEYBOARD_GUIDE
-            "SPEECH", "KEYBOARD_SETTINGS", "APPEARANCE" -> Screen.SETTINGS
-            "ACCOUNT", "ACCOUNT_PAIRING" ->
-                if (accountAvailable) Screen.valueOf(name) else Screen.HOME
-            else -> Screen.entries.firstOrNull { it.name == name } ?: Screen.HOME
+        /** Restore a usable screen even when the build changed since the last launch. */
+        internal fun restoreScreen(name: String?, cloudIntegration: Boolean = BuildConfig.CLOUD_INTEGRATION): Screen {
+            val screen = when (name) {
+                "GUIDES", "DICTATE_GUIDE", "TRANSLATE_GUIDE" -> Screen.KEYBOARD_GUIDE
+                "SPEECH", "KEYBOARD_SETTINGS", "APPEARANCE" -> Screen.SETTINGS
+                else -> Screen.entries.firstOrNull { it.name == name } ?: Screen.HOME
+            }
+            return when {
+                cloudIntegration -> screen
+                screen == Screen.SETTINGS || screen == Screen.ABOUT -> screen
+                else -> Screen.HOME
+            }
         }
     }
 }

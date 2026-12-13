@@ -88,7 +88,7 @@ internal class CloudStayConnectedService : Service() {
         private var running = false
 
         fun enabled(context: Context): Boolean =
-            BuildConfig.DEBUG && accountPreferences(context).getBoolean(KEY, false)
+            accountPreferences(context).getBoolean(KEY, false)
 
         fun canNotify(context: Context): Boolean {
             val manager = context.getSystemService(NotificationManager::class.java)
@@ -103,7 +103,7 @@ internal class CloudStayConnectedService : Service() {
         }
 
         fun enable(activity: Activity): Boolean {
-            if (!BuildConfig.DEBUG || !RelayNative.available || selectedAccountRelay(activity) == null || !canNotify(activity))
+            if (!RelayNative.available || selectedAccountRelay(activity) == null || !canNotify(activity))
                 return false
             accountPreferences(activity).edit().putBoolean(KEY, true).apply()
             try {

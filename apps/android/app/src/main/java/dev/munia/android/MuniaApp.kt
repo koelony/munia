@@ -3,7 +3,6 @@ package dev.munia.android
 import android.app.Application
 import kotlin.concurrent.thread
 
-/** Starts loading Relay while Android prepares the first activity or service. */
 class MuniaApp : Application() {
     override fun onCreate() {
         super.onCreate()
@@ -11,7 +10,9 @@ class MuniaApp : Application() {
         if (BuildConfig.DIAGNOSTICS_LOG) initializeDevHooks(this)
         // Start loading while Android prepares the first component. Any earlier
         // bridge call waits for the same JVM class initializer to complete.
-        thread(name = "Munia Relay startup") { RelayNative.available }
+        if (BuildConfig.CLOUD_INTEGRATION) {
+            thread(name = "Munia Relay startup") { RelayNative.available }
+        }
     }
 
     companion object {

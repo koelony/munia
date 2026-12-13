@@ -133,7 +133,7 @@ internal object RelayProbe {
                 ?.takeIf { it.hostEndpointId == device.hostEndpointId }?.copy(hostName = device.hostName)
             val cloud = device.locator.startsWith("https://")
             if (cloud && SpeechSetup(app).relay == device) found?.let { rememberAccountLocators(app, it) }
-            if (BuildConfig.DEBUG && publishPresence) AccountPresence.observed(app, path)
+            if (BuildConfig.CLOUD_INTEGRATION && publishPresence) AccountPresence.observed(app, path)
             RelayEvent.Connected(path, found.takeUnless { cloud })
         }, { error ->
             if (error is VoiceInUse) RelayEvent.CheckCancelled else RelayEvent.Failed(RelayFailure.of(error))
@@ -181,7 +181,7 @@ internal object RelayProbe {
                     ensureIdle()
                     running = attempt
                 }
-                val cloud = BuildConfig.DEBUG && device.locator.startsWith("https://")
+                val cloud = BuildConfig.CLOUD_INTEGRATION && device.locator.startsWith("https://")
                 val explicit = mode == Mode.EXPLICIT_LOCATORS
                 fun open(deadline: Long?): JSONObject {
                     synchronized(state) { ensureIdle() }

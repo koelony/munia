@@ -25,8 +25,7 @@ export CC_aarch64_linux_android="$CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"
 export AR_aarch64_linux_android="$bin/llvm-ar"
 
 cd "$here"
-cargo_args=(--locked --release --target "$target")
-if [[ "${MUNIA_CLOUD_DEBUG:-0}" == 1 ]]; then cargo_args+=(--features cloud-dev); fi
+cargo_args=(--locked --release --target "$target" --features cloud-dev)
 if [[ "${MUNIA_DIAGNOSTICS_LOG:-0}" == 1 ]]; then cargo_args+=(--features diagnostics-log); fi
 cargo build "${cargo_args[@]}"
 mkdir -p "$out/arm64-v8a"

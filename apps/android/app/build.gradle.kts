@@ -45,9 +45,12 @@ fun koelOrigin(name: String, default: String, allowEmulatorHttp: Boolean = false
     return value
 }
 
-val koelApiUrl = koelOrigin("KOEL_API_URL", "https://api-dev.koelony.com", allowEmulatorHttp = true)
-val koelRelayUrl = koelOrigin("KOEL_RELAY_URL", "https://relay-dev.koelony.com")
-val koelRelayCa = koelSetting("KOEL_RELAY_CA").orNull?.takeIf { it.isNotBlank() }?.let { file(it) }
+val isolatedCloudApp = providers.gradleProperty("isolatedCloudApp").orNull == "true"
+val cloudIntegration = providers.gradleProperty("cloudIntegration").orNull
+    ?.let { it.toBooleanStrict() } ?: isolatedCloudApp
+val koelRelayCa = if (cloudIntegration) {
+    koelSetting("KOEL_RELAY_CA").orNull?.takeIf { it.isNotBlank() }?.let { file(it) }
+} else null
 val bundleKoelRelayCa = tasks.register<BundleKoelRelayCa>("bundleKoelRelayCa") {
     if (koelRelayCa != null) certificate.set(koelRelayCa)
     outputDirectory.set(layout.buildDirectory.dir("generated/res/koelRelayCa"))
@@ -70,7 +73,11 @@ val diagnosticsLog = providers.gradleProperty("diagnosticsLog").orNull == "true"
 
 androidComponents {
     onVariants { variant ->
-        if (floatingBubble) {
+        val expectsCloud = variant.buildType == "debug" && cloudIntegration
+        if (expectsCloud) {
+            variant.sources.manifests.addStaticManifestFile("src/cloudIntegration/AndroidManifest.xml")
+        }
+        if (expectsCloud && floatingBubble) {
             variant.sources.manifests.addStaticManifestFile("src/floatingBubble/AndroidManifest.xml")
         }
         val apkDirectory = variant.artifacts.get(SingleArtifact.APK)
@@ -97,9 +104,14 @@ androidComponents {
                         val containsProvider = contains("AndroidManifest.xml", "dev.munia.android.DiagnosticsFileProvider")
                         val containsUi = contains("resources.arsc", "diagnostics_share")
                         val containsReplay = contains("resources.arsc", "diagnostics_onboarding_replay")
-                        val containsNativeSink = contains("lib/arm64-v8a/librelay_jni.so",
+                        val relayBridge = "lib/arm64-v8a/librelay_jni.so"
+                        check((zip.getEntry(relayBridge) != null) == expectsCloud) {
+                            "Unexpected Relay bridge in " + apk.name + " (expected=$expectsCloud)"
+                        }
+                        val containsNativeSink = contains(relayBridge,
                             "Java_dev_munia_android_DiagnosticsBridge_registerNativeLog")
-                        check(listOf(containsStore, containsProvider, containsUi, containsReplay, containsNativeSink).all { it == expectsDiagnostics }) {
+                        check(listOf(containsStore, containsProvider, containsUi, containsReplay).all { it == expectsDiagnostics } &&
+                            containsNativeSink == (expectsDiagnostics && expectsCloud)) {
                             "Unexpected diagnostics in " + apk.name +
                                 " (expected=$expectsDiagnostics code=$containsStore provider=$containsProvider ui=$containsUi replay=$containsReplay native=$containsNativeSink)"
                         }
@@ -110,7 +122,9 @@ androidComponents {
         }
     }
     onVariants(selector().withBuildType("debug")) { variant ->
-        variant.sources.res?.addGeneratedSourceDirectory(bundleKoelRelayCa, BundleKoelRelayCa::outputDirectory)
+        if (cloudIntegration) {
+            variant.sources.res?.addGeneratedSourceDirectory(bundleKoelRelayCa, BundleKoelRelayCa::outputDirectory)
+        }
         if (diagnosticsLog) variant.sources.manifests.addStaticManifestFile("src/diagnosticsLog/AndroidManifest.xml")
     }
 }
@@ -125,24 +139,31 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
-        buildConfigField("boolean", "FLOATING_BUBBLE", floatingBubble.toString())
+        buildConfigField("boolean", "CLOUD_INTEGRATION", "false")
+        buildConfigField("boolean", "FLOATING_BUBBLE", "false")
         buildConfigField("boolean", "DIAGNOSTICS_LOG", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The KoelRelay JNI bridge is built for 64-bit ARM phones and Apple Silicon emulators.
         ndk { abiFilters += "arm64-v8a" }
     }
 
-    if (providers.gradleProperty("isolatedCloudApp").isPresent) {
+    if (isolatedCloudApp) {
         buildTypes.getByName("debug") { applicationIdSuffix = ".clouddev" }
     }
 
-    val agentTestLogin = providers.gradleProperty("agentTestLogin").orNull == "true"
     buildTypes.getByName("debug") {
         buildConfigField("boolean", "DIAGNOSTICS_LOG", diagnosticsLog.toString())
-        buildConfigField("boolean", "AGENT_TEST_LOGIN", agentTestLogin.toString())
-        buildConfigField("String", "KOEL_API_URL", "\"$koelApiUrl\"")
-        buildConfigField("String", "KOEL_RELAY_URL", "\"$koelRelayUrl\"")
-        buildConfigField("boolean", "KOEL_RELAY_CA", (koelRelayCa != null).toString())
+        buildConfigField("boolean", "CLOUD_INTEGRATION", cloudIntegration.toString())
+        buildConfigField("boolean", "FLOATING_BUBBLE", (cloudIntegration && floatingBubble).toString())
+        if (cloudIntegration) {
+            val agentTestLogin = providers.gradleProperty("agentTestLogin").orNull == "true"
+            val koelApiUrl = koelOrigin("KOEL_API_URL", "https://api-dev.koelony.com", allowEmulatorHttp = true)
+            val koelRelayUrl = koelOrigin("KOEL_RELAY_URL", "https://relay-dev.koelony.com")
+            buildConfigField("boolean", "AGENT_TEST_LOGIN", agentTestLogin.toString())
+            buildConfigField("String", "KOEL_API_URL", "\"$koelApiUrl\"")
+            buildConfigField("String", "KOEL_RELAY_URL", "\"$koelRelayUrl\"")
+            buildConfigField("boolean", "KOEL_RELAY_CA", (koelRelayCa != null).toString())
+        }
     }
 
     buildFeatures { buildConfig = true }
@@ -152,7 +173,14 @@ android {
         val hooks = if (variant == "debug" && diagnosticsLog) "diagnosticsLog" else "standard"
         sourceSets[variant].java.srcDir("src/$hooks/java")
         if (hooks == "diagnosticsLog") sourceSets[variant].res.srcDir("src/$hooks/res")
-        sourceSets[variant].jniLibs.srcDir(layout.buildDirectory.dir("relay-jni/$variant"))
+        val integration = if (variant == "debug" && cloudIntegration) "cloudIntegration" else "cloudIntegrationOff"
+        sourceSets[variant].java.srcDir("src/$integration/java")
+    }
+    if (cloudIntegration) {
+        sourceSets["debug"].res.srcDir("src/cloudIntegration/res")
+        sourceSets["debug"].jniLibs.srcDir(layout.buildDirectory.dir("relay-jni/debug"))
+        sourceSets["testDebug"].java.srcDir("src/testDebugCloudIntegration/java")
+        sourceSets["androidTest"].java.srcDir("src/androidTestCloudIntegration/java")
     }
 
     if (diagnosticsLog) sourceSets["testDebug"].java.srcDir("src/testDiagnosticsLog/java")
@@ -168,27 +196,23 @@ android {
     }
 }
 
-for (variant in listOf("debug", "release")) {
-val suffix=variant.replaceFirstChar { it.uppercase() }
-val nativeTask = tasks.register<Exec>("buildRelayJni$suffix") {
-    description = "Builds the KoelRelay JNI bridge (native/) for arm64-v8a with Cargo and the NDK."
-    val native = rootProject.file("native")
-    val output = layout.buildDirectory.dir("relay-jni/$variant")
-    inputs.dir(native.resolve("src"))
-    inputs.files(
-        native.resolve("Cargo.toml"), native.resolve("Cargo.lock"),
-        native.resolve("build.sh"), native.resolve(".cargo/config.toml"),
-    )
-    outputs.dir(output)
-    environment("MUNIA_CLOUD_DEBUG", if (variant == "debug") "1" else "0")
-    val nativeDiagnostics = variant == "debug" && diagnosticsLog
-    inputs.property("diagnosticsLog", nativeDiagnostics)
-    environment("MUNIA_DIAGNOSTICS_LOG", if (nativeDiagnostics) "1" else "0")
-    environment("ANDROID_HOME", android.sdkDirectory.absolutePath)
-    commandLine(native.resolve("build.sh").absolutePath, output.get().asFile.absolutePath)
-}
-
-tasks.matching { it.name == "pre${suffix}Build" }.configureEach { dependsOn(nativeTask) }
+if (cloudIntegration) {
+    val buildRelayJniDebug = tasks.register<Exec>("buildRelayJniDebug") {
+        description = "Builds the KoelRelay JNI bridge (native/) for arm64-v8a with Cargo and the NDK."
+        val native = rootProject.file("native")
+        val output = layout.buildDirectory.dir("relay-jni/debug")
+        inputs.dir(native.resolve("src"))
+        inputs.files(
+            native.resolve("Cargo.toml"), native.resolve("Cargo.lock"),
+            native.resolve("build.sh"), native.resolve(".cargo/config.toml"),
+        )
+        outputs.dir(output)
+        inputs.property("diagnosticsLog", diagnosticsLog)
+        environment("MUNIA_DIAGNOSTICS_LOG", if (diagnosticsLog) "1" else "0")
+        environment("ANDROID_HOME", android.sdkDirectory.absolutePath)
+        commandLine(native.resolve("build.sh").absolutePath, output.get().asFile.absolutePath)
+    }
+    tasks.matching { it.name == "preDebugBuild" }.configureEach { dependsOn(buildRelayJniDebug) }
 }
 
 kotlin {
@@ -196,11 +220,13 @@ kotlin {
 }
 
 dependencies {
+    if (cloudIntegration) {
+        debugImplementation("androidx.credentials:credentials:1.5.0")
+        debugImplementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+        debugImplementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+        debugImplementation("com.squareup.okhttp3:okhttp:4.12.1")
+    }
     implementation("androidx.dynamicanimation:dynamicanimation:1.1.0")
-    debugImplementation("androidx.credentials:credentials:1.5.0")
-    debugImplementation("androidx.credentials:credentials-play-services-auth:1.5.0")
-    debugImplementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
-    debugImplementation("com.squareup.okhttp3:okhttp:4.12.1")
     implementation("org.bouncycastle:bcprov-jdk18on:1.83")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("com.google.zxing:core:3.5.4")

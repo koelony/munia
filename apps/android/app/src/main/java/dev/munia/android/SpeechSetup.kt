@@ -16,11 +16,14 @@ internal class SpeechSetup(private val context: Context) {
     private val prefs = context.getSharedPreferences("speech_setup", Context.MODE_PRIVATE)
 
     val localRelay: RelayDevice?
-        get() = prefs.getString("relay", null)?.let { runCatching { RelayDevice.parse(it) }.getOrNull() }
+        get() = if (BuildConfig.CLOUD_INTEGRATION) {
+            prefs.getString("relay", null)?.let { runCatching { RelayDevice.parse(it) }.getOrNull() }
+        } else null
 
     var relay: RelayDevice?
         get() = selectedAccountRelay(context) ?: localRelay
         set(value) {
+            if (!BuildConfig.CLOUD_INTEGRATION) return
             prefs.edit().putString("relay", value?.toJson()).remove("relay_check").apply()
             if (value != null) accountPreferences(context).edit().putBoolean("use-account-host", false).apply()
         }
