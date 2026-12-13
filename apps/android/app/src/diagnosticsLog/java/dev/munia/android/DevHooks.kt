@@ -16,7 +16,10 @@ import java.util.concurrent.atomic.AtomicInteger
 internal fun initializeDevHooks(context: Context) {
     val version = BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")"
     Diagnostics.initialize(context.applicationContext, version)
-    if (RelayNative.available) runCatching { DiagnosticsBridge.registerNativeLog() }
+}
+
+internal fun initializeNativeLog() {
+    runCatching { DiagnosticsBridge.registerNativeLog() }
 }
 
 internal fun captureDevLog(message: String) {

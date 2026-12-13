@@ -345,9 +345,13 @@ internal fun <T> openAccountHost(
             val failure = RelayFailure.of(e)
             if (validateSelection != null && failure == RelayFailure.NOT_APPROVED && !checkedSelection) {
                 checkedSelection = true
+                // The host can refresh its allowlist while we recheck the selection.
+                // Keep the minimum interval from denial without delaying a slow check twice.
+                val retryAt = now() + 1_500L
                 validateSelection(ACCOUNT_GATE_BUDGET_MS)
-                admissionDeadline = now() + 12_000L
-                wait(1_500)
+                val checkedAt = now()
+                admissionDeadline = checkedAt + 12_000L
+                if (checkedAt < retryAt) wait(retryAt - checkedAt)
                 continue
             }
             if (!retry || !failure.hostMayReturn || now() + delay >= deadline) throw e
