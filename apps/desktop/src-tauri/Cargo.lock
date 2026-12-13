@@ -3020,6 +3020,7 @@ dependencies = [
  "fs4",
  "futures-util",
  "http",
+ "icu_properties",
  "keyring",
  "libc",
  "libloading 0.8.9",

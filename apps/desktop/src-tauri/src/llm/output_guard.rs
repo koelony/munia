@@ -95,44 +95,43 @@ fn formalized_cantonese(spoken: &str, written: &str) -> bool {
     })
 }
 
-/// English words can touch Han characters on either side. Ignore fillers and
+/// Latin words can touch other scripts on either side. Ignore fillers and
 /// spoken digits which may legitimately disappear during cleanup.
-fn english_words(text: &str) -> impl Iterator<Item = &str> {
-    text.split(|c: char| !c.is_ascii_alphabetic())
-        .filter(|word| {
-            word.len() > 1
-                && !super::hesitations::is_latin_sound(word)
-                && !matches!(
-                    *word,
-                    "err"
-                        | "zero"
-                        | "one"
-                        | "two"
-                        | "three"
-                        | "four"
-                        | "five"
-                        | "six"
-                        | "seven"
-                        | "eight"
-                        | "nine"
-                        | "ten"
-                        | "point"
-                )
-        })
+fn latin_words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c| !super::scripts::latin(c)).filter(|word| {
+        word.chars().nth(1).is_some()
+            && !super::hesitations::is_latin_sound(word)
+            && !matches!(
+                *word,
+                "err"
+                    | "zero"
+                    | "one"
+                    | "two"
+                    | "three"
+                    | "four"
+                    | "five"
+                    | "six"
+                    | "seven"
+                    | "eight"
+                    | "nine"
+                    | "ten"
+                    | "point"
+            )
+    })
 }
 
 fn changed_mixed_language(spoken: &str, written: &str) -> bool {
     use crate::stt::chinese_script::is_han;
-    if !spoken.chars().any(is_han) || spoken.chars().any(|c| is_cjk(c) && !is_han(c)) {
-        return false;
-    }
-    if formalized_cantonese(spoken, written) {
+    if spoken.chars().any(is_han)
+        && !spoken.chars().any(|c| is_cjk(c) && !is_han(c))
+        && formalized_cantonese(spoken, written)
+    {
         return true;
     }
     let spoken = spoken.to_ascii_lowercase();
     let written = written.to_ascii_lowercase();
-    let mut after = english_words(&written);
-    let first = english_words(&spoken).next();
+    let mut after = latin_words(&written);
+    let first = latin_words(&spoken).next();
     let corrected = || {
         ["唔係", "不對", "不对", "i mean"]
             .iter()
@@ -144,17 +143,17 @@ fn changed_mixed_language(spoken: &str, written: &str) -> bool {
         (Some(_), None) => {
             // Even a deleted opening can reverse the meaning ("no", "sorry").
             // Allow an explicitly abandoned alternative and a change to initials.
-            !written.chars().any(|c| c.is_ascii_alphabetic()) && !corrected()
+            !written.chars().any(super::scripts::latin) && !corrected()
         }
         (Some(first), Some(next)) => {
             // A translated opening can leave both scripts in the rest of the text.
             let leading = |text: &str| text.chars().find(|c| c.is_alphabetic());
             match (leading(&spoken), leading(&written)) {
-                (Some(a), Some(b)) if a.is_ascii_alphabetic() && is_han(b) => {
+                (Some(a), Some(b)) if super::scripts::latin(a) && !super::scripts::latin(b) => {
                     first != next && !corrected()
                 }
-                (Some(a), Some(b)) if is_han(a) && b.is_ascii_alphabetic() => {
-                    !written.contains(a) && !english_words(&spoken).any(|v| v == next)
+                (Some(a), Some(b)) if !super::scripts::latin(a) && super::scripts::latin(b) => {
+                    !written.contains(a) && !latin_words(&spoken).any(|v| v == next)
                 }
                 _ => false,
             }
@@ -171,8 +170,16 @@ pub fn changed_language(transcript: &str, output: &str) -> bool {
     if cjk_in != cjk_out {
         return output.chars().any(char::is_alphabetic);
     }
-    if cjk_in {
-        return changed_mixed_language(transcript, output);
+    if super::scripts::replaced(transcript, output) {
+        return true;
+    }
+    if cjk_in || super::scripts::has_non_latin(transcript) {
+        if changed_mixed_language(transcript, output) {
+            return true;
+        }
+        if cjk_in {
+            return false;
+        }
     }
     let spoken = words(transcript);
     if spoken.len() < MIN_WORDS_TO_COMPARE {
@@ -443,6 +450,13 @@ mod tests {
         for (spoken, written) in [
             ("我哋聽日去食飯", "我們明天去吃飯"),
             ("no 我哋仲未收到", "我哋仲未收到"),
+            ("今日は何時に会いますか", "今天几点见面"),
+            ("これは test です", "これはテストです"),
+            ("please 明日も check して", "明日も check して"),
+            ("오늘은 check 해 주세요", "오늘은 확인해 주세요"),
+            ("내일 회의", "明天開會"),
+            ("До завтра", "See you"),
+            ("привет please check", "please check"),
             ("我哋今晚去睇戲", "我哋今晚去看電影"),
             ("聽日再講嗰啲問題", "聽日再講那些問題"),
             (
@@ -498,7 +512,12 @@ mod tests {
             ("我哋唔係去 cafe", "我哋唔係去 cafe"),
             ("我哋要check呢份PDF", "我哋要 check 呢份 PDF"),
             ("佢哋聽日開會", "佢哋听日开会"),
-            ("これは test です", "これはテストです"),
+            ("これは test です", "これは test です。"),
+            ("これはサンプルです", "これはさんぷるです。"),
+            ("日本語のテスト", "にほんごのテスト"),
+            ("오늘은 check 해 주세요", "오늘은 check 해 주세요."),
+            ("um お願いします", "お願いします"),
+            ("три четыре", "3 4"),
             ("我們明天去吃飯", "我们明天去吃饭"),
             ("", ""),
         ] {

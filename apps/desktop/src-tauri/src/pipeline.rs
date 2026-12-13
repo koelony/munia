@@ -764,16 +764,16 @@ fn streaming_insert_strategy_for_config(
 }
 
 /// Once direct insertion has typed a prefix the final guard cannot take it back.
-/// Han text needs the dialect and code-switch checks. English in a Cantonese
-/// setup can also be sent to the Cantonese preset by a wrong speech tag.
+/// Mixed-language setups and non-Latin scripts need a complete candidate
+/// before we can check that polish preserved every part of the dictation.
 fn needs_language_check_before_insert(config: &storage::AppConfig, transcript: &str) -> bool {
-    use crate::stt::chinese_script::{is_han, ChineseScript};
-    transcript.chars().any(is_han)
-        || config
-            .your_languages
-            .iter()
-            .flatten()
-            .any(|code| ChineseScript::for_language(code) == Some(ChineseScript::HongKong))
+    llm::scripts::has_non_latin(transcript)
+        || config.your_languages.as_ref().is_some_and(|codes| {
+            codes.len() > 1
+                || codes
+                    .iter()
+                    .any(|code| llm::scripts::conflicts_with_note(code, transcript))
+        })
 }
 
 fn streaming_insert_strategy_for_runtime(
@@ -4375,13 +4375,21 @@ mod tests {
     }
 
     #[test]
-    fn direct_insertion_waits_for_han_and_english_with_a_cantonese_profile() {
+    fn direct_insertion_waits_for_non_latin_and_multilingual_dictation() {
         let mut config = storage::AppConfig::default();
         assert!(!needs_language_check_before_insert(
             &config,
             "check the draft"
         ));
-        assert!(needs_language_check_before_insert(&config, "check 份稿"));
+        for text in ["check 份稿", "チェックして", "오늘 봐요", "Добрый день"]
+        {
+            assert!(needs_language_check_before_insert(&config, text));
+        }
+        config.your_languages = Some(vec!["en".into(), "ja".into()]);
+        assert!(needs_language_check_before_insert(
+            &config,
+            "check the draft"
+        ));
         config.your_languages = Some(vec!["en".into(), "zh-Hant-HK".into()]);
         assert!(needs_language_check_before_insert(
             &config,

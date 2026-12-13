@@ -158,16 +158,11 @@ pub fn default_detect_codes(code: &str) -> Vec<String> {
 }
 
 impl LanguageProfile {
-    /// The HK recognizer can tag an entirely English transcript as Cantonese.
-    /// Do not tell polish that Latin text is Cantonese, or show it translation
-    /// examples. No need to guess which Latin-script language the speaker used.
-    /// Explicit edits and user hints still win. Ask and Translate use their own paths.
+    /// A recognizer may tag a transcript with a language it was trained on,
+    /// even when the text uses another script. Explicit edits and hints win.
     pub fn dictation_notes(&self, transcript: &str) -> Option<&str> {
-        use crate::stt::chinese_script::{is_han, ChineseScript};
         if self.source != InstructionsSource::Edited
-            && ChineseScript::for_language(&self.code) == Some(ChineseScript::HongKong)
-            && transcript.chars().any(|c| c.is_ascii_alphabetic())
-            && !transcript.chars().any(is_han)
+            && super::scripts::conflicts_with_note(&self.code, transcript)
             && count_hints(&self.hints, transcript) == 0
         {
             return None;
