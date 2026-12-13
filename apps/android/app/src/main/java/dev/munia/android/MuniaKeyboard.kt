@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Paint
 import android.inputmethodservice.InputMethodService
 import android.os.Bundle
 import android.os.Handler
@@ -12,6 +13,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.text.InputType
 import android.view.ContextThemeWrapper
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
@@ -176,6 +178,7 @@ class MuniaKeyboard : InputMethodService() {
             } else null
             panel = voice
             addView(context.row().apply {
+                isBaselineAligned = false
                 // Long-press the wordmark for Android's keyboard picker; the navigation bar's
                 // keyboard switcher remains the usual way to change keyboards.
                 addView(context.row().apply {
@@ -193,6 +196,15 @@ class MuniaKeyboard : InputMethodService() {
                         true
                     }
                 })
+                addView(context.label(getString(R.string.keyboard_settings_link), 13f, colors.slate).apply {
+                    paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
+                    gravity = Gravity.CENTER
+                    minimumWidth = context.dp(MIN_TOUCH_DP)
+                    minimumHeight = context.dp(MIN_TOUCH_DP)
+                    contentDescription = getString(R.string.keyboard_settings_link_description)
+                    isFocusable = true
+                    setOnClickListener { openSpeechSetup() }
+                }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(8) })
                 addView(FrameLayout(context).apply {
                     voice?.let { addView(it.target, FrameLayout.LayoutParams(-1, -2)) }
                 }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.dp(4) })
