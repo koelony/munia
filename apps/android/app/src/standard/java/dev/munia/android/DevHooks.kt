@@ -13,3 +13,6 @@ internal inline fun captureDevLog(message: String) = Unit
 
 @Suppress("NOTHING_TO_INLINE", "UNUSED_PARAMETER")
 internal inline fun addDevSettings(activity: Activity, page: LinearLayout, replayOnboarding: () -> Unit) = Unit
+
+@Suppress("NOTHING_TO_INLINE")
+internal inline fun initializeNativeLog() = Unit
