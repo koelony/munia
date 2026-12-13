@@ -291,7 +291,10 @@ impl RelayClient {
     }
 
     pub(crate) async fn clear_account_route(&self) -> Result<()> {
-        close_cloud_route(&mut *CLOUD_ROUTE.lock().await).await;
+        let mut route = CLOUD_ROUTE.lock().await;
+        close_cloud_route(&mut route).await;
+        *CLOUD_BACKOFF.lock().unwrap_or_else(|e| e.into_inner()) = OfflineBackoff::default();
+        drop(route);
         let mut settings = self.state.lock().await;
         settings.pending_host_id = None;
         settings.pending_pairing_id = None;
@@ -314,7 +317,9 @@ impl RelayClient {
     /// (and pairing state on sign-out) because one Koel Cloud session binds one EndpointId.
     pub(crate) async fn on_host_account_change(&self, signed_out: bool) -> Result<()> {
         if signed_out {
-            close_cloud_route(&mut *CLOUD_ROUTE.lock().await).await;
+            let mut route = CLOUD_ROUTE.lock().await;
+            close_cloud_route(&mut route).await;
+            *CLOUD_BACKOFF.lock().unwrap_or_else(|e| e.into_inner()) = OfflineBackoff::default();
         }
         let mut settings = self.state.lock().await;
         let mut changed = false;
@@ -344,6 +349,7 @@ impl RelayClient {
 pub fn init(app: &tauri::AppHandle, data_dir: PathBuf) {
     set_data_dir(data_dir.clone());
     app.manage(RelayClient::new(data_dir));
+    start_keepalive(app.clone());
 }
 
 pub fn parse_endpoint_id(value: &str) -> Result<EndpointId> {
@@ -411,10 +417,10 @@ fn map_relay_error(error: RelayError, relay_url: Option<&str>) -> anyhow::Error 
         RelayError::Busy => {
             anyhow::Error::new(error).context("The host is busy with another session")
         }
-        RelayError::Timeout => match relay_url {
-            Some(url) => anyhow!("Could not reach the paired host via {url} (timed out)"),
-            None => anyhow!("Could not reach the paired host (timed out)"),
-        },
+        RelayError::Timeout => anyhow::Error::new(error).context(match relay_url {
+            Some(url) => format!("Could not reach the paired host via {url} (timed out)"),
+            None => "Could not reach the paired host (timed out)".into(),
+        }),
         RelayError::TooLarge => anyhow!("Audio chunk exceeded the 1 MiB relay limit"),
         RelayError::HandlerFailed => anyhow!("The paired host could not process the request"),
         other => anyhow!(other),
@@ -869,7 +875,7 @@ pub async fn transcribe_pcm_for_preset(
     };
     let settings = ClientSettings::load(&dir.join(CLIENT_SETTINGS_FILE)).unwrap_or_default();
     let started = Instant::now();
-    let mut lease = lease_route(&dir, host_id, relay_url, &settings, false).await?;
+    let mut lease = lease_route(&dir, host_id, relay_url, &settings, DialMode::Interactive).await?;
     let path = lease.route().2;
     let result = transcribe_pcm_on_session(&mut lease.route().1, pcm, probe).await;
     lease.finish().await;
@@ -902,7 +908,14 @@ pub async fn test_preset_connection(preset: &SpeechPreset) -> Result<TestConnect
     let host_id = parse_endpoint_id(&preset.model)?;
     let dir = data_dir()?;
     let settings = ClientSettings::load(&dir.join(CLIENT_SETTINGS_FILE)).unwrap_or_default();
-    let mut lease = lease_route(&dir, host_id, &preset.base_url, &settings, false).await?;
+    let mut lease = lease_route(
+        &dir,
+        host_id,
+        &preset.base_url,
+        &settings,
+        DialMode::Interactive,
+    )
+    .await?;
     let path = lease.route().2;
     let result = probe_session(&mut lease.route().1, host_id, path).await;
     lease.finish().await;
@@ -916,7 +929,28 @@ async fn connect_saved_preset(
     url: &str,
     settings: &ClientSettings,
 ) -> Result<RoutedSession> {
-    connect_saved_preset_with_policy(dir, host, url, settings, false).await
+    let rpc = if url == LOCAL_RELAY {
+        None
+    } else {
+        ensure!(
+            settings.approved_host_id == Some(host),
+            "Sign in and select this host again"
+        );
+        let origin = settings
+            .api_origin
+            .as_deref()
+            .ok_or(crate::relay_account_http::SessionExpired)?;
+        Some(AccountRpcClient::from_vault(origin).await?)
+    };
+    connect_saved_preset_with_policy(
+        dir,
+        host,
+        url,
+        settings,
+        DialMode::Interactive,
+        rpc.as_ref(),
+    )
+    .await
 }
 
 async fn connect_saved_preset_with_policy(
@@ -924,7 +958,8 @@ async fn connect_saved_preset_with_policy(
     host: EndpointId,
     url: &str,
     settings: &ClientSettings,
-    selecting: bool,
+    mode: DialMode,
+    rpc: Option<&AccountRpcClient>,
 ) -> Result<RoutedSession> {
     if url == LOCAL_RELAY {
         return connect_manual(dir, host, settings).await;
@@ -940,11 +975,6 @@ async fn connect_saved_preset_with_policy(
         url.trim()
     };
     let key = account_key(dir)?;
-    let origin = settings
-        .api_origin
-        .as_deref()
-        .ok_or(crate::relay_account_http::SessionExpired)?;
-    let rpc = AccountRpcClient::from_vault(origin).await?;
     let open = || {
         connect_session(
             dir,
@@ -956,15 +986,18 @@ async fn connect_saved_preset_with_policy(
         )
     };
     let first = open().await;
-    if !first.as_ref().is_err_and(admission_refused) {
+    let Some(rpc) = rpc
+        .filter(|_| mode != DialMode::Background && first.as_ref().is_err_and(admission_refused))
+    else {
         return first;
-    }
+    };
     let saved = ClientSettings::load(&dir.join(CLIENT_SETTINGS_FILE))?;
     ensure!(
-        saved.approved_host_id == Some(host) && saved.api_origin.as_deref() == Some(origin),
+        saved.approved_host_id == Some(host)
+            && saved.api_origin.as_deref() == Some(rpc.origin.as_str()),
         "The selected host changed"
     );
-    wait_for_host_refresh(&rpc, host, selecting).await?;
+    wait_for_host_refresh(rpc, host, mode == DialMode::Selecting).await?;
     open().await
 }
 
@@ -985,17 +1018,126 @@ async fn wait_for_host_refresh(
     Ok(())
 }
 
-struct CloudRoute {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DialMode {
+    Background,
+    Interactive,
+    Selecting,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct CloudTarget {
     directory: PathBuf,
     host: EndpointId,
     origin: String,
     url: String,
+}
+
+#[derive(Default)]
+struct OfflineBackoff {
+    target: Option<CloudTarget>,
+    failures: usize,
+    next: Option<tokio::time::Instant>,
+}
+
+impl OfflineBackoff {
+    fn wait(
+        &mut self,
+        target: &CloudTarget,
+        now: tokio::time::Instant,
+        mode: DialMode,
+    ) -> Option<Duration> {
+        if self.target.as_ref() != Some(target) {
+            *self = Self {
+                target: Some(target.clone()),
+                ..Self::default()
+            };
+        }
+        if mode != DialMode::Background {
+            return None;
+        }
+        self.next
+            .and_then(|next| next.checked_duration_since(now))
+            .filter(|wait| !wait.is_zero())
+    }
+
+    fn failed(&mut self, now: tokio::time::Instant) -> Duration {
+        const RETRY_SECS: [u64; 5] = [60, 120, 240, 480, 900];
+        let wait = Duration::from_secs(RETRY_SECS[self.failures]);
+        self.failures = (self.failures + 1).min(RETRY_SECS.len() - 1);
+        self.next = Some(now + wait);
+        wait
+    }
+}
+
+#[derive(Debug)]
+struct HostOffline(Duration);
+
+impl std::fmt::Display for HostOffline {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Host device offline")
+    }
+}
+
+impl std::error::Error for HostOffline {}
+
+static CLOUD_BACKOFF: std::sync::Mutex<OfflineBackoff> = std::sync::Mutex::new(OfflineBackoff {
+    target: None,
+    failures: 0,
+    next: None,
+});
+
+fn host_unreachable(error: &anyhow::Error) -> bool {
+    matches!(
+        error.downcast_ref::<RelayError>(),
+        Some(RelayError::Timeout | RelayError::Transport(_) | RelayError::SessionClosed)
+    )
+}
+
+#[cfg(test)]
+mod offline_backoff_tests {
+    use super::*;
+
+    #[test]
+    fn an_offline_host_backs_off_while_interactive_dials_and_target_changes_bypass_it() {
+        let host = CloudTarget {
+            directory: "fixture".into(),
+            host: SecretKey::generate().public(),
+            origin: "https://account.example.test".into(),
+            url: "https://relay.example.test".into(),
+        };
+        let mut backoff = OfflineBackoff::default();
+        let start = tokio::time::Instant::now();
+        let mut dials = Vec::new();
+        for seconds in (0..3600).step_by(5) {
+            let now = start + Duration::from_secs(seconds);
+            if backoff.wait(&host, now, DialMode::Background).is_none() {
+                dials.push(seconds);
+                backoff.failed(now);
+            }
+        }
+        assert_eq!(dials, [0, 60, 180, 420, 900, 1800, 2700]);
+        let now = start + Duration::from_secs(2900);
+        assert_eq!(
+            backoff.wait(&host, now, DialMode::Background),
+            Some(Duration::from_secs(700))
+        );
+        assert_eq!(backoff.wait(&host, now, DialMode::Interactive), None);
+        let second = CloudTarget {
+            host: SecretKey::generate().public(),
+            ..host
+        };
+        assert_eq!(backoff.wait(&second, now, DialMode::Background), None);
+    }
+}
+
+struct CloudRoute {
+    target: CloudTarget,
     token: String,
     route: RoutedSession,
 }
 
 static CLOUD_ROUTE: tokio::sync::Mutex<Option<CloudRoute>> = tokio::sync::Mutex::const_new(None);
-static KEEPALIVE_TASK: std::sync::Once = std::sync::Once::new();
 const KEEPALIVE: &[u8] = br#"{"v":1,"kind":"keepalive"}"#;
 
 async fn close_cloud_route(slot: &mut Option<CloudRoute>) {
@@ -1005,32 +1147,28 @@ async fn close_cloud_route(slot: &mut Option<CloudRoute>) {
     }
 }
 
-fn start_keepalive() {
-    KEEPALIVE_TASK.call_once(|| {
-        tauri::async_runtime::spawn(async {
-            loop {
-                tokio::time::sleep(Duration::from_secs(180)).await;
-                let mut slot = CLOUD_ROUTE.lock().await;
-                if let Some(route) = slot.as_mut() {
-                    if !route.route.1.is_open()
-                        || crate::relay_account_http::check_session(&route.origin, &route.token)
-                            .is_err()
-                    {
-                        close_cloud_route(&mut slot).await;
-                    } else {
-                        // Older hosts return HandlerFailed for this frame without closing the stream.
-                        let reply = tokio::time::timeout(
-                            Duration::from_secs(5),
-                            route.route.1.request(KEEPALIVE),
-                        )
+fn start_keepalive(app: tauri::AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(180)).await;
+            let mut slot = CLOUD_ROUTE.lock().await;
+            let Some(route) = slot.as_mut() else { continue };
+            let live = route.route.1.is_open()
+                && crate::relay_account_http::check_session(&route.target.origin, &route.token)
+                    .is_ok();
+            if live {
+                // Older hosts return HandlerFailed for this frame without closing the stream.
+                let reply =
+                    tokio::time::timeout(Duration::from_secs(5), route.route.1.request(KEEPALIVE))
                         .await;
-                        if !matches!(reply, Ok(Ok(_) | Err(RelayError::HandlerFailed))) {
-                            close_cloud_route(&mut slot).await;
-                        }
-                    }
+                if matches!(reply, Ok(Ok(_) | Err(RelayError::HandlerFailed))) {
+                    continue;
                 }
             }
-        });
+            close_cloud_route(&mut slot).await;
+            drop(slot);
+            let _ = app.emit("relay-model-health-changed", ());
+        }
     });
 }
 
@@ -1058,7 +1196,7 @@ async fn lease_route(
     host: EndpointId,
     url: &str,
     settings: &ClientSettings,
-    selecting: bool,
+    mode: DialMode,
 ) -> Result<RouteLease> {
     if url == LOCAL_RELAY {
         return Ok(RouteLease::Local(
@@ -1073,29 +1211,47 @@ async fn lease_route(
         .api_origin
         .as_deref()
         .ok_or(crate::relay_account_http::SessionExpired)?;
+    let target = CloudTarget {
+        directory: dir.into(),
+        host,
+        origin: origin.into(),
+        url: url.into(),
+    };
     let mut slot = CLOUD_ROUTE.lock().await;
     if slot.as_ref().is_some_and(|cached| {
-        cached.directory == dir
-            && cached.host == host
-            && cached.origin == origin
-            && cached.url == url
+        cached.target == target
             && cached.route.1.is_open()
             && crate::relay_account_http::check_session(origin, &cached.token).is_ok()
     }) {
         return Ok(RouteLease::Cloud(slot));
     }
+    if let Some(wait) = CLOUD_BACKOFF
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .wait(&target, tokio::time::Instant::now(), mode)
+    {
+        return Err(HostOffline(wait).into());
+    }
     close_cloud_route(&mut slot).await;
     let rpc = AccountRpcClient::from_vault(origin).await?;
-    let route = connect_saved_preset_with_policy(dir, host, url, settings, selecting).await?;
+    let route =
+        match connect_saved_preset_with_policy(dir, host, url, settings, mode, Some(&rpc)).await {
+            Ok(route) => route,
+            Err(error) if host_unreachable(&error) => {
+                let wait = CLOUD_BACKOFF
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .failed(tokio::time::Instant::now());
+                return Err(HostOffline(wait).into());
+            }
+            Err(error) => return Err(error),
+        };
+    *CLOUD_BACKOFF.lock().unwrap_or_else(|e| e.into_inner()) = OfflineBackoff::default();
     *slot = Some(CloudRoute {
-        directory: dir.into(),
-        host,
-        origin: origin.into(),
-        url: url.into(),
+        target,
         token: rpc.token,
         route,
     });
-    start_keepalive();
     Ok(RouteLease::Cloud(slot))
 }
 
@@ -1108,21 +1264,28 @@ async fn model_request<T: serde::de::DeserializeOwned>(
     preset: &SpeechPreset,
     payload: Value,
     timeout: Duration,
-) -> Result<T, String> {
-    let dir = data_dir().map_err(|_| MODEL_UNAVAILABLE)?;
-    let host_id = parse_endpoint_id(&preset.model).map_err(|_| MODEL_UNAVAILABLE)?;
-    let settings =
-        ClientSettings::load(&dir.join(CLIENT_SETTINGS_FILE)).map_err(|_| MODEL_UNAVAILABLE)?;
-    let payload = serde_json::to_vec(&payload).map_err(|_| MODEL_UNAVAILABLE)?;
+    mode: DialMode,
+) -> Result<T> {
+    let dir = data_dir().map_err(|_| anyhow!(MODEL_UNAVAILABLE))?;
+    let host_id = parse_endpoint_id(&preset.model).map_err(|_| anyhow!(MODEL_UNAVAILABLE))?;
+    let settings = ClientSettings::load(&dir.join(CLIENT_SETTINGS_FILE))
+        .map_err(|_| anyhow!(MODEL_UNAVAILABLE))?;
+    let payload = serde_json::to_vec(&payload).map_err(|_| anyhow!(MODEL_UNAVAILABLE))?;
     if payload.len() > relay_models::JSON_BYTES {
-        return Err("The request is too large for a paired device.".into());
+        return Err(anyhow!("The request is too large for a paired device."));
     }
-    let mut lease = lease_route(&dir, host_id, &preset.base_url, &settings, false)
+    let mut lease = lease_route(&dir, host_id, &preset.base_url, &settings, mode)
         .await
-        .map_err(|_| MODEL_UNAVAILABLE)?;
+        .map_err(|error| {
+            if error.is::<HostOffline>() {
+                error
+            } else {
+                anyhow!(MODEL_UNAVAILABLE)
+            }
+        })?;
     let response = tokio::time::timeout(timeout, lease.route().1.request(&payload)).await;
     lease.finish().await;
-    decode_model_reply(response)
+    decode_model_reply(response).map_err(|error| anyhow!(error))
 }
 
 pub(crate) fn decode_model_reply<T: serde::de::DeserializeOwned>(
@@ -1160,8 +1323,10 @@ pub(crate) async fn chat_for_preset(
         preset,
         json!({ "v": 1, "kind": "chat", "messages": messages }),
         relay_models::CHAT_TIMEOUT + Duration::from_secs(3),
+        DialMode::Interactive,
     )
-    .await?;
+    .await
+    .map_err(|error| error.to_string())?;
     if reply.text.trim().is_empty() || reply.text.len() > relay_models::TEXT_BYTES {
         return Err(MODEL_UNAVAILABLE.into());
     }
@@ -1203,7 +1368,8 @@ pub(crate) async fn search_for_preset(
         preset,
         json!({ "v": 1, "kind": "search", "query": query, "focus": relay_models::Focus::from(focus), "language": language }),
         relay_models::SEARCH_TIMEOUT + Duration::from_secs(3),
-    ).await?;
+        DialMode::Interactive,
+    ).await.map_err(|error| error.to_string())?;
     let results = reply
         .results
         .into_iter()
@@ -1226,11 +1392,14 @@ pub(crate) struct CapabilitiesView {
     #[serde(flatten)]
     models: Capabilities,
     legacy: bool,
+    #[serde(rename = "retryAfterSeconds", skip_serializing_if = "Option::is_none")]
+    retry_after_seconds: Option<u64>,
 }
 
 #[tauri::command]
 pub(crate) async fn relay_client_capabilities(
     config: tauri::State<'_, ConfigManager>,
+    retry: Option<bool>,
 ) -> Result<CapabilitiesView, String> {
     let cfg = config.load().await.map_err(|_| MODEL_UNAVAILABLE)?;
     let preset = cfg.active_speech_preset();
@@ -1242,20 +1411,40 @@ pub(crate) async fn relay_client_capabilities(
         preset,
         json!({ "v": 1, "kind": "capabilities" }),
         CAPABILITIES_TIMEOUT,
+        if retry.unwrap_or(false) {
+            DialMode::Interactive
+        } else {
+            DialMode::Background
+        },
     )
     .await
     {
-        Err(error) if error == UPDATE_HOST => Ok(CapabilitiesView {
+        Err(error) if error.is::<HostOffline>() => {
+            let wait = error
+                .downcast_ref::<HostOffline>()
+                .expect("offline backoff")
+                .0;
+            Ok(CapabilitiesView {
+                models: Capabilities::default(),
+                legacy: false,
+                retry_after_seconds: Some(wait.as_secs() + u64::from(wait.subsec_nanos() != 0)),
+            })
+        }
+        Err(error) if error.to_string() == UPDATE_HOST => Ok(CapabilitiesView {
             models: Capabilities {
                 speech: Some("Speech".into()),
                 ..Capabilities::default()
             },
             legacy: true,
+            retry_after_seconds: None,
         }),
-        result => result.map(|models| CapabilitiesView {
-            models,
-            legacy: false,
-        }),
+        result => result
+            .map(|models| CapabilitiesView {
+                models,
+                legacy: false,
+                retry_after_seconds: None,
+            })
+            .map_err(|error| error.to_string()),
     }
 }
 
@@ -1670,7 +1859,11 @@ pub async fn relay_client_test_connection(
         host_id,
         &relay_url,
         &settings,
-        !observe.unwrap_or(false),
+        if observe.unwrap_or(false) {
+            DialMode::Background
+        } else {
+            DialMode::Selecting
+        },
     )
     .await
     .map_err(|e| e.to_string())?;

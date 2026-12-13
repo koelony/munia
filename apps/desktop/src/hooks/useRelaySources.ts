@@ -66,6 +66,12 @@ export function useRelayHostStatus() {
   return status
 }
 
+const remoteModelRetries = new EventTarget()
+
+export function retryRemoteModels() {
+  remoteModelRetries.dispatchEvent(new Event('retry'))
+}
+
 export function useRefreshRemoteModels() {
   const active = useAppStore((s) => activeSpeechPreset(s.savedConfig ?? s.config))
   const relayDev = useAppStore((s) => cloudIntegrationEnabled() && s.platformCapabilities?.relayDev)
@@ -78,19 +84,53 @@ export function useRefreshRemoteModels() {
     if (!key || !relayDev || (cloud && warning)) return
     const requestKey = key
     let active = true
-    async function load() {
+    let pending = false
+    let retryQueued = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    async function load(retry = false) {
+      if (pending) {
+        retryQueued ||= retry
+        return
+      }
+      pending = true
+      clearTimeout(timer)
       try {
-        const models = await invoke<RelayCapabilities>('relay_client_capabilities')
-        if (active) useAppStore.setState({ remoteModels: { key: requestKey, models } })
+        const models = await invoke<RelayCapabilities & { retryAfterSeconds?: number }>(
+          'relay_client_capabilities',
+          { retry },
+        )
+        if (!active) return
+        const wait = models?.retryAfterSeconds
+        if (wait) {
+          useAppStore.setState({
+            remoteModels: { key: requestKey, models: null, nextCheckAt: Date.now() + wait * 1000 },
+          })
+          timer = setTimeout(() => void load(), wait * 1000)
+        } else {
+          useAppStore.setState({ remoteModels: { key: requestKey, models } })
+        }
       } catch {
         if (active) useAppStore.setState({ remoteModels: { key: requestKey, models: null } })
+      } finally {
+        pending = false
+        if (active && retryQueued) {
+          retryQueued = false
+          void load(true)
+        }
       }
     }
+    const refresh = () => void load()
+    const retry = () => void load(true)
     void load()
-    const subscription = onRelayPairingChanged(load).catch(() => undefined)
+    remoteModelRetries.addEventListener('retry', retry)
+    const subscriptions = [onRelayPairingChanged(refresh), onRelayModelHealthChanged(refresh)].map(
+      (subscription) => subscription.catch(() => undefined),
+    )
     return () => {
       active = false
-      void subscription.then((unlisten) => unlisten?.())
+      clearTimeout(timer)
+      remoteModelRetries.removeEventListener('retry', retry)
+      for (const subscription of subscriptions) void subscription.then((unlisten) => unlisten?.())
     }
   }, [key, relayDev, cloud, warning])
 }
@@ -109,6 +149,7 @@ export function useRemoteModels() {
   return {
     preset,
     models: current?.models,
+    nextCheckAt: current?.nextCheckAt,
     offline: Boolean(preset.base_url !== 'lan' && warning) || current?.models === null,
   }
 }

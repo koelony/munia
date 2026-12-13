@@ -91,6 +91,8 @@
     "checking": "Checking connection…",
     "choose": "Choose a host",
     "offline": "Offline",
+    "nextCheck": "Host device offline · next check in {{minutes}} min",
+    "retry": "Retry",
     "loading": "Checking hosts…",
     "registerHelp": "Add this device to your account to choose a host.",
     "register": "Register this device",

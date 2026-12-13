@@ -91,6 +91,8 @@
     "checking": "Vérification de la connexion…",
     "choose": "Choisir un hôte",
     "offline": "Hors ligne",
+    "nextCheck": "Appareil hôte hors ligne · prochaine vérification dans {{minutes}} min",
+    "retry": "Réessayer",
     "loading": "Recherche des hôtes…",
     "registerHelp": "Ajoutez cet appareil à votre compte pour choisir un hôte.",
     "register": "Enregistrer cet appareil",

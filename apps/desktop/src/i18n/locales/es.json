@@ -91,6 +91,8 @@
     "checking": "Comprobando conexión…",
     "choose": "Elegir un anfitrión",
     "offline": "Sin conexión",
+    "nextCheck": "Dispositivo anfitrión sin conexión · próxima comprobación en {{minutes}} min",
+    "retry": "Reintentar",
     "loading": "Buscando anfitriones…",
     "registerHelp": "Añade este dispositivo a tu cuenta para elegir un anfitrión.",
     "register": "Registrar este dispositivo",
