@@ -422,7 +422,7 @@ fn language_parts(
     let polish_notes =
         routed_language(config, store, transcript, detected_language).and_then(|profile| {
             profile
-                .writing_notes()
+                .dictation_notes(transcript)
                 .map(|text| llm::PolishLanguageNotes {
                     code: profile.code.clone(),
                     text: text.to_string(),
@@ -5530,6 +5530,27 @@ mod tests {
         let run = llm::builtin::warm_up_run();
         llm::builtin::stop_warm_up();
         assert_ne!(llm::builtin::warm_up_run(), run);
+    }
+
+    #[test]
+    fn an_english_transcript_tagged_yue_does_not_get_cantonese_polish_examples() {
+        let (mut config, store) = config_with_cantonese_preset();
+        let notes = |config: &storage::AppConfig, text: &str| {
+            language_parts(config, Some(&store), false, "en", true, text, Some("yue")).polish_notes
+        };
+        assert!(notes(&config, "Please call me tomorrow").is_none());
+        assert!(notes(&config, "OK").is_none());
+        assert!(notes(&config, "OK 聽日見").is_some());
+        assert!(notes(&config, "我今日好忙").is_some());
+        with_hint(&mut config, "zh-Hant-HK", "jyutping");
+        assert!(notes(&config, "jyutping").is_some());
+        config
+            .translation
+            .languages
+            .get_mut("zh-Hant-HK")
+            .unwrap()
+            .instructions = Some("Custom style".into());
+        assert_eq!(notes(&config, "OK").unwrap().text, "Custom style");
     }
 
     #[test]

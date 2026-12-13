@@ -220,10 +220,12 @@ fn dictation_request(
         target_lang: "en".into(),
         translation_instructions: String::new(),
         polish_language_notes: routed.and_then(|profile| {
-            profile.writing_notes().map(|text| PolishLanguageNotes {
-                code: profile.code.clone(),
-                text: text.to_string(),
-            })
+            profile
+                .dictation_notes(raw_text)
+                .map(|text| PolishLanguageNotes {
+                    code: profile.code.clone(),
+                    text: text.to_string(),
+                })
         }),
         selected_text: None,
         text_before_cursor: None,
