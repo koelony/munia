@@ -9,6 +9,7 @@ import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import java.util.concurrent.Future
 
 internal fun Context.canRecord() =
     checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -89,7 +90,10 @@ internal class Capture(context: Context) {
         onStarted: (startedAt: Long, limitSeconds: Int) -> Unit,
         onLevel: (peak: Int) -> Unit,
         onResult: (Result<VoiceRecording>) -> Unit,
-    ) = start(limitSeconds, null, null, onStarted, onLevel, onResult)
+    ) = start(limitSeconds, null, null, onStarted, onLevel, onResult = onResult)
+
+    /** Overlap the space check with foreground promotion. This never opens the microphone. */
+    fun prepareChunkStorage(): Future<Boolean> = worker.submit<Boolean> { chunkStorageOk() }
 
     /**
      * Chunked recording: [chunker] decides where each chunk ends and [onChunk] receives every
@@ -102,13 +106,14 @@ internal class Capture(context: Context) {
         onChunk: ((CapturedChunk) -> Unit)?,
         onStarted: (startedAt: Long, limitSeconds: Int) -> Unit,
         onLevel: (peak: Int) -> Unit,
+        preparedStorage: Future<Boolean>? = null,
         onResult: (Result<VoiceRecording>) -> Unit,
     ) {
         if (active || worker.isShutdown) return
         val take = Take(WaveFile(directory), chunker, onChunk)
         current = take
         worker.execute {
-            val result = runCatching { read(take, limitSeconds, onStarted, onLevel) }
+            val result = runCatching { read(take, limitSeconds, onStarted, onLevel, preparedStorage) }
             if (result.isFailure) take.file.delete()
             main.post {
                 if (current === take) {
@@ -144,11 +149,18 @@ internal class Capture(context: Context) {
     }
 
     @Suppress("MissingPermission")
-    private fun read(take: Take, requestedSeconds: Int, onStarted: (Long, Int) -> Unit, onLevel: (Int) -> Unit): VoiceRecording {
+    private fun read(
+        take: Take,
+        requestedSeconds: Int,
+        onStarted: (Long, Int) -> Unit,
+        onLevel: (Int) -> Unit,
+        preparedStorage: Future<Boolean>?,
+    ): VoiceRecording {
         val chunked = take.chunker != null
         val limitSeconds = if (chunked) {
             // Chunks are deleted once sent, so storage only has to hold about one at a time.
-            check(chunkStorageOk()) { "Free up storage space to record." }
+            // The preparation for this take was queued first on this same serial worker.
+            check(preparedStorage?.get() ?: chunkStorageOk()) { "Free up storage space to record." }
             requestedSeconds.coerceAtMost(ChunkPolicy.MAX_RECORDING_SECONDS)
         } else {
             WaveFile.affordableSeconds(context, directory, requestedSeconds.coerceAtMost(RECORDING_LIMIT_SECONDS))
