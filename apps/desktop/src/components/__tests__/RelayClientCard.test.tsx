@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { invoke } from '@tauri-apps/api/core'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AccountPage } from '../AccountPage'
 import { RelayClientCard } from '../RelayClientCard'
 import { SttPane } from '../Settings/SttPane'
@@ -17,7 +17,12 @@ vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({
 }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: translate }) }))
 
+beforeEach(() => {
+  vi.stubEnv('MUNIA_CLOUD_INTEGRATION', 'true')
+})
+
 afterEach(() => {
+  vi.unstubAllEnvs()
   cleanup()
   localStorage.clear()
   window.location.hash = ''

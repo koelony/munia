@@ -25,6 +25,7 @@ name = "relay_pair"
 required-features = ["relay-dev"]
 
 [features]
+cloud-integration = ["relay-dev"]
 relay-dev = ["koel-connect/dev-relay-ca", "dev-build", "relay-poc", "dep:tempfile", "dep:subtle"]
 # Enable file logging for isolated field-test bundles in relay-dev debug builds.
 relay-dev-logs = []

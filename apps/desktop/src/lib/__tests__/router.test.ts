@@ -3,6 +3,7 @@ import { openSettingsPane, parseHash, settingsPaneHash } from '../router'
 
 afterEach(() => {
   window.location.hash = ''
+  vi.unstubAllEnvs()
 })
 
 describe('desktop route parsing', () => {
@@ -14,8 +15,19 @@ describe('desktop route parsing', () => {
   })
 
   it.each(['#/account', '#/settings?pane=account'])('routes %s to Account', (hash) => {
+    vi.stubEnv('MUNIA_CLOUD_INTEGRATION', 'true')
     window.location.hash = hash
     expect(parseHash()).toBe('account')
+  })
+
+  it.each([
+    ['#/account', 'home'],
+    ['#/relay', 'home'],
+    ['#/settings?pane=account', 'settings'],
+  ])('resolves %s to %s with Cloud integration off', (hash, route) => {
+    vi.stubEnv('MUNIA_CLOUD_INTEGRATION', 'false')
+    window.location.hash = hash
+    expect(parseHash()).toBe(route)
   })
 
   it('routes the Dictionary tab and the About page', () => {

@@ -1,3 +1,4 @@
+import { cloudIntegrationEnabled } from '../lib/cloudIntegration'
 import { useEffect, useState } from 'react'
 import { accountRpc as rpc } from '../lib/cloudAccount'
 import { onRelayPairingChanged } from '../lib/relay'
@@ -14,7 +15,9 @@ type AccountHostStatus = {
 }
 
 export function useAccountHostDevices() {
-  const available = useAppStore((s) => s.platformCapabilities?.accountDev)
+  const available = useAppStore(
+    (s) => cloudIntegrationEnabled() && s.platformCapabilities?.accountDev,
+  )
   const warning = useAppStore((s) => s.accountWarning)
   const signedIn = warning !== 'Sign in again' && Boolean(localStorage.getItem('account-user'))
   const [devices, setDevices] = useState<Device[]>([])

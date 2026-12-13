@@ -1,3 +1,4 @@
+import { cloudIntegrationEnabled } from '../../lib/cloudIntegration'
 import {
   useRefreshRemoteModels,
   useRelayHostStatus,
@@ -150,7 +151,9 @@ function ConnectionStatus() {
 export function MainLayout({ children }: Props) {
   useRefreshRemoteModels()
   const { route, navigate } = useRoute()
-  const accountDev = useAppStore((s) => s.platformCapabilities?.accountDev)
+  const accountDev = useAppStore(
+    (s) => cloudIntegrationEnabled() && s.platformCapabilities?.accountDev,
+  )
   const accountWarning = useAppStore((s) => s.accountWarning)
   useEffect(() => {
     if (!accountDev) return
@@ -202,7 +205,9 @@ export function MainLayout({ children }: Props) {
       clearInterval(timer)
     }
   }, [accountDev])
-  const relayAvailable = useAppStore((s) => s.platformCapabilities?.relayDev)
+  const relayAvailable = useAppStore(
+    (s) => cloudIntegrationEnabled() && s.platformCapabilities?.relayDev,
+  )
   const cloudPage = (route === 'relay' && relayAvailable) || (route === 'account' && accountDev)
   const { t } = useTranslation()
 

@@ -1,3 +1,4 @@
+import { cloudIntegrationEnabled } from '../../lib/cloudIntegration'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   accountLabel,
@@ -32,7 +33,9 @@ export const mockNames = ['Studio device', 'Desk device']
 
 export function useOnboardingRelay(active: boolean, mockHosts?: MockRelayHosts) {
   const mock = import.meta.env.DEV && mockHosts !== undefined
-  const relayAvailable = useAppStore((state) => state.platformCapabilities?.relayDev === true)
+  const relayAvailable = useAppStore(
+    (state) => cloudIntegrationEnabled() && state.platformCapabilities?.relayDev === true,
+  )
   const computerName = useAppStore((state) => state.platformCapabilities?.defaultDeviceName)
   const expired = useAppStore((state) => state.accountWarning === 'Sign in again')
   const profile = useAppStore((state) => state.accountProfile)
