@@ -73,21 +73,42 @@ internal class CloudSession(
 /**
  * Automatic dials for the always-on session. A dropped session is redialled on the keepalive tick,
  * waiting 1, 2, 4 … up to 15 minutes between failed attempts so an unreachable host costs little.
- * A network change, screen-on, Retry or a take rearms it for an immediate dial.
+ * User actions can rearm it immediately. Ambient events respect a known offline host.
  */
 internal class WarmDial {
     private var nextAt: Long? = null // null: dial now.
     private var wait = CLOUD_KEEPALIVE_MS
+    var offlineUntil: Long? = null
+        private set
 
     fun shouldOpen(now: Long): Boolean {
         val at = nextAt
         if (at != null && now < at) return false
         nextAt = now + wait
+        if (offlineUntil != null) offlineUntil = nextAt
         wait = minOf(wait * 2, CLOUD_REDIAL_MAX_MS)
         return true
     }
 
+    fun failed(failure: RelayFailure, now: Long) {
+        if (failure in setOf(RelayFailure.HOST_OFFLINE, RelayFailure.UNREACHABLE, RelayFailure.TIMEOUT)) {
+            // An explicit take can fail without going through shouldOpen.
+            if (nextAt?.let { it <= now || it == Long.MAX_VALUE } != false) {
+                nextAt = now + wait
+                wait = minOf(wait * 2, CLOUD_REDIAL_MAX_MS)
+            }
+            offlineUntil = nextAt
+        } else {
+            offlineUntil = null
+        }
+    }
+
+    fun ambientWake() {
+        if (offlineUntil == null) rearm()
+    }
+
     fun connected() {
+        offlineUntil = null
         nextAt = Long.MAX_VALUE
         wait = CLOUD_KEEPALIVE_MS
     }
@@ -100,6 +121,7 @@ internal class WarmDial {
     }
 
     fun rearm() {
+        offlineUntil = null
         nextAt = null
         wait = CLOUD_KEEPALIVE_MS
     }
@@ -116,6 +138,22 @@ internal object CloudInput {
     val worker = Executors.newSingleThreadExecutor()
     private val gate = CloudGate(SystemClock::elapsedRealtime)
     private val warmDial = WarmDial()
+    private data class OfflineCheck(val target: HealthTarget, val at: Long)
+    @Volatile private var offlineCheck: OfflineCheck? = null
+
+    fun nextOfflineCheck(target: HealthTarget): Long? =
+        offlineCheck?.takeIf { it.target == target }?.at
+
+    private fun failed(target: HealthTarget, error: Throwable) {
+        warmDial.failed(RelayFailure.of(error), SystemClock.elapsedRealtime())
+        offlineCheck = warmDial.offlineUntil?.let { OfflineCheck(target, it) }
+    }
+
+    private fun connected() {
+        warmDial.connected()
+        offlineCheck = null
+    }
+
     private val session = CloudSession(RelayNative::isOpen, RelayNative::close)
     private var persistentStatus: ((RelayDevice?) -> Unit)? = null
     @Volatile private var wanted = false
@@ -126,10 +164,7 @@ internal object CloudInput {
     private val networkUpdate = Runnable { observedContext?.let { networkChanged(it) } }
     private val screenEvents = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            // Doze often drops the socket while the screen is off. Check it now, and redial at once if it went.
-            RelayNative.networkChanged()
-            worker.execute { warmDial.rearm() }
-            maintain(context)
+            networkChanged(context)
         }
     }
     private val networkEvents = object : ConnectivityManager.NetworkCallback() {
@@ -195,10 +230,14 @@ internal object CloudInput {
         val app = context.applicationContext
         control.post {
             observeAccount(app)
-            worker.execute { warmDial.rearm() }
-            maintain(app)
+            // The explicit health probe owns this dial.
+            maintain(app, start = false)
+            worker.execute {
+                warmDial.rearm()
+                offlineCheck = null
+                main.post(then)
+            }
             MuniaLog.i("Cloud retry wanted=$wanted")
-            main.post(then)
         }
     }
 
@@ -219,20 +258,20 @@ internal object CloudInput {
 
     private fun networkChanged(context: Context) {
         RelayNative.networkChanged()
-        worker.execute { warmDial.rearm() }
+        worker.execute { warmDial.ambientWake() }
         if (wanted) maintain(context)
     }
 
     /** Keeps the session open whenever a Koel Cloud host is selected; closes it only when none is. */
     private fun maintain(context: Context, start: Boolean = true) {
-        control.removeCallbacks(tick)
         val wasWanted = wanted
         wanted = selectedAccountRelay(context) != null
         if (wanted) {
             if (start) warm(context)
-            control.postDelayed(tick, CLOUD_KEEPALIVE_MS)
-        } else if (wasWanted) {
-            worker.execute { if (!wanted) close() }
+            if (!control.hasCallbacks(tick)) control.postDelayed(tick, CLOUD_KEEPALIVE_MS)
+        } else {
+            control.removeCallbacks(tick)
+            if (wasWanted) worker.execute { if (!wanted) close() }
         }
     }
 
@@ -248,6 +287,7 @@ internal object CloudInput {
         worker.execute {
             invalidate()
             warmDial.rearm()
+            offlineCheck = null
         }
         maintain(context, start = warm)
     }
@@ -284,7 +324,10 @@ internal object CloudInput {
                     lastRequest = SystemClock.elapsedRealtime()
                 }
                 path = RelayNative.path(handle)
-            }.onFailure { close() }
+            }.onFailure {
+                if (existing != 0L && epoch == generation) failed(target, it)
+                close()
+            }
             maintenanceQueued.set(false)
             control.post {
                 if (epoch == generation && wanted) {
@@ -317,9 +360,12 @@ internal object CloudInput {
         try {
             return openTransport(app, device).also {
                 session.install(target, it)
-                warmDial.connected()
+                connected()
             }
         } catch (error: Exception) {
+            if (RelayHealth.origin(app, device) == target && selectedAccountRelay(app) == device) {
+                failed(target, error)
+            }
             RelayProbe.leaveForeground(reportBusy = false)
             throw error
         }
@@ -445,10 +491,11 @@ internal object CloudInput {
             })
             current()
             session.install(target, opened)
-            warmDial.connected()
+            connected()
             lastRequest = SystemClock.elapsedRealtime()
             return opened
         } catch (error: Exception) {
+            if (epoch == generation && SpeechSetup(app).relay == device) failed(target, error)
             try {
                 if (opened != 0L) RelayNative.close(opened)
             } finally {

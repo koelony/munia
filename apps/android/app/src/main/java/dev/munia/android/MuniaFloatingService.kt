@@ -665,6 +665,7 @@ class MuniaFloatingService : AccessibilityService() {
     private fun dispatchGesture(gesture: BubbleGestureOutcome) {
         if (gesture == BubbleGestureOutcome.TAP && idleHealth != null && dismissedHealthNotice != null) {
             dismissedHealthNotice = null
+            CloudInput.setActive(this, this, true)
             MuniaLog.i("Bubble connection card reopened")
             renderOverlay("card_reopened")
             return
@@ -749,7 +750,7 @@ class MuniaFloatingService : AccessibilityService() {
         if (stopHealth != null) return
         stopHealth = RelayHealth.observe(this) { notice ->
             // A probe in progress hasn't changed the last known error.
-            if (notice?.checking != true && notice != dismissedHealthNotice) dismissedHealthNotice = null
+            if (notice?.checking != true && notice?.title != dismissedHealthNotice?.title) dismissedHealthNotice = null
             if (healthNotice != notice) {
                 healthNotice = notice
                 if (stateMachine.state == FloatingBubbleState.IDLE && editableFocused) renderOverlay()

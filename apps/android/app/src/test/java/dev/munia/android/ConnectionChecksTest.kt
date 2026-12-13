@@ -170,6 +170,29 @@ class ConnectionChecksTest {
         assertEquals(3, attempts.size)
     }
 
+    @Test fun aCloudNetworkChangeDoesNotTurnAPassiveCheckIntoAnExplicitDial() {
+        val cloud = first.copy(accountSession = "fixture")
+        checks.update(cloud)
+        checks.setVisible(true)
+        clock.advance(0)
+        val passive = attempts.single()
+        assertFalse(passive.connect)
+        checks.update(cloud, networkChanged = true)
+        assertFalse(passive.cancelled)
+        checks.retry()
+        assertTrue(passive.cancelled)
+        clock.advance(0)
+        assertTrue(attempts.last().connect)
+    }
+
+    @Test fun anOfflineNoticeShowsTheRemainingRoundedCheckInterval() {
+        val cloud = first.copy(accountSession = "fixture")
+        val notice = healthNotice(cloud, down, nextCheck = 120_000, now = 58_000)
+        assertEquals("Host device offline", notice?.title)
+        assertEquals("Next check in 2 min.", notice?.advice)
+        assertEquals(true, notice?.retry)
+    }
+
     @Test fun retryAndNetworkChangesDialButRoutineChecksOnlyAskAnOpenConnection() {
         checks.update(first)
         checks.setVisible(true)
