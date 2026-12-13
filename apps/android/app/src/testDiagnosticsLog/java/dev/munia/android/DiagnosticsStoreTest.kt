@@ -99,11 +99,9 @@ class DiagnosticsStoreTest {
 
     @Test fun onlyCompleteHourlySummariesUseTheLargerLineBudget() {
         val store = DiagnosticsStore(folder.root, "0.1.0 (1)", { time })
-        val counts = AccountRequestCounts()
-        counts.record("AuthService/GetSession", 0)
-        for (status in 100..599) counts.record("DeviceService/List", status)
-        val large = counts.summarize(3_600_000)
-        val pairs = large.substringAfter("counts=")
+        val pairs = (listOf("AuthService/GetSession:0=1") +
+            (100..599).map { "DeviceService/List:$it=1" }).joinToString(",")
+        val large = "Koel Cloud API hour_summary window_ms=3600000 total=501 counts=$pairs"
         val oversized = "Koel Cloud API hour_summary window_ms=3600000 total=1002 counts=$pairs,$pairs"
         assertTrue(large.length in 513..(16 * 1024))
         assertTrue(oversized.length > 16 * 1024)
