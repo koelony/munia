@@ -35,7 +35,10 @@ On Android the visible Relay devices card checks the selected account host autom
 
 ## Android local build
 
-Use the debug variant with `-PisolatedCloudApp=true` for a separate development package.
+Use the debug variant with `-PisolatedCloudApp=true` for a separate development package with
+Cloud integration enabled. The `cloudIntegration` Gradle property controls Account, direct Relay,
+host selection and the related Android voice surfaces. Standard debug and release builds
+exclude them by default.
 The regular Account tab uses Google sign-in for both existing and first-time accounts.
 The isolated package keeps the same behavior. Add `-PagentTestLogin=true` to enable
 password sign-in and registration in the **Test login (agents)** section.
