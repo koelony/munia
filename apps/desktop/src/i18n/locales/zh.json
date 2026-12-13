@@ -91,6 +91,8 @@
     "checking": "正在检查连接…",
     "choose": "选择主机",
     "offline": "离线",
+    "nextCheck": "主机设备离线 · {{minutes}} 分钟后再检查",
+    "retry": "重试",
     "loading": "正在检查主机…",
     "registerHelp": "将此设备添加到账户即可选择主机。",
     "register": "注册此设备",

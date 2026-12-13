@@ -5,6 +5,7 @@ import { MainLayout } from '../index'
 import { useAppStore } from '../../../stores/appStore'
 import { activeAiPreset, activeSpeechPreset } from '../../../lib/connectionStatus'
 import { invoke } from '@tauri-apps/api/core'
+import { retryRemoteModels } from '../../../hooks/useRelaySources'
 
 vi.mock('@tauri-apps/api/core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tauri-apps/api/core')>()),
@@ -62,6 +63,7 @@ vi.mock('react-i18next', () => ({
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   localStorage.clear()
   vi.unstubAllEnvs()
   useAppStore.setState(useAppStore.getInitialState())
@@ -148,6 +150,68 @@ describe('MainLayout', () => {
       expect(commands.includes('cloud_account')).toBe(isEnabled)
     },
   )
+
+  it('checks the account session once in an idle hour', async () => {
+    vi.useFakeTimers()
+    vi.stubEnv('MUNIA_CLOUD_INTEGRATION', 'true')
+    localStorage.setItem('account-user', 'fixture-user')
+    useAppStore.setState({
+      platformCapabilities: {
+        os: 'macos',
+        sessionType: 'unknown',
+        globalHotkeyReliable: true,
+        keyboardOutputReliable: true,
+        clipboardAutoPasteReliable: true,
+        accountDev: true,
+      },
+    })
+    const actions: string[] = []
+    vi.mocked(invoke).mockImplementation(async (command, args) => {
+      if (command !== 'cloud_account') return null
+      const { action } = args as { action: string }
+      actions.push(action)
+      return action === 'session' ? { username: 'fixture-user' } : { warning: null }
+    })
+    render(<MainLayout>Page content</MainLayout>)
+    await act(async () => vi.advanceTimersByTimeAsync(60 * 60_000 - 1))
+    expect(actions.filter((action) => action === 'session')).toHaveLength(1)
+    expect(actions.filter((action) => action === 'status')).toHaveLength(120)
+  })
+
+  it('schedules the next offline check and lets Retry bypass the timer', async () => {
+    vi.useFakeTimers()
+    vi.stubEnv('MUNIA_CLOUD_INTEGRATION', 'true')
+    const { config } = useAppStore.getState()
+    const speech = {
+      ...activeSpeechPreset(config),
+      kind: 'relay' as const,
+      base_url: 'https://relay.example.test',
+    }
+    useAppStore.setState({
+      platformCapabilities: {
+        os: 'macos',
+        sessionType: 'unknown',
+        globalHotkeyReliable: true,
+        keyboardOutputReliable: true,
+        clipboardAutoPasteReliable: true,
+        relayDev: true,
+      },
+      config: { ...config, speech_presets: [speech], active_speech_preset_id: speech.id },
+    })
+    const probes: unknown[] = []
+    vi.mocked(invoke).mockImplementation(async (command, args) => {
+      if (command !== 'relay_client_capabilities') return null
+      probes.push(args)
+      return { retryAfterSeconds: 60 }
+    })
+    render(<MainLayout>Page content</MainLayout>)
+    await act(async () => vi.advanceTimersByTimeAsync(59_999))
+    expect(probes).toEqual([{ retry: false }])
+    await act(async () => vi.advanceTimersByTimeAsync(1))
+    expect(probes).toEqual([{ retry: false }, { retry: false }])
+    await act(async () => retryRemoteModels())
+    expect(probes).toEqual([{ retry: false }, { retry: false }, { retry: true }])
+  })
 
   it('hides Account without the dev capability', () => {
     render(<MainLayout>Page content</MainLayout>)

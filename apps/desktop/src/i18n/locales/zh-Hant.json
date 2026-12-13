@@ -91,6 +91,8 @@
     "checking": "正在檢查連線…",
     "choose": "選擇主機",
     "offline": "離線",
+    "nextCheck": "主裝置離線 · {{minutes}} 分鐘後再檢查",
+    "retry": "重試",
     "loading": "正在檢查主機…",
     "registerHelp": "將呢部裝置加入帳戶就可以揀主機。",
     "register": "註冊呢部裝置",

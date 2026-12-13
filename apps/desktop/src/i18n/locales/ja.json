@@ -91,6 +91,8 @@
     "checking": "接続を確認中…",
     "choose": "ホストを選択",
     "offline": "オフライン",
+    "nextCheck": "ホストデバイスはオフラインです · {{minutes}} 分後に再確認します",
+    "retry": "再試行",
     "loading": "ホストを確認中…",
     "registerHelp": "このデバイスをアカウントに追加するとホストを選べます。",
     "register": "このデバイスを登録",

@@ -5,6 +5,7 @@ import {
   useRemoteModels,
 } from '../../hooks/useRelaySources'
 import { accountRpc, type AccountProfile } from '../../lib/cloudAccount'
+import { onRelayPairingChanged } from '../../lib/relay'
 import { useEffect } from 'react'
 import { Home, Settings, BookOpen, Radio, Info, CircleUserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -158,17 +159,21 @@ export function MainLayout({ children }: Props) {
   useEffect(() => {
     if (!accountDev) return
     let active = true
-    let sessionRequested = false
+    let sessionRequested: string | null = null
+    let pending = false
     async function poll() {
+      if (pending) return
       const user = localStorage.getItem('account-user')
       if (!user) {
-        sessionRequested = false
+        sessionRequested = null
         if (active) {
           useAppStore.setState({ accountWarning: null, accountProfile: null })
         }
         return
       }
+      pending = true
       try {
+        // Status reads native state. GetSession is the only Worker call in this effect.
         const status = await accountRpc<{ warning: string | null }>('status')
         if (!active) return
         if (status.warning) {
@@ -177,11 +182,11 @@ export function MainLayout({ children }: Props) {
         }
         const current = useAppStore.getState()
         if (current.accountWarning === 'Sign in again') return
-        if (sessionRequested || current.accountProfile?.username === user) {
+        if (sessionRequested === user || current.accountProfile?.username === user) {
           if (current.accountWarning === 'Offline') useAppStore.setState({ accountWarning: null })
           return
         }
-        sessionRequested = true
+        sessionRequested = user
         const profile = await accountRpc<AccountProfile>('session')
         if (active && localStorage.getItem('account-user') === user) {
           useAppStore.setState({
@@ -196,13 +201,17 @@ export function MainLayout({ children }: Props) {
           else if (!/credential access/i.test(String(error)))
             useAppStore.setState({ accountWarning: 'Offline' })
         }
+      } finally {
+        pending = false
       }
     }
     void poll()
-    const timer = setInterval(poll, 5000)
+    const subscription = onRelayPairingChanged(poll).catch(() => undefined)
+    const timer = setInterval(poll, 30_000)
     return () => {
       active = false
       clearInterval(timer)
+      void subscription.then((unlisten) => unlisten?.())
     }
   }, [accountDev])
   const relayAvailable = useAppStore(

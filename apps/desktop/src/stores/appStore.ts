@@ -680,7 +680,7 @@ interface AppState {
   accessibilityTrusted: boolean
   setAccessibilityTrusted: (trusted: boolean) => void
   accountWarning: string | null
-  remoteModels: { key: string; models: RelayCapabilities | null } | null
+  remoteModels: { key: string; models: RelayCapabilities | null; nextCheckAt?: number } | null
   accountProfile: AccountProfile | null
   platformCapabilities: PlatformCapabilities | null
   setPlatformCapabilities: (capabilities: PlatformCapabilities | null) => void
