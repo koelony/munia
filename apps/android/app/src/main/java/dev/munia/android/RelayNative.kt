@@ -17,8 +17,11 @@ internal object RelayNative {
         false
     }
 
-    fun initialize(context: Context) {
-        if (available) init(context.applicationContext)
+    init {
+        if (available) {
+            init(MuniaApp.instance)
+            if (BuildConfig.DIAGNOSTICS_LOG) initializeNativeLog()
+        }
     }
 
     @JvmStatic private external fun init(context: Context)
