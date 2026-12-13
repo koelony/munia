@@ -16,6 +16,20 @@ class RelayVoiceTest {
         return WaveFile.header(pcm.capacity().toLong()) + pcm.array()
     }
 
+    @Test fun fullScaleSamplesAndQuietEdgesKeepExactWindowEnergy() {
+        val samples = ShortArray(SAMPLE_RATE)
+        // A full negative window is the largest possible sum of squares.
+        samples.fill(Short.MIN_VALUE, fromIndex = 3200, toIndex = 12800)
+        val voice = checkNotNull(RelayVoice.measure(wave(samples)))
+        assertEquals(0.0, voice.peakDb, 0.0)
+        assertEquals(-100.0, voice.noiseFloorDb, 0.0)
+        assertEquals(600, voice.voicedMs)
+        samples.fill(Short.MAX_VALUE, fromIndex = 3200, toIndex = 12800)
+        val positive = checkNotNull(RelayVoice.measure(wave(samples)))
+        assertEquals(20.0 * kotlin.math.log10(32767.0 / 32768.0), positive.peakDb, 0.0)
+        assertEquals(600, positive.voicedMs)
+    }
+
     @Test fun digitalZeroAndLowNoiseAreNotSpeech() {
         val random = Random(3)
         val samples = SAMPLE_RATE * 58 / 100

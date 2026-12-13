@@ -81,7 +81,9 @@ internal class AccountService(private val context: Context) {
 
     private fun decode(text: String) = Base64.decode(text, Base64.DEFAULT)
 
-    private fun cipher(): Pair<Cipher, SecretKey> {
+    // Retain only the non-exportable handle for this service. Each operation
+    // still gets a new cipher and reads the current session and IV together.
+    private val accountKey by lazy {
         val alias = "munia-account-dev"
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         val key =
@@ -98,8 +100,10 @@ internal class AccountService(private val context: Context) {
                     )
                     generateKey()
                 }
-        return Cipher.getInstance("AES/GCM/NoPadding") to key
+        key
     }
+
+    private fun cipher() = Cipher.getInstance("AES/GCM/NoPadding") to accountKey
 
     private fun bearer(session: String?, iv: String?): String {
         val (c, key) = cipher()

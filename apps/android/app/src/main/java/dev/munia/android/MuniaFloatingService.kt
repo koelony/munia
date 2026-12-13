@@ -790,6 +790,8 @@ class MuniaFloatingService : AccessibilityService() {
         detailLabel?.text = getString(R.string.voice_opening)
         renderOverlay("voice_opening")
 
+        val activeCapture = capture ?: Capture(this).also { capture = it }
+        val storage = activeCapture.prepareChunkStorage()
         FloatingMicForegroundService.ensureStarted(this, onStopped = {
             if (token == job) captureFailed(getString(R.string.floating_bubble_mic_failed))
         }) { ready ->
@@ -800,7 +802,7 @@ class MuniaFloatingService : AccessibilityService() {
             ) {
                 cancelActiveSession(resetToIdle = true)
             } else if (ready && route.isCurrent()) {
-                beginCapture(token, relay, route, route.origin, translation)
+                beginCapture(token, relay, route, route.origin, translation, activeCapture, storage)
             } else {
                 FloatingMicForegroundService.stop()
                 val message = when {
@@ -816,8 +818,8 @@ class MuniaFloatingService : AccessibilityService() {
 
     private fun beginCapture(
         token: Int, relay: RelayDevice, route: DictationRoute, origin: HealthTarget, translation: TranslationTake?,
+        activeCapture: Capture, storage: java.util.concurrent.Future<Boolean>,
     ) {
-        val activeCapture = capture ?: Capture(this).also { capture = it }
         insertedAny = false
         rawReason = null
         recordingNote = null
@@ -852,6 +854,7 @@ class MuniaFloatingService : AccessibilityService() {
                     artwork?.setInputLevel(LevelMeter.normalize(peak))
                 }
             },
+            preparedStorage = storage,
         ) { take ->
             if (token != job) return@start
             FloatingMicForegroundService.stop()

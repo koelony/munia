@@ -40,13 +40,14 @@ internal data class RelayVoice(val durationMs: Int, val peakDb: Double, val nois
 
             val levels = DoubleArray(windows) { window ->
                 var index = WAVE_HEADER_BYTES + (EDGE_SAMPLES + window * WINDOW_SAMPLES) * 2
-                var squares = 0.0
+                // PCM16 squares fit in Int. Sum in Long and normalize once per window.
+                var squares = 0L
                 repeat(WINDOW_SAMPLES) {
-                    val sample = ((wave[index].toInt() and 0xff) or (wave[index + 1].toInt() shl 8)) / 32768.0
+                    val sample = (wave[index].toInt() and 0xff) or (wave[index + 1].toInt() shl 8)
                     squares += sample * sample
                     index += 2
                 }
-                val rms = sqrt(squares / WINDOW_SAMPLES)
+                val rms = sqrt(squares.toDouble() / WINDOW_SAMPLES) / 32768.0
                 if (rms == 0.0) SILENT_DB else maxOf(SILENT_DB, 20.0 * log10(rms))
             }
             levels.sort()
