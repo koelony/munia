@@ -57,6 +57,7 @@ internal class ConnectionChecks(
     private val later: (Long, () -> Unit) -> (() -> Unit),
     /** `connect` asks for a check that opens a connection when none is open; otherwise it only uses an open one. */
     private val probe: (HealthTarget, Long, Boolean, (HostHealth?) -> Unit) -> (() -> Unit),
+    private val nextOfflineCheck: (HealthTarget) -> Long? = { null },
     private val publish: (HealthTarget, HostHealth?) -> Unit,
 ) {
     private var target = HealthTarget(null)
@@ -71,7 +72,7 @@ internal class ConnectionChecks(
     private var cancelProbe: (() -> Unit)? = null
     private var cancelTimer: (() -> Unit)? = null
 
-    fun notice() = healthNotice(target, result)
+    fun notice() = healthNotice(target, result, nextOfflineCheck(target), now())
 
     fun retry() {
         if (busy || target.device == null || target.problem != null) return
@@ -85,9 +86,10 @@ internal class ConnectionChecks(
     }
 
     fun update(newTarget: HealthTarget, networkChanged: Boolean = false) {
-        if (newTarget != target || networkChanged) {
+        val checkNetwork = networkChanged && newTarget.accountSession == null
+        if (newTarget != target || checkNetwork) {
             retryRequested = false
-            connectRequested = networkChanged
+            connectRequested = checkNetwork
             target = newTarget
             result = null
             stop()
@@ -199,7 +201,7 @@ internal object RelayHealth {
         main.postDelayed(task, wait)
         val cancel: () -> Unit = { main.removeCallbacks(task) }
         cancel
-    }, { target, budget, connect, done -> RelayProbe.start(checkNotNull(app), target, budget, connect, done) }, ::publish)
+    }, { target, budget, connect, done -> RelayProbe.start(checkNotNull(app), target, budget, connect, done) }, CloudInput::nextOfflineCheck, ::publish)
 
     private val preferences = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == null || key in setOf("relay", "token", "expired", "selected-host", "selected-host-name", "use-account-host")) {
@@ -377,17 +379,26 @@ internal object RelayHealth {
             loggedState = state
             MuniaLog.i("Voice connection state=$state")
         }
-        val notice = healthNotice(target, health)
+        val notice = healthNotice(target, health, CloudInput.nextOfflineCheck(target), SystemClock.elapsedRealtime())
         listeners.toList().forEach { it(notice) }
     }
 }
 
-internal fun healthNotice(target: HealthTarget, health: HostHealth?): HealthNotice? {
+internal fun healthNotice(
+    target: HealthTarget,
+    health: HostHealth?,
+    nextCheck: Long? = null,
+    now: Long = 0,
+): HealthNotice? {
     val device = target.device
     return when {
         device == null -> target.problem?.let { HealthNotice(it, "Open device settings to choose how to connect.", true) }
         target.problem != null -> HealthNotice("Can't reach ${device.title}",
             "Connect to Wi-Fi or another network and try again.", error = false, retry = true)
+        nextCheck != null -> {
+            val minutes = ((nextCheck - now).coerceAtLeast(1) + 59_999) / 60_000
+            HealthNotice("Host device offline", "Next check in $minutes min.", error = false, retry = true)
+        }
         health == null -> HealthNotice("Connecting to ${device.title}…", "", false, checking = true)
         health.failure != null -> HealthNotice("Can't reach ${device.title}",
             when (health.failure) {

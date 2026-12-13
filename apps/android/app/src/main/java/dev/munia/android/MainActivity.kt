@@ -259,6 +259,7 @@ class MainActivity : Activity() {
         }
         accountPrefs.registerOnSharedPreferenceChangeListener(accountListener)
         AccountPresence.startup(this)
+        CloudInput.start(this)
         updateAccountAttention()
     }
 
@@ -276,7 +277,6 @@ class MainActivity : Activity() {
         }
         refreshHome()
         observeHomeHealth()
-        CloudInput.setActive(this, this, voicePanel != null)
         refreshKeyboard()
         if (awaitingBubbleAccess) {
             awaitingBubbleAccess = false
@@ -299,7 +299,6 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         resumed = false
-        if (BuildConfig.CLOUD_INTEGRATION) CloudInput.setActive(this, this, false)
         stopObservingHome()
         flock.foreground = false
         scenery.foreground = false
@@ -345,7 +344,6 @@ class MainActivity : Activity() {
     }
 
     private fun display(next: Screen) {
-        if (BuildConfig.CLOUD_INTEGRATION) CloudInput.setActive(this, this, false)
         stopObservingHome()
         homeHealth = null
         if (screen == Screen.ACCOUNT || screen == Screen.ACCOUNT_PAIRING) accountPage.detach()
@@ -902,7 +900,6 @@ class MainActivity : Activity() {
             openLanguages = { display(Screen.LANGUAGES) },
         ) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC) }
         voicePanel = panel
-        if (resumed) CloudInput.setActive(this, this, true)
         homeHealth = panel::connectionNotice
         card.addView(panel.view)
     }
