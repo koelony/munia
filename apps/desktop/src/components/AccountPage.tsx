@@ -20,6 +20,7 @@ import { getRelayClientStatus, type RelayClientStatus } from '../lib/relayClient
 import { useAppStore } from '../stores/appStore'
 import { Group, Row } from './ui/Group'
 import { PageFrame } from './PageFrame'
+import { CloudWordUsage } from './CloudWordUsage'
 import { GoogleSignInButton } from './ui/GoogleSignInButton'
 
 type Device = {
@@ -378,6 +379,7 @@ export function AccountPage() {
         className="account-pane min-w-0 max-w-[660px] text-[13px] [&_.group-label]:mx-0"
       >
         {status}
+        {cloudIntegrationEnabled() && <CloudWordUsage key={user} />}
         {(own?.revoked || message.includes('registered to another account')) && (
           <Group label={t('deviceRows.deviceKey')}>
             <Row help={t('deviceRows.localPairings')}>

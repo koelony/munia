@@ -309,3 +309,24 @@ it.each(['0', '1'])('shows Link Google account only for agent login (%s)', async
     agentLogin === '1',
   )
 })
+
+it.each([
+  [{ plan: 'free', weekUsed: '1240', limit: 2000 }, '760'],
+  [{ plan: 'free', weekUsed: '2008', limit: 2000 }, '0'],
+  [{ plan: 'lite', limit: 2000 }, 'Unlimited with Lite'],
+])('loads cloud words once per signed-in account view', async (usage, expected) => {
+  localStorage.setItem('account-user', 'demo')
+  vi.mocked(invoke).mockImplementation(async (_command, args) =>
+    (args as { action?: string } | undefined)?.action === 'wordUsage' ? usage : { devices: [] },
+  )
+  render(<AccountPage />)
+  expect(await screen.findByText('Words left this week')).toBeVisible()
+  expect(screen.getByText(expected, { exact: true })).toBeVisible()
+  expect(
+    vi
+      .mocked(invoke)
+      .mock.calls.filter(
+        ([, args]) => (args as { action?: string } | undefined)?.action === 'wordUsage',
+      ),
+  ).toHaveLength(1)
+})

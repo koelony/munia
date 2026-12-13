@@ -1,4 +1,9 @@
 {
+  "cloudUsage": {
+    "label": "雲端用量",
+    "wordsLeft": "今個星期剩餘字數",
+    "unlimited": "Lite 無限用量"
+  },
   "deviceRows": {
     "hostNeedsUpdate": "更新主機上嘅 Munia 先可以用呢個模型。",
     "speechModel": "語音辨識模型",

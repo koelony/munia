@@ -1,4 +1,9 @@
 {
+  "cloudUsage": {
+    "label": "Utilisation du cloud",
+    "wordsLeft": "Mots restants cette semaine",
+    "unlimited": "Illimité avec Lite"
+  },
   "deviceRows": {
     "hostNeedsUpdate": "Mettez à jour Munia sur l’hôte pour utiliser ce modèle.",
     "speechModel": "Modèle de reconnaissance vocale",

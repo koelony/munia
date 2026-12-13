@@ -1,4 +1,9 @@
 {
+  "cloudUsage": {
+    "label": "クラウドの使用量",
+    "wordsLeft": "今週の残り単語数",
+    "unlimited": "Lite なら無制限"
+  },
   "deviceRows": {
     "hostNeedsUpdate": "このモデルを使うにはホストの Munia を更新してください。",
     "speechModel": "音声認識モデル",
