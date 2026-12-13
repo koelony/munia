@@ -35,7 +35,20 @@ Test names below are relative to `apps/desktop`. Frontend component suites live 
 | Settings persistence | appStore, Settings, Rust storage and settings_migration. Unsaved drafts, reload on failed save, legacy hotkeys and targets, migration writeback to a temporary Tauri store, unrelated keys preserved. |
 | Transcription and translation | Rust stt, llm, pipeline and pipeline/offline_tests. Synthetic PCM passes through the real speech and chat adapters with both endpoints stubbed. Checks the target-language instruction, transcript and final text. |
 | IPC | scripts/invoke-contract.test.mjs checks literal application invoke calls against registered command names and top-level Rust argument names. desktop_commands sends real JSON through Tauri's mock-runtime command deserializer. |
-| Relay | The base revision has no desktop Relay page or route. Its separate integration branch needs its own tests when integrated. |
+| Relay and Koel Cloud | AccountPage, RelayPage and Onboarding cover Google sign-in, the build-time settings, device registration and naming, the Account route, host selection and optional speech model setup. Rust relay-dev library tests cover the bundle ID guard and the reported speech readiness. |
+
+## Koel Cloud development builds
+
+Build the frontend with `VITE_KOEL_API_URL` and `VITE_KOEL_RELAY_URL` exported for a local
+Worker and relay. The defaults use the hosted dev services. Set `VITE_AGENT_TEST_LOGIN=1`
+when exercising disposable password accounts. The normal Account screen uses Google sign-in.
+Use the [Relay Dev configuration](../relay-xperia-dev.md#build-and-open) for the debug app.
+It enables both sides of Cloud integration and uses a dedicated bundle ID.
+
+For offline verification, run `npm test`, `npm run lint` and `npm run build` in
+`apps/desktop`. Repeat the frontend tests and build with `-- --mode cloud-integration`.
+From `src-tauri`, run `cargo test --locked --lib -- --test-threads=1` with and without
+`--features cloud-integration,relay-dev-logs`. Leave the live-service tests ignored.
 
 ## Fixtures
 

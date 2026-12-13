@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
+  SHORTCUT_TOUR_FIRST_STEP,
   findActivePreset,
   isDefaultLanguageSettings,
   languageSettings,
@@ -96,7 +97,7 @@ describe('appStore', () => {
       getState().startShortcutTour()
       expect(getState().onboardingCompleted).toBe(false)
       expect(getState().onboardingTour).toBe(true)
-      expect(getState().onboardingStep).toBe(6)
+      expect(getState().onboardingStep).toBe(SHORTCUT_TOUR_FIRST_STEP)
     })
 
     it('findActivePreset falls back to the first preset for an unknown id', () => {

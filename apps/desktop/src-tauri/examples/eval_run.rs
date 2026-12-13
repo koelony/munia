@@ -344,6 +344,7 @@ async fn run_speech(clips: &[Value], out: &mut std::fs::File) -> Result<(), BoxE
                         .collect()
                 })
                 .unwrap_or_default(),
+            ..SttConfig::default()
         };
         let id = clip["id"].as_str().unwrap_or_default();
         let audio = clip["audio"].as_str().unwrap_or_default();

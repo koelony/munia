@@ -250,7 +250,7 @@ pub async fn check_connection(
     let wav = WhisperCompatProvider::build_wav(&[0u8; 16_000], 16_000);
     let form = build_form(&config.model, wav, None).map_err(|e| e.to_string())?;
     let started = std::time::Instant::now();
-    let resp = client
+    let resp = crate::http_client::for_url(client, &config.endpoint)
         .post(&config.endpoint)
         .header("xi-api-key", api_key)
         .multipart(form)
@@ -285,11 +285,13 @@ pub struct ElevenLabsProvider {
 
 impl ElevenLabsProvider {
     pub fn new(config: ElevenLabsConfig, client: Option<reqwest::Client>) -> Self {
+        let network = client.unwrap_or_default();
+        let client = crate::http_client::for_url(&network, &config.endpoint).clone();
         Self {
             config,
             stt_config: None,
             audio_buffer: Vec::new(),
-            client: client.unwrap_or_default(),
+            client,
             upload_probe: None,
             detected_language: None,
         }

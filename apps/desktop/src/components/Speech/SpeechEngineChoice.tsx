@@ -16,7 +16,7 @@ import {
 } from './services'
 
 type Engine = 'builtin' | 'server'
-const ENGINES: Engine[] = ['builtin', 'server']
+const ENGINES: Array<'builtin' | 'server'> = ['builtin', 'server']
 
 /**
  * Settings → Speech and → AI (plans `two-tab-speech` and `ai-polish-setup`): "Speech recognition
@@ -36,17 +36,14 @@ export function EngineChoice({ service }: { service: EngineService }) {
   const builtinUnavailable = noModelSuits(hardware)
   const activeEngine: Engine =
     active && service.isBuiltin(active) && !builtinUnavailable ? 'builtin' : 'server'
-  const [shown, setShown] = useState<{ engine: Engine; activeId: string }>({
-    engine: activeEngine,
-    activeId,
-  })
+  const [shown, setShown] = useState({ engine: activeEngine, activeId })
   const [error, setError] = useState<string | null>(null)
   if (shown.activeId !== activeId) {
     // The preset in use changed (here, by a finished download, or in another window).
     setShown({ engine: activeEngine, activeId })
   }
   const picked = shown.activeId === activeId ? shown.engine : activeEngine
-  const engine: Engine = builtinUnavailable ? 'server' : picked
+  const engine = builtinUnavailable && picked === 'builtin' ? 'server' : picked
 
   const choose = (next: Engine) => {
     setError(null)

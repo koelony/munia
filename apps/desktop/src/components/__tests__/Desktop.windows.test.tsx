@@ -172,7 +172,7 @@ it('keeps the practice selection focused through a target change and applies onl
   const user = userEvent.setup()
   const targets = ['en', 'ja']
   useAppStore.getState().updateConfig({ translation: { targets, active_target: 'en' } })
-  useAppStore.getState().setOnboardingStep(11)
+  useAppStore.getState().setOnboardingStep(12)
   const ipc = vi.fn((cmd: string) => {
     if (cmd === 'get_config') return useAppStore.getState().config
     if (cmd === 'cycle_translation_target') return { targets, active_target: 'ja' }

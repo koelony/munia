@@ -4,9 +4,7 @@ use async_trait::async_trait;
 
 use crate::error::AppError;
 
-use super::silence::{
-    accept_transcript_given_with_prefix_echo, log_decision, NoSpeechGuard, VoiceActivity,
-};
+use super::silence::{accept_transcript_given_with_prefix_echo, log_decision, NoSpeechGuard};
 use super::transcript::{
     collapse_repetitions, is_no_speech_language_tag, normalize_transcript, split_language_tag,
     QWEN3_ASR_REPETITION_THRESHOLD,
@@ -14,7 +12,7 @@ use super::transcript::{
 use super::{SttConfig, SttProvider, TranscriptEvent};
 
 /// Configuration for a Whisper-compatible HTTP file-upload STT provider.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct WhisperCompatConfig {
     /// Shown in logs; the speech preset name.
     pub provider_name: String,
@@ -141,8 +139,8 @@ pub struct WhisperCompatProvider {
     stt_config: Option<SttConfig>,
     audio_buffer: Vec<u8>,
     client: reqwest::Client,
-    #[cfg(test)]
     request_timeout_override: Option<std::time::Duration>,
+    retry_timeouts: bool,
     #[cfg(test)]
     retry_backoff_base_ms: u64,
     upload_probe: Option<crate::timing::UploadProbe>,
@@ -152,7 +150,9 @@ pub struct WhisperCompatProvider {
 
 impl WhisperCompatProvider {
     pub fn new(provider_config: WhisperCompatConfig) -> Self {
-        Self::with_client(provider_config, reqwest::Client::new())
+        let network = reqwest::Client::new();
+        let client = crate::http_client::for_url(&network, &provider_config.endpoint).clone();
+        Self::with_client(provider_config, client)
     }
 
     pub fn with_client(provider_config: WhisperCompatConfig, client: reqwest::Client) -> Self {
@@ -161,8 +161,8 @@ impl WhisperCompatProvider {
             stt_config: None,
             audio_buffer: Vec::new(),
             client,
-            #[cfg(test)]
             request_timeout_override: None,
+            retry_timeouts: true,
             #[cfg(test)]
             retry_backoff_base_ms: DEFAULT_RETRY_BACKOFF_MS,
             upload_probe: None,
@@ -171,10 +171,18 @@ impl WhisperCompatProvider {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "relay-dev"))]
     fn with_request_timeout(mut self, timeout: std::time::Duration) -> Self {
         self.request_timeout_override = Some(timeout);
         self
+    }
+
+    /// Relay bounds each job separately and cannot safely retry a timed-out upload.
+    #[cfg(feature = "relay-dev")]
+    pub(crate) fn with_relay_timeout(self, timeout: std::time::Duration) -> Self {
+        let mut provider = self.with_request_timeout(timeout);
+        provider.retry_timeouts = false;
+        provider
     }
 
     #[cfg(test)]
@@ -190,7 +198,6 @@ impl WhisperCompatProvider {
     }
 
     fn request_timeout_for(&self, audio_len_secs: f64) -> std::time::Duration {
-        #[cfg(test)]
         if let Some(override_timeout) = self.request_timeout_override {
             return override_timeout;
         }
@@ -285,8 +292,8 @@ impl SttProvider for WhisperCompatProvider {
         if let Some(probe) = &self.upload_probe {
             probe.note_audio(self.audio_buffer.len(), config.sample_rate);
         }
-        let activity = VoiceActivity::measure(&self.audio_buffer, config.sample_rate);
-        if !activity.has_speech() {
+        let activity = config.voice_activity(&self.audio_buffer);
+        if !activity.has_speech_with_profile(config.speech_profile) {
             log_decision(
                 &self.provider_config.provider_name,
                 &activity,
@@ -463,7 +470,7 @@ impl WhisperCompatProvider {
         single_attempt: bool,
     ) -> Result<Answer, AppError> {
         let timeout = self.request_timeout_for(audio_len_secs);
-        let retry_timeouts = !self.uses_scaled_timeout(audio_len_secs);
+        let retry_timeouts = self.retry_timeouts && !self.uses_scaled_timeout(audio_len_secs);
         let mut attempt = 0u32;
         loop {
             let file_part = reqwest::multipart::Part::bytes(wav_data.to_vec())
@@ -1908,7 +1915,7 @@ mod tests {
         let mut audio = vec![0u8; 9_600];
         audio.extend(pcm_tone(0.3, 3.4, 16_000));
         audio.extend(vec![0u8; 9_600]);
-        let activity = VoiceActivity::measure(&audio, 16_000);
+        let activity = crate::stt::silence::VoiceActivity::measure(&audio, 16_000);
         assert_eq!(activity.duration_ms, 4000);
         assert_eq!(activity.voiced_ms, 3400);
         assert!(activity.has_speech());

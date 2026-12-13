@@ -61,8 +61,10 @@ pub async fn set_credential(
     let vault = SystemCredentialVault;
     let previous = vault.get_secret(&namespace, &provider).ok().flatten();
     let changed = key_changed(previous.as_deref(), &value);
-    save_secret(&vault, &namespace, &provider, &value)?;
+    state.with_models_editable(|| save_secret(&vault, &namespace, &provider, &value))?;
     if changed {
+        #[cfg(feature = "relay-dev")]
+        state.notify_hosted_models_changed();
         if let Some(kind) = crate::storage::ServiceKind::from_credential_namespace(&namespace) {
             crate::commands::config::clear_preset_verification(
                 window.app_handle(),
@@ -101,9 +103,28 @@ fn save_secret(
 }
 
 #[tauri::command]
-pub fn clear_credential(window: Window, namespace: String, provider: String) -> Result<(), String> {
+pub async fn clear_credential(
+    window: Window,
+    state: tauri::State<'_, crate::storage::ConfigManager>,
+    namespace: String,
+    provider: String,
+) -> Result<(), String> {
     ensure_main_window(&window)?;
-    clear_credential_from_vault(namespace, provider, &SystemCredentialVault)?;
+    let (namespace, provider) = validate_credential_target(namespace, provider)?;
+    state.with_models_editable(|| {
+        clear_credential_from_vault(namespace.clone(), provider.clone(), &SystemCredentialVault)
+    })?;
+    #[cfg(feature = "relay-dev")]
+    state.notify_hosted_models_changed();
+    if let Some(kind) = crate::storage::ServiceKind::from_credential_namespace(&namespace) {
+        crate::commands::config::clear_preset_verification(
+            window.app_handle(),
+            &state,
+            kind,
+            &provider,
+        )
+        .await;
+    }
     let _ = window.emit(CREDENTIALS_CHANGED_EVENT, ());
     Ok(())
 }
