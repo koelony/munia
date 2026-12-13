@@ -10,7 +10,7 @@ import java.io.IOException
  */
 internal object RelayNative {
     /** False when the ABI has no bridge, for example a 32-bit or x86 device. */
-    val available: Boolean = try {
+    val available: Boolean = BuildConfig.CLOUD_INTEGRATION && try {
         System.loadLibrary("relay_jni")
         true
     } catch (_: UnsatisfiedLinkError) {
@@ -86,7 +86,7 @@ internal enum class RelayFailure(val kind: String) {
 
     fun advice(context: android.content.Context, device: RelayDevice): String {
         if (this == TRANSLATION_FAILED || this == ACCOUNT_ACCESS || this == HOST_OFFLINE || this == ACCOUNT_SESSION || this == ACCOUNT_OFFLINE || this == ACCOUNT_BUSY) return advice(device.locator)
-        if (BuildConfig.DEBUG && device.locator.startsWith("https://")) {
+        if (BuildConfig.CLOUD_INTEGRATION && device.locator.startsWith("https://")) {
             return if (hostMayReturn) "Check that the other device is running. Open Account to check this device’s registration."
             else "Open Account to check this device’s registration."
         }

@@ -9,6 +9,15 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
+internal const val ACCOUNT_GATE_BUDGET_MS = 5_000L
+
+internal class RelayRequestTiming {
+    var reused = false
+    var accountCached: Boolean? = null
+    var accountMillis = 0L
+    var connectMillis = 0L
+}
+
 /** The longest WAV the Munia Relay Host accepts in one request. Chunks stay at 28 s or less. */
 internal const val RELAY_HOST_MAX_SECONDS = 30
 
@@ -85,7 +94,7 @@ internal object RelayClient {
     private fun run(context: Context, device: RelayDevice, wave: File?, keepFile: Boolean = false, payload: ByteArray? = null, retry: Boolean = true,
         polish: PolishAttempt? = null, route: DictationRoute? = null, onEvent: (RelayEvent) -> Unit): () -> Unit {
         val app = context.applicationContext
-        val cloud = BuildConfig.DEBUG && device.locator.startsWith("https://")
+        val cloud = BuildConfig.CLOUD_INTEGRATION && device.locator.startsWith("https://")
         val executor = when {
             cloud -> CloudInput.worker
             polish != null -> polishWorker
@@ -132,7 +141,7 @@ internal object RelayClient {
                     }
                     val started = SystemClock.elapsedRealtime()
                     var path = "unknown"
-                    val timing = CloudInput.Timing()
+                    val timing = RelayRequestTiming()
                     var requestMillis = 0L
                     var uploadMillis = -1L
                     var suppressedEcho = false

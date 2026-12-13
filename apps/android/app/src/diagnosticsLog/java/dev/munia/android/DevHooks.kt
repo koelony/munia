@@ -38,9 +38,11 @@ internal fun addDevSettings(activity: Activity, page: LinearLayout, replayOnboar
         addView(button(getString(R.string.diagnostics_clear), Emphasis.SECONDARY) { Diagnostics.clear(activity) },
             LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
     })
-    page.gap(8)
-    page.addView(button(getString(R.string.diagnostics_onboarding_replay), Emphasis.SECONDARY, onClick = replayOnboarding),
-        LinearLayout.LayoutParams(-1, -2))
+    if (BuildConfig.CLOUD_INTEGRATION) {
+        page.gap(8)
+        page.addView(button(getString(R.string.diagnostics_onboarding_replay), Emphasis.SECONDARY, onClick = replayOnboarding),
+            LinearLayout.LayoutParams(-1, -2))
+    }
 }
 
 // Dedicated provider keeps the manifest and only the share snapshot in this build's grant scope.

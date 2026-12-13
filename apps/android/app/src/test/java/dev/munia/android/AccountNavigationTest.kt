@@ -23,9 +23,9 @@ class AccountNavigationTest {
     }
 
     @Test fun restoresTheAccountTabAndOldSettingsRoutes() {
-        assertEquals(Screen.ACCOUNT, MainActivity.restoreScreen("ACCOUNT", accountAvailable = true))
-        assertEquals(Screen.HOME, MainActivity.restoreScreen("ACCOUNT", accountAvailable = false))
-        assertEquals(Screen.HOME, MainActivity.restoreScreen("ACCOUNT_PAIRING", accountAvailable = false))
+        assertEquals(Screen.ACCOUNT, MainActivity.restoreScreen("ACCOUNT", cloudIntegration = true))
+        assertEquals(Screen.HOME, MainActivity.restoreScreen("ACCOUNT", cloudIntegration = false))
+        assertEquals(Screen.HOME, MainActivity.restoreScreen("ACCOUNT_PAIRING", cloudIntegration = false))
         for (old in listOf("SPEECH", "KEYBOARD_SETTINGS", "APPEARANCE")) {
             assertEquals(Screen.SETTINGS, MainActivity.restoreScreen(old))
         }
@@ -57,7 +57,7 @@ class AccountNavigationTest {
         val platformName = Regex("""(?i)(?<![\p{L}\p{N}_])(?:phone|mac|windows|pc)(?![\p{L}\p{N}_])""")
         val literal = Regex(""""(?:[^"\\]|\\.)*"""")
         val problems = mutableListOf<String>()
-        for (variant in listOf("main", "debug", "release")) {
+        for (variant in listOf("main", "cloudIntegration", "cloudIntegrationOff")) {
             for (file in source.resolve("$variant/java").walkTopDown().filter { it.extension == "kt" }) {
                 file.useLines { lines ->
                     lines.forEachIndexed { index, line ->

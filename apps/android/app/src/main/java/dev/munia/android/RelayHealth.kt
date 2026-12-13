@@ -355,8 +355,8 @@ internal object RelayHealth {
         val device = SpeechSetup(context).relay
         val account = accountPreferences(context)
         val problem = when {
-            device == null && BuildConfig.DEBUG && account.getBoolean("expired", false) -> "Sign in again"
-            device == null && BuildConfig.DEBUG && !account.contains("token") -> "Sign in or pair a device"
+            device == null && BuildConfig.CLOUD_INTEGRATION && account.getBoolean("expired", false) -> "Sign in again"
+            device == null && BuildConfig.CLOUD_INTEGRATION && !account.contains("token") -> "Sign in or pair a device"
             device == null -> "Choose a service host"
             noNetwork -> "No network connection"
             else -> null
