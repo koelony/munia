@@ -71,6 +71,13 @@ fn formalized_cantonese(spoken: &str, written: &str) -> bool {
         ("咗", &["了"]),
         ("嚟", &["來", "来"]),
         ("聽日", &["明天"]),
+        ("听日", &["明天"]),
+        ("嗰啲", &["那些"]),
+        ("呢啲", &["這些", "这些"]),
+        ("嗰陣", &["當時", "当时"]),
+        ("搵", &["找"]),
+        ("睇", &["看"]),
+        ("食飯", &["吃飯", "吃饭"]),
         ("琴日", &["昨天"]),
         ("而家", &["現在", "现在"]),
         ("呢個", &["這個", "这个"]),
@@ -97,7 +104,8 @@ fn english_words(text: &str) -> impl Iterator<Item = &str> {
                 && !super::hesitations::is_latin_sound(word)
                 && !matches!(
                     *word,
-                    "zero"
+                    "err"
+                        | "zero"
                         | "one"
                         | "two"
                         | "three"
@@ -125,20 +133,25 @@ fn changed_mixed_language(spoken: &str, written: &str) -> bool {
     let written = written.to_ascii_lowercase();
     let mut after = english_words(&written);
     let first = english_words(&spoken).next();
+    let corrected = || {
+        ["唔係", "不對", "不对", "i mean"]
+            .iter()
+            .any(|cue| spoken.contains(cue) && !written.contains(cue))
+    };
     match (first, after.next()) {
         // A lone brand, abbreviation or unit can be an intentional spelling correction.
         (None, Some(_)) => after.next().is_some(),
         (Some(_), None) => {
-            !written.chars().any(|c| c.is_ascii_alphabetic())
-                && written.chars().filter(|&c| is_han(c)).count()
-                    > spoken.chars().filter(|&c| is_han(c)).count()
+            // Even a deleted opening can reverse the meaning ("no", "sorry").
+            // Allow an explicitly abandoned alternative and a change to initials.
+            !written.chars().any(|c| c.is_ascii_alphabetic()) && !corrected()
         }
         (Some(first), Some(next)) => {
             // A translated opening can leave both scripts in the rest of the text.
             let leading = |text: &str| text.chars().find(|c| c.is_alphabetic());
             match (leading(&spoken), leading(&written)) {
                 (Some(a), Some(b)) if a.is_ascii_alphabetic() && is_han(b) => {
-                    !spoken.contains(b) && !english_words(&written).any(|v| v == first)
+                    first != next && !corrected()
                 }
                 (Some(a), Some(b)) if is_han(a) && b.is_ascii_alphabetic() => {
                     !written.contains(a) && !english_words(&spoken).any(|v| v == next)
@@ -429,6 +442,13 @@ mod tests {
     fn catches_translations_that_still_contain_han() {
         for (spoken, written) in [
             ("我哋聽日去食飯", "我們明天去吃飯"),
+            ("no 我哋仲未收到", "我哋仲未收到"),
+            ("我哋今晚去睇戲", "我哋今晚去看電影"),
+            ("聽日再講嗰啲問題", "聽日再講那些問題"),
+            (
+                "can you 幫我 check，再問 can you wait",
+                "可以幫我 check，再問 can you wait",
+            ),
             ("呢份係佢嘅", "这份是他的"),
             ("我哋嘅圖同佢嘅圖", "我哋的圖同佢嘅圖"),
             ("明天係書名，我哋聽日先講", "明天係書名，我哋明天先講"),
@@ -473,6 +493,9 @@ mod tests {
             ("聽日唔係後日先到", "後日先到"),
             ("um 我哋聽日去", "我哋聽日去"),
             ("要 five point two 個鐘", "要 5.2 個鐘"),
+            ("去 cafe 唔係去茶樓", "去茶樓"),
+            ("err 我哋走喇", "我哋走喇"),
+            ("我哋唔係去 cafe", "我哋唔係去 cafe"),
             ("我哋要check呢份PDF", "我哋要 check 呢份 PDF"),
             ("佢哋聽日開會", "佢哋听日开会"),
             ("これは test です", "これはテストです"),
