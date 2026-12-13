@@ -13,7 +13,7 @@ import {
   type RelayClientStatus,
 } from '../lib/relayClient'
 import { useRoute } from '../lib/router'
-import { useRelaySources, useRemoteModels } from '../hooks/useRelaySources'
+import { retryRemoteModels, useRelaySources, useRemoteModels } from '../hooks/useRelaySources'
 import { testSpeechPreset } from '../lib/tauri'
 import { selectSpeechPreset } from './Speech/saveSpeech'
 import { DeviceRow } from './DeviceRows'
@@ -32,6 +32,25 @@ type DirectoryHost = {
   speechPresetName?: string
   polishPresetName?: string
   searchPresetName?: string
+}
+
+function OfflineHostStatus({ nextCheckAt }: { nextCheckAt: number }) {
+  const { t } = useTranslation()
+  const minutesLeft = () => Math.max(1, Math.ceil((nextCheckAt - Date.now()) / 60_000))
+  const [minutes, setMinutes] = useState(minutesLeft)
+  useEffect(() => {
+    const update = () => setMinutes(Math.max(1, Math.ceil((nextCheckAt - Date.now()) / 60_000)))
+    update()
+    const timer = setInterval(update, 1000)
+    return () => clearInterval(timer)
+  }, [nextCheckAt])
+  return (
+    <Row help={t('relayClient.nextCheck', { minutes })}>
+      <button type="button" className="btn-secondary" onClick={retryRemoteModels}>
+        {t('relayClient.retry')}
+      </button>
+    </Row>
+  )
 }
 
 export function RelayClientCard({
@@ -214,6 +233,7 @@ export function RelayClientCard({
           </select>
         </Row>
         {summary}
+        {remoteModels?.nextCheckAt && <OfflineHostStatus nextCheckAt={remoteModels.nextCheckAt} />}
         {notice && (
           <Row>
             <p role="alert">{notice}</p>
@@ -291,6 +311,7 @@ export function RelayClientCard({
             )
           })
         ))}
+      {remoteModels?.nextCheckAt && <OfflineHostStatus nextCheckAt={remoteModels.nextCheckAt} />}
       {notice && (
         <Row>
           <p role="alert">{notice}</p>

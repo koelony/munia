@@ -91,6 +91,8 @@
     "checking": "Verbindung wird geprüft…",
     "choose": "Host wählen",
     "offline": "Offline",
+    "nextCheck": "Hostgerät offline · nächste Prüfung in {{minutes}} Min.",
+    "retry": "Erneut versuchen",
     "loading": "Hosts werden geprüft…",
     "registerHelp": "Füge dieses Gerät deinem Konto hinzu, um einen Host zu wählen.",
     "register": "Dieses Gerät registrieren",
