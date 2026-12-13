@@ -357,7 +357,7 @@ internal object CloudInput {
                 } else connect(app, target, retry, ::remaining, ensureCurrent = {
                     if (cancelled.get() || !wanted || remaining() <= 0)
                         throw RelayException("timeout: probe ended")
-                }, timing = Timing(), reconnecting = reconnecting)
+                }, timing = RelayRequestTiming(), reconnecting = reconnecting)
                 val reply = try {
                     sending = true
                     RelayNative.requestTimed(handle, if (capabilities) CAPABILITIES else LOCATORS,
