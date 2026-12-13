@@ -220,6 +220,10 @@ kotlin {
 }
 
 dependencies {
+    if (diagnosticsLog) {
+        // Diagnostics sharing uses the FileProvider overload that accepts a display name.
+        debugImplementation("androidx.core:core:1.15.0")
+    }
     if (cloudIntegration) {
         debugImplementation("androidx.credentials:credentials:1.5.0")
         debugImplementation("androidx.credentials:credentials-play-services-auth:1.5.0")
