@@ -763,6 +763,19 @@ fn streaming_insert_strategy_for_config(
     Some(strategy)
 }
 
+/// Once direct insertion has typed a prefix the final guard cannot take it back.
+/// Han text needs the dialect and code-switch checks. English in a Cantonese
+/// setup can also be sent to the Cantonese preset by a wrong speech tag.
+fn needs_language_check_before_insert(config: &storage::AppConfig, transcript: &str) -> bool {
+    use crate::stt::chinese_script::{is_han, ChineseScript};
+    transcript.chars().any(is_han)
+        || config
+            .your_languages
+            .iter()
+            .flatten()
+            .any(|code| ChineseScript::for_language(code) == Some(ChineseScript::HongKong))
+}
+
 fn streaming_insert_strategy_for_runtime(
     config: &storage::AppConfig,
     selected_text: Option<&str>,
@@ -2917,17 +2930,26 @@ impl PipelineHandle {
         let llm_config = llm::builtin::llm_config(ai_preset, llm_api_key).await;
         let provider = llm::create_provider(Some(self.shared_client.clone()));
 
-        let streaming_strategy = (provider_plan.allow_streaming && !review_selection)
-            .then(|| streaming_insert_strategy_for_runtime(config, selected_text.as_deref()))
-            .flatten()
-            // Plan `copy-when-no-field`: never stream into something that is not a text field; the
-            // final
-            // result then goes through the Copy pill check instead.
-            .filter(|_| {
-                crate::copy_pill::streaming_allowed(copy_pill.as_ref(), || {
-                    tokio::task::block_in_place(output::focus::check_focus)
-                })
-            });
+        // Plain dictation: no translation, no selected text, no draft or question.
+        let plain_dictation = !translate_enabled
+            && voice_intent.kind == crate::voice_intent::VoiceIntentKind::DictateInsert
+            && (plain_replacement || !selected_text_has_content(selected_text.as_deref()));
+        // Keep UI deltas, but never type an unchecked translation into the target.
+        let wait_for_guard = config.streaming_insert_enabled
+            && plain_dictation
+            && needs_language_check_before_insert(config, provider_text);
+        let streaming_strategy =
+            (provider_plan.allow_streaming && !review_selection && !wait_for_guard)
+                .then(|| streaming_insert_strategy_for_runtime(config, selected_text.as_deref()))
+                .flatten()
+                // Plan `copy-when-no-field`: never stream into something that is not a text field; the
+                // final
+                // result then goes through the Copy pill check instead.
+                .filter(|_| {
+                    crate::copy_pill::streaming_allowed(copy_pill.as_ref(), || {
+                        tokio::task::block_in_place(output::focus::check_focus)
+                    })
+                });
         // Plan `copy-when-no-field`: the focused field's length before typing, to tell afterwards
         // whether the typed text landed (keystrokes into something that is not a field report
         // success).
@@ -2976,10 +2998,6 @@ impl PipelineHandle {
         )
         .unwrap_or_default();
         let library_store = crate::commands::language_presets::library_store(&self.app_handle).ok();
-        // Plain dictation: no translation, no selected text, no draft or question.
-        let plain_dictation = !translate_enabled
-            && voice_intent.kind == crate::voice_intent::VoiceIntentKind::DictateInsert
-            && (plain_replacement || !selected_text_has_content(selected_text.as_deref()));
         let language = language_parts(
             config,
             library_store.as_ref(),
@@ -4354,6 +4372,21 @@ mod tests {
             streaming_insert_strategy_for_config(&config, false, true, true),
             None
         );
+    }
+
+    #[test]
+    fn direct_insertion_waits_for_han_and_english_with_a_cantonese_profile() {
+        let mut config = storage::AppConfig::default();
+        assert!(!needs_language_check_before_insert(
+            &config,
+            "check the draft"
+        ));
+        assert!(needs_language_check_before_insert(&config, "check 份稿"));
+        config.your_languages = Some(vec!["en".into(), "zh-Hant-HK".into()]);
+        assert!(needs_language_check_before_insert(
+            &config,
+            "check the draft"
+        ));
     }
 
     #[test]
