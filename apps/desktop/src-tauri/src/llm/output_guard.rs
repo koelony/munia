@@ -56,8 +56,102 @@ pub fn transcript_as_output(transcript: &str) -> String {
     }
 }
 
-/// True when `output` is not the transcript's language: CJK appeared or disappeared, or (for
-/// Latin-script text) fewer than `MIN_KEPT_WORDS` of the transcript's words are left.
+/// A script check alone cannot tell colloquial Cantonese from formal Chinese.
+/// Require evidence in *both* directions. A quoted written word already in the
+/// transcript, or a Cantonese word removed by a self-correction, is not enough.
+fn formalized_cantonese(spoken: &str, written: &str) -> bool {
+    const SUBSTITUTIONS: &[(&str, &[&str])] = &[
+        ("哋", &["們", "们"]),
+        ("佢", &["他", "她"]),
+        ("冇", &["沒有", "没有"]),
+        ("唔", &["不"]),
+        ("嘅", &["的"]),
+        ("喺", &["在"]),
+        ("係", &["是"]),
+        ("咗", &["了"]),
+        ("嚟", &["來", "来"]),
+        ("聽日", &["明天"]),
+        ("琴日", &["昨天"]),
+        ("而家", &["現在", "现在"]),
+        ("呢個", &["這個", "这个"]),
+        ("嗰個", &["那個", "那个"]),
+        ("點解", &["為什麼", "为什么"]),
+        ("點樣", &["怎麼", "怎么"]),
+        ("乜嘢", &["什麼", "什么"]),
+        ("邊度", &["哪裡", "哪里"]),
+    ];
+    SUBSTITUTIONS.iter().any(|(oral, formal)| {
+        spoken.matches(oral).count() > written.matches(oral).count()
+            && formal
+                .iter()
+                .any(|word| written.matches(word).count() > spoken.matches(word).count())
+    })
+}
+
+/// English words can touch Han characters on either side. Ignore fillers and
+/// spoken digits which may legitimately disappear during cleanup.
+fn english_words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_ascii_alphabetic())
+        .filter(|word| {
+            word.len() > 1
+                && !super::hesitations::is_latin_sound(word)
+                && !matches!(
+                    *word,
+                    "zero"
+                        | "one"
+                        | "two"
+                        | "three"
+                        | "four"
+                        | "five"
+                        | "six"
+                        | "seven"
+                        | "eight"
+                        | "nine"
+                        | "ten"
+                        | "point"
+                )
+        })
+}
+
+fn changed_mixed_language(spoken: &str, written: &str) -> bool {
+    use crate::stt::chinese_script::is_han;
+    if !spoken.chars().any(is_han) || spoken.chars().any(|c| is_cjk(c) && !is_han(c)) {
+        return false;
+    }
+    if formalized_cantonese(spoken, written) {
+        return true;
+    }
+    let spoken = spoken.to_ascii_lowercase();
+    let written = written.to_ascii_lowercase();
+    let mut after = english_words(&written);
+    let first = english_words(&spoken).next();
+    match (first, after.next()) {
+        // A lone brand, abbreviation or unit can be an intentional spelling correction.
+        (None, Some(_)) => after.next().is_some(),
+        (Some(_), None) => {
+            !written.chars().any(|c| c.is_ascii_alphabetic())
+                && written.chars().filter(|&c| is_han(c)).count()
+                    > spoken.chars().filter(|&c| is_han(c)).count()
+        }
+        (Some(first), Some(next)) => {
+            // A translated opening can leave both scripts in the rest of the text.
+            let leading = |text: &str| text.chars().find(|c| c.is_alphabetic());
+            match (leading(&spoken), leading(&written)) {
+                (Some(a), Some(b)) if a.is_ascii_alphabetic() && is_han(b) => {
+                    !spoken.contains(b) && !english_words(&written).any(|v| v == first)
+                }
+                (Some(a), Some(b)) if is_han(a) && b.is_ascii_alphabetic() => {
+                    !written.contains(a) && !english_words(&spoken).any(|v| v == next)
+                }
+                _ => false,
+            }
+        }
+        _ => false,
+    }
+}
+
+/// True when `output` is not the transcript's language: CJK appeared or disappeared,
+/// a Cantonese or mixed utterance was translated, or (for Latin-script text) fewer than `MIN_KEPT_WORDS` of the transcript's words are left.
 pub fn changed_language(transcript: &str, output: &str) -> bool {
     let cjk_in = transcript.chars().any(is_cjk);
     let cjk_out = output.chars().any(is_cjk);
@@ -65,7 +159,7 @@ pub fn changed_language(transcript: &str, output: &str) -> bool {
         return output.chars().any(char::is_alphabetic);
     }
     if cjk_in {
-        return false;
+        return changed_mixed_language(transcript, output);
     }
     let spoken = words(transcript);
     if spoken.len() < MIN_WORDS_TO_COMPARE {
@@ -332,6 +426,22 @@ mod tests {
     }
 
     #[test]
+    fn catches_translations_that_still_contain_han() {
+        for (spoken, written) in [
+            ("我哋聽日去食飯", "我們明天去吃飯"),
+            ("呢份係佢嘅", "这份是他的"),
+            ("我哋嘅圖同佢嘅圖", "我哋的圖同佢嘅圖"),
+            ("明天係書名，我哋聽日先講", "明天係書名，我哋明天先講"),
+            ("幫我check份稿", "幫我檢查份稿"),
+            ("please 幫我 check 一下", "請幫我 check 一下"),
+            ("唔該 send the file 俾我", "Please send the file 俾我"),
+            ("等我返嚟先", "Wait for 我返嚟先"),
+        ] {
+            assert!(changed_language(spoken, written), "{spoken} => {written}");
+        }
+    }
+
+    #[test]
     fn ordinary_polish_is_not_a_language_change() {
         for (spoken, written) in [
             (
@@ -357,6 +467,16 @@ mod tests {
             ),
             ("我聽日要present個proposal", "我聽日要present個proposal"),
             ("我今日好忙", "我今日好忙。"),
+            ("呢個係我嘅目的", "呢個係我嘅目的。"),
+            ("我哋聽日搭的士", "我哋聽日搭的士"),
+            ("佢哋話明天係書名", "佢哋話《明天》係書名"),
+            ("聽日唔係後日先到", "後日先到"),
+            ("um 我哋聽日去", "我哋聽日去"),
+            ("要 five point two 個鐘", "要 5.2 個鐘"),
+            ("我哋要check呢份PDF", "我哋要 check 呢份 PDF"),
+            ("佢哋聽日開會", "佢哋听日开会"),
+            ("これは test です", "これはテストです"),
+            ("我們明天去吃飯", "我们明天去吃饭"),
             ("", ""),
         ] {
             assert!(
