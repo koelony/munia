@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ContextWrapper
 import android.content.res.ColorStateList
+import androidx.core.widget.TextViewCompat
 import android.graphics.Color
 import android.text.Editable
 import android.text.InputType
@@ -125,7 +126,7 @@ internal class DictionaryPage(
                 addPreset(option, set, rows, query)
             }
         }
-        if (body.childCount == 0) {
+        if (query.isNotEmpty() && personal.isEmpty() && own.isEmpty() && ready.isEmpty()) {
             body.gap(18)
             body.addView(label("No matching words, corrections or presets.", 15f, brand.soft))
             body.addView(button("Clear search", Emphasis.SEGMENT) { search.text.clear() })
@@ -151,7 +152,7 @@ internal class DictionaryPage(
                     contentDescription = "$title, ${if (ready == null) "your preset" else "ready-made preset"}"
                     setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0,
                         if (open) 0 else R.drawable.ic_settings_chevron, 0)
-                    compoundDrawableTintList = ColorStateList.valueOf(brand.slate)
+                    TextViewCompat.setCompoundDrawableTintList(this, ColorStateList.valueOf(brand.slate))
                 })
                 addView(brandSwitch("Use $title").apply {
                     isChecked = preset.enabled

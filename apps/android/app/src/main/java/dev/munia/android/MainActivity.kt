@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import androidx.core.widget.TextViewCompat
 import android.database.ContentObserver
 import android.graphics.Color
 import android.animation.ValueAnimator
@@ -1107,7 +1108,7 @@ class MainActivity : Activity() {
         page.addView(button("Dictionary", Emphasis.SECONDARY) { display(Screen.DICTIONARY) }.apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_settings_chevron, 0)
-            compoundDrawableTintList = ColorStateList.valueOf(brand.slate)
+            TextViewCompat.setCompoundDrawableTintList(this, ColorStateList.valueOf(brand.slate))
         })
         page.gap(20)
         if (BuildConfig.CLOUD_INTEGRATION) {

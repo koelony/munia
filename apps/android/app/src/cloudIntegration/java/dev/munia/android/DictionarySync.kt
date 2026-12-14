@@ -7,6 +7,7 @@ import android.net.Network
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import androidx.core.content.edit
 import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
@@ -118,7 +119,11 @@ internal class DictionarySync(
         editing = false
         comparison = null
         main.removeCallbacks(upload)
-        prefs.edit().remove(OWNER).remove(LAST_SYNC).putBoolean(RESET, reason == SyncPhase.RESET).apply()
+        prefs.edit {
+            remove(OWNER)
+            remove(LAST_SYNC)
+            putBoolean(RESET, reason == SyncPhase.RESET)
+        }
         publish(reason)
     }
 
@@ -199,9 +204,11 @@ internal class DictionarySync(
                 }
                 main.post {
                     if (!active()) return@post
-                    prefs.edit().putString(OWNER, account).remove(RESET).apply {
+                    prefs.edit {
+                        putString(OWNER, account)
+                        remove(RESET)
                         if (!pending && result.rejected == null) putLong(LAST_SYNC, time)
-                    }.apply()
+                    }
                     val status = when (result.rejected) {
                         null -> if (pending && cleanup) SyncPhase.ERROR else SyncPhase.IDLE
                         "limit" -> SyncPhase.LIMIT
