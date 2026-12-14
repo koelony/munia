@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import androidx.core.widget.TextViewCompat
 import android.database.ContentObserver
 import android.graphics.Color
 import android.animation.ValueAnimator
@@ -266,6 +267,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (BuildConfig.CLOUD_INTEGRATION) (application as MuniaApp).dictionaryAccount.foreground()
         resumed = true
         flock.foreground = true
         scenery.foreground = true
@@ -398,7 +400,7 @@ class MainActivity : Activity() {
             Screen.SETTINGS -> settings()
             Screen.ABOUT -> about()
             Screen.ACCOUNT, Screen.ACCOUNT_PAIRING -> accountPage.attach(page, scroll, next == Screen.ACCOUNT_PAIRING)
-            Screen.DICTIONARY -> dictionaryPage = DictionaryPage(this, page, scroll)
+            Screen.DICTIONARY -> dictionaryPage = DictionaryPage(this, page, scroll) { display(Screen.ACCOUNT) }
             Screen.LANGUAGES -> translationSettings()
             Screen.KEYBOARD_GUIDE -> keyboardGuide(onboardingInProgress && onboarding.step == OnboardingStep.KEYBOARD_GUIDE)
             Screen.PAIR -> pairingScreen()
@@ -1106,7 +1108,7 @@ class MainActivity : Activity() {
         page.addView(button("Dictionary", Emphasis.SECONDARY) { display(Screen.DICTIONARY) }.apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_settings_chevron, 0)
-            compoundDrawableTintList = ColorStateList.valueOf(brand.slate)
+            TextViewCompat.setCompoundDrawableTintList(this, ColorStateList.valueOf(brand.slate))
         })
         page.gap(20)
         if (BuildConfig.CLOUD_INTEGRATION) {

@@ -167,6 +167,24 @@ only for Polish and Translate. Personal comes first, followed by enabled presets
 order. The request is limited to 200 words, 100 corrections and 8 KiB of UTF-8 JSON.
 Pronunciations stay out of these requests. Audio requests are unchanged.
 
+### Optional account sync
+
+With Cloud integration enabled, sign in and turn on **Sync with your account** to share
+words, pronunciations, corrections, presets and switch settings. Sync starts off. An original
+bundled set syncs only its slug and switch. A copy syncs like any other personal preset.
+
+If both sides have entries, choose **Combine**, replace this device’s entries with the
+account dictionary, or cancel. No entries upload before that choice. Switching off keeps
+both copies. **Delete from account** requires confirmation and keeps this device’s entries.
+Sign-out, an expired session or a reset of the account dictionary stops sync.
+
+Sync uses the same authenticated Connect client and rate-limit backoff as Account. It runs
+at startup, when Dictionary opens, on reconnection and at most once every five minutes
+when returning to the foreground. Local edits are saved independently and queued for sync
+after two seconds without changes. A version 2 file adds a checkpoint with the account
+binding, cursor and record fingerprints. Version 1 entries migrate on the next save.
+The Cloud-off build retains this opaque field during edits and excludes the sync client.
+
 ## Pair a device
 
 In **Settings → Devices**, scan the QR code from Relay on the other device, or open

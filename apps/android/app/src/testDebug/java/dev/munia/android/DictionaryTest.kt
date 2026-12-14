@@ -44,6 +44,11 @@ class DictionaryTest {
         file.write(DictionaryState(book))
         assertEquals(book, file.read().book)
         val path = File(temp.root, "dictionary.json")
+        path.writeText("""{"version":1,"items":[]}""")
+        assertEquals(DictionaryState(), file.read())
+        val versionTwo = DictionaryState(book, "opaque")
+        file.write(versionTwo)
+        assertEquals(versionTwo, file.read())
         for (data in listOf("{", """{"version":999}""")) {
             path.writeText(data)
             assertThrows(Exception::class.java) { file.read() }

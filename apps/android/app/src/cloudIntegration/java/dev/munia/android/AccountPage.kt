@@ -208,6 +208,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             }
             body.addView(
                 control("Sign out", Color.TRANSPARENT, brand.ink) {
+                    (host.application as MuniaApp).dictionaryAccount.signedOut()
                     task("Signing out…") {
                         try {
                             service.rpc("AuthService/SignOut")
