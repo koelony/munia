@@ -827,7 +827,7 @@ class MuniaFloatingService : AccessibilityService() {
         gapCount = 0
         firstGapFailure = null
         result.clear()
-        val pipeline = if (translation != null) null else DictationSections(this, relay, origin, route::isCurrent, ::renderOverlay, {}) { section, outcome ->
+        val pipeline = if (translation != null) null else DictationSections(this, relay, route, route::isCurrent, ::renderOverlay, {}) { section, outcome ->
             if (token == job) deliverSection(relay, section, outcome)
         }
         sections = pipeline

@@ -19,17 +19,18 @@ internal data class HostHealth(
     val failure: RelayFailure? = null,
     val speech: ServiceHealth = ServiceHealth.UNKNOWN,
     val polish: ServiceHealth = ServiceHealth.UNKNOWN,
+    val dictionary: Boolean? = null,
 )
 
 internal fun capabilitiesHealth(json: String): HostHealth {
-    val reply = runCatching { JSONObject(json) }.getOrNull() ?: return HostHealth()
+    val reply = runCatching { JSONObject(json) }.getOrNull() ?: return HostHealth(dictionary = false)
     val health = reply.optJSONObject("health")
     fun service(name: String) = when (health?.opt(name)) {
         "ok" -> ServiceHealth.OK
         "down" -> ServiceHealth.DOWN
         else -> ServiceHealth.UNKNOWN
     }
-    return HostHealth(speech = service("speech"),
+    return HostHealth(speech = service("speech"), dictionary = reply.opt("dictionary") == true,
         polish = service("polish").takeUnless { reply.isNull("polish") } ?: ServiceHealth.UNKNOWN)
 }
 
@@ -71,6 +72,9 @@ internal class ConnectionChecks(
     private var generation = 0
     private var cancelProbe: (() -> Unit)? = null
     private var cancelTimer: (() -> Unit)? = null
+
+    fun dictionarySupport(origin: HealthTarget): Boolean? =
+        if (origin == target && target.device != null && target.problem == null) result?.dictionary else null
 
     fun notice() = healthNotice(target, result, nextOfflineCheck(target), now())
 
@@ -268,6 +272,9 @@ internal object RelayHealth {
         initialize(context)
         loadSelection(done)
     }
+
+    fun dictionarySupport(origin: HealthTarget? = selection): Boolean? =
+        origin?.takeIf { isSelected(it) }?.let(checks::dictionarySupport)
 
     fun isSelected(origin: HealthTarget): Boolean =
         selection?.let { it.device == origin.device && it.accountSession == origin.accountSession } == true

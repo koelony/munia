@@ -463,7 +463,7 @@ internal class VoicePanel(
                 return
             }
             val pipeline = sections ?: DictationSections(
-                context, device, route.origin, ::sameRoute, ::showPolishing, ::hidePolishing, ::deliver,
+                context, device, route, ::sameRoute, ::showPolishing, ::hidePolishing, ::deliver,
             ).also { sections = it }
             pipeline.add(text, gaps, last)
         }

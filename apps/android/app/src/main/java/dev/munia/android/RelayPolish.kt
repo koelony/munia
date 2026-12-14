@@ -16,10 +16,14 @@ internal fun polishRequestTimeoutMillis(textBytes: Int): Long? {
 
 internal class PolishRequest(val payload: ByteArray, val timeoutMillis: Long)
 
-internal fun polishPayload(text: String): PolishRequest? {
+internal fun JSONObject.withDictionary(prompt: String?): JSONObject = apply {
+    if (prompt != null) put("dictionary", JSONObject(prompt))
+}
+
+internal fun polishPayload(text: String, prompt: String? = null): PolishRequest? {
     val timeout = polishRequestTimeoutMillis(text.toByteArray(Charsets.UTF_8).size) ?: return null
     val payload = JSONObject().put("v", 1).put("kind", "polish").put("text", text)
-        .toString().toByteArray(Charsets.UTF_8)
+        .withDictionary(prompt).toString().toByteArray(Charsets.UTF_8)
     return PolishRequest(payload, timeout)
 }
 
@@ -60,6 +64,10 @@ internal class DictationRoute(
     private val app = context.applicationContext
     val origin = selected.copy(problem = null)
     private val device = checkNotNull(origin.device)
+    // Every section of this take uses the same immutable, capability-gated snapshot.
+    val dictionary = (app as? MuniaApp)?.dictionary?.prompt.takeIf {
+        RelayHealth.dictionarySupport(origin) == true
+    }
 
     fun isCurrent(): Boolean = active() && RelayHealth.isSelected(origin)
 
