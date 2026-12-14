@@ -1,4 +1,24 @@
 {
+  "dictSync": {
+    "offer": "Synchronisez votre dictionnaire sur vos appareils.",
+    "signIn": "Se connecter",
+    "working": "Synchronisation…",
+    "synced": "Synchronisé {{age}}",
+    "now": "Synchronisé à l’instant",
+    "info": "Vos mots et corrections sont enregistrés dans votre compte Koelony pour tous vos appareils. Les enregistrements et le texte dicté ne sont jamais conservés.",
+    "enable": "Synchroniser avec votre compte",
+    "delete": "Supprimer du compte",
+    "confirm": "Supprimer la copie du compte et arrêter la synchronisation ? Le dictionnaire restera sur cet appareil.",
+    "choice": "Les deux dictionnaires contiennent des entrées. Comment les synchroniser ?",
+    "loss": "Le dictionnaire du compte remplacera toutes les entrées de cet appareil ({{count}}).",
+    "combine": "Fusionner (recommandé)",
+    "replace": "Utiliser le dictionnaire du compte",
+    "retry": "Réessayer",
+    "failed": "Échec de la synchronisation. Vos modifications sont enregistrées sur cet appareil.",
+    "waiting": "En attente de connexion",
+    "rejected": "Certaines entrées n’ont pas pu être synchronisées. Vérifiez leur longueur et les limites du compte.",
+    "reset": "La copie du compte a été supprimée. La synchronisation est désactivée et votre dictionnaire local reste inchangé."
+  },
   "dictSets": {
     "preset": "Liste du dictionnaire",
     "personal": "Personnel",
@@ -20,6 +40,7 @@
     "tech-terms": "Termes techniques"
   },
   "cloudUsage": {
+    "recent": "Mots des 7 derniers jours",
     "label": "Utilisation du cloud",
     "wordsLeft": "Mots restants cette semaine",
     "unlimited": "Illimité avec Lite"

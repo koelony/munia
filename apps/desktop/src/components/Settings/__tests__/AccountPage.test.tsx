@@ -322,6 +322,7 @@ it.each([
   render(<AccountPage />)
   expect(await screen.findByText('Words left this week')).toBeVisible()
   expect(screen.getByText(expected, { exact: true })).toBeVisible()
+  expect(screen.queryByText('Words in the last 7 days')).toBeNull()
   expect(
     vi
       .mocked(invoke)
@@ -330,3 +331,21 @@ it.each([
       ),
   ).toHaveLength(1)
 })
+
+it.each([
+  ['0', '0'],
+  ['3210', '3,210'],
+])(
+  'shows the optional seven-day total including an explicit zero',
+  async (recentWords, formatted) => {
+    localStorage.setItem('account-user', 'demo')
+    vi.mocked(invoke).mockImplementation(async (_command, args) =>
+      (args as { action?: string } | undefined)?.action === 'wordUsage'
+        ? { plan: 'free', limit: 2000, recentWords }
+        : { devices: [] },
+    )
+    render(<AccountPage />)
+    expect(await screen.findByText('Words in the last 7 days')).toBeVisible()
+    expect(screen.getByText(formatted, { exact: true })).toBeVisible()
+  },
+)

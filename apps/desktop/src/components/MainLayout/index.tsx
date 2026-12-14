@@ -1,3 +1,4 @@
+import { DictionarySyncProvider } from '../DictionaryPage/DictionarySync'
 import { cloudIntegrationEnabled } from '../../lib/cloudIntegration'
 import {
   useRefreshRemoteModels,
@@ -264,7 +265,7 @@ export function MainLayout({ children }: Props) {
         {!cloudPage && <AccessibilityBanner />}
         <div className="relative isolate min-h-0 flex-1">
           {route !== 'about' && !cloudPage && <HomeScenery />}
-          {children}
+          <DictionarySyncProvider open={route === 'dictionary'}>{children}</DictionarySyncProvider>
         </div>
       </main>
     </div>

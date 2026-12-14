@@ -1,4 +1,24 @@
 {
+  "dictSync": {
+    "offer": "Keep your dictionary in sync across devices.",
+    "signIn": "Sign in",
+    "working": "Syncing…",
+    "synced": "Synced {{age}}",
+    "now": "Synced just now",
+    "info": "Your words and corrections are stored in your Koelony account so every device has them. Recordings and dictated text are never stored.",
+    "enable": "Sync with your account",
+    "delete": "Delete from account",
+    "confirm": "Delete the account copy and stop syncing? Your dictionary stays on this device.",
+    "choice": "Both dictionaries have entries. How would you like to sync?",
+    "loss": "Using the account’s dictionary will replace all entries on this device ({{count}}).",
+    "combine": "Combine (recommended)",
+    "replace": "Use the account’s dictionary",
+    "retry": "Try again",
+    "failed": "Couldn’t sync your dictionary. Your changes are saved here.",
+    "waiting": "Waiting for a connection",
+    "rejected": "Some entries couldn’t sync. Check their length and the account limits.",
+    "reset": "The account copy was deleted. Sync is off and your local dictionary is unchanged."
+  },
   "dictSets": {
     "preset": "Dictionary preset",
     "personal": "Personal",
@@ -20,6 +40,7 @@
     "tech-terms": "Technology terms"
   },
   "cloudUsage": {
+    "recent": "Words in the last 7 days",
     "label": "Cloud usage",
     "wordsLeft": "Words left this week",
     "unlimited": "Unlimited with Lite"

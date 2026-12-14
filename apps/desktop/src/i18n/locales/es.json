@@ -1,4 +1,24 @@
 {
+  "dictSync": {
+    "offer": "Sincroniza el diccionario entre dispositivos.",
+    "signIn": "Iniciar sesión",
+    "working": "Sincronizando…",
+    "synced": "Sincronizado {{age}}",
+    "now": "Se acaba de sincronizar",
+    "info": "Tus palabras y correcciones se guardan en tu cuenta de Koelony para usarlas en todos tus dispositivos. Nunca se guardan las grabaciones ni el texto dictado.",
+    "enable": "Sincronizar con tu cuenta",
+    "delete": "Eliminar de la cuenta",
+    "confirm": "¿Eliminar la copia de la cuenta y detener la sincronización? El diccionario se conservará en este dispositivo.",
+    "choice": "Ambos diccionarios tienen entradas. ¿Cómo quieres sincronizarlos?",
+    "loss": "El diccionario de la cuenta sustituirá todas las entradas de este dispositivo ({{count}}).",
+    "combine": "Combinar (recomendado)",
+    "replace": "Usar el diccionario de la cuenta",
+    "retry": "Reintentar",
+    "failed": "No se pudo sincronizar el diccionario. Tus cambios se guardaron en este dispositivo.",
+    "waiting": "Esperando conexión",
+    "rejected": "No se pudieron sincronizar algunas entradas. Comprueba su longitud y los límites de la cuenta.",
+    "reset": "Se eliminó la copia de la cuenta. La sincronización está desactivada y tu diccionario local no ha cambiado."
+  },
   "dictSets": {
     "preset": "Lista del diccionario",
     "personal": "Personal",
@@ -20,6 +40,7 @@
     "tech-terms": "Términos tecnológicos"
   },
   "cloudUsage": {
+    "recent": "Palabras en los últimos 7 días",
     "label": "Uso en la nube",
     "wordsLeft": "Palabras restantes esta semana",
     "unlimited": "Ilimitado con Lite"

@@ -35,6 +35,9 @@ pub struct Snapshot {
     pub words: Vec<String>,
     pub custom_count: usize,
     pub corrections: Vec<crate::llm::CorrectionRule>,
+    /// Number of effective words and rules per editable preset, Personal first.
+    #[cfg(feature = "relay-dev")]
+    pub preset_sizes: Vec<(usize, usize)>,
 }
 
 impl Snapshot {
@@ -255,7 +258,10 @@ impl DictionaryStore {
 
     /// Hold the SQLite lock only while reading a single consistent snapshot. No network IO.
     pub fn snapshot(&self) -> Result<Snapshot> {
-        self.with_transaction(|tx| {
+        let reader = &self.conn;
+        #[cfg(all(feature = "cloud-integration", debug_assertions))]
+        let reader = self.snapshot_reader.as_ref().unwrap_or(reader);
+        Self::transaction_on(reader, |tx| {
             let mut out = Snapshot::default();
             let mut words = HashSet::new();
             let mut patterns = HashSet::new();
@@ -263,6 +269,8 @@ impl DictionaryStore {
             for id in
                 std::iter::once("").chain(sets.iter().filter(|s| s.enabled).map(|s| s.id.as_str()))
             {
+                #[cfg(feature = "relay-dev")]
+                let before = (out.words.len(), out.corrections.len());
                 for entry in entries(tx, id)? {
                     if words.insert(normalized_dictionary_identity(&entry.word)) {
                         out.words.push(entry.word);
@@ -285,6 +293,9 @@ impl DictionaryStore {
                         });
                     }
                 }
+                #[cfg(feature = "relay-dev")]
+                out.preset_sizes
+                    .push((out.words.len() - before.0, out.corrections.len() - before.1));
             }
             Ok(out)
         })
@@ -294,6 +305,27 @@ impl DictionaryStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(all(feature = "cloud-integration", debug_assertions))]
+    #[tokio::test]
+    async fn a_recording_can_start_during_a_sync_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = DictionaryStore::new(dir.path().join("munia.db")).unwrap();
+        store.add("Before", None).await.unwrap();
+        let (send, receive) = std::sync::mpsc::channel();
+        let recording = std::thread::scope(|scope| {
+            store
+                .with_transaction(|tx| {
+                    tx.execute("UPDATE dictionary SET word='After'", [])?;
+                    let reader = &store;
+                    scope.spawn(move || send.send(reader.snapshot().unwrap()).unwrap());
+                    Ok(receive.recv_timeout(std::time::Duration::from_secs(2))?)
+                })
+                .unwrap()
+        });
+        assert_eq!(recording.words, ["Before"]);
+        assert_eq!(store.snapshot().unwrap().words, ["After"]);
+    }
 
     #[tokio::test]
     async fn migration_is_atomic_repeatable_and_keeps_personal_ids() {

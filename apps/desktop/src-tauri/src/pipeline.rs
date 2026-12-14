@@ -491,13 +491,15 @@ fn polish_request(
     }
 }
 
-/// Mobile peers provide just the transcript. Build this request with the host's preferences.
+/// A paired request may use the host's style, but never reads the host's dictionary.
 #[cfg(feature = "relay-dev")]
 pub(crate) fn relay_polish_request(
     config: &storage::AppConfig,
     store: &llm::language_library::store::LibraryStore,
     text: &str,
+    dictionary: crate::relay_models::dictionary::Dictionary,
 ) -> PolishRequest {
+    let (words, rules) = dictionary.into_parts();
     let context = app_detector::types::ContextProfile::general_native();
     let scene = storage::automatic_scene_prompt(config, context.family, None).unwrap_or_default();
     let language = language_parts(config, Some(store), false, "", true, text, None);
@@ -505,8 +507,8 @@ pub(crate) fn relay_polish_request(
         config,
         context.summary(),
         scene,
-        vec![],
-        vec![],
+        words,
+        rules,
         text,
         language,
         false,
@@ -533,6 +535,7 @@ pub(crate) async fn relay_translate(
     client: crate::http_client::Clients,
     text: &str,
     target: String,
+    dictionary: crate::relay_models::dictionary::Dictionary,
     health: &crate::relay_health::Check,
 ) -> Option<String> {
     use crate::voice_intent::{VoiceIntent, VoiceIntentKind, VoiceOutputPlacement};
@@ -555,12 +558,13 @@ pub(crate) async fn relay_translate(
     let preset = request_ai_preset(config, true, &target);
     let secret = resolve_llm_preset_secret(&preset.id, &SystemCredentialVault).ok()?;
     let settings = llm::builtin::llm_config(preset, secret).await.ok()?;
+    let (words, rules) = dictionary.into_parts();
     let req = polish_request(
         config,
         context.summary(),
         scene,
-        vec![],
-        vec![],
+        words,
+        rules,
         text,
         language,
         true,
@@ -3076,8 +3080,12 @@ impl PipelineHandle {
         let polish_result = async {
             #[cfg(feature = "relay-dev")]
             if remote_models {
-                return crate::relay_client::polish_for_preset(config.active_speech_preset(), &req)
-                    .await;
+                return crate::relay_client::polish_for_preset(
+                    config.active_speech_preset(),
+                    &req,
+                    &dictionary_words.preset_sizes,
+                )
+                .await;
             }
             let ai_preset = request_ai_preset(config, req.translate_enabled, &req.target_lang);
             let llm_api_key = resolve_llm_preset_secret(&ai_preset.id, &SystemCredentialVault)

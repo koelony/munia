@@ -2233,6 +2233,8 @@ pub fn run() {
             commands::preset_share::pick_preset_import,
             commands::preset_share::apply_preset_import,
             commands::preset_share::cancel_preset_import,
+            #[cfg(all(feature = "cloud-integration", debug_assertions))]
+            relay_host::account::dictionary::dictionary_sync,
             commands::dictionary::dictionary_presets,
             commands::dictionary::edit_dictionary_preset,
             commands::dictionary::get_dictionary,

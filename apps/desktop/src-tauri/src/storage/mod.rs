@@ -3036,6 +3036,8 @@ pub struct CorrectionRule {
 
 pub struct DictionaryStore {
     conn: Mutex<Connection>,
+    #[cfg(all(feature = "cloud-integration", debug_assertions))]
+    snapshot_reader: Option<Mutex<Connection>>,
 }
 
 impl DictionaryStore {
@@ -3058,7 +3060,20 @@ impl DictionaryStore {
         )?;
         dictionaries::migrate(&mut conn)?;
         drop_legacy_history(&conn)?;
+        // A separate WAL reader sees the most recent *committed* dictionary while
+        // a sync transaction is applying a download. In-memory fixtures share conn.
+        #[cfg(all(feature = "cloud-integration", debug_assertions))]
+        let snapshot_reader = conn
+            .path()
+            .filter(|path| !path.is_empty())
+            .map(|path| {
+                Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            })
+            .transpose()?
+            .map(Mutex::new);
         Ok(Self {
+            #[cfg(all(feature = "cloud-integration", debug_assertions))]
+            snapshot_reader,
             conn: Mutex::new(conn),
         })
     }
@@ -3237,7 +3252,14 @@ impl DictionaryStore {
         &self,
         operation: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<T>,
     ) -> Result<T> {
-        let mut conn = self.conn.lock().unwrap_or_else(|error| error.into_inner());
+        Self::transaction_on(&self.conn, operation)
+    }
+
+    fn transaction_on<T>(
+        connection: &Mutex<Connection>,
+        operation: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<T>,
+    ) -> Result<T> {
+        let mut conn = connection.lock().unwrap_or_else(|error| error.into_inner());
         let transaction = conn.transaction()?;
         let result = operation(&transaction)?;
         transaction.commit()?;
@@ -3265,7 +3287,7 @@ pub(crate) fn normalized_correction_identity(pattern: &str, replacement: &str) -
 
 pub(crate) fn unsafe_dictionary_char(c: char) -> bool {
     c.is_control()
-        || matches!(c, '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        || matches!(c, '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
 fn validate_dictionary_text(value: &str, max_chars: usize, field: &str) -> Result<String> {
