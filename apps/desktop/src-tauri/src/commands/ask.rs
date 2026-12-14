@@ -1181,6 +1181,7 @@ fn web_search_key(config: &storage::AppConfig) -> String {
 /// with sources. Logs counts and timings only.
 /// `query` is what the web is searched for (the live check's query, or the question itself);
 /// the answer is still written for `question`.
+#[allow(clippy::too_many_arguments)]
 async fn answer_from_web(
     app: &tauri::AppHandle,
     config: &storage::AppConfig,

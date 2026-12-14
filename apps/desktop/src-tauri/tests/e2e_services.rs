@@ -9,15 +9,15 @@
 //!
 //! Servers are chosen with environment variables (defaults in brackets):
 //! - `MUNIA_E2E_SPEECH_URL` [`http://127.0.0.1:8178/v1`], `MUNIA_E2E_SPEECH_MODEL`
-//! [`large-v3-turbo`]
+//!   [`large-v3-turbo`]
 //! - `MUNIA_E2E_AI_URL` [`http://127.0.0.1:11434/v1`], `MUNIA_E2E_AI_MODEL`
-//! [`qwen3:4b-instruct-2507-q4_K_M`], `MUNIA_E2E_AI_KEY` [empty: no `Authorization` header]
+//!   [`qwen3:4b-instruct-2507-q4_K_M`], `MUNIA_E2E_AI_KEY` [empty: no `Authorization` header]
 //!
 //! - `MUNIA_E2E_BUILTIN_MODEL` [`~/.local/share/whisper/ggml-large-v3-turbo-q5_0.bin`]: model
 //!   file for the in-process (built-in) speech test; the test is skipped when it is missing.
 //! - `MUNIA_E2E_LLAMA_MODEL`: a Qwen3 GGUF file for the built-in AI test (plan
-//! `ai-polish-setup`); it also   needs `src-tauri/binaries/llama-server-<triple>` from
-//! `scripts/build-llama-server.sh`.
+//!   `ai-polish-setup`); it also   needs `src-tauri/binaries/llama-server-<triple>` from
+//!   `scripts/build-llama-server.sh`.
 //! - `MUNIA_E2E_DOWNLOAD=1`: also run the Quick setup download test (190 MB from Hugging Face).
 //! - `MUNIA_E2E_QWEN_KEY`: a Qwen Cloud Token Plan key for the Qwen Cloud speech tests
 //!   (plan `qwen-cloud-speech`); they are skipped without it. `MUNIA_E2E_QWEN_URL` overrides

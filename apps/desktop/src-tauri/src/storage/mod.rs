@@ -3689,13 +3689,15 @@ mod tests {
 
     #[test]
     fn editing_a_preset_clears_its_test_result() {
-        let mut previous = AppConfig::default();
-        previous.speech_presets = vec![SpeechPreset::server(
-            "s",
-            "S",
-            "http://192.0.2.4:8000/v1",
-            "m",
-        )];
+        let mut previous = AppConfig {
+            speech_presets: vec![SpeechPreset::server(
+                "s",
+                "S",
+                "http://192.0.2.4:8000/v1",
+                "m",
+            )],
+            ..AppConfig::default()
+        };
         previous.speech_presets[0].verified_at = Some(5);
         previous.ai_presets[0].verified_at = Some(5);
 
@@ -4405,8 +4407,10 @@ mod tests {
 
     #[test]
     fn chosen_language_codes_are_your_languages_then_the_translate_ones() {
-        let mut config = AppConfig::default();
-        config.your_languages = codes(&["zh-Hant-HK", "en"]);
+        let mut config = AppConfig {
+            your_languages: codes(&["zh-Hant-HK", "en"]),
+            ..AppConfig::default()
+        };
         config.translation.targets = vec!["en".to_string(), "ja".to_string()];
         assert_eq!(config.chosen_language_codes(), ["zh-Hant-HK", "en", "ja"]);
         config.your_languages = None;

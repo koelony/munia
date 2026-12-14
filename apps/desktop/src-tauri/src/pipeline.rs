@@ -5214,8 +5214,10 @@ mod tests {
         )
         .unwrap();
         let sha256 = store.store_preset("cantonese-hong-kong", &bytes).unwrap();
-        let mut config = storage::AppConfig::default();
-        config.your_languages = Some(vec!["zh-Hant-HK".to_string(), "en".to_string()]);
+        let mut config = storage::AppConfig {
+            your_languages: Some(vec!["zh-Hant-HK".to_string(), "en".to_string()]),
+            ..storage::AppConfig::default()
+        };
         config.translation.targets = vec!["zh-Hant-HK".to_string(), "en".to_string()];
         config.translation.languages.insert(
             "zh-Hant-HK".to_string(),
@@ -5739,8 +5741,10 @@ mod tests {
     /// but its generic built-in text (translation wording) is not added to polish.
     #[test]
     fn a_language_on_the_generic_built_in_text_gets_no_polish_notes() {
-        let mut config = storage::AppConfig::default();
-        config.your_languages = Some(vec!["ja".to_string(), "zh-Hans".to_string()]);
+        let config = storage::AppConfig {
+            your_languages: Some(vec!["ja".to_string(), "zh-Hans".to_string()]),
+            ..storage::AppConfig::default()
+        };
         assert_eq!(
             routed_language(&config, None, "こんにちは", Some("ja")).map(|profile| profile.code),
             Some("ja".to_string())

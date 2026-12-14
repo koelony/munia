@@ -570,7 +570,7 @@ mod tests {
             ("Cantonese", fixture("yue")),
         ];
         for (text, speech) in cases {
-            let normal = check(&format!("{text}"), &in_room(&speech, -60.0));
+            let normal = check(text, &in_room(&speech, -60.0));
             assert!(normal.has_speech(), "{text:?} at normal volume");
             let quiet = check(
                 &format!("{text} -20 dB"),

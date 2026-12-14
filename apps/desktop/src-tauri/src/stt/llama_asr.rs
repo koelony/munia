@@ -435,12 +435,12 @@ mod tests {
             wanted_model(&config).map(|wanted| wanted.model_id),
             Some("qwen3-asr-1.7b".to_string())
         );
-        assert!(asr_model_of(&config.active_speech_preset()).is_some());
+        assert!(asr_model_of(config.active_speech_preset()).is_some());
 
         let whisper =
             config.install_builtin_whisper("large-v3-turbo", "ggml-large-v3-turbo-q5_0.bin");
         config.mark_speech_verified(&whisper, 2);
         assert_eq!(wanted_model(&config), None);
-        assert!(asr_model_of(&config.active_speech_preset()).is_none());
+        assert!(asr_model_of(config.active_speech_preset()).is_none());
     }
 }
