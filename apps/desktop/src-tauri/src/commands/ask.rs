@@ -932,6 +932,7 @@ fn build_ask_stt_config(
         language: config.speech_language().map(str::to_string),
         sample_rate: 16000,
         vocabulary,
+        mvad_enabled: config.mvad_enabled,
         ..SttConfig::default()
     }
 }
@@ -1218,6 +1219,7 @@ fn web_search_key(config: &storage::AppConfig) -> String {
 /// with sources. Logs counts and timings only.
 /// `query` is what the web is searched for (the live check's query, or the question itself);
 /// the answer is still written for `question`.
+#[allow(clippy::too_many_arguments)]
 async fn answer_from_web(
     app: &tauri::AppHandle,
     config: &storage::AppConfig,

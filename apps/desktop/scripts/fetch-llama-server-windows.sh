@@ -22,8 +22,29 @@ say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
 fail() { printf '\033[31mError:\033[0m %s\n' "$*" >&2; exit 1; }
 
 command -v sha256sum >/dev/null || fail "sha256sum is required."
-command -v unzip >/dev/null || fail "unzip is required."
 command -v curl >/dev/null || fail "curl is required."
+
+# Windows runner images and Git for Windows do not always ship `unzip`, so fall back to bsdtar
+# and then to PowerShell's Expand-Archive, which every Windows machine has.
+extract_zip() {
+  local zip="$1" dest="$2" ps
+  if command -v unzip >/dev/null; then
+    unzip -qo "$zip" -d "$dest"
+    return
+  fi
+  if command -v bsdtar >/dev/null; then
+    bsdtar -xf "$zip" -C "$dest"
+    return
+  fi
+  ps="$(command -v pwsh || command -v powershell.exe || true)"
+  [[ -n "$ps" ]] || fail "unzip, bsdtar or PowerShell is required to extract the archive."
+  if command -v cygpath >/dev/null; then
+    zip="$(cygpath -w "$zip")"
+    dest="$(cygpath -w "$dest")"
+  fi
+  MUNIA_ZIP="$zip" MUNIA_DEST="$dest" "$ps" -NoProfile -NonInteractive -Command \
+    '$ErrorActionPreference = "Stop"; Expand-Archive -LiteralPath $env:MUNIA_ZIP -DestinationPath $env:MUNIA_DEST -Force'
+}
 
 TMP_DIR="$(mktemp -d)"
 # The archive and its extracted copy are only needed until the files are staged.
@@ -49,7 +70,7 @@ say "Verified SHA-256: $ACTUAL_SHA"
 
 EXTRACT_DIR="$TMP_DIR/extracted"
 mkdir -p "$EXTRACT_DIR"
-unzip -qo "$ZIP_PATH" -d "$EXTRACT_DIR"
+extract_zip "$ZIP_PATH" "$EXTRACT_DIR"
 
 RUNTIME_FILES=(
   "llama-server.exe"

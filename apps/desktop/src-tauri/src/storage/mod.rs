@@ -1251,6 +1251,9 @@ pub struct AppConfig {
     pub show_in_dock: bool,
     /// Mute the default output device while recording (Settings → General → Audio).
     pub mute_output_while_recording: bool,
+    /// Filter out music, singing, and non-speech background audio with FireRedAed mVAD
+    /// before sending recordings to speech recognition (Settings → General → Audio). On by default.
+    pub mvad_enabled: bool,
     /// Version of the built-in preset templates this config holds (`BUILTIN_PRESETS_VERSION`).
     pub builtin_presets_version: u32,
     /// The three-shortcut tour (the onboarding shortcut pages) has been finished.
@@ -1372,6 +1375,7 @@ impl Default for AppConfig {
             input_device: String::new(),
             show_in_dock: true,
             mute_output_while_recording: false,
+            mvad_enabled: true,
             auto_update: true,
             builtin_presets_version: BUILTIN_PRESETS_VERSION,
             shortcut_tour_completed: false,
@@ -4054,13 +4058,15 @@ mod tests {
 
     #[test]
     fn editing_a_preset_clears_its_test_result() {
-        let mut previous = AppConfig::default();
-        previous.speech_presets = vec![SpeechPreset::server(
-            "s",
-            "S",
-            "http://192.0.2.4:8000/v1",
-            "m",
-        )];
+        let mut previous = AppConfig {
+            speech_presets: vec![SpeechPreset::server(
+                "s",
+                "S",
+                "http://192.0.2.4:8000/v1",
+                "m",
+            )],
+            ..AppConfig::default()
+        };
         previous.speech_presets[0].verified_at = Some(5);
         previous.ai_presets[0].verified_at = Some(5);
 
@@ -4770,8 +4776,10 @@ mod tests {
 
     #[test]
     fn chosen_language_codes_are_your_languages_then_the_translate_ones() {
-        let mut config = AppConfig::default();
-        config.your_languages = codes(&["zh-Hant-HK", "en"]);
+        let mut config = AppConfig {
+            your_languages: codes(&["zh-Hant-HK", "en"]),
+            ..AppConfig::default()
+        };
         config.translation.targets = vec!["en".to_string(), "ja".to_string()];
         assert_eq!(config.chosen_language_codes(), ["zh-Hant-HK", "en", "ja"]);
         config.your_languages = None;
@@ -5872,6 +5880,15 @@ mod tests {
         assert_eq!(config.theme, "dark");
         let saved = serde_json::to_value(&config).unwrap();
         assert!(saved.get("capsule_auto_hide").is_none());
+    }
+
+    #[test]
+    fn app_config_mvad_enabled_defaults_true_for_old_configs() {
+        assert!(AppConfig::default().mvad_enabled);
+        let old: AppConfig = serde_json::from_str("{}").unwrap();
+        assert!(old.mvad_enabled);
+        let off: AppConfig = serde_json::from_str(r#"{"mvad_enabled": false}"#).unwrap();
+        assert!(!off.mvad_enabled);
     }
 
     #[test]

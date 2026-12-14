@@ -1,4 +1,9 @@
 {
+  "cloudUsage": {
+    "label": "云端用量",
+    "wordsLeft": "本周剩余字数",
+    "unlimited": "Lite 不限用量"
+  },
   "deviceRows": {
     "hostNeedsUpdate": "更新主机上的 Munia 后即可使用此模型。",
     "speechModel": "语音识别模型",
@@ -723,6 +728,8 @@
     "dictation": "听写",
     "muteOutputHint": "录音时将 Mac 的声音输出静音，结束后恢复",
     "muteOutputHintWindows": "录音时将这台电脑的声音输出静音，结束后恢复",
+    "mvadFilter": "过滤音乐和背景杂音",
+    "mvadFilterHint": "在转写前使用本地语音检测忽略音乐、歌声和环境杂音",
     "systemApp": "应用",
     "systemInsights": "洞察",
     "clearInsights": "清除洞察数据",

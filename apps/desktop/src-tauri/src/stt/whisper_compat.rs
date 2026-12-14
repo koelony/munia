@@ -4,7 +4,9 @@ use async_trait::async_trait;
 
 use crate::error::AppError;
 
-use super::silence::{accept_transcript_given_with_prefix_echo, log_decision, NoSpeechGuard};
+use super::silence::{
+    accept_transcript_given_with_prefix_echo, check_speech_gate, log_decision, NoSpeechGuard,
+};
 use super::transcript::{
     collapse_repetitions, is_no_speech_language_tag, normalize_transcript, split_language_tag,
     QWEN3_ASR_REPETITION_THRESHOLD,
@@ -292,13 +294,15 @@ impl SttProvider for WhisperCompatProvider {
         if let Some(probe) = &self.upload_probe {
             probe.note_audio(self.audio_buffer.len(), config.sample_rate);
         }
-        let activity = config.voice_activity(&self.audio_buffer);
-        if !activity.has_speech_with_profile(config.speech_profile) {
-            log_decision(
-                &self.provider_config.provider_name,
-                &activity,
-                Some(NoSpeechGuard::VoiceCheck),
-            );
+        let (activity, blocked) = check_speech_gate(
+            &self.provider_config.provider_name,
+            &self.audio_buffer,
+            config.sample_rate,
+            config.mvad_enabled,
+            config.speech_profile,
+        );
+        if let Some(guard) = blocked {
+            log_decision(&self.provider_config.provider_name, &activity, Some(guard));
             self.audio_buffer.clear();
             return Ok(None);
         }
@@ -653,8 +657,17 @@ impl WhisperCompatProvider {
 
 #[cfg(test)]
 mod tests {
+    /// Existing protocol tests feed synthetic 440 Hz sine tones (`pcm_tone`), which FireRedAed
+    /// mVAD correctly classifies as non-speech. Disable mVAD for those protocol tests; dedicated
+    /// tests below exercise `SttConfig::default()` (`mvad_enabled: true`).
+    fn test_stt_config() -> SttConfig {
+        SttConfig {
+            mvad_enabled: false,
+            ..SttConfig::default()
+        }
+    }
 
-    use super::super::silence::pcm_tone;
+    use super::super::silence::{pcm_tone, VoiceActivity};
     use super::*;
 
     #[tokio::test]
@@ -672,7 +685,7 @@ mod tests {
                 api_key: String::new(),
                 language: None,
                 sample_rate: 16000,
-                ..SttConfig::default()
+                ..test_stt_config()
             })
             .await;
 
@@ -691,7 +704,7 @@ mod tests {
         });
         let probe = crate::timing::UploadProbe::default();
         provider.set_upload_probe(probe.clone());
-        provider.connect(&SttConfig::default()).await.unwrap();
+        provider.connect(&test_stt_config()).await.unwrap();
         // A tone between two quiet stretches passes the voice check.
         let mut audio = vec![0u8; 16_000];
         audio.extend(pcm_tone(0.3, 1.0, 16_000));
@@ -719,7 +732,7 @@ mod tests {
         });
         let probe = crate::timing::UploadProbe::default();
         provider.set_upload_probe(probe.clone());
-        provider.connect(&SttConfig::default()).await.unwrap();
+        provider.connect(&test_stt_config()).await.unwrap();
 
         assert!(matches!(provider.disconnect().await, Ok(None)));
         assert_eq!(probe.snapshot(), crate::timing::UploadMarks::default());
@@ -736,7 +749,7 @@ mod tests {
         });
         let probe = crate::timing::UploadProbe::default();
         provider.set_upload_probe(probe.clone());
-        provider.connect(&SttConfig::default()).await.unwrap();
+        provider.connect(&test_stt_config()).await.unwrap();
         provider.send_audio(&[0u8; 64_000]).await.unwrap();
 
         assert!(matches!(provider.disconnect().await, Ok(None)));
@@ -883,7 +896,7 @@ mod tests {
             verbose_json: false,
             builtin_llama_server: true,
         });
-        provider.connect(&SttConfig::default()).await.unwrap();
+        provider.connect(&test_stt_config()).await.unwrap();
         provider.send_audio(audio).await.unwrap();
         let text = provider.disconnect().await.unwrap();
         (text, provider)
@@ -900,7 +913,7 @@ mod tests {
         provider
             .connect(&SttConfig {
                 vocabulary: vocabulary.iter().map(|w| w.to_string()).collect(),
-                ..SttConfig::default()
+                ..test_stt_config()
             })
             .await
             .unwrap();
@@ -940,7 +953,7 @@ mod tests {
         provider
             .connect(&SttConfig {
                 language: language.map(str::to_string),
-                ..SttConfig::default()
+                ..test_stt_config()
             })
             .await
             .unwrap();
@@ -1145,7 +1158,7 @@ mod tests {
             verbose_json: false,
             builtin_llama_server: true,
         });
-        builtin.connect(&SttConfig::default()).await.unwrap();
+        builtin.connect(&test_stt_config()).await.unwrap();
         builtin.send_audio(&test_audio_2s()).await.unwrap();
         assert_eq!(builtin.disconnect().await.unwrap().as_deref(), Some("你好"));
         let builtin_req = String::from_utf8_lossy(&seen.lock().unwrap()).to_string();
@@ -1159,7 +1172,7 @@ mod tests {
             verbose_json: false,
             builtin_llama_server: false,
         });
-        external.connect(&SttConfig::default()).await.unwrap();
+        external.connect(&test_stt_config()).await.unwrap();
         external.send_audio(&test_audio_2s()).await.unwrap();
         assert_eq!(
             external.disconnect().await.unwrap().as_deref(),
@@ -1184,7 +1197,7 @@ mod tests {
 
         let vocabulary: Vec<_> = vocabulary.iter().map(|word| word.to_string()).collect();
         let prompt = super::super::vocabulary::speech_prompt(&vocabulary);
-        let server = MockServer::start().await;
+        let server = MockServer::builder().start().await;
         Mock::given(method("POST"))
             .and(|request: &wiremock::Request| {
                 let field = b"name=\"prompt\"";
@@ -1218,7 +1231,7 @@ mod tests {
         provider
             .connect(&SttConfig {
                 vocabulary,
-                ..SttConfig::default()
+                ..test_stt_config()
             })
             .await
             .unwrap();
@@ -1450,10 +1463,7 @@ mod tests {
         })
         .with_request_timeout(fast_timeout)
         .with_retry_backoff_ms(10);
-        builtin_timeout
-            .connect(&SttConfig::default())
-            .await
-            .unwrap();
+        builtin_timeout.connect(&test_stt_config()).await.unwrap();
         builtin_timeout.send_audio(&test_audio_2s()).await.unwrap();
         assert!(builtin_timeout.disconnect().await.is_err());
         assert_eq!(timeout_hits.load(std::sync::atomic::Ordering::SeqCst), 1);
@@ -1484,7 +1494,7 @@ mod tests {
         })
         .with_request_timeout(fast_timeout)
         .with_retry_backoff_ms(10);
-        builtin_5xx.connect(&SttConfig::default()).await.unwrap();
+        builtin_5xx.connect(&test_stt_config()).await.unwrap();
         builtin_5xx.send_audio(&test_audio_2s()).await.unwrap();
         assert_eq!(
             builtin_5xx.disconnect().await.unwrap().as_deref(),
@@ -1502,10 +1512,7 @@ mod tests {
         })
         .with_request_timeout(fast_timeout)
         .with_retry_backoff_ms(10);
-        builtin_connect
-            .connect(&SttConfig::default())
-            .await
-            .unwrap();
+        builtin_connect.connect(&test_stt_config()).await.unwrap();
         builtin_connect.send_audio(&test_audio_2s()).await.unwrap();
         assert!(builtin_connect.disconnect().await.is_err());
 
@@ -1531,10 +1538,7 @@ mod tests {
         })
         .with_request_timeout(fast_timeout)
         .with_retry_backoff_ms(10);
-        external_timeout
-            .connect(&SttConfig::default())
-            .await
-            .unwrap();
+        external_timeout.connect(&test_stt_config()).await.unwrap();
         external_timeout.send_audio(&test_audio_2s()).await.unwrap();
         assert_eq!(
             external_timeout.disconnect().await.unwrap().as_deref(),
@@ -1620,7 +1624,7 @@ mod tests {
                 verbose_json: false,
                 builtin_llama_server: true,
             });
-            builtin.connect(&SttConfig::default()).await.unwrap();
+            builtin.connect(&test_stt_config()).await.unwrap();
             builtin.send_audio(&test_audio_2s()).await.unwrap();
             assert_eq!(
                 builtin.disconnect().await.unwrap().as_deref(),
@@ -1655,7 +1659,7 @@ mod tests {
                 verbose_json: false,
                 builtin_llama_server: false,
             });
-            external.connect(&SttConfig::default()).await.unwrap();
+            external.connect(&test_stt_config()).await.unwrap();
             external.send_audio(&test_audio_2s()).await.unwrap();
             assert_eq!(
                 external.disconnect().await.unwrap().as_deref(),
@@ -1682,12 +1686,12 @@ mod tests {
             verbose_json: false,
             builtin_llama_server: true,
         });
-        provider.connect(&SttConfig::default()).await.unwrap();
+        provider.connect(&test_stt_config()).await.unwrap();
         provider.send_audio(&test_audio_2s()).await.unwrap();
         assert_eq!(provider.disconnect().await.unwrap(), None);
 
         provider.provider_config.builtin_llama_server = false;
-        provider.connect(&SttConfig::default()).await.unwrap();
+        provider.connect(&test_stt_config()).await.unwrap();
         provider.send_audio(&test_audio_2s()).await.unwrap();
         assert_eq!(
             provider.disconnect().await.unwrap().as_deref(),
@@ -1915,7 +1919,7 @@ mod tests {
         let mut audio = vec![0u8; 9_600];
         audio.extend(pcm_tone(0.3, 3.4, 16_000));
         audio.extend(vec![0u8; 9_600]);
-        let activity = crate::stt::silence::VoiceActivity::measure(&audio, 16_000);
+        let activity = VoiceActivity::measure(&audio, 16_000);
         assert_eq!(activity.duration_ms, 4000);
         assert_eq!(activity.voiced_ms, 3400);
         assert!(activity.has_speech());
@@ -1926,5 +1930,58 @@ mod tests {
         assert_eq!(text.as_deref(), Some("我哋嘅生活好開心"));
         assert_eq!(provider.detected_language().as_deref(), Some("yue"));
         assert!(provider.answered_as_qwen3_asr());
+    }
+
+    #[tokio::test]
+    async fn mvad_blocks_loud_instrumental_music_without_uploading() {
+        let (endpoint, captured) = recording_server(r#"{"text":"should not be called"}"#).await;
+        let wav_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/mvad/nonspeech_instrumental.wav");
+        let wav = std::fs::read(&wav_path).unwrap();
+        let (pcm, sr) = super::super::mvad::parse_wav_pcm16_mono(&wav).unwrap();
+        let mut padded = vec![0u8; (sr as usize / 2) * 2];
+        padded.extend_from_slice(&pcm);
+        padded.extend(vec![0u8; (sr as usize / 2) * 2]);
+
+        let mut provider = WhisperCompatProvider::new(WhisperCompatConfig {
+            provider_name: "Test".to_string(),
+            endpoint,
+            model: "test-model".to_string(),
+            verbose_json: true,
+            builtin_llama_server: false,
+        });
+        provider.connect(&SttConfig::default()).await.unwrap();
+        provider.send_audio(&padded).await.unwrap();
+        let result = provider.disconnect().await.unwrap();
+        assert_eq!(result, None);
+        assert!(
+            captured.lock().unwrap().is_empty(),
+            "instrumental music must be blocked by mVAD before HTTP upload"
+        );
+    }
+
+    #[tokio::test]
+    async fn mvad_allows_real_speech_fixture_through_to_transcription() {
+        let (endpoint, captured) = recording_server(r#"{"text":"Send it now."}"#).await;
+        let wav_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/mvad/speech_en.wav");
+        let wav = std::fs::read(&wav_path).unwrap();
+        let (pcm, sr) = super::super::mvad::parse_wav_pcm16_mono(&wav).unwrap();
+        let mut padded = vec![0u8; (sr as usize / 4) * 2];
+        padded.extend_from_slice(&pcm);
+        padded.extend(vec![0u8; (sr as usize / 4) * 2]);
+
+        let mut provider = WhisperCompatProvider::new(WhisperCompatConfig {
+            provider_name: "Test".to_string(),
+            endpoint,
+            model: "test-model".to_string(),
+            verbose_json: true,
+            builtin_llama_server: false,
+        });
+        provider.connect(&SttConfig::default()).await.unwrap();
+        provider.send_audio(&padded).await.unwrap();
+        let result = provider.disconnect().await.unwrap();
+        assert_eq!(result.as_deref(), Some("Send it now."));
+        assert!(!captured.lock().unwrap().is_empty());
     }
 }

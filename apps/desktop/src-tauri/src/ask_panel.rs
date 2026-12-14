@@ -450,7 +450,7 @@ fn apply_frame(window: &tauri::WebviewWindow, frame: LogicalRect) {
     if let Some(state) = window.try_state::<AskPanelState>() {
         state.set_frame(frame);
     }
-    crate::overlay_window::set_frame(&window, frame.x, frame.y, frame.width, frame.height);
+    crate::overlay_window::set_frame(window, frame.x, frame.y, frame.width, frame.height);
 }
 
 /// Places the Ask window above the pill and shows it without taking focus from the frontmost

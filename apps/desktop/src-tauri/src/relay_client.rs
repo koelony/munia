@@ -1989,7 +1989,6 @@ mod tests {
     use super::*;
     use crate::stt::{
         relay::{RelaySpeechConfig, RelaySttProvider},
-        silence::pcm_tone,
         SttConfig, SttProvider,
     };
 
@@ -2344,12 +2343,8 @@ mod tests {
             (first_bytes, second_bytes)
         });
 
-        let mut pcm = vec![0u8; SAMPLE_RATE as usize * 2 * 2];
-        pcm.extend(pcm_tone(0.3, 26.0, SAMPLE_RATE));
-        pcm.extend(vec![0u8; SAMPLE_RATE as usize * 2 * 2]);
-        pcm.extend(vec![0u8; SAMPLE_RATE as usize * 2]);
-        pcm.extend(pcm_tone(0.3, 2.0, SAMPLE_RATE));
-        pcm.extend(vec![0u8; SAMPLE_RATE as usize * 2]);
+        let mut pcm = crate::relay_wav::speech_fixture(30);
+        pcm.extend(crate::relay_wav::speech_fixture(4));
         assert_eq!(pcm.len(), MAX_PCM_BYTES + SAMPLE_RATE as usize * 2 * 4);
 
         let upload_probe = UploadProbe::default();

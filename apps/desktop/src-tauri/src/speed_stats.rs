@@ -248,7 +248,7 @@ impl Burst {
     fn finish(self) -> Option<FinishedBurst> {
         // No gap inside a burst is over BURST_GAP, so together the gaps span first to last key.
         let gaps_time = self.last.saturating_duration_since(self.start);
-        (self.gaps > 0).then(|| FinishedBurst {
+        (self.gaps > 0).then_some(FinishedBurst {
             keystrokes: self.gaps,
             secs: gaps_time.as_secs_f64(),
         })

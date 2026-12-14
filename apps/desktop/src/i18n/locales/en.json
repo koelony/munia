@@ -1,4 +1,9 @@
 {
+  "cloudUsage": {
+    "label": "Cloud usage",
+    "wordsLeft": "Words left this week",
+    "unlimited": "Unlimited with Lite"
+  },
   "deviceRows": {
     "hostNeedsUpdate": "Update Munia on the host to use this model.",
     "speechModel": "Speech model",
@@ -723,6 +728,8 @@
     "dictation": "Dictation",
     "muteOutputHint": "Mutes the Mac's sound output, then restores it",
     "muteOutputHintWindows": "Mutes this PC's sound output, then restores it",
+    "mvadFilter": "Filter music and background noise",
+    "mvadFilterHint": "Uses an on-device speech detector to ignore music, singing, and room noise before transcribing",
     "systemApp": "App",
     "systemInsights": "Insights",
     "clearInsights": "Clear insights data",

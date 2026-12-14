@@ -1180,6 +1180,7 @@ async fn bind_host(
         language: config.speech_language().map(str::to_owned),
         sample_rate: SAMPLE_RATE,
         speech_profile: SpeechProfile::Relay,
+        mvad_enabled: config.mvad_enabled,
         vocabulary: Vec::new(),
     };
     let speech_endpoint = match &speech_backend {
@@ -1591,10 +1592,7 @@ mod tests {
     use koel_connect::{EndpointAddr, Error, Path as NetworkPath};
 
     use super::*;
-    use crate::{
-        storage::SpeechPreset,
-        stt::{silence::pcm_tone, whisper_compat::WhisperCompatProvider},
-    };
+    use crate::{storage::SpeechPreset, stt::whisper_compat::WhisperCompatProvider};
 
     #[test]
     fn relay_dev_bundle_ids_require_the_base_or_a_nonempty_suffix() {
@@ -2564,9 +2562,7 @@ mod tests {
     }
 
     pub(super) fn synthetic_chunk(seconds: u32) -> Vec<u8> {
-        let mut pcm = vec![0; SAMPLE_RATE as usize * 2 * 3];
-        pcm.extend(pcm_tone(0.3, f64::from(seconds - 6), SAMPLE_RATE));
-        pcm.extend(vec![0; SAMPLE_RATE as usize * 2 * 3]);
+        let pcm = crate::relay_wav::speech_fixture(seconds);
         WhisperCompatProvider::build_wav(&pcm, SAMPLE_RATE)
     }
 

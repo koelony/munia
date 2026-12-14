@@ -1,4 +1,9 @@
 {
+  "cloudUsage": {
+    "label": "Uso en la nube",
+    "wordsLeft": "Palabras restantes esta semana",
+    "unlimited": "Ilimitado con Lite"
+  },
   "deviceRows": {
     "hostNeedsUpdate": "Actualiza Munia en el anfitrión para usar este modelo.",
     "speechModel": "Modelo de voz",
@@ -723,6 +728,8 @@
     "dictation": "Dictado",
     "muteOutputHint": "Silencia la salida de sonido del Mac y luego la restaura",
     "muteOutputHintWindows": "Silencia la salida de sonido de este PC y luego la restaura",
+    "mvadFilter": "Filtrar música y ruido de fondo",
+    "mvadFilterHint": "Usa detección de voz en el dispositivo para ignorar música, canto y ruido ambiental antes de transcribir",
     "systemApp": "App",
     "systemInsights": "Estadísticas",
     "clearInsights": "Borrar datos de estadísticas",

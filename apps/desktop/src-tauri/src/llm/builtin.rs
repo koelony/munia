@@ -1810,8 +1810,10 @@ mod tests {
     #[test]
     fn only_languages_the_router_can_recognise_get_a_slot() {
         // Plan `languages-in-general`: every listed language has speech codes, preset or not.
-        let mut config = AppConfig::default();
-        config.your_languages = Some(["en", "zh-Hant-HK", "ja"].map(String::from).to_vec());
+        let mut config = AppConfig {
+            your_languages: Some(["en", "zh-Hant-HK", "ja"].map(String::from).to_vec()),
+            ..AppConfig::default()
+        };
         assert_eq!(slot_languages(&config, None), ["en", "zh-Hant-HK", "ja"]);
         assert_eq!(slot_for_language(&config, None, "zh-Hant-HK"), Some(1));
 

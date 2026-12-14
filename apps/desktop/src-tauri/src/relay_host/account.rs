@@ -817,6 +817,8 @@ async fn run(
     let mut client = Client::new(api)?;
     if let Some(method) = match action {
         "session" => Some("AuthService/GetSession"),
+        #[cfg(feature = "cloud-integration")]
+        "wordUsage" => Some("UsageService/GetCurrent"),
         "list" => Some("DeviceService/List"),
         "pending" => Some("PairingService/ListPending"),
         _ => None,

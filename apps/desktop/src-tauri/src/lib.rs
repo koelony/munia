@@ -1918,7 +1918,7 @@ pub fn run() {
                             }
                             Emit(name) => {
                                 if let Some(win) = &window {
-                                    let _ = win.emit(*name, ());
+                                    let _ = win.emit(name, ());
                                 }
                             }
                             Refresh => {

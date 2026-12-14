@@ -484,6 +484,8 @@ export interface AppConfig {
   show_in_dock: boolean
   /** Mute the default output device while recording (Settings → General → Audio). */
   mute_output_while_recording: boolean
+  /** FireRedAed mVAD filter: ignore music, singing, and non-speech audio (on by default). */
+  mvad_enabled: boolean
   /** Plan `auto-update`: check for, download and offer updates by itself (on by default). */
   auto_update: boolean
   /** Plan `hands-free-mode`: say "Hey Sam" instead of pressing a shortcut (off by default). */
@@ -1411,6 +1413,7 @@ const defaultConfig: AppConfig = {
   input_device: '',
   show_in_dock: true,
   mute_output_while_recording: false,
+  mvad_enabled: true,
   auto_update: true,
   hands_free: { enabled: false, wake_name: 'Sam', sensitivity: 'normal', action: 'dictate' },
   builtin_ai_language_slots: true,

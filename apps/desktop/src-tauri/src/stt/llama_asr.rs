@@ -20,7 +20,7 @@ use crate::llm::builtin::{self, Endpoint, ServerError};
 use crate::storage::{AppConfig, SpeechPreset};
 
 use super::models::{self, AsrModel};
-use super::silence::{log_decision, NoSpeechGuard};
+use super::silence::{check_speech_gate, log_decision};
 use super::whisper_compat::{WhisperCompatConfig, WhisperCompatProvider};
 use super::{SttConfig, SttProvider, TranscriptEvent};
 
@@ -194,17 +194,19 @@ impl SttProvider for LlamaAsrProvider {
         if audio.is_empty() {
             return Ok(None);
         }
-        // The voice check before the server is involved, so a click never starts it.
-        let activity = config.voice_activity(&audio);
-        if !activity.has_speech_with_profile(config.speech_profile) {
+        // The voice check + mVAD gate before the server is involved, so clicks/music never start it.
+        let (activity, blocked) = check_speech_gate(
+            &self.config.provider_name,
+            &audio,
+            config.sample_rate,
+            config.mvad_enabled,
+            config.speech_profile,
+        );
+        if let Some(guard) = blocked {
             if let Some(probe) = &self.upload_probe {
                 probe.note_audio(audio.len(), config.sample_rate);
             }
-            log_decision(
-                &self.config.provider_name,
-                &activity,
-                Some(NoSpeechGuard::VoiceCheck),
-            );
+            log_decision(&self.config.provider_name, &activity, Some(guard));
             return Ok(None);
         }
 
@@ -233,6 +235,8 @@ impl SttProvider for LlamaAsrProvider {
         upload
             .connect(&SttConfig {
                 api_key: endpoint.api_key.clone(),
+                // This exact buffer already passed mVAD before starting the server.
+                mvad_enabled: false,
                 ..config
             })
             .await?;
@@ -435,12 +439,12 @@ mod tests {
             wanted_model(&config).map(|wanted| wanted.model_id),
             Some("qwen3-asr-1.7b".to_string())
         );
-        assert!(asr_model_of(&config.active_speech_preset()).is_some());
+        assert!(asr_model_of(config.active_speech_preset()).is_some());
 
         let whisper =
             config.install_builtin_whisper("large-v3-turbo", "ggml-large-v3-turbo-q5_0.bin");
         config.mark_speech_verified(&whisper, 2);
         assert_eq!(wanted_model(&config), None);
-        assert!(asr_model_of(&config.active_speech_preset()).is_none());
+        assert!(asr_model_of(config.active_speech_preset()).is_none());
     }
 }
