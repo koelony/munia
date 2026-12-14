@@ -44,6 +44,20 @@ pub fn canonical_pcm(wav: &[u8]) -> Option<&[u8]> {
     .then_some(pcm)
 }
 
+/// A real speech burst padded to the requested chunk duration. A sine wave fails mVAD.
+#[cfg(test)]
+pub(crate) fn speech_fixture(seconds: u32) -> Vec<u8> {
+    let (samples, rate) = crate::stt::mvad::parse_wav_pcm16_mono(include_bytes!(
+        "../tests/fixtures/mvad/speech_en.wav"
+    ))
+    .unwrap();
+    assert_eq!(rate, SAMPLE_RATE);
+    let mut pcm = vec![0; SAMPLE_RATE as usize * 2];
+    pcm.extend(samples);
+    pcm.resize((seconds * SAMPLE_RATE * 2) as usize, 0);
+    pcm
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

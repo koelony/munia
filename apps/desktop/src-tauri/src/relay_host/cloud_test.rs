@@ -410,9 +410,7 @@ async fn loopback_cloud_speech_and_polish_share_a_warm_session() -> Result<()> {
     };
     let key = SecretKey::generate();
     let node = Node::bind(key, transport.clone()).await?;
-    let mut pcm = vec![0; SAMPLE_RATE as usize * 2];
-    pcm.extend(crate::stt::silence::pcm_tone(0.3, 2.0, SAMPLE_RATE));
-    pcm.extend(vec![0; SAMPLE_RATE as usize * 2]);
+    let pcm = crate::relay_wav::speech_fixture(4);
     let speech = WhisperCompatProvider::build_wav(&pcm, SAMPLE_RATE);
     let polish = br#"{"v":1,"kind":"polish","text":"Fixture speech"}"#;
     for warm in [false, true] {
