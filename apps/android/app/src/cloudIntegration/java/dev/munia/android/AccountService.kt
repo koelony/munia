@@ -171,6 +171,15 @@ internal class AccountService(private val context: Context) {
                 expireIfUnchanged(checkNotNull(session))
                 throw AccountSessionEnded()
             }
+            if (method == "DictionaryService/Sync" && status in listOf(400, 412)) {
+                val message = conn.errorStream?.bufferedReader()?.use {
+                    runCatching { JSONObject(it.readText()).optString("message") }.getOrNull()
+                }
+                when (message?.substringAfterLast(": ")) {
+                    "dictionary_reset" -> throw DictionaryReset()
+                    "full_sync_required" -> throw FullSyncRequired()
+                }
+            }
             if (method == "DeviceService/Register" && status == 409)
                 throw DeviceOwnedByAnotherAccount()
             if (method == "DeviceService/Register" && status == 403) {
