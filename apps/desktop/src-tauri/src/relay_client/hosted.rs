@@ -464,3 +464,370 @@ impl HostedTransport<'_> {
         Err(code.into())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::relay_client::transcribe_pcm;
+    use crate::relay_wav::{MAX_PCM_BYTES, SAMPLE_RATE};
+    use crate::stt::whisper_compat::WhisperCompatProvider;
+    use serde_json::json;
+    use wiremock::{
+        matchers::{body_bytes, body_json, header, headers, method, path},
+        Mock, MockBuilder, MockServer, ResponseTemplate,
+    };
+
+    fn text_request(text: &str) -> crate::llm::PolishRequest {
+        let dir = tempfile::tempdir().unwrap();
+        crate::pipeline::relay_polish_request(
+            &crate::storage::AppConfig::new_install_default(),
+            &crate::llm::language_library::store::LibraryStore::new(dir.path().to_owned()),
+            text,
+            Default::default(),
+        )
+    }
+
+    fn host_request(content_type: &str, token: &str) -> MockBuilder {
+        Mock::given(method("POST"))
+            .and(path("/inference/v1/host"))
+            .and(header("Authorization", format!("Bearer {token}")))
+            .and(header("Content-Type", content_type))
+    }
+
+    #[tokio::test]
+    async fn shared_host_builders_send_wav_and_versioned_json_and_decode_results() {
+        let server = MockServer::start().await;
+        let client = HostedClient::new(&server.uri()).unwrap();
+        let mut transport = HostedTransport::new(&client, "fixture-session".into());
+
+        let (first, last) = (vec![0x12; MAX_PCM_BYTES], vec![0x34; 4]);
+        for (pcm, reply, marker) in [(&first, "hello", "first"), (&last, "world", "second")] {
+            host_request("audio/wav", "fixture-session")
+                .and(body_bytes(WhisperCompatProvider::build_wav(
+                    pcm,
+                    SAMPLE_RATE,
+                )))
+                .respond_with(
+                    ResponseTemplate::new(200)
+                        .set_body_string(reply)
+                        .insert_header(DICTATION_HEADER, marker),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+        for (body, response) in [
+            (
+                json!({ "v": 1, "kind": "polish", "text": "hello world" }),
+                r#"{"text":"Hello world."}"#,
+            ),
+            (
+                json!({ "v": 1, "kind": "translate", "text": "hello world", "target": "ja" }),
+                "こんにちは",
+            ),
+            (
+                json!({ "v": 1, "kind": "capabilities" }),
+                r#"{"speech":"Speech","polish":"Polish","search":"Search"}"#,
+            ),
+        ] {
+            let request = host_request("application/json", "fixture-session");
+            let request = if body["kind"] == "capabilities" {
+                request
+            } else {
+                request.and(headers(DICTATION_HEADER, vec!["5:first", "5:second"]))
+            };
+            request
+                .and(body_json(body))
+                .respond_with(ResponseTemplate::new(200).set_body_string(response))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+
+        assert_eq!(
+            transcribe_pcm(&mut transport, &[first, last].concat(), None)
+                .await
+                .unwrap(),
+            Some("hello world".into())
+        );
+        assert_eq!(transport.receipt().as_deref(), Some("5:first,5:second"));
+        let mut req = text_request("hello world");
+        assert_eq!(transport.process(&req, &[]).await.unwrap(), "Hello world.");
+        req.translate_enabled = true;
+        req.target_lang = "ja".into();
+        assert_eq!(transport.process(&req, &[]).await.unwrap(), "こんにちは");
+        let models = transport.models().await.unwrap();
+        assert_eq!(models.speech.as_deref(), Some("Speech"));
+        assert_eq!(models.polish.as_deref(), Some("Polish"));
+        assert!(models.search.is_none());
+    }
+
+    #[tokio::test]
+    async fn sends_only_the_negotiated_bounded_dictionary_and_no_receipt_for_selection() {
+        for advertised in [None, Some(false), Some(true)] {
+            let server = MockServer::start().await;
+            let client = HostedClient::new(&server.uri()).unwrap();
+            let mut transport = HostedTransport::new(&client, "fixture-dictionary".into());
+            let mut capabilities = json!({"polish":"Polish"});
+            if let Some(value) = advertised {
+                capabilities["dictionary"] = json!(value);
+            }
+            host_request("application/json", "fixture-dictionary")
+                .and(body_json(json!({"v":1,"kind":"capabilities"})))
+                .respond_with(ResponseTemplate::new(200).set_body_json(capabilities))
+                .expect(2)
+                .mount(&server)
+                .await;
+            let mut req = text_request("hello");
+            req.dictionary = (0..300)
+                .map(|i| format!("{}-{i}", "詞".repeat(70)))
+                .collect();
+            req.correction_rules.push(crate::llm::CorrectionRule {
+                id: 1,
+                enabled: true,
+                pattern: "a".into(),
+                replacement: "b".into(),
+            });
+            transport.speech_receipts.push("5:first".into());
+            for translate in [false, true] {
+                req.translate_enabled = translate;
+                let (kind, reply) = if translate {
+                    req.voice_intent.kind =
+                        crate::voice_intent::VoiceIntentKind::TranslateSelection;
+                    req.selected_text = Some("selection".into());
+                    req.target_lang = "ja".into();
+                    ("translate", "result")
+                } else {
+                    ("polish", r#"{"text":"result"}"#)
+                };
+                host_request("application/json", "fixture-dictionary")
+                    .and(wiremock::matchers::body_partial_json(json!({"kind":kind})))
+                    .respond_with(ResponseTemplate::new(200).set_body_string(reply))
+                    .expect(1)
+                    .mount(&server)
+                    .await;
+                assert_eq!(
+                    transport.process(&req, &[(1, 1), (299, 0)]).await.unwrap(),
+                    "result"
+                );
+                let requests = server.received_requests().await.unwrap();
+                let request = requests.last().unwrap();
+                let body: Value = serde_json::from_slice(&request.body).unwrap();
+                assert_eq!(body["text"], if translate { "selection" } else { "hello" });
+                assert_eq!(request.headers.contains_key(DICTATION_HEADER), !translate);
+                assert!(!requests[requests.len() - 2]
+                    .headers
+                    .contains_key(DICTATION_HEADER));
+                if advertised == Some(true) {
+                    let dict = &body["dictionary"];
+                    assert_eq!(dict["words"][0], req.dictionary[0]);
+                    assert!(dict["words"].as_array().unwrap().len() <= 200);
+                    assert_eq!(dict["corrections"], json!([{"from":"a","to":"b"}]));
+                    assert!(serde_json::to_vec(dict).unwrap().len() <= 8192);
+                } else {
+                    assert!(body.get("dictionary").is_none());
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn cancelling_or_ending_the_session_drops_the_inflight_upload_without_sending_the_next_piece(
+    ) {
+        for action in ["cancel", "signout", "switch", "revoked"] {
+            let server = MockServer::start().await;
+            let client = HostedClient::new(&server.uri()).unwrap();
+            let token = format!("fixture-{action}");
+            let mut transport = HostedTransport::new(&client, token.clone());
+            let seen = std::sync::Arc::new(tokio::sync::Notify::new());
+            let signal = seen.clone();
+            host_request("audio/wav", &token)
+                .respond_with(move |_: &wiremock::Request| {
+                    signal.notify_one();
+                    ResponseTemplate::new(200).set_delay(Duration::from_secs(10))
+                })
+                .expect(1)
+                .mount(&server)
+                .await;
+            let pcm = vec![1; MAX_PCM_BYTES + 4];
+            let mut request = Box::pin(transport.transcribe(&pcm, None));
+            tokio::select! {
+                _ = seen.notified() => {}
+                _ = &mut request => panic!("expected a pending upload"),
+            }
+            match action {
+                "cancel" => {
+                    drop(request);
+                    continue;
+                }
+                "signout" => account::end_hosted_session(&client.origin),
+                "switch" => {
+                    let _new = HostedTransport::new(&client, "other-session".into());
+                }
+                _ => {
+                    host_request("application/json", &token)
+                        .respond_with(ResponseTemplate::new(401))
+                        .expect(1)
+                        .mount(&server)
+                        .await;
+                    let mut check = HostedTransport::new(&client, token.clone());
+                    assert_eq!(
+                        check.models().await.unwrap_err().code,
+                        Code::Unauthenticated
+                    );
+                }
+            }
+            let err = tokio::time::timeout(Duration::from_secs(1), request)
+                .await
+                .unwrap()
+                .unwrap_err();
+            assert_eq!(err.code, Code::Unauthenticated);
+            assert_eq!(
+                transport.models().await.unwrap_err().code,
+                Code::Unauthenticated
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn counts_receipt_lengths_as_utf16_and_never_resubmits_an_unreceipted_transcript() {
+        for receipt in [true, false] {
+            let server = MockServer::start().await;
+            let client = HostedClient::new(&server.uri()).unwrap();
+            let mut transport = HostedTransport::new(&client, "fixture-length".into());
+            let reply = ResponseTemplate::new(200).set_body_string(" 𠵱家 ");
+            host_request("audio/wav", "fixture-length")
+                .respond_with(if receipt {
+                    reply.insert_header(DICTATION_HEADER, "part")
+                } else {
+                    reply
+                })
+                .expect(1)
+                .mount(&server)
+                .await;
+            let text = transport.transcribe(&[0; 32], None).await.unwrap().unwrap();
+            if receipt {
+                assert_eq!(transport.receipt().as_deref(), Some("3:part"));
+            } else {
+                assert_eq!(
+                    transport
+                        .process(&text_request(&text), &[])
+                        .await
+                        .unwrap_err()
+                        .code,
+                    Code::HandlerFailed
+                );
+                assert_eq!(server.received_requests().await.unwrap().len(), 1);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn maps_endpoint_errors_without_retrying_or_exposing_unsigned_text() {
+        for (status, error, code) in [
+            (400, "invalid_request", Code::InvalidRequest),
+            (401, "unauthenticated", Code::Unauthenticated),
+            (402, "plan_required", Code::PlanRequired),
+            (402, "quota_exhausted", Code::QuotaExhausted),
+            (403, "kind_not_available", Code::KindNotAvailable),
+            (413, "too_large", Code::TooLarge),
+            (422, "handler_failed", Code::HandlerFailed),
+            (429, "rate_limited", Code::RateLimited),
+            (503, "busy", Code::Busy),
+            (503, "unavailable", Code::Unavailable),
+            (502, "untrusted fixture", Code::Unavailable),
+        ] {
+            let server = MockServer::start().await;
+            let client = HostedClient::new(&server.uri()).unwrap();
+            // The OS may reuse the stub server port. Expiry is scoped to origin and token.
+            let token = format!("fixture-{status}-{error}");
+            let mut transport = HostedTransport::new(&client, token.clone());
+            host_request("application/json", &token)
+                .respond_with(
+                    ResponseTemplate::new(status)
+                        .set_body_json(json!({"error": error, "resets_at": "2026-12-20T16:00:00Z"}))
+                        .insert_header("Retry-After", "15"),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+            let error = transport.models().await.unwrap_err();
+            assert_eq!(error.code, code, "HTTP {status}");
+            assert_eq!(
+                error.retry_after_seconds,
+                matches!(status, 429 | 503).then_some(15)
+            );
+            assert_eq!(
+                error.resets_at_ms,
+                (code == Code::QuotaExhausted).then_some(1797782400000)
+            );
+            assert!(!crate::error::AppError::HostedInference(error).is_retryable());
+        }
+    }
+
+    #[tokio::test]
+    async fn cooldown_blocks_new_requests_until_retry_after_without_sleeping_or_replaying() {
+        let server = MockServer::start().await;
+        let client = HostedClient::new(&server.uri()).unwrap();
+        let mut transport = HostedTransport::new(&client, "fixture-session".into());
+        let busy = host_request("application/json", "fixture-session")
+            .respond_with(
+                ResponseTemplate::new(503)
+                    .set_body_json(json!({"error": "busy"}))
+                    .insert_header("Retry-After", "15"),
+            )
+            .expect(1)
+            .mount_as_scoped(&server)
+            .await;
+
+        assert_eq!(transport.models().await.unwrap_err().code, Code::Busy);
+        let blocked = transport.models().await.unwrap_err();
+        assert_eq!(blocked.code, Code::Busy);
+        assert!(blocked.retry_after_seconds.is_some());
+        drop(busy);
+
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(15)).await;
+        tokio::time::resume();
+        host_request("application/json", "fixture-session")
+            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"speech":"Speech"}"#))
+            .expect(1)
+            .mount(&server)
+            .await;
+        assert!(transport.models().await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn oversize_payload_and_redirect_never_send_audio_to_another_origin() {
+        let server = MockServer::start().await;
+        let other = MockServer::start().await;
+        let client = HostedClient::new(&server.uri()).unwrap();
+        let mut transport = HostedTransport::new(&client, "fixture-session".into());
+        host_request("audio/wav", "fixture-session")
+            .respond_with(
+                ResponseTemplate::new(307)
+                    .insert_header("Location", format!("{}/capture", other.uri())),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        assert_eq!(
+            transport
+                .post(&vec![0; MAX_PAYLOAD + 1], Duration::from_secs(2))
+                .await
+                .unwrap_err()
+                .code,
+            Code::TooLarge
+        );
+        assert_eq!(
+            transport
+                .post(b"RIFF", Duration::from_secs(2))
+                .await
+                .unwrap_err()
+                .code,
+            Code::Unavailable
+        );
+        assert!(other.received_requests().await.unwrap().is_empty());
+    }
+}
