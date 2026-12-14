@@ -1,4 +1,24 @@
 {
+  "dictSets": {
+    "preset": "字典詞庫",
+    "personal": "個人",
+    "ready": "內置詞庫",
+    "yours": "你嘅詞庫",
+    "enabled": "啟用",
+    "copy": "製作副本",
+    "rename": "重新命名詞庫",
+    "delete": "刪除詞庫",
+    "new": "新增詞庫",
+    "readonly": "內置詞庫只供閱覽。想改入面嘅詞語，可以製作副本。",
+    "always": "個人詞庫會一直啟用，入面嘅詞語同更正會優先採用。",
+    "confirm": "刪除「{{name}}」同入面所有詞語同更正？",
+    "name": "詞庫名稱",
+    "save": "儲存",
+    "failed": "未能更新詞庫，請再試。",
+    "hk-places": "香港地名",
+    "hk-mtr": "港鐵站名",
+    "tech-terms": "科技詞彙"
+  },
   "cloudUsage": {
     "label": "雲端用量",
     "wordsLeft": "今個星期剩餘字數",

@@ -71,11 +71,18 @@ function downloadText(content: string, format: 'json' | 'csv') {
   URL.revokeObjectURL(url)
 }
 
-export function DictionaryPane() {
-  const dictionary = useAppStore((state) => state.dictionary)
+export function DictionaryPane({
+  preset,
+  readOnly = false,
+}: { preset?: string; readOnly?: boolean } = {}) {
+  const personal = useAppStore((state) => state.dictionary)
   const setDictionary = useAppStore((state) => state.setDictionary)
-  const correctionRules = useAppStore((state) => state.correctionRules)
+  const personalRules = useAppStore((state) => state.correctionRules)
   const setCorrectionRules = useAppStore((state) => state.setCorrectionRules)
+  const [entries, setEntries] = useState<typeof personal>([])
+  const [rules, setRules] = useState<typeof personalRules>([])
+  const dictionary = preset ? entries : personal
+  const correctionRules = preset ? rules : personalRules
   const { t } = useTranslation()
   const [activeSection, setActiveSection] = useState<'words' | 'corrections'>('words')
   const [search, setSearch] = useState('')
@@ -107,14 +114,35 @@ export function DictionaryPane() {
     [correctionRules, query],
   )
 
-  const refreshDictionary = useCallback(async () => {
+  const generation = useRef(0)
+  const load = useCallback(async () => {
+    const request = ++generation.current
     const [nextDictionary, nextCorrections] = await Promise.all([
-      getDictionary(),
-      getCorrectionRules(),
+      getDictionary(preset),
+      getCorrectionRules(preset),
     ])
-    setDictionary(nextDictionary)
-    setCorrectionRules(nextCorrections)
-  }, [setCorrectionRules, setDictionary])
+    if (generation.current !== request) return
+    if (preset) {
+      setEntries(nextDictionary)
+      setRules(nextCorrections)
+    } else {
+      setDictionary(nextDictionary)
+      setCorrectionRules(nextCorrections)
+    }
+  }, [preset, setCorrectionRules, setDictionary])
+  useEffect(() => {
+    const reload = () => void load().catch(() => toast.error(t('dictSets.failed')))
+    if (preset !== undefined) reload()
+    window.addEventListener('dictionary-updated', reload)
+    return () => {
+      generation.current = 0
+      window.removeEventListener('dictionary-updated', reload)
+    }
+  }, [preset, load, t])
+  const refreshDictionary = async () => {
+    window.dispatchEvent(new Event('dictionary-edited'))
+    await load()
+  }
 
   const closeExportMenu = useCallback(() => {
     setExportMenuOpen(false)
@@ -196,7 +224,7 @@ export function DictionaryPane() {
     }
     try {
       const bytes = Array.from(new Uint8Array(await file.arrayBuffer()))
-      const report = await previewDictionaryImport(bytes, format)
+      const report = await previewDictionaryImport(bytes, format, preset)
       setPendingImport({ fileName: file.name, bytes, format, report })
     } catch (error) {
       console.error('Failed to preview dictionary import:', error)
@@ -213,7 +241,7 @@ export function DictionaryPane() {
     if (!pendingImport) return
     setCommittingImport(true)
     try {
-      const report = await commitDictionaryImport(pendingImport.bytes, pendingImport.format)
+      const report = await commitDictionaryImport(pendingImport.bytes, pendingImport.format, preset)
       await refreshDictionary()
       setPendingImport(null)
       toast.success(t('dictionary.importComplete', { count: report.accepted }))
@@ -227,7 +255,8 @@ export function DictionaryPane() {
 
   const exportContent = async (format: 'json' | 'csv') => {
     try {
-      const content = format === 'json' ? await exportDictionaryJson() : await exportDictionaryCsv()
+      const content =
+        format === 'json' ? await exportDictionaryJson(preset) : await exportDictionaryCsv(preset)
       downloadText(content, format)
       closeExportMenu()
     } catch (error) {
@@ -242,15 +271,17 @@ export function DictionaryPane() {
   return (
     <div>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <SegmentedControl
-          ariaLabel={t('nav.dictionary')}
-          options={[
-            { value: 'words', label: t('dictionary.words') },
-            { value: 'corrections', label: t('dictionary.corrections') },
-          ]}
-          value={activeSection}
-          onChange={(value) => setActiveSection(value as 'words' | 'corrections')}
-        />
+        {!readOnly && (
+          <SegmentedControl
+            ariaLabel={t('nav.dictionary')}
+            options={[
+              { value: 'words', label: t('dictionary.words') },
+              { value: 'corrections', label: t('dictionary.corrections') },
+            ]}
+            value={activeSection}
+            onChange={(value) => setActiveSection(value as 'words' | 'corrections')}
+          />
+        )}
         <div className="relative ml-auto min-w-[160px] flex-[0_1_240px]">
           <Search
             size={13}
@@ -263,28 +294,32 @@ export function DictionaryPane() {
             className="field w-full pl-7"
           />
         </div>
-        <button
-          ref={importButtonRef}
-          type="button"
-          onClick={() => importInputRef.current?.click()}
-          aria-label={t('dictionary.import')}
-          title={t('dictionary.import')}
-          className="btn-icon"
-        >
-          <Upload size={14} />
-        </button>
-        <input
-          ref={importInputRef}
-          type="file"
-          accept=".txt,.csv,.json,text/plain,text/csv,application/json"
-          aria-label={t('dictionary.importFile')}
-          className="hidden"
-          onChange={(event) => {
-            const file = event.target.files?.[0]
-            event.target.value = ''
-            void handleImportFile(file)
-          }}
-        />
+        {!readOnly && (
+          <>
+            <button
+              ref={importButtonRef}
+              type="button"
+              onClick={() => importInputRef.current?.click()}
+              aria-label={t('dictionary.import')}
+              title={t('dictionary.import')}
+              className="btn-icon"
+            >
+              <Upload size={14} />
+            </button>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".txt,.csv,.json,text/plain,text/csv,application/json"
+              aria-label={t('dictionary.importFile')}
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                event.target.value = ''
+                void handleImportFile(file)
+              }}
+            />
+          </>
+        )}
         <div className="relative">
           <button
             ref={exportButtonRef}
@@ -326,7 +361,13 @@ export function DictionaryPane() {
         </div>
       </div>
 
-      <DictionaryAddForm activeSection={activeSection} onAdded={refreshDictionary} />
+      {!readOnly && (
+        <DictionaryAddForm
+          preset={preset}
+          activeSection={activeSection}
+          onAdded={refreshDictionary}
+        />
+      )}
 
       {activeSection === 'words' && (
         <>
@@ -381,36 +422,41 @@ export function DictionaryPane() {
                     <span className="min-w-0 flex-1 truncate text-[13px] text-text-primary">
                       {entry.word}
                     </span>
-                    <span className="mono-value min-w-0 flex-1 truncate text-right">
-                      {entry.pronunciation || '—'}
-                    </span>
-                    <div className="flex flex-none justify-end">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEditing({
-                            kind: 'dictionary',
-                            id: entry.id,
-                            word: entry.word,
-                            pronunciation: entry.pronunciation ?? '',
-                          })
-                        }
-                        aria-label={`${t('dictionary.editEntry')} ${entry.word}`}
-                        title={t('dictionary.editEntry')}
-                        className={iconButton}
-                      >
-                        <Pencil size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleRemove(entry.id)}
-                        aria-label={t('dictionary.removeEntry')}
-                        title={t('dictionary.removeEntry')}
-                        className={`${iconButton} hover:text-error`}
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
+                    {!readOnly && (
+                      <>
+                        {' '}
+                        <span className="mono-value min-w-0 flex-1 truncate text-right">
+                          {entry.pronunciation || '—'}
+                        </span>
+                        <div className="flex flex-none justify-end">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditing({
+                                kind: 'dictionary',
+                                id: entry.id,
+                                word: entry.word,
+                                pronunciation: entry.pronunciation ?? '',
+                              })
+                            }
+                            aria-label={`${t('dictionary.editEntry')} ${entry.word}`}
+                            title={t('dictionary.editEntry')}
+                            className={iconButton}
+                          >
+                            <Pencil size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleRemove(entry.id)}
+                            aria-label={t('dictionary.removeEntry')}
+                            title={t('dictionary.removeEntry')}
+                            className={`${iconButton} hover:text-error`}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </>
+                    )}{' '}
                   </div>
                 ),
               )
