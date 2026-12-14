@@ -103,6 +103,13 @@ dictation. If the receipt is missing or expired, Munia keeps the raw text. Reque
 replayed. Backoff applies to later work. Hosted diagnostics contain only states, outcomes and
 timings.
 
+## Account membership
+
+Account shows the signed-in person's plan and a single usage summary. Free shows remaining
+words for the current Hong Kong week. Lite shows the last seven Hong Kong calendar days
+when the server reports that count. Renewal and end dates come from the session profile.
+These details never decide whether a voice request is allowed.
+
 ## Account API traffic
 
 An enabled debug app checks its saved session once when the app starts. It loads the

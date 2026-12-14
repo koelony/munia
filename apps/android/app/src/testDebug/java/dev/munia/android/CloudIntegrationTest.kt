@@ -40,6 +40,9 @@ class CloudIntegrationTest {
             Class.forName("dev.munia.android.DictionarySync", false, javaClass.classLoader)
         }.isSuccess)
         assertEquals(enabled, runCatching {
+            Class.forName("dev.munia.android.MembershipCard", false, javaClass.classLoader)
+        }.isSuccess)
+        assertEquals(enabled, runCatching {
             Class.forName("dev.munia.android.HostedHostTransport", false, javaClass.classLoader)
         }.isSuccess)
         assertEquals(enabled, runCatching {

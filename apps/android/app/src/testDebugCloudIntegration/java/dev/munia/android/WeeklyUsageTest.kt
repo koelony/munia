@@ -37,6 +37,28 @@ class WeeklyUsageTest {
         assertNull(AccountPlan.fromSession(profile.put("planPeriodEnd", "bad"))?.periodEnd)
     }
 
+    @Test fun membershipDisappearsWhenTheProfileOrSessionIsCleared() {
+        val service = AccountService(app)
+        val prefs = service.prefs
+        val plan = AccountPlan(true, Instant.parse("2027-01-10T00:00:00Z"), ending = true)
+        prefs.edit().also(plan::save).apply()
+        prefs.edit().also { AccountPlan.update(it, JSONObject()) }.apply()
+        assertNull(AccountPlan.read(prefs))
+
+        prefs.edit().also(plan::save).apply()
+        assertEquals(plan, AccountPlan.read(prefs))
+        service.beginSignOut() // Local state must already be gone before the remote call runs.
+        assertNull(AccountPlan.read(prefs))
+    }
+
+    @Test fun liteUsesTheRollingCountOnlyWhenReported() {
+        val usage = JSONObject().put("plan", "lite").put("weekUsed", "81")
+        assertNull(app.weeklyUsageCaption(usage))
+        assertEquals("Words used in the last 7 days: 0", app.weeklyUsageCaption(usage.put("recentWords", "0")))
+        assertEquals("Words used in the last 7 days: 1,234", app.weeklyUsageCaption(usage.put("recentWords", "1234")))
+        assertNull(app.weeklyUsageCaption(usage.put("recentWords", "-1")))
+    }
+
     @Test fun weeklyAllowanceIsNeverNegative() {
         val usage = JSONObject().put("plan", "free").put("limit", 2000)
         assertEquals("Words left this week: 2,000", app.weeklyUsageCaption(usage))
