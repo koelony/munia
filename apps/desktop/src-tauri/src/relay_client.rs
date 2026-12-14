@@ -36,6 +36,22 @@ use crate::{
     timing::UploadProbe,
 };
 
+pub(crate) mod hosted;
+
+#[async_trait::async_trait]
+trait HostTransport: Send {
+    async fn send_wav(&mut self, payload: &[u8]) -> Result<Vec<u8>>;
+}
+
+#[async_trait::async_trait]
+impl HostTransport for Session {
+    async fn send_wav(&mut self, payload: &[u8]) -> Result<Vec<u8>> {
+        self.request(payload)
+            .await
+            .map_err(|err| map_relay_error(err, None))
+    }
+}
+
 pub const DEFAULT_RELAY_URL: &str = match option_env!("VITE_KOEL_RELAY_URL") {
     Some(url) if !url.is_empty() => url,
     _ => "https://relay-dev.koelony.com",
@@ -245,7 +261,8 @@ impl RelayClient {
         let key = account_key(&self.data_dir)?;
         let client_id = key.public();
         let active = config.active_speech_preset();
-        let using_for_speech = active.is_relay() && active.base_url != LOCAL_RELAY;
+        let using_for_speech =
+            active.is_relay() && active.base_url != LOCAL_RELAY && !active.is_cloud_host();
         let speech_verified = using_for_speech
             && active.verified_at.is_some()
             && settings
@@ -436,14 +453,7 @@ struct AccountRpcClient {
 impl AccountRpcClient {
     async fn from_vault(api: &str) -> Result<Self> {
         let origin = parse_api_origin(api)?;
-        let provider = origin.clone();
-        let token = crate::credentials::relay_credential(move || {
-            SystemCredentialVault.get_secret("account-dev", &provider)
-        })
-        .await?
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| crate::relay_account_http::missing_session(&origin))?;
-        crate::relay_account_http::check_session(&origin, &token)?;
+        let token = load_account_token(&origin).await?;
         Self::with_token(origin, token)
     }
 
@@ -530,6 +540,18 @@ impl AccountRpcClient {
             .transpose()?;
         Ok((status, host))
     }
+}
+
+async fn load_account_token(origin: &str) -> Result<String> {
+    let provider = origin.to_owned();
+    let token = crate::credentials::relay_credential(move || {
+        SystemCredentialVault.get_secret("account-dev", &provider)
+    })
+    .await?
+    .filter(|value| !value.is_empty())
+    .ok_or_else(|| crate::relay_account_http::missing_session(origin))?;
+    crate::relay_account_http::check_session(origin, &token)?;
+    Ok(token)
 }
 
 fn parse_api_origin(api: &str) -> Result<String> {
@@ -801,6 +823,14 @@ pub async fn transcribe_pcm_on_session(
     pcm: &[u8],
     probe: Option<&UploadProbe>,
 ) -> Result<Option<String>> {
+    transcribe_pcm(session, pcm, probe).await
+}
+
+async fn transcribe_pcm(
+    transport: &mut impl HostTransport,
+    pcm: &[u8],
+    probe: Option<&UploadProbe>,
+) -> Result<Option<String>> {
     let chunks = split_pcm_chunks(pcm);
     if chunks.is_empty() {
         return Ok(None);
@@ -820,10 +850,7 @@ pub async fn transcribe_pcm_on_session(
             canonical_pcm(wav).is_some(),
             "Generated WAV did not satisfy canonical 16 kHz mono PCM16 format"
         );
-        let reply = session
-            .request(wav)
-            .await
-            .map_err(|err| map_relay_error(err, None))?;
+        let reply = transport.send_wav(wav).await?;
         let text =
             String::from_utf8(reply).context("Relay host returned non-UTF-8 transcript bytes")?;
         let trimmed = text.trim();
@@ -1301,12 +1328,19 @@ pub(crate) fn decode_model_reply<T: serde::de::DeserializeOwned>(
     response: Result<Result<Vec<u8>, RelayError>, tokio::time::error::Elapsed>,
 ) -> Result<T, String> {
     let response = match response {
-        Ok(Ok(response)) if response.len() <= relay_models::JSON_BYTES => response,
+        Ok(Ok(response)) => response,
         Ok(Err(RelayError::HandlerFailed)) => return Err(UPDATE_HOST.into()),
         Err(_) => return Err("The host took too long to respond.".into()),
         _ => return Err(MODEL_UNAVAILABLE.into()),
     };
-    match serde_json::from_slice::<Reply<T>>(&response).map_err(|_| MODEL_UNAVAILABLE)? {
+    decode_model_bytes(&response)
+}
+
+fn decode_model_bytes<T: serde::de::DeserializeOwned>(response: &[u8]) -> Result<T, String> {
+    if response.len() > relay_models::JSON_BYTES {
+        return Err(MODEL_UNAVAILABLE.into());
+    }
+    match serde_json::from_slice::<Reply<T>>(response).map_err(|_| MODEL_UNAVAILABLE)? {
         Reply::Success(value) => Ok(value),
         Reply::Failure { error } => Err(match error {
             Failure::InvalidRequest => "The host rejected this request.",

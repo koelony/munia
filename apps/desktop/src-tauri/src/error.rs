@@ -18,12 +18,17 @@ pub enum AppError {
     Connect(reqwest::Error),
     Network(String),
     Timeout(Duration),
-    Api { status: u16, body: String },
+    Api {
+        status: u16,
+        body: String,
+    },
     Auth(String),
     Quota(String),
     LlmQuota(String),
     Output(String),
     Config(String),
+    #[cfg(feature = "relay-dev")]
+    HostedInference(crate::relay_client::hosted::HostedError),
 }
 
 /// "HTTP 500: <first line of the server's message>" so the user sees why a request failed.
@@ -53,6 +58,8 @@ impl AppError {
             AppError::LlmQuota(_) => false,
             AppError::Output(_) => false,
             AppError::Config(_) => false,
+            #[cfg(feature = "relay-dev")]
+            AppError::HostedInference(_) => false,
         }
     }
 
@@ -82,6 +89,8 @@ impl AppError {
             AppError::LlmQuota(msg) => ("llm_quota_exceeded".to_string(), Some(msg.clone())),
             AppError::Output(msg) => ("output_fallback_clipboard".to_string(), Some(msg.clone())),
             AppError::Config(msg) => ("stt_failed".to_string(), Some(msg.clone())),
+            #[cfg(feature = "relay-dev")]
+            AppError::HostedInference(error) => return error.user_error(),
         };
         UserError {
             code,
@@ -112,6 +121,8 @@ impl std::fmt::Display for AppError {
             AppError::LlmQuota(msg) => write!(f, "LLM quota error: {}", msg),
             AppError::Output(msg) => write!(f, "Output error: {}", msg),
             AppError::Config(msg) => write!(f, "Config error: {}", msg),
+            #[cfg(feature = "relay-dev")]
+            AppError::HostedInference(error) => error.fmt(f),
         }
     }
 }

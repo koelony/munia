@@ -33,6 +33,7 @@ type Fingerprint = [u8; 32];
 #[derive(Default)]
 struct Budget {
     expired: HashSet<Fingerprint>,
+    hosted: Option<(Fingerprint, tokio::sync::watch::Sender<()>)>,
     retry_at: Option<Instant>,
     strikes: u32,
     #[cfg(feature = "relay-dev-logs")]
@@ -68,6 +69,26 @@ pub(crate) fn check_session(origin: &str, token: &str) -> Result<()> {
         return Err(SessionExpired.into());
     }
     Ok(())
+}
+
+/// All work for one account session shares a cancellation signal. Dropping the
+/// sender also invalidates a recording still buffered on this device.
+pub(crate) fn hosted_session(origin: &str, token: &str) -> tokio::sync::watch::Receiver<()> {
+    budget(origin, |state| {
+        let key = fingerprint(token);
+        if let Some((current, tx)) = &state.hosted {
+            if *current == key {
+                return tx.subscribe();
+            }
+        }
+        let (tx, rx) = tokio::sync::watch::channel(());
+        state.hosted = Some((key, tx));
+        rx
+    })
+}
+
+pub(crate) fn end_hosted_session(origin: &str) {
+    budget(origin, |state| state.hosted = None);
 }
 
 pub(crate) fn before_request(origin: &str, token: Option<&str>) -> Result<()> {
@@ -136,7 +157,7 @@ pub(crate) fn session_saved(origin: &str, token: &str) {
     }
 }
 
-fn retry_after(value: &str) -> Option<Duration> {
+pub(crate) fn retry_after(value: &str) -> Option<Duration> {
     if let Ok(seconds) = value.parse::<u32>() {
         return Some(Duration::from_secs(seconds.into()));
     }
@@ -158,7 +179,16 @@ pub(crate) async fn after_response(
     if status == StatusCode::UNAUTHORIZED {
         if let Some(token) = token {
             let expired_token = fingerprint(token);
-            let first = budget(origin, |state| state.expired.insert(expired_token));
+            let first = budget(origin, |state| {
+                if state
+                    .hosted
+                    .as_ref()
+                    .is_some_and(|(key, _)| *key == expired_token)
+                {
+                    state.hosted = None;
+                }
+                state.expired.insert(expired_token)
+            });
             #[cfg(feature = "relay-dev-logs")]
             if first
                 && budget(origin, |state| {
