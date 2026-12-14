@@ -7,6 +7,7 @@ pub mod hallucination;
 pub mod hardware;
 pub mod llama_asr;
 pub mod models;
+pub mod mvad;
 pub mod qwen_cloud;
 pub mod silence;
 pub mod transcript;
@@ -32,6 +33,13 @@ pub struct SttConfig {
     /// told to expect (see [`vocabulary::speech_prompt`]). Empty sends nothing.
     #[serde(default)]
     pub vocabulary: Vec<String>,
+    /// FireRedAed mVAD pre-ASR filter (music, singing, and non-speech rejection). On by default.
+    #[serde(default = "default_mvad_enabled")]
+    pub mvad_enabled: bool,
+}
+
+const fn default_mvad_enabled() -> bool {
+    true
 }
 
 impl Default for SttConfig {
@@ -41,6 +49,7 @@ impl Default for SttConfig {
             language: None,
             sample_rate: 16000,
             vocabulary: Vec::new(),
+            mvad_enabled: true,
         }
     }
 }

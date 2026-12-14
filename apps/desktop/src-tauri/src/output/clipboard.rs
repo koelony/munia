@@ -527,7 +527,7 @@ mod tests {
     fn clipboard_settle_ms_uses_wider_window_on_windows() {
         assert_eq!(clipboard_settle_ms(true), 40);
         assert_eq!(clipboard_settle_ms(false), 20);
-        assert!(CLIPBOARD_RESTORE_DELAY_MS >= 400);
+        const { assert!(CLIPBOARD_RESTORE_DELAY_MS >= 400) };
     }
 
     #[test]

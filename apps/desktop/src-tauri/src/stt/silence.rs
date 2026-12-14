@@ -165,6 +165,8 @@ fn window_level_db(window: &[u8]) -> f64 {
 pub enum NoSpeechGuard {
     /// Not enough voiced audio ([`VoiceActivity::has_speech`]); nothing was transcribed.
     VoiceCheck,
+    /// FireRedAed mVAD classified the audio as non-speech (music, singing, or noise); nothing was transcribed.
+    MvadFilter,
     /// The built-in model marked every segment as probably not speech.
     WhisperNoSpeech,
     /// Qwen3-ASR reported no speech (`language None<asr_text>`).
@@ -182,6 +184,7 @@ impl NoSpeechGuard {
     fn label(self) -> &'static str {
         match self {
             Self::VoiceCheck => "voice check",
+            Self::MvadFilter => "mvad filter",
             Self::WhisperNoSpeech => "whisper no-speech",
             Self::QwenLanguageNone => "qwen3-asr language none",
             Self::Hallucination => "hallucination guard",
@@ -189,6 +192,48 @@ impl NoSpeechGuard {
             Self::PromptEcho => "dictionary echo",
         }
     }
+}
+
+/// Chained pre-ASR speech gate: runs the fast energy/SNR [`VoiceActivity`] check first, then
+/// (when `mvad_enabled` is true) runs FireRedAed mVAD (`mvad_dictation_100ms`). Both gates must
+/// pass before audio is sent to ASR.
+pub fn check_speech_gate(
+    provider: &str,
+    pcm: &[u8],
+    sample_rate: u32,
+    mvad_enabled: bool,
+) -> (VoiceActivity, Option<NoSpeechGuard>) {
+    let activity = VoiceActivity::measure(pcm, sample_rate);
+    if !activity.has_speech() {
+        return (activity, Some(NoSpeechGuard::VoiceCheck));
+    }
+    if mvad_enabled {
+        let started = std::time::Instant::now();
+        match super::mvad::evaluate_pcm_le(pcm, sample_rate) {
+            Ok(decision) => {
+                let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
+                tracing::info!(
+                    "{provider}: mvad check: frames={}, active={}, max_probs=[s={:.2}, g={:.2}, m={:.2}], {:.1} ms: {}",
+                    decision.num_frames,
+                    decision.active_frames,
+                    decision.max_speech_prob,
+                    decision.max_singing_prob,
+                    decision.max_music_prob,
+                    elapsed_ms,
+                    if decision.has_speech { "speech" } else { "no speech" }
+                );
+                if !decision.has_speech {
+                    return (activity, Some(NoSpeechGuard::MvadFilter));
+                }
+            }
+            Err(err) => {
+                tracing::warn!(
+                    "{provider}: mvad unavailable ({err}); falling back to voice check only"
+                );
+            }
+        }
+    }
+    (activity, None)
 }
 
 /// Logs the voice check's numbers and the decision. Never logs the transcript.
@@ -570,7 +615,7 @@ mod tests {
             ("Cantonese", fixture("yue")),
         ];
         for (text, speech) in cases {
-            let normal = check(&format!("{text}"), &in_room(&speech, -60.0));
+            let normal = check(text, &in_room(&speech, -60.0));
             assert!(normal.has_speech(), "{text:?} at normal volume");
             let quiet = check(
                 &format!("{text} -20 dB"),
@@ -677,5 +722,44 @@ mod tests {
             voiced_ms: 80,
         };
         assert!(!brief_spike.has_speech_with_profile(SpeechProfile::Windows));
+    }
+
+    #[test]
+    fn chained_gate_blocks_loud_instrumental_music_when_mvad_enabled() {
+        let wav_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/mvad/nonspeech_instrumental.wav");
+        let wav = std::fs::read(&wav_path).expect("missing nonspeech_instrumental.wav fixture");
+        let (pcm, sr) = super::super::mvad::parse_wav_pcm16_mono(&wav).unwrap();
+        // Add quiet lead/tail so the energy voice check sees the loud instrumental burst above
+        // the room noise floor, proving that mVAD is what rejects it.
+        let mut padded = vec![0u8; (sr as usize / 2) * 2];
+        padded.extend_from_slice(&pcm);
+        padded.extend(vec![0u8; (sr as usize / 2) * 2]);
+
+        let (activity_off, guard_off) = check_speech_gate("test", &padded, sr, false);
+        assert!(activity_off.has_speech());
+        assert_eq!(guard_off, None);
+
+        let (activity_on, guard_on) = check_speech_gate("test", &padded, sr, true);
+        assert!(activity_on.has_speech());
+        assert_eq!(guard_on, Some(NoSpeechGuard::MvadFilter));
+    }
+
+    #[test]
+    fn chained_gate_passes_real_speech_fixtures_with_mvad_enabled() {
+        for file in ["speech_en.wav", "speech_yue.wav"] {
+            let wav_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/mvad")
+                .join(file);
+            let wav = std::fs::read(&wav_path).expect("missing speech fixture");
+            let (pcm, sr) = super::super::mvad::parse_wav_pcm16_mono(&wav).unwrap();
+            let mut padded = vec![0u8; (sr as usize / 4) * 2];
+            padded.extend_from_slice(&pcm);
+            padded.extend(vec![0u8; (sr as usize / 4) * 2]);
+
+            let (activity, guard) = check_speech_gate("test", &padded, sr, true);
+            assert!(activity.has_speech(), "{file} should pass VoiceCheck");
+            assert_eq!(guard, None, "{file} should pass chained VoiceCheck + mVAD");
+        }
     }
 }

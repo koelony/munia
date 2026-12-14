@@ -556,6 +556,8 @@
     "dictation": "Dictation",
     "muteOutputHint": "Mutes the Mac's sound output, then restores it",
     "muteOutputHintWindows": "Mutes this PC's sound output, then restores it",
+    "mvadFilter": "Filter music and background noise",
+    "mvadFilterHint": "Uses an on-device speech detector to ignore music, singing, and room noise before transcribing",
     "systemApp": "App",
     "systemInsights": "Insights",
     "clearInsights": "Clear insights data",

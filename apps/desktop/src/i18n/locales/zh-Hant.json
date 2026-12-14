@@ -556,6 +556,8 @@
     "dictation": "聽寫",
     "muteOutputHint": "錄音時將 Mac 的聲音輸出靜音，結束後恢復",
     "muteOutputHintWindows": "錄音時將這部電腦的聲音輸出靜音，結束後恢復",
+    "mvadFilter": "過濾音樂及背景雜聲",
+    "mvadFilterHint": "喺轉寫之前用本機語音檢測忽略音樂、唱歌同環境雜聲",
     "systemApp": "應用",
     "systemInsights": "洞察",
     "clearInsights": "清除洞察資料",
