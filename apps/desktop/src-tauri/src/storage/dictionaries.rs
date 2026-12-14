@@ -35,6 +35,9 @@ pub struct Snapshot {
     pub words: Vec<String>,
     pub custom_count: usize,
     pub corrections: Vec<crate::llm::CorrectionRule>,
+    /// Number of effective words and rules per editable preset, Personal first.
+    #[cfg(feature = "relay-dev")]
+    pub preset_sizes: Vec<(usize, usize)>,
 }
 
 impl Snapshot {
@@ -263,6 +266,8 @@ impl DictionaryStore {
             for id in
                 std::iter::once("").chain(sets.iter().filter(|s| s.enabled).map(|s| s.id.as_str()))
             {
+                #[cfg(feature = "relay-dev")]
+                let before = (out.words.len(), out.corrections.len());
                 for entry in entries(tx, id)? {
                     if words.insert(normalized_dictionary_identity(&entry.word)) {
                         out.words.push(entry.word);
@@ -285,6 +290,9 @@ impl DictionaryStore {
                         });
                     }
                 }
+                #[cfg(feature = "relay-dev")]
+                out.preset_sizes
+                    .push((out.words.len() - before.0, out.corrections.len() - before.1));
             }
             Ok(out)
         })

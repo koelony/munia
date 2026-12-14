@@ -609,13 +609,16 @@ mod tests {
         let read: Capabilities = serde_json::from_value(old.clone()).unwrap();
         assert_eq!(read.health.speech, Health::Unknown);
         assert_eq!(read.health.polish, Health::Unknown);
+        assert!(!read.dictionary);
         let mut new = old;
+        new["dictionary"] = json!(true);
         new["health"] = json!({"speech":"down","polish":"future"});
         let old_reader: OldCapabilities = serde_json::from_value(new.clone()).unwrap();
         assert_eq!(old_reader.speech.as_deref(), Some("Speech"));
         assert_eq!(old_reader.polish.as_deref(), Some("AI"));
         assert_eq!(old_reader.search, None);
         let read: Capabilities = serde_json::from_value(new.clone()).unwrap();
+        assert!(read.dictionary);
         assert_eq!(read.health.speech, Health::Down);
         assert_eq!(read.health.polish, Health::Unknown);
         new["health"] = json!({"polish":null});

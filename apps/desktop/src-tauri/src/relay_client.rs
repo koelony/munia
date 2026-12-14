@@ -1260,21 +1260,20 @@ pub(crate) const HOST_BUSY: &str = "The host is busy. Try again.";
 const MODEL_UNAVAILABLE: &str = "Couldn't reach the host's models. Try again.";
 pub(crate) const CAPABILITIES_TIMEOUT: Duration = Duration::from_secs(5);
 
-async fn model_request<T: serde::de::DeserializeOwned>(
-    preset: &SpeechPreset,
-    payload: Value,
-    timeout: Duration,
-    mode: DialMode,
-) -> Result<T> {
-    let dir = data_dir().map_err(|_| anyhow!(MODEL_UNAVAILABLE))?;
-    let host_id = parse_endpoint_id(&preset.model).map_err(|_| anyhow!(MODEL_UNAVAILABLE))?;
-    let settings = ClientSettings::load(&dir.join(CLIENT_SETTINGS_FILE))
-        .map_err(|_| anyhow!(MODEL_UNAVAILABLE))?;
+fn encode_model_request(payload: &Value) -> Result<Vec<u8>> {
     let payload = serde_json::to_vec(&payload).map_err(|_| anyhow!(MODEL_UNAVAILABLE))?;
     if payload.len() > relay_models::JSON_BYTES {
         return Err(anyhow!("The request is too large for a paired device."));
     }
-    let mut lease = lease_route(&dir, host_id, &preset.base_url, &settings, mode)
+    Ok(payload)
+}
+
+async fn model_route(preset: &SpeechPreset, mode: DialMode) -> Result<RouteLease> {
+    let dir = data_dir().map_err(|_| anyhow!(MODEL_UNAVAILABLE))?;
+    let host_id = parse_endpoint_id(&preset.model).map_err(|_| anyhow!(MODEL_UNAVAILABLE))?;
+    let settings = ClientSettings::load(&dir.join(CLIENT_SETTINGS_FILE))
+        .map_err(|_| anyhow!(MODEL_UNAVAILABLE))?;
+    lease_route(&dir, host_id, &preset.base_url, &settings, mode)
         .await
         .map_err(|error| {
             if error.is::<HostOffline>() {
@@ -1282,7 +1281,17 @@ async fn model_request<T: serde::de::DeserializeOwned>(
             } else {
                 anyhow!(MODEL_UNAVAILABLE)
             }
-        })?;
+        })
+}
+
+async fn model_request<T: serde::de::DeserializeOwned>(
+    preset: &SpeechPreset,
+    payload: Value,
+    timeout: Duration,
+    mode: DialMode,
+) -> Result<T> {
+    let payload = encode_model_request(&payload)?;
+    let mut lease = model_route(preset, mode).await?;
     let response = tokio::time::timeout(timeout, lease.route().1.request(&payload)).await;
     lease.finish().await;
     decode_model_reply(response).map_err(|error| anyhow!(error))
@@ -1300,6 +1309,7 @@ pub(crate) fn decode_model_reply<T: serde::de::DeserializeOwned>(
     match serde_json::from_slice::<Reply<T>>(&response).map_err(|_| MODEL_UNAVAILABLE)? {
         Reply::Success(value) => Ok(value),
         Reply::Failure { error } => Err(match error {
+            Failure::InvalidRequest => "The host rejected this request.",
             Failure::NotConfigured => "This model isn't set up on the host.",
             Failure::Busy => HOST_BUSY,
             Failure::Timeout => "The host took too long to respond.",
@@ -1309,16 +1319,21 @@ pub(crate) fn decode_model_reply<T: serde::de::DeserializeOwned>(
     }
 }
 
-pub(crate) async fn chat_for_preset(
-    preset: &SpeechPreset,
-    messages: Vec<Value>,
-) -> Result<String, String> {
+fn validate_chat(messages: &[Value]) -> Result<(), String> {
     let checked: Vec<relay_models::Message> =
-        serde_json::from_value(Value::Array(messages.clone()))
+        serde_json::from_value(Value::Array(messages.to_vec()))
             .map_err(|_| "This request cannot run on a paired device.")?;
     if !relay_models::valid_messages(&checked) {
         return Err("This request is too large for a paired device.".into());
     }
+    Ok(())
+}
+
+pub(crate) async fn chat_for_preset(
+    preset: &SpeechPreset,
+    messages: Vec<Value>,
+) -> Result<String, String> {
+    validate_chat(&messages)?;
     let reply: TextReply = model_request(
         preset,
         json!({ "v": 1, "kind": "chat", "messages": messages }),
@@ -1333,13 +1348,108 @@ pub(crate) async fn chat_for_preset(
     Ok(reply.text)
 }
 
+// Dedicated v1 requests are for plain speech. Edits, cursor context and custom
+// instructions still need the richer chat prompt built by the originating device.
+fn plain_model_request(req: &crate::llm::PolishRequest) -> bool {
+    use crate::voice_intent::VoiceIntentKind;
+    matches!(
+        req.voice_intent.kind,
+        VoiceIntentKind::DictateInsert | VoiceIntentKind::TranslateInsert
+    ) && req.selected_text.is_none()
+        && req.text_before_cursor.is_none()
+        && req.polish_custom_prompt.trim().is_empty()
+        && req.active_scene_prompt.trim().is_empty()
+        && req.mapped_scene_prompt.trim().is_empty()
+        && req.raw_text.len() <= relay_models::TEXT_BYTES
+        && (!req.translate_enabled
+            || crate::storage::normalize_translation_code(&req.target_lang).is_some())
+}
+
+fn paired_request(
+    req: &crate::llm::PolishRequest,
+    sizes: &[(usize, usize)],
+    supported: bool,
+) -> Result<Value> {
+    let dictionary = supported.then(|| relay_models::dictionary::Dictionary::bounded(req, sizes));
+    if supported && plain_model_request(req) {
+        return Ok(if req.translate_enabled {
+            json!({"v":1,"kind":"translate","text":req.raw_text,"target":req.target_lang,"dictionary":dictionary})
+        } else {
+            json!({"v":1,"kind":"polish","text":req.raw_text,"dictionary":dictionary})
+        });
+    }
+    let mut request = req.clone();
+    (request.dictionary, request.correction_rules) = dictionary.unwrap_or_default().into_parts();
+    let messages = crate::llm::openai::polish_messages(&request);
+    validate_chat(&messages).map_err(|message| anyhow!(message))?;
+    Ok(json!({"v":1,"kind":"chat","messages":messages}))
+}
+
+pub(crate) async fn paired_polish_on_session(
+    session: &mut Session,
+    req: &crate::llm::PolishRequest,
+    sizes: &[(usize, usize)],
+) -> Result<String> {
+    // Probe on the very same authenticated stream as the request. A previous host's
+    // capabilities (or a stale UI cache) cannot grant permission to send spellings.
+    let probe = tokio::time::timeout(
+        CAPABILITIES_TIMEOUT,
+        session.request(br#"{"v":1,"kind":"capabilities"}"#),
+    )
+    .await;
+    let supported = match decode_model_reply::<Capabilities>(probe) {
+        Ok(models) => models.dictionary,
+        Err(e) if e == UPDATE_HOST => false,
+        Err(e) => bail!(e),
+    };
+    let request = paired_request(req, sizes, supported)?;
+    let bytes = encode_model_request(&request)?;
+    let timeout = if request["kind"] == "polish" {
+        relay_models::polish_timeout(req.raw_text.len())
+    } else {
+        relay_models::CHAT_TIMEOUT
+    };
+    let reply =
+        tokio::time::timeout(timeout + Duration::from_secs(3), session.request(&bytes)).await;
+    // Translate v1 returns raw UTF-8. Never paste a structured rejection as text.
+    let text = if request["kind"] == "translate" {
+        let raw = reply.ok().and_then(Result::ok).context(MODEL_UNAVAILABLE)?;
+        ensure!(
+            !matches!(
+                serde_json::from_slice::<Reply<Value>>(&raw),
+                Ok(Reply::Failure { .. })
+            ),
+            MODEL_UNAVAILABLE
+        );
+        String::from_utf8(raw).map_err(|_| anyhow!(MODEL_UNAVAILABLE))?
+    } else {
+        decode_model_reply::<TextReply>(reply)
+            .map_err(|e| anyhow!(e))?
+            .text
+    };
+    ensure!(
+        !text.trim().is_empty() && text.len() <= relay_models::TEXT_BYTES,
+        MODEL_UNAVAILABLE
+    );
+    Ok(text)
+}
+
 pub(crate) async fn polish_for_preset(
     preset: &SpeechPreset,
     req: &crate::llm::PolishRequest,
+    sizes: &[(usize, usize)],
 ) -> Result<crate::llm::PolishResponse, crate::error::AppError> {
-    let text = chat_for_preset(preset, crate::llm::openai::polish_messages(req))
-        .await
-        .map_err(crate::error::AppError::Config)?;
+    let text = if req.dictionary.is_empty() && req.correction_rules.is_empty() {
+        chat_for_preset(preset, crate::llm::openai::polish_messages(req)).await
+    } else {
+        let mut lease = model_route(preset, DialMode::Interactive)
+            .await
+            .map_err(|e| crate::error::AppError::Config(e.to_string()))?;
+        let result = paired_polish_on_session(&mut lease.route().1, req, sizes).await;
+        lease.finish().await;
+        result.map_err(|e| e.to_string())
+    }
+    .map_err(crate::error::AppError::Config)?;
     use crate::llm::prompt;
     let text = prompt::plain_spaces(&text);
     let has_selection = req
@@ -2179,6 +2289,44 @@ mod tests {
             100, 63, 255, 255
         ))));
         assert!(!is_tailscale_ip(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10))));
+    }
+
+    #[test]
+    fn dictionary_is_capability_gated_and_preserves_personal_priority() {
+        use crate::{llm::language_library::store::LibraryStore, storage::AppConfig};
+        let dir = tempfile::tempdir().unwrap();
+        let dictionary = serde_json::from_value(json!({"words":["PersonalWord"],
+            "corrections":[{"from":"first","to":"PersonalCorrection"}]}))
+        .unwrap();
+        let mut req = crate::pipeline::relay_polish_request(
+            &AppConfig::new_install_default(),
+            &LibraryStore::new(dir.path().to_owned()),
+            "fixture",
+            dictionary,
+        );
+        req.dictionary
+            .extend((0..300).map(|i| format!("{}-{i}", "詞".repeat(80))));
+        let sizes = [(1, 1), (300, 0)];
+        let old = paired_request(&req, &sizes, false).unwrap();
+        assert_eq!(old["kind"], "chat");
+        assert!(!old.to_string().contains("PersonalWord"));
+        assert!(old.get("dictionary").is_none());
+        for kind in ["polish", "translate"] {
+            req.translate_enabled = kind == "translate";
+            req.target_lang = "fr".into();
+            let request = paired_request(&req, &sizes, true).unwrap();
+            assert_eq!(request["kind"], kind);
+            let dict = &request["dictionary"];
+            assert_eq!(dict["words"][0], "PersonalWord");
+            assert_eq!(dict["corrections"][0]["to"], "PersonalCorrection");
+            assert!(dict.to_string().len() <= 8192);
+            assert!(dict["words"].as_array().unwrap().len() < 40);
+        }
+        req.selected_text = Some("selected".into());
+        let edit = paired_request(&req, &sizes, true).unwrap();
+        assert_eq!(edit["kind"], "chat");
+        assert!(edit.to_string().contains("PersonalCorrection"));
+        assert!(edit.to_string().contains("selected"));
     }
 
     #[test]

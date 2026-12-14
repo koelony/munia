@@ -1,4 +1,5 @@
 //! Version-one model requests shared by the host and desktop client.
+pub(crate) mod dictionary;
 use std::{
     collections::VecDeque,
     sync::Mutex,
@@ -39,6 +40,8 @@ pub(crate) struct Capabilities {
     pub search: Option<String>,
     #[serde(default)]
     pub health: ModelHealth,
+    #[serde(default)]
+    pub dictionary: bool,
 }
 
 pub(crate) fn display_name(name: &str, fallback: &str) -> String {
@@ -67,6 +70,7 @@ impl Capabilities {
                 .to_owned()
             }),
             health: ModelHealth::default(),
+            dictionary: true,
         }
     }
 }
@@ -74,6 +78,7 @@ impl Capabilities {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Failure {
+    InvalidRequest,
     NotConfigured,
     Busy,
     Timeout,
@@ -391,7 +396,7 @@ mod tests {
             serde_json::to_value(empty).unwrap(),
             json!({
                 "speech": null, "polish": null, "search": null,
-                "health": {"speech": "unknown", "polish": "unknown"},
+                "health": {"speech": "unknown", "polish": "unknown"}, "dictionary": true,
             })
         );
         let mut speech = crate::storage::SpeechPreset::server(
@@ -410,7 +415,7 @@ mod tests {
             serde_json::to_value(Capabilities::from_config(&cfg)).unwrap(),
             json!({
                 "speech": "Speech fixture", "polish": null, "search": "SearXNG",
-                "health": {"speech": "unknown", "polish": "unknown"},
+                "health": {"speech": "unknown", "polish": "unknown"}, "dictionary": true,
             })
         );
         let ai = cfg

@@ -960,6 +960,8 @@ fn load_or_create_identity(path: &Path) -> Result<SecretKey> {
     }
 }
 
+use relay_models::dictionary::Dictionary;
+
 enum Request<'a> {
     Keepalive,
     Locators,
@@ -967,9 +969,11 @@ enum Request<'a> {
     Translate {
         text: String,
         target: String,
+        dictionary: Dictionary,
     },
     Capabilities,
-    Polish(String),
+    InvalidDictionary,
+    Polish(String, Dictionary),
     Chat(Vec<relay_models::Message>),
     Search {
         query: String,
@@ -998,6 +1002,8 @@ fn parse_request(payload: &[u8]) -> Result<Request<'_>, HandlerError> {
             v: u8,
             text: String,
             target: String,
+            #[serde(default)]
+            dictionary: Dictionary,
         },
         Capabilities {
             v: u8,
@@ -1005,6 +1011,8 @@ fn parse_request(payload: &[u8]) -> Result<Request<'_>, HandlerError> {
         Polish {
             v: u8,
             text: String,
+            #[serde(default)]
+            dictionary: Dictionary,
         },
         Chat {
             v: u8,
@@ -1020,14 +1028,28 @@ fn parse_request(payload: &[u8]) -> Result<Request<'_>, HandlerError> {
     if payload.len() > relay_models::JSON_BYTES {
         return Err(HandlerError);
     }
-    let (text, target) = match serde_json::from_slice(payload).map_err(|_| HandlerError)? {
+    let message = match serde_json::from_slice(payload) {
+        Ok(message) => message,
+        Err(_) if relay_models::dictionary::raw_size(payload).is_some() => {
+            return Ok(Request::InvalidDictionary)
+        }
+        Err(_) => return Err(HandlerError),
+    };
+    if let Message::Polish { dictionary, .. } | Message::Translate { dictionary, .. } = &message {
+        if !dictionary.valid(relay_models::dictionary::raw_size(payload)) {
+            return Ok(Request::InvalidDictionary);
+        }
+    }
+    let (text, target, dictionary) = match message {
         Message::Keepalive { v: 1 } => return Ok(Request::Keepalive),
         Message::Locators { v: 1 } => return Ok(Request::Locators),
         Message::Capabilities { v: 1 } => return Ok(Request::Capabilities),
-        Message::Polish { v: 1, text }
-            if !text.trim().is_empty() && text.len() <= relay_models::TEXT_BYTES =>
-        {
-            return Ok(Request::Polish(text));
+        Message::Polish {
+            v: 1,
+            text,
+            dictionary,
+        } if !text.trim().is_empty() && text.len() <= relay_models::TEXT_BYTES => {
+            return Ok(Request::Polish(text, dictionary));
         }
         Message::Chat { v: 1, messages } if relay_models::valid_messages(&messages) => {
             return Ok(Request::Chat(messages));
@@ -1052,7 +1074,12 @@ fn parse_request(payload: &[u8]) -> Result<Request<'_>, HandlerError> {
                 language,
             });
         }
-        Message::Translate { v: 1, text, target } if !text.trim().is_empty() => (text, target),
+        Message::Translate {
+            v: 1,
+            text,
+            target,
+            dictionary,
+        } if !text.trim().is_empty() => (text, target, dictionary),
         _ => return Err(HandlerError),
     };
     let target = crate::storage::normalize_translation_code(match target.as_str() {
@@ -1061,7 +1088,11 @@ fn parse_request(payload: &[u8]) -> Result<Request<'_>, HandlerError> {
         code => code,
     })
     .ok_or(HandlerError)?;
-    Ok(Request::Translate { text, target })
+    Ok(Request::Translate {
+        text,
+        target,
+        dictionary,
+    })
 }
 
 struct HostRequestTiming {
@@ -1273,7 +1304,8 @@ async fn bind_host(
                     Request::Keepalive => "keepalive",
                     Request::Speech(_) => "speech",
                     Request::Translate { .. } => "translate",
-                    Request::Polish(_) => "polish",
+                    Request::Polish(..) => "polish",
+                    Request::InvalidDictionary => "invalid",
                     Request::Chat(_) => "chat",
                     Request::Search { .. } => "search",
                 },
@@ -1353,11 +1385,18 @@ async fn bind_host(
                         })
                         .map_err(|_| HandlerError);
                     }
+                    Request::InvalidDictionary => {
+                        return relay_models::reply(Err::<(), _>(Failure::InvalidRequest))
+                    }
                     Request::Speech(pcm) => pcm,
                     Request::Capabilities | Request::Keepalive => {
                         unreachable!("handled before inference")
                     }
-                    Request::Translate { text, target } => {
+                    Request::Translate {
+                        text,
+                        target,
+                        dictionary,
+                    } => {
                         return models
                             .run(peer, false, SPEECH_JOB_TIMEOUT, authorize_model(), async {
                                 let started = std::time::Instant::now();
@@ -1367,6 +1406,7 @@ async fn bind_host(
                                     translation_client,
                                     &text,
                                     target,
+                                    dictionary,
                                     &checks.polish,
                                 )
                                 .await;
@@ -1379,7 +1419,7 @@ async fn bind_host(
                             .await
                             .map_err(|_| HandlerError);
                     }
-                    Request::Polish(text) => {
+                    Request::Polish(text, dictionary) => {
                         let result = models
                             .run(
                                 peer,
@@ -1388,7 +1428,7 @@ async fn bind_host(
                                 authorize_model(),
                                 async {
                                     let req = crate::pipeline::relay_polish_request(
-                                        &config, &store, &text,
+                                        &config, &store, &text, dictionary,
                                     );
                                     let messages = crate::llm::openai::polish_messages(&req);
                                     let started = std::time::Instant::now();
@@ -1814,38 +1854,69 @@ mod tests {
         assert!(!session.request(&synthetic_chunk(8)).await?.is_empty());
         assert_eq!(speech.await?, 8);
         let ai = tokio::spawn(async move {
-            use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
-            let (socket, _) = ai_stub.accept().await?;
-            let mut reader = tokio::io::BufReader::new(socket);
-            let mut line = String::new();
-            reader.read_line(&mut line).await?;
-            assert!(line.starts_with("POST /v1/chat/completions "));
-            let mut length = 0;
-            loop {
-                line.clear();
-                ensure!(
-                    reader.read_line(&mut line).await? > 0,
-                    "incomplete HTTP request"
-                );
-                if line == "\r\n" {
-                    break;
+            for with_dictionary in [false, true, true, false] {
+                use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
+                let (socket, _) = ai_stub.accept().await?;
+                let mut reader = tokio::io::BufReader::new(socket);
+                let mut line = String::new();
+                reader.read_line(&mut line).await?;
+                assert!(line.starts_with("POST /v1/chat/completions "));
+                let mut length = 0;
+                loop {
+                    line.clear();
+                    ensure!(
+                        reader.read_line(&mut line).await? > 0,
+                        "incomplete HTTP request"
+                    );
+                    if line == "\r\n" {
+                        break;
+                    }
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = value.trim().parse()?;
+                    }
                 }
-                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                    length = value.trim().parse()?;
-                }
-            }
-            reader.read_exact(&mut vec![0; length]).await?;
-            let body = r#"{"choices":[{"message":{"content":"Fixture reply"}}]}"#;
-            reader.get_mut().write_all(format!(
+                let mut bytes = vec![0; length];
+                reader.read_exact(&mut bytes).await?;
+                let request: serde_json::Value = serde_json::from_slice(&bytes)?;
+                let prompt = request["messages"][0]["content"].as_str().unwrap();
+                assert_eq!(prompt.contains("ClientSpelling"), with_dictionary);
+                assert_eq!(prompt.contains("ClientReplacement"), with_dictionary);
+                assert!(!prompt.contains("HostPrivate"));
+                let body = r#"{"choices":[{"message":{"content":"Fixture reply"}}]}"#;
+                reader.get_mut().write_all(format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
                 body.len(),
             ).as_bytes()).await?;
+            }
             anyhow::Ok(())
         });
         let chat =
             br#"{"v":1,"kind":"chat","messages":[{"role":"user","content":"Fixture prompt"}]}"#;
         let answer = session.request(chat).await?;
         assert!(String::from_utf8(answer)?.contains("Fixture reply"));
+        let library = crate::llm::language_library::store::LibraryStore::new(dir.path().to_owned());
+        let dictionary: Dictionary = serde_json::from_value(serde_json::json!({
+            "words":["ClientSpelling"],"corrections":[{"from":"original","to":"ClientReplacement"}]
+        }))?;
+        let mut req =
+            crate::pipeline::relay_polish_request(&config, &library, "Fixture reply", dictionary);
+        let local = crate::storage::DictionaryStore::new(dir.path().join("munia.db"))?;
+        local.add("HostPrivate", None).await?;
+        for translate in [false, true] {
+            req.translate_enabled = translate;
+            req.target_lang = "fr".into();
+            let result =
+                crate::relay_client::paired_polish_on_session(&mut session, &req, &[]).await?;
+            assert!(result.contains("Fixture reply"));
+        }
+        let invalid=br#"{"v":1,"kind":"translate","text":"fixture","target":"fr","dictionary":{"words":[]}}"#;
+        assert_eq!(
+            session.request(invalid).await?,
+            br#"{"error":"invalid_request"}"#
+        );
+        // A legacy peer's next request sees neither the previous request nor host words.
+        let legacy = br#"{"v":1,"kind":"polish","text":"Fixture reply"}"#;
+        let _: TextReply = serde_json::from_slice(&session.request(legacy).await?)?;
         ai.await??;
         let capability_request = br#"{"v":1,"kind":"capabilities"}"#;
         let first: Capabilities =
@@ -2068,13 +2139,57 @@ mod tests {
     }
 
     #[test]
+    fn dictionary_limits_include_json_escapes_whitespace_and_multibyte_terms() {
+        use serde_json::json;
+        let accepts = |object: &str, kind: &str| {
+            let target = if kind == "translate" {
+                r#","target":"fr""#
+            } else {
+                ""
+            };
+            let frame = format!(
+                r#"{{"v":1,"kind":"{kind}","text":"fixture"{target},"dictionary":{object}}}"#
+            );
+            match parse_request(frame.as_bytes()) {
+                Ok(Request::Polish(..) | Request::Translate { .. }) => true,
+                Ok(Request::InvalidDictionary) => false,
+                _ => panic!("unexpected request type"),
+            }
+        };
+        let base = r#"{"words":["鰂魚涌","\u0061"],"corrections":[]}"#;
+        for kind in ["polish", "translate"] {
+            let padded = |limit: usize| {
+                base.replacen('{', &format!("{{{}", " ".repeat(limit - base.len())), 1)
+            };
+            assert!(accepts(&padded(8192), kind));
+            assert!(!accepts(&padded(8193), kind));
+            let rule = json!({"from":"x","to":"y"});
+            assert!(accepts(
+                &json!({"words":vec!["x";200],"corrections":vec![&rule;100]}).to_string(),
+                kind
+            ));
+            for value in [
+                json!(null),
+                json!({}),
+                json!({"words":[]}),
+                json!({"words":[],"corrections":[],"extra":true}),
+                json!({"words":vec!["x";201],"corrections":[]}),
+                json!({"words":[],"corrections":vec![&rule;101]}),
+                json!({"words":[],"corrections":[{"from":"x","to":"y","id":2}]}),
+            ] {
+                assert!(!accepts(&value.to_string(), kind));
+            }
+        }
+    }
+
+    #[test]
     fn model_requests_reject_unknown_fields_roles_and_oversize() {
         use serde_json::json;
         let payload = |value| serde_json::to_vec(&value).unwrap();
         let polish = |n| payload(json!({ "v": 1, "kind": "polish", "text": "x".repeat(n) }));
         for size in [1, relay_models::TEXT_BYTES] {
             assert!(
-                matches!(parse_request(&polish(size)), Ok(Request::Polish(text)) if text.len() == size)
+                matches!(parse_request(&polish(size)), Ok(Request::Polish(text, _)) if text.len() == size)
             );
         }
         for size in [0, relay_models::TEXT_BYTES + 1] {
