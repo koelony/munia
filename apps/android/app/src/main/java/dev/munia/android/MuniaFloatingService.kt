@@ -81,7 +81,9 @@ class MuniaFloatingService : AccessibilityService() {
     private var stopAt = 0L
     private var insertedAny = false
     private val result = BubbleResult()
-    private data class Delivery(val device: RelayDevice, val section: DictationSection, val outcome: DictationResult)
+    private data class Delivery(
+        val device: RelayDevice, val section: DictationSection, val outcome: DictationResult, val origin: HealthTarget,
+    )
     private val deliveries = ArrayDeque<Delivery>()
     private var readback: InsertReadback? = null
     private var readbackTask: Runnable? = null
@@ -833,7 +835,7 @@ class MuniaFloatingService : AccessibilityService() {
         firstGapFailure = null
         result.clear()
         val pipeline = if (translation != null) null else DictationSections(this, route, route::isCurrent, ::renderOverlay, {}) { section, outcome ->
-            if (token == job) deliverSection(relay, section, outcome)
+            if (token == job) deliverSection(route.origin, section, outcome)
         }
         sections = pipeline
         val session = RelayDictation(this, relay, dictationListener(token, relay, route, pipeline, translation), route)
@@ -1017,7 +1019,7 @@ class MuniaFloatingService : AccessibilityService() {
                 is RelayEvent.Transcript -> {
                     translating = false
                     if (event.text.isBlank()) showTranslationFailure(source, getString(R.string.floating_bubble_translate_failed))
-                    else deliverSection(relay, DictationSection(source, emptyList(), true), DictationResult(event.text))
+                    else deliverSection(route.origin, DictationSection(source, emptyList(), true), DictationResult(event.text))
                 }
                 is RelayEvent.Failed -> {
                     translating = false
@@ -1043,8 +1045,8 @@ class MuniaFloatingService : AccessibilityService() {
         }
     }
 
-    private fun deliverSection(device: RelayDevice, section: DictationSection, outcome: DictationResult) {
-        deliveries.addLast(Delivery(device, section, outcome))
+    private fun deliverSection(origin: HealthTarget, section: DictationSection, outcome: DictationResult) {
+        deliveries.addLast(Delivery(checkNotNull(origin.device), section, outcome, origin))
         drainDeliveries()
     }
 
@@ -1074,6 +1076,9 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun inputDeliveryRejection(beforeQuery: Long? = null): String? {
+        // Recheck after the asynchronous spacing query as well as before it.
+        val delivery = deliveries.firstOrNull()
+        if (delivery?.device?.isHosted == true && !RelayHealth.isSelected(delivery.origin)) return "route_changed"
         if (ownKeyboard) return "own_keyboard"
         if (focusedIsPassword || inputSessions.password) return "password"
         val original = recordedInput ?: return "input_session_unavailable"
@@ -1156,6 +1161,9 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun fieldFallbackRejection(): String? {
+        // Recheck after the asynchronous spacing query as well as before it.
+        val delivery = deliveries.firstOrNull()
+        if (delivery?.device?.isHosted == true && !RelayHealth.isSelected(delivery.origin)) return "route_changed"
         if (ownKeyboard) return "own_keyboard"
         if (focusedIsPassword) return "password"
         // The active window can be the keyboard or the bubble itself while the take's editor keeps focus.

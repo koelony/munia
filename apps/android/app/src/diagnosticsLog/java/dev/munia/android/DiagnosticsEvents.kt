@@ -16,7 +16,7 @@ internal object DiagnosticsEvents {
     private val delivery = listOf(
         "committed_unverified", "committed_confirmed", "committed_different_readback", "confirmed", "readback_unverified",
         "empty", "earlier_section_pending", "own_keyboard", "password", "input_session_unavailable",
-        "connection_lost", "commit_failed", "focus_unknown", "editor_not_eligible", "field_changed",
+        "connection_lost", "commit_failed", "route_changed", "focus_unknown", "editor_not_eligible", "field_changed",
         "fallback_snapshot_unavailable", "text_or_selection_changed", "set_text_rejected", "editor_info_changed",
         "editor_pane_changed", "editor_unknown_after_restart", "editor_window_changed", "editor_window_title_changed",
         "focused_editor_changed", "focused_package_changed", "input_restarted_during_query", "input_session_changed",
