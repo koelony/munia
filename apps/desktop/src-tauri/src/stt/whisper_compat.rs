@@ -26,12 +26,25 @@ pub struct WhisperCompatConfig {
     /// answers only plain JSON, and Qwen3-ASR's own language tag gives the language anyway.
     pub verbose_json: bool,
     /// Enable runtime guards specific to Munia's built-in `llama-server` (Qwen3-ASR) speech
-    /// provider (`temperature=0`, duration-scaled `max_tokens`, duration-scaled request timeout
+    /// provider (duration-scaled `max_tokens`, duration-scaled request timeout
     /// `max(60, ceil(30 + 1.5 * dur_s))` s with no timeout retries in the tested range,
     /// prompt-echo filtering, and privacy-safe output-cap logging).
     ///
     /// Must stay `false` for all external OpenAI / Groq / Whisper-compatible servers.
     pub builtin_llama_server: bool,
+}
+
+/// Only opt in named Qwen3-ASR models. A Whisper-compatible endpoint
+/// alone says nothing about the model or the sampling options it accepts.
+fn qwen3_asr_model(model: &str) -> bool {
+    let name = model
+        .trim()
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    name.strip_prefix("qwen3-asr")
+        .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with(['-', '.', '_', ':']))
 }
 
 /// Plan `language-prompt-library`: endpoints that refused `response_format=verbose_json` in this
@@ -487,10 +500,16 @@ impl WhisperCompatProvider {
             if let Some(prompt) = super::vocabulary::speech_prompt(&config.vocabulary) {
                 form = form.text("prompt", prompt);
             }
+            // With server-default sampling Qwen3-ASR can translate even the
+            // same recording differently on successive attempts. Keep auto
+            // detection and the user's explicit language hint unchanged.
+            if self.provider_config.builtin_llama_server
+                || qwen3_asr_model(&self.provider_config.model)
+            {
+                form = form.text("temperature", "0");
+            }
             if let Some(max_tokens) = max_tokens {
-                form = form
-                    .text("temperature", "0")
-                    .text("max_tokens", max_tokens.to_string());
+                form = form.text("max_tokens", max_tokens.to_string());
             }
 
             let mut request = self
@@ -1137,8 +1156,65 @@ mod tests {
         assert_eq!(builtin_llama_max_tokens(2, 0), 48);
     }
 
+    #[test]
+    fn sampling_override_requires_a_qwen3_asr_model_name() {
+        for name in [
+            "qwen3-asr",
+            "qwen3-asr-hk",
+            "Qwen/Qwen3-ASR-1.7B",
+            "qwen3-asr:latest",
+        ] {
+            assert!(qwen3_asr_model(name), "{name}");
+        }
+        for name in [
+            "whisper-1",
+            "some-qwen3-asr",
+            "qwen3-asrtest",
+            "qwen3-asr/other",
+            "",
+        ] {
+            assert!(!qwen3_asr_model(name), "{name}");
+        }
+    }
+
     #[tokio::test]
-    async fn builtin_llama_sends_temperature_zero_and_max_tokens_while_external_omits_them() {
+    async fn external_qwen_uses_zero_temperature_without_forcing_language_or_token_cap() {
+        for language in [None, Some("ja".to_owned())] {
+            let (url, seen) =
+                recording_server(r#"{"text":"language Japanese<asr_text>今日は"}"#).await;
+            let mut provider = WhisperCompatProvider::new(WhisperCompatConfig {
+                provider_name: "Speech".into(),
+                endpoint: url,
+                model: "qwen3-asr-hk".into(),
+                verbose_json: true,
+                builtin_llama_server: false,
+            });
+            provider
+                .connect(&SttConfig {
+                    language: language.clone(),
+                    ..test_stt_config()
+                })
+                .await
+                .unwrap();
+            provider.send_audio(&test_audio_2s()).await.unwrap();
+            assert_eq!(
+                provider.disconnect().await.unwrap().as_deref(),
+                Some("今日は")
+            );
+            let request = String::from_utf8_lossy(&seen.lock().unwrap()).to_string();
+            assert_eq!(
+                request.matches("name=\"temperature\"\r\n\r\n0\r\n").count(),
+                1
+            );
+            assert!(!request.contains("name=\"max_tokens\""));
+            assert!(!request.contains("name=\"task\""));
+            assert_eq!(request.contains("name=\"language\""), language.is_some());
+            assert_eq!(request.contains("verbose_json"), language.is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn builtin_llama_sends_temperature_zero_and_max_tokens_while_whisper_omits_them() {
         let (url, seen) = recording_server(r#"{"text":"language Cantonese<asr_text>你好"}"#).await;
 
         let mut builtin = WhisperCompatProvider::new(WhisperCompatConfig {

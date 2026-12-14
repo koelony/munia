@@ -125,6 +125,11 @@ request; Munia then:
 In Munia, use address `http://<that-computer's-address>:<port>/v1`, model `qwen3-asr`, no API
 key, and leave **Spoken language** on **Auto-detect**.
 
+For a model named `qwen3-asr` or a variant such as `qwen3-asr-hk` or `Qwen/Qwen3-ASR-1.7B`,
+Munia asks for `temperature=0` to reduce unexpected translations between runs. This keeps
+automatic language detection available. A custom alias without the model family name uses
+the server's default sampling settings.
+
 **With llama.cpp (Mac, NVIDIA or CPU).** Install llama.cpp (on a Mac, `brew install llama.cpp`; on
 Windows or Linux, a release from [llama.cpp's releases](https://github.com/ggml-org/llama.cpp/releases),
 the CUDA build for an NVIDIA GPU), then:
