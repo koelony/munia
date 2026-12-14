@@ -79,6 +79,9 @@ class MainActivity : Activity() {
     private val accountListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == "expired" || key == null) updateAccountAttention()
         if (key == "token" || key == "expired" || key == null) refreshHome()
+        if ((key == "token" || key == null) && !accountPrefs.contains("token")) {
+            if (screen == Screen.SETTINGS || screen == Screen.ACCOUNT) display(screen)
+        }
     }
     private lateinit var setup: SpeechSetup
     private lateinit var capture: Capture
@@ -554,8 +557,9 @@ class MainActivity : Activity() {
     }
 
     private fun renderOnboarding() {
-        val cloud = selectedAccountRelay(this)
-        val hostReady = cloud != null && cloud.hostEndpointId == accountPrefs.getString("admitted-host", null)
+        val cloud = selectedAccountHost(this)
+        val hostReady = cloud != null && (cloud.isHosted ||
+            cloud.hostEndpointId == accountPrefs.getString("admitted-host", null))
         val status = OnboardingPageState(
             step = onboarding.step,
             bubble = onboarding.bubble,
@@ -566,7 +570,7 @@ class MainActivity : Activity() {
             keyboardEnabled = muniaEnabled(),
             tailscale = onboarding.step == OnboardingStep.DIRECT && TailnetState.detect(this) == TailnetState.ACTIVE,
             cloudHost = cloud?.title?.takeIf { hostReady },
-            directlyPaired = cloud == null && setup.localRelay != null,
+            directlyPaired = cloud == null && setup.relay != null,
             hostReady = hostReady,
             signingIn = onboardingSigningIn,
             connectionMessage = onboardingCloudMessage,
@@ -667,7 +671,7 @@ class MainActivity : Activity() {
     }
 
     private fun beginOnboardingSignIn() {
-        if (accountPrefs.contains("token") && accountPrefs.getBoolean("registered", false) &&
+        if (accountPrefs.contains("token") &&
             !accountPrefs.getBoolean("expired", false)
         ) {
             onboarding.signedIn()
@@ -1022,7 +1026,7 @@ class MainActivity : Activity() {
                         openKeyboardSettings()
                     }
                     KeyboardGuideStep.SWITCH -> action("Choose Munia Keyboard") { inputMethod.showInputMethodPicker() }
-                    KeyboardGuideStep.SPEAK -> if (setup.relay == null) action("Pair a device") {
+                    KeyboardGuideStep.SPEAK -> if (setup.relay == null) action("Choose where Munia runs") {
                         display(Screen.SETTINGS)
                     }
                     KeyboardGuideStep.FINISHED -> action("Practise again") {
@@ -1181,7 +1185,7 @@ class MainActivity : Activity() {
             val hero = card(null, CardArt.BRANCH)
             hero.addView(displayLabel("Koel Cloud", 24f).apply { isAccessibilityHeading = true })
             hero.gap(5)
-            hero.addView(label("Connect your devices from anywhere.", 15f, brand.soft))
+            hero.addView(label("Sign in to use Koel Cloud or connect your devices.", 15f, brand.soft))
             if (expired) {
                 hero.gap(8)
                 hero.addView(label("Session expired", 13f, brand.warning, strong = true))
@@ -1199,7 +1203,7 @@ class MainActivity : Activity() {
             if (accountPrefs.getBoolean("expired", false)) return "Sign in again"
             if (cloudOffline) return "Offline"
             val account = accountLabel(accountPrefs)
-            return if (account.isBlank()) "Connected" else "Connected · $account"
+            return if (account.isBlank()) "Connected" else account
         }
         val statusLabel = label(accountStatus(), 13f, brand.success).apply {
             isSingleLine = true
@@ -1214,7 +1218,7 @@ class MainActivity : Activity() {
                 cloudOffline -> brand.soft
                 else -> brand.success
             })
-            entry.contentDescription = "Koel Cloud, $status"
+            entry.contentDescription = "Account, $status"
         }
         val accountRow = row().apply {
             val accountEntry = this
@@ -1249,7 +1253,7 @@ class MainActivity : Activity() {
                 inaccessibleDecoration()
             }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(12) })
             weighted(column().apply {
-                addView(label("Koel Cloud", 15f, strong = true).apply { inaccessibleDecoration() })
+                addView(label("Account", 15f, strong = true).apply { inaccessibleDecoration() })
                 gap(3)
                 addView(statusLabel)
             })
@@ -1263,20 +1267,19 @@ class MainActivity : Activity() {
             setPaddingRelative(paddingStart, dp(7), paddingEnd, paddingBottom)
         }
         panel.addView(accountRow, LinearLayout.LayoutParams(-1, -2))
-        if (accountPrefs.getBoolean("registered", false)) {
-            panel.deviceRowDivider()
-            panel.gap(8)
-            accountPage.renderHostPicker(panel, onServiceAvailabilityChanged = { online ->
-                cloudOffline = !online
-                refreshLabel(accountRow)
-                onHostListChanged()
-            }) {
-                setup.relayCheck = null
-                val offset = scroll.scrollY
-                display(Screen.SETTINGS)
-                scroll.post { scroll.scrollTo(0, offset) }
-            }
-        } else {
+        panel.deviceRowDivider()
+        panel.gap(8)
+        accountPage.renderHostPicker(panel, onServiceAvailabilityChanged = { online ->
+            cloudOffline = !online
+            refreshLabel(accountRow)
+            onHostListChanged()
+        }) {
+            setup.relayCheck = null
+            val offset = scroll.scrollY
+            display(Screen.SETTINGS)
+            scroll.post { scroll.scrollTo(0, offset) }
+        }
+        if (!accountPrefs.getBoolean("registered", false)) {
             panel.addView(button("Register this device", Emphasis.PRIMARY) { display(Screen.ACCOUNT) })
         }
         if (selectedAccountRelay(this) != null) {
@@ -1419,7 +1422,7 @@ class MainActivity : Activity() {
         product.addView(label("Android preview", 14f, brand.slate, strong = true))
         product.gap(7)
         if (BuildConfig.CLOUD_INTEGRATION) {
-            product.addView(label("Dictate can transcribe on a paired device over Relay. Both Dictate and Translate use Relay.", 14f, brand.soft))
+            product.addView(label("Dictate and Translate use Koel Cloud or a paired device you choose in Settings.", 14f, brand.soft))
         }
         val error = label("", 14f, brand.redText).apply {
             visibility = View.GONE
@@ -1477,7 +1480,7 @@ class MainActivity : Activity() {
         var localActive: Boolean? = null
         fun refreshLocalControls() {
             if (saved == null || localControls == null) return
-            val active = selectedAccountRelay(this) == null
+            val active = setup.relay == saved
             if (active == localActive) return
             localActive = active
             relayStatus = null
