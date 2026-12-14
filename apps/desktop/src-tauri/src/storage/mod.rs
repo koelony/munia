@@ -636,6 +636,7 @@ pub const BUILTIN_WHISPER_PRESET_ID: &str = "builtin-speech-this-mac";
 
 /// Id of the paired Relay Host speech preset used by Desktop Relay Client (`relay-dev`).
 pub const RELAY_SPEECH_PRESET_ID: &str = "relay-speech-host";
+pub(crate) const CLOUD_SPEECH_HOST: &str = "koel-cloud";
 const DIRECT_SPEECH_PRESET_ID: &str = "relay-speech-direct";
 
 /// How a speech preset turns audio into text.
@@ -770,10 +771,10 @@ impl SpeechPreset {
             name.to_string()
         };
         Self {
-            id: if relay_url == "lan" {
-                DIRECT_SPEECH_PRESET_ID
-            } else {
-                RELAY_SPEECH_PRESET_ID
+            id: match relay_url {
+                "lan" => DIRECT_SPEECH_PRESET_ID,
+                CLOUD_SPEECH_HOST => CLOUD_SPEECH_HOST,
+                _ => RELAY_SPEECH_PRESET_ID,
             }
             .to_owned(),
             name: display_name,
@@ -790,6 +791,15 @@ impl SpeechPreset {
     /// True when the preset forwards audio over KoelRelay to a paired desktop host.
     pub fn is_relay(&self) -> bool {
         self.kind == SpeechProviderKind::Relay
+    }
+
+    #[cfg(feature = "relay-dev")]
+    pub(crate) fn is_cloud_host(&self) -> bool {
+        cfg!(all(feature = "cloud-integration", debug_assertions))
+            && self.is_relay()
+            && self.id == CLOUD_SPEECH_HOST
+            && self.base_url == CLOUD_SPEECH_HOST
+            && self.model == CLOUD_SPEECH_HOST
     }
 
     /// The speech templates of a new config.
@@ -1593,9 +1603,16 @@ impl AppConfig {
         }
         let mut fresh = SpeechPreset::relay(host_name, relay_url, host_endpoint_id);
         fresh.verified_at = verified_at;
-        let preset = match self.speech_presets.iter_mut().find(|preset| {
-            preset.is_relay() && (preset.base_url == "lan") == (fresh.base_url == "lan")
-        }) {
+        let host_kind = |preset: &SpeechPreset| match preset.base_url.as_str() {
+            "lan" => DIRECT_SPEECH_PRESET_ID,
+            CLOUD_SPEECH_HOST => CLOUD_SPEECH_HOST,
+            _ => RELAY_SPEECH_PRESET_ID,
+        };
+        let preset = match self
+            .speech_presets
+            .iter_mut()
+            .find(|preset| preset.is_relay() && host_kind(preset) == host_kind(&fresh))
+        {
             Some(existing) => {
                 let preserved_verified = if existing.same_connection(&fresh) {
                     verified_at.or(existing.verified_at)
