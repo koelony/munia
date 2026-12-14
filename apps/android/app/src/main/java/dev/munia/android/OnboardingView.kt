@@ -218,6 +218,8 @@ internal class OnboardingView(
                 }
             })
             OnboardingStep.ACCESS -> addView(ui.brandCard().apply {
+                addView(ui.label(ui.getString(R.string.floating_settings_access_explanation), 15f, colors.soft))
+                gap(8)
                 addView(ui.label("Munia never reads password fields.", 15f, colors.soft))
                 listOf("Open Accessibility settings", "Tap Munia Floating Bubble", "Turn it on").forEachIndexed { i, text ->
                     gap(12)
