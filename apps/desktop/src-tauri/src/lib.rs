@@ -2233,6 +2233,8 @@ pub fn run() {
             commands::preset_share::pick_preset_import,
             commands::preset_share::apply_preset_import,
             commands::preset_share::cancel_preset_import,
+            commands::dictionary::dictionary_presets,
+            commands::dictionary::edit_dictionary_preset,
             commands::dictionary::get_dictionary,
             commands::dictionary::add_dictionary_entry,
             commands::dictionary::update_dictionary_entry,

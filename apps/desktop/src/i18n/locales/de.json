@@ -1,4 +1,24 @@
 {
+  "dictSets": {
+    "preset": "Wörterbuchvorlage",
+    "personal": "Persönlich",
+    "ready": "Mitgelieferte Vorlagen",
+    "yours": "Eigene Vorlagen",
+    "enabled": "Aktiv",
+    "copy": "Kopie erstellen",
+    "rename": "Vorlage umbenennen",
+    "delete": "Vorlage löschen",
+    "new": "Neue Vorlage",
+    "readonly": "Schreibgeschützt. Zum Bearbeiten eine Kopie erstellen.",
+    "always": "Persönlich ist immer aktiv. Diese Wörter und Korrekturen haben Vorrang.",
+    "confirm": "„{{name}}“ mit allen Wörtern und Korrekturen löschen?",
+    "name": "Name der Vorlage",
+    "save": "Speichern",
+    "failed": "Aktualisierung fehlgeschlagen. Bitte erneut versuchen.",
+    "hk-places": "Orte in Hongkong",
+    "hk-mtr": "MTR-Stationen in Hongkong",
+    "tech-terms": "Technikbegriffe"
+  },
   "cloudUsage": {
     "label": "Cloud-Nutzung",
     "wordsLeft": "Verbleibende Wörter diese Woche",

@@ -683,20 +683,14 @@ pub async fn warm_up_builtin_ai(app: tauri::AppHandle) {
     if !preset.is_builtin_llama() || !config.polish_enabled {
         return;
     }
-    let dictionary = dictionary_store.words().await;
-    let correction_rules: Vec<llm::CorrectionRule> = dictionary_store
-        .enabled_correction_rules()
-        .await
-        .into_iter()
-        .map(|rule| llm::CorrectionRule {
-            id: rule.id,
-            pattern: rule.pattern,
-            replacement: rule.replacement,
-            enabled: rule.enabled,
-        })
-        .collect();
+    let dictionary = dictionary_store.snapshot().unwrap_or_default();
     let store = crate::commands::language_presets::library_store(&app).ok();
-    let requests = warm_up_requests(&config, store.as_ref(), &dictionary, &correction_rules);
+    let requests = warm_up_requests(
+        &config,
+        store.as_ref(),
+        &dictionary.for_polish(""),
+        &dictionary.corrections,
+    );
     let Ok(llm_config) = llm::builtin::llm_config(preset, String::new()).await else {
         return;
     };
@@ -1233,8 +1227,7 @@ pub struct PipelineHandle {
     abort_flag: Arc<AtomicBool>,
     preloaded_config: Arc<Mutex<Option<storage::AppConfig>>>,
     preloaded_app_ctx: Arc<Mutex<Option<RecordingContext>>>,
-    preloaded_dictionary: Arc<Mutex<Option<Vec<String>>>>,
-    preloaded_correction_rules: Arc<Mutex<Option<Vec<llm::CorrectionRule>>>>,
+    preloaded_dictionary: Arc<Mutex<Option<storage::dictionaries::Snapshot>>>,
     preloaded_selected_text: Arc<Mutex<Option<String>>>,
     #[cfg(target_os = "macos")]
     selection_anchor: Arc<Mutex<Option<output::focus::SelectionAnchor>>>,
@@ -1310,8 +1303,7 @@ struct PolishTextInput<'a> {
     voice_mode: crate::voice_intent::VoiceMode,
     config: &'a storage::AppConfig,
     app_ctx: &'a RecordingContext,
-    dictionary_words: Vec<String>,
-    correction_rules: Vec<llm::CorrectionRule>,
+    dictionary_words: storage::dictionaries::Snapshot,
     selected_text: Option<String>,
     voice_intent: crate::voice_intent::VoiceIntent,
     popup_fallback_enabled: bool,
@@ -1587,7 +1579,6 @@ impl PipelineHandle {
             preloaded_config: Arc::new(Mutex::new(None)),
             preloaded_app_ctx: Arc::new(Mutex::new(None)),
             preloaded_dictionary: Arc::new(Mutex::new(None)),
-            preloaded_correction_rules: Arc::new(Mutex::new(None)),
             preloaded_selected_text: Arc::new(Mutex::new(None)),
             #[cfg(target_os = "macos")]
             selection_anchor: Default::default(),
@@ -1912,26 +1903,11 @@ impl PipelineHandle {
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = highlight;
         let dictionary_store = self.app_handle.state::<storage::DictionaryStore>();
-        let dict_words = dictionary_store.words().await;
-        let correction_rules = dictionary_store
-            .enabled_correction_rules()
-            .await
-            .into_iter()
-            .map(|rule| llm::CorrectionRule {
-                id: rule.id,
-                pattern: rule.pattern,
-                replacement: rule.replacement,
-                enabled: rule.enabled,
-            })
-            .collect::<Vec<_>>();
+        let dict_words = dictionary_store.snapshot().unwrap_or_default();
         *self
             .preloaded_dictionary
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = Some(dict_words);
-        *self
-            .preloaded_correction_rules
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(correction_rules);
 
         let stt_api_key = {
             match resolve_stt_config_secret(&config_data, &SystemCredentialVault) {
@@ -1952,10 +1928,6 @@ impl PipelineHandle {
                         .unwrap_or_else(|e| e.into_inner()) = None;
                     *self
                         .preloaded_dictionary
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner()) = None;
-                    *self
-                        .preloaded_correction_rules
                         .lock()
                         .unwrap_or_else(|e| e.into_inner()) = None;
                     self.set_state(PipelineState::Idle);
@@ -1990,10 +1962,6 @@ impl PipelineHandle {
                         .preloaded_dictionary
                         .lock()
                         .unwrap_or_else(|e| e.into_inner()) = None;
-                    *self
-                        .preloaded_correction_rules
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner()) = None;
                     self.set_state(PipelineState::Idle);
                     return Ok(());
                 }
@@ -2009,7 +1977,8 @@ impl PipelineHandle {
                 .preloaded_dictionary
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .clone()
+                .as_ref()
+                .map(|s| s.words.clone())
                 .unwrap_or_default(),
             mvad_enabled: config_data.mvad_enabled,
             ..SttConfig::default()
@@ -2049,10 +2018,6 @@ impl PipelineHandle {
                     .unwrap_or_else(|e| e.into_inner()) = None;
                 *self
                     .preloaded_dictionary
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner()) = None;
-                *self
-                    .preloaded_correction_rules
                     .lock()
                     .unwrap_or_else(|e| e.into_inner()) = None;
                 self.set_state(PipelineState::Idle);
@@ -2102,10 +2067,6 @@ impl PipelineHandle {
                     .preloaded_dictionary
                     .lock()
                     .unwrap_or_else(|e| e.into_inner()) = None;
-                *self
-                    .preloaded_correction_rules
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner()) = None;
                 self.set_state(PipelineState::Idle);
                 return Ok(());
             }
@@ -2127,10 +2088,6 @@ impl PipelineHandle {
                 .unwrap_or_else(|e| e.into_inner()) = None;
             *self
                 .preloaded_dictionary
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) = None;
-            *self
-                .preloaded_correction_rules
                 .lock()
                 .unwrap_or_else(|e| e.into_inner()) = None;
             self.set_state(PipelineState::Idle);
@@ -2158,10 +2115,6 @@ impl PipelineHandle {
                 .unwrap_or_else(|e| e.into_inner()) = None;
             *self
                 .preloaded_dictionary
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) = None;
-            *self
-                .preloaded_correction_rules
                 .lock()
                 .unwrap_or_else(|e| e.into_inner()) = None;
             self.set_state(PipelineState::Idle);
@@ -2574,12 +2527,6 @@ impl PipelineHandle {
             .unwrap_or_else(|e| e.into_inner())
             .take()
             .unwrap_or_default();
-        let correction_rules = self
-            .preloaded_correction_rules
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
-            .unwrap_or_default();
         let selected_text = self
             .preloaded_selected_text
             .lock()
@@ -2701,7 +2648,6 @@ impl PipelineHandle {
                 config: &config,
                 app_ctx: &app_ctx,
                 dictionary_words,
-                correction_rules,
                 selected_text,
                 voice_intent,
                 popup_fallback_enabled: true,
@@ -2887,7 +2833,6 @@ impl PipelineHandle {
             config,
             app_ctx,
             dictionary_words,
-            correction_rules,
             selected_text,
             voice_intent,
             popup_fallback_enabled,
@@ -3104,8 +3049,8 @@ impl PipelineHandle {
             config,
             app_ctx.summary(),
             mapped_scene_prompt,
-            dictionary_words,
-            correction_rules,
+            dictionary_words.for_polish(selected_text.as_deref().unwrap_or(provider_text)),
+            dictionary_words.corrections,
             provider_text,
             language,
             translate_enabled,
@@ -3672,18 +3617,7 @@ impl PipelineHandle {
         self.abort_flag.store(false, Ordering::SeqCst);
 
         let dictionary_store = self.app_handle.state::<storage::DictionaryStore>();
-        let dictionary_words = dictionary_store.words().await;
-        let correction_rules = dictionary_store
-            .enabled_correction_rules()
-            .await
-            .into_iter()
-            .map(|rule| llm::CorrectionRule {
-                id: rule.id,
-                pattern: rule.pattern,
-                replacement: rule.replacement,
-                enabled: rule.enabled,
-            })
-            .collect::<Vec<_>>();
+        let dictionary_words = dictionary_store.snapshot().unwrap_or_default();
         let outcome = self
             .polish_text(PolishTextInput {
                 raw_text: utterance,
@@ -3694,7 +3628,6 @@ impl PipelineHandle {
                 config,
                 app_ctx,
                 dictionary_words,
-                correction_rules,
                 selected_text,
                 voice_intent,
                 popup_fallback_enabled: false,
@@ -3750,18 +3683,7 @@ impl PipelineHandle {
         }
         self.abort_flag.store(false, Ordering::SeqCst);
         let dictionary_store = self.app_handle.state::<storage::DictionaryStore>();
-        let dictionary_words = dictionary_store.words().await;
-        let correction_rules = dictionary_store
-            .enabled_correction_rules()
-            .await
-            .into_iter()
-            .map(|rule| llm::CorrectionRule {
-                id: rule.id,
-                pattern: rule.pattern,
-                replacement: rule.replacement,
-                enabled: rule.enabled,
-            })
-            .collect::<Vec<_>>();
+        let dictionary_words = dictionary_store.snapshot().unwrap_or_default();
         let outcome = self
             .polish_text(PolishTextInput {
                 raw_text: text,
@@ -3772,7 +3694,6 @@ impl PipelineHandle {
                 config,
                 app_ctx,
                 dictionary_words,
-                correction_rules,
                 selected_text: None,
                 voice_intent,
                 popup_fallback_enabled: false,

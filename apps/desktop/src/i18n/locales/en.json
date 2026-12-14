@@ -1,4 +1,24 @@
 {
+  "dictSets": {
+    "preset": "Dictionary preset",
+    "personal": "Personal",
+    "ready": "Ready-made presets",
+    "yours": "Your presets",
+    "enabled": "Enabled",
+    "copy": "Make a copy",
+    "rename": "Rename preset",
+    "delete": "Delete preset",
+    "new": "New preset",
+    "readonly": "Read-only. Make a copy to edit these words.",
+    "always": "Personal is always on. Its words and corrections come first.",
+    "confirm": "Delete “{{name}}” and all its words and corrections?",
+    "name": "Preset name",
+    "save": "Save",
+    "failed": "Couldn’t update presets. Try again.",
+    "hk-places": "Hong Kong places",
+    "hk-mtr": "Hong Kong MTR stations",
+    "tech-terms": "Technology terms"
+  },
   "cloudUsage": {
     "label": "Cloud usage",
     "wordsLeft": "Words left this week",

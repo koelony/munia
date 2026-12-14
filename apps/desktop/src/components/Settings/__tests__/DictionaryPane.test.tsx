@@ -139,7 +139,7 @@ describe('DictionaryPane', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add correction' }))
 
     await waitFor(() => {
-      expect(tauri.addCorrectionRule).toHaveBeenCalledWith('拓肯', 'Token')
+      expect(tauri.addCorrectionRule).toHaveBeenCalledWith('拓肯', 'Token', undefined)
       expect(screen.getByText('拓肯')).toBeInTheDocument()
       expect(screen.getByText('Token')).toBeInTheDocument()
       expect(screen.getByPlaceholderText('Wrong phrase')).toHaveValue('')
@@ -164,7 +164,11 @@ describe('DictionaryPane', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Add' }))
 
       expect(await screen.findByText('Seabryn')).toBeInTheDocument()
-      expect(tauri.addDictionaryEntry).toHaveBeenCalledWith('Seabryn', savedPronunciation)
+      expect(tauri.addDictionaryEntry).toHaveBeenCalledWith(
+        'Seabryn',
+        savedPronunciation,
+        undefined,
+      )
       expect(screen.getByPlaceholderText('Word')).toHaveValue('')
       expect(screen.getByPlaceholderText('Pronunciation optional')).toHaveValue('')
       expect(tauri.getCorrectionRules).toHaveBeenCalledTimes(1)
@@ -275,7 +279,7 @@ describe('DictionaryPane', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('dictionary.failedToAdd'))
-    expect(tauri.addDictionaryEntry).toHaveBeenCalledWith('Seabryn', null)
+    expect(tauri.addDictionaryEntry).toHaveBeenCalledWith('Seabryn', null, undefined)
     expect(screen.getByPlaceholderText('Word')).toHaveValue('')
     expect(screen.getByText('Existing')).toBeInTheDocument()
   })
@@ -362,8 +366,12 @@ describe('DictionaryPane', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Import' }))
 
     await waitFor(() => {
-      expect(tauri.previewDictionaryImport).toHaveBeenCalledWith(Array.from(bytes), 'txt')
-      expect(tauri.commitDictionaryImport).toHaveBeenCalledWith(Array.from(bytes), 'txt')
+      expect(tauri.previewDictionaryImport).toHaveBeenCalledWith(
+        Array.from(bytes),
+        'txt',
+        undefined,
+      )
+      expect(tauri.commitDictionaryImport).toHaveBeenCalledWith(Array.from(bytes), 'txt', undefined)
       expect(tauri.getDictionary).toHaveBeenCalled()
       expect(tauri.getCorrectionRules).toHaveBeenCalled()
     })

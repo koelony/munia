@@ -387,7 +387,16 @@ fn clean_required_text(
             _ => "correction_replacement_too_long",
         });
     }
-    Ok(value.to_string())
+    use unicode_normalization::UnicodeNormalization;
+    // Legacy CSV can include quoted line breaks. Keep the parser compatible, but store
+    // a single line so imported entries can safely be used in prompts and synced.
+    if value
+        .chars()
+        .any(|c| crate::storage::unsafe_dictionary_char(c) && !matches!(c, '\r' | '\n' | '\t'))
+    {
+        return Err("invalid_character");
+    }
+    Ok(value.nfc().collect())
 }
 
 fn parse_enabled(value: &str) -> Result<bool, &'static str> {
@@ -436,13 +445,19 @@ pub async fn preview_dictionary_import(
     store: &DictionaryStore,
     parsed: &ParsedDictionaryImport,
 ) -> Result<DictionaryImportReport, DictionaryImportError> {
+    preview_dictionary_import_in(store, parsed, "").await
+}
+
+pub async fn preview_dictionary_import_in(
+    store: &DictionaryStore,
+    parsed: &ParsedDictionaryImport,
+    preset: &str,
+) -> Result<DictionaryImportReport, DictionaryImportError> {
     let dictionary = store
-        .list()
-        .await
+        .list_in(preset)
         .map_err(|_| DictionaryImportError::Database)?;
     let corrections = store
-        .correction_rules()
-        .await
+        .rules_in(preset)
         .map_err(|_| DictionaryImportError::Database)?;
     Ok(report_rows(
         &parsed.rows,
@@ -459,6 +474,10 @@ pub async fn preview_dictionary_import(
     ))
 }
 
+fn single_line(value: &str) -> String {
+    value.replace("\r\n", " ").replace(['\r', '\n', '\t'], " ")
+}
+
 fn report_rows(
     rows: &[ParsedDictionaryRow],
     mut dictionary_identities: HashSet<String>,
@@ -471,13 +490,16 @@ fn report_rows(
     for row in rows {
         let inserted = match row {
             ParsedDictionaryRow::Dictionary { word, .. } => {
-                dictionary_identities.insert(normalized_dictionary_identity(word))
+                dictionary_identities.insert(normalized_dictionary_identity(&single_line(word)))
             }
             ParsedDictionaryRow::Correction {
                 pattern,
                 replacement,
                 ..
-            } => correction_identities.insert(normalized_correction_identity(pattern, replacement)),
+            } => correction_identities.insert(normalized_correction_identity(
+                &single_line(pattern),
+                &single_line(replacement),
+            )),
         };
         if inserted {
             accepted += 1;
@@ -497,11 +519,20 @@ pub async fn commit_dictionary_import(
     store: &DictionaryStore,
     parsed: ParsedDictionaryImport,
 ) -> Result<DictionaryImportReport, DictionaryImportError> {
+    commit_dictionary_import_in(store, parsed, "").await
+}
+
+pub async fn commit_dictionary_import_in(
+    store: &DictionaryStore,
+    parsed: ParsedDictionaryImport,
+    preset: &str,
+) -> Result<DictionaryImportReport, DictionaryImportError> {
     store
         .with_transaction(|transaction| {
+            crate::storage::dictionaries::editable(transaction,preset)?;
             let mut dictionary_identities = HashSet::new();
-            let mut statement = transaction.prepare("SELECT word FROM dictionary")?;
-            let words = statement.query_map([], |row| row.get::<_, String>(0))?;
+            let mut statement = transaction.prepare("SELECT word FROM dictionary WHERE preset_id=?")?;
+            let words = statement.query_map([preset], |row| row.get::<_, String>(0))?;
             for word in words {
                 dictionary_identities.insert(normalized_dictionary_identity(&word?));
             }
@@ -509,8 +540,8 @@ pub async fn commit_dictionary_import(
 
             let mut correction_identities = HashSet::new();
             let mut statement =
-                transaction.prepare("SELECT pattern, replacement FROM correction_rules")?;
-            let rules = statement.query_map([], |row| {
+                transaction.prepare("SELECT pattern, replacement FROM correction_rules WHERE preset_id=?")?;
+            let rules = statement.query_map([preset], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
             })?;
             for rule in rules {
@@ -532,19 +563,19 @@ pub async fn commit_dictionary_import(
                         word,
                         pronunciation,
                     } => {
-                        if !dictionary_identities.insert(normalized_dictionary_identity(word)) {
+                        if !dictionary_identities.insert(normalized_dictionary_identity(&single_line(word))) {
                             skipped_duplicates += 1;
                             continue;
                         }
                         if dictionary_insert.is_none() {
                             dictionary_insert = Some(transaction.prepare(
-                                "INSERT INTO dictionary (word, pronunciation) VALUES (?1, ?2)",
+                                "INSERT INTO dictionary (word, pronunciation,preset_id,uid) VALUES (?1, ?2, ?3, ?4)",
                             )?);
                         }
                         dictionary_insert
                             .as_mut()
                             .expect("dictionary INSERT was prepared")
-                            .execute(rusqlite::params![word, pronunciation])?;
+                            .execute(rusqlite::params![single_line(word), pronunciation.as_deref().map(single_line),preset,crate::storage::dictionaries::new_id()])?;
                     }
                     ParsedDictionaryRow::Correction {
                         pattern,
@@ -552,24 +583,24 @@ pub async fn commit_dictionary_import(
                         enabled,
                     } => {
                         if !correction_identities
-                            .insert(normalized_correction_identity(pattern, replacement))
+                            .insert(normalized_correction_identity(&single_line(pattern), &single_line(replacement)))
                         {
                             skipped_duplicates += 1;
                             continue;
                         }
                         if correction_insert.is_none() {
                             correction_insert = Some(transaction.prepare(
-                                "INSERT INTO correction_rules (pattern, replacement, enabled)
-                                 VALUES (?1, ?2, ?3)",
+                                "INSERT INTO correction_rules (pattern, replacement, enabled,preset_id,uid)
+                                 VALUES (?1, ?2, ?3, ?4, ?5)",
                             )?);
                         }
                         correction_insert
                             .as_mut()
                             .expect("correction INSERT was prepared")
                             .execute(rusqlite::params![
-                                pattern,
-                                replacement,
-                                if *enabled { 1 } else { 0 }
+                                single_line(pattern),
+                                single_line(replacement),
+                                if *enabled { 1 } else { 0 },preset,crate::storage::dictionaries::new_id()
                             ])?;
                     }
                 }

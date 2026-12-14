@@ -239,10 +239,26 @@ async fn run_polish(cases: &[Value], out: &mut std::fs::File) -> Result<(), BoxE
     let config = app_config();
     let provider = llm::create_provider(None);
     let mut result = Ok(());
+    // Compare the same local presets with and without input-based selection.
+    let mode = env("MUNIA_EVAL_DICTIONARY_PRESETS");
+    let mut snapshot = munia_lib::storage::dictionaries::Snapshot::default();
+    if mode.is_some() {
+        let store = munia_lib::storage::DictionaryStore::new(":memory:".into())?;
+        for set in store.presets()? {
+            store.set_preset_enabled(&set.id, true)?;
+        }
+        snapshot = store.snapshot()?;
+    }
     for (done, case) in cases.iter().enumerate() {
         let id = case["id"].as_str().unwrap_or_default();
         let raw = case["input"].as_str().unwrap_or_default();
         let (mut req, route) = dictation_request(&config, raw);
+        req.dictionary = match mode.as_deref() {
+            None => Vec::new(),
+            Some("all") => snapshot.words.clone(),
+            Some("matched") => snapshot.for_polish(raw),
+            _ => return Err("expected all or matched for MUNIA_EVAL_DICTIONARY_PRESETS".into()),
+        };
         // Plan `cursor-context`: the field's text before the cursor, when the case has one.
         req.text_before_cursor = case["before_cursor"].as_str().map(str::to_string);
         let started = Instant::now();

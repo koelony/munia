@@ -1,4 +1,24 @@
 {
+  "dictSets": {
+    "preset": "Liste du dictionnaire",
+    "personal": "Personnel",
+    "ready": "Listes intégrées",
+    "yours": "Vos listes",
+    "enabled": "Activée",
+    "copy": "Créer une copie",
+    "rename": "Renommer la liste",
+    "delete": "Supprimer la liste",
+    "new": "Nouvelle liste",
+    "readonly": "Lecture seule. Créez une copie pour modifier ces mots.",
+    "always": "La liste personnelle reste active. Ses mots et corrections sont prioritaires.",
+    "confirm": "Supprimer « {{name}} » avec tous ses mots et corrections ?",
+    "name": "Nom de la liste",
+    "save": "Enregistrer",
+    "failed": "Mise à jour impossible. Réessayez.",
+    "hk-places": "Lieux de Hong Kong",
+    "hk-mtr": "Stations du MTR de Hong Kong",
+    "tech-terms": "Termes techniques"
+  },
   "cloudUsage": {
     "label": "Utilisation du cloud",
     "wordsLeft": "Mots restants cette semaine",

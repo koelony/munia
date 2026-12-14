@@ -25,20 +25,28 @@ fn validate_dictionary_inputs(
 
 #[tauri::command]
 pub async fn get_dictionary(
+    preset: Option<String>,
     state: tauri::State<'_, storage::DictionaryStore>,
 ) -> Result<Vec<storage::DictionaryEntry>, String> {
-    state.list().await.map_err(|e| e.to_string())
+    state
+        .list_in(preset.as_deref().unwrap_or_default())
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub async fn add_dictionary_entry(
+    preset: Option<String>,
     state: tauri::State<'_, storage::DictionaryStore>,
     word: String,
     pronunciation: Option<String>,
 ) -> Result<(), String> {
     let (word, pronunciation) = validate_dictionary_inputs(word, pronunciation)?;
     state
-        .add(&word, pronunciation.as_deref())
+        .add_in(
+            preset.as_deref().unwrap_or_default(),
+            &word,
+            pronunciation.as_deref(),
+        )
         .await
         .map_err(|e| e.to_string())
 }
@@ -88,20 +96,28 @@ fn validate_correction_inputs(
 
 #[tauri::command]
 pub async fn get_correction_rules(
+    preset: Option<String>,
     state: tauri::State<'_, storage::DictionaryStore>,
 ) -> Result<Vec<storage::CorrectionRule>, String> {
-    state.correction_rules().await.map_err(|e| e.to_string())
+    state
+        .rules_in(preset.as_deref().unwrap_or_default())
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub async fn add_correction_rule(
+    preset: Option<String>,
     state: tauri::State<'_, storage::DictionaryStore>,
     pattern: String,
     replacement: String,
 ) -> Result<(), String> {
     let (pattern, replacement) = validate_correction_inputs(pattern, replacement)?;
     state
-        .add_correction(&pattern, &replacement)
+        .add_correction_in(
+            preset.as_deref().unwrap_or_default(),
+            &pattern,
+            &replacement,
+        )
         .await
         .map_err(|e| e.to_string())
 }
@@ -143,38 +159,50 @@ pub async fn update_correction_rule(
 
 #[tauri::command]
 pub async fn preview_dictionary_import(
+    preset: Option<String>,
     state: tauri::State<'_, storage::DictionaryStore>,
     bytes: Vec<u8>,
     format: dictionary_io::ImportFormat,
 ) -> Result<dictionary_io::DictionaryImportReport, String> {
     let parsed = dictionary_io::parse_dictionary_import(&bytes, format)
         .map_err(|error| error.to_string())?;
-    dictionary_io::preview_dictionary_import(&state, &parsed)
-        .await
-        .map_err(|error| error.to_string())
+    dictionary_io::preview_dictionary_import_in(
+        &state,
+        &parsed,
+        preset.as_deref().unwrap_or_default(),
+    )
+    .await
+    .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
 pub async fn commit_dictionary_import(
+    preset: Option<String>,
     state: tauri::State<'_, storage::DictionaryStore>,
     bytes: Vec<u8>,
     format: dictionary_io::ImportFormat,
 ) -> Result<dictionary_io::DictionaryImportReport, String> {
     let parsed = dictionary_io::parse_dictionary_import(&bytes, format)
         .map_err(|error| error.to_string())?;
-    dictionary_io::commit_dictionary_import(&state, parsed)
-        .await
-        .map_err(|error| error.to_string())
+    dictionary_io::commit_dictionary_import_in(
+        &state,
+        parsed,
+        preset.as_deref().unwrap_or_default(),
+    )
+    .await
+    .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
 pub async fn export_dictionary_json(
+    preset: Option<String>,
     state: tauri::State<'_, storage::DictionaryStore>,
 ) -> Result<String, String> {
-    let dictionary = state.list().await.map_err(|error| error.to_string())?;
+    let dictionary = state
+        .list_in(preset.as_deref().unwrap_or_default())
+        .map_err(|error| error.to_string())?;
     let corrections = state
-        .correction_rules()
-        .await
+        .rules_in(preset.as_deref().unwrap_or_default())
         .map_err(|error| error.to_string())?;
     dictionary_io::export_dictionary_json(&dictionary, &corrections)
         .map_err(|error| error.to_string())
@@ -182,15 +210,47 @@ pub async fn export_dictionary_json(
 
 #[tauri::command]
 pub async fn export_dictionary_csv(
+    preset: Option<String>,
     state: tauri::State<'_, storage::DictionaryStore>,
 ) -> Result<String, String> {
-    let dictionary = state.list().await.map_err(|error| error.to_string())?;
+    let dictionary = state
+        .list_in(preset.as_deref().unwrap_or_default())
+        .map_err(|error| error.to_string())?;
     let corrections = state
-        .correction_rules()
-        .await
+        .rules_in(preset.as_deref().unwrap_or_default())
         .map_err(|error| error.to_string())?;
     dictionary_io::export_dictionary_csv(&dictionary, &corrections)
         .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn dictionary_presets(
+    state: tauri::State<'_, storage::DictionaryStore>,
+) -> Result<Vec<storage::dictionaries::Preset>, String> {
+    state.presets().map_err(|_| "dictionary_read".to_string())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PresetEdit {
+    Create { name: String, copy: Option<String> },
+    Rename { id: String, name: String },
+    Enable { id: String, enabled: bool },
+    Delete { id: String },
+}
+
+#[tauri::command]
+pub async fn edit_dictionary_preset(
+    state: tauri::State<'_, storage::DictionaryStore>,
+    edit: PresetEdit,
+) -> Result<String, String> {
+    match edit {
+        PresetEdit::Create { name, copy } => state.create_preset(&name, copy.as_deref()),
+        PresetEdit::Rename { id, name } => state.rename_preset(&id, &name).map(|_| id),
+        PresetEdit::Enable { id, enabled } => state.set_preset_enabled(&id, enabled).map(|_| id),
+        PresetEdit::Delete { id } => state.delete_preset(&id).map(|_| String::new()),
+    }
+    .map_err(|_| "dictionary_edit".to_string())
 }
 
 #[cfg(test)]
