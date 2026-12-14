@@ -3265,7 +3265,7 @@ pub(crate) fn normalized_correction_identity(pattern: &str, replacement: &str) -
 
 pub(crate) fn unsafe_dictionary_char(c: char) -> bool {
     c.is_control()
-        || matches!(c, '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        || matches!(c, '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
 fn validate_dictionary_text(value: &str, max_chars: usize, field: &str) -> Result<String> {

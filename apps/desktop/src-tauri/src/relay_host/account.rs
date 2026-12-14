@@ -1,3 +1,5 @@
+#[cfg(feature = "cloud-integration")]
+pub mod dictionary;
 use super::*;
 use crate::credentials::{CredentialSecretReader, CredentialVault};
 use crate::relay_account_http::{self as budget, RateLimited, SessionExpired};
@@ -218,6 +220,15 @@ impl Client {
                 }
                 reqwest::StatusCode::FORBIDDEN => anyhow::bail!("This device has been revoked"),
                 _ => {}
+            }
+        }
+        #[cfg(feature = "cloud-integration")]
+        if method == "DictionaryService/Sync" && !response.status().is_success() {
+            let error: Value = response.json().await?;
+            match error["message"].as_str() {
+                Some("dictionary_reset") => anyhow::bail!("dictionary_reset"),
+                Some("full_sync_required") => anyhow::bail!("full_sync_required"),
+                _ => anyhow::bail!("dictionary_request_failed"),
             }
         }
         let response = response.error_for_status()?;
@@ -739,6 +750,11 @@ pub async fn cloud_account(
     action: String,
     fields: Value,
 ) -> Result<Value, Value> {
+    #[cfg(feature = "cloud-integration")]
+    if action == "signout" {
+        dictionary::stop(&app.state::<crate::storage::DictionaryStore>())
+            .map_err(|_| json!("failed"))?;
+    }
     let client_device = app.state::<crate::relay_client::RelayClient>();
     let result = run(&relay, &client_device, &api, &action, fields)
         .await
