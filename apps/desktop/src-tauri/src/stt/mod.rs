@@ -60,6 +60,7 @@ impl Default for SttConfig {
     }
 }
 
+#[cfg(feature = "relay-dev")]
 impl SttConfig {
     pub(crate) fn voice_activity(&self, pcm: &[u8]) -> silence::VoiceActivity {
         silence::VoiceActivity::measure_with_profile(pcm, self.sample_rate, self.speech_profile)

@@ -1197,7 +1197,7 @@ mod tests {
 
         let vocabulary: Vec<_> = vocabulary.iter().map(|word| word.to_string()).collect();
         let prompt = super::super::vocabulary::speech_prompt(&vocabulary);
-        let server = MockServer::start().await;
+        let server = MockServer::builder().start().await;
         Mock::given(method("POST"))
             .and(|request: &wiremock::Request| {
                 let field = b"name=\"prompt\"";
