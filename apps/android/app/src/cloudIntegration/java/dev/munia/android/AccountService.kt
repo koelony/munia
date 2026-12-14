@@ -244,6 +244,7 @@ internal class AccountService(private val context: Context) {
                 prefs.edit {
                     putString("display-name", result.optString("displayName"))
                     putString("email", result.optString("email"))
+                    AccountPlan.update(this, result)
                 }
             }
         }

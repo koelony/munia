@@ -22,6 +22,7 @@ import android.widget.*
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
 import java.text.NumberFormat
+import java.time.Instant
 import org.json.JSONObject
 
 internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
@@ -40,7 +41,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
     private var busy = false
     private var offline = false
     private var notice = ""
-    private var cloudUsage: Pair<String, String>? = null
+    private var cloudUsage: Pair<String, JSONObject>? = null
     private val inputs = mutableMapOf<String, EditText>()
     private val drafts = mutableMapOf<String, String>()
 
@@ -338,14 +339,17 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         val target = scroll ?: return
         Thread {
             val value = runCatching { service.rpc("UsageService/GetCurrent", expectedToken = token) }.getOrNull()
-            val caption = value?.let { weeklyUsageCaption(it) }
+            val plan = AccountPlan.read(prefs)
+            if (plan == null || plan.needsRefresh(value?.optString("plan") ?: plan.name, Instant.now())) {
+                if (prefs.getString("token", null) == token) runCatching { service.refreshProfile() }
+            }
             host.runOnUiThread {
                 if (host.isDestroyed || host.isFinishing || scroll !== target || pairing) return@runOnUiThread
                 if (prefs.getString("token", null) != token) {
                     if (!prefs.contains("token")) render()
                     return@runOnUiThread
                 }
-                cloudUsage = caption?.let { token to it }
+                cloudUsage = value?.let { token to it }
                 if (inputs.isEmpty()) render()
             }
         }.start()
@@ -410,8 +414,10 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
 
     private fun signedIn() {
         cloudUsage?.takeIf { it.first == prefs.getString("token", null) }?.second?.let { value ->
-            section(getString(R.string.account_cloud_usage))
-            caption(value)
+            weeklyUsageCaption(value)?.let {
+                section(getString(R.string.account_cloud_usage))
+                caption(it)
+            }
         }
         val rows = devices()
         val id = PhoneIdentity.accountId(this)
