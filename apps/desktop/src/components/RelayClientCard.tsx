@@ -3,6 +3,13 @@ import type { ReactNode } from 'react'
 import { parsePairingAddress } from '../lib/manualPairing'
 import { useTranslation } from 'react-i18next'
 import { useEffect, useRef, useState } from 'react'
+import {
+  isCloudHost,
+  CLOUD_HOST,
+  hostedError,
+  hostedErrorMessage,
+  selectCloudHost,
+} from '../lib/hostedInference'
 import { accountOrigin, accountRpc } from '../lib/cloudAccount'
 import {
   getRelayClientStatus,
@@ -60,10 +67,14 @@ export function RelayClientCard({
   compact?: boolean
   summary?: ReactNode
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { signedIn, local, warning } = useRelaySources()
   const active = useAppStore((state) => activeSpeechPreset(state.config))
   const remote = isRelaySpeech(active)
+  const chooseAgain = useAppStore((s) => s.chooseModelsAgain)
+  const hostedSelected = isCloudHost(active)
+  const profile = useAppStore((state) => state.accountProfile)
+  const showHosted = signedIn && profile?.username === localStorage.getItem('account-user')
   const remoteModels = useRemoteModels()
   const { navigate } = useRoute()
   const [status, setStatus] = useState<RelayClientStatus | null>(null)
@@ -71,6 +82,7 @@ export function RelayClientCard({
   const [offline, setOffline] = useState(false)
   const [pending, setPending] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
+  const [hostedProblem, setHostedProblem] = useState<ReturnType<typeof hostedError> | null>(null)
   const [reachableHost, setReachableHost] = useState<string | null>(null)
   const [unreachableHost, setUnreachableHost] = useState<string | null>(null)
   const connecting = useRef(false)
@@ -110,7 +122,9 @@ export function RelayClientCard({
     if (connecting.current) return
     connecting.current = true
     setPending(host.endpoint)
+    useAppStore.setState({ chooseModelsAgain: false })
     setNotice('')
+    setHostedProblem(null)
     try {
       const api = accountOrigin()
       if (host.endpoint !== status?.approvedHostId) {
@@ -134,7 +148,9 @@ export function RelayClientCard({
     if (!direct || connecting.current) return
     connecting.current = true
     setPending('local')
+    useAppStore.setState({ chooseModelsAgain: false })
     setNotice('')
+    setHostedProblem(null)
     try {
       await testSpeechPreset(direct, '')
       if (active.id !== direct.id) await selectSpeechPreset(direct.id)
@@ -147,10 +163,17 @@ export function RelayClientCard({
   }
 
   async function chooseThisDevice() {
-    if (!remote || connecting.current) return
+    if (connecting.current) return
+    if (!remote) {
+      setHostedProblem(null)
+      useAppStore.setState({ chooseModelsAgain: false })
+      return
+    }
     connecting.current = true
     setPending('this-device')
+    useAppStore.setState({ chooseModelsAgain: false })
     setNotice('')
+    setHostedProblem(null)
     try {
       setStatus(await setRelayClientUseForSpeech(false))
     } catch (error) {
@@ -161,14 +184,80 @@ export function RelayClientCard({
     }
   }
 
-  if (!compact && !signedIn && !direct) return null
+  async function chooseHosted() {
+    if (connecting.current) return
+    useAppStore.setState({ chooseModelsAgain: false })
+    setNotice('')
+    connecting.current = true
+    setPending(CLOUD_HOST)
+    setHostedProblem(null)
+    try {
+      await selectCloudHost()
+    } catch (error) {
+      const problem = hostedError(error)
+      setHostedProblem(problem)
+      if (problem.code === 'unauthenticated')
+        useAppStore.setState({ accountWarning: 'Sign in again' })
+    } finally {
+      connecting.current = false
+      setPending(null)
+    }
+  }
+
+  if (!compact && !signedIn && !direct && !hostedSelected && !chooseAgain && !hostedProblem)
+    return null
+  const hostedNotice =
+    hostedProblem ??
+    (hostedSelected
+      ? warning === 'Sign in again'
+        ? { code: 'unauthenticated' as const }
+        : remoteModels?.hostedError
+      : null)
+  const hostedFeedback = (
+    <>
+      {chooseAgain && !compact && !hostedSelected && <Row help={t('hosted.chooseAgain')} />}
+      {hostedSelected && <Row help={t('hosted.searchOff')} />}
+      {hostedNotice && (
+        <Row>
+          <p className="min-w-0 text-[13px]" role="alert">
+            {hostedErrorMessage(hostedNotice, t, i18n?.language)}
+          </p>
+          {hostedSelected && ['busy', 'unavailable', 'network'].includes(hostedNotice.code) && (
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => {
+                setHostedProblem(null)
+                retryRemoteModels()
+              }}
+            >
+              {t('relayClient.retry')}
+            </button>
+          )}
+          {hostedNotice.code === 'unauthenticated' && (
+            <button type="button" className="link-button" onClick={() => navigate('account')}>
+              {t('nav.account')}
+            </button>
+          )}
+        </Row>
+      )}
+    </>
+  )
   const selected = remote && active.base_url !== 'lan' ? active.model : null
   if (compact) {
     const cloudOffline = offline || warning === 'Offline'
-    const shown = pending ?? (active.id === direct?.id ? 'local' : (selected ?? 'this-device'))
-    const fallback = selected && !hosts.some((host) => host.endpoint === selected)
-    const hasAnotherDevice = direct || fallback || (signedIn && hosts.length > 0)
+    const shown =
+      pending ??
+      (chooseAgain && !remote
+        ? ''
+        : active.id === direct?.id
+          ? 'local'
+          : (selected ?? 'this-device'))
+    const fallback =
+      selected && !hostedSelected && !hosts.some((host) => host.endpoint === selected)
+    const hasAnotherDevice = direct || fallback || showHosted || (signedIn && hosts.length > 0)
     const online =
+      (shown === CLOUD_HOST && !cloudOffline && Boolean(remoteModels?.models) && !hostedNotice) ||
       (reachableHost === shown && !remoteModels?.offline && unreachableHost !== shown) ||
       (remoteModels &&
         !remoteModels.offline &&
@@ -180,7 +269,7 @@ export function RelayClientCard({
           label={t('deviceRows.modelsRunOn')}
           help={
             <>
-              {t('deviceRows.modelsRunOnHelp')}{' '}
+              {t(showHosted || hostedSelected ? 'hosted.detail' : 'deviceRows.modelsRunOnHelp')}{' '}
               <a className="link-button inline-block max-w-full" href="#/relay">
                 {t(hasAnotherDevice ? 'deviceRows.manageInRelay' : 'deviceRows.connectInRelay')}
               </a>
@@ -209,14 +298,25 @@ export function RelayClientCard({
               const value = event.currentTarget.value
               if (value === 'this-device') void chooseThisDevice()
               else if (value === 'local') void connectDirect()
+              else if (value === CLOUD_HOST) void chooseHosted()
               else {
                 const host = hosts.find((device) => device.endpoint === value)
                 if (host) void connect(host)
               }
             }}
           >
+            {chooseAgain && !remote && (
+              <option value="" disabled>
+                {t('hosted.chooseAgain')}
+              </option>
+            )}
             <option value="this-device">{t('deviceRows.thisDevice')}</option>
             {direct && <option value="local">{direct.name}</option>}
+            {(showHosted || hostedSelected) && (
+              <option value={CLOUD_HOST} disabled={!showHosted}>
+                {t('hosted.name')}
+              </option>
+            )}
             {fallback && (
               <option value={selected} disabled>
                 {active.name}
@@ -234,6 +334,7 @@ export function RelayClientCard({
         </Row>
         {summary}
         {remoteModels?.nextCheckAt && <OfflineHostStatus nextCheckAt={remoteModels.nextCheckAt} />}
+        {hostedFeedback}
         {notice && (
           <Row>
             <p role="alert">{notice}</p>
@@ -250,7 +351,7 @@ export function RelayClientCard({
         disabled={pending !== null}
         onClick={() => void chooseThisDevice()}
       >
-        <DeviceRow name={t('deviceRows.thisDevice')} inUse={!remote} />
+        <DeviceRow name={t('deviceRows.thisDevice')} inUse={!remote && !chooseAgain} />
       </button>
       {direct && (
         <button
@@ -267,6 +368,23 @@ export function RelayClientCard({
           />
         </button>
       )}
+      {(showHosted || hostedSelected) && (
+        <button
+          type="button"
+          className="row w-full !py-0 text-start enabled:hover:bg-bg-secondary"
+          disabled={pending !== null || !showHosted}
+          onClick={() => void chooseHosted()}
+        >
+          <DeviceRow
+            name={t('hosted.name')}
+            platform="cloud"
+            detail={t('hosted.detail')}
+            inUse={hostedSelected && !hostedNotice}
+            connecting={pending === CLOUD_HOST}
+          />
+        </button>
+      )}
+      {hostedFeedback}
       {signedIn &&
         (offline || warning === 'Offline' ? (
           <Row help={t('relayClient.offline')} />
@@ -279,7 +397,7 @@ export function RelayClientCard({
             </button>
           </Row>
         ) : hosts.length === 0 ? (
-          <Row help={t('relayClient.none')} />
+          !showHosted && <Row help={t('relayClient.none')} />
         ) : (
           hosts.map((host) => {
             const connected =

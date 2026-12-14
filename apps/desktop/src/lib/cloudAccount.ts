@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { useAppStore } from '../stores/appStore'
 
 export type AccountProfile = {
+  plan?: 'free' | 'lite'
   username: string
   displayName?: string | null
   email?: string | null

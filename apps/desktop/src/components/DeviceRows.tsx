@@ -1,4 +1,4 @@
-import { LoaderCircle, Monitor, Smartphone } from 'lucide-react'
+import { Cloud, LoaderCircle, Monitor, Smartphone } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -23,7 +23,7 @@ export function DeviceRow({
 }) {
   const { t } = useTranslation()
   const kind = ['android', 'ios'].includes(platform?.toLowerCase() ?? '') ? 'mobile' : 'desktop'
-  const Icon = kind === 'mobile' ? Smartphone : Monitor
+  const Icon = platform === 'cloud' ? Cloud : kind === 'mobile' ? Smartphone : Monitor
   const badge = connecting
     ? t('relayClient.connectingHost')
     : inUse

@@ -1,3 +1,4 @@
+import { hostedError, isCloudHost } from '../lib/hostedInference'
 import { cloudIntegrationEnabled } from '../lib/cloudIntegration'
 import { invoke } from '@tauri-apps/api/core'
 import { activeSpeechPreset } from '../lib/connectionStatus'
@@ -78,9 +79,13 @@ export function useRefreshRemoteModels() {
   const warning = useAppStore((s) => s.accountWarning)
   const key = relayModelKey(active)
   const cloud = active.base_url !== 'lan'
+  const hosted = isCloudHost(active)
 
   useEffect(() => {
     useAppStore.setState({ remoteModels: null })
+    if (hosted && relayDev && warning === 'Sign in again') {
+      void invoke('clear_expired_cloud_host').catch(() => {})
+    }
     if (!key || !relayDev || (cloud && warning)) return
     const requestKey = key
     let active = true
@@ -109,8 +114,13 @@ export function useRefreshRemoteModels() {
         } else {
           useAppStore.setState({ remoteModels: { key: requestKey, models } })
         }
-      } catch {
-        if (active) useAppStore.setState({ remoteModels: { key: requestKey, models: null } })
+      } catch (error) {
+        if (!active) return
+        const problem = hosted ? hostedError(error) : undefined
+        useAppStore.setState({
+          remoteModels: { key: requestKey, models: null, hostedError: problem },
+          ...(problem?.code === 'unauthenticated' ? { accountWarning: 'Sign in again' } : {}),
+        })
       } finally {
         pending = false
         if (active && retryQueued) {
@@ -123,16 +133,18 @@ export function useRefreshRemoteModels() {
     const retry = () => void load(true)
     void load()
     remoteModelRetries.addEventListener('retry', retry)
-    const subscriptions = [onRelayPairingChanged(refresh), onRelayModelHealthChanged(refresh)].map(
-      (subscription) => subscription.catch(() => undefined),
-    )
+    const subscriptions = hosted
+      ? []
+      : [onRelayPairingChanged(refresh), onRelayModelHealthChanged(refresh)].map((subscription) =>
+          subscription.catch(() => undefined),
+        )
     return () => {
       active = false
       clearTimeout(timer)
       remoteModelRetries.removeEventListener('retry', retry)
       for (const subscription of subscriptions) void subscription.then((unlisten) => unlisten?.())
     }
-  }, [key, relayDev, cloud, warning])
+  }, [key, relayDev, cloud, warning, hosted])
 }
 
 function relayModelKey(preset: ReturnType<typeof activeSpeechPreset>) {
@@ -150,6 +162,7 @@ export function useRemoteModels() {
     preset,
     models: current?.models,
     nextCheckAt: current?.nextCheckAt,
+    hostedError: current?.hostedError,
     offline: Boolean(preset.base_url !== 'lan' && warning) || current?.models === null,
   }
 }
