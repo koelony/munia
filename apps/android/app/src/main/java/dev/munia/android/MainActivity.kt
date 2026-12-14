@@ -60,7 +60,7 @@ class MainActivity : Activity() {
         ACCOUNT("Account", R.drawable.ic_nav_account, R.drawable.ic_nav_account_filled),
         SETTINGS("Settings", R.drawable.ic_nav_settings, R.drawable.ic_nav_settings_filled),
         ABOUT("About", R.drawable.ic_nav_about, R.drawable.ic_nav_about_filled),
-        LANGUAGES, KEYBOARD_GUIDE, PAIR, ACCOUNT_PAIRING, ONBOARDING,
+        DICTIONARY, LANGUAGES, KEYBOARD_GUIDE, PAIR, ACCOUNT_PAIRING, ONBOARDING,
     }
     private var pendingCloudNotificationStart = false
     private var screen = Screen.HOME
@@ -72,6 +72,7 @@ class MainActivity : Activity() {
     private var renderedOnboarding: OnboardingPageState? = null
     private val onboardingInProgress get() = onboardingPreferences.started && !onboardingPreferences.complete
     private val accountPrefs by lazy { accountPreferences(this) }
+    private var dictionaryPage: DictionaryPage? = null
     private val accountPage by lazy { AccountPage(this) }
     private var bottomNavigation: BottomNavigation? = null
     private val accountListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -99,7 +100,7 @@ class MainActivity : Activity() {
     private val parentScreen: Screen
         get() = when (screen) {
             Screen.PAIR -> if (onboardingInProgress && onboarding.step == OnboardingStep.DIRECT) Screen.ONBOARDING else Screen.SETTINGS
-            Screen.ACCOUNT_PAIRING -> Screen.SETTINGS
+            Screen.DICTIONARY, Screen.ACCOUNT_PAIRING -> Screen.SETTINGS
             else -> Screen.HOME
         }
     /** The request-to-connect attempt on the PAIR screen; its token lives only here, in memory. */
@@ -329,6 +330,8 @@ class MainActivity : Activity() {
         guideTimer.removeCallbacksAndMessages(null)
         if (backRegistered) onBackInvokedDispatcher.unregisterOnBackInvokedCallback(onBack)
         endPairing()
+        dictionaryPage?.detach()
+        dictionaryPage = null
         if (screen == Screen.ACCOUNT || screen == Screen.ACCOUNT_PAIRING) accountPage.detach()
         capture.close()
         super.onDestroy()
@@ -346,6 +349,8 @@ class MainActivity : Activity() {
     private fun display(next: Screen) {
         stopObservingHome()
         homeHealth = null
+        dictionaryPage?.detach()
+        dictionaryPage = null
         if (screen == Screen.ACCOUNT || screen == Screen.ACCOUNT_PAIRING) accountPage.detach()
         draft = practice?.text?.toString() ?: draft
         practice = null
@@ -393,6 +398,7 @@ class MainActivity : Activity() {
             Screen.SETTINGS -> settings()
             Screen.ABOUT -> about()
             Screen.ACCOUNT, Screen.ACCOUNT_PAIRING -> accountPage.attach(page, scroll, next == Screen.ACCOUNT_PAIRING)
+            Screen.DICTIONARY -> dictionaryPage = DictionaryPage(this, page, scroll)
             Screen.LANGUAGES -> translationSettings()
             Screen.KEYBOARD_GUIDE -> keyboardGuide(onboardingInProgress && onboarding.step == OnboardingStep.KEYBOARD_GUIDE)
             Screen.PAIR -> pairingScreen()
@@ -446,7 +452,7 @@ class MainActivity : Activity() {
         setPadding(dp(20), dp(4), dp(20), dp(10))
         val parent = when (screen) {
             Screen.PAIR -> if (parentScreen == Screen.ONBOARDING) "Pair directly" else "Settings"
-            Screen.ACCOUNT_PAIRING -> "Settings"
+            Screen.DICTIONARY, Screen.ACCOUNT_PAIRING -> "Settings"
             Screen.KEYBOARD_GUIDE, Screen.LANGUAGES -> "Home"
             else -> null
         }
@@ -1097,6 +1103,12 @@ class MainActivity : Activity() {
 
     private fun settings() {
         page.brandPageHeading("Settings", null)
+        page.addView(button("Dictionary", Emphasis.SECONDARY) { display(Screen.DICTIONARY) }.apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_settings_chevron, 0)
+            compoundDrawableTintList = ColorStateList.valueOf(brand.slate)
+        })
+        page.gap(20)
         if (BuildConfig.CLOUD_INTEGRATION) {
             settingsSection("Devices")
             showRelay()
@@ -1946,7 +1958,7 @@ class MainActivity : Activity() {
             }
             return when {
                 cloudIntegration -> screen
-                screen == Screen.SETTINGS || screen == Screen.ABOUT -> screen
+                screen == Screen.SETTINGS || screen == Screen.ABOUT || screen == Screen.DICTIONARY -> screen
                 else -> Screen.HOME
             }
         }
