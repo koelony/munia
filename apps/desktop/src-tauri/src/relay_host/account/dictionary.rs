@@ -261,7 +261,7 @@ fn changes(rows: &Rows, known: &Shadow) -> Result<Vec<Value>> {
                 continue;
             }
             let prior = known.get(id);
-            if prior.is_some_and(|(_, hash)| *hash == item.digest()) {
+            if prior.is_some_and(|(revision, hash)| *revision > 0 && *hash == item.digest()) {
                 continue;
             }
             ensure!(valid_id(id) && item.validate(), "invalid");
@@ -310,13 +310,30 @@ async fn exchange(
             // before the next retry still needs a tombstone for that UUID.
             for change in batch {
                 if change["baseRevision"] == "0" && change.get("deleted").is_none() {
-                    db.execute("INSERT OR IGNORE INTO dictionary_shadow(uid,revision,digest) VALUES (?,0,X'')",
-                       [change["id"].as_str().context("id")?])?;
+                    let mut payload = change.clone();
+                    let id = payload
+                        .as_object_mut()
+                        .context("change")?
+                        .remove("id")
+                        .context("id")?;
+                    payload
+                        .as_object_mut()
+                        .context("change")?
+                        .remove("baseRevision");
+                    let digest = serde_json::from_value::<Item>(payload)?.digest();
+                    db.execute(
+                        "INSERT INTO dictionary_shadow(uid,revision,digest) VALUES (?,0,?)
+                        ON CONFLICT(uid) DO UPDATE SET digest=excluded.digest WHERE revision=0",
+                        params![id.as_str().context("id")?, digest],
+                    )?;
                 }
             }
             Ok(())
         })?;
-        let value = client.rpc(SYNC, json!({"epoch":epoch,"since":out.cursor.to_string(),"changes":batch,"pageSize":500}), true).await?;
+        let request = json!({
+            "epoch":epoch, "since":out.cursor.to_string(), "changes":batch, "pageSize":500
+        });
+        let value = client.rpc(SYNC, request, true).await?;
         ensure!(value["epoch"] == epoch, "dictionary_reset");
         out.rejected |= value["rejected"].as_array().is_some_and(|r| !r.is_empty());
         let next = uint(&value["revision"])?;
@@ -378,15 +395,27 @@ fn apply(
     if replace {
         // A late edit must never be lost behind a replace confirmation.
         ensure!(current == *original, "changed");
+        ensure!(
+            reply
+                .rows
+                .values()
+                .any(|(_, row)| matches!(row, Item::Word { .. } | Item::Correction { .. })),
+            "empty"
+        );
         db.execute_batch("DELETE FROM dictionary; DELETE FROM correction_rules;
             DELETE FROM dictionary_presets; DELETE FROM dictionary_ready; DELETE FROM dictionary_shadow;")?;
         current.clear();
-    } else if full {
-        // The server has discarded old tombstones. Remove only previously acknowledged
-        // rows that are unchanged locally and absent from the full server snapshot.
-        for (id, (_, hash)) in known {
-            if !reply.rows.contains_key(id) && current.get(id).is_none_or(|i| i.digest() == *hash) {
+    } else {
+        for (id, (revision, hash)) in known {
+            if reply.rows.contains_key(id) {
+                continue;
+            }
+            // After tombstone expiry, only unchanged, acknowledged rows disappear.
+            // A surviving local edit must retry as a creation, with base revision 0.
+            if full && *revision > 0 && current.get(id).is_some_and(|i| i.digest() == *hash) {
                 Item::Deleted {}.save(db, id)?;
+            }
+            if full || (*revision == 0 && !current.contains_key(id)) {
                 db.execute("DELETE FROM dictionary_shadow WHERE uid=?", [id])?;
             }
         }
@@ -395,7 +424,14 @@ fn apply(
     let mut records: Vec<_> = reply.rows.iter().collect();
     records.sort_by_key(|(_, (revision, _))| *revision);
     for (id, (rev, item)) in records {
-        let mut unchanged = replace || original.get(id) == current.get(id);
+        // The service echoes an existing edit when a deletion didn't know its
+        // revision. If it is our own lost creation, acknowledge it then retry
+        // the local deletion with the actual revision. A different edit wins.
+        let lost_creation = !current.contains_key(id)
+            && known
+                .get(id)
+                .is_some_and(|(revision, hash)| *revision == 0 && *hash == item.digest());
+        let mut unchanged = replace || (!lost_creation && original.get(id) == current.get(id));
         if let Item::ReadyMade { slug, .. } = item {
             // Different clients can allocate different IDs for the same slug.
             let by_slug = |rows: &Rows| {
@@ -852,11 +888,19 @@ mod tests {
         sync(&server, move |req: &Request| {
             let body: Value = req.body_json().unwrap();
             let row = &body["changes"][0];
-            if call.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 {
+            let step = call.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if step == 0 {
                 assert_eq!(row["word"]["word"], "Pending");
                 return ResponseTemplate::new(500);
             }
             assert_eq!(row["deleted"], json!({}));
+            if step == 1 {
+                assert_eq!(row["baseRevision"], "0");
+                return ok(json!({"epoch":"first","revision":"1","records":[
+                    {"id":row["id"],"revision":"1","word":{"word":"Pending"}}
+                ]}));
+            }
+            assert_eq!(row["baseRevision"], "1");
             ok(json!({"epoch":"first","revision":"2","records":[
                 {"id":row["id"],"revision":"2","deleted":{}}
             ]}))
@@ -869,8 +913,17 @@ mod tests {
                 Ok(())
             })
             .unwrap();
-        execute(&client, &store, "a", "sync", None).await.unwrap();
+        assert_eq!(
+            execute(&client, &store, "a", "sync", None).await.unwrap()["again"],
+            true
+        );
         assert!(store.words().await.is_empty());
+        assert_eq!(
+            execute(&client, &store, "a", "sync", None).await.unwrap()["again"],
+            false
+        );
+        assert!(store.words().await.is_empty());
+        assert!(store.with_transaction(|db| shadow(db)).unwrap().is_empty());
     }
 
     #[tokio::test]
