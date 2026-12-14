@@ -1,4 +1,9 @@
 {
+  "cloudUsage": {
+    "label": "Uso en la nube",
+    "wordsLeft": "Palabras restantes esta semana",
+    "unlimited": "Ilimitado con Lite"
+  },
   "deviceRows": {
     "hostNeedsUpdate": "Actualiza Munia en el anfitrión para usar este modelo.",
     "speechModel": "Modelo de voz",

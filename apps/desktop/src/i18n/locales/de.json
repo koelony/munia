@@ -1,4 +1,9 @@
 {
+  "cloudUsage": {
+    "label": "Cloud-Nutzung",
+    "wordsLeft": "Verbleibende Wörter diese Woche",
+    "unlimited": "Unbegrenzt mit Lite"
+  },
   "deviceRows": {
     "hostNeedsUpdate": "Aktualisiere Munia auf dem Host, um dieses Modell zu nutzen.",
     "speechModel": "Spracherkennungsmodell",

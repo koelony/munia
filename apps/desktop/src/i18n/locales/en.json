@@ -1,4 +1,9 @@
 {
+  "cloudUsage": {
+    "label": "Cloud usage",
+    "wordsLeft": "Words left this week",
+    "unlimited": "Unlimited with Lite"
+  },
   "deviceRows": {
     "hostNeedsUpdate": "Update Munia on the host to use this model.",
     "speechModel": "Speech model",

@@ -1,4 +1,9 @@
 {
+  "cloudUsage": {
+    "label": "云端用量",
+    "wordsLeft": "本周剩余字数",
+    "unlimited": "Lite 不限用量"
+  },
   "deviceRows": {
     "hostNeedsUpdate": "更新主机上的 Munia 后即可使用此模型。",
     "speechModel": "语音识别模型",
