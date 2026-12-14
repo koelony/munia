@@ -195,6 +195,7 @@ internal class DictionaryPage(
             })
         }
         val limit = limits[key] ?: 20
+        if (entries.isNotEmpty()) gap(12)
         for (entry in entries.take(limit)) {
             deviceRowDivider()
             val title = when {
