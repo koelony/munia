@@ -1,4 +1,24 @@
 {
+  "dictSync": {
+    "offer": "Das Wörterbuch auf allen Geräten synchronisieren.",
+    "signIn": "Anmelden",
+    "working": "Synchronisierung läuft…",
+    "synced": "{{age}} synchronisiert",
+    "now": "Gerade synchronisiert",
+    "info": "Deine Wörter und Korrekturen werden für alle Geräte in deinem Koelony-Konto gespeichert. Aufnahmen und diktierte Texte werden nie gespeichert.",
+    "enable": "Mit deinem Konto synchronisieren",
+    "delete": "Aus dem Konto löschen",
+    "confirm": "Kontokopie löschen und Synchronisierung beenden? Das Wörterbuch bleibt auf diesem Gerät.",
+    "choice": "Beide Wörterbücher enthalten Einträge. Wie möchtest du sie synchronisieren?",
+    "loss": "Das Wörterbuch aus dem Konto ersetzt alle Einträge auf diesem Gerät ({{count}}).",
+    "combine": "Zusammenführen (empfohlen)",
+    "replace": "Wörterbuch aus dem Konto verwenden",
+    "retry": "Erneut versuchen",
+    "failed": "Synchronisierung fehlgeschlagen. Deine Änderungen sind auf diesem Gerät gespeichert.",
+    "waiting": "Warte auf Verbindung",
+    "rejected": "Einige Einträge konnten nicht synchronisiert werden. Prüfe die Länge und die Kontolimits.",
+    "reset": "Die Kontokopie wurde gelöscht. Die Synchronisierung ist aus. Dein lokales Wörterbuch bleibt unverändert."
+  },
   "dictSets": {
     "preset": "Wörterbuchvorlage",
     "personal": "Persönlich",
