@@ -20,13 +20,16 @@ internal class DictionaryPage(
     private val host: Activity,
     private val page: LinearLayout,
     private val scroll: ScrollView,
+    signIn: () -> Unit,
 ) : ContextWrapper(host) {
     private val store = (host.application as MuniaApp).dictionary
     private val body = column()
     private val notice = column().apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
     private val compatibility = label("Update Munia on your computer to use this dictionary.", 14f, brand.warning)
         .apply { visibility = View.GONE }
-    private val search = field("Search words, corrections and presets")
+    private val search = field("Search dictionary").apply {
+        contentDescription = "Search words, corrections and presets"
+    }
     private var expanded: String? = null
     private var undo = emptyList<DictionaryEntry>()
     private var error: String? = null
@@ -35,10 +38,15 @@ internal class DictionaryPage(
     private var detached = false
     private val stopHealth: (() -> Unit)?
     private val stopObserving: () -> Unit
+    private val stopAccount: () -> Unit
 
     init {
         page.brandPageHeading("Dictionary", "Choose spellings and corrections for Polish and Translate.")
         page.addView(compatibility)
+        val account = column()
+        page.addView(account)
+        stopAccount = (host.application as MuniaApp).dictionaryAccount.attach(host, account, signIn)
+        if (BuildConfig.CLOUD_INTEGRATION) page.gap(12)
         page.addView(search)
         page.addView(notice)
         page.addView(body)
@@ -60,6 +68,7 @@ internal class DictionaryPage(
         detached = true
         dialog?.dismiss()
         stopHealth?.invoke()
+        stopAccount()
         stopObserving()
     }
 
@@ -225,8 +234,11 @@ internal class DictionaryPage(
         val form = column().apply { setPadding(dp(22), dp(8), dp(22), dp(8)) }
         fun input(hint: String, value: String): EditText {
             form.gap(10)
-            val field = field(hint, value).apply { id = View.generateViewId() }
-            form.addView(label(hint, 14f, brand.soft).apply { labelFor = field.id })
+            val field = field(hint, value).apply {
+                id = View.generateViewId()
+                this.hint = null
+            }
+            form.addView(label(hint, 14f, brand.ink).apply { labelFor = field.id })
             form.gap(5)
             form.addView(field)
             return field
@@ -244,12 +256,14 @@ internal class DictionaryPage(
         val warning = label("", 14f, brand.warning).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
+        form.gap(8)
         form.addView(warning)
         val builder = AlertDialog.Builder(host).setTitle(title)
             .setView(ScrollView(host).apply { addView(form) })
             .setPositiveButton("Save", null).setNegativeButton("Cancel", null)
         if (original != null) builder.setNeutralButton("Delete") { _, _ -> delete(original) }
         val window = builder.show()
+        window.ensureDictionaryTouchTargets()
         dialog = window
         val save = window.getButton(AlertDialog.BUTTON_POSITIVE)
         save.setOnClickListener {
@@ -315,6 +329,15 @@ internal class DictionaryPage(
                     }
                 })
             })
+        }
+    }
+}
+
+internal fun AlertDialog.ensureDictionaryTouchTargets() {
+    for (id in listOf(AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL, AlertDialog.BUTTON_POSITIVE)) {
+        getButton(id)?.apply {
+            minimumHeight = context.dp(MIN_TOUCH_DP)
+            minimumWidth = maxOf(minimumWidth, context.dp(MIN_TOUCH_DP))
         }
     }
 }

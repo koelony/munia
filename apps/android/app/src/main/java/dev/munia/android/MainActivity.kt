@@ -266,6 +266,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (BuildConfig.CLOUD_INTEGRATION) (application as MuniaApp).dictionaryAccount.foreground()
         resumed = true
         flock.foreground = true
         scenery.foreground = true
@@ -398,7 +399,7 @@ class MainActivity : Activity() {
             Screen.SETTINGS -> settings()
             Screen.ABOUT -> about()
             Screen.ACCOUNT, Screen.ACCOUNT_PAIRING -> accountPage.attach(page, scroll, next == Screen.ACCOUNT_PAIRING)
-            Screen.DICTIONARY -> dictionaryPage = DictionaryPage(this, page, scroll)
+            Screen.DICTIONARY -> dictionaryPage = DictionaryPage(this, page, scroll) { display(Screen.ACCOUNT) }
             Screen.LANGUAGES -> translationSettings()
             Screen.KEYBOARD_GUIDE -> keyboardGuide(onboardingInProgress && onboarding.step == OnboardingStep.KEYBOARD_GUIDE)
             Screen.PAIR -> pairingScreen()
