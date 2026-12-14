@@ -1,4 +1,25 @@
 {
+  "hosted": {
+    "name": "Koel Cloud",
+    "detail": "If you choose Koel Cloud, Munia sends recordings and text to Koel Cloud for speech recognition, polishing and translation.",
+    "chooseAgain": "Choose where Munia runs.",
+    "searchOff": "Ask Anything and web search are unavailable while Koel Cloud is selected.",
+    "retryAfter": "Wait {{count}}s before trying again.",
+    "quotaReset": "Your weekly Cloud words are used up. Resets {{day}} (Hong Kong time).",
+    "errors": {
+      "quota_exhausted": "Your weekly Cloud words are used up.",
+      "invalid_request": "Koel Cloud could not read this request.",
+      "unauthenticated": "Sign in to Koel Cloud again or choose where Munia runs.",
+      "plan_required": "Check your plan in Account or choose where Munia runs.",
+      "kind_not_available": "Koel Cloud does not offer this feature.",
+      "too_large": "This request is too large for Koel Cloud. Try a shorter recording or less text.",
+      "handler_failed": "Koel Cloud could not process the request.",
+      "rate_limited": "Koel Cloud has received too many requests.",
+      "busy": "Koel Cloud is busy.",
+      "unavailable": "Koel Cloud is temporarily unavailable.",
+      "network": "Could not connect to Koel Cloud. Check your connection."
+    }
+  },
   "dictSync": {
     "offer": "Keep your dictionary in sync across devices.",
     "signIn": "Sign in",

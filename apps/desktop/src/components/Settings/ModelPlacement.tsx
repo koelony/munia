@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import type { useModelPlacement } from '../../hooks/useRelaySources'
 import { modelNotResponding, type RelayModel } from '../../lib/relayUi'
 import { RelayClientCard } from '../RelayClientCard'
+import { isCloudHost } from '../../lib/hostedInference'
 import { Group, Row } from '../ui/Group'
 
 export function ModelPlacement({
@@ -20,7 +21,7 @@ export function ModelPlacement({
     )
   }
   const label = t(`deviceRows.${model === 'search' ? 'search' : `${model}Model`}`)
-  const summary = remote && (
+  const summary = remote && !(model === 'search' && isCloudHost(remote.preset)) && (
     <Row label={label}>
       <span className="text-[13px] text-text-secondary" role="status">
         {remote.offline

@@ -1,4 +1,25 @@
 {
+  "hosted": {
+    "name": "Koel Cloud",
+    "detail": "Wenn du Koel Cloud wählst, sendet Munia Aufnahmen und Text zur Spracherkennung, Überarbeitung und Übersetzung an diesen Dienst.",
+    "chooseAgain": "Wähle, wo Munia läuft.",
+    "searchOff": "Bei ausgewähltem Koel Cloud sind die Fragefunktion und die Websuche nicht verfügbar.",
+    "retryAfter": "Warte {{count}} s und versuche es erneut.",
+    "quotaReset": "Dein wöchentliches Cloud-Wortkontingent ist aufgebraucht. Zurücksetzung am {{day}} (Hongkonger Zeit).",
+    "errors": {
+      "quota_exhausted": "Dein wöchentliches Cloud-Wortkontingent ist aufgebraucht.",
+      "invalid_request": "Koel Cloud konnte diese Anfrage nicht lesen.",
+      "unauthenticated": "Melde dich erneut bei Koel Cloud an oder wähle, wo Munia läuft.",
+      "plan_required": "Prüfe deinen Tarif unter Konto oder wähle, wo Munia läuft.",
+      "kind_not_available": "Diese Funktion ist bei Koel Cloud nicht verfügbar.",
+      "too_large": "Die Anfrage ist für Koel Cloud zu groß. Kürze die Aufnahme oder den Text.",
+      "handler_failed": "Koel Cloud konnte die Anfrage nicht verarbeiten.",
+      "rate_limited": "Koel Cloud hat zu viele Anfragen erhalten.",
+      "busy": "Koel Cloud ist ausgelastet.",
+      "unavailable": "Koel Cloud ist vorübergehend nicht verfügbar.",
+      "network": "Verbindung zu Koel Cloud fehlgeschlagen. Prüfe deine Internetverbindung."
+    }
+  },
   "dictSync": {
     "offer": "Das Wörterbuch auf allen Geräten synchronisieren.",
     "signIn": "Anmelden",

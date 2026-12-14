@@ -751,17 +751,38 @@ pub async fn cloud_account(
     fields: Value,
 ) -> Result<Value, Value> {
     #[cfg(feature = "cloud-integration")]
+    let _change = if matches!(
+        action.as_str(),
+        "signout" | "signin" | "google" | "linkGoogle"
+    ) {
+        let guard = crate::relay_client::hosted::SESSION_CHANGE.write().await;
+        let origin = Client::new(&api).map_err(|_| json!("failed"))?.origin;
+        budget::end_hosted_session(&origin);
+        crate::relay_client::clear_cloud_host(&app, &config)
+            .await
+            .map_err(|_| json!("failed"))?;
+        Some(guard)
+    } else {
+        None
+    };
+    #[cfg(feature = "cloud-integration")]
     if action == "signout" {
         dictionary::stop(&app.state::<crate::storage::DictionaryStore>())
             .map_err(|_| json!("failed"))?;
     }
     let client_device = app.state::<crate::relay_client::RelayClient>();
-    let result = run(&relay, &client_device, &api, &action, fields)
-        .await
-        .map_err(|e| match e.downcast_ref::<AuthResponseStatus>() {
-            Some(status) => json!({ "status": status.0 }),
-            None => json!(e.to_string()),
-        });
+    let result = run(&relay, &client_device, &api, &action, fields).await;
+    #[cfg(feature = "cloud-integration")]
+    if result
+        .as_ref()
+        .is_err_and(|error| error.is::<SessionExpired>())
+    {
+        let _ = crate::relay_client::clear_cloud_host(&app, &config).await;
+    }
+    let result = result.map_err(|e| match e.downcast_ref::<AuthResponseStatus>() {
+        Some(status) => json!({ "status": status.0 }),
+        None => json!(e.to_string()),
+    });
     if result.is_ok()
         && matches!(
             action.as_str(),

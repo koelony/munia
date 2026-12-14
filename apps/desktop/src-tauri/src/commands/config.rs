@@ -240,6 +240,14 @@ pub async fn update_config(
 ) -> Result<(), String> {
     let previous = state.load().await.map_err(|e| e.to_string())?;
     let mut config = prepare_config_for_save(config)?;
+    // Only the explicit, session-checked picker may activate hosted processing.
+    // In particular, a stale webview save cannot undo a sign-out.
+    #[cfg(feature = "cloud-integration")]
+    if config.active_speech_preset().is_cloud_host()
+        && !previous.active_speech_preset().is_cloud_host()
+    {
+        return Err("Choose where Munia runs.".into());
+    }
     // The saved return preset belongs to the backend, including for older frontend snapshots.
     config.speech_preset_before_relay = match (
         previous.active_speech_preset().is_relay(),

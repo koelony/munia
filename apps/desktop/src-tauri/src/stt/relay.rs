@@ -17,8 +17,16 @@ const MAX_AUDIO_BYTES: usize = 24 * 1024 * 1024;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RelaySpeechConfig {
     pub provider_name: String,
-    pub relay_url: String,
-    pub host_endpoint_id: String,
+    pub target: RelaySpeechTarget,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RelaySpeechTarget {
+    Paired {
+        relay_url: String,
+        host_endpoint_id: String,
+    },
+    Hosted,
 }
 
 pub struct RelaySttProvider {
@@ -27,6 +35,7 @@ pub struct RelaySttProvider {
     audio_buffer: Vec<u8>,
     upload_probe: Option<crate::timing::UploadProbe>,
     data_dir_override: Option<PathBuf>,
+    hosted: Option<crate::relay_client::hosted::Take>,
 }
 
 impl RelaySttProvider {
@@ -37,6 +46,7 @@ impl RelaySttProvider {
             audio_buffer: Vec::new(),
             upload_probe: None,
             data_dir_override: None,
+            hosted: None,
         }
     }
 
@@ -53,8 +63,20 @@ impl RelaySttProvider {
 impl SttProvider for RelaySttProvider {
     async fn connect(&mut self, config: &SttConfig) -> Result<(), AppError> {
         // Validate the configured Host Endpoint ID before recording starts.
-        parse_endpoint_id(&self.config.host_endpoint_id)
-            .map_err(|error| AppError::Config(error.to_string()))?;
+        if let RelaySpeechTarget::Paired {
+            host_endpoint_id, ..
+        } = &self.config.target
+        {
+            parse_endpoint_id(host_endpoint_id)
+                .map_err(|error| AppError::Config(error.to_string()))?;
+        }
+        if self.config.target == RelaySpeechTarget::Hosted {
+            self.hosted = Some(
+                crate::relay_client::hosted::Take::signed_in()
+                    .await
+                    .map_err(AppError::HostedInference)?,
+            );
+        }
         self.stt_config = Some(config.clone());
         self.audio_buffer.clear();
         tracing::info!(
@@ -76,7 +98,8 @@ impl SttProvider for RelaySttProvider {
     }
 
     async fn recv_transcript(&mut self) -> Result<Option<TranscriptEvent>, AppError> {
-        Ok(None)
+        // Relay transcribes in disconnect; a ready result would keep the capture loop spinning.
+        std::future::pending().await
     }
 
     async fn disconnect(&mut self) -> Result<Option<String>, AppError> {
@@ -102,17 +125,39 @@ impl SttProvider for RelaySttProvider {
             return Ok(None);
         }
 
-        let host_id = parse_endpoint_id(&self.config.host_endpoint_id)
-            .map_err(|error| AppError::Config(error.to_string()))?;
-        transcribe_pcm_for_preset(
-            self.data_dir_override.as_deref(),
-            host_id,
-            &self.config.relay_url,
-            &pcm,
-            self.upload_probe.as_ref(),
-        )
-        .await
-        .map_err(|error| AppError::Network(error.to_string()))
+        match &self.config.target {
+            RelaySpeechTarget::Hosted => {
+                let mut take = self.hosted.take().ok_or_else(|| {
+                    AppError::HostedInference(
+                        crate::relay_client::hosted::Code::Unauthenticated.into(),
+                    )
+                })?;
+                let result = take
+                    .transcribe(&pcm, self.upload_probe.as_ref())
+                    .await
+                    .map_err(AppError::HostedInference)?;
+                if let Some(probe) = &self.upload_probe {
+                    probe.set_cloud_take(take);
+                }
+                Ok(result)
+            }
+            RelaySpeechTarget::Paired {
+                relay_url,
+                host_endpoint_id,
+            } => {
+                let host_id = parse_endpoint_id(host_endpoint_id)
+                    .map_err(|error| AppError::Config(error.to_string()))?;
+                transcribe_pcm_for_preset(
+                    self.data_dir_override.as_deref(),
+                    host_id,
+                    relay_url,
+                    &pcm,
+                    self.upload_probe.as_ref(),
+                )
+                .await
+                .map_err(|error| AppError::Network(error.to_string()))
+            }
+        }
     }
 
     fn name(&self) -> &str {
@@ -121,5 +166,24 @@ impl SttProvider for RelaySttProvider {
 
     fn set_upload_probe(&mut self, probe: crate::timing::UploadProbe) {
         self.upload_probe = Some(probe);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn transcript_wait_stays_pending_until_capture_finishes() {
+        let mut provider = RelaySttProvider::new(RelaySpeechConfig {
+            provider_name: "Koel Cloud".into(),
+            target: RelaySpeechTarget::Hosted,
+        });
+        let result = tokio::time::timeout(
+            std::time::Duration::from_millis(20),
+            provider.recv_transcript(),
+        )
+        .await;
+        assert!(result.is_err());
     }
 }

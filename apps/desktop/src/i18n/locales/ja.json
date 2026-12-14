@@ -1,4 +1,25 @@
 {
+  "hosted": {
+    "name": "Koel Cloud",
+    "detail": "Koel Cloud を選ぶと、Munia は音声認識、文章の推敲、翻訳のために録音とテキストを Koel Cloud に送信します。",
+    "chooseAgain": "Munia の実行場所を選んでください。",
+    "searchOff": "Koel Cloud の選択中は、質問機能とウェブ検索を利用できません。",
+    "retryAfter": "{{count}} 秒待ってから再試行してください。",
+    "quotaReset": "今週のクラウド単語数を使い切りました。香港時間の{{day}}にリセットされます。",
+    "errors": {
+      "quota_exhausted": "今週のクラウド単語数を使い切りました。",
+      "invalid_request": "Koel Cloud がリクエストを読み取れませんでした。",
+      "unauthenticated": "Koel Cloud に再度サインインするか、Munia の実行場所を選んでください。",
+      "plan_required": "アカウントでプランを確認するか、Munia の実行場所を選んでください。",
+      "kind_not_available": "この機能は Koel Cloud では利用できません。",
+      "too_large": "リクエストが Koel Cloud の上限を超えています。録音を短くするか、テキストを減らしてください。",
+      "handler_failed": "Koel Cloud がリクエストを処理できませんでした。",
+      "rate_limited": "Koel Cloud へのリクエストが多すぎます。",
+      "busy": "Koel Cloud は混み合っています。",
+      "unavailable": "Koel Cloud は一時的に利用できません。",
+      "network": "Koel Cloud に接続できませんでした。ネットワーク接続を確認してください。"
+    }
+  },
   "dictSync": {
     "offer": "デバイス間で辞書を同期できます。",
     "signIn": "サインイン",

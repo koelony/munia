@@ -1,4 +1,25 @@
 {
+  "hosted": {
+    "name": "Koel Cloud",
+    "detail": "Si vous choisissez Koel Cloud, Munia envoie vos enregistrements et votre texte à ce service pour la reconnaissance vocale, la reformulation et la traduction.",
+    "chooseAgain": "Choisissez où exécuter Munia.",
+    "searchOff": "La fonction de questions et la recherche web sont indisponibles lorsque Koel Cloud est sélectionné.",
+    "retryAfter": "Attendez {{count}} s avant de réessayer.",
+    "quotaReset": "Votre quota hebdomadaire de mots dans le cloud est épuisé. Réinitialisation le {{day}} (heure de Hong Kong).",
+    "errors": {
+      "quota_exhausted": "Votre quota hebdomadaire de mots dans le cloud est épuisé.",
+      "invalid_request": "Koel Cloud n’a pas pu lire cette requête.",
+      "unauthenticated": "Reconnectez-vous à Koel Cloud ou choisissez où exécuter Munia.",
+      "plan_required": "Vérifiez votre offre dans Compte ou choisissez où exécuter Munia.",
+      "kind_not_available": "Cette fonctionnalité est indisponible avec Koel Cloud.",
+      "too_large": "La requête dépasse la limite de Koel Cloud. Raccourcissez l’enregistrement ou le texte.",
+      "handler_failed": "Koel Cloud n’a pas pu traiter la requête.",
+      "rate_limited": "Koel Cloud a reçu trop de requêtes.",
+      "busy": "Koel Cloud est occupé.",
+      "unavailable": "Koel Cloud est temporairement indisponible.",
+      "network": "Impossible de se connecter à Koel Cloud. Vérifiez votre connexion."
+    }
+  },
   "dictSync": {
     "offer": "Synchronisez votre dictionnaire sur vos appareils.",
     "signIn": "Se connecter",

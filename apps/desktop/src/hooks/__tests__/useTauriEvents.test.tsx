@@ -140,6 +140,45 @@ describe('useTauriEvents', () => {
     expect(useAppStore.getState().config.translation.languages).toEqual(languages)
   })
 
+  it('keeps the reset date in Settings after the capsule goes away and clears it with the session', () => {
+    vi.stubEnv('MUNIA_CLOUD_INTEGRATION', 'true')
+    const previous = useAppStore.getState()
+    const preset = {
+      ...previous.config.speech_presets[0],
+      id: 'koel-cloud',
+      model: 'koel-cloud',
+      base_url: 'koel-cloud',
+      kind: 'relay' as const,
+    }
+    const config = {
+      ...previous.config,
+      speech_presets: [preset],
+      active_speech_preset_id: preset.id,
+    }
+    useAppStore.setState({
+      config,
+      savedConfig: config,
+      remoteModels: { key: 'cloud', models: null },
+    })
+    try {
+      render(<HookHarness />)
+      const problem = { code: 'quota_exhausted', resetsAtMs: Date.parse('2026-12-20T16:00:00Z') }
+      act(() =>
+        eventListeners.get('pipeline:error')?.({
+          payload: { code: 'hosted_inference', details: JSON.stringify(problem) },
+        }),
+      )
+      expect(useAppStore.getState().pipelineError).toBe('hosted.quotaReset')
+      expect(useAppStore.getState().remoteModels?.hostedError).toMatchObject(problem)
+      act(() => eventListeners.get('cloud-host-cleared')?.({ payload: null }))
+      expect(useAppStore.getState().remoteModels).toBeNull()
+      expect(useAppStore.getState().chooseModelsAgain).toBe(true)
+    } finally {
+      useAppStore.setState(previous)
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('shows a setup message with its Settings pane and leaves the status dots alone', async () => {
     useAppStore.setState({ speechHealth: null })
     render(<HookHarness />)
