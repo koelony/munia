@@ -1919,7 +1919,7 @@ mod tests {
         let mut audio = vec![0u8; 9_600];
         audio.extend(pcm_tone(0.3, 3.4, 16_000));
         audio.extend(vec![0u8; 9_600]);
-        let activity = crate::stt::silence::VoiceActivity::measure(&audio, 16_000);
+        let activity = VoiceActivity::measure(&audio, 16_000);
         assert_eq!(activity.duration_ms, 4000);
         assert_eq!(activity.voiced_ms, 3400);
         assert!(activity.has_speech());
