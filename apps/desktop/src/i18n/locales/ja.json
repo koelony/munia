@@ -60,11 +60,18 @@
     "hk-mtr": "香港MTRの駅名",
     "tech-terms": "技術用語"
   },
-  "cloudUsage": {
-    "recent": "過去7日間の単語数",
-    "label": "クラウドの使用量",
-    "wordsLeft": "今週の残り単語数",
-    "unlimited": "Lite なら無制限"
+  "membership": {
+    "since": "{{date}}から利用",
+    "left": "語残り（今週 {{limit}} 語中）",
+    "used": "今週のクラウド残り単語数",
+    "resets": "{{date}}にリセット",
+    "bonus": "ボーナス {{words}} 語",
+    "bonusExpiry": "ボーナス {{words}} 語、最初の期限は{{date}}",
+    "recent": "語（過去 7 日間のクラウド利用）",
+    "renews": "Lite は{{date}}に更新",
+    "ends": "Lite は{{date}}に終了",
+    "manage": "プランを管理",
+    "openFailed": "ブラウザを開けませんでした。もう一度お試しください。"
   },
   "deviceRows": {
     "hostNeedsUpdate": "このモデルを使うにはホストの Munia を更新してください。",

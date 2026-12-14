@@ -1,5 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { invoke } from '@tauri-apps/api/core'
+import { openUrl } from '@tauri-apps/plugin-opener'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useAppStore } from '../../../stores/appStore'
 import { AccountPage } from '../../AccountPage'
@@ -8,8 +9,11 @@ import { translate } from '../../../test-utils/i18nMock'
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: translate }) }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
+vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }))
 
 beforeEach(() => {
+  vi.mocked(openUrl).mockResolvedValue(undefined)
+  vi.stubEnv('VITE_KOEL_APP_URL', '')
   vi.stubEnv('MUNIA_CLOUD_INTEGRATION', 'true')
 })
 
@@ -311,18 +315,27 @@ it.each(['0', '1'])('shows Link Google account only for agent login (%s)', async
 })
 
 it.each([
-  [{ plan: 'free', weekUsed: '1240', limit: 2000 }, '760'],
-  [{ plan: 'free', weekUsed: '2008', limit: 2000 }, '0'],
-  [{ plan: 'lite', limit: 2000 }, 'Unlimited with Lite'],
-])('loads cloud words once per signed-in account view', async (usage, expected) => {
+  [{ plan: 'free', weekUsed: '45', limit: 120 }, 'Free', '75'],
+  [{ plan: 'free', weekUsed: '124', limit: 120 }, 'Free', '0'],
+  [{ plan: 'lite', recentWords: '4592' }, 'Lite', '4,592'],
+])('shows a single membership and usage display for %o', async (usage, plan, expected) => {
   localStorage.setItem('account-user', 'demo')
   vi.mocked(invoke).mockImplementation(async (_command, args) =>
     (args as { action?: string } | undefined)?.action === 'wordUsage' ? usage : { devices: [] },
   )
   render(<AccountPage />)
-  expect(await screen.findByText('Words left this week')).toBeVisible()
-  expect(screen.getByText(expected, { exact: true })).toBeVisible()
-  expect(screen.queryByText('Words in the last 7 days')).toBeNull()
+  expect(await screen.findByText(plan)).toBeVisible()
+  expect(screen.getByText(expected)).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Manage plan' })).toBeNull()
+  if (usage.plan === 'free') {
+    expect(screen.getByRole('progressbar', { name: 'Weekly Cloud words left' })).toHaveAttribute(
+      'value',
+      expected,
+    )
+    expect(screen.queryByText(/Cloud words in the last 7 days/)).toBeNull()
+  } else {
+    expect(screen.queryByRole('progressbar')).toBeNull()
+  }
   expect(
     vi
       .mocked(invoke)
@@ -332,20 +345,120 @@ it.each([
   ).toHaveLength(1)
 })
 
-it.each([
-  ['0', '0'],
-  ['3210', '3,210'],
-])(
-  'shows the optional seven-day total including an explicit zero',
-  async (recentWords, formatted) => {
-    localStorage.setItem('account-user', 'demo')
+it('asks for usage once a minute, and again after a visit to the website', async () => {
+  vi.stubEnv('VITE_KOEL_APP_URL', 'https://account.example.test')
+  localStorage.setItem('account-user', 'repeat')
+  const free = { username: 'repeat', plan: 'free' as const }
+  useAppStore.setState({ accountProfile: free })
+  let plan = 'free'
+  const actions: string[] = []
+  vi.mocked(invoke).mockImplementation(async (_command, args) => {
+    const action = (args as { action?: string } | undefined)?.action ?? ''
+    actions.push(action)
+    if (action === 'wordUsage')
+      return { plan, limit: 120, recentWords: plan === 'lite' ? '1234' : '0' }
+    if (action === 'session') return { ...free, plan, planPeriodEnd: '2099-01-12T12:00:00Z' }
+    return { devices: [] }
+  })
+  const count = (action: string) => actions.filter((name) => name === action).length
+  const first = render(<AccountPage />)
+  await screen.findByRole('button', { name: 'Manage plan' })
+  first.unmount()
+  render(<AccountPage />)
+  const manage = await screen.findByRole('button', { name: 'Manage plan' })
+  await act(async () => {
+    fireEvent.click(manage)
+  })
+  expect(openUrl).toHaveBeenCalledWith('https://account.example.test/account')
+  expect(count('wordUsage')).toBe(1)
+  expect(count('session')).toBe(0)
+  plan = 'lite'
+  await act(async () => {
+    window.dispatchEvent(new Event('focus'))
+  })
+  expect(await screen.findByText('1,234')).toBeVisible()
+  expect(await screen.findByText(/Lite renews/)).toBeVisible()
+  expect(count('wordUsage')).toBe(2)
+  expect(count('session')).toBe(1)
+  window.dispatchEvent(new Event('focus'))
+  expect(count('wordUsage')).toBe(2)
+})
+
+it('says so when the browser does not open', async () => {
+  vi.stubEnv('VITE_KOEL_APP_URL', 'https://account.example.test')
+  localStorage.setItem('account-user', 'demo')
+  vi.mocked(openUrl).mockRejectedValueOnce(new Error('blocked'))
+  vi.mocked(invoke).mockImplementation(async (_command, args) =>
+    (args as { action?: string } | undefined)?.action === 'wordUsage'
+      ? { plan: 'free', limit: 120 }
+      : { devices: [] },
+  )
+  render(<AccountPage />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Manage plan' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t open your browser')
+})
+
+it.each(['free', 'lite'])(
+  'distinguishes an explicit zero from unavailable recent usage on %s',
+  async (plan) => {
+    localStorage.setItem('account-user', 'test')
     vi.mocked(invoke).mockImplementation(async (_command, args) =>
       (args as { action?: string } | undefined)?.action === 'wordUsage'
-        ? { plan: 'free', limit: 2000, recentWords }
+        ? { plan, recentWords: '0' }
         : { devices: [] },
     )
     render(<AccountPage />)
-    expect(await screen.findByText('Words in the last 7 days')).toBeVisible()
-    expect(screen.getByText(formatted, { exact: true })).toBeVisible()
+    expect(await screen.findByText('0')).toBeVisible()
+    expect(screen.getByText(/Cloud words in the last 7 days/)).toBeVisible()
   },
 )
+
+it('uses the server end date and hides a missing total instead of estimating daily usage', async () => {
+  localStorage.setItem('account-user', 'test')
+  useAppStore.setState({
+    accountProfile: {
+      username: 'test',
+      plan: 'lite',
+      planPeriodEnd: '2099-01-12T12:00:00Z',
+      planCancelAtPeriodEnd: true,
+    },
+  })
+  vi.mocked(invoke).mockImplementation(async (_command, args) =>
+    (args as { action?: string } | undefined)?.action === 'wordUsage'
+      ? { plan: 'lite' }
+      : { devices: [] },
+  )
+  render(<AccountPage />)
+  expect(await screen.findByText(/Lite ends/)).toHaveTextContent('2099')
+  expect(screen.queryByText(/Lite renews/)).toBeNull()
+  expect(screen.queryByText(/Cloud words in the last 7 days/)).toBeNull()
+})
+
+it('discards an earlier account response after a switch', async () => {
+  localStorage.setItem('account-user', 'first')
+  let finish!: (usage: unknown) => void
+  const pending = new Promise((resolve) => {
+    finish = resolve
+  })
+  vi.mocked(invoke).mockImplementation(async (_command, args) =>
+    (args as { action?: string } | undefined)?.action === 'wordUsage' ? pending : { devices: [] },
+  )
+  const page = render(<AccountPage />)
+  page.unmount()
+  localStorage.setItem('account-user', 'second')
+  await act(async () => finish({ plan: 'lite', recentWords: '10' }))
+  expect(useAppStore.getState().accountUsage).toBeNull()
+})
+
+it('omits membership and its request with Cloud off', () => {
+  vi.stubEnv('MUNIA_CLOUD_INTEGRATION', 'false')
+  localStorage.setItem('account-user', 'test')
+  useAppStore.setState({ accountProfile: { username: 'test', plan: 'lite' } })
+  vi.mocked(invoke).mockResolvedValue({ devices: [] })
+  render(<AccountPage />)
+  expect(screen.queryByText('Lite')).toBeNull()
+  expect(invoke).not.toHaveBeenCalledWith(
+    'cloud_account',
+    expect.objectContaining({ action: 'wordUsage' }),
+  )
+})

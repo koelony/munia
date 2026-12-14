@@ -60,11 +60,18 @@
     "hk-mtr": "Stations du MTR de Hong Kong",
     "tech-terms": "Termes techniques"
   },
-  "cloudUsage": {
-    "recent": "Mots des 7 derniers jours",
-    "label": "Utilisation du cloud",
-    "wordsLeft": "Mots restants cette semaine",
-    "unlimited": "Illimité avec Lite"
+  "membership": {
+    "since": "Membre depuis {{date}}",
+    "left": "mots restants sur {{limit}} cette semaine",
+    "used": "Mots cloud restants cette semaine",
+    "resets": "Réinitialisation le {{date}}",
+    "bonus": "{{words}} mots bonus",
+    "bonusExpiry": "{{words}} mots bonus, première expiration le {{date}}",
+    "recent": "mots cloud ces 7 derniers jours",
+    "renews": "Lite se renouvelle le {{date}}",
+    "ends": "Lite se termine le {{date}}",
+    "manage": "Gérer mon offre",
+    "openFailed": "Impossible d’ouvrir le navigateur. Réessayez."
   },
   "deviceRows": {
     "hostNeedsUpdate": "Mettez à jour Munia sur l’hôte pour utiliser ce modèle.",

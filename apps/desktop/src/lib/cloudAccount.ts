@@ -3,9 +3,34 @@ import { useAppStore } from '../stores/appStore'
 
 export type AccountProfile = {
   plan?: 'free' | 'lite'
+  planPeriodEnd?: string
+  planCancelAtPeriodEnd?: boolean
+  joinedAt?: string
   username: string
   displayName?: string | null
   email?: string | null
+}
+
+// Connect JSON represents uint64 counts as decimal strings.
+export type AccountUsage = {
+  plan?: string
+  weekUsed?: string
+  limit?: number
+  resetsAt?: string
+  recentWords?: string
+  creditBalance?: string
+  nextExpiry?: string
+}
+
+export function accountPlanUrl() {
+  const site = import.meta.env.VITE_KOEL_APP_URL?.trim()
+  if (!site) return null
+  try {
+    const url = new URL('/account', site)
+    return url.protocol === 'https:' && !url.username && !url.password ? url.href : null
+  } catch {
+    return null
+  }
 }
 
 const internalGoogleUsername = /^google-[a-f0-9]{32}$/i

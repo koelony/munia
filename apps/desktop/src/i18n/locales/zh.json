@@ -60,11 +60,18 @@
     "hk-mtr": "港铁站名",
     "tech-terms": "科技术语"
   },
-  "cloudUsage": {
-    "recent": "过去 7 天的字数",
-    "label": "云端用量",
-    "wordsLeft": "本周剩余字数",
-    "unlimited": "Lite 不限用量"
+  "membership": {
+    "since": "{{date}}加入",
+    "left": "字剩余，本周共 {{limit}} 字",
+    "used": "本周剩余云端字数",
+    "resets": "{{date}}重置",
+    "bonus": "额外 {{words}} 字",
+    "bonusExpiry": "额外 {{words}} 字，最早 {{date}}到期",
+    "recent": "字，过去 7 天云端用量",
+    "renews": "Lite 将于 {{date}}续期",
+    "ends": "Lite 将于 {{date}}结束",
+    "manage": "管理方案",
+    "openFailed": "无法打开浏览器，请重试。"
   },
   "deviceRows": {
     "hostNeedsUpdate": "更新主机上的 Munia 后即可使用此模型。",
