@@ -282,7 +282,7 @@ export function DictionaryPane({
             onChange={(value) => setActiveSection(value as 'words' | 'corrections')}
           />
         )}
-        <div className="relative ml-auto min-w-[160px] flex-[0_1_240px]">
+        <div className="relative ml-auto min-w-[140px] max-w-[240px] flex-[1_1_140px]">
           <Search
             size={13}
             className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-tertiary"
