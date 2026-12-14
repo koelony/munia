@@ -83,14 +83,14 @@ internal class DictationSections(
         val current = PolishAttempt(section.text, request.timeoutMillis, now, sameRoute)
         activeSection = section
         attempt = current
-        fun complete(answer: String?, reason: RawDictationReason?) {
-            val result = current.complete(answer, reason) ?: return
+        fun complete(answer: String?, reason: RawDictationReason?, hostedFailure: RelayEvent.Failed? = null) {
+            val result = current.complete(answer, reason, hostedFailure) ?: return
             clearAttempt()
             stopped()
             deliver(section, result)
             drain()
         }
-        finish = ::complete
+        finish = { answer, reason -> complete(answer, reason) }
         started()
         updateDeadline()
         send(request, current) { event ->
@@ -107,7 +107,7 @@ internal class DictationSections(
                     RelayFailure.HOST_FAILED -> RawDictationReason.UPDATE_HOST
                     RelayFailure.ACCOUNT_ACCESS, RelayFailure.ACCOUNT_SESSION -> RawDictationReason.HOST_CHANGED
                     else -> RawDictationReason.POLISH_FAILED
-                })
+                }, event.takeIf { it.failure.isHostedFailure })
                 else -> Unit
             }
         }
@@ -126,7 +126,6 @@ internal class DictationSections(
 
 internal fun DictationSections(
     context: Context,
-    device: RelayDevice,
     route: DictationRoute,
     sameRoute: () -> Boolean,
     started: () -> Unit,
@@ -140,12 +139,18 @@ internal fun DictationSections(
         val cancel: () -> Unit = { main.removeCallbacks(task) }
         cancel
     }, { request, attempt, result ->
-        RelayClient.polish(context, device, request.payload, attempt, result)
+        attempt.cancelRequest = RelayClient.polish(context, route, request.payload, attempt, result)
     }, { RelayHealth.report(route.origin, null, ServiceHealthKind.POLISH) }, started, stopped, deliver,
         prepare = { polishPayload(it, route.dictionary) })
 }
 
-internal fun rawDictationNotice(context: Context, reason: RawDictationReason, inserted: Boolean): String {
+internal fun rawDictationNotice(
+    context: Context, reason: RawDictationReason, inserted: Boolean, hostedFailure: RelayEvent.Failed? = null,
+): String {
+    val disposition = context.getString(if (inserted) R.string.relay_raw_inserted else R.string.relay_raw_kept)
+    if (hostedFailure?.failure == RelayFailure.HOSTED_QUOTA)
+        return "${hostedFailure.failure.title()}. ${hostedFailure.failure.quotaAdvice(hostedFailure.quotaResetDay)} $disposition"
+    if (hostedFailure != null) return "${hostedFailure.failure.title()}. $disposition"
     val message = when (reason) {
         RawDictationReason.POLISH_FAILED -> R.string.relay_raw_failed
         RawDictationReason.TIMED_OUT -> R.string.relay_raw_timeout
@@ -157,7 +162,5 @@ internal fun rawDictationNotice(context: Context, reason: RawDictationReason, in
         RawDictationReason.NOT_CONFIGURED -> R.string.relay_raw_not_configured
         RawDictationReason.HOST_BUSY -> R.string.relay_raw_host_busy
     }
-    return context.getString(message, context.getString(
-        if (inserted) R.string.relay_raw_inserted else R.string.relay_raw_kept,
-    ))
+    return context.getString(message, disposition)
 }

@@ -47,6 +47,7 @@ internal class VoicePanel(
     private var resultCanRetry = false
     private var copyText: String? = null
     private var dictation: RelayDictation? = null
+    private var cancelTranslation: (() -> Unit)? = null
     private var sections: DictationSections? = null
     private val polishing get() = sections?.polishing == true
     private var connectionNotice: HealthNotice? = null
@@ -312,7 +313,8 @@ internal class VoicePanel(
         beforeStart()
         val selected = preferences.target
         val language = selected.title
-        MuniaLog.i("$choice start: surface=${if (targetInHeader) "keyboard" else "app"} backend=RELAY chunked")
+        val backend = if (relay.isHosted) "HOSTED" else "RELAY"
+        MuniaLog.i("$choice start: surface=${if (targetInHeader) "keyboard" else "app"} backend=$backend chunked")
         waitingForConnection = false
         resultCanRetry = false
         copyText = null
@@ -362,7 +364,7 @@ internal class VoicePanel(
                 { take ->
                     MuniaLog.i("Take finished: ${take.milliseconds} ms in chunks, lowInput=${take.lowInput}")
                     sending = true
-                    if (!polishing) busy(speechProgress()) else showPolishing()
+                    if (!polishing) busy(speechProgress(relay)) else showPolishing()
                     session.recordingEnded()
                 },
                 {
@@ -395,15 +397,18 @@ internal class VoicePanel(
             waitingForConnection = waiting
             if (polishing) return
             if (capture.active) {
-                detail.text = if (waiting) speechProgress() else ""
+                detail.text = if (waiting) speechProgress(device) else ""
                 detail.visibility = if (waiting) View.VISIBLE else View.GONE
-            } else if (sending) busy(speechProgress())
+            } else if (sending) busy(speechProgress(device))
         }
 
         override fun progress(done: Int, pending: Int) {
             if (token != job || polishing || waitingForConnection) return
             val line = when {
-                pending > 0 -> context.resources.getQuantityString(R.plurals.relay_parts_pending, pending, pending)
+                pending > 0 -> {
+                    val countLabel = if (device.isHosted) R.plurals.hosted_parts_pending else R.plurals.relay_parts_pending
+                    context.resources.getQuantityString(countLabel, pending, pending)
+                }
                 done > 0 -> context.resources.getQuantityString(R.plurals.relay_parts_done, done, done)
                 else -> ""
             }
@@ -412,7 +417,7 @@ internal class VoicePanel(
                 detail.text = line
                 detail.visibility = if (line.isEmpty()) View.GONE else View.VISIBLE
             } else if (sending && pending > 0) {
-                busy(context.getString(R.string.relay_finishing))
+                busy(finishingSpeech(device))
                 detail.text = line
                 detail.visibility = View.VISIBLE
             }
@@ -427,12 +432,13 @@ internal class VoicePanel(
                 if (failure != null || source.isBlank()) {
                     sending = false
                     translationFailed(source, failure?.title(device) ?: "No speech recognised",
-                        failure?.advice(device.locator) ?: "Nothing was transcribed.", failure?.hostMayReturn == true)
+                        failure?.let(route::advice) ?: "Nothing was transcribed.", failure?.hostMayReturn == true)
                     return
                 }
                 busy("Translating to ${translation.target.title}…")
-                RelayClient.translate(context, device, source, translation.target, route) { event ->
+                cancelTranslation = RelayClient.translate(context, device, source, translation.target, route) { event ->
                     if (token != job) return@translate
+                    if (event is RelayEvent.Transcript || event is RelayEvent.Failed) cancelTranslation = null
                     when (event) {
                         RelayEvent.Reconnecting, RelayEvent.WaitingForConnection ->
                             busy(context.getString(R.string.relay_waiting_for_connection))
@@ -440,7 +446,7 @@ internal class VoicePanel(
                         is RelayEvent.Transcript -> {
                             if (event.text.isBlank()) {
                                 sending = false
-                                translationFailed(source, "Translation failed", "The paired device returned no text.")
+                                translationFailed(source, "Translation failed", if (device.isHosted) "Koel Cloud returned no text." else "The paired device returned no text.")
                             } else if (insert == null) {
                                 sending = false
                                 idle("Translated", event.text, transcript = true)
@@ -455,7 +461,7 @@ internal class VoicePanel(
                         }
                         is RelayEvent.Failed -> {
                             sending = false
-                            translationFailed(source, event.failure.title(device), event.failure.advice(device.locator), event.failure.hostMayReturn)
+                            translationFailed(source, event.failure.title(device), event.advice(device.locator), event.failure.hostMayReturn)
                         }
                         else -> Unit
                     }
@@ -463,7 +469,7 @@ internal class VoicePanel(
                 return
             }
             val pipeline = sections ?: DictationSections(
-                context, device, route, ::sameRoute, ::showPolishing, ::hidePolishing, ::deliver,
+                context, route, ::sameRoute, ::showPolishing, ::hidePolishing, ::deliver,
             ).also { sections = it }
             pipeline.add(text, gaps, last)
         }
@@ -503,13 +509,16 @@ internal class VoicePanel(
             if (text.isNotBlank() && !inserted) transcript.add(text)
             gapsSoFar.addAll(gaps)
             if (result.rawReason?.meansFailure == true) polishFailed = true
-            showPolishNotice(result.rawReason, inserted)
-            MuniaLog.i("Dictation commit: ${text.length} chars, gaps=${gaps.size}, last=$last, inserted=$inserted")
+            showPolishNotice(result, inserted)
+            val count = if (device.isHosted) "" else "${text.length} chars, "
+            MuniaLog.i("Dictation commit: ${count}gaps=${gaps.size}, last=$last, inserted=$inserted")
             val gapNote = (if (last) gapsSoFar else gaps).takeIf { it.isNotEmpty() }?.let { list ->
-                "Couldn't transcribe ${list.joinToString { it.first.label() }}: ${list.first().second.title()}."
+                val failure = list.first().second
+                val gap = "Couldn't transcribe ${list.joinToString { it.first.label() }}: ${failure.title()}."
+                if (failure == RelayFailure.HOSTED_QUOTA) "$gap ${route.advice(failure)}" else gap
             }
             if (!last) {
-                if (capture.active) headline.text = dictating else busy(context.getString(R.string.relay_finishing))
+                if (capture.active) headline.text = dictating else busy(finishingSpeech(device))
                 detail.setTextColor(if (gapNote != null) colors.redText else colors.soft)
                 detail.text = gapNote ?: if (capture.active && inserted) context.getString(R.string.relay_part_inserted) else ""
                 detail.visibility = if (detail.text.isEmpty()) View.GONE else View.VISIBLE
@@ -525,7 +534,7 @@ internal class VoicePanel(
                         listOfNotNull(gapNote, stitch(transcript)).joinToString("\n"), error = true,
                         transcript = true, copy = stitch(transcript))
                     !insertedAny && gapsSoFar.isNotEmpty() -> gapsSoFar.first().second.let {
-                        idle(it.title(), "${it.advice(device.locator)} Nothing was inserted.", error = true, retry = it.hostMayReturn)
+                        idle(it.title(), "${route.advice(it)} Nothing was inserted.", error = true, retry = it.hostMayReturn)
                     }
                     gapNote != null -> idle("Inserted with a gap · $length", gapNote, error = true, copy = stitch(recovered))
                     insertedAny && polishFailed ->
@@ -537,7 +546,7 @@ internal class VoicePanel(
                 val all = stitch(transcript)
                 when {
                     all.isBlank() && gapsSoFar.isNotEmpty() -> gapsSoFar.first().second.let {
-                        idle(it.title(), it.advice(device.locator), error = true, retry = it.hostMayReturn)
+                        idle(it.title(), route.advice(it), error = true, retry = it.hostMayReturn)
                     }
                     gapNote != null -> idle("Transcribed with a gap · $length", "$gapNote\n$all", error = true, transcript = true)
                     all.isNotBlank() -> idle("Transcribed · $length", all, transcript = true)
@@ -572,14 +581,17 @@ internal class VoicePanel(
         useRawWhileRecording?.visibility = View.GONE
     }
 
-    private fun showPolishNotice(reason: RawDictationReason?, inserted: Boolean) {
-        if (reason == null) return
-        polishNotice.text = rawDictationNotice(context, reason, inserted)
+    private fun showPolishNotice(result: DictationResult, inserted: Boolean) {
+        val reason = result.rawReason ?: return
+        polishNotice.text = rawDictationNotice(context, reason, inserted, result.hostedFailure)
         polishNotice.visibility = View.VISIBLE
     }
 
-    private fun speechProgress() = context.getString(
-        if (waitingForConnection) R.string.relay_waiting_for_connection else R.string.relay_finishing,
+    private fun speechProgress(device: RelayDevice) = if (waitingForConnection)
+        context.getString(R.string.relay_waiting_for_connection) else finishingSpeech(device)
+
+    private fun finishingSpeech(device: RelayDevice) = context.getString(
+        if (device.isHosted) R.string.hosted_finishing else R.string.relay_finishing,
     )
 
     private fun tryInsert(text: String, token: Int, canInsert: () -> Boolean, done: (Boolean) -> Unit) {
@@ -656,6 +668,8 @@ internal class VoicePanel(
         polishNotice.visibility = View.GONE
         dictation?.cancel()
         dictation = null
+        cancelTranslation?.invoke()
+        cancelTranslation = null
         if (sending) {
             // Requests may still finish on the Mac, but their text must not reach a later field.
             sending = false
@@ -668,8 +682,8 @@ internal class VoicePanel(
 
     /** Why Dictate can't produce text right now, as a title and what to do, or null when it can. */
     private fun setupProblem(device: RelayDevice?): Pair<String, String>? {
-        if (device == null) return "Pair a device" to "Dictate and Translate use a paired device over Relay."
-        if (!RelayNative.available)
+        if (device == null) return "Choose where Munia runs" to "Open Settings to choose Koel Cloud or a paired device."
+        if (!device.isHosted && !RelayNative.available)
             return RelayFailure.UNAVAILABLE.title() to RelayFailure.UNAVAILABLE.advice(context, device)
         return null
     }
