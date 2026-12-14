@@ -253,6 +253,7 @@ dependencies {
         debugImplementation("androidx.credentials:credentials-play-services-auth:1.5.0")
         debugImplementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
         debugImplementation("com.squareup.okhttp3:okhttp:4.12.1")
+        testDebugImplementation("com.squareup.okhttp3:mockwebserver:4.12.1")
         debugImplementation("com.google.zxing:core:3.5.4")
         debugImplementation("com.journeyapps:zxing-android-embedded:4.3.0")
     }

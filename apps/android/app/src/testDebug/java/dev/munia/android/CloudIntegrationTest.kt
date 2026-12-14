@@ -19,6 +19,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
+internal val fixturePairing = RelayDevice("192.168.1.2:1234", "b".repeat(64))
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class CloudIntegrationTest {
@@ -38,6 +40,9 @@ class CloudIntegrationTest {
             Class.forName("dev.munia.android.DictionarySync", false, javaClass.classLoader)
         }.isSuccess)
         assertEquals(enabled, runCatching {
+            Class.forName("dev.munia.android.HostedHostTransport", false, javaClass.classLoader)
+        }.isSuccess)
+        assertEquals(enabled, runCatching {
             Class.forName("dev.munia.android.AccountService", false, javaClass.classLoader)
         }.isSuccess)
     }
@@ -49,7 +54,7 @@ class CloudIntegrationTest {
         if (!BuildConfig.CLOUD_INTEGRATION) {
             app.getSharedPreferences("account-dev", Context.MODE_PRIVATE).edit()
                 .putString("token", "fixture-session").putBoolean("stay-connected", true).commit()
-            val saved = RelayDevice("192.168.1.2:1234", "b".repeat(64))
+            val saved = fixturePairing
             app.getSharedPreferences("speech_setup", Context.MODE_PRIVATE).edit()
                 .putString("relay", saved.toJson()).commit()
             assertNull(SpeechSetup(app).relay)
