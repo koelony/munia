@@ -44,6 +44,22 @@ class ConnectionChecksTest {
         cancel
     }) { _, health -> result = health }
 
+    @Test fun dictionaryPermissionDoesNotCarryOverToAnotherHostOrSession() {
+        checks.update(first)
+        checks.setVisible(true)
+        clock.advance(0)
+        assertNull(checks.dictionarySupport(first))
+        attempts.single().reply(HostHealth(dictionary = true))
+        assertEquals(true, checks.dictionarySupport(first))
+        assertNull(checks.dictionarySupport(second))
+        assertNull(checks.dictionarySupport(first.copy(accountSession = "another-session")))
+        checks.update(second)
+        assertNull(checks.dictionarySupport(first))
+        clock.advance(0)
+        attempts.last().reply(HostHealth(dictionary = false))
+        assertEquals(false, checks.dictionarySupport(second))
+    }
+
     @Test fun visibleChecksUseRecentSharedResultsAndStopWhenHidden() {
         checks.update(first)
         clock.advance(60_000)

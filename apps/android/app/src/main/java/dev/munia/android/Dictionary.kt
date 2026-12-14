@@ -38,7 +38,7 @@ internal data class DictionaryEntry(
             EntryType.WORD -> copy(text = dictionaryText(text, 100), extra = dictionaryText(extra, 100, true))
             EntryType.CORRECTION -> copy(text = dictionaryText(text, 120), extra = dictionaryText(extra, 120))
             EntryType.PRESET -> copy(text = dictionaryText(text, 40))
-            EntryType.READY -> apply { require(text.matches(Regex("[a-z0-9-]{1,100}"))) }
+            EntryType.READY -> copy(text = dictionaryText(text, 100))
         }
     }
 
