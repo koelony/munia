@@ -8,6 +8,7 @@ use std::sync::Mutex;
 use tauri_plugin_store::StoreExt;
 use unicode_normalization::UnicodeNormalization;
 
+pub mod dictionaries;
 pub mod preset_share;
 
 const CUSTOM_SCENES_MAX_COUNT: usize = 100;
@@ -3039,7 +3040,7 @@ pub struct DictionaryStore {
 
 impl DictionaryStore {
     pub fn new(db_path: PathBuf) -> Result<Self> {
-        let conn = Connection::open(&db_path)?;
+        let mut conn = Connection::open(&db_path)?;
         conn.execute_batch("PRAGMA journal_mode=WAL;")?;
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS dictionary (
@@ -3055,6 +3056,7 @@ impl DictionaryStore {
                 created_at TEXT NOT NULL DEFAULT (datetime('now'))
             );",
         )?;
+        dictionaries::migrate(&mut conn)?;
         drop_legacy_history(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
@@ -3062,18 +3064,29 @@ impl DictionaryStore {
     }
 
     pub async fn add(&self, word: &str, pronunciation: Option<&str>) -> Result<()> {
+        self.add_in("", word, pronunciation).await
+    }
+
+    pub async fn add_in(
+        &self,
+        preset: &str,
+        word: &str,
+        pronunciation: Option<&str>,
+    ) -> Result<()> {
         let word = validate_dictionary_text(word, 100, "dictionary_word")?;
         let pronunciation = pronunciation
             .map(|value| validate_dictionary_text(value, 100, "dictionary_pronunciation"))
             .transpose()?
             .filter(|value| !value.is_empty());
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        if dictionary_identity_exists(&conn, &normalized_dictionary_identity(&word), None)? {
+        dictionaries::editable(&conn, preset)?;
+        if dictionary_identity_exists(&conn, preset, &normalized_dictionary_identity(&word), None)?
+        {
             anyhow::bail!("dictionary_duplicate");
         }
         conn.execute(
-            "INSERT INTO dictionary (word, pronunciation) VALUES (?1, ?2)",
-            rusqlite::params![word, pronunciation],
+            "INSERT INTO dictionary (word, pronunciation, preset_id,uid) VALUES (?1, ?2, ?3, ?4)",
+            rusqlite::params![word, pronunciation, preset, dictionaries::new_id()],
         )?;
         Ok(())
     }
@@ -3085,7 +3098,16 @@ impl DictionaryStore {
             .transpose()?
             .filter(|value| !value.is_empty());
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        if dictionary_identity_exists(&conn, &normalized_dictionary_identity(&word), Some(id))? {
+        let preset: String =
+            conn.query_row("SELECT preset_id FROM dictionary WHERE id=?", [id], |r| {
+                r.get(0)
+            })?;
+        if dictionary_identity_exists(
+            &conn,
+            &preset,
+            &normalized_dictionary_identity(&word),
+            Some(id),
+        )? {
             anyhow::bail!("dictionary_duplicate");
         }
         let updated = conn.execute(
@@ -3108,47 +3130,36 @@ impl DictionaryStore {
     }
 
     pub async fn list(&self) -> Result<Vec<DictionaryEntry>> {
-        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        let mut stmt =
-            conn.prepare("SELECT id, word, pronunciation FROM dictionary ORDER BY id ASC")?;
-        let rows = stmt.query_map([], |row| {
-            Ok(DictionaryEntry {
-                id: row.get(0)?,
-                word: row.get(1)?,
-                pronunciation: row.get(2)?,
-            })
-        })?;
-        let mut entries = Vec::new();
-        for row in rows {
-            entries.push(row?);
-        }
-        Ok(entries)
+        self.list_in("")
     }
-
+    pub fn list_in(&self, preset: &str) -> Result<Vec<DictionaryEntry>> {
+        dictionaries::entries(&self.conn.lock().unwrap_or_else(|e| e.into_inner()), preset)
+    }
     pub async fn words(&self) -> Vec<String> {
-        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        let mut stmt = match conn.prepare("SELECT word FROM dictionary") {
-            Ok(s) => s,
-            Err(_) => return Vec::new(),
-        };
-        let rows = match stmt.query_map([], |row| row.get::<_, String>(0)) {
-            Ok(r) => r,
-            Err(_) => return Vec::new(),
-        };
-        rows.filter_map(|r| r.ok()).collect()
+        self.snapshot().unwrap_or_default().words
     }
 
     pub async fn add_correction(&self, pattern: &str, replacement: &str) -> Result<()> {
+        self.add_correction_in("", pattern, replacement).await
+    }
+
+    pub async fn add_correction_in(
+        &self,
+        preset: &str,
+        pattern: &str,
+        replacement: &str,
+    ) -> Result<()> {
         let pattern = validate_dictionary_text(pattern, 120, "correction_pattern")?;
         let replacement = validate_dictionary_text(replacement, 120, "correction_replacement")?;
         let identity = normalized_correction_identity(&pattern, &replacement);
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        if correction_identity_exists(&conn, &identity, None)? {
+        dictionaries::editable(&conn, preset)?;
+        if correction_identity_exists(&conn, preset, &identity, None)? {
             anyhow::bail!("correction_duplicate");
         }
         conn.execute(
-            "INSERT INTO correction_rules (pattern, replacement, enabled) VALUES (?1, ?2, 1)",
-            rusqlite::params![pattern, replacement],
+            "INSERT INTO correction_rules (pattern, replacement, enabled,preset_id,uid) VALUES (?1, ?2, 1, ?3, ?4)",
+            rusqlite::params![pattern, replacement,preset,dictionaries::new_id()],
         )?;
         Ok(())
     }
@@ -3164,7 +3175,12 @@ impl DictionaryStore {
         let replacement = validate_dictionary_text(replacement, 120, "correction_replacement")?;
         let identity = normalized_correction_identity(&pattern, &replacement);
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        if correction_identity_exists(&conn, &identity, Some(id))? {
+        let preset: String = conn.query_row(
+            "SELECT preset_id FROM correction_rules WHERE id=?",
+            [id],
+            |r| r.get(0),
+        )?;
+        if correction_identity_exists(&conn, &preset, &identity, Some(id))? {
             anyhow::bail!("correction_duplicate");
         }
         let updated = conn.execute(
@@ -3198,45 +3214,23 @@ impl DictionaryStore {
     }
 
     pub async fn correction_rules(&self) -> Result<Vec<CorrectionRule>> {
-        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        let mut stmt = conn.prepare(
-            "SELECT id, pattern, replacement, enabled FROM correction_rules ORDER BY id ASC",
-        )?;
-        let rows = stmt.query_map([], |row| {
-            Ok(CorrectionRule {
-                id: row.get(0)?,
-                pattern: row.get(1)?,
-                replacement: row.get(2)?,
-                enabled: row.get::<_, i64>(3)? != 0,
-            })
-        })?;
-        let mut entries = Vec::new();
-        for row in rows {
-            entries.push(row?);
-        }
-        Ok(entries)
+        self.rules_in("")
     }
-
+    pub fn rules_in(&self, preset: &str) -> Result<Vec<CorrectionRule>> {
+        dictionaries::rules(&self.conn.lock().unwrap_or_else(|e| e.into_inner()), preset)
+    }
     pub async fn enabled_correction_rules(&self) -> Vec<CorrectionRule> {
-        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        let mut stmt = match conn.prepare(
-            "SELECT id, pattern, replacement, enabled FROM correction_rules WHERE enabled = 1 ORDER BY id ASC LIMIT 100",
-        ) {
-            Ok(s) => s,
-            Err(_) => return Vec::new(),
-        };
-        let rows = match stmt.query_map([], |row| {
-            Ok(CorrectionRule {
-                id: row.get(0)?,
-                pattern: row.get(1)?,
-                replacement: row.get(2)?,
-                enabled: row.get::<_, i64>(3)? != 0,
+        self.snapshot()
+            .unwrap_or_default()
+            .corrections
+            .into_iter()
+            .map(|r| CorrectionRule {
+                id: r.id,
+                pattern: r.pattern,
+                replacement: r.replacement,
+                enabled: r.enabled,
             })
-        }) {
-            Ok(r) => r,
-            Err(_) => return Vec::new(),
-        };
-        rows.filter_map(|r| r.ok()).collect()
+            .collect()
     }
 
     pub(crate) fn with_transaction<T>(
@@ -3269,8 +3263,16 @@ pub(crate) fn normalized_correction_identity(pattern: &str, replacement: &str) -
     )
 }
 
+pub(crate) fn unsafe_dictionary_char(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
 fn validate_dictionary_text(value: &str, max_chars: usize, field: &str) -> Result<String> {
-    let value = value.replace('\0', "").trim().to_string();
+    let value = value.trim().nfc().collect::<String>();
+    if value.chars().any(unsafe_dictionary_char) {
+        anyhow::bail!("{field}_invalid");
+    }
     if value.is_empty() {
         anyhow::bail!("{field}_empty");
     }
@@ -3282,11 +3284,12 @@ fn validate_dictionary_text(value: &str, max_chars: usize, field: &str) -> Resul
 
 fn dictionary_identity_exists(
     conn: &Connection,
+    preset: &str,
     identity: &str,
     excluding_id: Option<i64>,
 ) -> Result<bool> {
-    let mut statement = conn.prepare("SELECT id, word FROM dictionary")?;
-    let rows = statement.query_map([], |row| {
+    let mut statement = conn.prepare("SELECT id, word FROM dictionary WHERE preset_id=?")?;
+    let rows = statement.query_map([preset], |row| {
         Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
     })?;
     for row in rows {
@@ -3300,11 +3303,13 @@ fn dictionary_identity_exists(
 
 fn correction_identity_exists(
     conn: &Connection,
+    preset: &str,
     identity: &(String, String),
     excluding_id: Option<i64>,
 ) -> Result<bool> {
-    let mut statement = conn.prepare("SELECT id, pattern, replacement FROM correction_rules")?;
-    let rows = statement.query_map([], |row| {
+    let mut statement =
+        conn.prepare("SELECT id, pattern, replacement FROM correction_rules WHERE preset_id=?")?;
+    let rows = statement.query_map([preset], |row| {
         Ok((
             row.get::<_, i64>(0)?,
             row.get::<_, String>(1)?,
