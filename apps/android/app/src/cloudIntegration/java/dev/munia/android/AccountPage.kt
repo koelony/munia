@@ -8,6 +8,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import kotlinx.coroutines.runBlocking
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Color
 import android.graphics.Typeface
@@ -19,6 +20,7 @@ import android.view.View
 import android.widget.*
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
+import java.text.NumberFormat
 import org.json.JSONObject
 
 internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
@@ -37,6 +39,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
     private var busy = false
     private var offline = false
     private var notice = ""
+    private var cloudUsage: Pair<String, String>? = null
     private val inputs = mutableMapOf<String, EditText>()
     private val drafts = mutableMapOf<String, String>()
 
@@ -48,7 +51,10 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         this.scroll = scroll
         this.pairing = pairing
         render()
-        if (!pairing && prefs.contains("token") && !busy) task("Refreshing…") { refresh() }
+        if (!pairing && prefs.contains("token") && !busy) {
+            task("Refreshing…") { refresh() }
+            refreshWordUsage()
+        }
     }
 
     fun detach() {
@@ -59,6 +65,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         showInactive = false
         renaming = false
         scroll = null
+        cloudUsage = null
         if (!busy) notice = ""
     }
 
@@ -326,6 +333,25 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             register(name)
         }
         refresh()
+        host.runOnUiThread { if (scroll != null && !pairing) refreshWordUsage() }
+    }
+
+    private fun refreshWordUsage() {
+        val token = prefs.getString("token", null) ?: return
+        val target = scroll ?: return
+        Thread {
+            val value = runCatching { service.rpc("UsageService/GetCurrent", expectedToken = token) }.getOrNull()
+            val caption = value?.let { weeklyUsageCaption(it) }
+            host.runOnUiThread {
+                if (host.isDestroyed || host.isFinishing || scroll !== target || pairing) return@runOnUiThread
+                if (prefs.getString("token", null) != token) {
+                    if (!prefs.contains("token")) render()
+                    return@runOnUiThread
+                }
+                cloudUsage = caption?.let { token to it }
+                if (inputs.isEmpty()) render()
+            }
+        }.start()
     }
 
     private fun devices(): List<JSONObject> {
@@ -370,6 +396,10 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         label(title, 19f, strong = true).apply { isAccessibilityHeading = true }
 
     private fun signedIn() {
+        cloudUsage?.takeIf { it.first == prefs.getString("token", null) }?.second?.let { value ->
+            section(getString(R.string.account_cloud_usage))
+            caption(value)
+        }
         val rows = devices()
         val id = PhoneIdentity.accountId(this)
         val own = rows.find { it.optString("endpoint") == id }
@@ -786,3 +816,18 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
 
 
 internal fun isCloudHostCandidate(role: String, revoked: Boolean): Boolean = role == "host" && !revoked
+
+/** Connect omits zero values and encodes uint64 fields as decimal strings. */
+internal fun Context.weeklyUsageCaption(usage: JSONObject): String? {
+    val used = usage.optString("weekUsed", "0").toULongOrNull() ?: return null
+    val format = NumberFormat.getIntegerInstance()
+    return when (usage.optString("plan")) {
+        "" -> null
+        "free" -> {
+            val limit = usage.optString("limit").toUIntOrNull()?.toULong() ?: return null
+            val remaining = limit - minOf(limit, used)
+            getString(R.string.account_words_left, format.format(remaining.toLong()))
+        }
+        else -> getString(R.string.account_words_used, format.format(used.toString().toBigInteger()))
+    }
+}
