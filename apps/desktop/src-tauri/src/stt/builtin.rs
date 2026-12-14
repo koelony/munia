@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
-use super::silence::{accept_transcript_given, log_decision, NoSpeechGuard};
+use super::silence::{accept_transcript_given, check_speech_gate, log_decision, NoSpeechGuard};
 use super::{SttConfig, SttProvider, TranscriptEvent};
 use crate::error::AppError;
 
@@ -483,13 +483,15 @@ impl SttProvider for BuiltinProvider {
         if let Some(probe) = &self.upload_probe {
             probe.note_audio(self.audio_buffer.len(), config.sample_rate);
         }
-        let activity = config.voice_activity(&self.audio_buffer);
-        if !activity.has_speech_with_profile(config.speech_profile) {
-            log_decision(
-                &self.config.provider_name,
-                &activity,
-                Some(NoSpeechGuard::VoiceCheck),
-            );
+        let (activity, blocked) = check_speech_gate(
+            &self.config.provider_name,
+            &self.audio_buffer,
+            config.sample_rate,
+            config.mvad_enabled,
+            config.speech_profile,
+        );
+        if let Some(guard) = blocked {
+            log_decision(&self.config.provider_name, &activity, Some(guard));
             self.audio_buffer.clear();
             return Ok(None);
         }

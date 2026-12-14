@@ -16,7 +16,7 @@ use base64::Engine as _;
 
 use crate::error::AppError;
 
-use super::silence::{accept_transcript, log_decision, NoSpeechGuard, VoiceActivity};
+use super::silence::{accept_transcript, check_speech_gate, log_decision};
 use super::transcript::normalize_transcript;
 use super::whisper_compat::WhisperCompatProvider;
 use super::{SttConfig, SttProvider, TranscriptEvent};
@@ -350,15 +350,17 @@ impl SttProvider for QwenCloudProvider {
         if let Some(probe) = &self.upload_probe {
             probe.note_audio(self.audio_buffer.len(), config.sample_rate);
         }
-        // The shared voice check (`stt/silence.rs`): a key click or a mic bump is not speech,
-        // so nothing is sent.
-        let activity = VoiceActivity::measure(&self.audio_buffer, config.sample_rate);
-        if !activity.has_speech() {
-            log_decision(
-                &self.config.provider_name,
-                &activity,
-                Some(NoSpeechGuard::VoiceCheck),
-            );
+        // The shared voice check + mVAD gate (`stt/silence.rs`): clicks, music, or singing
+        // are not speech, so nothing is sent.
+        let (activity, blocked) = check_speech_gate(
+            &self.config.provider_name,
+            &self.audio_buffer,
+            config.sample_rate,
+            config.mvad_enabled,
+            config.speech_profile,
+        );
+        if let Some(guard) = blocked {
+            log_decision(&self.config.provider_name, &activity, Some(guard));
             self.audio_buffer.clear();
             return Ok(None);
         }
@@ -485,6 +487,7 @@ mod tests {
     fn stt_config() -> SttConfig {
         SttConfig {
             api_key: "sk-test".to_string(),
+            mvad_enabled: false,
             ..SttConfig::default()
         }
     }

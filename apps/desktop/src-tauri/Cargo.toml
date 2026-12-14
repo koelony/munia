@@ -81,6 +81,10 @@ tauri-plugin-process = "2"
 # Plan `quick-speech-setup`: in-process whisper.cpp for the "Built-in (this Mac)" speech provider
 # (Unlicense). Builds whisper.cpp from source with cmake; logs go through `tracing`.
 whisper-rs = { version = "0.16", features = ["tracing_backend"] }
+# FireRedAed mVAD (Apache-2.0, 0.589M DFSMN) music/singing/noise pre-ASR speech gate.
+# Prebuilt static ONNX Runtime binaries for Windows, macOS, and Linux (`download-binaries`),
+# with `copy-dylibs` as fallback for dynamic targets.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "tracing", "download-binaries", "tls-native", "copy-dylibs", "api-31"] }
 sha2 = "0.10"
 fs4 = { version = "0.13", features = ["sync"] }
 zip = { version = "4", default-features = false, features = ["deflate-flate2"] }

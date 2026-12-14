@@ -723,6 +723,8 @@
     "dictation": "Dictée",
     "muteOutputHint": "Coupe la sortie audio du Mac, puis la rétablit",
     "muteOutputHintWindows": "Coupe la sortie audio du PC, puis la rétablit",
+    "mvadFilter": "Filtrer la musique et le bruit de fond",
+    "mvadFilterHint": "Utilise une détection vocale locale pour ignorer la musique, le chant et le bruit ambiant avant la transcription",
     "systemApp": "App",
     "systemInsights": "Statistiques",
     "clearInsights": "Effacer les données des statistiques",

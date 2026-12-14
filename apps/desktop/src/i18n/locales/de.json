@@ -723,6 +723,8 @@
     "dictation": "Diktat",
     "muteOutputHint": "Schaltet die Tonausgabe des Mac stumm und stellt sie danach wieder her",
     "muteOutputHintWindows": "Schaltet die Tonausgabe dieses PCs stumm und stellt sie danach wieder her",
+    "mvadFilter": "Musik und Hintergrundgeräusche filtern",
+    "mvadFilterHint": "Ignoriert Musik, Gesang und Raumgeräusche vor der Transkription mithilfe lokaler Spracherkennung",
     "systemApp": "App",
     "systemInsights": "Einblicke",
     "clearInsights": "Einblick-Daten löschen",

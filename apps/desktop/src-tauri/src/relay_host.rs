@@ -1180,6 +1180,7 @@ async fn bind_host(
         language: config.speech_language().map(str::to_owned),
         sample_rate: SAMPLE_RATE,
         speech_profile: SpeechProfile::Relay,
+        mvad_enabled: config.mvad_enabled,
         vocabulary: Vec::new(),
     };
     let speech_endpoint = match &speech_backend {
