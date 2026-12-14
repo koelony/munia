@@ -60,11 +60,18 @@
     "hk-mtr": "港鐵站名",
     "tech-terms": "科技詞彙"
   },
-  "cloudUsage": {
-    "recent": "過去 7 日用咗嘅字數",
-    "label": "雲端用量",
-    "wordsLeft": "今個星期剩餘字數",
-    "unlimited": "Lite 無限用量"
+  "membership": {
+    "since": "{{date}} 加入",
+    "left": "字未用，今個星期有 {{limit}} 字",
+    "used": "今個星期剩餘雲端字數",
+    "resets": "{{date}} 重設",
+    "bonus": "額外 {{words}} 字",
+    "bonusExpiry": "額外 {{words}} 字，最早 {{date}}到期",
+    "recent": "字，過去 7 日嘅雲端用量",
+    "renews": "Lite 會喺 {{date}} 續期",
+    "ends": "Lite 會喺 {{date}} 到期",
+    "manage": "管理方案",
+    "openFailed": "開唔到瀏覽器，請再試。"
   },
   "deviceRows": {
     "hostNeedsUpdate": "更新主機上嘅 Munia 先可以用呢個模型。",
