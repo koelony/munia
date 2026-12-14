@@ -9,7 +9,8 @@ import java.util.concurrent.Executors
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class DictionaryState(val book: DictionaryBook = DictionaryBook())
+/** Keep the opaque checkpoint even if the next local edit comes from a build with Cloud off. */
+internal data class DictionaryState(val book: DictionaryBook = DictionaryBook(), val checkpoint: String? = null)
 
 /** A single atomic replacement. Don't overwrite an unknown version or a damaged file. */
 internal class DictionaryFile(directory: File) {
@@ -18,12 +19,14 @@ internal class DictionaryFile(directory: File) {
     fun read(): DictionaryState {
         if (!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) return DictionaryState()
         val data = JSONObject(file.readFully().decodeToString(throwOnInvalidSequence = true))
-        return when (data.getInt("version")) {
-            1 -> {
+        return when (val version = data.getInt("version")) {
+            1, 2 -> {
                 val rows = data.getJSONArray("items")
-                DictionaryState(DictionaryBook(List(rows.length()) {
+                val book = DictionaryBook(List(rows.length()) {
                     DictionaryEntry.decode(rows.getJSONObject(it))
-                }).checked())
+                }).checked()
+                val checkpoint = if (version == 1) null else data.optString("checkpoint").ifEmpty { null }
+                DictionaryState(book, checkpoint)
             }
             else -> error("Unsupported dictionary version")
         }
@@ -32,7 +35,7 @@ internal class DictionaryFile(directory: File) {
     fun write(state: DictionaryState) {
         val rows = JSONArray()
         state.book.items.forEach { rows.put(it.encode()) }
-        val data = JSONObject().put("version", 1).put("items", rows)
+        val data = JSONObject().put("version", 2).put("items", rows).put("checkpoint", state.checkpoint)
         val stream = file.startWrite()
         try {
             stream.write(data.toString().toByteArray())
@@ -86,6 +89,20 @@ internal class DictionaryStore(private val app: Context) {
         return { observers.remove(observer) }
     }
 
+    var onLocalEdit: (() -> Unit)? = null
+
+    /** Only a background account worker waits for this transaction. No network work on the disk queue. */
+    fun reconcile(transform: (DictionaryState) -> DictionaryState) {
+        io.submit {
+            val old = checkNotNull(state)
+            val next = transform(old)
+            if (next != old) {
+                file.write(next)
+                if (next.book == old.book) state = next else publish(next)
+            }
+        }.get()
+    }
+
     fun edit(transform: (DictionaryBook) -> DictionaryBook, done: (String?) -> Unit) = io.execute {
         val error = try {
             val old = checkNotNull(state)
@@ -98,7 +115,10 @@ internal class DictionaryStore(private val app: Context) {
         } catch (_: Exception) {
             "Couldn’t save the dictionary. Check your storage and try again."
         }
-        main.post { done(error) }
+        main.post {
+            if (error == null) onLocalEdit?.invoke()
+            done(error)
+        }
     }
 }
 
