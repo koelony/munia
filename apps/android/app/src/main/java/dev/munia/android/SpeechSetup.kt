@@ -20,18 +20,26 @@ internal class SpeechSetup(private val context: Context) {
             prefs.getString("relay", null)?.let { runCatching { RelayDevice.parse(it) }.getOrNull() }
         } else null
 
+    // Keep a saved direct pairing available, but never switch to it on a hosted sign-out.
+    var requireHostChoice: Boolean
+        get() = prefs.getBoolean("require-host-choice", false)
+        set(value) { prefs.edit().putBoolean("require-host-choice", value).apply() }
+
     var relay: RelayDevice?
-        get() = selectedAccountRelay(context) ?: localRelay
+        get() = selectedAccountHost(context) ?: if (requireHostChoice) null else localRelay
         set(value) {
             if (!BuildConfig.CLOUD_INTEGRATION) return
             prefs.edit().putString("relay", value?.toJson()).remove("relay_check").apply()
-            if (value != null) accountPreferences(context).edit().putBoolean("use-account-host", false).apply()
+            if (value != null) {
+                requireHostChoice = false
+                accountPreferences(context).edit().putBoolean("use-account-host", false).apply()
+            }
         }
 
     /** The outcome of the last connection test with the saved device, or null before one. */
     var relayCheck: RelayCheck?
         get() {
-            val host = selectedAccountRelay(context)?.hostEndpointId
+            val host = selectedAccountHost(context)?.hostEndpointId
             val saved = if (host == null) {
                 prefs.getString("relay_check", null)
             } else if (prefs.getString("account_check_host", null) == host) {
@@ -44,7 +52,7 @@ internal class SpeechSetup(private val context: Context) {
         }
         set(value) {
             val saved = value?.let { it.failure?.kind ?: "ok:${it.path}" }
-            val host = selectedAccountRelay(context)?.hostEndpointId
+            val host = selectedAccountHost(context)?.hostEndpointId
             val edit = prefs.edit()
             if (host == null) edit.putString("relay_check", saved)
             else edit.putString("account_check_host", host).putString("account_check", saved)
