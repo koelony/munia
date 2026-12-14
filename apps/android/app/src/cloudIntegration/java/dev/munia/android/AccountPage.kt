@@ -14,7 +14,12 @@ import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.Typeface
 import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.format.DateFormat
 import android.text.format.DateUtils
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.TypefaceSpan
 import android.util.Base64
 import android.view.Gravity
 import android.view.View
@@ -22,6 +27,10 @@ import android.widget.*
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
 import java.text.NumberFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import org.json.JSONObject
 
 internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
@@ -40,7 +49,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
     private var busy = false
     private var offline = false
     private var notice = ""
-    private var cloudUsage: Pair<String, String>? = null
+    private var cloudUsage: Pair<String, JSONObject>? = null
     private val inputs = mutableMapOf<String, EditText>()
     private val drafts = mutableMapOf<String, String>()
 
@@ -338,14 +347,17 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         val target = scroll ?: return
         Thread {
             val value = runCatching { service.rpc("UsageService/GetCurrent", expectedToken = token) }.getOrNull()
-            val caption = value?.let { weeklyUsageCaption(it) }
+            val plan = AccountPlan.read(prefs)
+            if (plan == null || plan.needsRefresh(value?.optString("plan") ?: plan.name, Instant.now())) {
+                if (prefs.getString("token", null) == token) runCatching { service.refreshProfile() }
+            }
             host.runOnUiThread {
                 if (host.isDestroyed || host.isFinishing || scroll !== target || pairing) return@runOnUiThread
                 if (prefs.getString("token", null) != token) {
                     if (!prefs.contains("token")) render()
                     return@runOnUiThread
                 }
-                cloudUsage = caption?.let { token to it }
+                cloudUsage = value?.let { token to it }
                 if (inputs.isEmpty()) render()
             }
         }.start()
@@ -408,11 +420,72 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         })
     }
 
-    private fun signedIn() {
-        cloudUsage?.takeIf { it.first == prefs.getString("token", null) }?.second?.let { value ->
-            section(getString(R.string.account_cloud_usage))
-            caption(value)
+    private fun day(value: Instant, pattern: String = "yMMMd", zone: ZoneId = ZoneId.systemDefault()): String {
+        val locale = resources.configuration.locales[0]
+        return DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, pattern), locale)
+            .format(value.atZone(zone))
+    }
+
+    private fun membership() {
+        val usage = cloudUsage?.takeIf { it.first == prefs.getString("token", null) }?.second
+        val profile = AccountPlan.read(prefs)
+        val plan = usage?.optString("plan")?.takeIf(String::isNotBlank) ?: profile?.name
+        if (plan != "free" && plan != "lite") return
+        val since = profile?.joinedAt?.let { day(it, "yMMM", ZoneOffset.UTC) }
+        body.gap(13)
+        body.addView(
+            MembershipCard(this, plan == "lite", accountLabel(prefs),
+                since?.let { getString(R.string.membership_since, it) }.orEmpty()),
+            LinearLayout.LayoutParams(-1, -2).apply { gravity = Gravity.CENTER_HORIZONTAL },
+        )
+        if (plan == "lite") {
+            val end = profile?.periodEnd?.takeIf { profile.lite && it.isAfter(Instant.now()) }
+            val recent = usage?.let { weeklyUsageCaption(it) }
+            if (recent == null && end == null) return
+            section(gap = 16)
+            if (recent != null) page.addView(label(recent, 16f, strong = true))
+            if (end != null) {
+                if (recent != null) page.gap(6)
+                caption(getString(if (profile.ending) R.string.membership_ends else R.string.membership_renews, day(end)))
+            }
+            return
         }
+        if (usage?.optString("plan") != "free") return
+        val words = freeWords(usage) ?: return
+        val (left, limit) = words
+        val number = NumberFormat.getIntegerInstance(resources.configuration.locales[0])
+        section(gap = 16)
+        val count = number.format(left)
+        page.addView(label("", 15f, brand.soft).apply {
+            contentDescription = weeklyUsageCaption(usage)
+            text = SpannableStringBuilder(count)
+                .append(" ")
+                .append(getString(R.string.membership_words_left, number.format(limit)))
+                .apply {
+                    setSpan(TypefaceSpan(resources.getFont(R.font.goround_bold)), 0, count.length, 0)
+                    setSpan(RelativeSizeSpan(2f), 0, count.length, 0)
+                    setSpan(ForegroundColorSpan(brand.ink), 0, count.length, 0)
+                }
+        })
+        page.gap(8)
+        if (limit > 0) page.addView(row().apply {
+            background = rounded(brand.line, 3)
+            addView(
+                View(context).apply { background = rounded(brand.slate, 3) },
+                LinearLayout.LayoutParams(0, -1, left.toFloat()),
+            )
+            addView(View(context), LinearLayout.LayoutParams(0, -1, (limit - left).toFloat()))
+            inaccessibleDecoration()
+        }, LinearLayout.LayoutParams(-1, dp(6)))
+        val reset = runCatching { Instant.parse(usage.optString("resetsAt")) }.getOrNull()
+        if (reset != null) {
+            page.gap(9)
+            caption(getString(R.string.membership_resets, day(reset, zone = ZoneId.of("Asia/Hong_Kong"))))
+        }
+    }
+
+    private fun signedIn() {
+        membership()
         val rows = devices()
         val id = PhoneIdentity.accountId(this)
         val own = rows.find { it.optString("endpoint") == id }
@@ -878,17 +951,31 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
 
 internal fun isCloudHostCandidate(role: String, revoked: Boolean): Boolean = role == "host" && !revoked
 
+internal data class FreeWords(val left: Long, val limit: Long)
+
 /** Connect omits zero values and encodes uint64 fields as decimal strings. */
-internal fun Context.weeklyUsageCaption(usage: JSONObject): String? {
+internal fun freeWords(usage: JSONObject): FreeWords? {
     val used = usage.optString("weekUsed", "0").toULongOrNull() ?: return null
-    val format = NumberFormat.getIntegerInstance()
+    val limit = usage.optString("limit").toUIntOrNull()?.toULong() ?: return null
+    return FreeWords((limit - minOf(limit, used)).toLong(), limit.toLong())
+}
+
+internal fun Context.weeklyUsageCaption(usage: JSONObject): String? {
+    val format = NumberFormat.getIntegerInstance(resources.configuration.locales[0])
     return when (usage.optString("plan")) {
         "" -> null
         "free" -> {
-            val limit = usage.optString("limit").toUIntOrNull()?.toULong() ?: return null
-            val remaining = limit - minOf(limit, used)
-            getString(R.string.account_words_left, format.format(remaining.toLong()))
+            val words = freeWords(usage) ?: return null
+            getString(R.string.account_words_left, format.format(words.left))
         }
-        else -> getString(R.string.account_words_used, format.format(used.toString().toBigInteger()))
+        "lite" -> {
+            // weekUsed only measures the weekly allowance. A missing recentWords is not a zero.
+            val recent = usage.optString("recentWords").toULongOrNull() ?: return null
+            getString(R.string.membership_recent_words, format.format(recent.toString().toBigInteger()))
+        }
+        else -> {
+            val used = usage.optString("weekUsed", "0").toULongOrNull() ?: return null
+            getString(R.string.account_words_used, format.format(used.toString().toBigInteger()))
+        }
     }
 }
