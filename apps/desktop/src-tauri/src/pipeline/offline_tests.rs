@@ -40,7 +40,13 @@ async fn recorded_audio_reaches_the_translation_engine_with_the_configured_targe
         },
         Some(client.clone()),
     );
-    speech.connect(&SttConfig::default()).await.unwrap();
+    speech
+        .connect(&SttConfig {
+            mvad_enabled: false,
+            ..SttConfig::default()
+        })
+        .await
+        .unwrap();
     let mut pcm = vec![0; 16_000];
     pcm.extend(pcm_tone(0.3, 1.0, 16_000));
     pcm.extend(vec![0; 16_000]);

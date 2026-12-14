@@ -556,6 +556,8 @@
     "dictation": "音声入力",
     "muteOutputHint": "Mac の音声出力を消音し、後で元に戻します",
     "muteOutputHintWindows": "PC の音声出力を消音し、後で元に戻します",
+    "mvadFilter": "音楽や環境ノイズを除外",
+    "mvadFilterHint": "文字起こしの前に端末内の音声検出で音楽・歌唱・環境ノイズを無視します",
     "systemApp": "アプリ",
     "systemInsights": "インサイト",
     "clearInsights": "インサイトのデータを消去",

@@ -20,7 +20,7 @@ use crate::llm::builtin::{self, Endpoint, ServerError};
 use crate::storage::{AppConfig, SpeechPreset};
 
 use super::models::{self, AsrModel};
-use super::silence::{log_decision, NoSpeechGuard, VoiceActivity};
+use super::silence::{check_speech_gate, log_decision};
 use super::whisper_compat::{WhisperCompatConfig, WhisperCompatProvider};
 use super::{SttConfig, SttProvider, TranscriptEvent};
 
@@ -194,17 +194,18 @@ impl SttProvider for LlamaAsrProvider {
         if audio.is_empty() {
             return Ok(None);
         }
-        // The voice check before the server is involved, so a click never starts it.
-        let activity = VoiceActivity::measure(&audio, config.sample_rate);
-        if !activity.has_speech() {
+        // The voice check + mVAD gate before the server is involved, so clicks/music never start it.
+        let (activity, blocked) = check_speech_gate(
+            &self.config.provider_name,
+            &audio,
+            config.sample_rate,
+            config.mvad_enabled,
+        );
+        if let Some(guard) = blocked {
             if let Some(probe) = &self.upload_probe {
                 probe.note_audio(audio.len(), config.sample_rate);
             }
-            log_decision(
-                &self.config.provider_name,
-                &activity,
-                Some(NoSpeechGuard::VoiceCheck),
-            );
+            log_decision(&self.config.provider_name, &activity, Some(guard));
             return Ok(None);
         }
 
