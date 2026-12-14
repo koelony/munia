@@ -40,6 +40,7 @@
     "tech-terms": "技術用語"
   },
   "cloudUsage": {
+    "recent": "過去7日間の単語数",
     "label": "クラウドの使用量",
     "wordsLeft": "今週の残り単語数",
     "unlimited": "Lite なら無制限"

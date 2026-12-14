@@ -40,6 +40,7 @@
     "tech-terms": "科技术语"
   },
   "cloudUsage": {
+    "recent": "过去 7 天的字数",
     "label": "云端用量",
     "wordsLeft": "本周剩余字数",
     "unlimited": "Lite 不限用量"

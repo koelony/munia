@@ -40,6 +40,7 @@
     "tech-terms": "科技詞彙"
   },
   "cloudUsage": {
+    "recent": "過去 7 日用咗嘅字數",
     "label": "雲端用量",
     "wordsLeft": "今個星期剩餘字數",
     "unlimited": "Lite 無限用量"

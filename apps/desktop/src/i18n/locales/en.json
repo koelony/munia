@@ -40,6 +40,7 @@
     "tech-terms": "Technology terms"
   },
   "cloudUsage": {
+    "recent": "Words in the last 7 days",
     "label": "Cloud usage",
     "wordsLeft": "Words left this week",
     "unlimited": "Unlimited with Lite"

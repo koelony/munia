@@ -40,6 +40,7 @@
     "tech-terms": "Technikbegriffe"
   },
   "cloudUsage": {
+    "recent": "Wörter in den letzten 7 Tagen",
     "label": "Cloud-Nutzung",
     "wordsLeft": "Verbleibende Wörter diese Woche",
     "unlimited": "Unbegrenzt mit Lite"
