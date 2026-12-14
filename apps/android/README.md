@@ -22,7 +22,7 @@ Standard debug and all release builds default to OFF. The isolated development c
 defaults to ON. Pass `-PcloudIntegration=false` to verify the OFF state with the same isolated
 package. Release builds always exclude Cloud integration.
 
-OFF builds show Home, Appearance settings and About. Android voice input uses Relay, so the
+OFF builds show Home, Dictionary and Appearance settings, and About. Android voice input uses Relay, so the
 voice onboarding, Devices settings, Account, keyboard and floating bubble are unavailable in
 this build. Gradle omits the account client, Relay JNI library, network access and related Android
 components and permissions. The normal network-state permission remains for shared code.
@@ -149,6 +149,23 @@ recording. The file is deleted after each take, on cancel, when the surface
 closes during capture, and on the next launch after a crash.
 Password and non-text fields offer the input-method control without recording.
 Dictate and Translate ask you to pair a device if one hasn’t been set up.
+
+## Dictionary
+
+Open **Settings → Dictionary** to add words, pronunciations and corrections. Tap an entry
+to edit or delete it. Undo restores the last deletion on this page. Personal stays on.
+New presets can be switched off. Bundled presets start off and are read-only. Expand one
+and choose **Make a copy** to create an editable preset. Search includes inactive sets.
+
+The Gradle build copies the [shared catalogue and credits](../../presets/dictionaries/README.md)
+into the app. Editing works offline. Munia atomically replaces a versioned JSON file in
+Android’s private `noBackupFilesDir`, outside cloud backup and device transfer. An unknown
+format or unreadable file is left alone.
+
+A recording takes one snapshot. Only hosts that advertise dictionary support receive it,
+only for Polish and Translate. Personal comes first, followed by enabled presets in screen
+order. The request is limited to 200 words, 100 corrections and 8 KiB of UTF-8 JSON.
+Pronunciations stay out of these requests. Audio requests are unchanged.
 
 ## Pair a device
 

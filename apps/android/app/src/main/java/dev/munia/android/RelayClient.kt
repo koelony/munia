@@ -82,7 +82,7 @@ internal object RelayClient {
 
     fun translate(context: Context, device: RelayDevice, text: String, target: TranslationLanguage,
         route: DictationRoute? = null, onEvent: (RelayEvent) -> Unit) {
-        val bytes = translationPayload(text, target)
+        val bytes = translationPayload(text, target, route?.dictionary)
         if (bytes.size > RELAY_MAX_REQUEST_BYTES) return post(onEvent, RelayEvent.Failed(RelayFailure.TOO_LARGE))
         run(context, device, null, payload = bytes, route = route, onEvent = onEvent)
     }

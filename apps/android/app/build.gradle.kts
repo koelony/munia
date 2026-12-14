@@ -10,6 +10,29 @@ plugins {
     id("org.jetbrains.kotlin.android") version "2.1.20"
 }
 
+abstract class BundleDictionaries : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val catalogue: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val destination: DirectoryProperty
+
+    @TaskAction
+    fun bundle() {
+        val target = destination.dir("dictionaries").get().asFile
+        target.mkdirs()
+        for (name in listOf("hk-places.json", "hk-mtr.json", "tech-terms.json", "README.md")) {
+            catalogue.file(name).get().asFile.copyTo(target.resolve(name), overwrite = true)
+        }
+    }
+}
+
+val bundleDictionaries = tasks.register<BundleDictionaries>("bundleDictionaries") {
+    catalogue.set(rootProject.layout.projectDirectory.dir("../../presets/dictionaries"))
+    destination.set(layout.buildDirectory.dir("generated/assets/dictionaries"))
+}
+
 abstract class BundleKoelRelayCa : DefaultTask() {
     @get:InputFile
     @get:Optional
@@ -73,6 +96,7 @@ val diagnosticsLog = providers.gradleProperty("diagnosticsLog").orNull == "true"
 
 androidComponents {
     onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(bundleDictionaries, BundleDictionaries::destination)
         val expectsCloud = variant.buildType == "debug" && cloudIntegration
         if (expectsCloud) {
             variant.sources.manifests.addStaticManifestFile("src/cloudIntegration/AndroidManifest.xml")

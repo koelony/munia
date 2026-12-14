@@ -16,6 +16,10 @@ class ScreenRestoreTest {
         }
     }
 
+    @Test fun dictionaryIsAvailableWithoutCloud() {
+        assertEquals("DICTIONARY", MainActivity.restoreScreen("DICTIONARY", cloudIntegration = false).name)
+    }
+
     @Test fun currentScreensRestoreByName() {
         for (screen in MainActivity.Screen.entries) {
             assertEquals(screen, MainActivity.restoreScreen(screen.name, cloudIntegration = true))

@@ -21,7 +21,7 @@ internal class DictationSections(
     private val started: () -> Unit,
     private val stopped: () -> Unit,
     private val deliver: (DictationSection, DictationResult) -> Unit,
-    private val prepare: (String) -> PolishRequest? = ::polishPayload,
+    private val prepare: (String) -> PolishRequest? = { polishPayload(it) },
 ) {
     private val pending = ArrayDeque<DictationSection>()
     private var activeSection: DictationSection? = null
@@ -127,7 +127,7 @@ internal class DictationSections(
 internal fun DictationSections(
     context: Context,
     device: RelayDevice,
-    origin: HealthTarget,
+    route: DictationRoute,
     sameRoute: () -> Boolean,
     started: () -> Unit,
     stopped: () -> Unit,
@@ -141,7 +141,8 @@ internal fun DictationSections(
         cancel
     }, { request, attempt, result ->
         RelayClient.polish(context, device, request.payload, attempt, result)
-    }, { RelayHealth.report(origin, null, ServiceHealthKind.POLISH) }, started, stopped, deliver)
+    }, { RelayHealth.report(route.origin, null, ServiceHealthKind.POLISH) }, started, stopped, deliver,
+        prepare = { polishPayload(it, route.dictionary) })
 }
 
 internal fun rawDictationNotice(context: Context, reason: RawDictationReason, inserted: Boolean): String {
