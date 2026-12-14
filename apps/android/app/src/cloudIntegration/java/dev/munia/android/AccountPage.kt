@@ -10,6 +10,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.Typeface
 import android.text.InputType
@@ -188,7 +189,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                 addView(brandCard(art = CardArt.SPRIG).apply {
                     gravity = Gravity.CENTER_HORIZONTAL
                     addView(label(
-                        "Connect your devices from anywhere",
+                        "Use Koel Cloud or connect your devices",
                         16f,
                         brand.soft,
                     ).apply {
@@ -208,14 +209,9 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             }
             body.addView(
                 control("Sign out", Color.TRANSPARENT, brand.ink) {
+                    if (busy) return@control
                     (host.application as MuniaApp).dictionaryAccount.signedOut()
-                    task("Signing out…") {
-                        try {
-                            service.rpc("AuthService/SignOut")
-                        } finally {
-                            service.clearSession()
-                        }
-                    }
+                    task("Signing out…", work = service.beginSignOut())
                 }.apply { setPaddingRelative(0, paddingTop, paddingEnd, paddingBottom) },
                 LinearLayout.LayoutParams(-2, -2),
             )
@@ -395,6 +391,22 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
 
     private fun deviceSectionHeading(title: String) =
         label(title, 19f, strong = true).apply { isAccessibilityHeading = true }
+
+    private fun watchPreferences(view: View, matches: (String?) -> Boolean, update: () -> Unit) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (matches(key)) view.post { if (view.isAttachedToWindow) update() }
+        }
+        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                prefs.registerOnSharedPreferenceChangeListener(listener)
+                update()
+            }
+
+            override fun onViewDetachedFromWindow(v: View) {
+                prefs.unregisterOnSharedPreferenceChangeListener(listener)
+            }
+        })
+    }
 
     private fun signedIn() {
         cloudUsage?.takeIf { it.first == prefs.getString("token", null) }?.second?.let { value ->
@@ -620,12 +632,12 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             }
         }.apply { orientation = LinearLayout.VERTICAL }
         container.addView(panel)
-        val prompt = label("Choose a device as service host", 14f, brand.soft)
+        val prompt = label(getString(R.string.cloud_choose_host), 14f, brand.soft)
         panel.addView(prompt)
         panel.gap(4)
         val hosts = column()
         panel.addView(hosts)
-        val status = label("Checking for available devices…", 14f, brand.soft)
+        val status = label(getString(R.string.cloud_checking_hosts), 14f, brand.soft)
         panel.addView(status)
         val error = label("", 14f, brand.redText).apply {
             visibility = View.GONE
@@ -637,24 +649,29 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         var problem: String? = null
         var failedEndpoint: String? = null
         var latestRows = emptyList<JSONObject>()
+        var directoryAvailable: Boolean? = null
 
         fun showRows(rows: List<JSONObject>) {
             latestRows = rows
             hosts.removeAllViews()
-            val selected = selectedAccountRelay(this)
-            val candidates = rows.filter {
+            val selected = selectedAccountHost(this)
+            val signedIn = prefs.contains("token")
+            val candidates = if (prefs.getBoolean("registered", false)) rows.filter {
                 isCloudHostCandidate(it.optString("role"), it.optBoolean("revoked"))
-            }
+            } else emptyList()
+            val hostedReady = selected?.isHosted == true && signedIn
             val admittedEndpoint = prefs.getString("admitted-host", null)
             val selectedIsReady = connectingEndpoint == null && candidates.any {
                 val endpoint = it.optString("endpoint")
                 endpoint == selected?.hostEndpointId && endpoint == admittedEndpoint && endpoint != failedEndpoint
             }
-            onHostReadinessChanged(selectedIsReady)
-            onServiceAvailabilityChanged(true)
-            prompt.visibility = if (candidates.isEmpty()) View.GONE else View.VISIBLE
-            status.setText(R.string.cloud_no_host_available)
-            status.visibility = if (candidates.isEmpty()) View.VISIBLE else View.GONE
+            onHostReadinessChanged(hostedReady || selectedIsReady)
+            directoryAvailable?.let(onServiceAvailabilityChanged)
+            prompt.visibility = if (signedIn) View.VISIBLE else View.GONE
+            val registered = prefs.getBoolean("registered", false)
+            status.setText(if (directoryAvailable == null) R.string.cloud_checking_hosts else R.string.cloud_no_host_available)
+            status.visibility = if (signedIn && registered && candidates.isEmpty() && directoryAvailable != false)
+                View.VISIBLE else View.GONE
             error.text = problem.orEmpty()
             error.visibility = if (problem == null) View.GONE else View.VISIBLE
             fun select(endpoint: String, name: String) {
@@ -714,8 +731,48 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                     }
                 }
             }
+            if (signedIn) {
+                fun chooseHosted() {
+                    val token = prefs.getString("token", null) ?: return
+                    connectingEndpoint = HOSTED_HOST_ID
+                    problem = null
+                    showRows(latestRows)
+                    worker.execute {
+                        val result = runCatching { checkHostedHost(this, token) }
+                        panel.post {
+                            if (!panel.isAttachedToWindow) return@post
+                            connectingEndpoint = null
+                            problem = result.exceptionOrNull()?.let { error ->
+                                val failure = RelayFailure.of(error).takeIf { it.isHostedFailure }
+                                    ?: RelayFailure.HOSTED_UNAVAILABLE
+                                val day = (error as? RelayException)?.quotaResetDay
+                                val advice = day?.let(failure::quotaAdvice) ?: failure.advice(hostedHost.locator)
+                                "${failure.title()}. $advice"
+                            }
+                            val selectedNow = result.isSuccess && service.selectHostedHost(token)
+                            showRows(latestRows)
+                            if (selectedNow) onSelected()
+                        }
+                    }
+                }
+                hosts.addView(deviceRow(hostedHost.title,
+                    label(getString(R.string.cloud_processing_notice), 13f, brand.soft).apply {
+                        if (hostedReady) {
+                            text = getString(R.string.cloud_in_use, text)
+                            setTextColor(brand.success)
+                        }
+                        if (connectingEndpoint == HOSTED_HOST_ID) {
+                            append(" " + getString(R.string.cloud_connecting))
+                            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                        }
+                    },
+                    icon = R.drawable.ic_cloud,
+                    inUse = hostedReady,
+                    onClick = if (connectingEndpoint != null || hostedReady) null else ::chooseHosted))
+            }
+
             candidates.forEachIndexed { index, device ->
-                if (index > 0) hosts.deviceRowDivider()
+                if (index > 0 || signedIn) hosts.deviceRowDivider()
                 val endpoint = device.getString("endpoint")
                 val name = device.getString("name")
                 val chosen = endpoint != failedEndpoint && endpoint == selected?.hostEndpointId &&
@@ -741,12 +798,15 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                 return
             }
             if (wasVisible || worker.isShutdown || !prefs.contains("token")) return
+            showRows(latestRows)
+            if (!prefs.getBoolean("registered", false)) return
             wasVisible = true
             worker.execute {
                 val result = runCatching { refresh(); devices() }
                 panel.post {
                     if (!panel.isAttachedToWindow || panel.windowVisibility != View.VISIBLE) return@post
                     result.onSuccess { rows ->
+                        directoryAvailable = true
                         showRows(rows)
                         selectedAccountRelay(this)?.let { selected ->
                             RelayClient.checkBackground(this, selected) { event ->
@@ -764,20 +824,20 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                             }
                         }
                     }.onFailure {
-                        prompt.visibility = View.GONE
-                        status.visibility = View.GONE
-                        hosts.removeAllViews()
-                        error.text = when {
+                        directoryAvailable = false
+                        problem = when {
                             prefs.getBoolean("expired", false) -> "Sign in again"
                             it is AccountRateLimited -> "Koel Cloud is busy"
                             else -> "Koel Cloud is offline"
                         }
-                        error.visibility = View.VISIBLE
-                        onHostReadinessChanged(false)
-                        onServiceAvailabilityChanged(false)
+                        showRows(emptyList())
                     }
                 }
             }
+        }
+        watchPreferences(panel, { it == null || it == "token" || it == "registered" }) {
+            showRows(latestRows)
+            openList()
         }
         panel.visibilityChanged = ::openList
         panel.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -802,7 +862,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                 .map { rows!!.getJSONObject(it) }
                 .find { it.optString("endpoint") == endpoint }
         val phoneRevoked = own?.optBoolean("revoked") == true
-        val hostUnavailable = selected != null && (0 until (rows?.length() ?: 0)).none {
+        val hostUnavailable = selected != null && selected != HOSTED_HOST_ID && (0 until (rows?.length() ?: 0)).none {
             val row = rows!!.getJSONObject(it)
             row.optString("endpoint") == selected && !row.optBoolean("revoked")
         }

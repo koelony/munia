@@ -149,7 +149,8 @@ internal class ConnectionChecks(
     }
 
     private fun schedule(immediately: Boolean = false) {
-        if ((!visible && !retryRequested) || busy || target.device == null || target.problem != null) return
+        if ((!visible && !retryRequested) || busy || target.device == null ||
+            target.device?.isHosted == true || target.problem != null) return
         if (cancelProbe != null || cancelTimer != null) return
         val delay = if (result == null || immediately) 0 else (checkedAt + period() - now()).coerceAtLeast(0)
         cancelTimer = later(delay) {
@@ -208,7 +209,7 @@ internal object RelayHealth {
     }, { target, budget, connect, done -> RelayProbe.start(checkNotNull(app), target, budget, connect, done) }, CloudInput::nextOfflineCheck, ::publish)
 
     private val preferences = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == null || key in setOf("relay", "token", "expired", "selected-host", "selected-host-name", "use-account-host")) {
+        if (key == null || key in setOf("relay", "token", "expired", "require-host-choice", "selected-host", "selected-host-name", "use-account-host")) {
             selection = null
             revision++
             refresh()
@@ -322,7 +323,7 @@ internal object RelayHealth {
     }
 
     fun origin(context: Context, device: RelayDevice): HealthTarget {
-        val session = accountPreferences(context).getString("token", null).takeIf { device.locator.startsWith("https://") }
+        val session = accountPreferences(context).getString("token", null).takeIf { device.isHosted || device.locator.startsWith("https://") }
         return HealthTarget(device, session)
     }
 
@@ -361,9 +362,12 @@ internal object RelayHealth {
     }
 
     private fun target(context: Context, noNetwork: Boolean): HealthTarget {
-        val device = SpeechSetup(context).relay
+        val setup = SpeechSetup(context)
+        val device = setup.relay
         val account = accountPreferences(context)
         val problem = when {
+            device == null && BuildConfig.CLOUD_INTEGRATION && setup.requireHostChoice ->
+                "Choose where Munia runs"
             device == null && BuildConfig.CLOUD_INTEGRATION && account.getBoolean("expired", false) -> "Sign in again"
             device == null && BuildConfig.CLOUD_INTEGRATION && !account.contains("token") -> "Sign in or pair a device"
             device == null -> "Choose a service host"
@@ -377,6 +381,7 @@ internal object RelayHealth {
         val state = when {
             target.device == null -> "no_host"
             target.problem != null || health?.failure != null -> "offline"
+            target.device?.isHosted == true -> "ready"
             health == null -> "connecting"
             health.speech == ServiceHealth.DOWN -> "speech_down"
             health.polish == ServiceHealth.DOWN -> "polish_down"
@@ -402,6 +407,7 @@ internal fun healthNotice(
         device == null -> target.problem?.let { HealthNotice(it, "Open device settings to choose how to connect.", true) }
         target.problem != null -> HealthNotice("Can't reach ${device.title}",
             "Connect to Wi-Fi or another network and try again.", error = false, retry = true)
+        device.isHosted -> null
         nextCheck != null -> {
             val minutes = ((nextCheck - now).coerceAtLeast(1) + 59_999) / 60_000
             HealthNotice("Host device offline", "Next check in $minutes min.", error = false, retry = true)

@@ -28,3 +28,15 @@ internal fun accountDirectLocators(context: Context, host: String): String? = nu
 
 @Suppress("UNUSED_PARAMETER")
 internal fun rememberAccountLocators(context: Context, device: RelayDevice) = Unit
+
+internal val RelayDevice.isHosted: Boolean get() = false
+internal fun RelayDevice.newDictationReceipts(): DictationReceipts? = null
+
+@Suppress("UNUSED_PARAMETER")
+internal fun hostedTransport(
+    context: Context, origin: HealthTarget, receipts: DictationReceipts? = null, continuation: String? = null,
+    dictionary: String? = null,
+): HostTransport =
+    error("Hosted inference is available in Koel Cloud development builds")
+
+internal fun selectedAccountHost(context: Context): RelayDevice? = selectedAccountRelay(context)

@@ -102,8 +102,8 @@ internal class OnboardingView(
             state.microphoneDenied -> "Turn on the microphone" to "Munia needs microphone permission to record your voice."
             else -> "Allow microphone access" to "Munia needs to hear you when you dictate or translate."
         }
-        OnboardingStep.CLOUD -> "Connect a device" to "Choose where Munia processes your voice."
-        OnboardingStep.HOST -> "Choose a device" to "Select a device that’s running Munia Relay."
+        OnboardingStep.CLOUD -> "Set up voice input" to "Choose where Munia processes your voice."
+        OnboardingStep.HOST -> "Choose where Munia runs" to "Use Koel Cloud or a computer running Munia Relay."
         OnboardingStep.DIRECT -> "Pair directly" to "Use a QR code to connect without signing in."
         OnboardingStep.INPUT -> "How do you want to talk to Munia?" to if (state.bubbleAvailable)
             "Choose one or both. You can change this in Settings." else "Turn on Munia Keyboard to use voice in text fields."
@@ -160,14 +160,14 @@ internal class OnboardingView(
             }
             OnboardingStep.CLOUD -> if (state.alreadyConnected) {
                 addView(ui.brandCard(if (state.cloudHost != null) "Koel Cloud" else "Paired directly").apply {
-                    state.cloudHost?.let { addView(ui.label(it, 15f, colors.soft)) }
+                    state.cloudHost?.takeUnless { it == "Koel Cloud" }?.let { addView(ui.label(it, 15f, colors.soft)) }
                 })
             } else addView(ui.brandCard().apply {
                 addView(ui.displayLabel("Koel Cloud", 24f).apply { isAccessibilityHeading = true })
                 gap(6)
                 addView(ui.label("Recommended", 13f, colors.soft, strong = true))
                 gap(8)
-                addView(ui.label("Works at home or out. Sign in, then choose your computer.", 15f, colors.soft))
+                addView(ui.label("Sign in, then choose Koel Cloud or your computer.", 15f, colors.soft))
                 state.connectionMessage?.let { gap(10); addView(ui.label(it, 14f, colors.redText)) }
             })
             OnboardingStep.HOST -> addView(ui.brandCard().also { card ->
@@ -241,6 +241,7 @@ internal class OnboardingView(
                 summaryRow(this, "Microphone", state.microphoneGranted)
                 deviceRowDivider()
                 val connection = when {
+                    state.cloudHost == "Koel Cloud" -> "Koel Cloud"
                     state.cloudHost != null -> "Koel Cloud: ${state.cloudHost}"
                     state.directlyPaired -> "Paired directly"
                     else -> "Not connected yet"
@@ -489,9 +490,9 @@ internal fun RadioButton.styleBubbleOption() {
 
 internal fun Context.homeSetupReminder(microphone: Boolean, allowMicrophone: () -> Unit, connect: () -> Unit) =
     brandCard(if (microphone) "Connect when you’re ready" else "Allow microphone access").apply {
-        addView(label(if (microphone) "Choose a device to process your voice." else
+        addView(label(if (microphone) "Choose where Munia processes your voice." else
             "Munia needs to hear you when you dictate or translate.", 15f, brand.soft))
         gap(12)
-        addView(button(if (microphone) "Connect a device" else "Allow microphone", Emphasis.SECONDARY,
+        addView(button(if (microphone) "Choose where Munia runs" else "Allow microphone", Emphasis.SECONDARY,
             if (microphone) connect else allowMicrophone))
     }

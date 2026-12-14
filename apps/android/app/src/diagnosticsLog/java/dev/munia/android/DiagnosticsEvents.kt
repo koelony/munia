@@ -16,7 +16,7 @@ internal object DiagnosticsEvents {
     private val delivery = listOf(
         "committed_unverified", "committed_confirmed", "committed_different_readback", "confirmed", "readback_unverified",
         "empty", "earlier_section_pending", "own_keyboard", "password", "input_session_unavailable",
-        "connection_lost", "commit_failed", "focus_unknown", "editor_not_eligible", "field_changed",
+        "connection_lost", "commit_failed", "route_changed", "focus_unknown", "editor_not_eligible", "field_changed",
         "fallback_snapshot_unavailable", "text_or_selection_changed", "set_text_rejected", "editor_info_changed",
         "editor_pane_changed", "editor_unknown_after_restart", "editor_window_changed", "editor_window_title_changed",
         "focused_editor_changed", "focused_package_changed", "input_restarted_during_query", "input_session_changed",
@@ -29,6 +29,8 @@ internal object DiagnosticsEvents {
         "@b" to "(?:true|false)",
         "@p" to "(?:direct|relay|tailscale|unknown)",
         "@f" to failure,
+        "@h" to "(?:invalid_request|unauthenticated|plan_required|quota_exhausted|kind_not_available|" +
+            "too_large|handler_failed|rate_limited|busy|unavailable)",
         "@e" to exception,
         "@d" to delivery,
         "@t" to "[0-9]{1,2}:[0-9]{2}",
@@ -49,10 +51,13 @@ internal object DiagnosticsEvents {
 
     private val patterns = """
         Relay transport: \Q$RELAY_TRANSPORT_NOTE\E
-        Relay (?:speech|polish|translate) path=@p outcome=@f reused=@b connect_ms=@n account_cached=(?:@b|n/a) account_ms=@n queue_ms=@n upload_enqueue_ms=-?@n request_ms=@n total_ms=@n
+        Relay (?:speech|polish|translate) path=(?:@p|hosted) outcome=@f reused=@b connect_ms=@n account_cached=(?:@b|n/a) account_ms=@n queue_ms=@n upload_enqueue_ms=-?@n request_ms=@n total_ms=@n
         Relay error: @e kind=@f
         Relay voice outcome=timeout stage=(?:admission|request)
         Relay voice check: duration_ms=@n peak_dbfs=-?@n noise_dbfs=-?@n voiced_ms=@n decision=(?:speech|no_speech)
+        Voice transport: hosted HTTPS
+        Hosted voice check: duration_ms=@n voiced_ms=@n decision=(?:speech|no_speech)
+        Hosted inference status=@s outcome=(?:@h|@f) total_ms=@n
         Voice connection state=(?:no_host|offline|connecting|speech_down|polish_down|ready)
         Voice route invalidated: active=@b same_device=@b same_account=@b
         Cloud warm path=@p outcome=@f (?:reused=@b account_cached=(?:@b|n/a) account_ms=@n connect_ms=@n )?total_ms=@n
@@ -69,12 +74,12 @@ internal object DiagnosticsEvents {
         Pairing error: (?:kind=@f|@e)
         Pairing request ended after @n ms: (?:status=(?:approved|denied|expired|invalid_token|busy|error)|no answer|failed kind=@f)(?: \(cancelled\))?
         Pairing approved: saved host for voice input
-        (?:DICTATE|TRANSLATE) start: surface=(?:keyboard|app) backend=RELAY chunked
+        (?:DICTATE|TRANSLATE) start: surface=(?:keyboard|app) backend=(?:RELAY|HOSTED) chunked
         Take finished: @n ms in chunks, lowInput=@b
         Take failed: @e
-        Dictation commit: @n chars, gaps=@n, last=@b, inserted=@b
+        Dictation commit: (?:@n chars, )?gaps=@n, last=@b, inserted=@b
         (?:Dictation session|Floating dictation) rollover at @t
-        Chunk @n (?:done: @n ms, @n chars|failed: @f after @n ms)
+        Chunk @n (?:done: @n ms(?:, @n chars)?|failed: @f after @n ms)
         IME (?:service (?:created|destroyed)|input view created|window hidden|picker requested)
         keyboard toggle (?:on|off) component=[0-4] enabled=@b selected=@b
         IME cloud input active=@b

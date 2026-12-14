@@ -53,7 +53,11 @@ internal fun readPolishResponse(reply: String): PolishResponse {
 internal val RawDictationReason.meansFailure: Boolean
     get() = this != RawDictationReason.CANCELLED && this != RawDictationReason.NOT_CONFIGURED
 
-internal data class DictationResult(val text: String, val rawReason: RawDictationReason? = null)
+internal data class DictationResult(
+    val text: String,
+    val rawReason: RawDictationReason? = null,
+    val hostedFailure: RelayEvent.Failed? = null,
+)
 
 /** The route and authenticated account in use when the recording started. */
 internal class DictationRoute(
@@ -64,10 +68,16 @@ internal class DictationRoute(
     private val app = context.applicationContext
     val origin = selected.copy(problem = null)
     private val device = checkNotNull(origin.device)
-    // Every section of this take uses the same immutable, capability-gated snapshot.
-    val dictionary = (app as? MuniaApp)?.dictionary?.prompt.takeIf {
-        RelayHealth.dictionarySupport(origin) == true
-    }
+    // Freeze both routes at capture. Hosted HTTPS checks its own session's capabilities before attaching it.
+    private val snapshot = (app as? MuniaApp)?.dictionary?.prompt
+    val dictionary = snapshot.takeIf { !device.isHosted && RelayHealth.dictionarySupport(origin) == true }
+    val hostedDictionary = snapshot.takeIf { device.isHosted }
+    val receipts = device.newDictationReceipts()
+    var quotaResetDay: String? = null
+        internal set
+
+    fun advice(failure: RelayFailure): String = if (failure == RelayFailure.HOSTED_QUOTA)
+        failure.quotaAdvice(quotaResetDay) else failure.advice(device.locator)
 
     fun isCurrent(): Boolean = active() && RelayHealth.isSelected(origin)
 
@@ -84,13 +94,14 @@ internal class DictationRoute(
 
 /** Shares the deadline and cancellation state between the panel and its Relay worker. */
 internal class PolishAttempt(
-    private val raw: String,
+    val raw: String,
     private val requestTimeoutMillis: Long,
     private val now: () -> Long,
     private val sameRoute: () -> Boolean,
 ) {
     @Volatile private var deadline = now() + RELAY_POLISH_ADMISSION_TIMEOUT_MS
     private val settled = AtomicBoolean()
+    var cancelRequest: (() -> Unit)? = null
 
     fun timeLeftMillis() = (deadline - now()).coerceAtLeast(0)
 
@@ -105,7 +116,7 @@ internal class PolishAttempt(
         return remainingMillis()
     }
 
-    fun complete(answer: String?, failure: RawDictationReason? = null): DictationResult? {
+    fun complete(answer: String?, failure: RawDictationReason? = null, hostedFailure: RelayEvent.Failed? = null): DictationResult? {
         if (!settled.compareAndSet(false, true)) return null
         val fallback = when {
             failure == RawDictationReason.CANCELLED -> failure
@@ -115,10 +126,12 @@ internal class PolishAttempt(
             answer.isNullOrBlank() -> RawDictationReason.POLISH_FAILED
             else -> null
         }
-        return if (fallback == null) DictationResult(checkNotNull(answer)) else DictationResult(raw, fallback)
+        if (fallback != null) cancelRequest?.invoke()
+        return if (fallback == null) DictationResult(checkNotNull(answer)) else DictationResult(raw, fallback, hostedFailure)
     }
 
     fun abandon() {
         settled.set(true)
+        cancelRequest?.invoke()
     }
 }

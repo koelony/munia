@@ -51,7 +51,7 @@ internal object RelayNative {
 }
 
 /** Thrown by the bridge as `kind: detail`; [kind] is one of the values in [RelayFailure]. */
-internal class RelayException(message: String) : IOException(message) {
+internal class RelayException(message: String, val quotaResetDay: String? = null) : IOException(message) {
     val kind: String get() = message.orEmpty().substringBefore(':')
 }
 
@@ -62,7 +62,13 @@ internal enum class RelayFailure(val kind: String) {
     NOT_APPROVED("not-approved"), UNREACHABLE("unreachable"), TIMEOUT("timeout"), BUSY("busy"),
     TOO_LARGE("too-large"), HOST_FAILED("host-failed"), TRANSLATION_FAILED("translation-failed"), INVALID_PAIRING("invalid-pairing"),
     BAD_RESPONSE("bad-response"), NETWORK("network"), UNAVAILABLE("unavailable"), OTHER("other"),
-    HOST_OFFLINE("host-offline"), ACCOUNT_SESSION("account-session"), ACCOUNT_OFFLINE("account-offline"), ACCOUNT_ACCESS("account-access"), ACCOUNT_BUSY("account-busy");
+    HOST_OFFLINE("host-offline"), ACCOUNT_SESSION("account-session"), ACCOUNT_OFFLINE("account-offline"), ACCOUNT_ACCESS("account-access"), ACCOUNT_BUSY("account-busy"),
+    HOSTED_INVALID("hosted-invalid"), HOSTED_SIGN_IN("hosted-sign-in"), HOSTED_PLAN("hosted-plan"), HOSTED_QUOTA("hosted-quota"),
+    HOSTED_KIND("hosted-kind"), HOSTED_TOO_LARGE("hosted-too-large"), HOSTED_FAILED("hosted-failed"),
+    HOSTED_LIMIT("hosted-limit"), HOSTED_BUSY("hosted-busy"), HOSTED_UNAVAILABLE("hosted-unavailable"),
+    HOSTED_TIMEOUT("hosted-timeout"), HOSTED_NETWORK("hosted-network"), HOSTED_REPLY("hosted-reply");
+
+    val isHostedFailure get() = kind.startsWith("hosted-")
 
     fun title(device: RelayDevice? = null): String = when (this) {
         NOT_APPROVED -> if (device?.locator?.startsWith("https://") == true) "Offline" else "This device isn't approved yet"
@@ -82,10 +88,23 @@ internal enum class RelayFailure(val kind: String) {
         ACCOUNT_SESSION -> "Sign in again"
         ACCOUNT_OFFLINE -> "Koel Cloud is offline"
         ACCOUNT_BUSY -> "Koel Cloud is busy"
+        HOSTED_INVALID -> "Koel Cloud couldn’t read this request"
+        HOSTED_SIGN_IN -> "Sign in again to use Koel Cloud"
+        HOSTED_PLAN -> "Koel Cloud isn’t available on this plan"
+        HOSTED_QUOTA -> "Weekly Cloud words used up"
+        HOSTED_KIND -> "This feature is unavailable on Koel Cloud"
+        HOSTED_TOO_LARGE -> "Request too large for Koel Cloud"
+        HOSTED_FAILED -> "Koel Cloud couldn’t process this request"
+        HOSTED_LIMIT -> "Too many Koel Cloud requests"
+        HOSTED_BUSY -> "Koel Cloud is busy"
+        HOSTED_UNAVAILABLE -> "Koel Cloud is unavailable"
+        HOSTED_TIMEOUT -> "Koel Cloud didn’t answer in time"
+        HOSTED_NETWORK -> "Can’t connect to Koel Cloud"
+        HOSTED_REPLY -> "Unreadable reply from Koel Cloud"
     }
 
     fun advice(context: android.content.Context, device: RelayDevice): String {
-        if (this == TRANSLATION_FAILED || this == ACCOUNT_ACCESS || this == HOST_OFFLINE || this == ACCOUNT_SESSION || this == ACCOUNT_OFFLINE || this == ACCOUNT_BUSY) return advice(device.locator)
+        if (isHostedFailure || this == TRANSLATION_FAILED || this == ACCOUNT_ACCESS || this == HOST_OFFLINE || this == ACCOUNT_SESSION || this == ACCOUNT_OFFLINE || this == ACCOUNT_BUSY) return advice(device.locator)
         if (BuildConfig.CLOUD_INTEGRATION && device.locator.startsWith("https://")) {
             return if (hostMayReturn) "Check that the other device is running. Open Account to check this device’s registration."
             else "Open Account to check this device’s registration."
@@ -114,7 +133,19 @@ internal enum class RelayFailure(val kind: String) {
         ACCOUNT_SESSION -> "Open Account to check this device’s registration."
         ACCOUNT_OFFLINE -> "The connection will return when Koel Cloud is available."
         ACCOUNT_BUSY -> "Try again shortly."
+        HOSTED_SIGN_IN -> "Open Account to sign in."
+        HOSTED_PLAN -> "Choose another host in Settings."
+        HOSTED_QUOTA -> quotaAdvice()
+        HOSTED_KIND -> "Choose another host to use this feature."
+        HOSTED_TOO_LARGE -> "Try a shorter recording or less text."
+        HOSTED_LIMIT, HOSTED_BUSY, HOSTED_UNAVAILABLE -> "Try again shortly."
+        HOSTED_NETWORK -> "Check your internet connection and try again."
+        HOSTED_INVALID, HOSTED_FAILED, HOSTED_TIMEOUT, HOSTED_REPLY -> "Try again."
     }
+
+    fun quotaAdvice(day: String? = null): String =
+        if (day == null) "Choose another host in Settings or try again after the weekly reset."
+        else "Resets $day (Hong Kong time)."
 
     companion object {
         fun of(error: Throwable): RelayFailure {

@@ -1,7 +1,7 @@
 # Munia for Android
 
 A native Kotlin app. In development builds with Cloud integration enabled, Munia Keyboard,
-Dictate and Translate use a paired device over Relay.
+Dictate and Translate can use a paired device over Relay or Koel Cloud.
 
 ## Build
 
@@ -87,6 +87,22 @@ For an agent login or local-service build, pass the matching expected values wit
 `-Pandroid.testInstrumentationRunnerArguments.expectedRelayCa=true` when bundling a CA.
 The tests exercise the deployment settings without contacting either service.
 
+## Choose where Munia runs
+
+With Cloud integration enabled, sign in and select **Koel Cloud** under **Settings → Devices**
+to send recordings and text there for speech recognition, Polish and Translate. No computer
+is needed. Signing in alone does not change the selection. Direct pairing still works without
+an account. After a hosted session ends, choose again before recording. A saved direct pairing
+remains available in Settings.
+
+The client checks capabilities at selection and sends WAV chunks and JSON tasks to
+`POST /inference/v1/host` on the configured account origin. It only includes the recording’s
+dictionary snapshot in text tasks after an explicit capability reply. The client keeps speech
+receipts in memory for this recording so that Polish and Translate can continue the same
+dictation. If the receipt is missing or expired, Munia keeps the raw text. Requests are never
+replayed. Backoff applies to later work. Hosted diagnostics contain only states, outcomes and
+timings.
+
 ## Account API traffic
 
 An enabled debug app checks its saved session once when the app starts. It loads the
@@ -95,7 +111,7 @@ may be offline. Selecting it probes the actual Relay connection. Speech and
 translation reuse the connection, and a checked selection is cached for 30
 minutes. A rejected admission can recheck the selection once.
 
-While a Koel Cloud host is selected, the app keeps one session to it open,
+While a paired account device is selected, the app keeps one session to it open,
 screen on or off, with a keepalive each minute. Keepalives and redials use the
 transport and Relay only, without calling the account API. A dropped session is
 redialled at once, then after 1, 2, 4 and up to 15 minutes while the host stays
@@ -119,7 +135,7 @@ On first launch, grant microphone access, then connect over Koel Cloud in suppor
 or scan a Relay pairing code. Choose Munia Keyboard, the floating bubble on supported builds,
 or both. The app remembers your place when you open Android settings. If you skip the connection,
 Home offers a link to connect later. **Try voice input** and **Language settings** are available
-once the microphone is allowed and a device is connected.
+once the microphone is allowed and a processing location is selected.
 **Open keyboard guide** leads to the replayable guide. It
 can open the system keyboard settings and picker, and lets you practise
 recording in the app or in a text field with Munia Keyboard. The IME is
@@ -148,7 +164,7 @@ does not start with under 5 seconds of space. The screen stays on while
 recording. The file is deleted after each take, on cancel, when the surface
 closes during capture, and on the next launch after a crash.
 Password and non-text fields offer the input-method control without recording.
-Dictate and Translate ask you to pair a device if one hasn’t been set up.
+Dictate and Translate ask you where to run if no location is selected.
 
 ## Dictionary
 

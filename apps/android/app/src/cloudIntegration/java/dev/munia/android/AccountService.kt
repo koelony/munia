@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.core.content.edit
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
@@ -23,6 +24,14 @@ private const val SESSION_ORIGIN = "session-origin"
 private const val CLOUD_ACTION_FAILED = "Koel Cloud couldn’t do this. Try again later."
 private val migrationLock = Any()
 
+// Access under migrationLock. Never retain a second copy of the credential.
+private var hostedSession: HostedSession? = null
+
+private fun stopHostedSession() {
+    hostedSession?.close()
+    hostedSession = null
+}
+
 internal fun accountPreferences(context: Context) = synchronized(migrationLock) {
     AccountBudget.startDiagnostics()
     val prefs = context.getSharedPreferences("account-dev", Context.MODE_PRIVATE)
@@ -31,6 +40,7 @@ internal fun accountPreferences(context: Context) = synchronized(migrationLock) 
     val savedOrigin = prefs.getString(SESSION_ORIGIN, null) ?: legacyApi
     if (prefs.contains("token") && savedOrigin != BuildConfig.KOEL_API_URL) {
         // Never send an existing session to a different account service.
+        stopHostedSession()
         prefs.edit().clear().putBoolean("expired", true).apply()
         AccountBudget.sessionExpired()
         context.getSharedPreferences("speech_setup", Context.MODE_PRIVATE)
@@ -140,9 +150,13 @@ internal class AccountService(private val context: Context) {
         auth: Boolean = true,
         expectedToken: String? = null,
         timeoutMs: Int = 5000,
+    ): JSONObject = sendRpc(method, body, auth, expectedToken, timeoutMs, prefs.all)
+
+    private fun sendRpc(
+        method: String, body: JSONObject, auth: Boolean, expectedToken: String?, timeoutMs: Int,
+        saved: Map<String, *>,
     ): JSONObject {
         // Read both pieces of the encrypted credential from a single preference snapshot.
-        val saved = prefs.all
         val session = saved["token"] as? String
         if (auth && (session == null || expectedToken != null && session != expectedToken)) {
             throw AccountSessionEnded()
@@ -200,6 +214,7 @@ internal class AccountService(private val context: Context) {
     }
 
     fun saveSession(username: String, token: String, result: JSONObject) = synchronized(migrationLock) {
+        stopHostedSession()
         val wasExpired = prefs.getBoolean("expired", false)
         val (c, key) = cipher()
         c.init(Cipher.ENCRYPT_MODE, key)
@@ -223,13 +238,55 @@ internal class AccountService(private val context: Context) {
     fun refreshProfile() {
         val token = prefs.getString("token", null) ?: return
         val result = rpc("AuthService/GetSession", expectedToken = token)
-        if (prefs.getString("token", null) == token &&
-            prefs.getString("username", null) == result.optString("username")) {
-            prefs.edit()
-                .putString("display-name", result.optString("displayName"))
-                .putString("email", result.optString("email"))
-                .apply()
+        synchronized(migrationLock) {
+            if (prefs.getString("token", null) == token &&
+                prefs.getString("username", null) == result.optString("username")) {
+                prefs.edit {
+                    putString("display-name", result.optString("displayName"))
+                    putString("email", result.optString("email"))
+                }
+            }
         }
+    }
+
+    fun hostedState(token: String): HostedSession = synchronized(migrationLock) {
+        if (prefs.getString("token", null) != token)
+            throw RelayException(RelayFailure.HOSTED_SIGN_IN.kind)
+        hostedSession ?: HostedSession().also { hostedSession = it }
+    }
+
+    // Stop audio immediately, including while SignOut is waiting for the network.
+    fun beginSignOut(): () -> Unit = synchronized(migrationLock) {
+        val saved = prefs.all.filterKeys { it == "token" || it == "iv" }
+        clearSession()
+        return@synchronized {
+            sendRpc("AuthService/SignOut", JSONObject(), true, null, 5000, saved)
+            Unit
+        }
+    }
+
+    fun hostedAuthorization(expectedToken: String): String {
+        val saved = prefs.all
+        if (saved["token"] != expectedToken) throw RelayException(RelayFailure.HOSTED_SIGN_IN.kind)
+        return bearer(expectedToken, saved["iv"] as? String)
+    }
+
+    fun hostedRejected(token: String, error: HostedError) = synchronized(migrationLock) {
+        if (prefs.getString("token", null) != token) return@synchronized
+        if (error == HostedError.UNAUTHENTICATED) expireIfUnchanged(token)
+    }
+
+    fun selectHostedHost(token: String): Boolean = synchronized(migrationLock) {
+        if (prefs.getString("token", null) != token) return false
+        SpeechSetup(context).requireHostChoice = true
+        prefs.edit {
+            putString("selected-host", HOSTED_HOST_ID)
+            remove("selected-host-name")
+            remove("admitted-host")
+            putBoolean("use-account-host", true)
+        }
+        if (CloudStayConnectedService.enabled(context)) CloudStayConnectedService.disable(context)
+        true
     }
 
     private fun expireIfUnchanged(token: String) = synchronized(migrationLock) {
@@ -241,6 +298,9 @@ internal class AccountService(private val context: Context) {
 
     fun selectHost(token: String, endpoint: String, name: String) = synchronized(migrationLock) {
         check(prefs.getString("token", null) == token)
+        require(endpoint != HOSTED_HOST_ID)
+        stopHostedSession()
+        SpeechSetup(context).requireHostChoice = false
         prefs.edit().remove("admitted-host").putString("selected-host", endpoint)
             .putString("selected-host-name", name).putBoolean("use-account-host", true).apply()
     }
@@ -254,6 +314,7 @@ internal class AccountService(private val context: Context) {
     fun clearRevokedRoute(token: String, expectedHost: String?, phoneRevoked: Boolean) = synchronized(migrationLock) {
         if (prefs.getString("token", null) != token) return
         if (!phoneRevoked && (expectedHost == null || prefs.getString("selected-host", null) != expectedHost)) return
+        stopHostedSession()
         prefs.edit().apply {
             remove("selected-host")
             remove("selected-host-name")
@@ -269,6 +330,7 @@ internal class AccountService(private val context: Context) {
     }
 
     fun clearSession(expired: Boolean = false) = synchronized(migrationLock) {
+        stopHostedSession()
         prefs
             .edit()
             .clear()
@@ -299,10 +361,14 @@ internal fun requireCurrentAccountSelection(context: Context, host: String, budg
     }
 }
 
-internal fun selectedAccountRelay(context: Context): RelayDevice? {
+internal fun selectedAccountRelay(context: Context): RelayDevice? =
+    selectedAccountHost(context)?.takeUnless { it.isHosted }
+
+internal fun selectedAccountHost(context: Context): RelayDevice? {
     val settings = accountPreferences(context).all
     val host = settings["selected-host"] as? String ?: return null
     if (settings["use-account-host"] == false || settings["token"] == null) return null
+    if (host == HOSTED_HOST_ID) return hostedHost
     return RelayDevice(BuildConfig.KOEL_RELAY_URL, host, settings["selected-host-name"] as? String ?: "Koelony relay")
 }
 

@@ -11,7 +11,7 @@ import android.os.SystemClock
  */
 internal class RelayDictation(
     context: Context,
-    device: RelayDevice,
+    private val device: RelayDevice,
     private val listener: Listener,
     route: DictationRoute? = null,
     private val upload: (CapturedChunk, (RelayEvent) -> Unit) -> (() -> Unit) = { piece, onEvent ->
@@ -47,7 +47,8 @@ internal class RelayDictation(
     private val current get() = sessions.last()
 
     init {
-        MuniaLog.i("Relay transport: $RELAY_TRANSPORT_NOTE")
+        if (device.isHosted) MuniaLog.i("Voice transport: hosted HTTPS")
+        else MuniaLog.i("Relay transport: $RELAY_TRANSPORT_NOTE")
     }
 
     /** The next chunk to arrive ends the current session; later chunks start a new one. */
@@ -100,7 +101,10 @@ internal class RelayDictation(
     private fun send(next: Pending) {
         val (piece, session) = next
         val rejection = relayRejection((piece.endMs - piece.startMs).toInt(), 0)
-        if (rejection != null) return resolve(piece, session, null, rejection)
+        if (rejection != null) {
+            val failure = if (device.isHosted) RelayFailure.HOSTED_TOO_LARGE else rejection
+            return resolve(piece, session, null, failure)
+        }
         val started = SystemClock.elapsedRealtime()
         cancelUpload = upload(piece) { event ->
             if (cancelled) return@upload
@@ -110,7 +114,8 @@ internal class RelayDictation(
                 RelayEvent.Sending -> listener.connectionPending(false)
                 RelayEvent.NoSpeech -> resolve(piece, session, "", null)
                 is RelayEvent.Transcript -> {
-                    MuniaLog.i("Chunk ${piece.index} done: $took ms, ${event.text.length} chars")
+                    val count = if (device.isHosted) "" else ", ${event.text.length} chars"
+                    MuniaLog.i("Chunk ${piece.index} done: $took ms$count")
                     resolve(piece, session, event.text, null)
                 }
                 is RelayEvent.Failed -> {

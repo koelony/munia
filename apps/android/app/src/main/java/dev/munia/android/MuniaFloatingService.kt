@@ -71,6 +71,7 @@ class MuniaFloatingService : AccessibilityService() {
 
     private var capture: Capture? = null
     private var dictation: RelayDictation? = null
+    private var cancelTranslation: (() -> Unit)? = null
     private var sections: DictationSections? = null
     @Volatile private var job = 0
     private var translating = false
@@ -80,11 +81,15 @@ class MuniaFloatingService : AccessibilityService() {
     private var stopAt = 0L
     private var insertedAny = false
     private val result = BubbleResult()
-    private data class Delivery(val device: RelayDevice, val section: DictationSection, val outcome: DictationResult)
+    private data class Delivery(
+        val device: RelayDevice, val section: DictationSection, val outcome: DictationResult, val origin: HealthTarget,
+    )
     private val deliveries = ArrayDeque<Delivery>()
     private var readback: InsertReadback? = null
     private var readbackTask: Runnable? = null
     private var rawReason: RawDictationReason? = null
+    private var hostedPolishFailure: RelayEvent.Failed? = null
+    private var quotaResetDay: String? = null
     private var gapCount = 0
     private var firstGapFailure: RelayFailure? = null
     private var editorAnchor: BubbleEditorSnapshot? = null
@@ -731,7 +736,7 @@ class MuniaFloatingService : AccessibilityService() {
             val relay = origin.device
             when {
                 relay == null -> showTransientError("Choose a service host", NoticeAction.OPEN_SETTINGS)
-                !RelayNative.available -> showTransientError(RelayFailure.UNAVAILABLE.title(), NoticeAction.OPEN_SETTINGS)
+                !relay.isHosted && !RelayNative.available -> showTransientError(RelayFailure.UNAVAILABLE.title(), NoticeAction.OPEN_SETTINGS)
                 !canRecord() -> {
                     showTransientError(getString(R.string.floating_bubble_mic_required), NoticeAction.REQUEST_MIC)
                     openMicrophonePermission()
@@ -803,7 +808,7 @@ class MuniaFloatingService : AccessibilityService() {
             ) {
                 cancelActiveSession(resetToIdle = true)
             } else if (ready && route.isCurrent()) {
-                beginCapture(token, relay, route, route.origin, translation, activeCapture, storage)
+                beginCapture(token, relay, route, translation, activeCapture, storage)
             } else {
                 FloatingMicForegroundService.stop()
                 val message = when {
@@ -818,17 +823,19 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun beginCapture(
-        token: Int, relay: RelayDevice, route: DictationRoute, origin: HealthTarget, translation: TranslationTake?,
+        token: Int, relay: RelayDevice, route: DictationRoute, translation: TranslationTake?,
         activeCapture: Capture, storage: java.util.concurrent.Future<Boolean>,
     ) {
         insertedAny = false
         rawReason = null
+        hostedPolishFailure = null
+        quotaResetDay = null
         recordingNote = null
         gapCount = 0
         firstGapFailure = null
         result.clear()
-        val pipeline = if (translation != null) null else DictationSections(this, relay, route, route::isCurrent, ::renderOverlay, {}) { section, outcome ->
-            if (token == job) deliverSection(relay, section, outcome)
+        val pipeline = if (translation != null) null else DictationSections(this, route, route::isCurrent, ::renderOverlay, {}) { section, outcome ->
+            if (token == job) deliverSection(route.origin, section, outcome)
         }
         sections = pipeline
         val session = RelayDictation(this, relay, dictationListener(token, relay, route, pipeline, translation), route)
@@ -903,6 +910,8 @@ class MuniaFloatingService : AccessibilityService() {
         sections = null
         dictation?.cancel()
         dictation = null
+        cancelTranslation?.invoke()
+        cancelTranslation = null
         capture?.discard()
         FloatingMicForegroundService.stop()
         RelayHealth.voiceActive(this, false)
@@ -968,6 +977,7 @@ class MuniaFloatingService : AccessibilityService() {
 
         override fun commit(text: String, gaps: List<Pair<ChunkSpan, RelayFailure>>, last: Boolean) {
             if (token != job) return
+            quotaResetDay = route.quotaResetDay
             if (translation == null) checkNotNull(pipeline).add(text, gaps, last)
             else {
                 val source = translation.accept(text, gaps.firstOrNull()?.second, last) ?: return
@@ -982,7 +992,9 @@ class MuniaFloatingService : AccessibilityService() {
         dictation = null
         val failure = translation.failure
         if (failure != null || source.isBlank()) {
-            showTranslationFailure(source, failure?.title(relay) ?: getString(R.string.floating_bubble_no_speech))
+            val message = if (failure == RelayFailure.HOSTED_QUOTA) "${failure.title()}. ${route.advice(failure)}"
+                else failure?.title(relay) ?: getString(R.string.floating_bubble_no_speech)
+            showTranslationFailure(source, message)
             return
         }
         if (!route.isCurrent()) {
@@ -992,8 +1004,9 @@ class MuniaFloatingService : AccessibilityService() {
         translating = true
         statusLabel?.text = getString(R.string.floating_bubble_translating, translation.target.title)
         renderOverlay()
-        RelayClient.translate(this, relay, source, translation.target, route) { event ->
+        cancelTranslation = RelayClient.translate(this, relay, source, translation.target, route) { event ->
             if (token != job) return@translate
+            if (event is RelayEvent.Transcript || event is RelayEvent.Failed) cancelTranslation = null
             when (event) {
                 RelayEvent.Reconnecting, RelayEvent.WaitingForConnection -> {
                     statusLabel?.setText(R.string.relay_waiting_for_connection)
@@ -1006,11 +1019,13 @@ class MuniaFloatingService : AccessibilityService() {
                 is RelayEvent.Transcript -> {
                     translating = false
                     if (event.text.isBlank()) showTranslationFailure(source, getString(R.string.floating_bubble_translate_failed))
-                    else deliverSection(relay, DictationSection(source, emptyList(), true), DictationResult(event.text))
+                    else deliverSection(route.origin, DictationSection(source, emptyList(), true), DictationResult(event.text))
                 }
                 is RelayEvent.Failed -> {
                     translating = false
-                    showTranslationFailure(source, if (route.isCurrent()) event.failure.title(relay)
+                    showTranslationFailure(source, if (event.failure == RelayFailure.HOSTED_QUOTA)
+                        "${event.failure.title(relay)}. ${event.advice(relay.locator)}"
+                    else if (event.failure.isHostedFailure || route.isCurrent()) event.failure.title(relay)
                         else getString(R.string.floating_bubble_route_changed))
                 }
                 else -> Unit
@@ -1030,8 +1045,8 @@ class MuniaFloatingService : AccessibilityService() {
         }
     }
 
-    private fun deliverSection(device: RelayDevice, section: DictationSection, outcome: DictationResult) {
-        deliveries.addLast(Delivery(device, section, outcome))
+    private fun deliverSection(origin: HealthTarget, section: DictationSection, outcome: DictationResult) {
+        deliveries.addLast(Delivery(checkNotNull(origin.device), section, outcome, origin))
         drainDeliveries()
     }
 
@@ -1061,6 +1076,9 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun inputDeliveryRejection(beforeQuery: Long? = null): String? {
+        // Recheck after the asynchronous spacing query as well as before it.
+        val delivery = deliveries.firstOrNull()
+        if (delivery?.device?.isHosted == true && !RelayHealth.isSelected(delivery.origin)) return "route_changed"
         if (ownKeyboard) return "own_keyboard"
         if (focusedIsPassword || inputSessions.password) return "password"
         val original = recordedInput ?: return "input_session_unavailable"
@@ -1143,6 +1161,9 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun fieldFallbackRejection(): String? {
+        // Recheck after the asynchronous spacing query as well as before it.
+        val delivery = deliveries.firstOrNull()
+        if (delivery?.device?.isHosted == true && !RelayHealth.isSelected(delivery.origin)) return "route_changed"
         if (ownKeyboard) return "own_keyboard"
         if (focusedIsPassword) return "password"
         // The active window can be the keyboard or the bubble itself while the take's editor keeps focus.
@@ -1186,11 +1207,14 @@ class MuniaFloatingService : AccessibilityService() {
         result.deliver(outcome.text) { inserted }
         if (inserted) insertedAny = true
         if (outcome.text.isNotBlank()) recoveredText.add(outcome.text)
-        if (outcome.rawReason != null) rawReason = outcome.rawReason
+        if (outcome.rawReason != null) {
+            rawReason = outcome.rawReason
+            hostedPolishFailure = outcome.hostedFailure
+        }
         gapCount += section.gaps.size
         if (firstGapFailure == null) firstGapFailure = section.gaps.firstOrNull()?.second
         if (!section.last) {
-            if (outcome.rawReason != null) recordingNote = rawDictationNotice(this, outcome.rawReason, inserted)
+            if (outcome.rawReason != null) recordingNote = rawDictationNotice(this, outcome.rawReason, inserted, outcome.hostedFailure)
             statusLabel?.setText(R.string.floating_bubble_processing)
             renderOverlay()
             return
@@ -1204,8 +1228,11 @@ class MuniaFloatingService : AccessibilityService() {
         RelayHealth.voiceActive(this, false)
         val gapNotice = if (gapCount > 0) resources.getQuantityString(R.plurals.floating_bubble_gaps, gapCount, gapCount)
             else null
-        val rawNotice = rawReason?.let { rawDictationNotice(this, it, !result.pending) }
-        noticeDetail = listOfNotNull(gapNotice, rawNotice).joinToString("\n")
+        val rawNotice = rawReason?.let { rawDictationNotice(this, it, !result.pending, hostedPolishFailure) }
+        val hostedGap = firstGapFailure?.takeIf { it.isHostedFailure }?.let {
+            if (it == RelayFailure.HOSTED_QUOTA) "${it.title()}. ${it.quotaAdvice(quotaResetDay)}" else it.title()
+        }
+        noticeDetail = listOfNotNull(gapNotice, hostedGap, rawNotice).joinToString("\n")
         if (!result.pending && (gapCount > 0 || rawReason?.meansFailure == true)) {
             result.deliver(stitch(recoveredText)) { false }
         }
@@ -1220,8 +1247,11 @@ class MuniaFloatingService : AccessibilityService() {
             }
             !insertedAny && firstGapFailure != null -> {
                 val failure = checkNotNull(firstGapFailure)
-                showTransientError(failure.title(device), when {
-                    failure == RelayFailure.NOT_APPROVED -> NoticeAction.OPEN_SETTINGS
+                val title = if (failure == RelayFailure.HOSTED_QUOTA)
+                    "${failure.title(device)}. ${failure.quotaAdvice(quotaResetDay)}" else failure.title(device)
+                showTransientError(title, when {
+                    failure in setOf(RelayFailure.NOT_APPROVED, RelayFailure.HOSTED_PLAN, RelayFailure.HOSTED_QUOTA, RelayFailure.HOSTED_SIGN_IN) ->
+                        NoticeAction.OPEN_SETTINGS
                     failure.hostMayReturn -> NoticeAction.RETRY
                     else -> NoticeAction.DISMISS
                 })
