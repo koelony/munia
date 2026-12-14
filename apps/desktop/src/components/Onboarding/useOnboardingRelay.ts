@@ -157,7 +157,7 @@ export function useOnboardingRelay(active: boolean, mockHosts?: MockRelayHosts) 
         }
       }
       localStorage.setItem('account-user', session.username)
-      useAppStore.setState({ accountWarning: null, accountProfile: session })
+      useAppStore.setState({ accountWarning: null, accountUsage: null, accountProfile: session })
       if (signal.aborted) return
       setUser(session.username)
       const registration = await enrollSignedInDevice(name)

@@ -4,7 +4,7 @@ import { create } from 'zustand'
 import { MAX_TRANSLATION_TARGETS, canonicalTranslationCode } from '../lib/constants'
 import { compactKeyLabel, fullKeyLabel } from '../lib/keyLabels'
 import type { WebSearchConfig } from '../lib/tauri'
-import type { AccountProfile } from '../lib/cloudAccount'
+import type { AccountProfile, AccountUsage } from '../lib/cloudAccount'
 
 export type PipelineState =
   | 'idle'
@@ -691,6 +691,7 @@ interface AppState {
     hostedError?: HostedError
   } | null
   accountProfile: AccountProfile | null
+  accountUsage: { user: string; at: number; usage: AccountUsage } | null
   platformCapabilities: PlatformCapabilities | null
   setPlatformCapabilities: (capabilities: PlatformCapabilities | null) => void
   hotkeyRegistrationError: string | null
@@ -1542,6 +1543,7 @@ export const useAppStore = create<AppState>((set) => ({
   chooseModelsAgain: false,
   remoteModels: null,
   accountProfile: null,
+  accountUsage: null,
   platformCapabilities: null,
   setPlatformCapabilities: (platformCapabilities) => set({ platformCapabilities }),
   hotkeyRegistrationError: null,

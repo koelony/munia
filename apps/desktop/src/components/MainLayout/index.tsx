@@ -168,7 +168,7 @@ export function MainLayout({ children }: Props) {
       if (!user) {
         sessionRequested = null
         if (active) {
-          useAppStore.setState({ accountWarning: null, accountProfile: null })
+          useAppStore.setState({ accountWarning: null, accountUsage: null, accountProfile: null })
         }
         return
       }

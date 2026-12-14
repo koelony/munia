@@ -137,7 +137,13 @@ export function useTauriEvents(windowLabel: 'main' | 'capsule' = 'main') {
       if (state === 'preparing' || state === 'recording' || state === 'ask_recording') {
         // Clear any previous error, or the calm fade, when starting a new pipeline run
         setPipelineError(null)
-        const remote = useAppStore.getState().remoteModels
+        const saved = useAppStore.getState()
+        if (
+          saved.accountUsage &&
+          isCloudHost(activeSpeechPreset(saved.savedConfig ?? saved.config))
+        )
+          useAppStore.setState({ accountUsage: null })
+        const remote = saved.remoteModels
         if (remote?.hostedError && remote.models)
           useAppStore.setState({ remoteModels: { ...remote, hostedError: undefined } })
         setQuietFade(false)
