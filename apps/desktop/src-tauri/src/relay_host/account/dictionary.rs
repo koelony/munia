@@ -927,6 +927,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_rejection_preserves_local_words_and_the_account_budget_backs_off() {
+        let (server, client, store) = fixture(0).await;
+        store.add("Retained", None).await.unwrap();
+        let count = std::sync::atomic::AtomicUsize::new(0);
+        sync(&server, move |req: &Request| {
+            let body: Value = req.body_json().unwrap();
+            let item = &body["changes"][0];
+            assert_eq!(item["word"]["word"], "Retained");
+            if count.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 {
+                ok(json!({"epoch":"first","rejected":[{"id":item["id"],"reason":"limit"}]}))
+            } else {
+                ResponseTemplate::new(429).insert_header("Retry-After", "60")
+            }
+        })
+        .await;
+        assert_eq!(
+            execute(&client, &store, "a", "enable", None).await.unwrap()["state"],
+            "rejected"
+        );
+        assert_eq!(
+            execute(&client, &store, "a", "sync", None)
+                .await
+                .unwrap_err(),
+            "failed"
+        );
+        let before = server.received_requests().await.unwrap().len();
+        assert!(execute(&client, &store, "a", "sync", None).await.is_err());
+        assert_eq!(server.received_requests().await.unwrap().len(), before);
+        assert_eq!(store.words().await, ["Retained"]);
+    }
+
+    #[tokio::test]
+    async fn replace_aborts_if_the_account_empties_after_confirmation() {
+        let (server, client, store) = fixture(1).await;
+        store.add("Retained", None).await.unwrap();
+        sync(&server, ok(json!({"epoch":"first"}))).await;
+        assert!(execute(&client, &store, "a", "replace", Some(1))
+            .await
+            .is_err());
+        assert_eq!(store.words().await, ["Retained"]);
+        assert_eq!(
+            execute(&client, &store, "a", "state", None).await.unwrap()["state"],
+            "off"
+        );
+    }
+
+    #[tokio::test]
     async fn concurrent_edits_and_unknown_slugs_survive_a_download() {
         let store = DictionaryStore::new(":memory:".into()).unwrap();
         store
