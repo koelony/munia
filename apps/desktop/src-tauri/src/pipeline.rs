@@ -211,6 +211,10 @@ fn llm_polish_user_error(error: &crate::error::AppError) -> crate::error::UserEr
     }
 
     #[cfg(feature = "relay-dev")]
+    if let crate::error::AppError::HostedInference(_) = error {
+        return error.to_user_error();
+    }
+    #[cfg(feature = "relay-dev")]
     if let crate::error::AppError::Config(message) = error {
         let code = match message.as_str() {
             crate::relay_client::HOST_BUSY => Some("relay_host_busy"),
@@ -1300,6 +1304,8 @@ impl SelectionPreview {
 }
 
 struct PolishTextInput<'a> {
+    #[cfg(feature = "relay-dev")]
+    cloud_take: Option<crate::relay_client::hosted::Take>,
     session_id: Option<u64>,
     raw_text: &'a str,
     tutorial_translation_id: Option<u64>,
@@ -2641,6 +2647,8 @@ impl PipelineHandle {
         // ── Phase 2: LLM polish + output ───────────────────────────────
         let polish_outcome = self
             .polish_text(PolishTextInput {
+                #[cfg(feature = "relay-dev")]
+                cloud_take: upload_probe.take_cloud_take(),
                 raw_text: &raw_text,
                 session_id: stt_control.as_ref().map(|c| c.id),
                 ask_review: None,
@@ -2829,6 +2837,8 @@ impl PipelineHandle {
     /// Returns (final_text, llm_elapsed_duration).
     async fn polish_text(&self, input: PolishTextInput<'_>) -> PolishTextOutcome {
         let PolishTextInput {
+            #[cfg(feature = "relay-dev")]
+            cloud_take,
             session_id,
             raw_text,
             tutorial_translation_id,
@@ -2900,7 +2910,11 @@ impl PipelineHandle {
         let remote_models = config.uses_relay_models();
 
         // Polish off: paste the raw transcript. (The AI preset API key is optional.)
-        if !config.polish_enabled {
+        #[cfg(feature = "relay-dev")]
+        let cloud_translation = translate_enabled && config.active_speech_preset().is_cloud_host();
+        #[cfg(not(feature = "relay-dev"))]
+        let cloud_translation = false;
+        if !config.polish_enabled && !cloud_translation {
             if plain_replacement {
                 stage_review(provider_text, None);
                 return PolishTextOutcome::normal(
@@ -3080,12 +3094,23 @@ impl PipelineHandle {
         let polish_result = async {
             #[cfg(feature = "relay-dev")]
             if remote_models {
-                return crate::relay_client::polish_for_preset(
+                let job = crate::relay_client::polish_for_preset(
                     config.active_speech_preset(),
                     &req,
                     &dictionary_words.preset_sizes,
-                )
-                .await;
+                    cloud_take,
+                );
+                if config.active_speech_preset().is_cloud_host() {
+                    let control = self.stt_session.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    if let Some(control) = control.filter(|c| Some(c.id) == session_id) {
+                        tokio::select! {
+                            biased;
+                            _ = control.abort.notified() => return Err(crate::error::AppError::Config("Cancelled".into())),
+                            result = job => return result,
+                        }
+                    }
+                }
+                return job.await;
             }
             let ai_preset = request_ai_preset(config, req.translate_enabled, &req.target_lang);
             let llm_api_key = resolve_llm_preset_secret(&ai_preset.id, &SystemCredentialVault)
@@ -3519,6 +3544,13 @@ impl PipelineHandle {
                     &self.app_handle,
                     llm_polish_user_error(&e),
                 );
+                #[cfg(feature = "relay-dev")]
+                if let crate::error::AppError::HostedInference(error) = &e {
+                    if error.code == crate::relay_client::hosted::Code::Unauthenticated {
+                        return PolishTextOutcome::normal(String::new(), elapsed)
+                            .with_error_code(llm_error_code);
+                    }
+                }
                 if remote_models && !plain_dictation && !provider_text.trim().is_empty() {
                     self.hold_for_copy_pill(
                         provider_text,
@@ -3628,6 +3660,8 @@ impl PipelineHandle {
         let dictionary_words = dictionary_store.snapshot().unwrap_or_default();
         let outcome = self
             .polish_text(PolishTextInput {
+                #[cfg(feature = "relay-dev")]
+                cloud_take: None,
                 raw_text: utterance,
                 session_id: None,
                 tutorial_translation_id: None,
@@ -3694,6 +3728,8 @@ impl PipelineHandle {
         let dictionary_words = dictionary_store.snapshot().unwrap_or_default();
         let outcome = self
             .polish_text(PolishTextInput {
+                #[cfg(feature = "relay-dev")]
+                cloud_take: None,
                 raw_text: text,
                 session_id: None,
                 tutorial_translation_id: None,

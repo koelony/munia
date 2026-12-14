@@ -75,6 +75,14 @@ pub async fn test_speech_preset(
     if preset.is_relay() {
         #[cfg(feature = "relay-dev")]
         {
+            if preset.is_cloud_host() {
+                let started = std::time::Instant::now();
+                crate::relay_client::cloud_capabilities()
+                    .await
+                    .map_err(|error| error.to_string())?;
+                crate::commands::config::record_speech_test_passed(&app, &state, &preset).await;
+                return Ok(started.elapsed().as_millis() as u32);
+            }
             let result = crate::relay_client::test_preset_connection(&preset)
                 .await
                 .map_err(|error| error.to_string())?;

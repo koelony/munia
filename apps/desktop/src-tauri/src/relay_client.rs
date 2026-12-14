@@ -37,6 +37,7 @@ use crate::{
 };
 
 pub(crate) mod hosted;
+use hosted::{Code as HostedCode, HostedError, HostedTransport};
 
 #[async_trait::async_trait]
 trait HostTransport: Send {
@@ -1367,6 +1368,9 @@ pub(crate) async fn chat_for_preset(
     preset: &SpeechPreset,
     messages: Vec<Value>,
 ) -> Result<String, String> {
+    if preset.is_cloud_host() {
+        return Err(HostedError::from(HostedCode::KindNotAvailable).to_string());
+    }
     validate_chat(&messages)?;
     let reply: TextReply = model_request(
         preset,
@@ -1472,18 +1476,31 @@ pub(crate) async fn polish_for_preset(
     preset: &SpeechPreset,
     req: &crate::llm::PolishRequest,
     sizes: &[(usize, usize)],
+    cloud_take: Option<hosted::Take>,
 ) -> Result<crate::llm::PolishResponse, crate::error::AppError> {
-    let text = if req.dictionary.is_empty() && req.correction_rules.is_empty() {
-        chat_for_preset(preset, crate::llm::openai::polish_messages(req)).await
-    } else {
-        let mut lease = model_route(preset, DialMode::Interactive)
+    let text = if preset.is_cloud_host() {
+        let mut take = match cloud_take {
+            Some(take) => take,
+            None => HostedTransport::signed_in()
+                .await
+                .map_err(crate::error::AppError::HostedInference)?,
+        };
+        take.process(req, sizes)
             .await
-            .map_err(|e| crate::error::AppError::Config(e.to_string()))?;
-        let result = paired_polish_on_session(&mut lease.route().1, req, sizes).await;
-        lease.finish().await;
-        result.map_err(|e| e.to_string())
-    }
-    .map_err(crate::error::AppError::Config)?;
+            .map_err(crate::error::AppError::HostedInference)?
+    } else {
+        if req.dictionary.is_empty() && req.correction_rules.is_empty() {
+            chat_for_preset(preset, crate::llm::openai::polish_messages(req)).await
+        } else {
+            let mut lease = model_route(preset, DialMode::Interactive)
+                .await
+                .map_err(|e| crate::error::AppError::Config(e.to_string()))?;
+            let result = paired_polish_on_session(&mut lease.route().1, req, sizes).await;
+            lease.finish().await;
+            result.map_err(|e| e.to_string())
+        }
+        .map_err(crate::error::AppError::Config)?
+    };
     use crate::llm::prompt;
     let text = prompt::plain_spaces(&text);
     let has_selection = req
@@ -1504,6 +1521,9 @@ pub(crate) async fn search_for_preset(
     focus: crate::web_search::SearchFocus,
     language: Option<&str>,
 ) -> Result<crate::web_search::SearchOutcome, String> {
+    if preset.is_cloud_host() {
+        return Err(HostedError::from(HostedCode::KindNotAvailable).to_string());
+    }
     if query.trim().is_empty() || query.len() > relay_models::QUERY_BYTES {
         return Err("This search query is too large for a paired device.".into());
     }
@@ -1540,15 +1560,29 @@ pub(crate) struct CapabilitiesView {
     retry_after_seconds: Option<u64>,
 }
 
+pub(crate) async fn cloud_capabilities() -> Result<Capabilities, HostedError> {
+    HostedTransport::signed_in().await?.models().await
+}
+
 #[tauri::command]
 pub(crate) async fn relay_client_capabilities(
     config: tauri::State<'_, ConfigManager>,
     retry: Option<bool>,
-) -> Result<CapabilitiesView, String> {
-    let cfg = config.load().await.map_err(|_| MODEL_UNAVAILABLE)?;
+) -> Result<CapabilitiesView, Value> {
+    let cfg = config.load().await.map_err(|_| json!(MODEL_UNAVAILABLE))?;
     let preset = cfg.active_speech_preset();
     if !preset.is_relay() {
         return Err(MODEL_UNAVAILABLE.into());
+    }
+    if preset.is_cloud_host() {
+        return cloud_capabilities()
+            .await
+            .map(|models| CapabilitiesView {
+                models,
+                legacy: false,
+                retry_after_seconds: None,
+            })
+            .map_err(|error| json!(error));
     }
     // Old hosts still provide Speech and the original Translate request.
     match model_request(
@@ -1588,7 +1622,7 @@ pub(crate) async fn relay_client_capabilities(
                 legacy: false,
                 retry_after_seconds: None,
             })
-            .map_err(|error| error.to_string()),
+            .map_err(|error| json!(error.to_string())),
     }
 }
 
@@ -1787,6 +1821,90 @@ pub async fn relay_client_pair_local(
     action
         .await
         .map_err(|error: anyhow::Error| error.to_string())
+}
+
+#[cfg(all(feature = "cloud-integration", debug_assertions))]
+fn remove_cloud_host(cfg: &mut crate::storage::AppConfig) -> bool {
+    if cfg.active_speech_preset().is_cloud_host() {
+        cfg.restore_speech_preset_after_relay();
+    }
+    let before = cfg.speech_presets.len();
+    cfg.speech_presets.retain(|preset| !preset.is_cloud_host());
+    before != cfg.speech_presets.len()
+}
+
+#[cfg(all(feature = "cloud-integration", debug_assertions))]
+pub(crate) async fn clear_cloud_host(app: &tauri::AppHandle, config: &ConfigManager) -> Result<()> {
+    let mut cfg = config.load().await?;
+    let selected = cfg.active_speech_preset().is_cloud_host();
+    if !remove_cloud_host(&mut cfg) {
+        return Ok(());
+    }
+    config.save(&cfg).await?;
+    emit_speech_presets_patch(app, &cfg);
+    if selected {
+        let _ = app.emit("cloud-host-cleared", ());
+    }
+    Ok(())
+}
+
+#[cfg(all(feature = "cloud-integration", debug_assertions))]
+#[tauri::command]
+pub(crate) async fn clear_expired_cloud_host(
+    app: tauri::AppHandle,
+    config: tauri::State<'_, ConfigManager>,
+) -> Result<(), String> {
+    let _change = hosted::SESSION_CHANGE.write().await;
+    clear_cloud_host(&app, &config)
+        .await
+        .map_err(|_| MODEL_UNAVAILABLE.into())
+}
+
+#[cfg(all(feature = "cloud-integration", debug_assertions))]
+#[tauri::command]
+pub(crate) async fn select_cloud_host(
+    app: tauri::AppHandle,
+    client: tauri::State<'_, RelayClient>,
+    api: String,
+    config: tauri::State<'_, ConfigManager>,
+) -> Result<(), HostedError> {
+    // A signed-in desktop can use Koel Cloud even without registering a paired device.
+    let origin = parse_api_origin(&api).map_err(|_| HostedCode::InvalidRequest)?;
+    {
+        let mut settings = client.state.lock().await;
+        if settings.api_origin.is_none() {
+            settings.api_origin = Some(origin.clone());
+            settings
+                .save(&client.settings_file)
+                .map_err(|_| HostedCode::Unavailable)?;
+        }
+        if settings.api_origin.as_deref() != Some(&origin) {
+            return Err(HostedCode::Unauthenticated.into());
+        }
+    }
+    let mut take = HostedTransport::signed_in().await?;
+    let models = take.models().await?;
+    if models.speech.is_none() || models.polish.is_none() {
+        return Err(HostedCode::Unavailable.into());
+    }
+    let _change = hosted::SESSION_CHANGE
+        .try_read()
+        .map_err(|_| HostedCode::Unauthenticated)?;
+    let mut cfg = config.load().await.map_err(|_| HostedCode::Unavailable)?;
+    take.ensure_current()?;
+    let now = chrono::Utc::now().timestamp_millis().max(1) as u64;
+    cfg.upsert_relay_speech_preset(
+        "Koel Cloud",
+        crate::storage::CLOUD_SPEECH_HOST,
+        crate::storage::CLOUD_SPEECH_HOST,
+        Some(now),
+    );
+    config
+        .save(&cfg)
+        .await
+        .map_err(|_| HostedCode::Unavailable)?;
+    emit_speech_presets_patch(&app, &cfg);
+    Ok(())
 }
 
 fn emit_speech_presets_patch(app: &tauri::AppHandle, config: &crate::storage::AppConfig) {
@@ -2325,6 +2443,26 @@ mod tests {
         assert!(!is_tailscale_ip(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10))));
     }
 
+    #[cfg(all(feature = "cloud-integration", debug_assertions))]
+    #[test]
+    fn cloud_choice_preserves_other_hosts_and_leaves_no_route_across_accounts() {
+        use crate::storage::{AppConfig, CLOUD_SPEECH_HOST};
+        let mut cfg = AppConfig::new_install_default();
+        let local = cfg.active_speech_preset_id.clone();
+        assert!(!cfg.active_speech_preset().is_cloud_host());
+        cfg.upsert_relay_speech_preset("Direct", "lan", &"a".repeat(64), Some(1));
+        cfg.upsert_relay_speech_preset("Paired", DEFAULT_RELAY_URL, &"b".repeat(64), Some(1));
+        let previous = cfg.speech_presets.clone();
+        cfg.upsert_relay_speech_preset("Koel Cloud", CLOUD_SPEECH_HOST, CLOUD_SPEECH_HOST, Some(2));
+        cfg.normalize_values();
+        assert!(cfg.active_speech_preset().is_cloud_host());
+        assert!(cfg.speech_ready());
+        assert!(remove_cloud_host(&mut cfg));
+        assert_eq!(cfg.active_speech_preset_id, local);
+        assert_eq!(cfg.speech_presets, previous);
+        assert!(!remove_cloud_host(&mut cfg));
+    }
+
     #[test]
     fn dictionary_is_capability_gated_and_preserves_personal_priority() {
         use crate::{llm::language_library::store::LibraryStore, storage::AppConfig};
@@ -2533,8 +2671,10 @@ mod tests {
         let mut stt = RelaySttProvider::with_data_dir(
             RelaySpeechConfig {
                 provider_name: "Loopback Host".into(),
-                relay_url: DEFAULT_RELAY_URL.into(),
-                host_endpoint_id: host_id.to_string(),
+                target: crate::stt::relay::RelaySpeechTarget::Paired {
+                    relay_url: DEFAULT_RELAY_URL.into(),
+                    host_endpoint_id: host_id.to_string(),
+                },
             },
             dir.path().to_path_buf(),
         );

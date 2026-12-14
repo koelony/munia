@@ -2094,6 +2094,10 @@ pub fn run() {
             relay_host::refresh_relay_network,
             #[cfg(all(feature = "relay-dev", debug_assertions))]
             relay_host::account::cloud_account,
+            #[cfg(all(feature = "cloud-integration", debug_assertions))]
+            relay_client::select_cloud_host,
+            #[cfg(all(feature = "cloud-integration", debug_assertions))]
+            relay_client::clear_expired_cloud_host,
             #[cfg(feature = "relay-dev")]
             relay_host::relay_status,
             #[cfg(feature = "relay-dev")]

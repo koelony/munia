@@ -108,6 +108,13 @@ pub fn build_relay_config(
     if !preset.is_relay() {
         return Err("This preset is not a Relay speech preset".to_string());
     }
+    use super::relay::{RelaySpeechConfig, RelaySpeechTarget};
+    if preset.is_cloud_host() {
+        return Ok(RelaySpeechConfig {
+            provider_name: "Koel Cloud".into(),
+            target: RelaySpeechTarget::Hosted,
+        });
+    }
     let host_endpoint_id = crate::relay_client::parse_endpoint_id(&preset.model)
         .map_err(|error| error.to_string())?
         .to_string();
@@ -124,8 +131,10 @@ pub fn build_relay_config(
     };
     Ok(super::relay::RelaySpeechConfig {
         provider_name: preset.name.clone(),
-        relay_url,
-        host_endpoint_id,
+        target: RelaySpeechTarget::Paired {
+            relay_url,
+            host_endpoint_id,
+        },
     })
 }
 
