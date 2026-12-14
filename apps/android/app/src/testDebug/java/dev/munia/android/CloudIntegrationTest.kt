@@ -35,6 +35,9 @@ class CloudIntegrationTest {
         assertEquals(BuildConfig.FLOATING_BUBBLE, info.services.orEmpty().any { it.name.endsWith(".MuniaFloatingService") })
         assertEquals(enabled, info.activities.orEmpty().any { it.name.endsWith(".RelayQrActivity") })
         assertEquals(enabled, runCatching {
+            Class.forName("dev.munia.android.DictionarySync", false, javaClass.classLoader)
+        }.isSuccess)
+        assertEquals(enabled, runCatching {
             Class.forName("dev.munia.android.AccountService", false, javaClass.classLoader)
         }.isSuccess)
     }
