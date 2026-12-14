@@ -4,9 +4,12 @@ import android.app.Application
 import kotlin.concurrent.thread
 
 class MuniaApp : Application() {
+    internal val dictionary by lazy { DictionaryStore(this) }
+
     override fun onCreate() {
         super.onCreate()
         instance = this
+        dictionary.load()
         if (BuildConfig.DIAGNOSTICS_LOG) initializeDevHooks(this)
         // Start loading while Android prepares the first component. Any earlier
         // bridge call waits for the same JVM class initializer to complete.
