@@ -268,6 +268,12 @@ fn reply_fixes(text: &str) -> String {
 /// True when more characters of `text` are Traditional-only (changed by OpenCC's Traditional to
 /// Simplified) than Simplified-only (changed by its Simplified to Hong Kong Traditional).
 fn mostly_traditional(text: &str) -> bool {
+    script_balance(text).is_gt()
+}
+
+/// Compare script-specific forms across the full OpenCC vocabulary. A tie
+/// includes text made up entirely of characters shared by both scripts.
+pub(crate) fn script_balance(text: &str) -> std::cmp::Ordering {
     let changed = |converted: String| {
         text.chars()
             .zip(converted.chars())
@@ -276,7 +282,7 @@ fn mostly_traditional(text: &str) -> bool {
     };
     let traditional = changed(ChineseScript::Simplified.converter().convert(text));
     let simplified = changed(ChineseScript::HongKong.converter().convert(text));
-    traditional > simplified
+    traditional.cmp(&simplified)
 }
 
 pub(crate) fn is_han(c: char) -> bool {

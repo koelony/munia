@@ -315,9 +315,13 @@ pub fn dictation_rejection(transcript: &str, output: &str, script: &str) -> Opti
         {
             return None;
         }
-        let before = super::prompt::detect_chinese_script(transcript)?;
-        let after = super::prompt::detect_chinese_script(output)?;
-        (before != after).then_some("changed the dictation's Chinese script")
+        // The short marker list used to word the prompt can miss a flip
+        // when the sentence contains less frequent characters.
+        use crate::stt::chinese_script::script_balance;
+        let before = script_balance(transcript);
+        let after = script_balance(output);
+        (!before.is_eq() && before == after.reverse())
+            .then_some("changed the dictation's Chinese script")
     })
 }
 
@@ -475,8 +479,11 @@ mod tests {
 
     #[test]
     fn script_preferences_and_dialect_repairs_are_distinct() {
-        for (a, b) in [("我們明天見", "我们明天见"), ("我们明天见", "我們明天見")]
-        {
+        for (a, b) in [
+            ("我們明天見", "我们明天见"),
+            ("我们明天见", "我們明天見"),
+            ("鲸鱼游泳", "鯨魚游泳"),
+        ] {
             assert!(dictation_rejection(a, b, "preserve").is_some());
             assert!(dictation_rejection(a, b, "traditional").is_none());
             assert!(dictation_rejection(a, b, "simplified").is_none());
