@@ -258,7 +258,11 @@ async fn run_polish(cases: &[Value], out: &mut std::fs::File) -> Result<(), BoxE
         let line = match provider.polish(&llm_config, &req, None).await {
             Ok(response) => {
                 let mut text = response.polished_text;
-                let guarded = llm::output_guard::rejection(raw, &text);
+                let guarded = llm::output_guard::dictation_rejection(
+                    raw,
+                    &text,
+                    &config.polish_chinese_script,
+                );
                 let mut rejected = None;
                 if guarded.is_some() {
                     rejected = Some(text);

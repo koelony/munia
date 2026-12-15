@@ -3073,7 +3073,11 @@ impl PipelineHandle {
                     .is_some_and(|report| report.has_inserted_text());
                 let rejection = (plain_dictation && !streamed)
                     .then(|| {
-                        crate::llm::output_guard::rejection(provider_text, &response.polished_text)
+                        crate::llm::output_guard::dictation_rejection(
+                            provider_text,
+                            &response.polished_text,
+                            &config.polish_chinese_script,
+                        )
                     })
                     .flatten();
                 if let Some(reason) = rejection {

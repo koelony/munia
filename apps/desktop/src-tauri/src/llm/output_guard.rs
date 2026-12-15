@@ -80,6 +80,11 @@ fn formalized_cantonese(spoken: &str, written: &str) -> bool {
         ("食飯", &["吃飯", "吃饭"]),
         ("琴日", &["昨天"]),
         ("而家", &["現在", "现在"]),
+        ("咁", &["那麼", "那么", "這麼", "这么"]),
+        ("頭先", &["剛才", "刚才"]),
+        ("邊個", &["誰", "谁"]),
+        ("嗰度", &["那裡", "那里"]),
+        ("畀", &["給", "给"]),
         ("呢個", &["這個", "这个"]),
         ("嗰個", &["那個", "那个"]),
         ("點解", &["為什麼", "为什么"]),
@@ -124,7 +129,11 @@ fn changed_mixed_language(spoken: &str, written: &str) -> bool {
     use crate::stt::chinese_script::is_han;
     if spoken.chars().any(is_han)
         && !spoken.chars().any(|c| is_cjk(c) && !is_han(c))
-        && formalized_cantonese(spoken, written)
+        // A wrong speech tag can also turn Mandarin into Cantonese.
+        // Keep the preset's dialect repairs for already colloquial text.
+        && (formalized_cantonese(spoken, written)
+            || (!spoken.chars().any(super::question_language::cantonese_marker)
+                && formalized_cantonese(written, spoken)))
     {
         return true;
     }
@@ -293,6 +302,25 @@ pub fn answered_instead(transcript: &str, output: &str) -> bool {
             || invented_list(transcript, output))
 }
 
+/// A deliberate Chinese script preference can change character forms.
+/// In the default preserve mode, reject a flip only if both texts have
+/// a clear script. Japanese kanji do not imply a Chinese preference.
+pub fn dictation_rejection(transcript: &str, output: &str, script: &str) -> Option<&'static str> {
+    rejection(transcript, output).or_else(|| {
+        if script != "preserve"
+            || !transcript.chars().any(crate::stt::chinese_script::is_han)
+            || transcript
+                .chars()
+                .any(|c| is_cjk(c) && !crate::stt::chinese_script::is_han(c))
+        {
+            return None;
+        }
+        let before = super::prompt::detect_chinese_script(transcript)?;
+        let after = super::prompt::detect_chinese_script(output)?;
+        (before != after).then_some("changed the dictation's Chinese script")
+    })
+}
+
 /// Why the dictation's polish result was replaced by its transcript, if it was. Logged; never
 /// the text itself.
 pub fn rejection(transcript: &str, output: &str) -> Option<&'static str> {
@@ -446,9 +474,25 @@ mod tests {
     }
 
     #[test]
+    fn script_preferences_and_dialect_repairs_are_distinct() {
+        for (a, b) in [("我們明天見", "我们明天见"), ("我们明天见", "我們明天見")]
+        {
+            assert!(dictation_rejection(a, b, "preserve").is_some());
+            assert!(dictation_rejection(a, b, "traditional").is_none());
+            assert!(dictation_rejection(a, b, "simplified").is_none());
+        }
+        assert!(dictation_rejection("明天見", "明天見。", "preserve").is_none());
+        assert!(dictation_rejection("我哋現在走", "我哋而家走", "preserve").is_none());
+        assert!(dictation_rejection("日本語の本", "日本語の本。", "preserve").is_none());
+    }
+
+    #[test]
     fn catches_translations_that_still_contain_han() {
         for (spoken, written) in [
             ("我哋聽日去食飯", "我們明天去吃飯"),
+            ("他讀很多書", "佢讀很多書"),
+            ("我知道你不想說話", "我知道你唔想說話"),
+            ("他没有去过", "佢冇去过"),
             ("no 我哋仲未收到", "我哋仲未收到"),
             ("今日は何時に会いますか", "今天几点见面"),
             ("これは test です", "これはテストです"),
