@@ -15,6 +15,7 @@ import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Toast
 
 /** Search includes disabled sets and never changes their switches. */
 internal class DictionaryPage(
@@ -24,7 +25,10 @@ internal class DictionaryPage(
     signIn: () -> Unit,
 ) : ContextWrapper(host) {
     private val store = (host.application as MuniaApp).dictionary
+    private val lists = row()
     private val body = column()
+    private var availableOwner: String? = null
+    private var editingOwner: String? = null
     private val notice = column().apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
     private val compatibility = label("Update Munia on your computer to use this dictionary.", 14f, brand.warning)
         .apply { visibility = View.GONE }
@@ -45,12 +49,15 @@ internal class DictionaryPage(
         page.brandPageHeading("Dictionary", "Choose spellings and corrections for Polish and Translate.")
         page.addView(compatibility)
         val account = column()
+        val footer = column()
         page.addView(account)
-        stopAccount = (host.application as MuniaApp).dictionaryAccount.attach(host, account, signIn)
+        stopAccount = (host.application as MuniaApp).dictionaryAccount.attach(host, account, footer, signIn)
         if (BuildConfig.CLOUD_INTEGRATION) page.gap(12)
+        page.addView(lists)
         page.addView(search)
         page.addView(notice)
         page.addView(body)
+        page.addView(footer)
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
@@ -81,10 +88,37 @@ internal class DictionaryPage(
         isSaveEnabled = false
     }
 
+    private fun select(owner: String?) {
+        editingOwner = owner
+        dialog?.dismiss()
+        expanded = null
+        error = null
+        undo = emptyList()
+        limits.clear()
+        if (search.text.isNotEmpty()) search.text.clear() else render()
+    }
+
     private fun render() {
+        val active = store.activeOwner()
+        if (availableOwner != active) {
+            availableOwner = active
+            if (editingOwner != null) return select(null)
+        }
+        lists.removeAllViews()
+        if (active != null) {
+            fun option(title: String, owner: String?) {
+                val emphasis = if (editingOwner == owner) Emphasis.SELECTED else Emphasis.SEGMENT
+                lists.weighted(button(title, emphasis) { if (editingOwner != owner) select(owner) }.apply {
+                    contentDescription = "Edit $title dictionary"
+                })
+            }
+            option("Local", null)
+            option("Cloud", active)
+            lists.setPadding(0, 0, 0, dp(12))
+        } else lists.setPadding(0, 0, 0, 0)
         body.removeAllViews()
         showNotice()
-        val book = store.state?.book
+        val book = store.state?.forEditing(editingOwner)
         if (book == null) {
             body.gap(14)
             if (store.loadFailed) {
@@ -228,6 +262,7 @@ internal class DictionaryPage(
     }
 
     private fun editor(type: EntryType, original: DictionaryEntry? = null, parent: String = "", source: ReadyDictionary? = null) {
+        val destination = editingOwner
         val title = when (type) {
             EntryType.WORD -> if (original == null) "Add word" else "Edit word"
             EntryType.CORRECTION -> if (original == null) "Add correction" else "Edit correction"
@@ -260,29 +295,44 @@ internal class DictionaryPage(
         }
         form.gap(8)
         form.addView(warning)
-        val builder = AlertDialog.Builder(host).setTitle(title)
+        val cloud = availableOwner
+        val copy = if (destination == null && cloud != null && original?.isContent == true) {
+            button("Copy to Cloud Personal", Emphasis.SECONDARY) {}.also { form.addView(it) }
+        } else null
+        val builder = AlertDialog.Builder(host).setTitle(if (destination == null) title else "$title in Cloud")
             .setView(ScrollView(host).apply { addView(form) })
             .setPositiveButton("Save", null).setNegativeButton("Cancel", null)
-        if (original != null) builder.setNeutralButton("Delete") { _, _ -> delete(original) }
+        if (original != null) builder.setNeutralButton("Delete") { _, _ -> delete(original, destination) }
         val window = builder.show()
         window.ensureDictionaryTouchTargets()
         dialog = window
         val save = window.getButton(AlertDialog.BUTTON_POSITIVE)
-        save.setOnClickListener {
+        fun submit(copyToCloud: Boolean) {
             val value = first.text.toString()
             val extra = second?.text?.toString().orEmpty()
             val entry = (original ?: DictionaryEntry(type, value, parent = parent)).copy(text = value, extra = extra)
             save.isEnabled = false
+            copy?.isEnabled = false
             store.edit({ book ->
-                if (original != null) require(original in book.items) { "This entry changed. Reopen it to edit." }
-                if (source != null) book.duplicate(source, value) else book.put(entry)
-            }) { failure ->
-                if (detached) return@edit
+                if (copyToCloud) {
+                    require(original in checkNotNull(store.state).book.items) { "This entry changed. Reopen it to copy." }
+                    book.copyToPersonal(entry)
+                } else {
+                    if (original != null) require(original in book.items) { "This entry changed. Reopen it to edit." }
+                    if (source != null) book.duplicate(source, value) else book.put(entry)
+                }
+            }, if (copyToCloud) checkNotNull(cloud) else destination) { failure ->
+                if (detached || !window.isShowing) return@edit
                 save.isEnabled = true
+                copy?.isEnabled = true
                 if (failure != null) warning.text = failure else {
                     window.dismiss()
+                    if (copyToCloud) {
+                        Toast.makeText(host, "Copied to Cloud Personal", Toast.LENGTH_SHORT).show()
+                        return@edit
+                    }
                     if (type == EntryType.PRESET) {
-                        expanded = if (source == null) entry.id else store.state?.book?.presets?.lastOrNull()?.id
+                        expanded = if (source == null) entry.id else store.state?.forEditing(destination)?.presets?.lastOrNull()?.id
                     }
                     search.text.clear()
                     error = null
@@ -290,16 +340,18 @@ internal class DictionaryPage(
                 }
             }
         }
+        save.setOnClickListener { submit(false) }
+        copy?.setOnClickListener { submit(true) }
     }
 
-    private fun delete(entry: DictionaryEntry) {
+    private fun delete(entry: DictionaryEntry, destination: String?) {
         var removed = emptyList<DictionaryEntry>()
         store.edit({ book ->
             require(entry in book.items) { "This entry changed. Reopen it to delete." }
             removed = book.items.filter { it.id == entry.id || it.parent == entry.id }
             book.remove(entry.id)
-        }) { failure ->
-            if (detached) return@edit
+        }, destination) { failure ->
+            if (detached || editingOwner != destination) return@edit
             if (failure == null) undo = removed
             error = failure
             showNotice()
@@ -307,11 +359,14 @@ internal class DictionaryPage(
         }
     }
 
-    private fun change(edit: (DictionaryBook) -> DictionaryBook) = store.edit(edit) { failure ->
-        if (!detached) {
-            error = failure
-            render()
-            if (error != null) scroll.scrollTo(0, 0)
+    private fun change(edit: (DictionaryBook) -> DictionaryBook) {
+        val destination = editingOwner
+        store.edit(edit, destination) { failure ->
+            if (!detached && editingOwner == destination) {
+                error = failure
+                render()
+                if (error != null) scroll.scrollTo(0, 0)
+            }
         }
     }
 
@@ -320,11 +375,12 @@ internal class DictionaryPage(
         error?.let { notice.addView(label(it, 14f, brand.warning)) }
         if (undo.isNotEmpty()) {
             val restore = undo
+            val destination = editingOwner
             notice.addView(row().apply {
                 weighted(label(if (restore.any { it.type == EntryType.PRESET }) "Preset deleted" else "Entry deleted", 15f))
                 addView(button("Undo", Emphasis.SEGMENT) {
-                    store.edit({ it.copy(items = it.items + restore) }) { failure ->
-                        if (detached) return@edit
+                    store.edit({ it.copy(items = it.items + restore) }, destination) { failure ->
+                        if (detached || editingOwner != destination) return@edit
                         if (failure == null && undo === restore) undo = emptyList()
                         error = failure
                         showNotice()
