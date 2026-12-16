@@ -28,8 +28,14 @@ export function buildSettings(root, platform) {
   return { releaseEnabled }
 }
 
-export function serviceOrigins(env, requireProduction) {
+export function originNames(platform) {
   const names = ['KOEL_API_URL', 'KOEL_RELAY_URL']
+  if (platform === 'desktop') names.push('KOEL_APP_URL')
+  return names
+}
+
+export function serviceOrigins(env, requireProduction, platform) {
+  const names = originNames(platform)
   const missing = names.filter(name => !env[name]?.trim())
   if (requireProduction && missing.length) {
     throw new Error(`Set repository variables ${missing.join(' and ')} to the production HTTPS origins.`)
@@ -53,6 +59,9 @@ export function serviceOrigins(env, requireProduction) {
     const labels = host.split('.')
     const testName = labels.slice(0, -1).join('.').split(/[.-]/)
       .some(label => /^(dev|staging|test|preview|localhost|local)$/.test(label))
+    if (name === 'KOEL_APP_URL' && parsed.protocol !== 'https:') {
+      throw new Error('KOEL_APP_URL must be an HTTPS account site origin.')
+    }
     if (requireProduction && (parsed.protocol !== 'https:' || labels.length < 2 ||
         isIP(host.replace(/^\[|\]$/g, '')) || testName ||
         /\.(local|localhost|test|invalid|example|internal|lan|home)$/.test(host))) {
@@ -98,7 +107,7 @@ async function configure() {
   const root = process.env.GITHUB_WORKSPACE || process.cwd()
   const settings = buildSettings(root, platform)
   const production = mode === 'release' && settings.releaseEnabled
-  const origins = serviceOrigins(process.env, production)
+  const origins = serviceOrigins(process.env, production, platform)
   if (production) await requirePublicAddresses(origins)
   const prefix = platform === 'desktop' ? 'VITE_' : ''
   console.log(`Koel Cloud in ${platform} releases: ${settings.releaseEnabled}`)

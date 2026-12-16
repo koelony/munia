@@ -32,6 +32,7 @@ jobs:
           mode: 'test'
           api-url: ${{ vars.KOEL_API_URL }}
           relay-url: ${{ vars.KOEL_RELAY_URL }}
+          app-url: ${{ vars.KOEL_APP_URL }}
 
       - name: Rust toolchain (from rust-toolchain.toml)
         run: |

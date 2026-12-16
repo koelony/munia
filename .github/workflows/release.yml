@@ -36,6 +36,7 @@ jobs:
           mode: 'release'
           api-url: ${{ vars.KOEL_API_URL }}
           relay-url: ${{ vars.KOEL_RELAY_URL }}
+          app-url: ${{ vars.KOEL_APP_URL }}
 
       # The self-signed certificate goes into its own keychain, and codesign may use it
       # without a prompt. It is self-signed, so the runner must also be told to trust it for

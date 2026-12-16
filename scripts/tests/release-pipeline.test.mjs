@@ -14,6 +14,7 @@ const script = (name) => join(repo, 'scripts', name)
 const values = {
   KOEL_API_URL: 'https://api.koelony.com',
   KOEL_RELAY_URL: 'https://relay.koelony.com',
+  KOEL_APP_URL: 'https://app.koelony.com',
 }
 
 function fixture(t) {
@@ -47,18 +48,25 @@ test('detects release paths on future branches', (t) => {
 })
 
 test('release origins reject omitted, dev, local, non-HTTPS and credential-bearing URLs', () => {
-  assert.deepEqual(serviceOrigins(values, true), values)
-  assert.throws(() => serviceOrigins({}, true), /KOEL_API_URL and KOEL_RELAY_URL/)
+  assert.deepEqual(serviceOrigins(values, true, 'desktop'), values)
+  assert.throws(() => serviceOrigins({}, true, 'android'), /KOEL_API_URL and KOEL_RELAY_URL/)
   for (const KOEL_API_URL of [
     'https://api-dev.koelony.com', 'https://dev.api.koelony.com', 'https://account-staging.koelony.com',
     'https://localhost', 'https://[::1]', 'https://127.1', 'https://app.local',
     'http://api.koelony.com', 'https://user:pass@api.koelony.com', 'https://api.koelony.com/?token=secret',
     'https://api.koelony.com/#fragment', 'https://api.koelony.com/path',
   ]) {
-    assert.throws(() => serviceOrigins({ ...values, KOEL_API_URL }, true), /KOEL_API_URL/)
+    assert.throws(() => serviceOrigins({ ...values, KOEL_API_URL }, true, 'desktop'), /KOEL_API_URL/)
   }
   assert.deepEqual(serviceOrigins({ KOEL_API_URL: 'http://localhost:8787' }, false),
     { KOEL_API_URL: 'http://localhost:8787' })
+})
+
+test('desktop Cloud releases require an HTTPS account site, Android omits it', () => {
+  const missing = { ...values, KOEL_APP_URL: '' }
+  assert.throws(() => serviceOrigins(missing, true, 'desktop'), /KOEL_APP_URL/)
+  assert.throws(() => serviceOrigins({ ...values, KOEL_APP_URL: 'https://app-dev.koelony.com' }, true, 'desktop'), /KOEL_APP_URL/)
+  assert.equal(serviceOrigins(values, true, 'android').KOEL_APP_URL, undefined)
 })
 
 test('only exposes the configured platform origins in the workflow environment', (t) => {
@@ -71,7 +79,8 @@ test('only exposes the configured platform origins in the workflow environment',
     })
     assert.equal(result.status, 0, result.stderr)
     assert.equal(readFileSync(envFile, 'utf8'),
-      `${prefix}KOEL_API_URL=${values.KOEL_API_URL}\n${prefix}KOEL_RELAY_URL=${values.KOEL_RELAY_URL}\n`)
+      `${prefix}KOEL_API_URL=${values.KOEL_API_URL}\n${prefix}KOEL_RELAY_URL=${values.KOEL_RELAY_URL}\n` +
+      (platform === 'desktop' ? `VITE_KOEL_APP_URL=${values.KOEL_APP_URL}\n` : ''))
   }
 })
 

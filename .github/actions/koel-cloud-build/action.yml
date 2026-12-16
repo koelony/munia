@@ -11,6 +11,8 @@ inputs:
     description: Account API origin
   relay-url:
     description: TLS relay origin
+  app-url:
+    description: Desktop account site origin
 runs:
   using: composite
   steps:
@@ -21,4 +23,5 @@ runs:
         BUILD_PLATFORM: ${{ inputs.platform }}
         BUILD_MODE: ${{ inputs.mode }}
         KOEL_API_URL: ${{ inputs.api-url }}
+        KOEL_APP_URL: ${{ inputs.app-url }}
         KOEL_RELAY_URL: ${{ inputs.relay-url }}

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { buildSettings, requirePublicAddresses, serviceOrigins } from './koel-cloud-build.mjs'
+import { buildSettings, originNames, requirePublicAddresses, serviceOrigins } from './koel-cloud-build.mjs'
 
 const read = (root, file) => readFileSync(join(root, file), 'utf8')
 const semver = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/
@@ -177,15 +177,16 @@ async function main() {
   }
   const repoVariables = names('variable')
   const values = {}
-  for (const name of ['KOEL_API_URL', 'KOEL_RELAY_URL']) {
+  for (const name of originNames(platform)) {
     if (repoVariables.has(name)) {
       values[name] = gh(['variable', 'get', name, '--repo', repository]).trim()
     }
   }
   try {
-    const origins = serviceOrigins(values, settings.releaseEnabled)
+    const origins = serviceOrigins(values, settings.releaseEnabled, platform)
     if (settings.releaseEnabled) await requirePublicAddresses(origins)
     for (const [name, origin] of Object.entries(origins)) {
+      if (name === 'KOEL_APP_URL') continue
       try {
         const response = await fetch(new URL('/healthz', origin), {
           redirect: 'error',

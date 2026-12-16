@@ -214,7 +214,7 @@ node scripts/release-check.mjs android --version X.Y.Z
 ```
 
 The script checks version metadata, What's New, build feature flags and the names of GitHub
-settings. It checks `/healthz` on any configured service origins. It cannot read the values of
+settings. It checks `/healthz` on the API and relay origins. It cannot read the values of
 GitHub secrets or confirm that Google OAuth will accept a new APK certificate. Use the workflow's
 manual dry run and a signed-app smoke test for those checks. The script never creates a tag, pushes
 or publishes.
@@ -240,6 +240,7 @@ approved private storage.
 | `TAURI_SIGNING_PRIVATE_KEY` | Repository secret | Existing desktop updater key. Follow [Updates](#updates) for creation and the matching public key. | Signed desktop updater packaging fails. |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Repository secret | Password for the desktop updater key, when the key uses one. | The signer cannot open a password-protected key. |
 | `KOEL_API_URL` | Repository variable | Account API origin issued by the service operator. Use only the public HTTPS production origin in a Koel Cloud release. | A release with Koel Cloud fails validation. Development builds can use app defaults. |
+| `KOEL_APP_URL` | Repository variable | HTTPS account site origin for the desktop Manage plan link. | Desktop Cloud release validation fails. |
 | `KOEL_RELAY_URL` | Repository variable | TLS relay origin issued by the relay operator. Use only the public HTTPS production origin in a Koel Cloud release. | A release with Koel Cloud fails validation. Development builds can use app defaults. |
 | `ANDROID_ALLOW_OPEN_RELEASE_CHECKLIST` | `release` environment variable | Optional maintainer-approved exception. Set to `true` for a tagged Android run with an open checklist. | An open checklist blocks the tagged release. |
 | `ANDROID_KEYSTORE_BASE64` | `release` environment secret | Base64 of the authorized Android release keystore. Follow the [Android signing guide](https://developer.android.com/studio/publish/app-signing). | The Android signing job cannot run. |
@@ -254,7 +255,7 @@ at the revision in the desktop manifest. Update the platform's release flag in t
 change that enables Koel Cloud in the signed application. These flags control validation and do not
 enable an app feature. The workflow also checks for the desktop account debug guard being removed
 and for an Android account service in the release source set. Update those checks if the app's
-release wiring changes. The workflows set `VITE_KOEL_API_URL` and `VITE_KOEL_RELAY_URL` for desktop
+release wiring changes. The workflows set `VITE_KOEL_API_URL`, `VITE_KOEL_RELAY_URL` and `VITE_KOEL_APP_URL` for desktop
 and `KOEL_API_URL` and `KOEL_RELAY_URL` for Android when the repository variables are set. Keep
 password test login and test CA certificates out of release builds. Production service credentials
 stay on the services, not in GitHub's client builds.
