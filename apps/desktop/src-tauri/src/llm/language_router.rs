@@ -158,6 +158,18 @@ pub fn default_detect_codes(code: &str) -> Vec<String> {
 }
 
 impl LanguageProfile {
+    /// A recognizer may tag a transcript with a language it was trained on,
+    /// even when the text uses another script. Explicit edits and hints win.
+    pub fn dictation_notes(&self, transcript: &str) -> Option<&str> {
+        if self.source != InstructionsSource::Edited
+            && super::scripts::conflicts_with_note(&self.code, transcript)
+            && count_hints(&self.hints, transcript) == 0
+        {
+            return None;
+        }
+        self.writing_notes()
+    }
+
     /// Plan `languages-in-general`: the text polish and Ask get for this language: its
     /// instructions, except the generic built-in text of a language without a preset or an
     /// edit, which says how to translate into it, not how to write it. The Chinese built-in
@@ -338,8 +350,10 @@ mod tests {
     /// has only Japanese.
     fn mock_setup(user_hints: &[&str]) -> (AppConfig, LibraryStore) {
         let store = temp_store("router");
-        let mut config = AppConfig::default();
-        config.your_languages = Some(vec!["zh-Hant-HK".to_string(), "en".to_string()]);
+        let mut config = AppConfig {
+            your_languages: Some(vec!["zh-Hant-HK".to_string(), "en".to_string()]),
+            ..AppConfig::default()
+        };
         config.translation.targets = vec!["ja".to_string()];
         for (code, id) in [("zh-Hant-HK", "cantonese-hong-kong"), ("en", "english")] {
             let bytes = repository_preset(id);
@@ -541,8 +555,10 @@ mod tests {
     /// used to route only by the user's hints).
     #[test]
     fn languages_without_a_preset_route_by_their_own_code_and_user_hints() {
-        let mut config = AppConfig::default();
-        config.your_languages = Some(vec!["en".to_string(), "ja".to_string()]);
+        let mut config = AppConfig {
+            your_languages: Some(vec!["en".to_string(), "ja".to_string()]),
+            ..AppConfig::default()
+        };
         let profiles = language_profiles(&config, None);
         assert_eq!(profiles[0].source, InstructionsSource::Builtin);
         assert_eq!(profiles[0].detect_codes, ["en"]);
@@ -603,8 +619,10 @@ mod tests {
     /// and Mandarin (`zh`) goes to Simplified Mandarin, never to Cantonese.
     #[test]
     fn languages_without_presets_route_by_their_default_codes() {
-        let mut config = AppConfig::default();
-        config.your_languages = Some(["en", "zh-Hant-HK", "zh-Hans"].map(str::to_string).to_vec());
+        let config = AppConfig {
+            your_languages: Some(["en", "zh-Hant-HK", "zh-Hans"].map(str::to_string).to_vec()),
+            ..AppConfig::default()
+        };
         let profiles = language_profiles(&config, None);
         let picked = |text: &str, heard: &str| {
             route(&profiles, text, Some(heard))
@@ -635,8 +653,10 @@ mod tests {
     /// the Chinese built-in texts, presets and edits count.
     #[test]
     fn only_writing_instructions_become_notes() {
-        let mut config = AppConfig::default();
-        config.your_languages = Some(["ja", "zh-Hans"].map(str::to_string).to_vec());
+        let mut config = AppConfig {
+            your_languages: Some(["ja", "zh-Hans"].map(str::to_string).to_vec()),
+            ..AppConfig::default()
+        };
         let profiles = language_profiles(&config, None);
         assert_eq!(profiles[0].writing_notes(), None);
         assert!(profiles[1]

@@ -164,20 +164,23 @@ pub async fn delete_ai_model(
         return Err("This model is being set up right now".to_string());
     }
     let dir = models_dir(&app)?;
-    let files: Vec<_> = std::iter::once(model.file)
-        .chain(model.previous.iter().copied())
-        .collect();
-    let running = builtin::server().running_model_file();
-    if files
-        .iter()
-        .any(|file| running.as_deref() == Some(file.file_name))
-    {
-        builtin::server().stop();
-    }
-    for file in &files {
-        models::delete_model(&dir, file).map_err(|error| error.to_string())?;
-    }
+    state.with_models_editable(|| {
+        let files: Vec<_> = std::iter::once(model.file)
+            .chain(model.previous.iter().copied())
+            .collect();
+        let running = builtin::server().running_model_file();
+        if files
+            .iter()
+            .any(|file| running.as_deref() == Some(file.file_name))
+        {
+            builtin::server().stop();
+        }
+        for file in &files {
+            models::delete_model(&dir, file).map_err(|error| error.to_string())?;
+        }
 
+        Ok(())
+    })?;
     let mut config = state.load().await.map_err(|e| e.to_string())?;
     if config.reconcile_builtin_ai_models(&ai_models::installed_pairs(&dir)) {
         state.save(&config).await.map_err(|e| e.to_string())?;
@@ -198,6 +201,8 @@ pub fn start_ai_setup(
     setup: tauri::State<'_, AiSetupState>,
     model_id: Option<String>,
 ) -> Result<(), String> {
+    app.state::<storage::ConfigManager>()
+        .with_models_editable(|| Ok(()))?;
     let model_id = model_id
         .filter(|id| !id.trim().is_empty())
         .unwrap_or_else(|| ai_models::DEFAULT_MODEL_ID.to_string());
@@ -266,7 +271,17 @@ async fn run_setup(
 
     // Point the preset at the model, start the server and test it; select the preset only
     // when the test passes.
+    #[cfg(feature = "relay-dev")]
+    let hosting = app.try_state::<crate::relay_host::RelayHost>();
+    #[cfg(feature = "relay-dev")]
+    let _transition = match hosting.as_ref() {
+        Some(relay) => Some(relay.config_transition.lock().await),
+        None => None,
+    };
     let config_state = app.state::<storage::ConfigManager>();
+    config_state
+        .with_models_editable(|| Ok(()))
+        .map_err(|reason| DownloadError::Io { reason })?;
     let io = |error: String| DownloadError::Io { reason: error };
     let mut config = config_state
         .load()

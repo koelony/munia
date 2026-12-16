@@ -949,16 +949,28 @@ export async function insertAskText(text: string): Promise<void> {
   return invoke('insert_ask_text', { text })
 }
 
+export type DictionaryPreset = { id: string; name: string; enabled: boolean; ready: boolean }
+export type PresetEdit =
+  | { kind: 'create'; name: string; copy?: string }
+  | { kind: 'rename'; id: string; name: string }
+  | { kind: 'enable'; id: string; enabled: boolean }
+  | { kind: 'delete'; id: string }
+
+export const dictionaryPresets = () => invoke<DictionaryPreset[]>('dictionary_presets')
+export const editDictionaryPreset = (edit: PresetEdit) =>
+  invoke<string>('edit_dictionary_preset', { edit })
+
 // Dictionary
-export async function getDictionary(): Promise<DictionaryEntry[]> {
-  return invoke('get_dictionary')
+export async function getDictionary(preset?: string): Promise<DictionaryEntry[]> {
+  return invoke('get_dictionary', { preset })
 }
 
 export async function addDictionaryEntry(
   word: string,
   pronunciation: string | null,
+  preset?: string,
 ): Promise<void> {
-  return invoke('add_dictionary_entry', { word, pronunciation })
+  return invoke('add_dictionary_entry', { preset, word, pronunciation })
 }
 
 export async function removeDictionaryEntry(id: number): Promise<void> {
@@ -973,12 +985,16 @@ export async function updateDictionaryEntry(
   return invoke('update_dictionary_entry', { id, word, pronunciation })
 }
 
-export async function getCorrectionRules(): Promise<CorrectionRule[]> {
-  return invoke('get_correction_rules')
+export async function getCorrectionRules(preset?: string): Promise<CorrectionRule[]> {
+  return invoke('get_correction_rules', { preset })
 }
 
-export async function addCorrectionRule(pattern: string, replacement: string): Promise<void> {
-  return invoke('add_correction_rule', { pattern, replacement })
+export async function addCorrectionRule(
+  pattern: string,
+  replacement: string,
+  preset?: string,
+): Promise<void> {
+  return invoke('add_correction_rule', { preset, pattern, replacement })
 }
 
 export async function removeCorrectionRule(id: number): Promise<void> {
@@ -1015,23 +1031,25 @@ export interface DictionaryImportReport {
 export async function previewDictionaryImport(
   bytes: number[],
   format: DictionaryImportFormat,
+  preset?: string,
 ): Promise<DictionaryImportReport> {
-  return invoke('preview_dictionary_import', { bytes, format })
+  return invoke('preview_dictionary_import', { preset, bytes, format })
 }
 
 export async function commitDictionaryImport(
   bytes: number[],
   format: DictionaryImportFormat,
+  preset?: string,
 ): Promise<DictionaryImportReport> {
-  return invoke('commit_dictionary_import', { bytes, format })
+  return invoke('commit_dictionary_import', { preset, bytes, format })
 }
 
-export async function exportDictionaryJson(): Promise<string> {
-  return invoke('export_dictionary_json')
+export async function exportDictionaryJson(preset?: string): Promise<string> {
+  return invoke('export_dictionary_json', { preset })
 }
 
-export async function exportDictionaryCsv(): Promise<string> {
-  return invoke('export_dictionary_csv')
+export async function exportDictionaryCsv(preset?: string): Promise<string> {
+  return invoke('export_dictionary_csv', { preset })
 }
 
 // Auto-start

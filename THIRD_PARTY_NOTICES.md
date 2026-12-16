@@ -163,3 +163,8 @@ You may add Your own copyright statement to Your modifications and may provide a
 
 END OF TERMS AND CONDITIONS
 
+## FireRedVAD (FireRedAed mVAD)
+
+- **Source**: https://huggingface.co/FireRedTeam/FireRedVAD
+- **License**: Apache License 2.0
+- **Usage**: Bundled INT8 ONNX model (`firered_aed_int8.onnx`) and CMVN statistics (`cmvn.json`) for on-device pre-ASR music, singing, and non-speech filtering.

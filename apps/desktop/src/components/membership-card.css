@@ -1,0 +1,206 @@
+/* Printed colours stay fixed on both themes, including the bird's red eye. */
+.membership {
+  container-type: inline-size;
+  display: block;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 85.6 / 53.98;
+  border-radius: 5% / 8%;
+  background: transparent;
+}
+/* Warm paper and Harbour Slate use the same relief, with fixed print colours. */
+.pass-face {
+  --edge: #bbb2a3;
+  --base: linear-gradient(120deg, #e6dfd1, #faf7ef 38%, #e9e3d6 78%, #dbd1be);
+  --foil: linear-gradient(115deg, #262729 20%, #484b4c 51%, #222527 70%);
+  --bark: #514e48;
+  --leaves: #9c998d;
+  --print: #2a2926;
+  --logo-ink: #0c0c0c;
+}
+.pass-face.lite {
+  --edge: #263949;
+  --base: linear-gradient(120deg, #314b64, #29455d 42%, #3b5b78 78%, #547590);
+  --foil: linear-gradient(115deg, #e6dfcc 22%, #fffcf3 50%, #d9e1e6 76%);
+  --bark: #182e42;
+  --leaves: #84a2b9;
+  --print: #faf8f4;
+  --logo-ink: #f4f1ea;
+}
+.pass-face {
+  position: absolute;
+  isolation: isolate;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  overflow: clip;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 1px 1px #ffffff9e,
+    inset 0 0 0 1px #24384a26,
+    0 0.5cqw 0 var(--edge),
+    0 1.2cqw 1.5cqw -1cqw #192c4266,
+    0 4cqw 8cqw -3cqw #192c4240;
+  background:
+    repeating-linear-gradient(0deg, #ffffff09 0, transparent 1px, #2a292608 2px), var(--base);
+  color: var(--print);
+  padding: 6% 6.5%;
+  font: 550 3.65cqw / 1.38 var(--font-sans);
+  user-select: none;
+}
+.canopy,
+.canopy svg,
+.koel {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+}
+.canopy {
+  fill: var(--bark);
+}
+.canopy .roots {
+  fill: none;
+  stroke: var(--bark);
+  stroke-width: 2;
+  stroke-linecap: round;
+  opacity: 0.6;
+}
+.canopy .crown,
+.canopy .leaves {
+  fill: var(--leaves);
+}
+.canopy .figs {
+  fill: #d0201a;
+}
+.koel {
+  inset: 14% 5% auto auto;
+  width: 38%;
+  aspect-ratio: 1;
+  scale: -1 1;
+  /* The eye is at 345.48, 101.864 in the 512-unit artwork. */
+  background:
+    radial-gradient(circle at 67.48% 19.9%, #d0201a 3.16%, transparent 3.37%), var(--foil);
+  background-size:
+    100%,
+    155% 100%;
+  background-position: center;
+  mask: url('../brand/card/koel.svg') center / contain;
+}
+.koel.companion {
+  inset: 45% auto auto 52%;
+  width: 17%;
+  scale: 1;
+}
+.pass-logo,
+.pass-face strong,
+.pass-name,
+.pass-date {
+  position: relative;
+  z-index: 1;
+}
+.pass-logo svg {
+  display: block;
+  width: auto;
+  height: 7.1cqw;
+  margin-left: -0.8cqw;
+}
+.pass-logo [fill='#0c0c0c'] {
+  fill: var(--logo-ink);
+}
+.pass-face strong {
+  margin-top: auto;
+  font: 700 10.5cqw / 1.12 var(--font-display);
+  letter-spacing: -0.035em;
+}
+.pass-name:not(:empty) {
+  width: 46cqw;
+  margin-block: 2.2cqw 1.2cqw;
+  font: 650 5cqw / 1.18 var(--font-sans);
+  overflow-wrap: anywhere;
+}
+.pass-name.long {
+  font-size: 3.4cqw;
+  text-wrap: balance;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.pass-date {
+  font-variant-numeric: tabular-nums;
+}
+.pass-name:empty + .pass-date {
+  margin-top: 2cqw;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pass-face {
+    transform: perspective(220cqw) rotateY(calc(var(--tilt-x, 0) * 11deg))
+      rotateX(calc(var(--tilt-y, 0) * -11deg));
+    transition: transform 180ms ease-out;
+  }
+  .canopy {
+    transform: translate(calc(var(--tilt-x, 0) * 0.6cqw), calc(var(--tilt-y, 0) * 0.45cqw));
+    transition: transform 180ms ease-out;
+  }
+  .koel {
+    background-position:
+      center,
+      calc(50% - var(--tilt-x, 0) * 50%) center;
+    translate: calc(var(--tilt-x, 0) * 0.65cqw);
+    transition:
+      translate 180ms ease-out,
+      background-position 180ms ease-out;
+  }
+  .pass-face::after {
+    position: absolute;
+    content: '';
+    inset: -55%;
+    background: radial-gradient(ellipse closest-side, #fff4, transparent 73%);
+    transform: translate(calc(var(--tilt-x, 0) * 24%), calc(var(--tilt-y, 0) * 24%));
+    opacity: var(--shine, 0);
+    transition:
+      transform 150ms ease-out,
+      opacity 220ms;
+  }
+}
+
+.membership-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
+  gap: 18px 28px;
+  align-items: center;
+}
+@media (max-width: 760px) {
+  .membership-panel {
+    grid-template-columns: minmax(0, 340px);
+  }
+}
+.word-count {
+  color: var(--color-text-secondary);
+}
+.word-count strong {
+  margin-inline-end: 2px;
+  font: 700 30px / 1.1 var(--font-display);
+  letter-spacing: -0.02em;
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.word-progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin-block: 10px 8px;
+  border: 0;
+  border-radius: 3px;
+  overflow: hidden;
+  appearance: none;
+  background: var(--color-bg-tertiary);
+}
+.word-progress::-webkit-progress-bar {
+  background: var(--color-bg-tertiary);
+}
+.word-progress::-webkit-progress-value {
+  border-radius: 3px;
+  background: var(--color-accent);
+}

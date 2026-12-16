@@ -13,6 +13,7 @@ pub mod pause_commas;
 pub mod prompt;
 pub mod protocol;
 pub mod question_language;
+pub(crate) mod scripts;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};

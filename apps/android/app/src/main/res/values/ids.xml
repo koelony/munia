@@ -1,0 +1,5 @@
+<resources>
+    <item name="brand_page_heading" type="id" />
+    <item name="cursor_left" type="id" />
+    <item name="cursor_right" type="id" />
+</resources>

@@ -187,6 +187,14 @@ describe('GeneralPane', () => {
     expect(config().mute_output_while_recording).toBe(true)
   })
 
+  it('toggles the FireRedAed mVAD music and noise filter (on by default)', () => {
+    render(<GeneralPane />)
+    const toggle = screen.getByRole('switch', { name: 'settings.mvadFilter' })
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(toggle)
+    expect(config().mvad_enabled).toBe(false)
+  })
+
   it('Output chooses between pasting and typing', () => {
     render(<GeneralPane />)
     const control = screen.getByRole('group', { name: 'settings.generalPane.outputBy' })

@@ -192,7 +192,7 @@ describe('dictionary correction commands', () => {
       { id: 1, pattern: '拓肯', replacement: 'Token', enabled: true },
     ])
 
-    expect(invoke).toHaveBeenCalledWith('get_correction_rules')
+    expect(invoke).toHaveBeenCalledWith('get_correction_rules', { preset: undefined })
   })
 
   it('adds a correction rule through the backend command', async () => {
@@ -270,7 +270,7 @@ describe('dictionary correction commands', () => {
       bytes: [65],
       format: 'txt',
     })
-    expect(invoke).toHaveBeenNthCalledWith(3, 'export_dictionary_json')
-    expect(invoke).toHaveBeenNthCalledWith(4, 'export_dictionary_csv')
+    expect(invoke).toHaveBeenNthCalledWith(3, 'export_dictionary_json', { preset: undefined })
+    expect(invoke).toHaveBeenNthCalledWith(4, 'export_dictionary_csv', { preset: undefined })
   })
 })

@@ -72,6 +72,28 @@ pub async fn test_speech_preset(
         crate::commands::config::record_speech_test_passed(&app, &state, &preset).await;
         return Ok(elapsed);
     }
+    if preset.is_relay() {
+        #[cfg(feature = "relay-dev")]
+        {
+            if preset.is_cloud_host() {
+                let started = std::time::Instant::now();
+                crate::relay_client::cloud_capabilities()
+                    .await
+                    .map_err(|error| error.to_string())?;
+                crate::commands::config::record_speech_test_passed(&app, &state, &preset).await;
+                return Ok(started.elapsed().as_millis() as u32);
+            }
+            let result = crate::relay_client::test_preset_connection(&preset)
+                .await
+                .map_err(|error| error.to_string())?;
+            crate::commands::config::record_speech_test_passed(&app, &state, &preset).await;
+            return Ok(result.latency_ms);
+        }
+        #[cfg(not(feature = "relay-dev"))]
+        {
+            return Err("Relay speech presets require a Relay Dev build".to_string());
+        }
+    }
     if storage::base_url_has_placeholder(&preset.base_url) {
         return Err(storage::PLACEHOLDER_URL_ERROR.to_string());
     }
@@ -96,7 +118,7 @@ pub async fn test_speech_preset(
     let form = silent_test_form(&preset, &cfg.model)?;
 
     let started = std::time::Instant::now();
-    let mut request = client
+    let mut request = crate::http_client::for_url(&client, &cfg.endpoint)
         .post(&cfg.endpoint)
         .multipart(form)
         .timeout(std::time::Duration::from_secs(15));

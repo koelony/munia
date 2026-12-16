@@ -19,6 +19,10 @@ const CANTONESE_WORDS: &[char] = &[
     '冇', '嘅', '咗', '唔', '啲', '佢', '喺', '嚟', '嘢', '咁', '乜', '畀',
 ];
 
+pub(super) fn cantonese_marker(c: char) -> bool {
+    CANTONESE_WORDS.contains(&c) || matches!(c, '哋' | '係' | '嗰' | '咩')
+}
+
 /// Script detection also works when classification fails. Latin text needs the classifier:
 /// assuming every Latin question is English would change French, Spanish, etc.
 pub fn detect(question: &str, classified: Option<&str>) -> Option<&'static str> {

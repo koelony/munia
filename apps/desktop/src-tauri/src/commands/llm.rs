@@ -24,7 +24,9 @@ fn build_test_request(
         false,
         &preset.extra_request_fields,
     );
-    let request = client.post(&url).header("Content-Type", "application/json");
+    let request = crate::http_client::for_url(client, &url)
+        .post(&url)
+        .header("Content-Type", "application/json");
     Ok(protocol::apply_auth_headers(request, api_key)
         .json(&body)
         .timeout(protocol::REQUEST_TIMEOUT))

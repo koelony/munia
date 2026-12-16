@@ -1,0 +1,245 @@
+# Munia for Android
+
+A native Kotlin app. In development builds with Cloud integration enabled, Munia Keyboard,
+Dictate and Translate can use a paired device over Relay or Koel Cloud.
+
+## Build
+
+Use JDK 17 and Android SDK Platform 36. From this directory:
+
+```sh
+./gradlew :app:assembleDebug :app:lintDebug
+```
+
+The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. Its package is
+`dev.munia.android`, with Android 13 (API 33) as the minimum and API 36 as the
+target. Desktop build tooling is independent of Android.
+
+### Cloud integration
+
+`-PcloudIntegration=true` enables the `BuildConfig.CLOUD_INTEGRATION` flag in debug builds.
+Standard debug and all release builds default to OFF. The isolated development command below
+defaults to ON. Pass `-PcloudIntegration=false` to verify the OFF state with the same isolated
+package. Release builds always exclude Cloud integration.
+
+OFF builds show Home, Dictionary and Appearance settings, and About. Android voice input uses Relay, so the
+voice onboarding, Devices settings, Account, keyboard and floating bubble are unavailable in
+this build. Gradle omits the account client, Relay JNI library, network access and related Android
+components and permissions. The normal network-state permission remains for shared code.
+Saved voice settings and onboarding progress remain available to
+an enabled build of the same package.
+
+### Koel Cloud development builds
+
+For dev and field-test APKs, include `-PdiagnosticsLog=true`. Leave it out of release builds.
+
+```sh
+./gradlew :app:assembleDebug -PisolatedCloudApp=true -PdiagnosticsLog=true
+```
+
+In this debug build, **Settings → Diagnostics** shares or clears a private log of timings and
+errors. Startup and ongoing writes prune entries older than 24 hours. The files use at most
+4.5 MiB total, including the share snapshot and its staging file. The log excludes speech
+and transcript text. **Show onboarding again** opens step 1 and leaves your account,
+paired devices and app settings in place.
+Use `:app:verifyDebugDiagnosticsPackaging` and `:app:verifyReleaseDiagnosticsPackaging` to check
+the APK for the diagnostics code, share provider and Relay JNI library. The JNI log sink ships
+when both Cloud integration and diagnostics are enabled.
+
+**Sign in with Google** is the enabled debug **Account** tab’s only sign-in action.
+The first successful sign-in creates the account. Use `-PisolatedCloudApp=true` to install
+the separate `dev.munia.android.clouddev` package. The isolated build also defaults to
+Google-only sign-in. Add `-PagentTestLogin=true` to expose password sign-in and
+registration under **Test login (agents)**.
+
+The enabled debug build defaults to `https://api-dev.koelony.com` and
+`https://relay-dev.koelony.com`. Set `KOEL_API_URL`, `KOEL_RELAY_URL`, or
+`KOEL_RELAY_CA` as environment variables or as Gradle properties (for example
+`-PKOEL_API_URL=...`). A Gradle property takes precedence over its environment variable.
+`KOEL_RELAY_CA` takes a path to a public X.509 CA certificate in DER or PEM format.
+Leave it unset to use WebPKI. The build bundles the certificate, so changing an endpoint
+or CA requires rebuilding the APK.
+
+For a local test Worker and TLS relay on the emulator host:
+
+```sh
+KOEL_API_URL=http://10.0.2.2:8787 \
+KOEL_RELAY_URL=https://10.0.2.2:8443 \
+KOEL_RELAY_CA=/path/to/relay-ca.pem \
+./gradlew :app:installDebug -PisolatedCloudApp=true -PdiagnosticsLog=true -PagentTestLogin=true
+```
+
+Use disposable accounts on the local Worker. The app keeps sessions scoped to their API
+origin and asks for sign-in again if an existing session cannot be matched to the build.
+Upgrading ignores the old saved relay CA and removes the old URL preferences. Changing
+the relay origin also invalidates the previous connection check.
+
+Run the JVM and connected Android suites with Cloud integration enabled:
+
+```sh
+./gradlew :app:testDebugUnitTest :app:connectedDebugAndroidTest -PisolatedCloudApp=true
+```
+
+For an agent login or local-service build, pass the matching expected values with
+`-Pandroid.testInstrumentationRunnerArguments.expectedAgentLogin=true`,
+`-Pandroid.testInstrumentationRunnerArguments.expectedApi=...`,
+`-Pandroid.testInstrumentationRunnerArguments.expectedRelay=...`, and
+`-Pandroid.testInstrumentationRunnerArguments.expectedRelayCa=true` when bundling a CA.
+The tests exercise the deployment settings without contacting either service.
+
+## Choose where Munia runs
+
+With Cloud integration enabled, sign in and select **Koel Cloud** under **Settings → Devices**
+to send recordings and text there for speech recognition, Polish and Translate. No computer
+is needed. Signing in alone does not change the selection. Direct pairing still works without
+an account. After a hosted session ends, choose again before recording. A saved direct pairing
+remains available in Settings.
+
+The client checks capabilities at selection and sends WAV chunks and JSON tasks to
+`POST /inference/v1/host` on the configured account origin. It only includes the recording’s
+dictionary snapshot in text tasks after an explicit capability reply. The client keeps speech
+receipts in memory for this recording so that Polish and Translate can continue the same
+dictation. If the receipt is missing or expired, Munia keeps the raw text. Requests are never
+replayed. Backoff applies to later work. Hosted diagnostics contain only states, outcomes and
+timings.
+
+## Account membership
+
+Account shows the signed-in person's plan and a single usage summary. Free shows remaining
+words for the current Hong Kong week. Lite shows the last seven Hong Kong calendar days
+when the server reports that count. Renewal and end dates come from the session profile.
+These details never decide whether a voice request is allowed.
+
+## Account API traffic
+
+An enabled debug app checks its saved session once when the app starts. It loads the
+device directory when the user opens Account or the host picker. A listed host
+may be offline. Selecting it probes the actual Relay connection. Speech and
+translation reuse the connection, and a checked selection is cached for 30
+minutes. A rejected admission can recheck the selection once.
+
+While a paired account device is selected, the app keeps one session to it open,
+screen on or off, with a keepalive each minute. Keepalives and redials use the
+transport and Relay only, without calling the account API. A dropped session is
+redialled at once, then after 1, 2, 4 and up to 15 minutes while the host stays
+unreachable. Screen and network changes respect the wait after an unreachable
+host. Retry, starting a take and opening the voice keyboard or reopening the
+bubble connection card can check immediately. The connection card shows the
+time until the next automatic check. Stay connected adds only the status notification. An unauthorized session requires sign-in. Throttled calls observe
+`Retry-After` or use exponential backoff. Diagnostics record API endpoint names,
+status and duration. An hourly line groups the totals by endpoint and HTTP
+status, including an empty hour. Status 0 means no HTTP response. The app
+logs when an expired session stops account traffic and when sign-in restores
+it. In a build with diagnostic capture, these same events appear in the
+exported diagnostics file.
+
+Update the account Worker to support stale host presence before rolling out this
+build. Run the new Android build alongside the event-driven desktop host.
+
+## App and voice keyboard
+
+On first launch, grant microphone access, then connect over Koel Cloud in supported dev builds
+or scan a Relay pairing code. Choose Munia Keyboard, the floating bubble on supported builds,
+or both. The app remembers your place when you open Android settings. If you skip the connection,
+Home offers a link to connect later. **Try voice input** and **Language settings** are available
+once the microphone is allowed and a processing location is selected.
+**Open keyboard guide** leads to the replayable guide. It
+can open the system keyboard settings and picker, and lets you practise
+recording in the app or in a text field with Munia Keyboard. The IME is
+voice-only. Tap **Dictate** or **Translate** to start capture, then stop or
+cancel. While recording, a red dot, the elapsed time and an input meter show
+that audio is arriving. A take that stayed near silence is flagged as very low
+input. The keyboard keeps one height across idle, recording and result states.
+Tap the globe for Android's next input method, or hold for the system picker. If
+Android has no next choice, the globe opens the picker.
+
+**Settings** brings together Devices, Keyboard and Appearance. System, Light or Dark
+applies to both the app and the keyboard.
+**Translation languages** stores the default target and language bookmarks
+by locale tag, independently of the input method and OS locale. The
+Translate practice and keyboard show the selected target. **About** links to
+the public project and its resources.
+
+Home requests Android microphone permission during setup. The keyboard requests
+it when recording is requested. Capture is mono PCM16 at 16 kHz. As on desktop, a recording can run
+for up to 10 minutes (the desktop Auto limit in
+`apps/desktop/src-tauri/src/stt/capabilities.rs`). One-off notices appear at 60
+and 10 seconds remaining, and capture stops 250 ms before the limit. Samples
+stream to a WAV file in app-private cache instead of memory. The limit shrinks
+when free storage, less a 64 MiB reserve, cannot hold a full take, and capture
+does not start with under 5 seconds of space. The screen stays on while
+recording. The file is deleted after each take, on cancel, when the surface
+closes during capture, and on the next launch after a crash.
+Password and non-text fields offer the input-method control without recording.
+Dictate and Translate ask you where to run if no location is selected.
+
+## Dictionary
+
+Open **Settings → Dictionary** to add words, pronunciations and corrections. Tap an entry
+to edit or delete it. Undo restores the last deletion on this page. Personal stays on.
+New presets can be switched off. Bundled presets start off and are read-only. Expand one
+and choose **Make a copy** to create an editable preset. Search includes inactive sets.
+
+The Gradle build copies the [shared catalogue and credits](../../presets/dictionaries/README.md)
+into the app. Editing works offline. Munia atomically replaces a versioned JSON file in
+Android’s private `noBackupFilesDir`, outside cloud backup and device transfer. An unknown
+format or unreadable file is left alone.
+
+A recording takes one snapshot. Only hosts that advertise dictionary support receive it,
+only for Polish and Translate. Personal comes first, followed by enabled presets in screen
+order. The request is limited to 200 words, 100 corrections and 8 KiB of UTF-8 JSON.
+Pronunciations stay out of these requests. Audio requests are unchanged.
+
+### Optional account sync
+
+With Cloud integration enabled, sign in and turn on **Sync with your account** to share
+words, pronunciations, corrections, presets and switch settings. Sync starts off. An original
+bundled set syncs only its slug and switch. A copy syncs like any other personal preset.
+
+If both sides have entries, choose **Combine**, replace this device’s entries with the
+account dictionary, or cancel. No entries upload before that choice. Switching off keeps
+both copies. **Delete from account** requires confirmation and keeps this device’s entries.
+Sign-out, an expired session or a reset of the account dictionary stops sync.
+
+Sync uses the same authenticated Connect client and rate-limit backoff as Account. It runs
+at startup, when Dictionary opens, on reconnection and at most once every five minutes
+when returning to the foreground. Local edits are saved independently and queued for sync
+after two seconds without changes. A version 2 file adds a checkpoint with the account
+binding, cursor and record fingerprints. Version 1 entries migrate on the next save.
+The Cloud-off build retains this opaque field during edits and excludes the sync client.
+
+## Pair a device
+
+In **Settings → Devices**, scan the QR code from Relay on the other device, or open
+**Pair manually** and paste the full copied pairing code. The optional IP address and
+port field selects an address
+already in that code. For a version 2 code, approve the request on the other device.
+For a version 1 code, use **Copy this device’s Endpoint ID** and approve that ID there.
+
+**Test connection** checks whether the paired device admits this one. When an approved
+Koel Cloud pairing is available, **Force relay** uses it for Dictate and Translate.
+Turning it off restores the selected direct pairing.
+
+Page titles and the wordmark use Chiron GoRound TC 700, converted to TTF from
+`apps/desktop/src/brand/fonts/goround-latin-700.woff2`. Its SIL Open Font License
+ships in `assets/licenses`.
+
+The launcher image is copied from `apps/desktop/src-tauri/icons/icon.png`,
+rendered from `apps/desktop/src/brand/munia-art.json` by
+`apps/desktop/scripts/render-brand-svgs.mjs`.
+
+The top-level tabs share a branch and perched Munia in the trailing space
+of the app header. The branch comes from `apps/desktop/src/components/HomePage/HomeScenery.tsx`,
+the perched geometry comes from `apps/desktop/src/brand/MuniaFinch.tsx`, and the
+wing poses come from `finch.css`. Munia flies in once and stays perched across
+tab changes. Three faint Koels pass below the page headings in staggered lanes using
+the desktop flock geometry. The flock pauses when the activity or tab layer
+is hidden. With system animation disabled, only the branch and perched Munia
+show. Android day/night swatches follow `palette.css` and `finch.css` in the same
+desktop brand directory.
+Munia's eye is neutral in both themes and its beak stays Koel Red. The Koel
+mascot's separate artwork retains its own palette.
+
+The T3 Android emulator may start with `-no-audio`. Low-input samples on that
+emulator can verify recording and stop controls, while intelligible speech
+capture needs an audio-enabled test device.

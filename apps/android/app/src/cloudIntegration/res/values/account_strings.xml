@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_words_left">Words left this week: %1$s</string>
+    <string name="account_words_used">Words used this week: %1$s</string>
+    <string name="cloud_checking_hosts">Checking for available devices…</string>
+    <string name="cloud_no_host_available">No paired hosts available</string>
+    <string name="cloud_choose_host">Choose where Munia runs</string>
+    <string name="cloud_processing_notice">Munia sends recordings and text to Koel Cloud for speech recognition, Polish and Translate.</string>
+    <string name="cloud_connecting">Connecting…</string>
+    <string name="cloud_in_use">In use. %1$s</string>
+    <string name="membership_card">%1$s membership card for %2$s</string>
+    <string name="membership_since">Member since %1$s</string>
+    <string name="membership_words_left">of %1$s words left this week</string>
+    <string name="membership_recent_words">Words used in the last 7 days: %1$s</string>
+    <string name="membership_resets">Resets %1$s (Hong Kong time)</string>
+    <string name="membership_renews">Lite renews %1$s</string>
+    <string name="membership_ends">Lite ends %1$s</string>
+</resources>

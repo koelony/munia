@@ -591,8 +591,10 @@ mod tests {
 
     /// Plan `languages-in-general`: Your languages without settings, as the dev build had them.
     fn unset_languages(codes: &[&str]) -> AppConfig {
-        let mut config = AppConfig::default();
-        config.your_languages = Some(codes.iter().map(|code| code.to_string()).collect());
+        let mut config = AppConfig {
+            your_languages: Some(codes.iter().map(|code| code.to_string()).collect()),
+            ..AppConfig::default()
+        };
         config.translation.targets = vec!["ja".to_string()];
         config
     }

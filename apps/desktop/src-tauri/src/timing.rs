@@ -131,8 +131,19 @@ impl UploadMarks {
 }
 
 /// Shared slot the speech provider writes its [`UploadMarks`] into. One probe per run.
-#[derive(Clone, Debug, Default)]
-pub struct UploadProbe(Arc<Mutex<UploadMarks>>);
+#[derive(Clone, Default)]
+pub struct UploadProbe(
+    Arc<Mutex<UploadMarks>>,
+    #[cfg(feature = "relay-dev")] Arc<Mutex<Option<crate::relay_client::hosted::Take>>>,
+);
+
+impl std::fmt::Debug for UploadProbe {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("UploadProbe")
+            .field(&self.snapshot())
+            .finish()
+    }
+}
 
 impl UploadProbe {
     /// Called when recording has ended, with the size of the recorded audio (also for a
@@ -153,6 +164,16 @@ impl UploadProbe {
     /// Called when the server's final reply (or final error) has arrived.
     pub fn mark_finished(&self) {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).finished_at = Some(Instant::now());
+    }
+
+    #[cfg(feature = "relay-dev")]
+    pub(crate) fn set_cloud_take(&self, take: crate::relay_client::hosted::Take) {
+        *self.1.lock().unwrap_or_else(|e| e.into_inner()) = Some(take);
+    }
+
+    #[cfg(feature = "relay-dev")]
+    pub(crate) fn take_cloud_take(&self) -> Option<crate::relay_client::hosted::Take> {
+        self.1.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 
     pub fn snapshot(&self) -> UploadMarks {

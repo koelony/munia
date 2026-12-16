@@ -13,7 +13,7 @@ use async_trait::async_trait;
 
 use crate::error::AppError;
 
-use super::silence::{accept_transcript, log_decision, NoSpeechGuard, VoiceActivity};
+use super::silence::{accept_transcript, check_speech_gate, log_decision};
 use super::transcript::normalize_transcript;
 use super::whisper_compat::WhisperCompatProvider;
 use super::{SttConfig, SttProvider, TranscriptEvent};
@@ -250,7 +250,7 @@ pub async fn check_connection(
     let wav = WhisperCompatProvider::build_wav(&[0u8; 16_000], 16_000);
     let form = build_form(&config.model, wav, None).map_err(|e| e.to_string())?;
     let started = std::time::Instant::now();
-    let resp = client
+    let resp = crate::http_client::for_url(client, &config.endpoint)
         .post(&config.endpoint)
         .header("xi-api-key", api_key)
         .multipart(form)
@@ -285,11 +285,13 @@ pub struct ElevenLabsProvider {
 
 impl ElevenLabsProvider {
     pub fn new(config: ElevenLabsConfig, client: Option<reqwest::Client>) -> Self {
+        let network = client.unwrap_or_default();
+        let client = crate::http_client::for_url(&network, &config.endpoint).clone();
         Self {
             config,
             stt_config: None,
             audio_buffer: Vec::new(),
-            client: client.unwrap_or_default(),
+            client,
             upload_probe: None,
             detected_language: None,
         }
@@ -405,15 +407,17 @@ impl SttProvider for ElevenLabsProvider {
         if let Some(probe) = &self.upload_probe {
             probe.note_audio(self.audio_buffer.len(), config.sample_rate);
         }
-        // The shared voice check (`stt/silence.rs`): a key click or a mic bump is not speech,
-        // so nothing is sent (and nothing is billed).
-        let activity = VoiceActivity::measure(&self.audio_buffer, config.sample_rate);
-        if !activity.has_speech() {
-            log_decision(
-                &self.config.provider_name,
-                &activity,
-                Some(NoSpeechGuard::VoiceCheck),
-            );
+        // The shared voice check + mVAD gate (`stt/silence.rs`): clicks, music, or singing
+        // are not speech, so nothing is sent (and nothing is billed).
+        let (activity, blocked) = check_speech_gate(
+            &self.config.provider_name,
+            &self.audio_buffer,
+            config.sample_rate,
+            config.mvad_enabled,
+            config.speech_profile,
+        );
+        if let Some(guard) = blocked {
+            log_decision(&self.config.provider_name, &activity, Some(guard));
             self.audio_buffer.clear();
             return Ok(None);
         }
@@ -556,6 +560,7 @@ mod tests {
         SttConfig {
             api_key: "el-test-key".to_string(),
             language: language.map(str::to_string),
+            mvad_enabled: false,
             ..SttConfig::default()
         }
     }

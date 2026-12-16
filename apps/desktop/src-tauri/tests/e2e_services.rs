@@ -9,15 +9,15 @@
 //!
 //! Servers are chosen with environment variables (defaults in brackets):
 //! - `MUNIA_E2E_SPEECH_URL` [`http://127.0.0.1:8178/v1`], `MUNIA_E2E_SPEECH_MODEL`
-//! [`large-v3-turbo`]
+//!   [`large-v3-turbo`]
 //! - `MUNIA_E2E_AI_URL` [`http://127.0.0.1:11434/v1`], `MUNIA_E2E_AI_MODEL`
-//! [`qwen3:4b-instruct-2507-q4_K_M`], `MUNIA_E2E_AI_KEY` [empty: no `Authorization` header]
+//!   [`qwen3:4b-instruct-2507-q4_K_M`], `MUNIA_E2E_AI_KEY` [empty: no `Authorization` header]
 //!
 //! - `MUNIA_E2E_BUILTIN_MODEL` [`~/.local/share/whisper/ggml-large-v3-turbo-q5_0.bin`]: model
 //!   file for the in-process (built-in) speech test; the test is skipped when it is missing.
 //! - `MUNIA_E2E_LLAMA_MODEL`: a Qwen3 GGUF file for the built-in AI test (plan
-//! `ai-polish-setup`); it also   needs `src-tauri/binaries/llama-server-<triple>` from
-//! `scripts/build-llama-server.sh`.
+//!   `ai-polish-setup`); it also   needs `src-tauri/binaries/llama-server-<triple>` from
+//!   `scripts/build-llama-server.sh`.
 //! - `MUNIA_E2E_DOWNLOAD=1`: also run the Quick setup download test (190 MB from Hugging Face).
 //! - `MUNIA_E2E_QWEN_KEY`: a Qwen Cloud Token Plan key for the Qwen Cloud speech tests
 //!   (plan `qwen-cloud-speech`); they are skipped without it. `MUNIA_E2E_QWEN_URL` overrides
@@ -1318,13 +1318,20 @@ async fn schedule_answer(
     results: &[munia_lib::web_search::SearchResult],
     today: chrono::NaiveDate,
 ) -> Option<String> {
-    use munia_lib::web_search::{answer_messages, pages};
+    use munia_lib::web_search::{self, pages, schedule};
+    if !results
+        .iter()
+        .any(|result| schedule::first_future_date(result, today).is_some())
+    {
+        return None;
+    }
     let client = reqwest::Client::new();
+    let prompt_date = today.format("%A %-d %B %Y").to_string();
     let body = llm::protocol::build_chat_body(
         &config.model,
-        answer_messages(question, results, &today.to_string(), None),
-        640,
-        0.0,
+        web_search::answer_messages(question, results, &prompt_date, None),
+        220,
+        0.2,
         false,
         &config.extra_request_fields,
     );
@@ -1342,8 +1349,9 @@ async fn schedule_answer(
     let answer = llm::protocol::response_text(&response);
     let evidence = pages::evidence_text(results, &[], today);
     (!pages::date_mentions(&answer).is_empty()
-        && pages::unsupported_dates(&answer, &evidence, today, true) == 0)
-        .then_some(answer)
+        && pages::unsupported_dates(&answer, &evidence, today, true) == 0
+        && !web_search::cited_numbers(&answer, results.len()).is_empty())
+    .then_some(answer)
 }
 
 /// Regression for the reported F1 answer: old dates and undated calendars cannot become a
@@ -1368,8 +1376,10 @@ async fn ask_upcoming_schedule_requires_supported_future_date() {
         "意大利站 2026年9月19日。新加坡站 2026年10月11日。馬來西亞站 2026年10月2日至4日。".into();
     let answer = schedule_answer(&config, "幾時下場F1?", &[result], today)
         .await
-        .expect("a supported future date");
-    assert!(answer.contains("馬來西亞") && answer.contains("10月2日") && answer.contains("[1]"));
+        .expect("answer cites a supported upcoming event");
+    assert!(answer.contains("[1]"), "{answer}");
+    assert!(answer.contains("馬來西亞站"), "{answer}");
+    assert!(answer.contains("10月2日"), "{answer}");
 }
 
 #[tokio::test]

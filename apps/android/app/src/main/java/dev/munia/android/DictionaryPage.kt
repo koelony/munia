@@ -1,0 +1,345 @@
+package dev.munia.android
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ContextWrapper
+import android.content.res.ColorStateList
+import androidx.core.widget.TextViewCompat
+import android.graphics.Color
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+
+/** Search includes disabled sets and never changes their switches. */
+internal class DictionaryPage(
+    private val host: Activity,
+    private val page: LinearLayout,
+    private val scroll: ScrollView,
+    signIn: () -> Unit,
+) : ContextWrapper(host) {
+    private val store = (host.application as MuniaApp).dictionary
+    private val body = column()
+    private val notice = column().apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+    private val compatibility = label("Update Munia on your computer to use this dictionary.", 14f, brand.warning)
+        .apply { visibility = View.GONE }
+    private val search = field("Search dictionary").apply {
+        contentDescription = "Search words, corrections and presets"
+    }
+    private var expanded: String? = null
+    private var undo = emptyList<DictionaryEntry>()
+    private var error: String? = null
+    private var dialog: AlertDialog? = null
+    private val limits = mutableMapOf<String, Int>()
+    private var detached = false
+    private val stopHealth: (() -> Unit)?
+    private val stopObserving: () -> Unit
+    private val stopAccount: () -> Unit
+
+    init {
+        page.brandPageHeading("Dictionary", "Choose spellings and corrections for Polish and Translate.")
+        page.addView(compatibility)
+        val account = column()
+        page.addView(account)
+        stopAccount = (host.application as MuniaApp).dictionaryAccount.attach(host, account, signIn)
+        if (BuildConfig.CLOUD_INTEGRATION) page.gap(12)
+        page.addView(search)
+        page.addView(notice)
+        page.addView(body)
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                limits.clear()
+                render()
+            }
+        })
+        stopObserving = store.observe(::render)
+        stopHealth = if (!BuildConfig.CLOUD_INTEGRATION) null else RelayHealth.observe(host) {
+            compatibility.visibility = if (RelayHealth.dictionarySupport() == false) View.VISIBLE else View.GONE
+        }
+    }
+
+    fun detach() {
+        detached = true
+        dialog?.dismiss()
+        stopHealth?.invoke()
+        stopAccount()
+        stopObserving()
+    }
+
+    private fun field(title: String, initial: String = "") = brandEntry(title, initial = initial).apply {
+        isSingleLine = true
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        imeOptions = imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        isSaveEnabled = false
+    }
+
+    private fun render() {
+        body.removeAllViews()
+        showNotice()
+        val book = store.state?.book
+        if (book == null) {
+            body.gap(14)
+            if (store.loadFailed) {
+                body.addView(label("Couldn’t open the dictionary. Your saved file is unchanged.", 15f, brand.warning))
+                body.addView(button("Try again", Emphasis.SECONDARY) { store.load() })
+            } else body.addView(label("Opening dictionary…", 15f, brand.soft))
+            return
+        }
+        val query = search.text.toString().trim()
+        fun matches(entries: List<DictionaryEntry>) = if (query.isEmpty()) entries else
+            entries.filter { it.text.contains(query, true) || it.extra.contains(query, true) }
+        val groups = book.items.filter { it.isContent }.groupBy { it.parent }
+        val personal = matches(groups[""].orEmpty())
+        if (query.isEmpty() || personal.isNotEmpty()) {
+            body.gap(14)
+            body.addView(brandCard("Personal").apply {
+                addView(label("Always on", 14f, brand.soft))
+                addContents("", personal, true)
+            })
+        }
+        fun section(name: String) {
+            body.gap(20)
+            body.addView(displayLabel(name, 21f).apply { isAccessibilityHeading = true })
+        }
+        val own = book.presets.map { it to matches(groups[it.id].orEmpty()) }
+            .filter { (set, rows) -> set.text.contains(query, true) || rows.isNotEmpty() }
+        if (query.isEmpty() || own.isNotEmpty()) {
+            section("Your presets")
+            for ((preset, rows) in own) addPreset(preset, null, rows, query)
+            body.gap(10)
+            body.addView(button("New preset", Emphasis.SECONDARY) { editor(EntryType.PRESET) })
+        }
+        val ready = store.ready.map { it to matches(it.entries) }
+            .filter { (set, rows) -> set.name.contains(query, true) || rows.isNotEmpty() }
+        if (ready.isNotEmpty()) {
+            section("Ready-made presets")
+            for ((set, rows) in ready) {
+                val option = book.setting(set.slug) ?: DictionaryEntry(EntryType.READY, set.slug, enabled = false)
+                addPreset(option, set, rows, query)
+            }
+        }
+        if (query.isNotEmpty() && personal.isEmpty() && own.isEmpty() && ready.isEmpty()) {
+            body.gap(18)
+            body.addView(label("No matching words, corrections or presets.", 15f, brand.soft))
+            body.addView(button("Clear search", Emphasis.SEGMENT) { search.text.clear() })
+        }
+    }
+
+    private fun addPreset(preset: DictionaryEntry, ready: ReadyDictionary?, entries: List<DictionaryEntry>, query: String) {
+        val title = ready?.name ?: preset.text
+        val key = ready?.slug ?: preset.id
+        val open = expanded == key || query.isNotEmpty() && entries.isNotEmpty()
+        body.gap(10)
+        body.addView(brandCard().apply {
+            setPaddingRelative(paddingStart, dp(6), paddingEnd, dp(if (open) 14 else 6))
+            addView(row().apply {
+                weighted(control(title, Color.TRANSPARENT, brand.ink) {
+                    expanded = if (open && query.isEmpty()) null else key
+                    if (query.isNotEmpty()) search.text.clear() else render()
+                }.apply {
+                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                    textSize = 16f
+                    setPadding(0, dp(4), 0, dp(4))
+                    stateDescription = if (open) "Expanded" else "Collapsed"
+                    contentDescription = "$title, ${if (ready == null) "your preset" else "ready-made preset"}"
+                    setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0,
+                        if (open) 0 else R.drawable.ic_settings_chevron, 0)
+                    TextViewCompat.setCompoundDrawableTintList(this, ColorStateList.valueOf(brand.slate))
+                })
+                addView(brandSwitch("Use $title").apply {
+                    isChecked = preset.enabled
+                    setOnCheckedChangeListener { _, on ->
+                        change { book ->
+                            val current = if (ready == null) book.presets.firstOrNull { it.id == key }
+                                else book.setting(key) ?: preset
+                            requireNotNull(current) { "This preset changed. Try again." }
+                            book.put(current.copy(enabled = on))
+                        }
+                    }
+                }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
+            })
+            if (open) {
+                if (ready != null) {
+                    addView(label("Read-only. Make a copy to edit these words.", 14f, brand.soft))
+                    gap(8)
+                    addView(button("Make a copy", Emphasis.SECONDARY) { editor(EntryType.PRESET, source = ready) })
+                } else {
+                    addView(button("Edit preset", Emphasis.SEGMENT) { editor(EntryType.PRESET, preset) }.apply {
+                        contentDescription = "Edit preset $title"
+                    })
+                }
+                addContents(key, entries, ready == null)
+            }
+        })
+    }
+
+    private fun LinearLayout.addContents(key: String, entries: List<DictionaryEntry>, editable: Boolean) {
+        if (entries.isEmpty()) {
+            gap(8)
+            addView(label("Add a name or a phrase you often need to correct.", 14f, brand.soft))
+        }
+        if (editable) {
+            gap(12)
+            addView(row().apply {
+                weighted(button("Add word", Emphasis.PRIMARY) { editor(EntryType.WORD, parent = key) })
+                addView(View(host), LinearLayout.LayoutParams(dp(8), 1))
+                weighted(button("Add correction", Emphasis.SECONDARY) { editor(EntryType.CORRECTION, parent = key) })
+            })
+        }
+        val limit = limits[key] ?: 20
+        if (entries.isNotEmpty()) gap(12)
+        for (entry in entries.take(limit)) {
+            deviceRowDivider()
+            val title = when {
+                entry.type == EntryType.CORRECTION -> "When I say “${entry.text}”, write “${entry.extra}”"
+                entry.extra.isNotEmpty() -> "${entry.text}\n${entry.extra}"
+                else -> entry.text
+            }
+            if (!editable) {
+                addView(label(title, 15f).apply { setPadding(0, dp(10), 0, dp(10)) })
+            } else addView(row().apply {
+                weighted(control(title, Color.TRANSPARENT, brand.ink) { editor(entry.type, entry) }.apply {
+                    setPadding(0, dp(8), 0, dp(8))
+                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                    contentDescription = "Edit $title"
+                })
+                if (entry.type == EntryType.CORRECTION) {
+                    addView(brandSwitch("Use correction for ${entry.text}").apply {
+                        isChecked = entry.enabled
+                        setOnCheckedChangeListener { _, on -> change { book ->
+                            require(entry in book.items) { "This correction changed. Try again." }
+                            book.put(entry.copy(enabled = on))
+                        } }
+                    })
+                }
+            })
+        }
+        if (entries.size > limit) {
+            addView(button("Show more", Emphasis.SEGMENT) { limits[key] = limit + 20; render() })
+        }
+    }
+
+    private fun editor(type: EntryType, original: DictionaryEntry? = null, parent: String = "", source: ReadyDictionary? = null) {
+        val title = when (type) {
+            EntryType.WORD -> if (original == null) "Add word" else "Edit word"
+            EntryType.CORRECTION -> if (original == null) "Add correction" else "Edit correction"
+            else -> if (source != null) "Make a copy" else if (original == null) "New preset" else "Edit preset"
+        }
+        val form = column().apply { setPadding(dp(22), dp(8), dp(22), dp(8)) }
+        fun input(hint: String, value: String): EditText {
+            form.gap(10)
+            val field = field(hint, value).apply {
+                id = View.generateViewId()
+                this.hint = null
+            }
+            form.addView(label(hint, 14f, brand.ink).apply { labelFor = field.id })
+            form.gap(5)
+            form.addView(field)
+            return field
+        }
+        val first = input(when (type) {
+            EntryType.WORD -> "Word (up to 100 characters)"
+            EntryType.CORRECTION -> "When I say (up to 120 characters)"
+            else -> "Preset name (up to 40 characters)"
+        }, original?.text ?: source?.let { "${it.name} copy" }.orEmpty())
+        val second = when (type) {
+            EntryType.WORD -> input("Pronunciation (optional, up to 100 characters)", original?.extra.orEmpty())
+            EntryType.CORRECTION -> input("Write (up to 120 characters)", original?.extra.orEmpty())
+            else -> null
+        }
+        val warning = label("", 14f, brand.warning).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        form.gap(8)
+        form.addView(warning)
+        val builder = AlertDialog.Builder(host).setTitle(title)
+            .setView(ScrollView(host).apply { addView(form) })
+            .setPositiveButton("Save", null).setNegativeButton("Cancel", null)
+        if (original != null) builder.setNeutralButton("Delete") { _, _ -> delete(original) }
+        val window = builder.show()
+        window.ensureDictionaryTouchTargets()
+        dialog = window
+        val save = window.getButton(AlertDialog.BUTTON_POSITIVE)
+        save.setOnClickListener {
+            val value = first.text.toString()
+            val extra = second?.text?.toString().orEmpty()
+            val entry = (original ?: DictionaryEntry(type, value, parent = parent)).copy(text = value, extra = extra)
+            save.isEnabled = false
+            store.edit({ book ->
+                if (original != null) require(original in book.items) { "This entry changed. Reopen it to edit." }
+                if (source != null) book.duplicate(source, value) else book.put(entry)
+            }) { failure ->
+                if (detached) return@edit
+                save.isEnabled = true
+                if (failure != null) warning.text = failure else {
+                    window.dismiss()
+                    if (type == EntryType.PRESET) {
+                        expanded = if (source == null) entry.id else store.state?.book?.presets?.lastOrNull()?.id
+                    }
+                    search.text.clear()
+                    error = null
+                    render()
+                }
+            }
+        }
+    }
+
+    private fun delete(entry: DictionaryEntry) {
+        var removed = emptyList<DictionaryEntry>()
+        store.edit({ book ->
+            require(entry in book.items) { "This entry changed. Reopen it to delete." }
+            removed = book.items.filter { it.id == entry.id || it.parent == entry.id }
+            book.remove(entry.id)
+        }) { failure ->
+            if (detached) return@edit
+            if (failure == null) undo = removed
+            error = failure
+            showNotice()
+            scroll.post { scroll.scrollTo(0, 0) }
+        }
+    }
+
+    private fun change(edit: (DictionaryBook) -> DictionaryBook) = store.edit(edit) { failure ->
+        if (!detached) {
+            error = failure
+            render()
+            if (error != null) scroll.scrollTo(0, 0)
+        }
+    }
+
+    private fun showNotice() {
+        notice.removeAllViews()
+        error?.let { notice.addView(label(it, 14f, brand.warning)) }
+        if (undo.isNotEmpty()) {
+            val restore = undo
+            notice.addView(row().apply {
+                weighted(label(if (restore.any { it.type == EntryType.PRESET }) "Preset deleted" else "Entry deleted", 15f))
+                addView(button("Undo", Emphasis.SEGMENT) {
+                    store.edit({ it.copy(items = it.items + restore) }) { failure ->
+                        if (detached) return@edit
+                        if (failure == null && undo === restore) undo = emptyList()
+                        error = failure
+                        showNotice()
+                    }
+                })
+            })
+        }
+    }
+}
+
+internal fun AlertDialog.ensureDictionaryTouchTargets() {
+    for (id in listOf(AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL, AlertDialog.BUTTON_POSITIVE)) {
+        getButton(id)?.apply {
+            minimumHeight = context.dp(MIN_TOUCH_DP)
+            minimumWidth = maxOf(minimumWidth, context.dp(MIN_TOUCH_DP))
+        }
+    }
+}

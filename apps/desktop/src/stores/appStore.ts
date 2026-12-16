@@ -1,7 +1,10 @@
+import type { HostedError } from '../lib/hostedInference'
+import type { RelayCapabilities } from '../lib/relayUi'
 import { create } from 'zustand'
 import { MAX_TRANSLATION_TARGETS, canonicalTranslationCode } from '../lib/constants'
 import { compactKeyLabel, fullKeyLabel } from '../lib/keyLabels'
 import type { WebSearchConfig } from '../lib/tauri'
+import type { AccountProfile, AccountUsage } from '../lib/cloudAccount'
 
 export type PipelineState =
   | 'idle'
@@ -21,7 +24,12 @@ export type VoiceMode = 'dictate' | 'ask' | 'translate'
  * Cloud's own API with the user's key (plan `qwen-cloud-speech`), or ElevenLabs Scribe with the
  * user's key (plan `elevenlabs-speech`).
  */
-export type SpeechProviderKind = 'openai_compatible' | 'builtin' | 'qwen_cloud' | 'elevenlabs'
+export type SpeechProviderKind =
+  | 'openai_compatible'
+  | 'builtin'
+  | 'qwen_cloud'
+  | 'elevenlabs'
+  | 'relay'
 
 /**
  * A named speech-to-text setup. Usually an OpenAI-compatible
@@ -88,6 +96,14 @@ export function isBuiltinSpeech(preset: Pick<SpeechPreset, 'kind'>): boolean {
   return preset.kind === 'builtin'
 }
 
+/** Id of the paired Relay Host speech preset (`relay-dev`). */
+export const RELAY_SPEECH_PRESET_ID = 'relay-speech-host'
+
+/** True when this speech preset forwards audio over KoelRelay to a paired desktop host. */
+export function isRelaySpeech(preset: Pick<SpeechPreset, 'kind'>): boolean {
+  return preset.kind === 'relay'
+}
+
 /** Id of the "Built-in (on-device)" AI preset (plan `ai-polish-setup`). Every config has it. */
 export const BUILTIN_AI_PRESET_ID = 'builtin-ai-this-mac'
 
@@ -145,9 +161,9 @@ export function sameSpeechConnection(a: SpeechPreset, b: SpeechPreset): boolean 
     a.base_url === b.base_url &&
     a.model === b.model &&
     (a.model_file ?? '') === (b.model_file ?? '') &&
-    // The built-in model runs every language, so only a server's language counts (plan
-    // `two-tab-speech`).
-    (a.kind === 'builtin' || a.language === b.language)
+    // The built-in model and paired Relay host run every language, so only a server's language
+    // counts (plan `two-tab-speech`).
+    (a.kind === 'builtin' || a.kind === 'relay' || a.language === b.language)
   )
 }
 
@@ -261,6 +277,9 @@ export interface PlatformCapabilities {
   globalHotkeyReliable: boolean
   keyboardOutputReliable: boolean
   clipboardAutoPasteReliable: boolean
+  accountDev?: boolean
+  defaultDeviceName?: string | null
+  relayDev?: boolean
 }
 
 export interface ContextProfileSummary {
@@ -466,6 +485,8 @@ export interface AppConfig {
   show_in_dock: boolean
   /** Mute the default output device while recording (Settings → General → Audio). */
   mute_output_while_recording: boolean
+  /** FireRedAed mVAD filter: ignore music, singing, and non-speech audio (on by default). */
+  mvad_enabled: boolean
   /** Plan `auto-update`: check for, download and offer updates by itself (on by default). */
   auto_update: boolean
   /** Plan `hands-free-mode`: say "Hey Sam" instead of pressing a shortcut (off by default). */
@@ -661,6 +682,16 @@ interface AppState {
   // macOS Accessibility permission
   accessibilityTrusted: boolean
   setAccessibilityTrusted: (trusted: boolean) => void
+  accountWarning: string | null
+  chooseModelsAgain: boolean
+  remoteModels: {
+    key: string
+    models: RelayCapabilities | null
+    nextCheckAt?: number
+    hostedError?: HostedError
+  } | null
+  accountProfile: AccountProfile | null
+  accountUsage: { user: string; at: number; usage: AccountUsage } | null
   platformCapabilities: PlatformCapabilities | null
   setPlatformCapabilities: (capabilities: PlatformCapabilities | null) => void
   hotkeyRegistrationError: string | null
@@ -1327,7 +1358,7 @@ function syncHotkeyConfig(previous: AppConfig, partial: Partial<AppConfig>): App
 }
 
 /** Onboarding step index of the Dictate tutorial, the first step of the shortcut tour. */
-export const SHORTCUT_TOUR_FIRST_STEP = 6
+export const SHORTCUT_TOUR_FIRST_STEP = 7
 
 const defaultConfig: AppConfig = {
   speech_presets: BUILTIN_SPEECH_PRESETS.map((preset) => ({ ...preset })),
@@ -1390,6 +1421,7 @@ const defaultConfig: AppConfig = {
   input_device: '',
   show_in_dock: true,
   mute_output_while_recording: false,
+  mvad_enabled: true,
   auto_update: true,
   hands_free: { enabled: false, wake_name: 'Sam', sensitivity: 'normal', action: 'dictate' },
   builtin_ai_language_slots: true,
@@ -1507,6 +1539,11 @@ export const useAppStore = create<AppState>((set) => ({
 
   accessibilityTrusted: true,
   setAccessibilityTrusted: (accessibilityTrusted) => set({ accessibilityTrusted }),
+  accountWarning: null,
+  chooseModelsAgain: false,
+  remoteModels: null,
+  accountProfile: null,
+  accountUsage: null,
   platformCapabilities: null,
   setPlatformCapabilities: (platformCapabilities) => set({ platformCapabilities }),
   hotkeyRegistrationError: null,

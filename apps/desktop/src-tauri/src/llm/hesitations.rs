@@ -76,7 +76,7 @@ fn is_latin_letter(c: char) -> bool {
     c.is_alphabetic() && (c as u32) < 0x2E80
 }
 
-fn is_latin_sound(word: &str) -> bool {
+pub(super) fn is_latin_sound(word: &str) -> bool {
     let lower = word.to_lowercase();
     LATIN_SOUNDS.iter().any(|(stem, repeat)| {
         lower

@@ -5,7 +5,8 @@ description = "AI-powered speech-to-text and text polishing desktop app"
 authors = ["Sennett Lau"]
 license = "MIT"
 edition = "2021"
-rust-version = "1.85"
+# yaocc uses AArch64 NEON dot-product intrinsics stabilized in Rust 1.98.
+rust-version = "1.98"
 
 [lib]
 name = "munia_lib"
@@ -15,7 +16,20 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 name = "local_performance"
 harness = false
 
+[[example]]
+name = "relay_poc"
+required-features = ["relay-poc"]
+
+[[example]]
+name = "relay_pair"
+required-features = ["relay-dev"]
+
 [features]
+cloud-integration = ["relay-dev"]
+relay-dev = ["koel-connect/dev-relay-ca", "dev-build", "relay-poc", "dep:tempfile", "dep:subtle"]
+# Enable file logging for isolated field-test bundles in relay-dev debug builds.
+relay-dev-logs = []
+relay-poc = ["dep:clap", "dep:koel-connect", "tokio/process", "tokio/rt-multi-thread", "tokio/signal"]
 devtools = ["tauri/devtools"]
 # A development build that installs next to the release app (`npm run build:dev-app`): its own
 # log folder and Keychain entries. The bundle id and name come from tauri.dev-build.conf.json.
@@ -25,6 +39,9 @@ dev-build = []
 tauri-build = { version = "=2.6.3", features = [] }
 
 [dependencies]
+clap = { version = "4", features = ["derive"], optional = true }
+# KoelRelay v0.1.0
+koel-connect = { package = "koel-relay", git = "https://github.com/koelony/koel-relay", rev = "eb4d978772dbb5982854cfb543fe5d81ef2a6d75", default-features = false, optional = true }
 # Keep the 2.11 runtime lock until the macOS overlays support Tao’s newer window layout.
 tauri = { version = "=2.11.6", features = ["tray-icon", "macos-private-api"] }
 tauri-plugin-global-shortcut = "2"
@@ -36,12 +53,14 @@ tauri-plugin-single-instance = "2"
 # Plan `auto-update`: in-app updates from GitHub Releases (signed with Tauri's updater key).
 tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["raw_value"] }
 cpal = "0.15"
 enigo = "0.2"
 tokio = { version = "1", features = ["rt", "macros", "sync", "time", "test-util"] }
 reqwest = { version = "0.12", features = ["json", "stream", "multipart"] }
 anyhow = "1"
+subtle = { version = "2", optional = true }
+tempfile = { version = "3", optional = true }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 futures-util = "0.3"
@@ -50,6 +69,7 @@ arboard = "3"
 http = "1"
 rusqlite = { version = "0.31", features = ["bundled"] }
 csv = "1.3"
+icu_properties = { version = "2", default-features = false, features = ["compiled_data"] }
 unicode-normalization = "0.1"
 uuid = { version = "1", features = ["v4", "serde"] }
 chrono = "0.4"
@@ -62,6 +82,10 @@ tauri-plugin-process = "2"
 # Plan `quick-speech-setup`: in-process whisper.cpp for the "Built-in (this Mac)" speech provider
 # (Unlicense). Builds whisper.cpp from source with cmake; logs go through `tracing`.
 whisper-rs = { version = "0.16", features = ["tracing_backend"] }
+# FireRedAed mVAD (Apache-2.0, 0.589M DFSMN) music/singing/noise pre-ASR speech gate.
+# Prebuilt static ONNX Runtime binaries for Windows, macOS, and Linux (`download-binaries`),
+# with `copy-dylibs` as fallback for dynamic targets.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "tracing", "download-binaries", "tls-native", "copy-dylibs", "api-31"] }
 sha2 = "0.10"
 fs4 = { version = "0.13", features = ["sync"] }
 zip = { version = "4", default-features = false, features = ["deflate-flate2"] }

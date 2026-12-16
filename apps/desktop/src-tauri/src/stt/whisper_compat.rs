@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use crate::error::AppError;
 
 use super::silence::{
-    accept_transcript_given_with_prefix_echo, log_decision, NoSpeechGuard, VoiceActivity,
+    accept_transcript_given_with_prefix_echo, check_speech_gate, log_decision, NoSpeechGuard,
 };
 use super::transcript::{
     collapse_repetitions, is_no_speech_language_tag, normalize_transcript, split_language_tag,
@@ -14,7 +14,7 @@ use super::transcript::{
 use super::{SttConfig, SttProvider, TranscriptEvent};
 
 /// Configuration for a Whisper-compatible HTTP file-upload STT provider.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct WhisperCompatConfig {
     /// Shown in logs; the speech preset name.
     pub provider_name: String,
@@ -26,12 +26,25 @@ pub struct WhisperCompatConfig {
     /// answers only plain JSON, and Qwen3-ASR's own language tag gives the language anyway.
     pub verbose_json: bool,
     /// Enable runtime guards specific to Munia's built-in `llama-server` (Qwen3-ASR) speech
-    /// provider (`temperature=0`, duration-scaled `max_tokens`, duration-scaled request timeout
+    /// provider (duration-scaled `max_tokens`, duration-scaled request timeout
     /// `max(60, ceil(30 + 1.5 * dur_s))` s with no timeout retries in the tested range,
     /// prompt-echo filtering, and privacy-safe output-cap logging).
     ///
     /// Must stay `false` for all external OpenAI / Groq / Whisper-compatible servers.
     pub builtin_llama_server: bool,
+}
+
+/// Only opt in named Qwen3-ASR models. A Whisper-compatible endpoint
+/// alone says nothing about the model or the sampling options it accepts.
+fn qwen3_asr_model(model: &str) -> bool {
+    let name = model
+        .trim()
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    name.strip_prefix("qwen3-asr")
+        .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with(['-', '.', '_', ':']))
 }
 
 /// Plan `language-prompt-library`: endpoints that refused `response_format=verbose_json` in this
@@ -141,8 +154,8 @@ pub struct WhisperCompatProvider {
     stt_config: Option<SttConfig>,
     audio_buffer: Vec<u8>,
     client: reqwest::Client,
-    #[cfg(test)]
     request_timeout_override: Option<std::time::Duration>,
+    retry_timeouts: bool,
     #[cfg(test)]
     retry_backoff_base_ms: u64,
     upload_probe: Option<crate::timing::UploadProbe>,
@@ -152,7 +165,9 @@ pub struct WhisperCompatProvider {
 
 impl WhisperCompatProvider {
     pub fn new(provider_config: WhisperCompatConfig) -> Self {
-        Self::with_client(provider_config, reqwest::Client::new())
+        let network = reqwest::Client::new();
+        let client = crate::http_client::for_url(&network, &provider_config.endpoint).clone();
+        Self::with_client(provider_config, client)
     }
 
     pub fn with_client(provider_config: WhisperCompatConfig, client: reqwest::Client) -> Self {
@@ -161,8 +176,8 @@ impl WhisperCompatProvider {
             stt_config: None,
             audio_buffer: Vec::new(),
             client,
-            #[cfg(test)]
             request_timeout_override: None,
+            retry_timeouts: true,
             #[cfg(test)]
             retry_backoff_base_ms: DEFAULT_RETRY_BACKOFF_MS,
             upload_probe: None,
@@ -171,10 +186,18 @@ impl WhisperCompatProvider {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "relay-dev"))]
     fn with_request_timeout(mut self, timeout: std::time::Duration) -> Self {
         self.request_timeout_override = Some(timeout);
         self
+    }
+
+    /// Relay bounds each job separately and cannot safely retry a timed-out upload.
+    #[cfg(feature = "relay-dev")]
+    pub(crate) fn with_relay_timeout(self, timeout: std::time::Duration) -> Self {
+        let mut provider = self.with_request_timeout(timeout);
+        provider.retry_timeouts = false;
+        provider
     }
 
     #[cfg(test)]
@@ -190,7 +213,6 @@ impl WhisperCompatProvider {
     }
 
     fn request_timeout_for(&self, audio_len_secs: f64) -> std::time::Duration {
-        #[cfg(test)]
         if let Some(override_timeout) = self.request_timeout_override {
             return override_timeout;
         }
@@ -285,13 +307,15 @@ impl SttProvider for WhisperCompatProvider {
         if let Some(probe) = &self.upload_probe {
             probe.note_audio(self.audio_buffer.len(), config.sample_rate);
         }
-        let activity = VoiceActivity::measure(&self.audio_buffer, config.sample_rate);
-        if !activity.has_speech() {
-            log_decision(
-                &self.provider_config.provider_name,
-                &activity,
-                Some(NoSpeechGuard::VoiceCheck),
-            );
+        let (activity, blocked) = check_speech_gate(
+            &self.provider_config.provider_name,
+            &self.audio_buffer,
+            config.sample_rate,
+            config.mvad_enabled,
+            config.speech_profile,
+        );
+        if let Some(guard) = blocked {
+            log_decision(&self.provider_config.provider_name, &activity, Some(guard));
             self.audio_buffer.clear();
             return Ok(None);
         }
@@ -463,7 +487,7 @@ impl WhisperCompatProvider {
         single_attempt: bool,
     ) -> Result<Answer, AppError> {
         let timeout = self.request_timeout_for(audio_len_secs);
-        let retry_timeouts = !self.uses_scaled_timeout(audio_len_secs);
+        let retry_timeouts = self.retry_timeouts && !self.uses_scaled_timeout(audio_len_secs);
         let mut attempt = 0u32;
         loop {
             let file_part = reqwest::multipart::Part::bytes(wav_data.to_vec())
@@ -486,10 +510,16 @@ impl WhisperCompatProvider {
             if let Some(prompt) = super::vocabulary::speech_prompt(&config.vocabulary) {
                 form = form.text("prompt", prompt);
             }
+            // With server-default sampling Qwen3-ASR can translate even the
+            // same recording differently on successive attempts. Keep auto
+            // detection and the user's explicit language hint unchanged.
+            if self.provider_config.builtin_llama_server
+                || qwen3_asr_model(&self.provider_config.model)
+            {
+                form = form.text("temperature", "0");
+            }
             if let Some(max_tokens) = max_tokens {
-                form = form
-                    .text("temperature", "0")
-                    .text("max_tokens", max_tokens.to_string());
+                form = form.text("max_tokens", max_tokens.to_string());
             }
 
             let mut request = self
@@ -646,8 +676,17 @@ impl WhisperCompatProvider {
 
 #[cfg(test)]
 mod tests {
+    /// Existing protocol tests feed synthetic 440 Hz sine tones (`pcm_tone`), which FireRedAed
+    /// mVAD correctly classifies as non-speech. Disable mVAD for those protocol tests; dedicated
+    /// tests below exercise `SttConfig::default()` (`mvad_enabled: true`).
+    fn test_stt_config() -> SttConfig {
+        SttConfig {
+            mvad_enabled: false,
+            ..SttConfig::default()
+        }
+    }
 
-    use super::super::silence::pcm_tone;
+    use super::super::silence::{pcm_tone, VoiceActivity};
     use super::*;
 
     #[tokio::test]
@@ -665,7 +704,7 @@ mod tests {
                 api_key: String::new(),
                 language: None,
                 sample_rate: 16000,
-                ..SttConfig::default()
+                ..test_stt_config()
             })
             .await;
 
@@ -684,7 +723,7 @@ mod tests {
         });
         let probe = crate::timing::UploadProbe::default();
         provider.set_upload_probe(probe.clone());
-        provider.connect(&SttConfig::default()).await.unwrap();
+        provider.connect(&test_stt_config()).await.unwrap();
         // A tone between two quiet stretches passes the voice check.
         let mut audio = vec![0u8; 16_000];
         audio.extend(pcm_tone(0.3, 1.0, 16_000));
@@ -712,7 +751,7 @@ mod tests {
         });
         let probe = crate::timing::UploadProbe::default();
         provider.set_upload_probe(probe.clone());
-        provider.connect(&SttConfig::default()).await.unwrap();
+        provider.connect(&test_stt_config()).await.unwrap();
 
         assert!(matches!(provider.disconnect().await, Ok(None)));
         assert_eq!(probe.snapshot(), crate::timing::UploadMarks::default());
@@ -729,7 +768,7 @@ mod tests {
         });
         let probe = crate::timing::UploadProbe::default();
         provider.set_upload_probe(probe.clone());
-        provider.connect(&SttConfig::default()).await.unwrap();
+        provider.connect(&test_stt_config()).await.unwrap();
         provider.send_audio(&[0u8; 64_000]).await.unwrap();
 
         assert!(matches!(provider.disconnect().await, Ok(None)));
@@ -876,7 +915,7 @@ mod tests {
             verbose_json: false,
             builtin_llama_server: true,
         });
-        provider.connect(&SttConfig::default()).await.unwrap();
+        provider.connect(&test_stt_config()).await.unwrap();
         provider.send_audio(audio).await.unwrap();
         let text = provider.disconnect().await.unwrap();
         (text, provider)
@@ -893,7 +932,7 @@ mod tests {
         provider
             .connect(&SttConfig {
                 vocabulary: vocabulary.iter().map(|w| w.to_string()).collect(),
-                ..SttConfig::default()
+                ..test_stt_config()
             })
             .await
             .unwrap();
@@ -933,7 +972,7 @@ mod tests {
         provider
             .connect(&SttConfig {
                 language: language.map(str::to_string),
-                ..SttConfig::default()
+                ..test_stt_config()
             })
             .await
             .unwrap();
@@ -1127,8 +1166,65 @@ mod tests {
         assert_eq!(builtin_llama_max_tokens(2, 0), 48);
     }
 
+    #[test]
+    fn sampling_override_requires_a_qwen3_asr_model_name() {
+        for name in [
+            "qwen3-asr",
+            "qwen3-asr-hk",
+            "Qwen/Qwen3-ASR-1.7B",
+            "qwen3-asr:latest",
+        ] {
+            assert!(qwen3_asr_model(name), "{name}");
+        }
+        for name in [
+            "whisper-1",
+            "some-qwen3-asr",
+            "qwen3-asrtest",
+            "qwen3-asr/other",
+            "",
+        ] {
+            assert!(!qwen3_asr_model(name), "{name}");
+        }
+    }
+
     #[tokio::test]
-    async fn builtin_llama_sends_temperature_zero_and_max_tokens_while_external_omits_them() {
+    async fn external_qwen_uses_zero_temperature_without_forcing_language_or_token_cap() {
+        for language in [None, Some("ja".to_owned())] {
+            let (url, seen) =
+                recording_server(r#"{"text":"language Japanese<asr_text>今日は"}"#).await;
+            let mut provider = WhisperCompatProvider::new(WhisperCompatConfig {
+                provider_name: "Speech".into(),
+                endpoint: url,
+                model: "qwen3-asr-hk".into(),
+                verbose_json: true,
+                builtin_llama_server: false,
+            });
+            provider
+                .connect(&SttConfig {
+                    language: language.clone(),
+                    ..test_stt_config()
+                })
+                .await
+                .unwrap();
+            provider.send_audio(&test_audio_2s()).await.unwrap();
+            assert_eq!(
+                provider.disconnect().await.unwrap().as_deref(),
+                Some("今日は")
+            );
+            let request = String::from_utf8_lossy(&seen.lock().unwrap()).to_string();
+            assert_eq!(
+                request.matches("name=\"temperature\"\r\n\r\n0\r\n").count(),
+                1
+            );
+            assert!(!request.contains("name=\"max_tokens\""));
+            assert!(!request.contains("name=\"task\""));
+            assert_eq!(request.contains("name=\"language\""), language.is_some());
+            assert_eq!(request.contains("verbose_json"), language.is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn builtin_llama_sends_temperature_zero_and_max_tokens_while_whisper_omits_them() {
         let (url, seen) = recording_server(r#"{"text":"language Cantonese<asr_text>你好"}"#).await;
 
         let mut builtin = WhisperCompatProvider::new(WhisperCompatConfig {
@@ -1138,7 +1234,7 @@ mod tests {
             verbose_json: false,
             builtin_llama_server: true,
         });
-        builtin.connect(&SttConfig::default()).await.unwrap();
+        builtin.connect(&test_stt_config()).await.unwrap();
         builtin.send_audio(&test_audio_2s()).await.unwrap();
         assert_eq!(builtin.disconnect().await.unwrap().as_deref(), Some("你好"));
         let builtin_req = String::from_utf8_lossy(&seen.lock().unwrap()).to_string();
@@ -1152,7 +1248,7 @@ mod tests {
             verbose_json: false,
             builtin_llama_server: false,
         });
-        external.connect(&SttConfig::default()).await.unwrap();
+        external.connect(&test_stt_config()).await.unwrap();
         external.send_audio(&test_audio_2s()).await.unwrap();
         assert_eq!(
             external.disconnect().await.unwrap().as_deref(),
@@ -1177,7 +1273,7 @@ mod tests {
 
         let vocabulary: Vec<_> = vocabulary.iter().map(|word| word.to_string()).collect();
         let prompt = super::super::vocabulary::speech_prompt(&vocabulary);
-        let server = MockServer::start().await;
+        let server = MockServer::builder().start().await;
         Mock::given(method("POST"))
             .and(|request: &wiremock::Request| {
                 let field = b"name=\"prompt\"";
@@ -1211,7 +1307,7 @@ mod tests {
         provider
             .connect(&SttConfig {
                 vocabulary,
-                ..SttConfig::default()
+                ..test_stt_config()
             })
             .await
             .unwrap();
@@ -1443,10 +1539,7 @@ mod tests {
         })
         .with_request_timeout(fast_timeout)
         .with_retry_backoff_ms(10);
-        builtin_timeout
-            .connect(&SttConfig::default())
-            .await
-            .unwrap();
+        builtin_timeout.connect(&test_stt_config()).await.unwrap();
         builtin_timeout.send_audio(&test_audio_2s()).await.unwrap();
         assert!(builtin_timeout.disconnect().await.is_err());
         assert_eq!(timeout_hits.load(std::sync::atomic::Ordering::SeqCst), 1);
@@ -1477,7 +1570,7 @@ mod tests {
         })
         .with_request_timeout(fast_timeout)
         .with_retry_backoff_ms(10);
-        builtin_5xx.connect(&SttConfig::default()).await.unwrap();
+        builtin_5xx.connect(&test_stt_config()).await.unwrap();
         builtin_5xx.send_audio(&test_audio_2s()).await.unwrap();
         assert_eq!(
             builtin_5xx.disconnect().await.unwrap().as_deref(),
@@ -1495,10 +1588,7 @@ mod tests {
         })
         .with_request_timeout(fast_timeout)
         .with_retry_backoff_ms(10);
-        builtin_connect
-            .connect(&SttConfig::default())
-            .await
-            .unwrap();
+        builtin_connect.connect(&test_stt_config()).await.unwrap();
         builtin_connect.send_audio(&test_audio_2s()).await.unwrap();
         assert!(builtin_connect.disconnect().await.is_err());
 
@@ -1524,10 +1614,7 @@ mod tests {
         })
         .with_request_timeout(fast_timeout)
         .with_retry_backoff_ms(10);
-        external_timeout
-            .connect(&SttConfig::default())
-            .await
-            .unwrap();
+        external_timeout.connect(&test_stt_config()).await.unwrap();
         external_timeout.send_audio(&test_audio_2s()).await.unwrap();
         assert_eq!(
             external_timeout.disconnect().await.unwrap().as_deref(),
@@ -1613,7 +1700,7 @@ mod tests {
                 verbose_json: false,
                 builtin_llama_server: true,
             });
-            builtin.connect(&SttConfig::default()).await.unwrap();
+            builtin.connect(&test_stt_config()).await.unwrap();
             builtin.send_audio(&test_audio_2s()).await.unwrap();
             assert_eq!(
                 builtin.disconnect().await.unwrap().as_deref(),
@@ -1648,7 +1735,7 @@ mod tests {
                 verbose_json: false,
                 builtin_llama_server: false,
             });
-            external.connect(&SttConfig::default()).await.unwrap();
+            external.connect(&test_stt_config()).await.unwrap();
             external.send_audio(&test_audio_2s()).await.unwrap();
             assert_eq!(
                 external.disconnect().await.unwrap().as_deref(),
@@ -1675,12 +1762,12 @@ mod tests {
             verbose_json: false,
             builtin_llama_server: true,
         });
-        provider.connect(&SttConfig::default()).await.unwrap();
+        provider.connect(&test_stt_config()).await.unwrap();
         provider.send_audio(&test_audio_2s()).await.unwrap();
         assert_eq!(provider.disconnect().await.unwrap(), None);
 
         provider.provider_config.builtin_llama_server = false;
-        provider.connect(&SttConfig::default()).await.unwrap();
+        provider.connect(&test_stt_config()).await.unwrap();
         provider.send_audio(&test_audio_2s()).await.unwrap();
         assert_eq!(
             provider.disconnect().await.unwrap().as_deref(),
@@ -1919,5 +2006,58 @@ mod tests {
         assert_eq!(text.as_deref(), Some("我哋嘅生活好開心"));
         assert_eq!(provider.detected_language().as_deref(), Some("yue"));
         assert!(provider.answered_as_qwen3_asr());
+    }
+
+    #[tokio::test]
+    async fn mvad_blocks_loud_instrumental_music_without_uploading() {
+        let (endpoint, captured) = recording_server(r#"{"text":"should not be called"}"#).await;
+        let wav_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/mvad/nonspeech_instrumental.wav");
+        let wav = std::fs::read(&wav_path).unwrap();
+        let (pcm, sr) = super::super::mvad::parse_wav_pcm16_mono(&wav).unwrap();
+        let mut padded = vec![0u8; (sr as usize / 2) * 2];
+        padded.extend_from_slice(&pcm);
+        padded.extend(vec![0u8; (sr as usize / 2) * 2]);
+
+        let mut provider = WhisperCompatProvider::new(WhisperCompatConfig {
+            provider_name: "Test".to_string(),
+            endpoint,
+            model: "test-model".to_string(),
+            verbose_json: true,
+            builtin_llama_server: false,
+        });
+        provider.connect(&SttConfig::default()).await.unwrap();
+        provider.send_audio(&padded).await.unwrap();
+        let result = provider.disconnect().await.unwrap();
+        assert_eq!(result, None);
+        assert!(
+            captured.lock().unwrap().is_empty(),
+            "instrumental music must be blocked by mVAD before HTTP upload"
+        );
+    }
+
+    #[tokio::test]
+    async fn mvad_allows_real_speech_fixture_through_to_transcription() {
+        let (endpoint, captured) = recording_server(r#"{"text":"Send it now."}"#).await;
+        let wav_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/mvad/speech_en.wav");
+        let wav = std::fs::read(&wav_path).unwrap();
+        let (pcm, sr) = super::super::mvad::parse_wav_pcm16_mono(&wav).unwrap();
+        let mut padded = vec![0u8; (sr as usize / 4) * 2];
+        padded.extend_from_slice(&pcm);
+        padded.extend(vec![0u8; (sr as usize / 4) * 2]);
+
+        let mut provider = WhisperCompatProvider::new(WhisperCompatConfig {
+            provider_name: "Test".to_string(),
+            endpoint,
+            model: "test-model".to_string(),
+            verbose_json: true,
+            builtin_llama_server: false,
+        });
+        provider.connect(&SttConfig::default()).await.unwrap();
+        provider.send_audio(&padded).await.unwrap();
+        let result = provider.disconnect().await.unwrap();
+        assert_eq!(result.as_deref(), Some("Send it now."));
+        assert!(!captured.lock().unwrap().is_empty());
     }
 }

@@ -321,6 +321,14 @@ export function GeneralPane() {
             hideLabel
           />
         </Row>
+        <Row label={t('settings.mvadFilter')} help={t('settings.mvadFilterHint')}>
+          <Toggle
+            checked={config.mvad_enabled}
+            onChange={(checked) => updateConfig({ mvad_enabled: checked })}
+            label={t('settings.mvadFilter')}
+            hideLabel
+          />
+        </Row>
       </Group>
 
       <HandsFreeSettings />
