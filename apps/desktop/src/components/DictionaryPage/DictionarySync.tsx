@@ -1,28 +1,32 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { invoke } from '@tauri-apps/api/core'
+import { RefreshCw } from 'lucide-react'
 import { accountOrigin } from '../../lib/cloudAccount'
 import { cloudIntegrationEnabled } from '../../lib/cloudIntegration'
 import { useRoute } from '../../lib/router'
+import type { CloudDictionary } from '../../lib/tauri'
 import { useAppStore } from '../../stores/appStore'
 import { Toggle } from '../Settings/shared/Toggle'
+import { CloudDictionaryContext, dictionaryUpdated } from './dictionaryBook'
 
-type Action = 'state' | 'enable' | 'sync' | 'combine' | 'replace' | 'off' | 'delete'
+type Action = 'state' | 'enable' | 'sync' | 'off' | 'delete'
 type Status = {
-  state: 'off' | 'on' | 'choice' | 'reset' | 'waiting' | 'failed' | 'rejected' | 'signedOut'
-  local?: number
+  state: 'off' | 'on' | 'reset' | 'waiting' | 'failed' | 'rejected' | 'signedOut'
+  scope?: string
   last?: number
   again?: boolean
 }
 type View = Status & {
-  enabled: boolean
+  username: string
+  cloud?: CloudDictionary
   busy: boolean
   retry: Action
   run: (action: Action) => void
 }
-const Context = createContext<View | null>(null)
-function request(username: string, action: Action, confirmed?: number) {
-  return invoke<Status>('dictionary_sync', { api: accountOrigin(), username, action, confirmed })
+const Context = createContext<View | 'signedOut' | null>(null)
+function request(username: string, action: Action) {
+  return invoke<Status>('dictionary_sync', { api: accountOrigin(), username, action })
 }
 
 // One coordinator per main window. Recording code never waits for this effect.
@@ -31,89 +35,112 @@ export function DictionarySyncProvider({ children, open }: { children: ReactNode
     (s) => cloudIntegrationEnabled() && s.platformCapabilities?.accountDev,
   )
   const expired = useAppStore((s) => s.accountWarning === 'Sign in again')
-  const user =
-    useAppStore((s) => s.accountProfile?.username) ||
-    (available ? localStorage.getItem('account-user') : '')
+  const user = useAppStore((s) => {
+    if (!available) return null
+    const saved = localStorage.getItem('account-user')
+    return s.accountProfile && s.accountProfile.username !== saved ? null : saved
+  })
   const [view, show] = useState<View | null>(null)
   useEffect(() => {
-    if (!available) {
-      show(null)
-      return
-    }
+    show(null)
     if (!user || expired) {
-      show({ state: 'signedOut', enabled: false, busy: false, retry: 'state', run: () => {} })
       if (expired && user) void request(user, 'off').catch(() => {})
       return
     }
-    show(null)
     const username = user
     let active = true
     let busy = false
-    let enabled = false
+    let cloud: CloudDictionary | undefined
     let pending = false
     let lastFocus = 0
     let timer = 0
     let status: Status = { state: 'off' }
     let retry: Action = 'state'
+    const current = () => active && localStorage.getItem('account-user') === username
     const publish = () => {
-      if (active) show({ ...status, busy, enabled, retry, run })
+      if (current()) show({ ...status, username, busy, cloud, retry, run })
     }
     function schedule() {
-      if (!enabled && !busy) return
+      if (!cloud) return
       window.clearTimeout(timer)
       timer = window.setTimeout(() => {
         if (busy) pending = true
-        else if (enabled) void run('sync')
+        else if (cloud) void run('sync')
       }, 2000)
     }
+    function edited(event: Event) {
+      if (cloud && (event as CustomEvent).detail === cloud) schedule()
+    }
+    function apply(result: Status) {
+      status = result
+      const connected = result.state === 'on' || result.state === 'rejected'
+      const offline = result.state === 'waiting' || result.state === 'failed'
+      const scope =
+        (connected || offline) && typeof result.scope === 'string' ? result.scope : undefined
+      if (offline && !scope) return
+      if (connected && !scope) {
+        status = { state: 'failed' }
+        retry = 'state'
+      }
+      if (scope !== cloud?.cloudScope) {
+        window.clearTimeout(timer)
+        pending = false
+        cloud = scope ? { cloudScope: scope } : undefined
+      }
+    }
     async function run(action: Action) {
-      if (!active || busy || localStorage.getItem('account-user') !== username) return
+      if (!current() || busy) return
       busy = true
       retry = action
-      if (action !== 'state') publish()
+      // A manual refresh includes edits already waiting for the debounce timer.
+      if (action === 'sync') window.clearTimeout(timer)
+      if (action !== 'state' || status.state !== 'off') publish()
       try {
-        let result = await request(username, action, status.local)
-        if (!active) return
-        if (action === 'state' && result.state === 'on') {
-          enabled = true
+        const result = await request(username, action)
+        if (!current()) return
+        apply(result)
+        if (action === 'state' && cloud) {
+          // Make the cached book available while the first network request is in flight.
           retry = 'sync'
-          result = await request(username, 'sync')
-          if (!active) return
+          publish()
+          const synced = await request(username, 'sync')
+          if (!current()) return
+          apply(synced)
         }
-        status = result
-        enabled = result.state === 'on' || result.state === 'rejected'
-        if (enabled) {
+        if (cloud) {
           retry = 'sync'
           lastFocus = Date.now()
-          window.dispatchEvent(new Event('dictionary-updated'))
-          if (result.again) schedule()
-        } else window.clearTimeout(timer)
+          dictionaryUpdated(cloud)
+          if (status.again) schedule()
+        }
       } catch (error) {
-        if (!active) return
+        if (!current()) return
         if (error === 'expired') {
           useAppStore.setState({ accountWarning: 'Sign in again' })
           return
+        }
+        if (action === 'enable') {
+          // Consent may already have been saved before the network went away.
+          const saved = await request(username, 'state').catch(() => null)
+          if (!current()) return
+          if (saved) apply(saved)
+          if (cloud) retry = 'sync'
         }
         status = {
           ...status,
           state: error === 'waiting' || !navigator.onLine ? 'waiting' : 'failed',
         }
-        if (action === 'enable' || action === 'combine') {
-          const saved = await request(username, 'state').catch(() => null)
-          enabled = saved?.state === 'on'
-          if (enabled) retry = 'sync'
-        }
       } finally {
         busy = false
         publish()
-        if (active && pending && enabled) {
+        if (current() && pending && cloud) {
           pending = false
           schedule()
         }
       }
     }
     function refresh() {
-      if (enabled && !busy) void run('sync')
+      if (cloud && !busy) void run('sync')
     }
     function focus() {
       if (Date.now() - lastFocus >= 300000) {
@@ -122,35 +149,45 @@ export function DictionarySyncProvider({ children, open }: { children: ReactNode
       }
     }
     function online() {
-      if (status.state === 'waiting' && retry !== 'delete' && retry !== 'replace') void run(retry)
+      if (status.state === 'waiting' && retry !== 'delete') void run(retry)
       else refresh()
     }
     void run('state')
-    window.addEventListener('dictionary-edited', schedule)
+    window.addEventListener('dictionary-edited', edited)
     window.addEventListener('dictionary-open', refresh)
     window.addEventListener('focus', focus)
     window.addEventListener('online', online)
     return () => {
       active = false
       window.clearTimeout(timer)
-      window.removeEventListener('dictionary-edited', schedule)
+      window.removeEventListener('dictionary-edited', edited)
       window.removeEventListener('dictionary-open', refresh)
       window.removeEventListener('focus', focus)
       window.removeEventListener('online', online)
     }
-  }, [available, user, expired])
+  }, [user, expired])
   useEffect(() => {
     if (available && open) window.dispatchEvent(new Event('dictionary-open'))
   }, [available, open])
-  return <Context.Provider value={available ? view : null}>{children}</Context.Provider>
+
+  // Hide the previous account synchronously, before the new effect starts.
+  const session = user && !expired && view?.username === user ? view : null
+  return (
+    <Context.Provider value={available && (!user || expired) ? 'signedOut' : session}>
+      <CloudDictionaryContext.Provider value={session?.cloud}>
+        {children}
+      </CloudDictionaryContext.Provider>
+    </Context.Provider>
+  )
 }
 
 export function DictionarySync() {
-  const view = useContext(Context)
+  const session = useContext(Context)
+  const view = session === 'signedOut' ? null : session
   const { t, i18n } = useTranslation()
   const { navigate } = useRoute()
   const [confirmation, ask] = useState<View | null>(null)
-  const confirm = !!view && confirmation?.run === view.run
+  const confirm = !!view && confirmation?.run === view.run && confirmation.cloud === view.cloud
   const setConfirm = (value: boolean) => ask(value ? view : null)
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
@@ -158,8 +195,7 @@ export function DictionarySync() {
     const timer = window.setInterval(() => setNow(Date.now()), 60000)
     return () => window.clearInterval(timer)
   }, [view?.state])
-  if (!view) return null
-  if (view.state === 'signedOut')
+  if (session === 'signedOut' || view?.state === 'signedOut')
     return (
       <div className="mb-4 flex flex-wrap items-center gap-2 text-[13px] text-text-secondary">
         {t('dictSync.offer')}
@@ -168,8 +204,9 @@ export function DictionarySync() {
         </button>
       </div>
     )
-  const { state, run, enabled, busy } = view
-  const minutes = Math.max(0, Math.floor((now / 1000 - (view.last ?? 0)) / 60))
+  if (!view) return null
+  const { state, run, cloud, busy } = view
+  const minutes = view.last ? Math.max(0, Math.floor((now / 1000 - view.last) / 60)) : 0
   const age = minutes
     ? new Intl.RelativeTimeFormat(i18n.language, { numeric: 'always' }).format(-minutes, 'minute')
     : null
@@ -182,27 +219,52 @@ export function DictionarySync() {
       : state === 'off'
         ? t('dictSync.info')
         : t('dictSync.' + state)
+  const failed = ['failed', 'waiting', 'rejected'].includes(state)
   return (
     <fieldset disabled={busy} className="mb-4 min-w-0 border-b border-border pb-3 text-[13px]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Toggle
           label={t('dictSync.enable')}
-          checked={enabled}
-          disabled={busy || state === 'choice'}
+          checked={!!cloud}
+          disabled={busy}
           onChange={(on) => {
             setConfirm(false)
             run(on ? 'enable' : 'off')
           }}
         />
-        {!confirm && state !== 'choice' && (
+        {!confirm && (
           <button className="btn-secondary" onClick={() => setConfirm(true)}>
             {t('dictSync.delete')}
           </button>
         )}
       </div>
-      <p role="status" className="mt-1.5 text-[12px] leading-relaxed text-text-secondary">
-        {status}
-      </p>
+      <div className="mt-1.5 flex flex-wrap items-center gap-2">
+        <p
+          role="status"
+          className={`text-[12px] leading-relaxed ${state === 'failed' || state === 'rejected' ? 'text-error' : 'text-text-secondary'}`}
+        >
+          {status}
+        </p>
+        {cloud && (
+          <button
+            className="btn-secondary"
+            disabled={busy}
+            title={failed ? t('dictSync.retry') : undefined}
+            onClick={() => run('sync')}
+          >
+            <RefreshCw size={13} className={busy ? 'animate-spin' : ''} />
+            {t('dictSync.refresh')}
+          </button>
+        )}
+        {!busy && !confirm && failed && view.retry !== 'sync' && (
+          <button
+            className="btn-secondary"
+            onClick={() => (view.retry === 'delete' ? setConfirm(true) : run(view.retry))}
+          >
+            {t('dictSync.retry')}
+          </button>
+        )}
+      </div>
       {confirm && (
         <div className="mt-2 flex flex-wrap gap-2">
           <p className="basis-full">{t('dictSync.confirm')}</p>
@@ -219,28 +281,6 @@ export function DictionarySync() {
             {t('dictSync.delete')}
           </button>
         </div>
-      )}
-      {!busy && !confirm && state === 'choice' && (
-        <div className="mt-2 flex flex-wrap gap-2">
-          <p className="basis-full">{t('dictSync.loss', { count: view.local })}</p>
-          <button className="btn-accent" onClick={() => run('combine')}>
-            {t('dictSync.combine')}
-          </button>
-          <button className="btn-secondary" onClick={() => run('replace')}>
-            {t('dictSync.replace')}
-          </button>
-          <button className="btn-secondary" onClick={() => run('off')}>
-            {t('common.cancel')}
-          </button>
-        </div>
-      )}
-      {!busy && !confirm && ['failed', 'waiting', 'rejected'].includes(state) && (
-        <button
-          className="btn-secondary mt-2"
-          onClick={() => (view.retry === 'delete' ? setConfirm(true) : run(view.retry))}
-        >
-          {t('dictSync.retry')}
-        </button>
       )}
     </fieldset>
   )

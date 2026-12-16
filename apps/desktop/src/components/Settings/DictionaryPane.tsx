@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { APP_SLUG } from '../../lib/constants'
 import {
   Check,
+  CloudUpload,
   Download,
   FileJson,
   FileSpreadsheet,
@@ -12,8 +13,10 @@ import {
   Upload,
   X,
 } from 'lucide-react'
-import { useAppStore } from '../../stores/appStore'
+import { useAppStore, type CorrectionRule, type DictionaryEntry } from '../../stores/appStore'
 import {
+  addCorrectionRule,
+  addDictionaryEntry,
   commitDictionaryImport,
   exportDictionaryCsv,
   exportDictionaryJson,
@@ -25,9 +28,16 @@ import {
   setCorrectionRuleEnabled,
   updateCorrectionRule,
   updateDictionaryEntry,
+  type CloudDictionary,
   type DictionaryImportFormat,
   type DictionaryImportReport,
 } from '../../lib/tauri'
+import {
+  CloudDictionaryContext,
+  cloudEdited,
+  dictionaryUpdated,
+  onDictionaryUpdate,
+} from '../DictionaryPage/dictionaryBook'
 import { toast } from '../toast-service'
 import { DictionaryImportDialog } from './DictionaryImportDialog'
 import { DictionaryAddForm } from './DictionaryAddForm'
@@ -73,16 +83,19 @@ function downloadText(content: string, format: 'json' | 'csv') {
 
 export function DictionaryPane({
   preset,
+  cloud,
   readOnly = false,
-}: { preset?: string; readOnly?: boolean } = {}) {
+}: { preset?: string; cloud?: CloudDictionary; readOnly?: boolean } = {}) {
+  const availableCloud = useContext(CloudDictionaryContext)
+  const copyTarget = cloud ? undefined : availableCloud
   const personal = useAppStore((state) => state.dictionary)
   const setDictionary = useAppStore((state) => state.setDictionary)
   const personalRules = useAppStore((state) => state.correctionRules)
   const setCorrectionRules = useAppStore((state) => state.setCorrectionRules)
   const [entries, setEntries] = useState<typeof personal>([])
   const [rules, setRules] = useState<typeof personalRules>([])
-  const dictionary = preset ? entries : personal
-  const correctionRules = preset ? rules : personalRules
+  const dictionary = cloud || preset ? entries : personal
+  const correctionRules = cloud || preset ? rules : personalRules
   const { t } = useTranslation()
   const [activeSection, setActiveSection] = useState<'words' | 'corrections'>('words')
   const [search, setSearch] = useState('')
@@ -114,34 +127,40 @@ export function DictionaryPane({
     [correctionRules, query],
   )
 
+  const mounted = useRef(false)
   const generation = useRef(0)
   const load = useCallback(async () => {
     const request = ++generation.current
     const [nextDictionary, nextCorrections] = await Promise.all([
-      getDictionary(preset),
-      getCorrectionRules(preset),
+      getDictionary(preset, cloud),
+      getCorrectionRules(preset, cloud),
     ])
-    if (generation.current !== request) return
-    if (preset) {
+    if (!mounted.current || generation.current !== request) return
+    if (cloud || preset) {
       setEntries(nextDictionary)
       setRules(nextCorrections)
     } else {
       setDictionary(nextDictionary)
       setCorrectionRules(nextCorrections)
     }
-  }, [preset, setCorrectionRules, setDictionary])
+  }, [cloud, preset, setCorrectionRules, setDictionary])
   useEffect(() => {
-    const reload = () => void load().catch(() => toast.error(t('dictSets.failed')))
-    if (preset !== undefined) reload()
-    window.addEventListener('dictionary-updated', reload)
+    mounted.current = true
+    const reload = () =>
+      void load().catch(() => {
+        if (mounted.current) toast.error(t('dictionary.loadFailed'))
+      })
+    if (cloud || preset !== undefined) reload()
+    const unsubscribe = onDictionaryUpdate(cloud, reload)
     return () => {
-      generation.current = 0
-      window.removeEventListener('dictionary-updated', reload)
+      mounted.current = false
+      unsubscribe()
     }
-  }, [preset, load, t])
+  }, [cloud, preset, load, t])
   const refreshDictionary = async () => {
-    window.dispatchEvent(new Event('dictionary-edited'))
-    await load()
+    cloudEdited(cloud)
+    if (mounted.current) await load()
+    else dictionaryUpdated(cloud)
   }
 
   const closeExportMenu = useCallback(() => {
@@ -162,7 +181,7 @@ export function DictionaryPane({
 
   const handleRemove = async (id: number) => {
     try {
-      await removeDictionaryEntry(id)
+      await removeDictionaryEntry(id, cloud)
       await refreshDictionary()
     } catch (error) {
       console.error('Failed to remove entry:', error)
@@ -172,7 +191,7 @@ export function DictionaryPane({
 
   const handleRemoveCorrection = async (id: number) => {
     try {
-      await removeCorrectionRule(id)
+      await removeCorrectionRule(id, cloud)
       await refreshDictionary()
     } catch (error) {
       console.error('Failed to remove correction rule:', error)
@@ -182,7 +201,7 @@ export function DictionaryPane({
 
   const handleToggleCorrection = async (id: number, enabled: boolean) => {
     try {
-      await setCorrectionRuleEnabled(id, enabled)
+      await setCorrectionRuleEnabled(id, enabled, cloud)
       await refreshDictionary()
     } catch (error) {
       console.error('Failed to update correction rule:', error)
@@ -196,14 +215,19 @@ export function DictionaryPane({
       if (editing.kind === 'dictionary') {
         const nextWord = editing.word.trim()
         if (!nextWord) return
-        await updateDictionaryEntry(editing.id, nextWord, editing.pronunciation.trim() || null)
+        await updateDictionaryEntry(
+          editing.id,
+          nextWord,
+          editing.pronunciation.trim() || null,
+          cloud,
+        )
       } else {
         const nextPattern = editing.pattern.trim()
         const nextReplacement = editing.replacement.trim()
         if (!nextPattern || !nextReplacement) return
-        await updateCorrectionRule(editing.id, nextPattern, nextReplacement, editing.enabled)
+        await updateCorrectionRule(editing.id, nextPattern, nextReplacement, editing.enabled, cloud)
       }
-      setEditing(null)
+      setEditing((current) => (current === editing ? null : current))
       await refreshDictionary()
     } catch (error) {
       console.error('Failed to edit dictionary row:', error)
@@ -224,7 +248,8 @@ export function DictionaryPane({
     }
     try {
       const bytes = Array.from(new Uint8Array(await file.arrayBuffer()))
-      const report = await previewDictionaryImport(bytes, format, preset)
+      if (!mounted.current) return
+      const report = await previewDictionaryImport(bytes, format, preset, cloud)
       setPendingImport({ fileName: file.name, bytes, format, report })
     } catch (error) {
       console.error('Failed to preview dictionary import:', error)
@@ -241,7 +266,12 @@ export function DictionaryPane({
     if (!pendingImport) return
     setCommittingImport(true)
     try {
-      const report = await commitDictionaryImport(pendingImport.bytes, pendingImport.format, preset)
+      const report = await commitDictionaryImport(
+        pendingImport.bytes,
+        pendingImport.format,
+        preset,
+        cloud,
+      )
       await refreshDictionary()
       setPendingImport(null)
       toast.success(t('dictionary.importComplete', { count: report.accepted }))
@@ -256,7 +286,10 @@ export function DictionaryPane({
   const exportContent = async (format: 'json' | 'csv') => {
     try {
       const content =
-        format === 'json' ? await exportDictionaryJson(preset) : await exportDictionaryCsv(preset)
+        format === 'json'
+          ? await exportDictionaryJson(preset, cloud)
+          : await exportDictionaryCsv(preset, cloud)
+      if (!mounted.current) return
       downloadText(content, format)
       closeExportMenu()
     } catch (error) {
@@ -364,6 +397,7 @@ export function DictionaryPane({
       {!readOnly && (
         <DictionaryAddForm
           preset={preset}
+          cloud={cloud}
           activeSection={activeSection}
           onAdded={refreshDictionary}
         />
@@ -423,40 +457,40 @@ export function DictionaryPane({
                       {entry.word}
                     </span>
                     {!readOnly && (
-                      <>
-                        {' '}
-                        <span className="mono-value min-w-0 flex-1 truncate text-right">
-                          {entry.pronunciation || '—'}
-                        </span>
-                        <div className="flex flex-none justify-end">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setEditing({
-                                kind: 'dictionary',
-                                id: entry.id,
-                                word: entry.word,
-                                pronunciation: entry.pronunciation ?? '',
-                              })
-                            }
-                            aria-label={`${t('dictionary.editEntry')} ${entry.word}`}
-                            title={t('dictionary.editEntry')}
-                            className={iconButton}
-                          >
-                            <Pencil size={13} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleRemove(entry.id)}
-                            aria-label={t('dictionary.removeEntry')}
-                            title={t('dictionary.removeEntry')}
-                            className={`${iconButton} hover:text-error`}
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
-                      </>
-                    )}{' '}
+                      <span className="mono-value min-w-0 flex-1 truncate text-right">
+                        {entry.pronunciation || '—'}
+                      </span>
+                    )}
+                    {copyTarget && <CopyToCloud cloud={copyTarget} row={entry} />}
+                    {!readOnly && (
+                      <div className="flex flex-none justify-end">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditing({
+                              kind: 'dictionary',
+                              id: entry.id,
+                              word: entry.word,
+                              pronunciation: entry.pronunciation ?? '',
+                            })
+                          }
+                          aria-label={`${t('dictionary.editEntry')} ${entry.word}`}
+                          title={t('dictionary.editEntry')}
+                          className={iconButton}
+                        >
+                          <Pencil size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleRemove(entry.id)}
+                          aria-label={t('dictionary.removeEntry')}
+                          title={t('dictionary.removeEntry')}
+                          className={`${iconButton} hover:text-error`}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ),
               )
@@ -526,6 +560,7 @@ export function DictionaryPane({
                       <p className="truncate text-[13px] text-text-primary">{rule.pattern}</p>
                       <p className="row-help truncate">{rule.replacement}</p>
                     </div>
+                    {copyTarget && <CopyToCloud cloud={copyTarget} row={rule} />}
                     <Toggle
                       checked={rule.enabled}
                       onChange={(checked) => void handleToggleCorrection(rule.id, checked)}
@@ -571,6 +606,7 @@ export function DictionaryPane({
       {pendingImport && (
         <DictionaryImportDialog
           fileName={pendingImport.fileName}
+          destination={availableCloud ? t(cloud ? 'dictSync.cloud' : 'dictSync.local') : undefined}
           report={pendingImport.report}
           committing={committingImport}
           onCancel={closeImport}
@@ -578,5 +614,43 @@ export function DictionaryPane({
         />
       )}
     </div>
+  )
+}
+
+function CopyToCloud({
+  cloud,
+  row,
+}: {
+  cloud: CloudDictionary
+  row: DictionaryEntry | CorrectionRule
+}) {
+  const { t } = useTranslation()
+  const [busy, setBusy] = useState(false)
+  const copy = async () => {
+    setBusy(true)
+    try {
+      if ('word' in row) await addDictionaryEntry(row.word, row.pronunciation, '', cloud)
+      else await addCorrectionRule(row.pattern, row.replacement, '', cloud, row.enabled)
+      cloudEdited(cloud)
+      dictionaryUpdated(cloud)
+      toast.success(t('dictSync.copied'))
+    } catch {
+      toast.error(t('dictSync.copyFailed'))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <button
+      type="button"
+      className="btn-secondary h-[26px] shrink-0 px-2 text-[12px]"
+      title={t('dictSync.copyPersonal')}
+      aria-label={`${t('dictSync.copy')} ${'word' in row ? row.word : row.pattern}`}
+      onClick={() => void copy()}
+      disabled={busy}
+    >
+      <CloudUpload size={13} />
+      {t('dictSync.copy')}
+    </button>
   )
 }

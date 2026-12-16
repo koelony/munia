@@ -139,7 +139,7 @@ describe('DictionaryPane', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add correction' }))
 
     await waitFor(() => {
-      expect(tauri.addCorrectionRule).toHaveBeenCalledWith('拓肯', 'Token', undefined)
+      expect(tauri.addCorrectionRule).toHaveBeenCalledWith('拓肯', 'Token', undefined, undefined)
       expect(screen.getByText('拓肯')).toBeInTheDocument()
       expect(screen.getByText('Token')).toBeInTheDocument()
       expect(screen.getByPlaceholderText('Wrong phrase')).toHaveValue('')
@@ -167,6 +167,7 @@ describe('DictionaryPane', () => {
       expect(tauri.addDictionaryEntry).toHaveBeenCalledWith(
         'Seabryn',
         savedPronunciation,
+        undefined,
         undefined,
       )
       expect(screen.getByPlaceholderText('Word')).toHaveValue('')
@@ -279,7 +280,7 @@ describe('DictionaryPane', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('dictionary.failedToAdd'))
-    expect(tauri.addDictionaryEntry).toHaveBeenCalledWith('Seabryn', null, undefined)
+    expect(tauri.addDictionaryEntry).toHaveBeenCalledWith('Seabryn', null, undefined, undefined)
     expect(screen.getByPlaceholderText('Word')).toHaveValue('')
     expect(screen.getByText('Existing')).toBeInTheDocument()
   })
@@ -322,7 +323,12 @@ describe('DictionaryPane', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save edit' }))
 
     await waitFor(() =>
-      expect(tauri.updateDictionaryEntry).toHaveBeenCalledWith(1, 'TalkMore', 'talk more'),
+      expect(tauri.updateDictionaryEntry).toHaveBeenCalledWith(
+        1,
+        'TalkMore',
+        'talk more',
+        undefined,
+      ),
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Corrections' }))
@@ -332,7 +338,7 @@ describe('DictionaryPane', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save edit' }))
 
     await waitFor(() =>
-      expect(tauri.updateCorrectionRule).toHaveBeenCalledWith(2, 'token', 'Token', true),
+      expect(tauri.updateCorrectionRule).toHaveBeenCalledWith(2, 'token', 'Token', true, undefined),
     )
   })
 
@@ -370,8 +376,14 @@ describe('DictionaryPane', () => {
         Array.from(bytes),
         'txt',
         undefined,
+        undefined,
       )
-      expect(tauri.commitDictionaryImport).toHaveBeenCalledWith(Array.from(bytes), 'txt', undefined)
+      expect(tauri.commitDictionaryImport).toHaveBeenCalledWith(
+        Array.from(bytes),
+        'txt',
+        undefined,
+        undefined,
+      )
       expect(tauri.getDictionary).toHaveBeenCalled()
       expect(tauri.getCorrectionRules).toHaveBeenCalled()
     })
