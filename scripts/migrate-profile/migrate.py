@@ -2,7 +2,6 @@
 
 import argparse
 from contextlib import ExitStack
-import csv
 import ctypes
 from ctypes import wintypes
 from dataclasses import dataclass
@@ -16,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from xml.parsers.expat import ExpatError
 
 NEW_ID = "dev.koelony.munia"
 # Exact identities and file names on disk in the previous builds.
@@ -77,15 +77,19 @@ def mac_jobs(profile, library):
         if exists(library / folder / old_id):
             jobs.append(Job(library / folder / old_id, library / folder / new_id, "web storage"))
     logs = library / "Logs"
+    current_log = logs / profile.name
     if profile.suffix.count(".") > 1:
-        if exists(logs / old_id):
-            jobs.append(Job(logs / old_id, logs / new_id, "logs"))
+        old_log = first([current_log / old_id, logs / old_name / old_id, logs / old_id])
+        if old_log is not None:
+            jobs.append(Job(old_log, current_log / new_id, "logs"))
         # Previews must never take a shared Relay log folder or login item.
         return jobs, binary
-    current_log = logs / profile.name
-    old_log = first([logs / old_name, current_log / f"{binary}.log"])
-    if old_log is not None:
-        jobs.append(Job(old_log if old_log.is_dir() else current_log, current_log, "logs"))
+    if any(exists(current_log / f"{binary}.log{ending}") for ending in ("", ".1")):
+        # Standard Relay uses this folder across the rename. Leave both log names in place.
+        if profile.suffix != ".relay-dev":
+            jobs.append(Job(current_log, current_log, "logs"))
+    elif exists(logs / old_name):
+        jobs.append(Job(logs / old_name, current_log, "logs"))
     agents = library / "LaunchAgents"
     new_agent = agents / f"{profile.name}.plist"
     old_agent = first([agents / f"{old_name}.plist", new_agent])
@@ -108,6 +112,11 @@ def windows_jobs(profile, roaming, local):
         for root, kind in ((roaming, "profile"), (local, "web storage"))
         if exists(root / old_id)
     ]
+    if profile.suffix.startswith(".relay-dev."):
+        logs = local / "Munia Dev" / "Logs"
+        if exists(logs / old_id):
+            jobs.append(Job(logs / old_id, logs / new_id, "logs"))
+    # Standard Relay logs on Windows already use the current folder and filenames.
     return jobs, binary
 
 
@@ -123,13 +132,13 @@ def app_executable(profile, app):
     return exe
 
 
-def rename_files(stage, before, after, suffixes):
+def rename_files(stage, before, after, suffixes, replace=False):
     for suffix in suffixes:
         old, new = stage / (before + suffix), stage / (after + suffix)
         if exists(old):
-            if exists(new):
+            if exists(new) and not replace:
                 raise ValueError(f"Both database or log names exist in the old profile: {new.name}")
-            old.rename(new)
+            old.replace(new)
 
 
 def prepare(stage, job, profile, binary, exe):
@@ -151,7 +160,8 @@ def prepare(stage, job, profile, binary, exe):
                     settings["identity"] = str(job.destination / relative)
                     host.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
     elif job.kind == "logs":
-        rename_files(stage, f"{binary}.log", "munia.log", ("", ".1"))
+        # An in-place job backs up the entire log folder before renaming its files.
+        rename_files(stage, f"{binary}.log", "munia.log", ("", ".1"), replace=job.source == job.destination)
     elif job.kind == "login item":
         plist = plistlib.loads(stage.read_bytes())
         plist["Label"] = profile.name
@@ -170,20 +180,54 @@ def copy_path(source, destination):
         raise ValueError("A migration source is neither a directory nor a regular file.")
 
 
-def check_closed(platform):
+def mac_running_bundle_ids():
+    # The comm column holds the executable path without command-line arguments or shell quoting.
+    paths = subprocess.check_output(["/bin/ps", "-axww", "-o", "comm="], text=True, errors="replace")
+    for entry in paths.splitlines():
+        executable = Path(entry.strip())
+        if not executable.is_absolute() or executable.parent.name != "MacOS":
+            continue
+        contents = executable.parent.parent
+        if contents.name != "Contents" or contents.parent.suffix.lower() != ".app":
+            continue
+        try:
+            info = plistlib.loads((contents / "Info.plist").read_bytes())
+        except (OSError, ValueError, ExpatError):
+            continue
+        if isinstance(info, dict) and isinstance(info.get("CFBundleIdentifier"), str):
+            yield info["CFBundleIdentifier"]
+
+
+def windows_mutex_exists(name):
+    kernel = ctypes.WinDLL("kernel32.dll", use_last_error=True)
+    kernel.OpenMutexW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
+    kernel.OpenMutexW.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+    handle = kernel.OpenMutexW(0x00100000, False, name)  # SYNCHRONIZE
+    if handle:
+        kernel.CloseHandle(handle)
+        return True
+    error = ctypes.get_last_error()
+    if error == 2:  # ERROR_FILE_NOT_FOUND
+        return False
+    if error == 5:  # ERROR_ACCESS_DENIED: a matching mutex exists
+        return True
+    raise ctypes.WinError(error)
+
+
+def check_closed(platform, profile):
+    identifiers = [NEW_ID + profile.suffix, *(old_id for old_id, _, _ in profile.old_names)]
     if platform == "mac":
-        result = subprocess.run(["/usr/bin/pgrep", "-ix", "munia|oratype|typelite"], capture_output=True)
-        if result.returncode not in (0, 1):
-            raise ValueError("Could not check whether the desktop app is running.")
-        running = result.returncode == 0
+        running = any(bundle in identifiers for bundle in mac_running_bundle_ids())
     elif os.name == "nt":
-        rows = subprocess.check_output(["tasklist.exe", "/fo", "csv", "/nh"], text=True, errors="replace")
-        running = any(row and re.fullmatch(r"(?:munia|oratype|typelite)(?:[-_.].+)?\.exe", row[0], re.I)
-                      for row in csv.reader(rows))
+        # Tauri's Windows single-instance plugin creates a mutex named <bundle-id>-sim.
+        # Executable filenames alone cannot distinguish the installed profiles.
+        running = any(windows_mutex_exists(f"{bundle}-sim") for bundle in identifiers)
     else:
         return  # A fake Windows filesystem test on a different platform.
     if running:
-        raise ValueError("Quit all versions of the desktop app before applying the migration.")
+        raise ValueError("Quit the old and new app for the selected profile before applying the migration.")
 
 
 def read_keychain_value(account, service, keychain):
@@ -322,7 +366,7 @@ def apply_jobs(jobs, profile, binary, exe, backup, migrate_credentials, replace,
                 copy_path(dated / f"{index}-source", stage)
                 prepare(stage, job, profile, binary, exe)
                 stages.append((job, stage, previous))
-            check_closed(platform)
+            check_closed(platform, profile)
             count = migrate_credentials()
             installed = []
             try:
@@ -389,7 +433,7 @@ def main():
         return
     if conflicts and not args.replace:
         raise ValueError("Refusing to overwrite existing destinations. Use --replace after reviewing the dry run.")
-    check_closed(args.platform)
+    check_closed(args.platform, profile)
     exe = app_executable(profile, args.app.resolve() if args.app else None) \
         if args.app or any(job.kind == "login item" for job in jobs) else None
     old_services = [name for _, name, _ in profile.old_names] if not profile.suffix.startswith(".relay-dev") else []
