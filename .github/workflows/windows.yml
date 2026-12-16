@@ -4,7 +4,7 @@ on:
   push:
     branches: [test/desktop-suite]
   pull_request:
-    branches: [main]
+    branches: [main, feat/koel-cloud-integration]
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -132,6 +132,11 @@ jobs:
           rustup component add llvm-tools-preview
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./scripts/test-windows.ps1 -Coverage
+
+      - name: Test the Windows Cloud client
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        working-directory: apps/desktop/src-tauri
+        run: cargo test --locked --features cloud-integration,relay-dev-logs --target x86_64-pc-windows-msvc --lib -- --test-threads=1
 
       - name: Upload Windows coverage reports
         uses: actions/upload-artifact@v7

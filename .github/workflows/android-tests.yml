@@ -1,0 +1,43 @@
+name: Android tests
+
+on:
+  pull_request:
+    branches: [main, feat/koel-cloud-integration]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        cloud: [false, true]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Prepare Koel Cloud build
+        uses: ./.github/actions/koel-cloud-build
+        with:
+          platform: android
+          mode: test
+          api-url: ${{ vars.KOEL_API_URL }}
+          relay-url: ${{ vars.KOEL_RELAY_URL }}
+      - name: Set up Android and Java
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.1.12297006'
+      - name: Test and check APK contents
+        working-directory: apps/android
+        run: |
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:verifyDebugDiagnosticsPackaging \
+            -PisolatedCloudApp=true -PdiagnosticsLog=true -PcloudIntegration=${{ matrix.cloud }}
+      - name: Verify release packaging
+        if: matrix.cloud == false
+        working-directory: apps/android
+        run: ./gradlew --no-daemon :app:verifyReleaseDiagnosticsPackaging :app:bundleRelease

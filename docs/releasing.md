@@ -206,6 +206,10 @@ What's New says so.
 
 ## Run the release check before tagging
 
+Pull requests to `main` and `feat/koel-cloud-integration` test desktop and Android with
+Cloud both off and on. The Android jobs check the Relay library and diagnostics in the debug
+APKs and build the unsigned release APK and app bundle without signing credentials.
+
 From the repository root with Node and an authenticated GitHub CLI:
 
 ```sh
