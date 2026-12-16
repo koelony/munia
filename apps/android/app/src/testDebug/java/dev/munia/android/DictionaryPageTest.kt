@@ -72,7 +72,9 @@ class DictionaryPageTest {
             assertTrue(switches.all { it.minHeight >= activity.dp(48) && it.minimumWidth >= activity.dp(48) })
             assertFalse(text("Personal")!!.isClickable)
             if (!BuildConfig.CLOUD_INTEGRATION) {
-                assertNull(text("Sync with your account"))
+                assertNull(text("Use cloud dictionary"))
+                assertNull(text("Cloud"))
+                assertNull(text("Refresh"))
                 assertNull(text("Sign in"))
             }
         }

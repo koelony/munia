@@ -4,6 +4,7 @@ import type { DictionaryImportReport } from '../../lib/tauri'
 
 interface DictionaryImportDialogProps {
   fileName: string
+  destination?: string
   report: DictionaryImportReport
   committing: boolean
   onCancel: () => void
@@ -12,6 +13,7 @@ interface DictionaryImportDialogProps {
 
 export function DictionaryImportDialog({
   fileName,
+  destination,
   report,
   committing,
   onCancel,
@@ -41,6 +43,7 @@ export function DictionaryImportDialog({
         <div className="border-b border-hairline px-4 py-3">
           <h3 className="text-[14px] font-medium text-text-primary">
             {t('dictionary.importTitle')}
+            {destination && ` · ${destination}`}
           </h3>
           <p className="mt-0.5 truncate text-[11px] text-text-tertiary">{fileName}</p>
         </div>

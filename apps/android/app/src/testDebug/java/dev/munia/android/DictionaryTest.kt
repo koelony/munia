@@ -1,6 +1,7 @@
 package dev.munia.android
 
 import java.io.File
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
@@ -46,14 +47,127 @@ class DictionaryTest {
         val path = File(temp.root, "dictionary.json")
         path.writeText("""{"version":1,"items":[]}""")
         assertEquals(DictionaryState(), file.read())
-        val versionTwo = DictionaryState(book, "opaque")
-        file.write(versionTwo)
-        assertEquals(versionTwo, file.read())
+        val split = DictionaryState(book).withCloud("first", CloudDictionary(book, """{"owner":"first"}"""))
+            .withCloud("second", CloudDictionary())
+        file.write(split)
+        assertEquals(split, file.read())
         for (data in listOf("{", """{"version":999}""")) {
             path.writeText(data)
             assertThrows(Exception::class.java) { file.read() }
             assertEquals(data, path.readText())
         }
+    }
+
+    private fun legacy(book: DictionaryBook, synced: List<DictionaryEntry>?): String? {
+        val versions = JSONObject()
+        synced?.forEachIndexed { index, entry ->
+            versions.put(entry.id, JSONArray().put(index + 1).put(entry.digest()))
+        }
+        val checkpoint = synced?.let {
+            JSONObject().put("owner", "first").put("epoch", "previous").put("cursor", it.size)
+                .put("versions", versions).toString()
+        }
+        val data = JSONObject().put("version", 2).put("items", JSONArray(book.items.map { it.encode() }))
+            .put("checkpoint", checkpoint)
+        File(temp.root, "dictionary.json").writeText(data.toString())
+        return checkpoint
+    }
+
+    @Test fun migrationKeepsAnEnabledBookAndPendingAddsEditsAndDeletesTogether() {
+        val synced = DictionaryEntry(EntryType.WORD, "Finch")
+        val deleted = DictionaryEntry(EntryType.WORD, "Robin")
+        val pending = DictionaryBook().put(synced.copy(extra = "fin-ch"))
+            .put(DictionaryEntry(EntryType.CORRECTION, "air", "Air"))
+        val checkpoint = legacy(pending, listOf(synced, deleted))
+        val file = DictionaryFile(temp.root)
+        val migrated = file.read("first")
+        assertEquals(DictionaryBook(), migrated.book)
+        assertEquals(CloudDictionary(pending, checkpoint), migrated.clouds["first"])
+        assertEquals(DictionaryBook(), migrated.cloud("second").book)
+        assertEquals(migrated, file.read(null))
+        val local = DictionaryBook().put(DictionaryEntry(EntryType.WORD, "Device"))
+        file.write(migrated.copy(book = local))
+        assertEquals(migrated.copy(book = local), file.read("second"))
+    }
+
+    @Test fun unsyncedV2StaysLocalAndAnInactiveCheckpointCannotUploadLaterDeviceEdits() {
+        val file = DictionaryFile(temp.root)
+        val preset = DictionaryEntry(EntryType.PRESET, "Account preset")
+        val synced = DictionaryEntry(EntryType.WORD, "Account word", parent = preset.id)
+        val device = DictionaryEntry(EntryType.WORD, "Device word", parent = preset.id)
+        val book = DictionaryBook().put(preset).put(synced).put(device)
+        legacy(book, null)
+        assertEquals(DictionaryState(book), file.read("first"))
+        legacy(book, listOf(preset, synced, DictionaryEntry(EntryType.WORD, "Missing")))
+        val migrated = file.read("second")
+        assertEquals(listOf(device), migrated.book.contents(preset.id))
+        assertNotEquals(preset.text, migrated.book.presets.single().text)
+        assertEquals(listOf(preset, synced), migrated.cloud("first").book.items)
+        val checkpoint = JSONObject(migrated.cloud("first").checkpoint!!)
+        assertEquals(0, checkpoint.getInt("cursor"))
+        assertEquals(2, checkpoint.getJSONObject("versions").length())
+        assertFalse(checkpoint.getJSONObject("versions").has(device.id))
+        assertEquals(migrated, file.read("first"))
+    }
+
+    @Test fun renamingAnOldPresetWhileOfflineDoesNotDiscardItsCachedChildrenOrUploadTheName() {
+        val preset = DictionaryEntry(EntryType.PRESET, "Private", enabled = false)
+        val cached = DictionaryEntry(EntryType.WORD, "Finch", parent = preset.id)
+        val renamed = preset.copy(text = "Device")
+        legacy(DictionaryBook().put(renamed).put(cached), listOf(preset, cached))
+        val state = DictionaryFile(temp.root).read()
+        assertEquals(listOf(renamed), state.book.items)
+        val cloud = state.cloud("first")
+        assertEquals(listOf(cached), cloud.book.contents(preset.id))
+        val placeholder = cloud.book.presets.single()
+        assertNotEquals(renamed.text, placeholder.text)
+        assertFalse(placeholder.enabled)
+        val versions = JSONObject(cloud.checkpoint!!).getJSONObject("versions")
+        assertEquals(placeholder.digest(), versions.getJSONArray(preset.id).getString(1))
+    }
+
+    @Test fun localPrecedenceCoversWordsRulesAndReadyMadeSetsWithinOnePromptBudget() {
+        val preset = DictionaryEntry(EntryType.PRESET, "Local")
+        val ready = listOf(ReadyDictionary("birds", "Birds", listOf(DictionaryEntry(EntryType.WORD, "Robin"))))
+        val local = DictionaryBook().put(preset)
+            .put(DictionaryEntry(EntryType.WORD, "Finch", parent = preset.id))
+            .put(DictionaryEntry(EntryType.CORRECTION, "tea", "Local tea", preset.id))
+            .put(DictionaryEntry(EntryType.CORRECTION, "pear", "Skipped", enabled = false))
+            .put(DictionaryEntry(EntryType.READY, "birds"))
+        val cloud = DictionaryBook().put(preset.copy(enabled = false))
+            .put(DictionaryEntry(EntryType.WORD, "Invisible", parent = preset.id))
+            .put(DictionaryEntry(EntryType.WORD, "ＦINCH"))
+            .put(DictionaryEntry(EntryType.WORD, "Fern"))
+            .put(DictionaryEntry(EntryType.CORRECTION, "Ｔea", "Other tea"))
+            .put(DictionaryEntry(EntryType.CORRECTION, "pear", "Pair"))
+            .put(DictionaryEntry(EntryType.READY, "birds"))
+        val prompt = JSONObject(local.prompt(ready, cloud)!!)
+        assertEquals("""["Finch","Fern","Robin"]""", prompt.getJSONArray("words").toString())
+        val rules = prompt.getJSONArray("corrections")
+        assertEquals(2, rules.length())
+        assertEquals("Local tea", rules.getJSONObject(0).getString("to"))
+        assertEquals("Pair", rules.getJSONObject(1).getString("to"))
+        val full = DictionaryBook(List(200) { DictionaryEntry(EntryType.WORD, "Local$it") })
+        val overflow = DictionaryBook().put(DictionaryEntry(EntryType.WORD, "Cloud"))
+        assertEquals(full.prompt(ready), full.prompt(ready, overflow))
+        val large = listOf(ReadyDictionary("birds", "Birds", full.items))
+        val combined = JSONObject(local.prompt(large, overflow)!!).getJSONArray("words")
+        assertEquals(200, combined.length())
+        assertEquals("Cloud", combined.getString(1))
+    }
+
+    @Test fun copyingASelectedWordOrCorrectionCreatesIndependentPersonalEntries() {
+        val group = DictionaryEntry(EntryType.PRESET, "Work")
+        val word = DictionaryEntry(EntryType.WORD, "Jasmine", "jas-min", group.id)
+        val rule = DictionaryEntry(EntryType.CORRECTION, "right", "write", group.id, enabled = false)
+        val cloud = DictionaryBook().copyToPersonal(word).copyToPersonal(rule)
+        val copies = cloud.contents("")
+        assertEquals(word.copy(parent = "", id = copies[0].id), copies[0])
+        assertEquals(rule.copy(parent = "", id = copies[1].id), copies[1])
+        assertNotEquals(word.id, copies[0].id)
+        assertNotEquals(rule.id, copies[1].id)
+        assertThrows(IllegalArgumentException::class.java) { cloud.copyToPersonal(rule) }
+        assertThrows(IllegalArgumentException::class.java) { cloud.copyToPersonal(word) }
     }
 
     @Test fun bundlesOfflineAndCopiesNeverEditTheOriginal() {

@@ -766,7 +766,7 @@ pub async fn cloud_account(
         None
     };
     #[cfg(feature = "cloud-integration")]
-    if action == "signout" {
+    if matches!(action.as_str(), "signout" | "signin" | "google") {
         dictionary::stop(&app.state::<crate::storage::DictionaryStore>())
             .map_err(|_| json!("failed"))?;
     }
@@ -777,6 +777,7 @@ pub async fn cloud_account(
         .as_ref()
         .is_err_and(|error| error.is::<SessionExpired>())
     {
+        let _ = dictionary::stop(&app.state::<crate::storage::DictionaryStore>());
         let _ = crate::relay_client::clear_cloud_host(&app, &config).await;
     }
     let result = result.map_err(|e| match e.downcast_ref::<AuthResponseStatus>() {

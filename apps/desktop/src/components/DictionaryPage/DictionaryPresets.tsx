@@ -1,17 +1,19 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Copy, Pencil, Plus, Trash2 } from 'lucide-react'
 import {
   dictionaryPresets,
   editDictionaryPreset,
+  type CloudDictionary,
   type DictionaryPreset,
   type PresetEdit,
 } from '../../lib/tauri'
 import { DictionaryPane } from '../Settings/DictionaryPane'
 import { Toggle } from '../Settings/shared/Toggle'
 import { toast } from '../toast-service'
+import { cloudEdited, dictionaryUpdated, onDictionaryUpdate } from './dictionaryBook'
 
-export function DictionaryPresets() {
+export function DictionaryPresets({ cloud }: { cloud?: CloudDictionary }) {
   const { t } = useTranslation()
   const [sets, setSets] = useState<DictionaryPreset[]>([])
   const [id, select] = useState('')
@@ -20,36 +22,49 @@ export function DictionaryPresets() {
   const [busy, setBusy] = useState(false)
   const current = sets.find((s) => s.id === id)
   const label = (set: DictionaryPreset) => (set.ready ? t('dictSets.' + set.id) : set.name)
-  useEffect(() => {
-    let active = true
-    async function load() {
+  const generation = useRef(0)
+  const mounted = useRef(false)
+  const load = useCallback(
+    async (nextId?: string) => {
+      const request = ++generation.current
       try {
-        const next = await dictionaryPresets()
-        if (active) {
-          setSets(next)
-          select((old) => (next.some((s) => s.id === old) ? old : ''))
-        }
+        const next = await dictionaryPresets(cloud)
+        if (!mounted.current || generation.current !== request) return
+        setSets(next)
+        if (nextId !== undefined) select(nextId)
       } catch {
-        if (active) toast.error(t('dictSets.failed'))
+        if (mounted.current && generation.current === request) toast.error(t('dictSets.failed'))
       }
-    }
+    },
+    [cloud, t],
+  )
+  useEffect(() => {
+    mounted.current = true
     void load()
-    window.addEventListener('dictionary-updated', load)
+    const unsubscribe = onDictionaryUpdate(cloud, load)
     return () => {
-      active = false
-      window.removeEventListener('dictionary-updated', load)
+      mounted.current = false
+      unsubscribe()
     }
-  }, [t])
+  }, [cloud, load])
+  // A refresh can remove a preset while its rename or delete prompt is open.
+  if (id && !current) {
+    select('')
+    setMode(null)
+  }
   async function edit(change: PresetEdit) {
     setBusy(true)
     try {
-      const nextId = await editDictionaryPreset(change)
-      window.dispatchEvent(new Event('dictionary-edited'))
-      setSets(await dictionaryPresets())
-      select(nextId)
+      const nextId = await editDictionaryPreset(change, cloud)
+      cloudEdited(cloud)
+      if (!mounted.current) {
+        dictionaryUpdated(cloud)
+        return
+      }
       setMode(null)
+      await load(nextId)
     } catch {
-      toast.error(t('dictSets.failed'))
+      if (mounted.current) toast.error(t('dictSets.failed'))
     } finally {
       setBusy(false)
     }
@@ -171,7 +186,7 @@ export function DictionaryPresets() {
           </form>
         )}
       </fieldset>
-      <DictionaryPane key={id} preset={id} readOnly={current?.ready} />
+      <DictionaryPane key={id} preset={id} cloud={cloud} readOnly={current?.ready} />
     </>
   )
 }

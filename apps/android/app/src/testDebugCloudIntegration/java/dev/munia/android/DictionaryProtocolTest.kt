@@ -19,7 +19,7 @@ class DictionaryProtocolTest {
     private fun reply(cursor: Int, vararg records: JSONObject) = JSONObject().put("epoch", epoch)
         .put("revision", cursor.toString()).put("records", JSONArray(records.toList()))
 
-    @Test fun firstUseComparesWithoutUploadingAndOnlyCombinesByChoice() {
+    @Test fun firstUseOnlyPullsFromTheAccount() {
         val other = DictionaryEntry(EntryType.WORD, "Finch")
         val api = DictionaryProtocol { method, body ->
             when (method) {
@@ -32,16 +32,11 @@ class DictionaryProtocolTest {
                 else -> error("Unexpected RPC")
             }
         }
-        assertTrue(api.status().getBoolean("exists"))
-        val account = api.start(local, "account", epoch, FirstSync.ACCOUNT)
+        val account = api.start("account")
         assertEquals(listOf(other), account.book.items)
         assertFalse(account.needsUpload())
         assertEquals(account.checkpoint, SyncCheckpoint.read(account.checkpoint.encode()))
         assertFalse(account.checkpoint.encode().contains(other.text))
-        val both = api.start(local, "account", epoch, FirstSync.COMBINE)
-        assertEquals(setOf(word, other), both.book.items.toSet())
-        assertTrue(both.needsUpload())
-        assertEquals(account.book, api.start(DictionaryBook(), "account", epoch, FirstSync.COMBINE).book)
     }
 
     @Test fun paginatedImportSendsParentBeforeChildrenAndNeverUploadsCatalogue() {

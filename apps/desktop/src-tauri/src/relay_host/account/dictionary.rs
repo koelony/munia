@@ -204,17 +204,13 @@ struct State {
     epoch: String,
     cursor: u64,
     last: i64,
-    reset: bool,
+    recoverable: bool,
     generation: u64,
 }
 fn state(db: &Connection) -> Result<State> {
-    db.execute_batch("CREATE TABLE IF NOT EXISTS dictionary_sync (
-        singleton INTEGER PRIMARY KEY CHECK(singleton=1),owner BLOB NOT NULL DEFAULT X'',epoch TEXT NOT NULL DEFAULT '',
-        cursor INTEGER NOT NULL DEFAULT 0,last INTEGER NOT NULL DEFAULT 0,reset INTEGER NOT NULL DEFAULT 0,generation INTEGER NOT NULL DEFAULT 0);
-        INSERT OR IGNORE INTO dictionary_sync(singleton) VALUES (1);
-        CREATE TABLE IF NOT EXISTS dictionary_shadow(uid TEXT PRIMARY KEY,revision INTEGER NOT NULL,digest BLOB NOT NULL);")?;
+    crate::storage::dictionary_books::ensure_checkpoint(db)?;
     Ok(db.query_row(
-        "SELECT owner,epoch,cursor,last,reset,generation FROM dictionary_sync",
+        "SELECT owner,epoch,cursor,last,EXISTS(SELECT 1 FROM dictionary_recovery),generation FROM dictionary_sync",
         [],
         |r| {
             Ok(State {
@@ -222,21 +218,140 @@ fn state(db: &Connection) -> Result<State> {
                 epoch: r.get(1)?,
                 cursor: r.get(2)?,
                 last: r.get(3)?,
-                reset: r.get(4)?,
+                recoverable: r.get(4)?,
                 generation: r.get(5)?,
             })
         },
     )?)
 }
-fn disable(db: &Connection, reset: bool) -> Result<()> {
-    db.execute("UPDATE dictionary_sync SET owner=X'',epoch='',cursor=0,last=0,reset=?,generation=generation+1",[reset])?;
-    db.execute("DELETE FROM dictionary_shadow", [])?;
+struct Selection {
+    owner: Vec<u8>,
+    session: Vec<u8>,
+    generation: u64,
+}
+
+fn selection(store: &DictionaryStore) -> Result<Selection> {
+    store.with_transaction(|db| {
+        Ok(db.query_row(
+            "SELECT owner,session,generation FROM dictionary_selection WHERE singleton=1",
+            [],
+            |r| {
+                Ok(Selection {
+                    owner: r.get(0)?,
+                    session: r.get(1)?,
+                    generation: r.get(2)?,
+                })
+            },
+        )?)
+    })
+}
+
+/// Invalidate both pending activations and in-flight pages. An ordinary opt-out
+/// keeps the account's cursor, shadow and any offline edits together.
+pub(super) fn stop(store: &DictionaryStore) -> Result<()> {
+    let mut active = store.active_cloud.lock().unwrap_or_else(|e| e.into_inner());
+    let old = active.take();
+    store.with_transaction(|db| {
+        db.execute(
+            "UPDATE dictionary_selection SET owner=X'',session=X'',generation=generation+1",
+            [],
+        )?;
+        Ok(())
+    })?;
+    if let Some(old) = old {
+        old.store.with_transaction(|db| {
+            db.execute("UPDATE dictionary_sync SET generation=generation+1", [])?;
+            Ok(())
+        })?;
+    }
     Ok(())
 }
-pub(super) fn stop(store: &DictionaryStore) -> Result<()> {
-    store.with_transaction(|db| {
-        state(db)?;
-        disable(db, false)
+
+/// Keep unsent changes outside the next epoch. Re-enabling Cloud must never
+/// resurrect an account dictionary that was deleted from a different device.
+fn save_pending(db: &Connection) -> Result<()> {
+    let known = shadow(db)?;
+    let rows = local(db)?;
+    let mut keep = HashSet::new();
+    for (id, item) in &rows {
+        if known
+            .get(id)
+            .is_some_and(|(rev, digest)| *rev != 0 && *digest == item.digest())
+        {
+            continue;
+        }
+        keep.insert(id);
+        if let Item::Word { preset_id, .. } | Item::Correction { preset_id, .. } = item {
+            keep.insert(preset_id);
+        }
+    }
+    for id in keep {
+        if let Some(item) = rows.get(id) {
+            db.execute(
+                "INSERT OR REPLACE INTO dictionary_recovery(uid,payload) VALUES (?,?)",
+                params![id, serde_json::to_vec(item)?],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn restore_pending(db: &Connection) -> Result<()> {
+    let current = local(db)?;
+    // A word, rule or switch recreated in the new dictionary wins.
+    let key = |item: &Item| match item {
+        Item::Word {
+            preset_id, word, ..
+        } => Some((
+            "word",
+            preset_id.clone(),
+            normalized_dictionary_identity(word),
+        )),
+        Item::Correction {
+            preset_id, pattern, ..
+        } => Some((
+            "rule",
+            preset_id.clone(),
+            normalized_dictionary_identity(pattern),
+        )),
+        Item::ReadyMade { slug, .. } => Some(("ready", String::new(), slug.clone())),
+        _ => None,
+    };
+    let existing: HashSet<_> = current.values().filter_map(key).collect();
+    let mut stmt = db.prepare("SELECT uid,payload FROM dictionary_recovery")?;
+    for row in stmt.query_map([], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?))
+    })? {
+        let (id, bytes) = row?;
+        let item: Item = serde_json::from_slice(&bytes)?;
+        if !current.contains_key(&id) && !key(&item).is_some_and(|k| existing.contains(&k)) {
+            item.save(db, &id)?;
+        }
+    }
+    db.execute("DELETE FROM dictionary_recovery", [])?;
+    Ok(())
+}
+
+fn erase_cloud(store: &DictionaryStore, owner: &[u8], remote_reset: bool) -> Result<()> {
+    let cloud = match store.cloud() {
+        Some(cloud) => cloud,
+        None => store.open_cloud(owner)?,
+    };
+    stop(store)?;
+    cloud.store.with_transaction(|db| {
+        let meta = state(db)?;
+        ensure!(meta.owner.is_empty() || meta.owner == owner, "account");
+        if remote_reset {
+            save_pending(db)?;
+        } else {
+            db.execute("DELETE FROM dictionary_recovery", [])?;
+        }
+        db.execute_batch(
+            "DELETE FROM dictionary; DELETE FROM correction_rules;
+            DELETE FROM dictionary_presets; DELETE FROM dictionary_ready;
+            DELETE FROM dictionary_shadow; DELETE FROM dictionary_sync;",
+        )?;
+        Ok(())
     })
 }
 
@@ -388,36 +503,20 @@ fn apply(
     original: &Rows,
     known: &Shadow,
     reply: &Download,
-    replace: bool,
     full: bool,
 ) -> Result<bool> {
-    let mut current = local(db)?;
-    if replace {
-        // A late edit must never be lost behind a replace confirmation.
-        ensure!(current == *original, "changed");
-        ensure!(
-            reply
-                .rows
-                .values()
-                .any(|(_, row)| matches!(row, Item::Word { .. } | Item::Correction { .. })),
-            "empty"
-        );
-        db.execute_batch("DELETE FROM dictionary; DELETE FROM correction_rules;
-            DELETE FROM dictionary_presets; DELETE FROM dictionary_ready; DELETE FROM dictionary_shadow;")?;
-        current.clear();
-    } else {
-        for (id, (revision, hash)) in known {
-            if reply.rows.contains_key(id) {
-                continue;
-            }
-            // After tombstone expiry, only unchanged, acknowledged rows disappear.
-            // A surviving local edit must retry as a creation, with base revision 0.
-            if full && *revision > 0 && current.get(id).is_some_and(|i| i.digest() == *hash) {
-                Item::Deleted {}.save(db, id)?;
-            }
-            if full || (*revision == 0 && !current.contains_key(id)) {
-                db.execute("DELETE FROM dictionary_shadow WHERE uid=?", [id])?;
-            }
+    let current = local(db)?;
+    for (id, (revision, hash)) in known {
+        if reply.rows.contains_key(id) {
+            continue;
+        }
+        // After tombstone expiry, only unchanged, acknowledged rows disappear.
+        // A surviving local edit must retry as a creation, with base revision 0.
+        if full && *revision > 0 && current.get(id).is_some_and(|i| i.digest() == *hash) {
+            Item::Deleted {}.save(db, id)?;
+        }
+        if full || (*revision == 0 && !current.contains_key(id)) {
+            db.execute("DELETE FROM dictionary_shadow WHERE uid=?", [id])?;
         }
     }
     let mut again = false;
@@ -431,7 +530,7 @@ fn apply(
             && known
                 .get(id)
                 .is_some_and(|(revision, hash)| *revision == 0 && *hash == item.digest());
-        let mut unchanged = replace || (!lost_creation && original.get(id) == current.get(id));
+        let mut unchanged = !lost_creation && original.get(id) == current.get(id);
         if let Item::ReadyMade { slug, .. } = item {
             // Different clients can allocate different IDs for the same slug.
             let by_slug = |rows: &Rows| {
@@ -476,8 +575,8 @@ fn apply(
     Ok(deduplicate(db)? || again)
 }
 
-fn view(meta: &State) -> Value {
-    json!({"state":if meta.reset {"reset"} else if meta.owner.is_empty() {"off"} else {"on"},"last":meta.last})
+fn view(meta: &State, scope: &str) -> Value {
+    json!({"state":"on", "last":meta.last, "scope":scope, "recoverable":meta.recoverable})
 }
 
 fn identity(client: &Client, username: &str) -> Vec<u8> {
@@ -489,91 +588,98 @@ async fn run(
     store: &DictionaryStore,
     username: &str,
     action: &str,
-    confirmed: Option<usize>,
 ) -> Result<Value> {
-    ensure!(!username.is_empty(), "session");
-    let owner = identity(client, username);
-    let meta = store.with_transaction(|db| {
-        let meta = state(db)?;
-        if !meta.owner.is_empty() && meta.owner != owner {
-            disable(db, false)?;
-            return state(db);
-        }
-        Ok(meta)
-    })?;
-    if action == "state" || (action == "sync" && meta.owner.is_empty()) {
-        return Ok(view(&meta));
-    }
     ensure!(
-        matches!(action, "sync" | "enable" | "combine" | "replace" | "delete"),
+        matches!(action, "state" | "sync" | "enable" | "delete" | "restore"),
         "action"
     );
-    // The account service keys dictionaries by username. Validate with the very same
-    // bearer used for the batch, even when the UI has a cached profile for a previous login.
-    let session = client
-        .rpc("AuthService/GetSession", json!({}), true)
-        .await?;
-    ensure!(session["username"] == username, "session");
-    if action == "delete" {
-        client.rpc(DELETE, json!({}), true).await?;
+    ensure!(!username.is_empty(), "session");
+    let owner = identity(client, username);
+    let mut selected = selection(store)?;
+    if !selected.owner.is_empty() && selected.owner != owner {
         stop(store)?;
+        selected = selection(store)?;
+    }
+    if matches!(action, "state" | "sync" | "restore") && selected.owner.is_empty() {
         return Ok(json!({"state":"off"}));
     }
-    let initial = action != "sync";
-    let replace = action == "replace";
-    let (original, known) = store.with_transaction(|db| {
-        Ok((
-            local(db)?,
-            if initial { Shadow::new() } else { shadow(db)? },
-        ))
-    })?;
-    let count = original
-        .values()
-        .filter(|r| matches!(r, Item::Word { .. } | Item::Correction { .. }))
-        .count();
-    let epoch = if initial {
+    // Resume a previously verified account offline. A new credential (or a
+    // legacy checkpoint) must be authenticated before its cache is visible.
+    let token = client.token.as_deref().context("session")?;
+    let fingerprint = Sha256::digest(token).to_vec();
+    if action != "state" || selected.session != fingerprint {
+        let session = client
+            .rpc("AuthService/GetSession", json!({}), true)
+            .await?;
+        ensure!(session["username"] == username, "session");
+    }
+    if action == "delete" {
+        client.rpc(DELETE, json!({}), true).await?;
+        erase_cloud(store, &owner, false)?;
+        return Ok(json!({"state":"off"}));
+    }
+    let cloud = match store.cloud() {
+        Some(cloud) => cloud,
+        None => store.open_cloud(&owner)?,
+    };
+    let mut guard = cloud.store.with_transaction(|db| state(db))?;
+    ensure!(guard.owner.is_empty() || guard.owner == owner, "account");
+    if guard.epoch.is_empty() {
         let status = client.rpc(STATUS, json!({}), true).await?;
-        let has_account = uint(&status["words"])? + uint(&status["corrections"])? > 0;
-        if (action == "enable" && count > 0 && has_account)
-            || (replace && (confirmed != Some(count) || !has_account))
-        {
-            return Ok(json!({"state":"choice","local":count}));
-        }
-        status["epoch"]
+        let epoch = status["epoch"]
             .as_str()
             .filter(|s| !s.is_empty())
-            .context("epoch")?
-            .to_owned()
-    } else {
-        meta.epoch.clone()
-    };
-    let pending = if replace {
-        Vec::new()
-    } else {
-        changes(&original, &known)?
-    };
-    let mut full = initial;
-    let since = if initial { 0 } else { meta.cursor };
-    let mut guard = meta;
-    if initial && !replace {
-        // Remember consent and epoch before the first write, so a lost reply can be retried
-        // without treating a subsequent DeleteAll as an empty account to repopulate.
-        guard = store.with_transaction(|db| {
-            ensure!(state(db)? == guard, "cancelled");
-            disable(db, false)?;
+            .context("epoch")?;
+        guard = cloud.store.with_transaction(|db| {
             db.execute(
-                "UPDATE dictionary_sync SET owner=?,epoch=?",
+                "UPDATE dictionary_sync SET owner=?, epoch=?",
                 params![owner, epoch],
             )?;
             state(db)
         })?;
     }
+    {
+        let mut active = store.active_cloud.lock().unwrap_or_else(|e| e.into_inner());
+        store.with_transaction(|db| {
+            let updated = db.execute(
+                "UPDATE dictionary_selection SET owner=?, session=? WHERE generation=?",
+                params![owner, fingerprint, selected.generation],
+            )?;
+            ensure!(updated == 1, "cancelled");
+            Ok(())
+        })?;
+        *active = Some(cloud.clone());
+    }
+    if action == "state" {
+        return Ok(view(&guard, &cloud.scope));
+    }
+    if action == "restore" {
+        guard = cloud.store.with_transaction(|db| {
+            ensure!(state(db)? == guard, "cancelled");
+            restore_pending(db)?;
+            state(db)
+        })?;
+    }
+    refresh(client, &cloud.store, &cloud.scope, guard).await
+}
+
+async fn refresh(
+    client: &Client,
+    store: &DictionaryStore,
+    scope: &str,
+    guard: State,
+) -> Result<Value> {
+    let (original, known) = store.with_transaction(|db| Ok((local(db)?, shadow(db)?)))?;
+    let pending = changes(&original, &known)?;
+    let epoch = &guard.epoch;
+    let since = guard.cursor;
+    let mut full = since == 0;
     let mut rebuilding = false;
-    let reply = match exchange(client, store, &guard, &epoch, since, &pending).await {
+    let reply = match exchange(client, store, &guard, epoch, since, &pending).await {
         Err(e) if e.to_string() == "full_sync_required" && since > 0 => {
             full = true;
             rebuilding = true;
-            exchange(client, store, &guard, &epoch, 0, &[]).await?
+            exchange(client, store, &guard, epoch, 0, &[]).await?
         }
         other => other?,
     };
@@ -592,13 +698,13 @@ async fn run(
                 }
             }
         }
-        let again = apply(db, &baseline, &known, &reply, replace, full)?
-            || (rebuilding && !pending.is_empty());
+        let again =
+            apply(db, &baseline, &known, &reply, full)? || (rebuilding && !pending.is_empty());
         db.execute(
-            "UPDATE dictionary_sync SET owner=?,epoch=?,cursor=?,last=unixepoch(),reset=0",
-            params![owner, epoch, reply.cursor],
+            "UPDATE dictionary_sync SET cursor=?,last=unixepoch(),reset=0",
+            [reply.cursor],
         )?;
-        let mut result = view(&state(db)?);
+        let mut result = view(&state(db)?, scope);
         if reply.rejected {
             result["state"] = json!("rejected");
         }
@@ -613,7 +719,6 @@ pub async fn dictionary_sync(
     api: String,
     username: String,
     action: String,
-    confirmed: Option<usize>,
 ) -> Result<Value, String> {
     if action == "off" {
         return stop(&store)
@@ -622,10 +727,10 @@ pub async fn dictionary_sync(
     }
     let _serial = SERIAL.lock().await;
     let mut client = Client::new(&api).map_err(|_| "failed")?;
-    if action != "state" {
+    if action != "state" || !selection(&store).map_err(|_| "failed")?.owner.is_empty() {
         client.load_session().await.map_err(|_| "failed")?;
     }
-    execute(&client, &store, &username, &action, confirmed).await
+    execute(&client, &store, &username, &action).await
 }
 
 async fn execute(
@@ -633,18 +738,15 @@ async fn execute(
     store: &DictionaryStore,
     username: &str,
     action: &str,
-    confirmed: Option<usize>,
 ) -> Result<Value, String> {
-    match run(client, store, username, action, confirmed).await {
+    match run(client, store, username, action).await {
         Ok(value) => Ok(value),
         Err(e) if e.is::<SessionExpired>() || e.to_string() == "session" => {
             stop(store).map_err(|_| "failed")?;
             Err("expired".into())
         }
         Err(e) if e.to_string() == "dictionary_reset" => {
-            store
-                .with_transaction(|db| disable(db, true))
-                .map_err(|_| "failed")?;
+            erase_cloud(store, &identity(client, username), true).map_err(|_| "failed")?;
             Ok(json!({"state":"reset"}))
         }
         Err(e)
@@ -706,10 +808,27 @@ mod tests {
         json!({"epoch":"first","revision":"1","records":[{"id":ID,"revision":"1","word":{"word":"Alpha"}}]})
     }
 
+    async fn enable_empty(
+        server: &MockServer,
+        client: &Client,
+        store: &DictionaryStore,
+    ) -> std::sync::Arc<DictionaryStore> {
+        Mock::given(path(format!("/koel.cloud.v1.{SYNC}")))
+            .respond_with(ok(json!({"epoch":"first"})))
+            .up_to_n_times(1)
+            .mount(server)
+            .await;
+        execute(client, store, "a", "enable").await.unwrap();
+        store.cloud().unwrap().store
+    }
+
     #[tokio::test]
-    async fn consent_replace_and_delete_keep_device_data_private() {
+    async fn enabling_and_deleting_never_upload_or_replace_device_entries() {
         let (server, client, store) = fixture(1).await;
         store.add("Device", None).await.unwrap();
+        store.add_correction("private", "Device").await.unwrap();
+        store.create_preset("private", None).unwrap();
+        store.set_preset_enabled("hk-mtr", true).unwrap();
         sync(&server, |req: &Request| {
             let body: Value = req.body_json().unwrap();
             assert_eq!(body["changes"], json!([]));
@@ -717,27 +836,24 @@ mod tests {
         })
         .await;
         assert_eq!(
-            execute(&client, &store, "a", "sync", None).await.unwrap()["state"],
+            execute(&client, &store, "a", "sync").await.unwrap()["state"],
             "off"
         );
         assert!(server.received_requests().await.unwrap().is_empty());
-        let choice = execute(&client, &store, "a", "enable", None).await.unwrap();
-        assert_eq!(choice, json!({"state":"choice","local":1}));
+        let result = execute(&client, &store, "a", "enable").await.unwrap();
+        let scope = result["scope"].as_str().unwrap();
+        assert_eq!(store.list().await.unwrap().len(), 1);
+        let cloud = store.book(Some(scope)).unwrap();
+        assert_eq!(cloud.words().await, ["Alpha"]);
+        assert_eq!(&store.words().await[..2], ["Device", "Alpha"]);
+        execute(&client, &store, "a", "sync").await.unwrap();
+        execute(&client, &store, "a", "delete").await.unwrap();
+        assert!(store.book(Some(scope)).is_err());
+        assert!(cloud.words().await.is_empty());
+        assert_eq!(store.list().await.unwrap()[0].word, "Device");
+        assert_eq!(store.snapshot().unwrap().custom_count, 1);
         assert_eq!(
-            execute(&client, &store, "a", "replace", Some(2))
-                .await
-                .unwrap()["state"],
-            "choice"
-        );
-        assert_eq!(store.words().await, ["Device"]);
-        execute(&client, &store, "a", "replace", Some(1))
-            .await
-            .unwrap();
-        assert_eq!(store.words().await, ["Alpha"]);
-        execute(&client, &store, "a", "delete", None).await.unwrap();
-        assert_eq!(store.words().await, ["Alpha"]);
-        assert_eq!(
-            execute(&client, &store, "a", "state", None).await.unwrap()["state"],
+            execute(&client, &store, "a", "state").await.unwrap()["state"],
             "off"
         );
     }
@@ -764,27 +880,26 @@ mod tests {
             }
         }).await;
         assert_eq!(
-            execute(&client, &store, "a", "enable", None).await.unwrap()["again"],
+            execute(&client, &store, "a", "enable").await.unwrap()["again"],
             true
         );
         assert_eq!(store.words().await, ["Alpha"]);
-        execute(&client, &store, "a", "sync", None).await.unwrap();
-        store
-            .remove(store.list().await.unwrap()[0].id)
+        execute(&client, &store, "a", "sync").await.unwrap();
+        let cloud = store.cloud().unwrap().store;
+        cloud
+            .remove(cloud.list().await.unwrap()[0].id)
             .await
             .unwrap();
-        execute(&client, &store, "a", "sync", None).await.unwrap();
+        execute(&client, &store, "a", "sync").await.unwrap();
         assert_eq!(store.words().await, ["Newer"]);
         let n = server.received_requests().await.unwrap().len();
         assert_eq!(
-            execute(&client, &store, "b", "sync", None).await.unwrap()["state"],
+            execute(&client, &store, "b", "sync").await.unwrap()["state"],
             "off"
         );
         assert_eq!(server.received_requests().await.unwrap().len(), n);
         assert_eq!(
-            execute(&client, &store, "b", "enable", None)
-                .await
-                .unwrap_err(),
+            execute(&client, &store, "b", "enable").await.unwrap_err(),
             "expired"
         );
     }
@@ -792,8 +907,9 @@ mod tests {
     #[tokio::test]
     async fn preset_preferences_only_and_batches_are_bounded() {
         let (server, client, store) = fixture(0).await;
-        let id = store.create_preset("Set", None).unwrap();
-        store.set_preset_enabled("hk-mtr", true).unwrap();
+        let cloud = enable_empty(&server, &client, &store).await;
+        let id = cloud.create_preset("Set", None).unwrap();
+        cloud.set_preset_enabled("hk-mtr", true).unwrap();
         let mut db_rows = Rows::new();
         for n in 0..500 {
             db_rows.insert(
@@ -805,7 +921,7 @@ mod tests {
                 },
             );
         }
-        store
+        cloud
             .with_transaction(|db| {
                 for (k, v) in &db_rows {
                     v.save(db, k)?
@@ -828,8 +944,8 @@ mod tests {
             }).collect::<Vec<_>>();
             ok(json!({"epoch":"first","revision":(start+changes.len() as u64).to_string(),"records":records}))
         }).await;
-        execute(&client, &store, "a", "enable", None).await.unwrap();
-        assert!(store
+        execute(&client, &store, "a", "sync").await.unwrap();
+        assert!(cloud
             .with_transaction(|db| changes(&local(db)?, &shadow(db)?))
             .unwrap()
             .is_empty());
@@ -859,31 +975,83 @@ mod tests {
                 }
             })
             .await;
-            execute(&client, &store, "a", "enable", None).await.unwrap();
-            store.add("Pending", None).await.unwrap();
+            execute(&client, &store, "a", "enable").await.unwrap();
+            let cloud = store.cloud().unwrap().store;
+            cloud.add("Pending", None).await.unwrap();
             assert_eq!(
-                execute(&client, &store, "a", "sync", None).await.unwrap()["again"],
+                execute(&client, &store, "a", "sync").await.unwrap()["again"],
                 true
             );
-            let result = execute(&client, &store, "a", "sync", None).await;
+            let result = execute(&client, &store, "a", "sync").await;
             if reason == "expired" {
                 assert_eq!(result.unwrap_err(), "expired")
             } else {
                 assert_eq!(result.unwrap()["state"], "reset")
             }
-            assert_eq!(store.words().await.len(), 2);
-            assert!(store
-                .with_transaction(|db| state(db))
-                .unwrap()
-                .owner
-                .is_empty());
+            assert!(store.words().await.is_empty());
+            assert!(selection(&store).unwrap().owner.is_empty());
+            assert_eq!(
+                cloud.words().await.len(),
+                if reason == "expired" { 2 } else { 0 }
+            );
         }
+    }
+
+    #[tokio::test]
+    async fn a_remote_reset_never_reuploads_edits_without_explicit_recovery() {
+        let (server, client, _) = fixture(1).await;
+        let dir = tempfile::tempdir().unwrap();
+        let store = DictionaryStore::new(dir.path().join("munia.db")).unwrap();
+        store.add("Local", None).await.unwrap();
+        let count = std::sync::atomic::AtomicUsize::new(0);
+        sync(&server, move |req: &Request| {
+            let body: Value = req.body_json().unwrap();
+            match count.fetch_add(1, std::sync::atomic::Ordering::Relaxed) {
+                0 => ok(first()),
+                1 => ok(json!({"epoch":"changed"})),
+                2 | 3 => {
+                    assert_eq!(body["changes"], json!([]));
+                    ok(json!({"epoch":"first"}))
+                }
+                _ => {
+                    assert_eq!(body["changes"].as_array().unwrap().len(), 2);
+                    assert_eq!(body["changes"][0]["preset"]["name"], "Group");
+                    assert_eq!(body["changes"][1]["word"]["word"], "Unsent");
+                    ok(json!({"epoch":"first"}))
+                }
+            }
+        })
+        .await;
+        execute(&client, &store, "a", "enable").await.unwrap();
+        let cloud = store.cloud().unwrap().store;
+        let group = cloud.create_preset("Group", None).unwrap();
+        cloud.add_in(&group, "Unsent", None).await.unwrap();
+        assert_eq!(
+            execute(&client, &store, "a", "sync").await.unwrap()["state"],
+            "reset"
+        );
+        assert_eq!(
+            execute(&client, &store, "a", "enable").await.unwrap()["recoverable"],
+            true
+        );
+        execute(&client, &store, "a", "sync").await.unwrap();
+        assert_eq!(store.words().await, ["Local"]);
+        assert_eq!(
+            execute(&client, &store, "a", "restore").await.unwrap()["recoverable"],
+            false
+        );
+        assert_eq!(
+            store.cloud().unwrap().store.list_in(&group).unwrap()[0].word,
+            "Unsent"
+        );
+        assert_eq!(store.list().await.unwrap().len(), 1);
     }
 
     #[tokio::test]
     async fn a_lost_create_reply_does_not_resurrect_a_local_delete() {
         let (server, client, store) = fixture(0).await;
-        store.add("Pending", None).await.unwrap();
+        let cloud = enable_empty(&server, &client, &store).await;
+        cloud.add("Pending", None).await.unwrap();
         let call = std::sync::atomic::AtomicUsize::new(0);
         sync(&server, move |req: &Request| {
             let body: Value = req.body_json().unwrap();
@@ -906,30 +1074,31 @@ mod tests {
             ]}))
         })
         .await;
-        assert!(execute(&client, &store, "a", "enable", None).await.is_err());
-        store
+        assert!(execute(&client, &store, "a", "sync").await.is_err());
+        cloud
             .with_transaction(|db| {
                 db.execute("DELETE FROM dictionary", [])?;
                 Ok(())
             })
             .unwrap();
         assert_eq!(
-            execute(&client, &store, "a", "sync", None).await.unwrap()["again"],
+            execute(&client, &store, "a", "sync").await.unwrap()["again"],
             true
         );
         assert!(store.words().await.is_empty());
         assert_eq!(
-            execute(&client, &store, "a", "sync", None).await.unwrap()["again"],
+            execute(&client, &store, "a", "sync").await.unwrap()["again"],
             false
         );
         assert!(store.words().await.is_empty());
-        assert!(store.with_transaction(|db| shadow(db)).unwrap().is_empty());
+        assert!(cloud.with_transaction(|db| shadow(db)).unwrap().is_empty());
     }
 
     #[tokio::test]
     async fn a_rejection_preserves_local_words_and_the_account_budget_backs_off() {
         let (server, client, store) = fixture(0).await;
-        store.add("Retained", None).await.unwrap();
+        let cloud = enable_empty(&server, &client, &store).await;
+        cloud.add("Retained", None).await.unwrap();
         let count = std::sync::atomic::AtomicUsize::new(0);
         sync(&server, move |req: &Request| {
             let body: Value = req.body_json().unwrap();
@@ -943,34 +1112,126 @@ mod tests {
         })
         .await;
         assert_eq!(
-            execute(&client, &store, "a", "enable", None).await.unwrap()["state"],
+            execute(&client, &store, "a", "sync").await.unwrap()["state"],
             "rejected"
         );
         assert_eq!(
-            execute(&client, &store, "a", "sync", None)
-                .await
-                .unwrap_err(),
+            execute(&client, &store, "a", "sync").await.unwrap_err(),
             "failed"
         );
         let before = server.received_requests().await.unwrap().len();
-        assert!(execute(&client, &store, "a", "sync", None).await.is_err());
+        assert!(execute(&client, &store, "a", "sync").await.is_err());
         assert_eq!(server.received_requests().await.unwrap().len(), before);
         assert_eq!(store.words().await, ["Retained"]);
     }
 
     #[tokio::test]
-    async fn replace_aborts_if_the_account_empties_after_confirmation() {
-        let (server, client, store) = fixture(1).await;
-        store.add("Retained", None).await.unwrap();
-        sync(&server, ok(json!({"epoch":"first"}))).await;
-        assert!(execute(&client, &store, "a", "replace", Some(1))
-            .await
-            .is_err());
-        assert_eq!(store.words().await, ["Retained"]);
+    async fn opt_out_suspends_the_account_but_preserves_unsent_edits() {
+        let (server, client, _) = fixture(0).await;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("munia.db");
+        let store = DictionaryStore::new(path.clone()).unwrap();
+        store.add("Device", None).await.unwrap();
+        store.add_correction("foo", "Local").await.unwrap();
+        let cloud = enable_empty(&server, &client, &store).await;
+        let old = store.cloud().unwrap().scope;
+        cloud.add("Remote", None).await.unwrap();
+        cloud.add("Ｄevice", None).await.unwrap();
+        cloud.add_correction("Ｆoo", "Cloud").await.unwrap();
+        let snap = store.snapshot().unwrap();
+        assert_eq!(snap.words, ["Device", "Remote"]);
+        assert_eq!(snap.corrections.len(), 1);
+        assert_eq!(snap.corrections[0].replacement, "Local");
+        drop(cloud);
+        drop(store);
+
+        let store = DictionaryStore::new(path).unwrap();
+        assert_eq!(store.words().await, ["Device"]);
+        let count = server.received_requests().await.unwrap().len();
+        let active = execute(&client, &store, "a", "state").await.unwrap();
+        assert_eq!(server.received_requests().await.unwrap().len(), count);
+        assert_ne!(active["scope"], old);
+        assert!(store.book(Some(&old)).is_err());
+        assert_eq!(store.words().await, ["Device", "Remote"]);
+        stop(&store).unwrap();
+        assert!(store.book(active["scope"].as_str()).is_err());
+        assert_eq!(store.words().await, ["Device"]);
         assert_eq!(
-            execute(&client, &store, "a", "state", None).await.unwrap()["state"],
+            execute(&client, &store, "a", "sync").await.unwrap()["state"],
             "off"
         );
+        assert_eq!(server.received_requests().await.unwrap().len(), count);
+        sync(&server, |request: &Request| {
+            let body: Value = request.body_json().unwrap();
+            assert_eq!(body["changes"].as_array().unwrap().len(), 3);
+            assert!(!body.to_string().contains("Local"));
+            ok(json!({"epoch":"first"}))
+        })
+        .await;
+        execute(&client, &store, "a", "enable").await.unwrap();
+        assert_eq!(store.words().await, ["Device", "Remote"]);
+        assert_eq!(
+            execute(&client, &store, "b", "state").await.unwrap()["state"],
+            "off"
+        );
+        assert_eq!(store.words().await, ["Device"]);
+    }
+
+    #[tokio::test]
+    async fn migrates_only_an_opted_in_legacy_dictionary_with_its_checkpoint() {
+        let (_server, client, _) = fixture(1).await;
+        for enabled in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("munia.db");
+            let owner = identity(&client, "a");
+            let store = DictionaryStore::new(path.clone()).unwrap();
+            store.add("Existing", None).await.unwrap();
+            store.add_correction("a", "b").await.unwrap();
+            store.set_preset_enabled("hk-mtr", true).unwrap();
+            store.create_preset("Set", None).unwrap();
+            let rows = store
+                .with_transaction(|db| {
+                    state(db)?;
+                    let rows = local(db)?;
+                    if enabled {
+                        db.execute(
+                            "UPDATE dictionary_sync SET owner=?,epoch='first',cursor=42",
+                            [&owner],
+                        )?;
+                        for (id, item) in &rows {
+                            db.execute(
+                                "INSERT INTO dictionary_shadow VALUES (?,1,?)",
+                                params![id, item.digest()],
+                            )?;
+                        }
+                    }
+                    Ok(rows)
+                })
+                .unwrap();
+            drop(store);
+            let store = DictionaryStore::new(path).unwrap();
+            assert_eq!(store.list().await.unwrap().is_empty(), enabled);
+            if enabled {
+                assert_eq!(
+                    execute(&client, &store, "a", "state").await.unwrap()["state"],
+                    "on"
+                );
+                store
+                    .cloud()
+                    .unwrap()
+                    .store
+                    .with_transaction(|db| {
+                        assert_eq!(state(db)?.cursor, 42);
+                        assert!(changes(&local(db)?, &shadow(db)?)?.is_empty());
+                        assert!(local(db)? == rows);
+                        Ok(())
+                    })
+                    .unwrap();
+            } else {
+                assert!(store.with_transaction(|db| local(db)).unwrap() == rows);
+                assert!(selection(&store).unwrap().owner.is_empty());
+            }
+        }
     }
 
     #[tokio::test]
@@ -1009,7 +1270,6 @@ mod tests {
                         rows,
                         rejected: false
                     },
-                    false,
                     false
                 )?);
                 assert_eq!(changes(&local(db)?, &shadow(db)?)?.len(), 1);

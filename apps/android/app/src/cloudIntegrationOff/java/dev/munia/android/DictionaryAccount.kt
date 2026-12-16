@@ -8,5 +8,5 @@ import android.widget.LinearLayout
 internal class DictionaryAccount(app: MuniaApp) {
     fun start() = Unit
     fun foreground() = Unit
-    fun attach(host: Activity, target: LinearLayout, signIn: () -> Unit): () -> Unit = {}
+    fun attach(host: Activity, target: LinearLayout, footer: LinearLayout, signIn: () -> Unit): () -> Unit = {}
 }

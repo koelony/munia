@@ -1,18 +1,19 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Plus } from 'lucide-react'
-import { addCorrectionRule, addDictionaryEntry } from '../../lib/tauri'
+import { addCorrectionRule, addDictionaryEntry, type CloudDictionary } from '../../lib/tauri'
 import { toast } from '../toast-service'
 import { Group, Row } from '../ui/Group'
 
 interface Props {
   preset?: string
+  cloud?: CloudDictionary
   activeSection: 'words' | 'corrections'
   onAdded: () => Promise<void>
 }
 
 /** Keep draft updates local so typing never rerenders the dictionary's existing rows. */
-export function DictionaryAddForm({ activeSection, onAdded, preset }: Props) {
+export function DictionaryAddForm({ activeSection, onAdded, preset, cloud }: Props) {
   const { t } = useTranslation()
   // One mounted form owns both drafts; changing sections replaces only the visible controls.
   const [word, setWord] = useState('')
@@ -23,7 +24,7 @@ export function DictionaryAddForm({ activeSection, onAdded, preset }: Props) {
   const handleAdd = async () => {
     if (!word.trim()) return
     try {
-      await addDictionaryEntry(word.trim(), pronunciation.trim() || null, preset)
+      await addDictionaryEntry(word.trim(), pronunciation.trim() || null, preset, cloud)
       setWord('')
       setPronunciation('')
       await onAdded()
@@ -38,7 +39,7 @@ export function DictionaryAddForm({ activeSection, onAdded, preset }: Props) {
     const nextReplacement = replacement.trim()
     if (!nextPattern || !nextReplacement) return
     try {
-      await addCorrectionRule(nextPattern, nextReplacement, preset)
+      await addCorrectionRule(nextPattern, nextReplacement, preset, cloud)
       setPattern('')
       setReplacement('')
       await onAdded()

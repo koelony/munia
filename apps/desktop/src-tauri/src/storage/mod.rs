@@ -9,6 +9,7 @@ use tauri_plugin_store::StoreExt;
 use unicode_normalization::UnicodeNormalization;
 
 pub mod dictionaries;
+pub(crate) mod dictionary_books;
 pub mod preset_share;
 
 const CUSTOM_SCENES_MAX_COUNT: usize = 100;
@@ -3017,12 +3018,20 @@ pub struct CorrectionRule {
 
 pub struct DictionaryStore {
     conn: Mutex<Connection>,
+    #[cfg(feature = "cloud-integration")]
+    pub(crate) active_cloud: Mutex<Option<dictionary_books::CloudBook>>,
     #[cfg(all(feature = "cloud-integration", debug_assertions))]
     snapshot_reader: Option<Mutex<Connection>>,
 }
 
 impl DictionaryStore {
     pub fn new(db_path: PathBuf) -> Result<Self> {
+        let store = Self::open_book(db_path)?;
+        store.separate_legacy_dictionary()?;
+        Ok(store)
+    }
+
+    fn open_book(db_path: PathBuf) -> Result<Self> {
         let mut conn = Connection::open(&db_path)?;
         conn.execute_batch("PRAGMA journal_mode=WAL;")?;
         conn.execute_batch(
@@ -3053,6 +3062,8 @@ impl DictionaryStore {
             .transpose()?
             .map(Mutex::new);
         Ok(Self {
+            #[cfg(feature = "cloud-integration")]
+            active_cloud: Mutex::default(),
             #[cfg(all(feature = "cloud-integration", debug_assertions))]
             snapshot_reader,
             conn: Mutex::new(conn),
@@ -3145,6 +3156,16 @@ impl DictionaryStore {
         pattern: &str,
         replacement: &str,
     ) -> Result<()> {
+        self.insert_correction(preset, pattern, replacement, true)
+    }
+
+    pub(crate) fn insert_correction(
+        &self,
+        preset: &str,
+        pattern: &str,
+        replacement: &str,
+        enabled: bool,
+    ) -> Result<()> {
         let pattern = validate_dictionary_text(pattern, 120, "correction_pattern")?;
         let replacement = validate_dictionary_text(replacement, 120, "correction_replacement")?;
         let identity = normalized_correction_identity(&pattern, &replacement);
@@ -3154,8 +3175,8 @@ impl DictionaryStore {
             anyhow::bail!("correction_duplicate");
         }
         conn.execute(
-            "INSERT INTO correction_rules (pattern, replacement, enabled,preset_id,uid) VALUES (?1, ?2, 1, ?3, ?4)",
-            rusqlite::params![pattern, replacement,preset,dictionaries::new_id()],
+            "INSERT INTO correction_rules (pattern, replacement, enabled,preset_id,uid) VALUES (?1, ?2, ?3, ?4, ?5)",
+            rusqlite::params![pattern, replacement, enabled, preset, dictionaries::new_id()],
         )?;
         Ok(())
     }

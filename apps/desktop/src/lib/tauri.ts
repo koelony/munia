@@ -921,53 +921,88 @@ export type PresetEdit =
   | { kind: 'enable'; id: string; enabled: boolean }
   | { kind: 'delete'; id: string }
 
-export const dictionaryPresets = () => invoke<DictionaryPreset[]>('dictionary_presets')
-export const editDictionaryPreset = (edit: PresetEdit) =>
-  invoke<string>('edit_dictionary_preset', { edit })
+// Only the active account can supply a Cloud book. Tauri omits undefined fields from JSON,
+// so local requests never send cloudScope. Keep payload keys explicit for the IPC contract test.
+export type CloudDictionary = { cloudScope: string }
+
+export const dictionaryPresets = (cloud?: CloudDictionary) =>
+  invoke<DictionaryPreset[]>('dictionary_presets', { cloudScope: cloud?.cloudScope })
+export const editDictionaryPreset = (edit: PresetEdit, cloud?: CloudDictionary) =>
+  invoke<string>('edit_dictionary_preset', { cloudScope: cloud?.cloudScope, edit })
 
 // Dictionary
-export async function getDictionary(preset?: string): Promise<DictionaryEntry[]> {
-  return invoke('get_dictionary', { preset })
+export async function getDictionary(
+  preset?: string,
+  cloud?: CloudDictionary,
+): Promise<DictionaryEntry[]> {
+  return invoke('get_dictionary', { cloudScope: cloud?.cloudScope, preset })
 }
 
 export async function addDictionaryEntry(
   word: string,
   pronunciation: string | null,
   preset?: string,
+  cloud?: CloudDictionary,
 ): Promise<void> {
-  return invoke('add_dictionary_entry', { preset, word, pronunciation })
+  return invoke('add_dictionary_entry', {
+    cloudScope: cloud?.cloudScope,
+    preset,
+    word,
+    pronunciation,
+  })
 }
 
-export async function removeDictionaryEntry(id: number): Promise<void> {
-  return invoke('remove_dictionary_entry', { id })
+export async function removeDictionaryEntry(id: number, cloud?: CloudDictionary): Promise<void> {
+  return invoke('remove_dictionary_entry', { cloudScope: cloud?.cloudScope, id })
 }
 
 export async function updateDictionaryEntry(
   id: number,
   word: string,
   pronunciation: string | null,
+  cloud?: CloudDictionary,
 ): Promise<void> {
-  return invoke('update_dictionary_entry', { id, word, pronunciation })
+  return invoke('update_dictionary_entry', {
+    cloudScope: cloud?.cloudScope,
+    id,
+    word,
+    pronunciation,
+  })
 }
 
-export async function getCorrectionRules(preset?: string): Promise<CorrectionRule[]> {
-  return invoke('get_correction_rules', { preset })
+export async function getCorrectionRules(
+  preset?: string,
+  cloud?: CloudDictionary,
+): Promise<CorrectionRule[]> {
+  return invoke('get_correction_rules', { cloudScope: cloud?.cloudScope, preset })
 }
 
 export async function addCorrectionRule(
   pattern: string,
   replacement: string,
   preset?: string,
+  cloud?: CloudDictionary,
+  enabled?: boolean,
 ): Promise<void> {
-  return invoke('add_correction_rule', { preset, pattern, replacement })
+  return invoke('add_correction_rule', {
+    cloudScope: cloud?.cloudScope,
+    preset,
+    pattern,
+    replacement,
+    enabled,
+  })
 }
 
-export async function removeCorrectionRule(id: number): Promise<void> {
-  return invoke('remove_correction_rule', { id })
+export async function removeCorrectionRule(id: number, cloud?: CloudDictionary): Promise<void> {
+  return invoke('remove_correction_rule', { cloudScope: cloud?.cloudScope, id })
 }
 
-export async function setCorrectionRuleEnabled(id: number, enabled: boolean): Promise<void> {
-  return invoke('set_correction_rule_enabled', { id, enabled })
+export async function setCorrectionRuleEnabled(
+  id: number,
+  enabled: boolean,
+  cloud?: CloudDictionary,
+): Promise<void> {
+  return invoke('set_correction_rule_enabled', { cloudScope: cloud?.cloudScope, id, enabled })
 }
 
 export async function updateCorrectionRule(
@@ -975,8 +1010,15 @@ export async function updateCorrectionRule(
   pattern: string,
   replacement: string,
   enabled: boolean,
+  cloud?: CloudDictionary,
 ): Promise<void> {
-  return invoke('update_correction_rule', { id, pattern, replacement, enabled })
+  return invoke('update_correction_rule', {
+    cloudScope: cloud?.cloudScope,
+    id,
+    pattern,
+    replacement,
+    enabled,
+  })
 }
 
 export type DictionaryImportFormat = 'txt' | 'csv' | 'json'
@@ -997,24 +1039,42 @@ export async function previewDictionaryImport(
   bytes: number[],
   format: DictionaryImportFormat,
   preset?: string,
+  cloud?: CloudDictionary,
 ): Promise<DictionaryImportReport> {
-  return invoke('preview_dictionary_import', { preset, bytes, format })
+  return invoke('preview_dictionary_import', {
+    cloudScope: cloud?.cloudScope,
+    preset,
+    bytes,
+    format,
+  })
 }
 
 export async function commitDictionaryImport(
   bytes: number[],
   format: DictionaryImportFormat,
   preset?: string,
+  cloud?: CloudDictionary,
 ): Promise<DictionaryImportReport> {
-  return invoke('commit_dictionary_import', { preset, bytes, format })
+  return invoke('commit_dictionary_import', {
+    cloudScope: cloud?.cloudScope,
+    preset,
+    bytes,
+    format,
+  })
 }
 
-export async function exportDictionaryJson(preset?: string): Promise<string> {
-  return invoke('export_dictionary_json', { preset })
+export async function exportDictionaryJson(
+  preset?: string,
+  cloud?: CloudDictionary,
+): Promise<string> {
+  return invoke('export_dictionary_json', { cloudScope: cloud?.cloudScope, preset })
 }
 
-export async function exportDictionaryCsv(preset?: string): Promise<string> {
-  return invoke('export_dictionary_csv', { preset })
+export async function exportDictionaryCsv(
+  preset?: string,
+  cloud?: CloudDictionary,
+): Promise<string> {
+  return invoke('export_dictionary_csv', { cloudScope: cloud?.cloudScope, preset })
 }
 
 // Auto-start

@@ -190,27 +190,42 @@ Android’s private `noBackupFilesDir`, outside cloud backup and device transfer
 format or unreadable file is left alone.
 
 A recording takes one snapshot. Only hosts that advertise dictionary support receive it,
-only for Polish and Translate. Personal comes first, followed by enabled presets in screen
-order. The request is limited to 200 words, 100 corrections and 8 KiB of UTF-8 JSON.
-Pronunciations stay out of these requests. Audio requests are unchanged.
+only for Polish and Translate. Munia uses local entries first, then cloud entries, then
+bundled lists. Personal comes before editable presets in each dictionary. The combined
+request is limited to 200 words, 100 corrections and
+8 KiB of UTF-8 JSON. Pronunciations stay out of these requests. Audio requests are unchanged.
 
-### Optional account sync
+### Optional cloud dictionary
 
-With Cloud integration enabled, sign in and turn on **Sync with your account** to share
-words, pronunciations, corrections, presets and switch settings. Sync starts off. An original
-bundled set syncs only its slug and switch. A copy syncs like any other personal preset.
+**Local** is always available and is the default when opening Dictionary. In Cloud-enabled
+builds, sign in and turn on **Use cloud dictionary** to use this account’s entries too.
+Both lists apply to recordings regardless of which list is open for editing. The first
+enabled spelling or correction for a phrase wins, with Local ahead of Cloud.
 
-If both sides have entries, choose **Combine**, replace this device’s entries with the
-account dictionary, or cancel. No entries upload before that choice. Switching off keeps
-both copies. **Delete from account** requires confirmation and keeps this device’s entries.
-Sign-out, an expired session or a reset of the account dictionary stops sync.
+Select **Local** or **Cloud** before adding or changing words, corrections, presets or
+ready-made selections. **Copy to Cloud Personal** in a local word or correction editor adds
+an independent copy to the account’s Personal list. Enabling or refreshing never uploads
+or replaces the local dictionary. Only the slug and switch of a ready-made set sync.
+A copy made with **Make a copy** is an editable preset in the selected list.
 
-Sync uses the same authenticated Connect client and rate-limit backoff as Account. It runs
-at startup, when Dictionary opens, on reconnection and at most once every five minutes
-when returning to the foreground. Local edits are saved independently and queued for sync
-after two seconds without changes. A version 2 file adds a checkpoint with the account
-binding, cursor and record fingerprints. Version 1 entries migrate on the next save.
-The Cloud-off build retains this opaque field during edits and excludes the sync client.
+**Refresh** checks for changes now. Cloud edits are saved offline and normally sync two
+seconds after editing stops. Sync also runs at startup, when Dictionary opens, on
+reconnection and at most once every five minutes when returning to the foreground. It
+uses the same authenticated Connect client and rate-limit backoff as Account.
+
+Turning Cloud off, signing out or changing accounts removes cloud entries from use.
+Pending cloud edits stay with their account and resume when enabled again. **Delete from
+account** asks for confirmation, removes that cloud dictionary and turns Cloud off. A
+reset from another device also turns Cloud off. Local entries are unaffected. If this device
+had unsynced cloud edits at the time of a remote reset, turn Cloud back on and choose
+**Restore pending cloud edits** to recover them. They stay out of use until then.
+
+The version 3 file keeps the local list separate from each account’s cache and sync
+checkpoint. Version 1 and unsynced version 2 lists stay local. An active version 2 sync
+moves the old list and pending changes into the matching account’s cache. For an inactive
+checkpoint, unchanged synced entries stay private to the previous account and subsequent
+device edits stay local. Cloud-off builds preserve the caches while editing Local and
+exclude the sync client.
 
 ## Pair a device
 
