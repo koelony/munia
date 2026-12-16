@@ -6,7 +6,7 @@ internal fun translationPayload(text: String, target: TranslationLanguage, promp
     JSONObject().put("v", 1).put("kind", "translate").put("target", target.tag).put("text", text)
         .withDictionary(prompt).toString().toByteArray(Charsets.UTF_8)
 
-/** A translation uses the complete recording, including sessions closed at rollover. */
+/** Translate only after the complete recording is available. */
 internal class TranslationTake(val target: TranslationLanguage) {
     private val sessions = mutableListOf<String>()
     var failure: RelayFailure? = null

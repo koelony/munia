@@ -14,12 +14,6 @@ internal object ChunkPolicy {
     const val SILENCE_MS = 300
     /** RMS below this (about -37 dBFS) is treated as a pause. */
     const val SILENCE_RMS = 450.0
-    /** Each dictation session commits its text after this long and recording continues. */
-    const val SESSION_SECONDS = 15 * 60
-    /** The gentle "1 minute left" hint appears this long into a session. */
-    const val SESSION_HINT_SECONDS = 14 * 60
-    /** Safety stop for one recording, far beyond normal use. */
-    const val MAX_RECORDING_SECONDS = 2 * 60 * 60
 }
 
 /**

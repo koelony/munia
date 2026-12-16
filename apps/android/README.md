@@ -3,6 +3,10 @@
 A native Kotlin app. In development builds with Cloud integration enabled, Munia Keyboard,
 Dictate and Translate can use a paired device over Relay or Koel Cloud.
 
+One recording lasts up to ten minutes. The keyboard and floating button show a countdown
+in the final minute. Audio is sent in chunks of up to 28 seconds, then joined for a single
+result, including any requested polishing or translation.
+
 ## Build
 
 Use JDK 17 and Android SDK Platform 36. From this directory:

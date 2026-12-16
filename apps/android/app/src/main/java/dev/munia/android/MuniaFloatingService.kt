@@ -77,7 +77,6 @@ class MuniaFloatingService : AccessibilityService() {
     private var translating = false
     private var startingFgs = false
     private var startedAt = 0L
-    private var sessionStartedAt = 0L
     private var stopAt = 0L
     private var insertedAny = false
     private val result = BubbleResult()
@@ -253,15 +252,13 @@ class MuniaFloatingService : AccessibilityService() {
         override fun run() {
             if (stateMachine.state != FloatingBubbleState.RECORDING) return
             val now = SystemClock.elapsedRealtime()
-            timerLabel?.text = clock(((now - startedAt) / 1000).toInt().coerceAtLeast(0))
-            dictation?.let { session ->
-                val inSession = now - sessionStartedAt
-                if (inSession >= ChunkPolicy.SESSION_SECONDS * 1000L) {
-                    MuniaLog.i("Floating dictation rollover at ${clock(((now - startedAt) / 1000).toInt())}")
-                    session.rollover()
-                    capture?.cut()
-                    sessionStartedAt = now
-                }
+            val remaining = recordingCountdownSeconds(stopAt - now)
+            timerLabel?.apply {
+                val enteringCountdown = remaining != null && contentDescription == null
+                text = if (remaining != null) "−${clock(remaining)}"
+                    else clock(((now - startedAt) / 1000).toInt().coerceAtLeast(0))
+                contentDescription = remaining?.let { getString(R.string.recording_stop_hint, it) }
+                if (enteringCountdown) redockOverlay()
             }
             if (now < stopAt) {
                 main.postDelayed(this, 1000L - ((now - startedAt) % 1000L).coerceAtLeast(0L))
@@ -792,6 +789,7 @@ class MuniaFloatingService : AccessibilityService() {
         noticeAction = NoticeAction.DISMISS
         levelMeter?.reset()
         artwork?.setInputLevel(0f)
+        timerLabel?.contentDescription = null
         timerLabel?.text = clock(0)
         detailLabel?.text = getString(R.string.voice_opening)
         renderOverlay("voice_opening")
@@ -841,13 +839,12 @@ class MuniaFloatingService : AccessibilityService() {
         val session = RelayDictation(this, relay, dictationListener(token, relay, route, pipeline, translation), route)
         dictation = session
         activeCapture.start(
-            ChunkPolicy.MAX_RECORDING_SECONDS,
+            RECORDING_LIMIT_SECONDS,
             Chunker(),
             { piece -> if (token == job) session.chunk(piece) else piece.file.delete() },
             { started, limitSeconds ->
                 if (token == job) {
                     startedAt = started
-                    sessionStartedAt = started
                     stopAt = started + stopAfterMillis(limitSeconds)
                     detailLabel?.text = if (translation == null) getString(R.string.floating_bubble_recording)
                         else getString(R.string.voice_translating, translation.target.title)
@@ -975,12 +972,12 @@ class MuniaFloatingService : AccessibilityService() {
             redockOverlay()
         }
 
-        override fun commit(text: String, gaps: List<Pair<ChunkSpan, RelayFailure>>, last: Boolean) {
+        override fun commit(text: String, gaps: List<Pair<ChunkSpan, RelayFailure>>) {
             if (token != job) return
             quotaResetDay = route.quotaResetDay
-            if (translation == null) checkNotNull(pipeline).add(text, gaps, last)
+            if (translation == null) checkNotNull(pipeline).add(text, gaps, last = true)
             else {
-                val source = translation.accept(text, gaps.firstOrNull()?.second, last) ?: return
+                val source = translation.accept(text, gaps.firstOrNull()?.second, last = true) ?: return
                 finishTranslation(token, relay, route, translation, source)
             }
         }

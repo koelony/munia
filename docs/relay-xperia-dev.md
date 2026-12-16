@@ -135,9 +135,9 @@ the client opens two sessions with the same approved Endpoint ID. Reconnect
 a session after the Host’s idle limit closes it. The Mac
 allows two speech jobs total, one active and one queued. Extra requests fail
 through the existing handler-failure response. Match responses to the local
-chunk/request that sent them and stitch in recording order. The phone owns the
-15-minute soft session cap and recording rollover. The Mac has no absolute
-session duration.
+chunk/request that sent them and stitch in recording order. The phone stops capture after
+ten minutes and delivers one result once the final chunk is resolved. The
+transport connection can outlive a recording.
 
 | Limit | Current budget |
 | --- | --- |

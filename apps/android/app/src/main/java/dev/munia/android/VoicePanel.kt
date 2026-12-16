@@ -58,11 +58,9 @@ internal class VoicePanel(
         if (connectionNotice != null) refreshConnectionNotice()
     }
     private val polishHandler = Handler(Looper.getMainLooper())
-    private var sessionStartedAt = 0L
-    private var hinted = false
     private var recordedMs = 0L
     private var insertedAny = false
-    /** In-app Relay text across sessions; the keyboard inserts instead. */
+    /** In-app Relay text; the keyboard inserts instead. */
     private val transcript = mutableListOf<String>()
     private val preferences = VoicePreferences(context)
     private val colors = context.brand
@@ -342,8 +340,6 @@ internal class VoicePanel(
         val onStarted = { startedAt: Long, limitSeconds: Int ->
             headline.text = dictating
             this.startedAt = startedAt
-            sessionStartedAt = startedAt
-            hinted = false
             stopAt = startedAt + stopAfterMillis(limitSeconds)
             tick.run()
         }
@@ -355,7 +351,7 @@ internal class VoicePanel(
         val route = DictationRoute(context, origin) { token == job }
         val session = RelayDictation(context, relay, dictationListener(relay, token, dictating, translation, route), route)
         dictation = session
-        capture.start(ChunkPolicy.MAX_RECORDING_SECONDS, Chunker(), { piece ->
+        capture.start(RECORDING_LIMIT_SECONDS, Chunker(), { piece ->
             recordedMs = piece.endMs
             session.chunk(piece)
         }, onStarted, meter::push) { result ->
@@ -423,10 +419,10 @@ internal class VoicePanel(
             }
         }
 
-        override fun commit(text: String, gaps: List<Pair<ChunkSpan, RelayFailure>>, last: Boolean) {
+        override fun commit(text: String, gaps: List<Pair<ChunkSpan, RelayFailure>>) {
             if (token != job) return
             if (translation != null) {
-                val source = translation.accept(text, gaps.firstOrNull()?.second, last) ?: return
+                val source = translation.accept(text, gaps.firstOrNull()?.second, last = true) ?: return
                 dictation = null
                 val failure = translation.failure
                 if (failure != null || source.isBlank()) {
@@ -471,7 +467,7 @@ internal class VoicePanel(
             val pipeline = sections ?: DictationSections(
                 context, route, ::sameRoute, ::showPolishing, ::hidePolishing, ::deliver,
             ).also { sections = it }
-            pipeline.add(text, gaps, last)
+            pipeline.add(text, gaps, last = true)
         }
 
         private val deliveries = ArrayDeque<Pair<DictationSection, DictationResult>>()
@@ -630,22 +626,9 @@ internal class VoicePanel(
         override fun run() {
             val now = SystemClock.elapsedRealtime()
             timer.text = clock(((now - startedAt) / 1000).toInt())
-            dictation?.let { session ->
-                val inSession = now - sessionStartedAt
-                if (!hinted && inSession >= ChunkPolicy.SESSION_HINT_SECONDS * 1000L) {
-                    hinted = true
-                    headline.setText(R.string.relay_session_hint)
-                    headline.setTextColor(colors.warning)
-                }
-                if (inSession >= ChunkPolicy.SESSION_SECONDS * 1000L) {
-                    MuniaLog.i("Dictation session rollover at ${clock(((now - startedAt) / 1000).toInt())}")
-                    session.rollover()
-                    capture.cut()
-                    sessionStartedAt = now
-                    hinted = false
-                    headline.setText(R.string.voice_dictating)
-                    headline.setTextColor(colors.ink)
-                }
+            recordingCountdownSeconds(stopAt - now)?.let { seconds ->
+                headline.text = context.getString(R.string.recording_stop_hint, seconds)
+                headline.setTextColor(colors.warning)
             }
             if (now < stopAt) timer.postDelayed(this, 1000 - (now - startedAt) % 1000)
         }
