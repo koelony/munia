@@ -13,6 +13,7 @@
 //   --dictionary off  (speech: do not give clips their dictionary words)
 //   --cursor-context off  (polish: do not give cases their before_cursor text)
 //   --languages en,zh-Hant-HK  (the user's language list for polish routing; default: the app's)
+//   --detected yue  (speech language code to simulate, otherwise use hints alone)
 //   --presets  (those languages use their presets from presets/languages/, as downloaded ones)
 //   --context prompt.chatgpt  (the app dictated into, a built-in profile id; default: a general app)
 //   --baseline <file>|none  --save-baseline  --out <dir>
@@ -236,6 +237,7 @@ function polish(options) {
     Array.from({ length: n }, (_, sample) => ({
       id: c.id,
       input: c.input,
+      detected: options.detected,
       sample,
       ...(cursorContext && c.before_cursor ? { before_cursor: c.before_cursor } : {}),
     })),
@@ -276,6 +278,8 @@ function polish(options) {
     langs: list(options.lang) ?? 'all',
     tag: options.tag ?? null,
     languages: options.languages ?? 'app default',
+    detected: options.detected ?? null,
+    presets: Boolean(options.presets),
     context: options.context ?? 'general',
     cursor_context: cursorContext ? 'on' : 'off',
   }
