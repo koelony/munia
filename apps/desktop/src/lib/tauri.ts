@@ -258,41 +258,6 @@ export async function updateConfig(config: AppConfig): Promise<void> {
   return invoke('update_config', { config })
 }
 
-export type RecordingLimitMode = 'auto' | 'custom'
-export type SttTransport = 'fileUpload' | 'streaming' | 'localBuffered'
-export type RecordingLimitSource = 'provider' | 'clientBuffer' | 'productSafety' | 'unknownUpstream'
-
-export interface SttRecordingCapability {
-  registryVersion: number
-  providerId: string
-  transport: SttTransport
-  recommendedMaxSeconds: number
-  hardMaxSeconds: number
-  maxUploadBytes: number | null
-  source: RecordingLimitSource
-  explanationKey: string
-}
-
-export interface ResolvedSttRecordingLimit {
-  capability: SttRecordingCapability
-  mode: RecordingLimitMode
-  requestedSeconds: number
-  effectiveMaxSeconds: number
-}
-
-/**
- * Resolves the recording limit for the chosen mode and seconds. The limit also depends on the
- * speech preset's kind (Qwen Cloud has a shorter maximum, plan `qwen-cloud-speech`), so Settings
- * passes the preset in use.
- */
-export async function getSttRecordingCapability(
-  mode: RecordingLimitMode,
-  customSeconds: number,
-  preset?: SpeechPreset,
-): Promise<ResolvedSttRecordingLimit> {
-  return invoke('get_stt_recording_capability', { mode, customSeconds, preset: preset ?? null })
-}
-
 export interface CredentialStatus {
   namespace: string
   provider: string

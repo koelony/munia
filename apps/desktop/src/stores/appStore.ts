@@ -473,8 +473,6 @@ export interface AppConfig {
   auto_start: boolean
   close_to_tray: boolean
   start_minimized: boolean
-  recording_limit_mode: 'auto' | 'custom'
-  custom_recording_limit_seconds: number
   max_recording_seconds: number
   ui_language: string
   /** Plan `si-mode`: show "AI" as "SI" in the interface. */
@@ -1413,9 +1411,7 @@ const defaultConfig: AppConfig = {
   auto_start: true,
   close_to_tray: true,
   start_minimized: false,
-  recording_limit_mode: 'auto',
-  custom_recording_limit_seconds: 600,
-  max_recording_seconds: 30,
+  max_recording_seconds: 600,
   ui_language: 'en',
   si_mode: false,
   input_device: '',

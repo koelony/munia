@@ -55,27 +55,6 @@ function modelCard(name: RegExp) {
   return within(screen.getByRole('radiogroup', { name: 'Model' })).getByRole('radio', { name })
 }
 
-function clientBufferLimit(
-  overrides: Partial<tauri.ResolvedSttRecordingLimit> = {},
-): tauri.ResolvedSttRecordingLimit {
-  return {
-    capability: {
-      registryVersion: 1,
-      providerId: BUILTIN_ID,
-      transport: 'fileUpload',
-      recommendedMaxSeconds: 600,
-      hardMaxSeconds: 720,
-      maxUploadBytes: 24 * 1024 * 1024,
-      source: 'clientBuffer',
-      explanationKey: 'recordingLimits.reasons.clientBuffer',
-    },
-    mode: 'auto',
-    requestedSeconds: 600,
-    effectiveMaxSeconds: 600,
-    ...overrides,
-  }
-}
-
 describe('SttPane', () => {
   beforeEach(() => {
     useAppStore.setState(useAppStore.getInitialState())
@@ -85,7 +64,6 @@ describe('SttPane', () => {
     vi.mocked(tauri.readCredential).mockResolvedValue(null)
     vi.mocked(tauri.setCredential).mockResolvedValue(undefined)
     vi.mocked(tauri.updateConfig).mockResolvedValue(undefined)
-    vi.mocked(tauri.getSttRecordingCapability).mockResolvedValue(clientBufferLimit())
     vi.mocked(tauri.getSpeechSetupStatus).mockResolvedValue(IDLE_SETUP_STATUS)
     vi.mocked(tauri.listSpeechModels).mockResolvedValue([])
     vi.mocked(tauri.getSpeechHardware).mockResolvedValue(hardwareCheck(['large-v3-turbo', 'small']))
@@ -100,15 +78,14 @@ describe('SttPane', () => {
   })
 
   describe('Speech recognition uses', () => {
-    it('shows two option cards, with the engine in use selected', async () => {
+    it('shows the selected engine and spoken language without a recording limit selector', () => {
       render(<SttPane />)
 
       expect(engine(/^Built-in/)).toHaveAttribute('aria-checked', 'true')
       expect(engine(/Your server or API key/)).toHaveAttribute('aria-checked', 'false')
       expect(screen.getByTestId('builtin-settings')).toBeInTheDocument()
-      // Details, then Language and Recording.
       expect(screen.getByLabelText('Spoken language')).toHaveValue('auto')
-      expect(await screen.findByLabelText('Single recording duration')).toBeInTheDocument()
+      expect(screen.queryByLabelText('Single recording duration')).toBeNull()
     })
 
     it('has one Learn more, on the "Speech recognition uses" header (plan `ai-polish-setup`)', async () => {
@@ -389,13 +366,6 @@ describe('SttPane', () => {
           verified_at: expect.any(Number),
         }),
       )
-      await waitFor(() =>
-        expect(tauri.getSttRecordingCapability).toHaveBeenLastCalledWith(
-          'auto',
-          600,
-          expect.objectContaining({ kind: 'qwen_cloud' }),
-        ),
-      )
     })
 
     it('an ElevenLabs address tests and saves as ElevenLabs (plan `elevenlabs-speech`)', async () => {
@@ -453,91 +423,6 @@ describe('SttPane', () => {
       )
       expect(config().active_speech_preset_id).toBe('groq')
       expect(tauri.setCredential).toHaveBeenCalledWith('stt', 'pc', '')
-    })
-  })
-
-  describe('Recording limit', () => {
-    it('shows the Rust-resolved Auto value and the client buffer reason', async () => {
-      render(<SttPane />)
-
-      expect(
-        await screen.findByRole('option', { name: /Auto \(recommended,.*10 minutes/i }),
-      ).toBeInTheDocument()
-      expect(screen.getByText('Limited by the app’s safe local audio buffer.')).toBeInTheDocument()
-      expect(tauri.getSttRecordingCapability).toHaveBeenCalledWith('auto', 600, expect.anything())
-    })
-
-    it('asks again when the preset in use changes (plan `qwen-cloud-speech`)', async () => {
-      const qwen: SpeechPreset = {
-        ...serverPreset(
-          'qwen',
-          'Qwen',
-          'https://token-plan.maas.qwencloudapi.com/api/v1',
-          'qwen-audio-3.0-asr-flash',
-        ),
-        kind: 'qwen_cloud',
-      }
-      setPresets(
-        [installedBuiltin(), serverPreset('groq', 'Groq', 'https://api.groq.com/openai/v1'), qwen],
-        'groq',
-      )
-      render(<SttPane />)
-      await screen.findByRole('option', { name: /Auto \(recommended/i })
-      fireEvent.change(screen.getByLabelText('Saved presets'), { target: { value: 'qwen' } })
-
-      await waitFor(() =>
-        expect(tauri.getSttRecordingCapability).toHaveBeenLastCalledWith(
-          'auto',
-          600,
-          expect.objectContaining({ id: 'qwen', kind: 'qwen_cloud' }),
-        ),
-      )
-    })
-
-    it('offers presets up to the hard maximum and a bounded custom entry', async () => {
-      render(<SttPane />)
-
-      const duration = await screen.findByLabelText('Single recording duration')
-      expect(within(duration).getByRole('option', { name: '10 minutes' })).toBeInTheDocument()
-      expect(within(duration).queryByRole('option', { name: '30 minutes' })).not.toBeInTheDocument()
-
-      fireEvent.change(duration, { target: { value: 'custom' } })
-      expect(config().recording_limit_mode).toBe('custom')
-
-      const input = await screen.findByLabelText('Custom duration')
-      expect(input).toHaveAttribute('min', '30')
-      expect(input).toHaveAttribute('max', '720')
-      fireEvent.change(input, { target: { value: '300' } })
-      expect(config().custom_recording_limit_seconds).toBe(300)
-    })
-
-    it('describes the selected value against the app limit', async () => {
-      useAppStore.getState().updateConfig({
-        recording_limit_mode: 'custom',
-        custom_recording_limit_seconds: 600,
-      })
-      vi.mocked(tauri.getSttRecordingCapability).mockResolvedValue(
-        clientBufferLimit({ mode: 'custom' }),
-      )
-
-      render(<SttPane />)
-
-      expect(
-        await screen.findByText(
-          'Selected: 10 minutes; app limit: 12 minutes. Limited by the app’s safe local audio buffer.',
-        ),
-      ).toBeInTheDocument()
-      expect(tauri.getSttRecordingCapability).toHaveBeenCalledWith('custom', 600, expect.anything())
-    })
-
-    it('stores a preset duration from the single selector', async () => {
-      render(<SttPane />)
-      const duration = await screen.findByLabelText('Single recording duration')
-
-      fireEvent.change(duration, { target: { value: '300' } })
-
-      expect(config().recording_limit_mode).toBe('custom')
-      expect(config().custom_recording_limit_seconds).toBe(300)
     })
   })
 })
