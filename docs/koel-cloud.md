@@ -19,6 +19,30 @@ For a paired host or Koel Cloud, Android sends chunks of up to 28 seconds while
 recording. Desktop sends up to 30 seconds per request after capture stops. Each
 client joins the replies in order before polishing or translating the take.
 
+## Local and cloud dictionaries
+
+The **Local** dictionary is always available. Sign in and turn on **Use cloud dictionary**
+to include a second dictionary for this account. The Local and Cloud tabs choose which
+list you edit. Dictation uses both, with local edits taking priority for duplicate words
+and corrections. Switching Cloud off returns to Local immediately.
+
+To share one entry, copy a local word or correction to Cloud Personal. The two copies
+can be edited independently. To keep a word only in Cloud, add it directly on the
+Cloud tab. **Refresh** sends pending cloud changes and checks for edits from other
+devices. Cloud edits also sync automatically. Turning Cloud off preserves pending edits
+for the same account. **Delete from account** clears the shared dictionary after
+confirmation and leaves Local intact. If another device cleared the account dictionary,
+Cloud turns off. To recover edits that had not synced, turn Cloud back on and choose
+**Restore pending cloud edits**.
+
+Dictionary sync never uploads the Local list. Speech and text processing have separate
+settings. A selected provider or paired host can still receive relevant vocabulary
+and corrections as part of a request.
+
+When upgrading with sync enabled, the previously shared dictionary stays with its
+account, including edits waiting to sync. New local entries start in a separate list.
+A dictionary that has never synced stays local.
+
 ## Environments
 
 Hosted dev is the only live Koel Cloud environment. Its account API and HTTPS relay answer
