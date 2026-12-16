@@ -264,11 +264,14 @@ and `KOEL_API_URL` and `KOEL_RELAY_URL` for Android when the repository variable
 password test login and test CA certificates out of release builds. Production service credentials
 stay on the services, not in GitHub's client builds.
 
-## Android APK releases
+## Android APK and Play bundle releases
 
 Android has separate version metadata and tags. When Android is present, use the
 [Android release workflow](../.github/workflows/android-release.yml). A manual run assembles,
-signs and verifies the ARM64 APK, then uploads the APK and its checksum as workflow artifacts.
+signs and verifies the ARM64 APK and Android App Bundle (AAB). Each workflow artifact
+contains its own checksum. Use `android-signed-apk` for sideloading and `android-play-bundle`
+for manual Play Console upload. Confirm that the configured certificate is the registered
+Play upload certificate before uploading. The workflow never submits a build to Play.
 A manual run on a branch without Android skips the build. Tags without the app fail with a message.
 Create the `release` environment and restrict it to approved dry-run branches and protected
 `android-v*` tags before adding the signing secrets.

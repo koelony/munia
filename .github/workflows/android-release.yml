@@ -84,10 +84,10 @@ jobs:
           echo "ANDROID_BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.1.12297006" >> "$GITHUB_ENV"
           rustup target add aarch64-linux-android
-      - name: Assemble unsigned release APK
+      - name: Verify release APK contents and build the Play bundle
         working-directory: apps/android
-        run: bash ./gradlew --no-daemon :app:assembleRelease
-      - name: Sign and verify the APK
+        run: bash ./gradlew --no-daemon :app:verifyReleaseDiagnosticsPackaging :app:bundleRelease
+      - name: Sign and verify the APK and Play bundle
         env:
           VERSION: ${{ steps.version.outputs.version }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -96,7 +96,15 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           bash scripts/sign-android-apk.sh apps/android/app/build/outputs/apk/release/app-release-unsigned.apk \
-            "android-release/Munia-Android-$VERSION-arm64.apk"
+            "android-release/Munia-Android-$VERSION-arm64.apk" \
+            apps/android/app/build/outputs/bundle/release/app-release.aab \
+            "android-play/Munia-Android-$VERSION-arm64.aab"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: android-play-bundle
+          path: android-play/
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: android-signed-apk

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -153,7 +153,7 @@ printf '%s\n' "$ISSUE_STATE"
   }
 })
 
-test('signing script checks the certificate and stages only a verified APK and checksum', (t) => {
+test('signing checks the APK certificate and the Play bundle before staging either artifact', (t) => {
   const { root, write } = fixture(t)
   const cert = createHash('sha256').update('fixture certificate').digest('hex')
   write('bin/keytool', '#!/usr/bin/env bash\nprintf "fixture certificate"\n', 0o755)
@@ -167,6 +167,15 @@ else
 fi
 `, 0o755)
   write('unsigned.apk', 'fixture apk')
+  write('unsigned.aab', 'fixture bundle')
+  write('bin/jarsigner', `#!/usr/bin/env bash
+if [[ "$1" == -verify ]]; then
+  [[ "$2" == -strict && "\${!#}" == "$ANDROID_KEY_ALIAS" && "$BAD_BUNDLE" != true ]]
+else
+  while [[ "$1" != -signedjar ]]; do shift; done
+  cp "$3" "$2"
+fi
+`, 0o755)
   const commands = ['bash', [script('sign-android-apk.sh'), 'unsigned.apk', 'dist/signed.apk']]
   const env = {
     ...process.env,
@@ -183,10 +192,18 @@ fi
   const wrong = sign('0'.repeat(64))
   assert.equal(wrong.status, 1)
   assert.match(wrong.stdout, /does not match/)
+  commands[1].push('unsigned.aab', 'play/signed.aab')
+  env.BAD_BUNDLE = 'true'
+  assert.equal(sign(cert).status, 1)
+  assert.equal(existsSync(join(root, 'dist/signed.apk')), false)
+  assert.equal(existsSync(join(root, 'play/signed.aab')), false)
+  delete env.BAD_BUNDLE
   const right = sign(cert)
   assert.equal(right.status, 0, right.stderr)
   assert.equal(readFileSync(join(root, 'dist/signed.apk'), 'utf8'), 'fixture apk')
   const checksum = createHash('sha256').update('fixture apk').digest('hex')
   assert.equal(readFileSync(join(root, 'dist/SHA256SUMS.txt'), 'utf8'), `${checksum}  signed.apk\n`)
   assert.doesNotMatch(right.stdout + right.stderr, /store-fixture|password-fixture|fixture only/)
+  const bundleChecksum = createHash('sha256').update('fixture bundle').digest('hex')
+  assert.equal(readFileSync(join(root, 'play/SHA256SUMS.txt'), 'utf8'), `${bundleChecksum}  signed.aab\n`)
 })
