@@ -30,6 +30,12 @@ pub struct Preset {
     pub ready: bool,
 }
 
+struct EnabledPreset {
+    entries: Vec<DictionaryEntry>,
+    rules: Vec<CorrectionRule>,
+    ready: bool,
+}
+
 #[derive(Default, Clone)]
 pub struct Snapshot {
     pub words: Vec<String>,
@@ -256,49 +262,69 @@ impl DictionaryStore {
         })
     }
 
-    /// Hold the SQLite lock only while reading a single consistent snapshot. No network IO.
-    pub fn snapshot(&self) -> Result<Snapshot> {
+    /// Read each book in its own consistent transaction. Keep catalogue words
+    /// behind *both* editable dictionaries so polish and Relay can trim them.
+    fn enabled_presets(&self) -> Result<Vec<EnabledPreset>> {
         let reader = &self.conn;
         #[cfg(all(feature = "cloud-integration", debug_assertions))]
         let reader = self.snapshot_reader.as_ref().unwrap_or(reader);
         Self::transaction_on(reader, |tx| {
-            let mut out = Snapshot::default();
-            let mut words = HashSet::new();
-            let mut patterns = HashSet::new();
             let sets = presets(tx)?;
-            for id in
-                std::iter::once("").chain(sets.iter().filter(|s| s.enabled).map(|s| s.id.as_str()))
-            {
-                #[cfg(feature = "relay-dev")]
-                let before = (out.words.len(), out.corrections.len());
-                for entry in entries(tx, id)? {
-                    if words.insert(normalized_dictionary_identity(&entry.word)) {
-                        out.words.push(entry.word);
-                    }
-                }
-                if catalogue().iter().any(|s| s.slug == id) {
-                    continue;
-                }
-                out.custom_count = out.words.len();
-                for rule in rules(tx, id)? {
-                    if rule.enabled
-                        && out.corrections.len() < 100
-                        && patterns.insert(normalized_dictionary_identity(&rule.pattern))
-                    {
-                        out.corrections.push(crate::llm::CorrectionRule {
-                            id: rule.id,
-                            pattern: rule.pattern,
-                            replacement: rule.replacement,
-                            enabled: true,
-                        });
-                    }
-                }
-                #[cfg(feature = "relay-dev")]
-                out.preset_sizes
-                    .push((out.words.len() - before.0, out.corrections.len() - before.1));
-            }
-            Ok(out)
+            std::iter::once("")
+                .chain(sets.iter().filter(|s| s.enabled).map(|s| s.id.as_str()))
+                .map(|id| {
+                    let ready = catalogue().iter().any(|s| s.slug == id);
+                    Ok(EnabledPreset {
+                        entries: entries(tx, id)?,
+                        rules: if ready { Vec::new() } else { rules(tx, id)? },
+                        ready,
+                    })
+                })
+                .collect()
         })
+    }
+
+    pub fn snapshot(&self) -> Result<Snapshot> {
+        let mut sets = self.enabled_presets()?;
+        #[cfg(feature = "cloud-integration")]
+        if let Some(cloud) = self.cloud() {
+            // An unavailable cache must not suppress device spellings.
+            sets.extend(cloud.store.enabled_presets().unwrap_or_default());
+        }
+        sets.sort_by_key(|set| set.ready);
+        let mut out = Snapshot::default();
+        let mut words = HashSet::new();
+        let mut patterns = HashSet::new();
+        for set in sets {
+            #[cfg(feature = "relay-dev")]
+            let before = (out.words.len(), out.corrections.len());
+            for entry in set.entries {
+                if words.insert(normalized_dictionary_identity(&entry.word)) {
+                    out.words.push(entry.word);
+                }
+            }
+            if set.ready {
+                continue;
+            }
+            out.custom_count = out.words.len();
+            for rule in set.rules {
+                if rule.enabled
+                    && out.corrections.len() < 100
+                    && patterns.insert(normalized_dictionary_identity(&rule.pattern))
+                {
+                    out.corrections.push(crate::llm::CorrectionRule {
+                        id: rule.id,
+                        pattern: rule.pattern,
+                        replacement: rule.replacement,
+                        enabled: true,
+                    });
+                }
+            }
+            #[cfg(feature = "relay-dev")]
+            out.preset_sizes
+                .push((out.words.len() - before.0, out.corrections.len() - before.1));
+        }
+        Ok(out)
     }
 }
 
