@@ -1628,8 +1628,8 @@ pub(crate) async fn start_reserved_ask_dictation(
         let recording_session_id = ASK_RECORDING_SESSION_COUNTER.fetch_add(1, Ordering::SeqCst);
         let resolved_limit = stt::capabilities::resolve_recording_limit(&config);
         let effective_max_seconds = resolved_limit.effective_max_seconds;
-        let deadline_explanation_key = resolved_limit.capability.explanation_key;
-        let deadline_provider_id = resolved_limit.capability.provider_id;
+        let deadline_explanation_key = resolved_limit.explanation_key;
+        let deadline_provider_id = resolved_limit.provider_id;
         let recording_deadline = crate::recording_deadline::RecordingDeadline::new(
             recording_session_id,
             crate::recording_deadline::RecordingKind::Ask,

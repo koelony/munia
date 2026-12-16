@@ -1249,8 +1249,7 @@ pub struct AppConfig {
     pub auto_start: bool,
     pub close_to_tray: bool,
     pub start_minimized: bool,
-    pub recording_limit_mode: crate::stt::capabilities::RecordingLimitMode,
-    pub custom_recording_limit_seconds: u32,
+    /// Derived on load and save for compatibility with existing settings and hands-free mode.
     pub max_recording_seconds: u32,
     pub ui_language: String,
     /// Plan `si-mode`: show "AI" as "SI" (super intelligence) in the interface. Interface only.
@@ -1378,9 +1377,7 @@ impl Default for AppConfig {
             auto_start: true,
             close_to_tray: true,
             start_minimized: false,
-            recording_limit_mode: crate::stt::capabilities::RecordingLimitMode::Auto,
-            custom_recording_limit_seconds: 600,
-            max_recording_seconds: 30,
+            max_recording_seconds: crate::stt::capabilities::RECORDING_LIMIT_SECONDS,
             ui_language: "en".to_string(),
             si_mode: false,
             input_device: String::new(),
@@ -2008,7 +2005,8 @@ impl AppConfig {
         self.normalize_paste_shortcut();
         self.normalize_windows_sendinput_newline_mode();
         self.normalize_hotkey_settings();
-        self.recompute_recording_limit_mirror();
+        self.max_recording_seconds =
+            crate::stt::capabilities::resolve_recording_limit(self).effective_max_seconds;
         self.input_device = self.input_device.trim().to_string();
         self.builtin_ai_backend = normalize_builtin_backend(&self.builtin_ai_backend);
         self.builtin_speech_backend = normalize_builtin_backend(&self.builtin_speech_backend);
@@ -2156,23 +2154,6 @@ impl AppConfig {
         }
     }
 
-    pub(crate) fn recompute_recording_limit_mirror(&mut self) {
-        let resolved = crate::stt::capabilities::resolve_recording_limit(self);
-        self.max_recording_seconds = resolved.effective_max_seconds;
-    }
-
-    pub(crate) fn clamp_recording_limit_intent_for_save(&mut self) {
-        self.recompute_recording_limit_mirror();
-        if self.recording_limit_mode == crate::stt::capabilities::RecordingLimitMode::Custom {
-            self.custom_recording_limit_seconds =
-                crate::stt::capabilities::clamp_custom_seconds_to_app_range(
-                    self.custom_recording_limit_seconds,
-                );
-        } else if self.custom_recording_limit_seconds == 0 {
-            self.custom_recording_limit_seconds = 600;
-        }
-    }
-
     pub fn from_stored_value(value: serde_json::Value) -> Result<Self, serde_json::Error> {
         Self::from_stored_value_with_onboarding(value, false)
     }
@@ -2207,12 +2188,6 @@ impl AppConfig {
         let has_legacy_target = value
             .as_object()
             .is_some_and(|object| object.contains_key("target_lang"));
-        let has_recording_limit_mode = value
-            .as_object()
-            .is_some_and(|object| object.contains_key("recording_limit_mode"));
-        let has_custom_recording_limit = value
-            .as_object()
-            .is_some_and(|object| object.contains_key("custom_recording_limit_seconds"));
         let has_builtin_presets_version = value
             .as_object()
             .is_some_and(|object| object.contains_key("builtin_presets_version"));
@@ -2224,17 +2199,6 @@ impl AppConfig {
             config.builtin_presets_version = 0;
         }
         config.migrate_builtin_presets(onboarding_completed);
-        if !has_recording_limit_mode {
-            if config.max_recording_seconds == 0 || config.max_recording_seconds == 30 {
-                config.recording_limit_mode = crate::stt::capabilities::RecordingLimitMode::Auto;
-                config.custom_recording_limit_seconds = 600;
-            } else {
-                config.recording_limit_mode = crate::stt::capabilities::RecordingLimitMode::Custom;
-                config.custom_recording_limit_seconds = config.max_recording_seconds;
-            }
-        } else if !has_custom_recording_limit {
-            config.custom_recording_limit_seconds = 600;
-        }
         if !has_translation {
             config.translation = TranslationConfig::from_legacy(&config.target_lang);
         } else if !has_legacy_target {
@@ -4375,87 +4339,31 @@ mod tests {
     }
 
     #[test]
-    fn recording_limit_migrates_historical_default_to_provider_auto() {
-        let config = AppConfig::from_stored_value(serde_json::json!({
-            "max_recording_seconds": 30
-        }))
-        .unwrap();
-
-        assert_eq!(
-            config.recording_limit_mode,
-            crate::stt::capabilities::RecordingLimitMode::Auto
-        );
-        assert_eq!(config.custom_recording_limit_seconds, 600);
-        assert_eq!(config.max_recording_seconds, 600);
+    fn old_recording_limits_cannot_override_the_automatic_deadline() {
+        for seconds in [0, 30, 120, 720, 9999] {
+            let config = AppConfig::from_stored_value(serde_json::json!({
+                "max_recording_seconds": seconds,
+                "recording_limit_mode": "custom",
+                "custom_recording_limit_seconds": seconds,
+            }))
+            .unwrap();
+            assert_eq!(config.max_recording_seconds, 600);
+        }
     }
 
     #[test]
-    fn recording_limit_migrates_historical_custom_value_without_losing_intent() {
-        let config = AppConfig::from_stored_value(serde_json::json!({
-            "max_recording_seconds": 120
-        }))
-        .unwrap();
-
-        assert_eq!(
-            config.recording_limit_mode,
-            crate::stt::capabilities::RecordingLimitMode::Custom
-        );
-        assert_eq!(config.custom_recording_limit_seconds, 120);
-        assert_eq!(config.max_recording_seconds, 120);
-    }
-
-    #[test]
-    fn saving_with_qwen_cloud_keeps_a_longer_custom_limit_for_other_presets() {
+    fn recording_deadline_follows_changes_to_the_speech_service() {
         let mut config = AppConfig {
-            recording_limit_mode: crate::stt::capabilities::RecordingLimitMode::Custom,
-            custom_recording_limit_seconds: 600,
             active_speech_preset_id: "qwen".to_string(),
             ..AppConfig::default()
         };
         config.speech_presets.push(qwen_cloud_preset());
-        config.clamp_recording_limit_intent_for_save();
-        assert_eq!(config.max_recording_seconds, 290);
-        assert_eq!(config.custom_recording_limit_seconds, 600);
+        config.normalize_values();
+        assert_eq!(config.max_recording_seconds, 240);
 
         config.active_speech_preset_id = BUILTIN_WHISPER_PRESET_ID.to_string();
-        config.clamp_recording_limit_intent_for_save();
+        config.normalize_values();
         assert_eq!(config.max_recording_seconds, 600);
-
-        config.custom_recording_limit_seconds = 9_999;
-        config.clamp_recording_limit_intent_for_save();
-        assert_eq!(config.custom_recording_limit_seconds, 720);
-    }
-
-    #[test]
-    fn recording_limit_migrates_zero_to_a_safe_auto_default() {
-        let config = AppConfig::from_stored_value(serde_json::json!({
-            "max_recording_seconds": 0
-        }))
-        .unwrap();
-
-        assert_eq!(
-            config.recording_limit_mode,
-            crate::stt::capabilities::RecordingLimitMode::Auto
-        );
-        assert_eq!(config.custom_recording_limit_seconds, 600);
-        assert_eq!(config.max_recording_seconds, 600);
-    }
-
-    #[test]
-    fn recording_limit_clamps_the_compatibility_mirror_but_preserves_new_user_intent_on_load() {
-        let config = AppConfig::from_stored_value(serde_json::json!({
-            "recording_limit_mode": "custom",
-            "custom_recording_limit_seconds": 9999,
-            "max_recording_seconds": 9999
-        }))
-        .unwrap();
-
-        assert_eq!(
-            config.recording_limit_mode,
-            crate::stt::capabilities::RecordingLimitMode::Custom
-        );
-        assert_eq!(config.custom_recording_limit_seconds, 9999);
-        assert_eq!(config.max_recording_seconds, 720);
     }
 
     #[test]

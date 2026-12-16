@@ -2,25 +2,6 @@ use crate::credentials::{resolve_config_secret, SystemCredentialVault};
 use crate::storage;
 use crate::stt;
 
-/// Recording limit for the given mode, used by Settings → Speech to show the limit.
-/// `preset` is the speech preset on screen (it may not be saved yet); without it the saved
-/// active preset is used.
-#[tauri::command]
-pub async fn get_stt_recording_capability(
-    state: tauri::State<'_, storage::ConfigManager>,
-    mode: stt::capabilities::RecordingLimitMode,
-    custom_seconds: u32,
-    preset: Option<storage::SpeechPreset>,
-) -> Result<stt::capabilities::ResolvedRecordingLimit, String> {
-    let mut config = state.load().await.map_err(|error| error.to_string())?;
-    config.recording_limit_mode = mode;
-    config.custom_recording_limit_seconds = custom_seconds;
-    Ok(match &preset {
-        Some(preset) => stt::capabilities::resolve_recording_limit_for(preset, &config),
-        None => stt::capabilities::resolve_recording_limit(&config),
-    })
-}
-
 /// Builds the multipart form the Test button sends: 0.1 s of silence as a WAV file.
 /// Uses the same field names (`model`, `file`, `language`) as a real recording.
 fn silent_test_form(

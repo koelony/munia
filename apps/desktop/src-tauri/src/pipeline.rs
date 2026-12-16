@@ -2147,7 +2147,7 @@ impl PipelineHandle {
         let session_id = self.active_stt_session_id.fetch_add(1, Ordering::SeqCst) + 1;
         let resolved_limit = stt::capabilities::resolve_recording_limit(&config_data);
         let effective_max_seconds = resolved_limit.effective_max_seconds;
-        let deadline_explanation_key = resolved_limit.capability.explanation_key.clone();
+        let deadline_explanation_key = resolved_limit.explanation_key;
         let recording_deadline = crate::recording_deadline::RecordingDeadline::new(
             session_id,
             crate::recording_deadline::RecordingKind::Dictation,
@@ -2381,7 +2381,7 @@ impl PipelineHandle {
         let deadline_pipeline = self.clone();
         let deadline_app = self.app_handle.clone();
         let active_deadline_session_id = self.active_deadline_session_id.clone();
-        let deadline_provider_id = resolved_limit.capability.provider_id;
+        let deadline_provider_id = resolved_limit.provider_id;
         tokio::spawn(async move {
             let reached = crate::recording_deadline::drive_recording_deadline(
                 recording_deadline,

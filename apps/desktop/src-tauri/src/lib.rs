@@ -2213,7 +2213,6 @@ pub fn run() {
             commands::credentials::read_credential,
             commands::credentials::set_credential,
             commands::credentials::clear_credential,
-            commands::stt::get_stt_recording_capability,
             commands::stt::test_speech_preset,
             commands::speech_setup::get_speech_setup_status,
             commands::speech_setup::get_builtin_backend_info,

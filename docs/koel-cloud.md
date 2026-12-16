@@ -9,6 +9,16 @@ pair directly without signing in.
 - **The relay** forwards encrypted traffic when devices cannot connect directly. The selected host
   runs Speech, Polish and Search. Signing in does not give Koelony a copy of your provider keys.
 
+## Recording and uploads
+
+Desktop dictation, Ask voice input and Android recordings stop automatically after
+ten minutes. A service can require a shorter deadline. A direct Qwen Cloud preset
+uses four minutes. Old duration settings no longer change the deadline.
+
+For a paired host or Koel Cloud, Android sends chunks of up to 28 seconds while
+recording. Desktop sends up to 30 seconds per request after capture stops. Each
+client joins the replies in order before polishing or translating the take.
+
 ## Environments
 
 Hosted dev is the only live Koel Cloud environment. Its account API and HTTPS relay answer

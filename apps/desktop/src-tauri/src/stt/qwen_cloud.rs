@@ -30,7 +30,7 @@ const GENERATION_PATH: &str = "/services/aigc/multimodal-generation/generation";
 const COMPATIBLE_MODE_PATH: &str = "/compatible-mode/v1";
 const NATIVE_API_PATH: &str = "/api/v1";
 
-/// Suggested recording limit in "auto" mode.
+/// Automatic recording deadline for Qwen Cloud.
 pub const RECOMMENDED_MAX_SECONDS: u32 = 240;
 /// 300 s of audio still works; 330 s gets a `400` with an empty transcript that looks like
 /// silence. Stay below 5 minutes.
