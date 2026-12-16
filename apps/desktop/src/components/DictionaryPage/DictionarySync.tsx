@@ -10,12 +10,13 @@ import { useAppStore } from '../../stores/appStore'
 import { Toggle } from '../Settings/shared/Toggle'
 import { CloudDictionaryContext, dictionaryUpdated } from './dictionaryBook'
 
-type Action = 'state' | 'enable' | 'sync' | 'off' | 'delete'
+type Action = 'state' | 'enable' | 'sync' | 'off' | 'delete' | 'restore'
 type Status = {
   state: 'off' | 'on' | 'reset' | 'waiting' | 'failed' | 'rejected' | 'signedOut'
   scope?: string
   last?: number
   again?: boolean
+  recoverable?: boolean
 }
 type View = Status & {
   username: string
@@ -119,8 +120,8 @@ export function DictionarySyncProvider({ children, open }: { children: ReactNode
           useAppStore.setState({ accountWarning: 'Sign in again' })
           return
         }
-        if (action === 'enable') {
-          // Consent may already have been saved before the network went away.
+        if (action === 'enable' || action === 'restore') {
+          // The device may have saved the change before the network went away.
           const saved = await request(username, 'state').catch(() => null)
           if (!current()) return
           if (saved) apply(saved)
@@ -254,6 +255,11 @@ export function DictionarySync() {
           >
             <RefreshCw size={13} className={busy ? 'animate-spin' : ''} />
             {t('dictSync.refresh')}
+          </button>
+        )}
+        {cloud && view.recoverable && !confirm && (
+          <button className="btn-secondary" disabled={busy} onClick={() => run('restore')}>
+            {t('dictSync.restore')}
           </button>
         )}
         {!busy && !confirm && failed && view.retry !== 'sync' && (

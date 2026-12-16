@@ -47,6 +47,7 @@ pub(crate) fn ensure_checkpoint(db: &Connection) -> Result<()> {
         singleton INTEGER PRIMARY KEY CHECK(singleton=1),owner BLOB NOT NULL DEFAULT X'',epoch TEXT NOT NULL DEFAULT '',
         cursor INTEGER NOT NULL DEFAULT 0,last INTEGER NOT NULL DEFAULT 0,reset INTEGER NOT NULL DEFAULT 0,generation INTEGER NOT NULL DEFAULT 0);
         INSERT OR IGNORE INTO dictionary_sync(singleton) VALUES (1);
+        CREATE TABLE IF NOT EXISTS dictionary_recovery(uid TEXT PRIMARY KEY,payload BLOB NOT NULL);
         CREATE TABLE IF NOT EXISTS dictionary_shadow(uid TEXT PRIMARY KEY,revision INTEGER NOT NULL,digest BLOB NOT NULL);")?;
     Ok(())
 }

@@ -28,6 +28,7 @@
     "now": "Synced just now",
     "info": "Only the cloud dictionary syncs across devices. Local entries aren’t copied automatically.",
     "enable": "Use cloud dictionary",
+    "restore": "Restore pending cloud edits",
     "refresh": "Refresh",
     "edit": "Dictionary to edit",
     "local": "Local",

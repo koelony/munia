@@ -36,6 +36,18 @@ function setup(enabled = true, signedIn = true) {
 const actions = () =>
   vi.mocked(invoke).mock.calls.map(([, arg]) => (arg as { action: string }).action)
 const on = { state: 'on', scope: 'test-scope', last: Math.floor(Date.now() / 1000) }
+it('keeps pending edits after a remote reset out of automatic refresh', async () => {
+  vi.mocked(invoke).mockImplementation(async (_, args) =>
+    (args as { action: string }).action === 'restore' ? on : { ...on, recoverable: true },
+  )
+  setup()
+  const restore = await screen.findByRole('button', { name: 'Restore pending cloud edits' })
+  await waitFor(() => expect(restore).toBeEnabled())
+  expect(actions()).toEqual(['state', 'sync'])
+  fireEvent.click(restore)
+  await waitFor(() => expect(restore).not.toBeInTheDocument())
+  expect(actions()).toEqual(['state', 'sync', 'restore'])
+})
 it('makes no account or sync calls in a local build', () => {
   const { container } = setup(false)
   for (const event of ['online', 'dictionary-edited', 'focus'])

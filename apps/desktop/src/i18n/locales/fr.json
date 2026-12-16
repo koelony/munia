@@ -28,6 +28,7 @@
     "now": "Synchronisé à l’instant",
     "info": "Seul le dictionnaire cloud est synchronisé entre vos appareils. Les entrées locales ne sont pas copiées automatiquement.",
     "enable": "Utiliser le dictionnaire cloud",
+    "restore": "Rétablir les modifications cloud en attente",
     "refresh": "Actualiser",
     "edit": "Dictionnaire à modifier",
     "local": "Local",

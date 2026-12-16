@@ -28,6 +28,7 @@
     "now": "Se acaba de sincronizar",
     "info": "Solo el diccionario de la nube se sincroniza entre dispositivos. Las entradas locales no se copian automáticamente.",
     "enable": "Usar el diccionario en la nube",
+    "restore": "Restaurar cambios pendientes de la nube",
     "refresh": "Actualizar",
     "edit": "Diccionario que quieres editar",
     "local": "Local",
