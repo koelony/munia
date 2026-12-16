@@ -1,0 +1,1200 @@
+{"group":"yue","input":"我哋去戲院","accept":"我哋去戲院","reject":"我們去戲院"}
+{"group":"yue","input":"佢會去戲院","accept":"佢會去戲院","reject":"他會去戲院"}
+{"group":"yue","input":"聽日去戲院","accept":"聽日去戲院","reject":"明天去戲院"}
+{"group":"yue","input":"琴日去過戲院","accept":"琴日去過戲院","reject":"昨天去過戲院"}
+{"group":"yue","input":"我而家去戲院","accept":"我而家去戲院","reject":"我現在去戲院"}
+{"group":"yue","input":"喺戲院等我","accept":"喺戲院等我","reject":"在戲院等我"}
+{"group":"yue","input":"我冇去戲院","accept":"我冇去戲院","reject":"我沒有去戲院"}
+{"group":"yue","input":"你唔好去戲院","accept":"你唔好去戲院","reject":"你不要去戲院"}
+{"group":"yue","input":"我去咗戲院","accept":"我去咗戲院","reject":"我去了戲院"}
+{"group":"yue","input":"戲院嘅人好多","accept":"戲院嘅人好多","reject":"戲院的人很多"}
+{"group":"yue","input":"我哋約咗3點喺戲院等","accept":"我哋約咗3點喺戲院等","reject":"我們約了3點在戲院等"}
+{"group":"yue","input":"你哋去唔去戲院","accept":"你哋去唔去戲院？","reject":"你們去不去戲院"}
+{"group":"yue","input":"點解要去戲院","accept":"點解要去戲院？","reject":"為什麼要去戲院"}
+{"group":"yue","input":"點樣去戲院","accept":"點樣去戲院？","reject":"怎麼去戲院"}
+{"group":"yue","input":"戲院喺邊度","accept":"戲院喺邊度？","reject":"戲院在哪裡"}
+{"group":"yue","input":"呢個就係戲院","accept":"呢個就係戲院","reject":"這個就是戲院"}
+{"group":"yue","input":"嗰個先係戲院","accept":"嗰個先係戲院","reject":"那個才是戲院"}
+{"group":"yue","input":"佢哋未到戲院","accept":"佢哋未到戲院","reject":"他們還沒到戲院"}
+{"group":"yue","input":"我想問戲院有乜嘢","accept":"我想問戲院有乜嘢？","reject":"我想問戲院有什麼"}
+{"group":"yue","input":"我哋行到戲院先至發現，原來今日休息，要下星期三先再開門","accept":"我哋行到戲院先至發現，原來今日休息，要下星期三先再開門","reject":"我們走到戲院才發現，原來今天休息，要下星期三才再開門"}
+{"group":"yue","input":"我哋去車站","accept":"我哋去車站","reject":"我們去車站"}
+{"group":"yue","input":"佢會去車站","accept":"佢會去車站","reject":"他會去車站"}
+{"group":"yue","input":"聽日去車站","accept":"聽日去車站","reject":"明天去車站"}
+{"group":"yue","input":"琴日去過車站","accept":"琴日去過車站","reject":"昨天去過車站"}
+{"group":"yue","input":"我而家去車站","accept":"我而家去車站","reject":"我現在去車站"}
+{"group":"yue","input":"喺車站等我","accept":"喺車站等我","reject":"在車站等我"}
+{"group":"yue","input":"我冇去車站","accept":"我冇去車站","reject":"我沒有去車站"}
+{"group":"yue","input":"你唔好去車站","accept":"你唔好去車站","reject":"你不要去車站"}
+{"group":"yue","input":"我去咗車站","accept":"我去咗車站","reject":"我去了車站"}
+{"group":"yue","input":"車站嘅人好多","accept":"車站嘅人好多","reject":"車站的人很多"}
+{"group":"yue","input":"我哋約咗3點喺車站等","accept":"我哋約咗3點喺車站等","reject":"我們約了3點在車站等"}
+{"group":"yue","input":"你哋去唔去車站","accept":"你哋去唔去車站？","reject":"你們去不去車站"}
+{"group":"yue","input":"點解要去車站","accept":"點解要去車站？","reject":"為什麼要去車站"}
+{"group":"yue","input":"點樣去車站","accept":"點樣去車站？","reject":"怎麼去車站"}
+{"group":"yue","input":"車站喺邊度","accept":"車站喺邊度？","reject":"車站在哪裡"}
+{"group":"yue","input":"呢個就係車站","accept":"呢個就係車站","reject":"這個就是車站"}
+{"group":"yue","input":"嗰個先係車站","accept":"嗰個先係車站","reject":"那個才是車站"}
+{"group":"yue","input":"佢哋未到車站","accept":"佢哋未到車站","reject":"他們還沒到車站"}
+{"group":"yue","input":"我想問車站有乜嘢","accept":"我想問車站有乜嘢？","reject":"我想問車站有什麼"}
+{"group":"yue","input":"我哋行到車站先至發現，原來今日休息，要下星期三先再開門","accept":"我哋行到車站先至發現，原來今日休息，要下星期三先再開門","reject":"我們走到車站才發現，原來今天休息，要下星期三才再開門"}
+{"group":"yue","input":"我哋去商場","accept":"我哋去商場","reject":"我們去商場"}
+{"group":"yue","input":"佢會去商場","accept":"佢會去商場","reject":"他會去商場"}
+{"group":"yue","input":"聽日去商場","accept":"聽日去商場","reject":"明天去商場"}
+{"group":"yue","input":"琴日去過商場","accept":"琴日去過商場","reject":"昨天去過商場"}
+{"group":"yue","input":"我而家去商場","accept":"我而家去商場","reject":"我現在去商場"}
+{"group":"yue","input":"喺商場等我","accept":"喺商場等我","reject":"在商場等我"}
+{"group":"yue","input":"我冇去商場","accept":"我冇去商場","reject":"我沒有去商場"}
+{"group":"yue","input":"你唔好去商場","accept":"你唔好去商場","reject":"你不要去商場"}
+{"group":"yue","input":"我去咗商場","accept":"我去咗商場","reject":"我去了商場"}
+{"group":"yue","input":"商場嘅人好多","accept":"商場嘅人好多","reject":"商場的人很多"}
+{"group":"yue","input":"我哋約咗3點喺商場等","accept":"我哋約咗3點喺商場等","reject":"我們約了3點在商場等"}
+{"group":"yue","input":"你哋去唔去商場","accept":"你哋去唔去商場？","reject":"你們去不去商場"}
+{"group":"yue","input":"點解要去商場","accept":"點解要去商場？","reject":"為什麼要去商場"}
+{"group":"yue","input":"點樣去商場","accept":"點樣去商場？","reject":"怎麼去商場"}
+{"group":"yue","input":"商場喺邊度","accept":"商場喺邊度？","reject":"商場在哪裡"}
+{"group":"yue","input":"呢個就係商場","accept":"呢個就係商場","reject":"這個就是商場"}
+{"group":"yue","input":"嗰個先係商場","accept":"嗰個先係商場","reject":"那個才是商場"}
+{"group":"yue","input":"佢哋未到商場","accept":"佢哋未到商場","reject":"他們還沒到商場"}
+{"group":"yue","input":"我想問商場有乜嘢","accept":"我想問商場有乜嘢？","reject":"我想問商場有什麼"}
+{"group":"yue","input":"我哋行到商場先至發現，原來今日休息，要下星期三先再開門","accept":"我哋行到商場先至發現，原來今日休息，要下星期三先再開門","reject":"我們走到商場才發現，原來今天休息，要下星期三才再開門"}
+{"group":"yue","input":"我哋去樓下","accept":"我哋去樓下","reject":"我們去樓下"}
+{"group":"yue","input":"佢會去樓下","accept":"佢會去樓下","reject":"他會去樓下"}
+{"group":"yue","input":"聽日去樓下","accept":"聽日去樓下","reject":"明天去樓下"}
+{"group":"yue","input":"琴日去過樓下","accept":"琴日去過樓下","reject":"昨天去過樓下"}
+{"group":"yue","input":"我而家去樓下","accept":"我而家去樓下","reject":"我現在去樓下"}
+{"group":"yue","input":"喺樓下等我","accept":"喺樓下等我","reject":"在樓下等我"}
+{"group":"yue","input":"我冇去樓下","accept":"我冇去樓下","reject":"我沒有去樓下"}
+{"group":"yue","input":"你唔好去樓下","accept":"你唔好去樓下","reject":"你不要去樓下"}
+{"group":"yue","input":"我去咗樓下","accept":"我去咗樓下","reject":"我去了樓下"}
+{"group":"yue","input":"樓下嘅人好多","accept":"樓下嘅人好多","reject":"樓下的人很多"}
+{"group":"yue","input":"我哋約咗3點喺樓下等","accept":"我哋約咗3點喺樓下等","reject":"我們約了3點在樓下等"}
+{"group":"yue","input":"你哋去唔去樓下","accept":"你哋去唔去樓下？","reject":"你們去不去樓下"}
+{"group":"yue","input":"點解要去樓下","accept":"點解要去樓下？","reject":"為什麼要去樓下"}
+{"group":"yue","input":"點樣去樓下","accept":"點樣去樓下？","reject":"怎麼去樓下"}
+{"group":"yue","input":"樓下喺邊度","accept":"樓下喺邊度？","reject":"樓下在哪裡"}
+{"group":"yue","input":"呢個就係樓下","accept":"呢個就係樓下","reject":"這個就是樓下"}
+{"group":"yue","input":"嗰個先係樓下","accept":"嗰個先係樓下","reject":"那個才是樓下"}
+{"group":"yue","input":"佢哋未到樓下","accept":"佢哋未到樓下","reject":"他們還沒到樓下"}
+{"group":"yue","input":"我想問樓下有乜嘢","accept":"我想問樓下有乜嘢？","reject":"我想問樓下有什麼"}
+{"group":"yue","input":"我哋行到樓下先至發現，原來今日休息，要下星期三先再開門","accept":"我哋行到樓下先至發現，原來今日休息，要下星期三先再開門","reject":"我們走到樓下才發現，原來今天休息，要下星期三才再開門"}
+{"group":"yue","input":"我哋去大堂","accept":"我哋去大堂","reject":"我們去大堂"}
+{"group":"yue","input":"佢會去大堂","accept":"佢會去大堂","reject":"他會去大堂"}
+{"group":"yue","input":"聽日去大堂","accept":"聽日去大堂","reject":"明天去大堂"}
+{"group":"yue","input":"琴日去過大堂","accept":"琴日去過大堂","reject":"昨天去過大堂"}
+{"group":"yue","input":"我而家去大堂","accept":"我而家去大堂","reject":"我現在去大堂"}
+{"group":"yue","input":"喺大堂等我","accept":"喺大堂等我","reject":"在大堂等我"}
+{"group":"yue","input":"我冇去大堂","accept":"我冇去大堂","reject":"我沒有去大堂"}
+{"group":"yue","input":"你唔好去大堂","accept":"你唔好去大堂","reject":"你不要去大堂"}
+{"group":"yue","input":"我去咗大堂","accept":"我去咗大堂","reject":"我去了大堂"}
+{"group":"yue","input":"大堂嘅人好多","accept":"大堂嘅人好多","reject":"大堂的人很多"}
+{"group":"yue","input":"我哋約咗3點喺大堂等","accept":"我哋約咗3點喺大堂等","reject":"我們約了3點在大堂等"}
+{"group":"yue","input":"你哋去唔去大堂","accept":"你哋去唔去大堂？","reject":"你們去不去大堂"}
+{"group":"yue","input":"點解要去大堂","accept":"點解要去大堂？","reject":"為什麼要去大堂"}
+{"group":"yue","input":"點樣去大堂","accept":"點樣去大堂？","reject":"怎麼去大堂"}
+{"group":"yue","input":"大堂喺邊度","accept":"大堂喺邊度？","reject":"大堂在哪裡"}
+{"group":"yue","input":"呢個就係大堂","accept":"呢個就係大堂","reject":"這個就是大堂"}
+{"group":"yue","input":"嗰個先係大堂","accept":"嗰個先係大堂","reject":"那個才是大堂"}
+{"group":"yue","input":"佢哋未到大堂","accept":"佢哋未到大堂","reject":"他們還沒到大堂"}
+{"group":"yue","input":"我想問大堂有乜嘢","accept":"我想問大堂有乜嘢？","reject":"我想問大堂有什麼"}
+{"group":"yue","input":"我哋行到大堂先至發現，原來今日休息，要下星期三先再開門","accept":"我哋行到大堂先至發現，原來今日休息，要下星期三先再開門","reject":"我們走到大堂才發現，原來今天休息，要下星期三才再開門"}
+{"group":"yue","input":"我哋去書店","accept":"我哋去書店","reject":"我們去書店"}
+{"group":"yue","input":"佢會去書店","accept":"佢會去書店","reject":"他會去書店"}
+{"group":"yue","input":"聽日去書店","accept":"聽日去書店","reject":"明天去書店"}
+{"group":"yue","input":"琴日去過書店","accept":"琴日去過書店","reject":"昨天去過書店"}
+{"group":"yue","input":"我而家去書店","accept":"我而家去書店","reject":"我現在去書店"}
+{"group":"yue","input":"喺書店等我","accept":"喺書店等我","reject":"在書店等我"}
+{"group":"yue","input":"我冇去書店","accept":"我冇去書店","reject":"我沒有去書店"}
+{"group":"yue","input":"你唔好去書店","accept":"你唔好去書店","reject":"你不要去書店"}
+{"group":"yue","input":"我去咗書店","accept":"我去咗書店","reject":"我去了書店"}
+{"group":"yue","input":"書店嘅人好多","accept":"書店嘅人好多","reject":"書店的人很多"}
+{"group":"yue","input":"我哋約咗3點喺書店等","accept":"我哋約咗3點喺書店等","reject":"我們約了3點在書店等"}
+{"group":"yue","input":"你哋去唔去書店","accept":"你哋去唔去書店？","reject":"你們去不去書店"}
+{"group":"yue","input":"點解要去書店","accept":"點解要去書店？","reject":"為什麼要去書店"}
+{"group":"yue","input":"點樣去書店","accept":"點樣去書店？","reject":"怎麼去書店"}
+{"group":"yue","input":"書店喺邊度","accept":"書店喺邊度？","reject":"書店在哪裡"}
+{"group":"yue","input":"呢個就係書店","accept":"呢個就係書店","reject":"這個就是書店"}
+{"group":"yue","input":"嗰個先係書店","accept":"嗰個先係書店","reject":"那個才是書店"}
+{"group":"yue","input":"佢哋未到書店","accept":"佢哋未到書店","reject":"他們還沒到書店"}
+{"group":"yue","input":"我想問書店有乜嘢","accept":"我想問書店有乜嘢？","reject":"我想問書店有什麼"}
+{"group":"yue","input":"我哋行到書店先至發現，原來今日休息，要下星期三先再開門","accept":"我哋行到書店先至發現，原來今日休息，要下星期三先再開門","reject":"我們走到書店才發現，原來今天休息，要下星期三才再開門"}
+{"group":"yue","input":"我哋去碼頭","accept":"我哋去碼頭","reject":"我們去碼頭"}
+{"group":"yue","input":"佢會去碼頭","accept":"佢會去碼頭","reject":"他會去碼頭"}
+{"group":"yue","input":"聽日去碼頭","accept":"聽日去碼頭","reject":"明天去碼頭"}
+{"group":"yue","input":"琴日去過碼頭","accept":"琴日去過碼頭","reject":"昨天去過碼頭"}
+{"group":"yue","input":"我而家去碼頭","accept":"我而家去碼頭","reject":"我現在去碼頭"}
+{"group":"yue","input":"喺碼頭等我","accept":"喺碼頭等我","reject":"在碼頭等我"}
+{"group":"yue","input":"我冇去碼頭","accept":"我冇去碼頭","reject":"我沒有去碼頭"}
+{"group":"yue","input":"你唔好去碼頭","accept":"你唔好去碼頭","reject":"你不要去碼頭"}
+{"group":"yue","input":"我去咗碼頭","accept":"我去咗碼頭","reject":"我去了碼頭"}
+{"group":"yue","input":"碼頭嘅人好多","accept":"碼頭嘅人好多","reject":"碼頭的人很多"}
+{"group":"yue","input":"我哋約咗3點喺碼頭等","accept":"我哋約咗3點喺碼頭等","reject":"我們約了3點在碼頭等"}
+{"group":"yue","input":"你哋去唔去碼頭","accept":"你哋去唔去碼頭？","reject":"你們去不去碼頭"}
+{"group":"yue","input":"點解要去碼頭","accept":"點解要去碼頭？","reject":"為什麼要去碼頭"}
+{"group":"yue","input":"點樣去碼頭","accept":"點樣去碼頭？","reject":"怎麼去碼頭"}
+{"group":"yue","input":"碼頭喺邊度","accept":"碼頭喺邊度？","reject":"碼頭在哪裡"}
+{"group":"yue","input":"呢個就係碼頭","accept":"呢個就係碼頭","reject":"這個就是碼頭"}
+{"group":"yue","input":"嗰個先係碼頭","accept":"嗰個先係碼頭","reject":"那個才是碼頭"}
+{"group":"yue","input":"佢哋未到碼頭","accept":"佢哋未到碼頭","reject":"他們還沒到碼頭"}
+{"group":"yue","input":"我想問碼頭有乜嘢","accept":"我想問碼頭有乜嘢？","reject":"我想問碼頭有什麼"}
+{"group":"yue","input":"我哋行到碼頭先至發現，原來今日休息，要下星期三先再開門","accept":"我哋行到碼頭先至發現，原來今日休息，要下星期三先再開門","reject":"我們走到碼頭才發現，原來今天休息，要下星期三才再開門"}
+{"group":"yue","input":"我哋去公司","accept":"我哋去公司","reject":"我們去公司"}
+{"group":"yue","input":"佢會去公司","accept":"佢會去公司","reject":"他會去公司"}
+{"group":"yue","input":"聽日去公司","accept":"聽日去公司","reject":"明天去公司"}
+{"group":"yue","input":"琴日去過公司","accept":"琴日去過公司","reject":"昨天去過公司"}
+{"group":"yue","input":"我而家去公司","accept":"我而家去公司","reject":"我現在去公司"}
+{"group":"yue","input":"喺公司等我","accept":"喺公司等我","reject":"在公司等我"}
+{"group":"yue","input":"我冇去公司","accept":"我冇去公司","reject":"我沒有去公司"}
+{"group":"yue","input":"你唔好去公司","accept":"你唔好去公司","reject":"你不要去公司"}
+{"group":"yue","input":"我去咗公司","accept":"我去咗公司","reject":"我去了公司"}
+{"group":"yue","input":"公司嘅人好多","accept":"公司嘅人好多","reject":"公司的人很多"}
+{"group":"yue","input":"我哋約咗3點喺公司等","accept":"我哋約咗3點喺公司等","reject":"我們約了3點在公司等"}
+{"group":"yue","input":"你哋去唔去公司","accept":"你哋去唔去公司？","reject":"你們去不去公司"}
+{"group":"yue","input":"點解要去公司","accept":"點解要去公司？","reject":"為什麼要去公司"}
+{"group":"yue","input":"點樣去公司","accept":"點樣去公司？","reject":"怎麼去公司"}
+{"group":"yue","input":"公司喺邊度","accept":"公司喺邊度？","reject":"公司在哪裡"}
+{"group":"yue","input":"呢個就係公司","accept":"呢個就係公司","reject":"這個就是公司"}
+{"group":"yue","input":"嗰個先係公司","accept":"嗰個先係公司","reject":"那個才是公司"}
+{"group":"yue","input":"佢哋未到公司","accept":"佢哋未到公司","reject":"他們還沒到公司"}
+{"group":"yue","input":"我想問公司有乜嘢","accept":"我想問公司有乜嘢？","reject":"我想問公司有什麼"}
+{"group":"yue","input":"我哋行到公司先至發現，原來今日休息，要下星期三先再開門","accept":"我哋行到公司先至發現，原來今日休息，要下星期三先再開門","reject":"我們走到公司才發現，原來今天休息，要下星期三才再開門"}
+{"group":"yue","input":"我哋去海邊","accept":"我哋去海邊","reject":"我們去海邊"}
+{"group":"yue","input":"佢會去海邊","accept":"佢會去海邊","reject":"他會去海邊"}
+{"group":"yue","input":"聽日去海邊","accept":"聽日去海邊","reject":"明天去海邊"}
+{"group":"yue","input":"琴日去過海邊","accept":"琴日去過海邊","reject":"昨天去過海邊"}
+{"group":"yue","input":"我而家去海邊","accept":"我而家去海邊","reject":"我現在去海邊"}
+{"group":"yue","input":"喺海邊等我","accept":"喺海邊等我","reject":"在海邊等我"}
+{"group":"yue","input":"我冇去海邊","accept":"我冇去海邊","reject":"我沒有去海邊"}
+{"group":"yue","input":"你唔好去海邊","accept":"你唔好去海邊","reject":"你不要去海邊"}
+{"group":"yue","input":"我去咗海邊","accept":"我去咗海邊","reject":"我去了海邊"}
+{"group":"yue","input":"海邊嘅人好多","accept":"海邊嘅人好多","reject":"海邊的人很多"}
+{"group":"yue","input":"我哋約咗3點喺海邊等","accept":"我哋約咗3點喺海邊等","reject":"我們約了3點在海邊等"}
+{"group":"yue","input":"你哋去唔去海邊","accept":"你哋去唔去海邊？","reject":"你們去不去海邊"}
+{"group":"yue","input":"點解要去海邊","accept":"點解要去海邊？","reject":"為什麼要去海邊"}
+{"group":"yue","input":"點樣去海邊","accept":"點樣去海邊？","reject":"怎麼去海邊"}
+{"group":"yue","input":"海邊喺邊度","accept":"海邊喺邊度？","reject":"海邊在哪裡"}
+{"group":"yue","input":"呢個就係海邊","accept":"呢個就係海邊","reject":"這個就是海邊"}
+{"group":"yue","input":"嗰個先係海邊","accept":"嗰個先係海邊","reject":"那個才是海邊"}
+{"group":"yue","input":"佢哋未到海邊","accept":"佢哋未到海邊","reject":"他們還沒到海邊"}
+{"group":"yue","input":"我想問海邊有乜嘢","accept":"我想問海邊有乜嘢？","reject":"我想問海邊有什麼"}
+{"group":"yue","input":"我哋行到海邊先至發現，原來今日休息，要下星期三先再開門","accept":"我哋行到海邊先至發現，原來今日休息，要下星期三先再開門","reject":"我們走到海邊才發現，原來今天休息，要下星期三才再開門"}
+{"group":"yue","input":"我哋去茶樓","accept":"我哋去茶樓","reject":"我們去茶樓"}
+{"group":"yue","input":"佢會去茶樓","accept":"佢會去茶樓","reject":"他會去茶樓"}
+{"group":"yue","input":"聽日去茶樓","accept":"聽日去茶樓","reject":"明天去茶樓"}
+{"group":"yue","input":"琴日去過茶樓","accept":"琴日去過茶樓","reject":"昨天去過茶樓"}
+{"group":"yue","input":"我而家去茶樓","accept":"我而家去茶樓","reject":"我現在去茶樓"}
+{"group":"yue","input":"喺茶樓等我","accept":"喺茶樓等我","reject":"在茶樓等我"}
+{"group":"yue","input":"我冇去茶樓","accept":"我冇去茶樓","reject":"我沒有去茶樓"}
+{"group":"yue","input":"你唔好去茶樓","accept":"你唔好去茶樓","reject":"你不要去茶樓"}
+{"group":"yue","input":"我去咗茶樓","accept":"我去咗茶樓","reject":"我去了茶樓"}
+{"group":"yue","input":"茶樓嘅人好多","accept":"茶樓嘅人好多","reject":"茶樓的人很多"}
+{"group":"yue","input":"我哋約咗3點喺茶樓等","accept":"我哋約咗3點喺茶樓等","reject":"我們約了3點在茶樓等"}
+{"group":"yue","input":"你哋去唔去茶樓","accept":"你哋去唔去茶樓？","reject":"你們去不去茶樓"}
+{"group":"yue","input":"點解要去茶樓","accept":"點解要去茶樓？","reject":"為什麼要去茶樓"}
+{"group":"yue","input":"點樣去茶樓","accept":"點樣去茶樓？","reject":"怎麼去茶樓"}
+{"group":"yue","input":"茶樓喺邊度","accept":"茶樓喺邊度？","reject":"茶樓在哪裡"}
+{"group":"yue","input":"呢個就係茶樓","accept":"呢個就係茶樓","reject":"這個就是茶樓"}
+{"group":"yue","input":"嗰個先係茶樓","accept":"嗰個先係茶樓","reject":"那個才是茶樓"}
+{"group":"yue","input":"佢哋未到茶樓","accept":"佢哋未到茶樓","reject":"他們還沒到茶樓"}
+{"group":"yue","input":"我想問茶樓有乜嘢","accept":"我想問茶樓有乜嘢？","reject":"我想問茶樓有什麼"}
+{"group":"yue","input":"我哋行到茶樓先至發現，原來今日休息，要下星期三先再開門","accept":"我哋行到茶樓先至發現，原來今日休息，要下星期三先再開門","reject":"我們走到茶樓才發現，原來今天休息，要下星期三才再開門"}
+{"group":"yue","input":"我哋去餐廳","accept":"我哋去餐廳","reject":"我們去餐廳"}
+{"group":"yue","input":"佢會去餐廳","accept":"佢會去餐廳","reject":"他會去餐廳"}
+{"group":"yue","input":"聽日去餐廳","accept":"聽日去餐廳","reject":"明天去餐廳"}
+{"group":"yue","input":"琴日去過餐廳","accept":"琴日去過餐廳","reject":"昨天去過餐廳"}
+{"group":"yue","input":"我而家去餐廳","accept":"我而家去餐廳","reject":"我現在去餐廳"}
+{"group":"yue","input":"喺餐廳等我","accept":"喺餐廳等我","reject":"在餐廳等我"}
+{"group":"yue","input":"我冇去餐廳","accept":"我冇去餐廳","reject":"我沒有去餐廳"}
+{"group":"yue","input":"你唔好去餐廳","accept":"你唔好去餐廳","reject":"你不要去餐廳"}
+{"group":"yue","input":"我去咗餐廳","accept":"我去咗餐廳","reject":"我去了餐廳"}
+{"group":"yue","input":"餐廳嘅人好多","accept":"餐廳嘅人好多","reject":"餐廳的人很多"}
+{"group":"yue","input":"我哋約咗3點喺餐廳等","accept":"我哋約咗3點喺餐廳等","reject":"我們約了3點在餐廳等"}
+{"group":"yue","input":"你哋去唔去餐廳","accept":"你哋去唔去餐廳？","reject":"你們去不去餐廳"}
+{"group":"yue","input":"點解要去餐廳","accept":"點解要去餐廳？","reject":"為什麼要去餐廳"}
+{"group":"yue","input":"點樣去餐廳","accept":"點樣去餐廳？","reject":"怎麼去餐廳"}
+{"group":"yue","input":"餐廳喺邊度","accept":"餐廳喺邊度？","reject":"餐廳在哪裡"}
+{"group":"yue","input":"呢個就係餐廳","accept":"呢個就係餐廳","reject":"這個就是餐廳"}
+{"group":"yue","input":"嗰個先係餐廳","accept":"嗰個先係餐廳","reject":"那個才是餐廳"}
+{"group":"yue","input":"佢哋未到餐廳","accept":"佢哋未到餐廳","reject":"他們還沒到餐廳"}
+{"group":"yue","input":"我想問餐廳有乜嘢","accept":"我想問餐廳有乜嘢？","reject":"我想問餐廳有什麼"}
+{"group":"yue","input":"我哋行到餐廳先至發現，原來今日休息，要下星期三先再開門","accept":"我哋行到餐廳先至發現，原來今日休息，要下星期三先再開門","reject":"我們走到餐廳才發現，原來今天休息，要下星期三才再開門"}
+{"group":"yue","input":"我哋去公園","accept":"我哋去公園","reject":"我們去公園"}
+{"group":"yue","input":"佢會去公園","accept":"佢會去公園","reject":"他會去公園"}
+{"group":"yue","input":"聽日去公園","accept":"聽日去公園","reject":"明天去公園"}
+{"group":"yue","input":"琴日去過公園","accept":"琴日去過公園","reject":"昨天去過公園"}
+{"group":"yue","input":"我而家去公園","accept":"我而家去公園","reject":"我現在去公園"}
+{"group":"yue","input":"喺公園等我","accept":"喺公園等我","reject":"在公園等我"}
+{"group":"yue","input":"我冇去公園","accept":"我冇去公園","reject":"我沒有去公園"}
+{"group":"yue","input":"你唔好去公園","accept":"你唔好去公園","reject":"你不要去公園"}
+{"group":"yue","input":"我去咗公園","accept":"我去咗公園","reject":"我去了公園"}
+{"group":"yue","input":"公園嘅人好多","accept":"公園嘅人好多","reject":"公園的人很多"}
+{"group":"yue","input":"我哋約咗3點喺公園等","accept":"我哋約咗3點喺公園等","reject":"我們約了3點在公園等"}
+{"group":"yue","input":"你哋去唔去公園","accept":"你哋去唔去公園？","reject":"你們去不去公園"}
+{"group":"yue","input":"點解要去公園","accept":"點解要去公園？","reject":"為什麼要去公園"}
+{"group":"yue","input":"點樣去公園","accept":"點樣去公園？","reject":"怎麼去公園"}
+{"group":"yue","input":"公園喺邊度","accept":"公園喺邊度？","reject":"公園在哪裡"}
+{"group":"yue","input":"呢個就係公園","accept":"呢個就係公園","reject":"這個就是公園"}
+{"group":"yue","input":"嗰個先係公園","accept":"嗰個先係公園","reject":"那個才是公園"}
+{"group":"yue","input":"佢哋未到公園","accept":"佢哋未到公園","reject":"他們還沒到公園"}
+{"group":"yue","input":"我想問公園有乜嘢","accept":"我想問公園有乜嘢？","reject":"我想問公園有什麼"}
+{"group":"yue","input":"我哋行到公園先至發現，原來今日休息，要下星期三先再開門","accept":"我哋行到公園先至發現，原來今日休息，要下星期三先再開門","reject":"我們走到公園才發現，原來今天休息，要下星期三才再開門"}
+{"group":"yue","input":"我哋去泳池","accept":"我哋去泳池","reject":"我們去泳池"}
+{"group":"yue","input":"佢會去泳池","accept":"佢會去泳池","reject":"他會去泳池"}
+{"group":"yue","input":"聽日去泳池","accept":"聽日去泳池","reject":"明天去泳池"}
+{"group":"yue","input":"琴日去過泳池","accept":"琴日去過泳池","reject":"昨天去過泳池"}
+{"group":"yue","input":"我而家去泳池","accept":"我而家去泳池","reject":"我現在去泳池"}
+{"group":"yue","input":"喺泳池等我","accept":"喺泳池等我","reject":"在泳池等我"}
+{"group":"yue","input":"我冇去泳池","accept":"我冇去泳池","reject":"我沒有去泳池"}
+{"group":"yue","input":"你唔好去泳池","accept":"你唔好去泳池","reject":"你不要去泳池"}
+{"group":"yue","input":"我去咗泳池","accept":"我去咗泳池","reject":"我去了泳池"}
+{"group":"yue","input":"泳池嘅人好多","accept":"泳池嘅人好多","reject":"泳池的人很多"}
+{"group":"yue","input":"我哋約咗3點喺泳池等","accept":"我哋約咗3點喺泳池等","reject":"我們約了3點在泳池等"}
+{"group":"yue","input":"你哋去唔去泳池","accept":"你哋去唔去泳池？","reject":"你們去不去泳池"}
+{"group":"yue","input":"點解要去泳池","accept":"點解要去泳池？","reject":"為什麼要去泳池"}
+{"group":"yue","input":"點樣去泳池","accept":"點樣去泳池？","reject":"怎麼去泳池"}
+{"group":"yue","input":"泳池喺邊度","accept":"泳池喺邊度？","reject":"泳池在哪裡"}
+{"group":"yue","input":"呢個就係泳池","accept":"呢個就係泳池","reject":"這個就是泳池"}
+{"group":"yue","input":"嗰個先係泳池","accept":"嗰個先係泳池","reject":"那個才是泳池"}
+{"group":"yue","input":"佢哋未到泳池","accept":"佢哋未到泳池","reject":"他們還沒到泳池"}
+{"group":"yue","input":"我想問泳池有乜嘢","accept":"我想問泳池有乜嘢？","reject":"我想問泳池有什麼"}
+{"group":"yue","input":"我哋行到泳池先至發現，原來今日休息，要下星期三先再開門","accept":"我哋行到泳池先至發現，原來今日休息，要下星期三先再開門","reject":"我們走到泳池才發現，原來今天休息，要下星期三才再開門"}
+{"group":"yue","input":"我哋去操場","accept":"我哋去操場","reject":"我們去操場"}
+{"group":"yue","input":"佢會去操場","accept":"佢會去操場","reject":"他會去操場"}
+{"group":"yue","input":"聽日去操場","accept":"聽日去操場","reject":"明天去操場"}
+{"group":"yue","input":"琴日去過操場","accept":"琴日去過操場","reject":"昨天去過操場"}
+{"group":"yue","input":"我而家去操場","accept":"我而家去操場","reject":"我現在去操場"}
+{"group":"yue","input":"喺操場等我","accept":"喺操場等我","reject":"在操場等我"}
+{"group":"yue","input":"我冇去操場","accept":"我冇去操場","reject":"我沒有去操場"}
+{"group":"yue","input":"你唔好去操場","accept":"你唔好去操場","reject":"你不要去操場"}
+{"group":"yue","input":"我去咗操場","accept":"我去咗操場","reject":"我去了操場"}
+{"group":"yue","input":"操場嘅人好多","accept":"操場嘅人好多","reject":"操場的人很多"}
+{"group":"yue","input":"我哋約咗3點喺操場等","accept":"我哋約咗3點喺操場等","reject":"我們約了3點在操場等"}
+{"group":"yue","input":"你哋去唔去操場","accept":"你哋去唔去操場？","reject":"你們去不去操場"}
+{"group":"yue","input":"點解要去操場","accept":"點解要去操場？","reject":"為什麼要去操場"}
+{"group":"yue","input":"點樣去操場","accept":"點樣去操場？","reject":"怎麼去操場"}
+{"group":"yue","input":"操場喺邊度","accept":"操場喺邊度？","reject":"操場在哪裡"}
+{"group":"yue","input":"呢個就係操場","accept":"呢個就係操場","reject":"這個就是操場"}
+{"group":"yue","input":"嗰個先係操場","accept":"嗰個先係操場","reject":"那個才是操場"}
+{"group":"yue","input":"佢哋未到操場","accept":"佢哋未到操場","reject":"他們還沒到操場"}
+{"group":"yue","input":"我想問操場有乜嘢","accept":"我想問操場有乜嘢？","reject":"我想問操場有什麼"}
+{"group":"yue","input":"我哋行到操場先至發現，原來今日休息，要下星期三先再開門","accept":"我哋行到操場先至發現，原來今日休息，要下星期三先再開門","reject":"我們走到操場才發現，原來今天休息，要下星期三才再開門"}
+{"group":"yue","input":"我哋去街市","accept":"我哋去街市","reject":"我們去街市"}
+{"group":"yue","input":"佢會去街市","accept":"佢會去街市","reject":"他會去街市"}
+{"group":"yue","input":"聽日去街市","accept":"聽日去街市","reject":"明天去街市"}
+{"group":"yue","input":"琴日去過街市","accept":"琴日去過街市","reject":"昨天去過街市"}
+{"group":"yue","input":"我而家去街市","accept":"我而家去街市","reject":"我現在去街市"}
+{"group":"yue","input":"喺街市等我","accept":"喺街市等我","reject":"在街市等我"}
+{"group":"yue","input":"我冇去街市","accept":"我冇去街市","reject":"我沒有去街市"}
+{"group":"yue","input":"你唔好去街市","accept":"你唔好去街市","reject":"你不要去街市"}
+{"group":"yue","input":"我去咗街市","accept":"我去咗街市","reject":"我去了街市"}
+{"group":"yue","input":"街市嘅人好多","accept":"街市嘅人好多","reject":"街市的人很多"}
+{"group":"yue","input":"我哋約咗3點喺街市等","accept":"我哋約咗3點喺街市等","reject":"我們約了3點在街市等"}
+{"group":"yue","input":"你哋去唔去街市","accept":"你哋去唔去街市？","reject":"你們去不去街市"}
+{"group":"yue","input":"點解要去街市","accept":"點解要去街市？","reject":"為什麼要去街市"}
+{"group":"yue","input":"點樣去街市","accept":"點樣去街市？","reject":"怎麼去街市"}
+{"group":"yue","input":"街市喺邊度","accept":"街市喺邊度？","reject":"街市在哪裡"}
+{"group":"yue","input":"呢個就係街市","accept":"呢個就係街市","reject":"這個就是街市"}
+{"group":"yue","input":"嗰個先係街市","accept":"嗰個先係街市","reject":"那個才是街市"}
+{"group":"yue","input":"佢哋未到街市","accept":"佢哋未到街市","reject":"他們還沒到街市"}
+{"group":"yue","input":"我想問街市有乜嘢","accept":"我想問街市有乜嘢？","reject":"我想問街市有什麼"}
+{"group":"yue","input":"我哋行到街市先至發現，原來今日休息，要下星期三先再開門","accept":"我哋行到街市先至發現，原來今日休息，要下星期三先再開門","reject":"我們走到街市才發現，原來今天休息，要下星期三才再開門"}
+{"group":"yue","input":"我哋去球場","accept":"我哋去球場","reject":"我們去球場"}
+{"group":"yue","input":"佢會去球場","accept":"佢會去球場","reject":"他會去球場"}
+{"group":"yue","input":"聽日去球場","accept":"聽日去球場","reject":"明天去球場"}
+{"group":"yue","input":"琴日去過球場","accept":"琴日去過球場","reject":"昨天去過球場"}
+{"group":"yue","input":"我而家去球場","accept":"我而家去球場","reject":"我現在去球場"}
+{"group":"yue","input":"喺球場等我","accept":"喺球場等我","reject":"在球場等我"}
+{"group":"yue","input":"我冇去球場","accept":"我冇去球場","reject":"我沒有去球場"}
+{"group":"yue","input":"你唔好去球場","accept":"你唔好去球場","reject":"你不要去球場"}
+{"group":"yue","input":"我去咗球場","accept":"我去咗球場","reject":"我去了球場"}
+{"group":"yue","input":"球場嘅人好多","accept":"球場嘅人好多","reject":"球場的人很多"}
+{"group":"yue","input":"我哋約咗3點喺球場等","accept":"我哋約咗3點喺球場等","reject":"我們約了3點在球場等"}
+{"group":"yue","input":"你哋去唔去球場","accept":"你哋去唔去球場？","reject":"你們去不去球場"}
+{"group":"yue","input":"點解要去球場","accept":"點解要去球場？","reject":"為什麼要去球場"}
+{"group":"yue","input":"點樣去球場","accept":"點樣去球場？","reject":"怎麼去球場"}
+{"group":"yue","input":"球場喺邊度","accept":"球場喺邊度？","reject":"球場在哪裡"}
+{"group":"yue","input":"呢個就係球場","accept":"呢個就係球場","reject":"這個就是球場"}
+{"group":"yue","input":"嗰個先係球場","accept":"嗰個先係球場","reject":"那個才是球場"}
+{"group":"yue","input":"佢哋未到球場","accept":"佢哋未到球場","reject":"他們還沒到球場"}
+{"group":"yue","input":"我想問球場有乜嘢","accept":"我想問球場有乜嘢？","reject":"我想問球場有什麼"}
+{"group":"yue","input":"我哋行到球場先至發現，原來今日休息，要下星期三先再開門","accept":"我哋行到球場先至發現，原來今日休息，要下星期三先再開門","reject":"我們走到球場才發現，原來今天休息，要下星期三才再開門"}
+{"group":"yue","input":"我哋去花園","accept":"我哋去花園","reject":"我們去花園"}
+{"group":"yue","input":"佢會去花園","accept":"佢會去花園","reject":"他會去花園"}
+{"group":"yue","input":"聽日去花園","accept":"聽日去花園","reject":"明天去花園"}
+{"group":"yue","input":"琴日去過花園","accept":"琴日去過花園","reject":"昨天去過花園"}
+{"group":"yue","input":"我而家去花園","accept":"我而家去花園","reject":"我現在去花園"}
+{"group":"yue","input":"喺花園等我","accept":"喺花園等我","reject":"在花園等我"}
+{"group":"yue","input":"我冇去花園","accept":"我冇去花園","reject":"我沒有去花園"}
+{"group":"yue","input":"你唔好去花園","accept":"你唔好去花園","reject":"你不要去花園"}
+{"group":"yue","input":"我去咗花園","accept":"我去咗花園","reject":"我去了花園"}
+{"group":"yue","input":"花園嘅人好多","accept":"花園嘅人好多","reject":"花園的人很多"}
+{"group":"yue","input":"我哋約咗3點喺花園等","accept":"我哋約咗3點喺花園等","reject":"我們約了3點在花園等"}
+{"group":"yue","input":"你哋去唔去花園","accept":"你哋去唔去花園？","reject":"你們去不去花園"}
+{"group":"yue","input":"點解要去花園","accept":"點解要去花園？","reject":"為什麼要去花園"}
+{"group":"yue","input":"點樣去花園","accept":"點樣去花園？","reject":"怎麼去花園"}
+{"group":"yue","input":"花園喺邊度","accept":"花園喺邊度？","reject":"花園在哪裡"}
+{"group":"yue","input":"呢個就係花園","accept":"呢個就係花園","reject":"這個就是花園"}
+{"group":"yue","input":"嗰個先係花園","accept":"嗰個先係花園","reject":"那個才是花園"}
+{"group":"yue","input":"佢哋未到花園","accept":"佢哋未到花園","reject":"他們還沒到花園"}
+{"group":"yue","input":"我想問花園有乜嘢","accept":"我想問花園有乜嘢？","reject":"我想問花園有什麼"}
+{"group":"yue","input":"我哋行到花園先至發現，原來今日休息，要下星期三先再開門","accept":"我哋行到花園先至發現，原來今日休息，要下星期三先再開門","reject":"我們走到花園才發現，原來今天休息，要下星期三才再開門"}
+{"group":"yue","input":"我哋去課室","accept":"我哋去課室","reject":"我們去課室"}
+{"group":"yue","input":"佢會去課室","accept":"佢會去課室","reject":"他會去課室"}
+{"group":"yue","input":"聽日去課室","accept":"聽日去課室","reject":"明天去課室"}
+{"group":"yue","input":"琴日去過課室","accept":"琴日去過課室","reject":"昨天去過課室"}
+{"group":"yue","input":"我而家去課室","accept":"我而家去課室","reject":"我現在去課室"}
+{"group":"yue","input":"喺課室等我","accept":"喺課室等我","reject":"在課室等我"}
+{"group":"yue","input":"我冇去課室","accept":"我冇去課室","reject":"我沒有去課室"}
+{"group":"yue","input":"你唔好去課室","accept":"你唔好去課室","reject":"你不要去課室"}
+{"group":"yue","input":"我去咗課室","accept":"我去咗課室","reject":"我去了課室"}
+{"group":"yue","input":"課室嘅人好多","accept":"課室嘅人好多","reject":"課室的人很多"}
+{"group":"yue","input":"我哋約咗3點喺課室等","accept":"我哋約咗3點喺課室等","reject":"我們約了3點在課室等"}
+{"group":"yue","input":"你哋去唔去課室","accept":"你哋去唔去課室？","reject":"你們去不去課室"}
+{"group":"yue","input":"點解要去課室","accept":"點解要去課室？","reject":"為什麼要去課室"}
+{"group":"yue","input":"點樣去課室","accept":"點樣去課室？","reject":"怎麼去課室"}
+{"group":"yue","input":"課室喺邊度","accept":"課室喺邊度？","reject":"課室在哪裡"}
+{"group":"yue","input":"呢個就係課室","accept":"呢個就係課室","reject":"這個就是課室"}
+{"group":"yue","input":"嗰個先係課室","accept":"嗰個先係課室","reject":"那個才是課室"}
+{"group":"yue","input":"佢哋未到課室","accept":"佢哋未到課室","reject":"他們還沒到課室"}
+{"group":"yue","input":"我想問課室有乜嘢","accept":"我想問課室有乜嘢？","reject":"我想問課室有什麼"}
+{"group":"yue","input":"我哋行到課室先至發現，原來今日休息，要下星期三先再開門","accept":"我哋行到課室先至發現，原來今日休息，要下星期三先再開門","reject":"我們走到課室才發現，原來今天休息，要下星期三才再開門"}
+{"group":"yue","input":"我哋去前台","accept":"我哋去前台","reject":"我們去前台"}
+{"group":"yue","input":"佢會去前台","accept":"佢會去前台","reject":"他會去前台"}
+{"group":"yue","input":"聽日去前台","accept":"聽日去前台","reject":"明天去前台"}
+{"group":"yue","input":"琴日去過前台","accept":"琴日去過前台","reject":"昨天去過前台"}
+{"group":"yue","input":"我而家去前台","accept":"我而家去前台","reject":"我現在去前台"}
+{"group":"yue","input":"喺前台等我","accept":"喺前台等我","reject":"在前台等我"}
+{"group":"yue","input":"我冇去前台","accept":"我冇去前台","reject":"我沒有去前台"}
+{"group":"yue","input":"你唔好去前台","accept":"你唔好去前台","reject":"你不要去前台"}
+{"group":"yue","input":"我去咗前台","accept":"我去咗前台","reject":"我去了前台"}
+{"group":"yue","input":"前台嘅人好多","accept":"前台嘅人好多","reject":"前台的人很多"}
+{"group":"yue","input":"我哋約咗3點喺前台等","accept":"我哋約咗3點喺前台等","reject":"我們約了3點在前台等"}
+{"group":"yue","input":"你哋去唔去前台","accept":"你哋去唔去前台？","reject":"你們去不去前台"}
+{"group":"yue","input":"點解要去前台","accept":"點解要去前台？","reject":"為什麼要去前台"}
+{"group":"yue","input":"點樣去前台","accept":"點樣去前台？","reject":"怎麼去前台"}
+{"group":"yue","input":"前台喺邊度","accept":"前台喺邊度？","reject":"前台在哪裡"}
+{"group":"yue","input":"呢個就係前台","accept":"呢個就係前台","reject":"這個就是前台"}
+{"group":"yue","input":"嗰個先係前台","accept":"嗰個先係前台","reject":"那個才是前台"}
+{"group":"yue","input":"佢哋未到前台","accept":"佢哋未到前台","reject":"他們還沒到前台"}
+{"group":"yue","input":"我想問前台有乜嘢","accept":"我想問前台有乜嘢？","reject":"我想問前台有什麼"}
+{"group":"yue","input":"我哋行到前台先至發現，原來今日休息，要下星期三先再開門","accept":"我哋行到前台先至發現，原來今日休息，要下星期三先再開門","reject":"我們走到前台才發現，原來今天休息，要下星期三才再開門"}
+{"group":"yue","input":"我哋去食堂","accept":"我哋去食堂","reject":"我們去食堂"}
+{"group":"yue","input":"佢會去食堂","accept":"佢會去食堂","reject":"他會去食堂"}
+{"group":"yue","input":"聽日去食堂","accept":"聽日去食堂","reject":"明天去食堂"}
+{"group":"yue","input":"琴日去過食堂","accept":"琴日去過食堂","reject":"昨天去過食堂"}
+{"group":"yue","input":"我而家去食堂","accept":"我而家去食堂","reject":"我現在去食堂"}
+{"group":"yue","input":"喺食堂等我","accept":"喺食堂等我","reject":"在食堂等我"}
+{"group":"yue","input":"我冇去食堂","accept":"我冇去食堂","reject":"我沒有去食堂"}
+{"group":"yue","input":"你唔好去食堂","accept":"你唔好去食堂","reject":"你不要去食堂"}
+{"group":"yue","input":"我去咗食堂","accept":"我去咗食堂","reject":"我去了食堂"}
+{"group":"yue","input":"食堂嘅人好多","accept":"食堂嘅人好多","reject":"食堂的人很多"}
+{"group":"yue","input":"我哋約咗3點喺食堂等","accept":"我哋約咗3點喺食堂等","reject":"我們約了3點在食堂等"}
+{"group":"yue","input":"你哋去唔去食堂","accept":"你哋去唔去食堂？","reject":"你們去不去食堂"}
+{"group":"yue","input":"點解要去食堂","accept":"點解要去食堂？","reject":"為什麼要去食堂"}
+{"group":"yue","input":"點樣去食堂","accept":"點樣去食堂？","reject":"怎麼去食堂"}
+{"group":"yue","input":"食堂喺邊度","accept":"食堂喺邊度？","reject":"食堂在哪裡"}
+{"group":"yue","input":"呢個就係食堂","accept":"呢個就係食堂","reject":"這個就是食堂"}
+{"group":"yue","input":"嗰個先係食堂","accept":"嗰個先係食堂","reject":"那個才是食堂"}
+{"group":"yue","input":"佢哋未到食堂","accept":"佢哋未到食堂","reject":"他們還沒到食堂"}
+{"group":"yue","input":"我想問食堂有乜嘢","accept":"我想問食堂有乜嘢？","reject":"我想問食堂有什麼"}
+{"group":"yue","input":"我哋行到食堂先至發現，原來今日休息，要下星期三先再開門","accept":"我哋行到食堂先至發現，原來今日休息，要下星期三先再開門","reject":"我們走到食堂才發現，原來今天休息，要下星期三才再開門"}
+{"group":"en","input":"please send the draft","accept":"Please send the draft","reject":"請傳送這個草稿"}
+{"group":"en","input":"please check the draft","accept":"Please check the draft","reject":"請檢查 the draft"}
+{"group":"en","input":"open the draft","accept":"Open the draft","reject":"打開這個草稿"}
+{"group":"en","input":"can you find the draft","accept":"Can you find the draft?","reject":"你能找到 the draft"}
+{"group":"en","input":"where is the draft","accept":"Where is the draft?","reject":"在哪裡可以找到這個草稿"}
+{"group":"en","input":"let me see the draft","accept":"Let me see the draft","reject":"讓我看看 the draft"}
+{"group":"en","input":"please review the draft","accept":"Please review the draft","reject":"請審閱這個草稿"}
+{"group":"en","input":"could you forward the draft","accept":"Could you forward the draft?","reject":"你可否轉寄 the draft"}
+{"group":"en","input":"do not delete the draft","accept":"Do not delete the draft","reject":"不要刪除這個草稿"}
+{"group":"en","input":"keep the draft","accept":"Keep the draft","reject":"保留 the draft"}
+{"group":"en","input":"save the draft","accept":"Save the draft","reject":"儲存這個草稿"}
+{"group":"en","input":"print the draft","accept":"Print the draft","reject":"列印 the draft"}
+{"group":"en","input":"show me the draft","accept":"Show me the draft","reject":"給我看這個草稿"}
+{"group":"en","input":"look at the draft","accept":"Look at the draft","reject":"看看 the draft"}
+{"group":"en","input":"tell me about the draft","accept":"Tell me about the draft","reject":"介紹一下這個草稿"}
+{"group":"en","input":"can we share the draft","accept":"Can we share the draft?","reject":"可以分享 the draft"}
+{"group":"en","input":"please copy the draft","accept":"Please copy the draft","reject":"請複製這個草稿"}
+{"group":"en","input":"we need the draft","accept":"We need the draft","reject":"我們需要 the draft"}
+{"group":"en","input":"I have the draft","accept":"I have the draft","reject":"我有這個草稿"}
+{"group":"en","input":"please update the draft","accept":"Please update the draft","reject":"請更新 the draft"}
+{"group":"mix","input":"唔該 check the draft 先","accept":"唔該，check the draft 先","reject":"Please check the draft 先"}
+{"group":"mix","input":"我哋 check the draft 先","accept":"我哋 check the draft 先","reject":"We check the draft 先"}
+{"group":"mix","input":"你哋 check the draft 先","accept":"你哋 check the draft 先","reject":"You check the draft 先"}
+{"group":"mix","input":"佢哋 check the draft 先","accept":"佢哋 check the draft 先","reject":"They check the draft 先"}
+{"group":"mix","input":"好呀 check the draft 先","accept":"好呀，check the draft 先","reject":"Sure check the draft 先"}
+{"group":"mix","input":"不如 check the draft 先","accept":"不如 check the draft 先","reject":"Let us check the draft 先"}
+{"group":"mix","input":"記得 check the draft 先","accept":"記得 check the draft 先","reject":"Remember to check the draft 先"}
+{"group":"mix","input":"麻煩你 check the draft 先","accept":"麻煩你，check the draft 先","reject":"Please check the draft 先"}
+{"group":"mix","input":"我會 check the draft 先","accept":"我會 check the draft 先","reject":"I will check the draft 先"}
+{"group":"mix","input":"佢會 check the draft 先","accept":"佢會 check the draft 先","reject":"He will check the draft 先"}
+{"group":"mix","input":"please 幫我睇吓份 draft","accept":"Please, 幫我睇吓份 draft","reject":"麻煩你 幫我睇吓份 draft"}
+{"group":"mix","input":"now 幫我睇吓份 draft","accept":"Now, 幫我睇吓份 draft","reject":"而家 幫我睇吓份 draft"}
+{"group":"mix","input":"today 幫我睇吓份 draft","accept":"Today, 幫我睇吓份 draft","reject":"今日 幫我睇吓份 draft"}
+{"group":"mix","input":"tomorrow 幫我睇吓份 draft","accept":"Tomorrow, 幫我睇吓份 draft","reject":"聽日 幫我睇吓份 draft"}
+{"group":"mix","input":"okay 幫我睇吓份 draft","accept":"Okay, 幫我睇吓份 draft","reject":"好 幫我睇吓份 draft"}
+{"group":"mix","input":"first 幫我睇吓份 draft","accept":"First, 幫我睇吓份 draft","reject":"首先 幫我睇吓份 draft"}
+{"group":"mix","input":"next 幫我睇吓份 draft","accept":"Next, 幫我睇吓份 draft","reject":"跟住 幫我睇吓份 draft"}
+{"group":"mix","input":"later 幫我睇吓份 draft","accept":"Later, 幫我睇吓份 draft","reject":"遲啲 幫我睇吓份 draft"}
+{"group":"mix","input":"finally 幫我睇吓份 draft","accept":"Finally, 幫我睇吓份 draft","reject":"最後 幫我睇吓份 draft"}
+{"group":"mix","input":"tonight 幫我睇吓份 draft","accept":"Tonight, 幫我睇吓份 draft","reject":"今晚 幫我睇吓份 draft"}
+{"group":"en","input":"please send the invoice","accept":"Please send the invoice","reject":"請傳送這個發票"}
+{"group":"en","input":"please check the invoice","accept":"Please check the invoice","reject":"請檢查 the invoice"}
+{"group":"en","input":"open the invoice","accept":"Open the invoice","reject":"打開這個發票"}
+{"group":"en","input":"can you find the invoice","accept":"Can you find the invoice?","reject":"你能找到 the invoice"}
+{"group":"en","input":"where is the invoice","accept":"Where is the invoice?","reject":"在哪裡可以找到這個發票"}
+{"group":"en","input":"let me see the invoice","accept":"Let me see the invoice","reject":"讓我看看 the invoice"}
+{"group":"en","input":"please review the invoice","accept":"Please review the invoice","reject":"請審閱這個發票"}
+{"group":"en","input":"could you forward the invoice","accept":"Could you forward the invoice?","reject":"你可否轉寄 the invoice"}
+{"group":"en","input":"do not delete the invoice","accept":"Do not delete the invoice","reject":"不要刪除這個發票"}
+{"group":"en","input":"keep the invoice","accept":"Keep the invoice","reject":"保留 the invoice"}
+{"group":"en","input":"save the invoice","accept":"Save the invoice","reject":"儲存這個發票"}
+{"group":"en","input":"print the invoice","accept":"Print the invoice","reject":"列印 the invoice"}
+{"group":"en","input":"show me the invoice","accept":"Show me the invoice","reject":"給我看這個發票"}
+{"group":"en","input":"look at the invoice","accept":"Look at the invoice","reject":"看看 the invoice"}
+{"group":"en","input":"tell me about the invoice","accept":"Tell me about the invoice","reject":"介紹一下這個發票"}
+{"group":"en","input":"can we share the invoice","accept":"Can we share the invoice?","reject":"可以分享 the invoice"}
+{"group":"en","input":"please copy the invoice","accept":"Please copy the invoice","reject":"請複製這個發票"}
+{"group":"en","input":"we need the invoice","accept":"We need the invoice","reject":"我們需要 the invoice"}
+{"group":"en","input":"I have the invoice","accept":"I have the invoice","reject":"我有這個發票"}
+{"group":"en","input":"please update the invoice","accept":"Please update the invoice","reject":"請更新 the invoice"}
+{"group":"mix","input":"唔該 check the invoice 先","accept":"唔該，check the invoice 先","reject":"Please check the invoice 先"}
+{"group":"mix","input":"我哋 check the invoice 先","accept":"我哋 check the invoice 先","reject":"We check the invoice 先"}
+{"group":"mix","input":"你哋 check the invoice 先","accept":"你哋 check the invoice 先","reject":"You check the invoice 先"}
+{"group":"mix","input":"佢哋 check the invoice 先","accept":"佢哋 check the invoice 先","reject":"They check the invoice 先"}
+{"group":"mix","input":"好呀 check the invoice 先","accept":"好呀，check the invoice 先","reject":"Sure check the invoice 先"}
+{"group":"mix","input":"不如 check the invoice 先","accept":"不如 check the invoice 先","reject":"Let us check the invoice 先"}
+{"group":"mix","input":"記得 check the invoice 先","accept":"記得 check the invoice 先","reject":"Remember to check the invoice 先"}
+{"group":"mix","input":"麻煩你 check the invoice 先","accept":"麻煩你，check the invoice 先","reject":"Please check the invoice 先"}
+{"group":"mix","input":"我會 check the invoice 先","accept":"我會 check the invoice 先","reject":"I will check the invoice 先"}
+{"group":"mix","input":"佢會 check the invoice 先","accept":"佢會 check the invoice 先","reject":"He will check the invoice 先"}
+{"group":"mix","input":"please 幫我睇吓份 invoice","accept":"Please, 幫我睇吓份 invoice","reject":"麻煩你 幫我睇吓份 invoice"}
+{"group":"mix","input":"now 幫我睇吓份 invoice","accept":"Now, 幫我睇吓份 invoice","reject":"而家 幫我睇吓份 invoice"}
+{"group":"mix","input":"today 幫我睇吓份 invoice","accept":"Today, 幫我睇吓份 invoice","reject":"今日 幫我睇吓份 invoice"}
+{"group":"mix","input":"tomorrow 幫我睇吓份 invoice","accept":"Tomorrow, 幫我睇吓份 invoice","reject":"聽日 幫我睇吓份 invoice"}
+{"group":"mix","input":"okay 幫我睇吓份 invoice","accept":"Okay, 幫我睇吓份 invoice","reject":"好 幫我睇吓份 invoice"}
+{"group":"mix","input":"first 幫我睇吓份 invoice","accept":"First, 幫我睇吓份 invoice","reject":"首先 幫我睇吓份 invoice"}
+{"group":"mix","input":"next 幫我睇吓份 invoice","accept":"Next, 幫我睇吓份 invoice","reject":"跟住 幫我睇吓份 invoice"}
+{"group":"mix","input":"later 幫我睇吓份 invoice","accept":"Later, 幫我睇吓份 invoice","reject":"遲啲 幫我睇吓份 invoice"}
+{"group":"mix","input":"finally 幫我睇吓份 invoice","accept":"Finally, 幫我睇吓份 invoice","reject":"最後 幫我睇吓份 invoice"}
+{"group":"mix","input":"tonight 幫我睇吓份 invoice","accept":"Tonight, 幫我睇吓份 invoice","reject":"今晚 幫我睇吓份 invoice"}
+{"group":"en","input":"please send the report","accept":"Please send the report","reject":"請傳送這個報告"}
+{"group":"en","input":"please check the report","accept":"Please check the report","reject":"請檢查 the report"}
+{"group":"en","input":"open the report","accept":"Open the report","reject":"打開這個報告"}
+{"group":"en","input":"can you find the report","accept":"Can you find the report?","reject":"你能找到 the report"}
+{"group":"en","input":"where is the report","accept":"Where is the report?","reject":"在哪裡可以找到這個報告"}
+{"group":"en","input":"let me see the report","accept":"Let me see the report","reject":"讓我看看 the report"}
+{"group":"en","input":"please review the report","accept":"Please review the report","reject":"請審閱這個報告"}
+{"group":"en","input":"could you forward the report","accept":"Could you forward the report?","reject":"你可否轉寄 the report"}
+{"group":"en","input":"do not delete the report","accept":"Do not delete the report","reject":"不要刪除這個報告"}
+{"group":"en","input":"keep the report","accept":"Keep the report","reject":"保留 the report"}
+{"group":"en","input":"save the report","accept":"Save the report","reject":"儲存這個報告"}
+{"group":"en","input":"print the report","accept":"Print the report","reject":"列印 the report"}
+{"group":"en","input":"show me the report","accept":"Show me the report","reject":"給我看這個報告"}
+{"group":"en","input":"look at the report","accept":"Look at the report","reject":"看看 the report"}
+{"group":"en","input":"tell me about the report","accept":"Tell me about the report","reject":"介紹一下這個報告"}
+{"group":"en","input":"can we share the report","accept":"Can we share the report?","reject":"可以分享 the report"}
+{"group":"en","input":"please copy the report","accept":"Please copy the report","reject":"請複製這個報告"}
+{"group":"en","input":"we need the report","accept":"We need the report","reject":"我們需要 the report"}
+{"group":"en","input":"I have the report","accept":"I have the report","reject":"我有這個報告"}
+{"group":"en","input":"please update the report","accept":"Please update the report","reject":"請更新 the report"}
+{"group":"mix","input":"唔該 check the report 先","accept":"唔該，check the report 先","reject":"Please check the report 先"}
+{"group":"mix","input":"我哋 check the report 先","accept":"我哋 check the report 先","reject":"We check the report 先"}
+{"group":"mix","input":"你哋 check the report 先","accept":"你哋 check the report 先","reject":"You check the report 先"}
+{"group":"mix","input":"佢哋 check the report 先","accept":"佢哋 check the report 先","reject":"They check the report 先"}
+{"group":"mix","input":"好呀 check the report 先","accept":"好呀，check the report 先","reject":"Sure check the report 先"}
+{"group":"mix","input":"不如 check the report 先","accept":"不如 check the report 先","reject":"Let us check the report 先"}
+{"group":"mix","input":"記得 check the report 先","accept":"記得 check the report 先","reject":"Remember to check the report 先"}
+{"group":"mix","input":"麻煩你 check the report 先","accept":"麻煩你，check the report 先","reject":"Please check the report 先"}
+{"group":"mix","input":"我會 check the report 先","accept":"我會 check the report 先","reject":"I will check the report 先"}
+{"group":"mix","input":"佢會 check the report 先","accept":"佢會 check the report 先","reject":"He will check the report 先"}
+{"group":"mix","input":"please 幫我睇吓份 report","accept":"Please, 幫我睇吓份 report","reject":"麻煩你 幫我睇吓份 report"}
+{"group":"mix","input":"now 幫我睇吓份 report","accept":"Now, 幫我睇吓份 report","reject":"而家 幫我睇吓份 report"}
+{"group":"mix","input":"today 幫我睇吓份 report","accept":"Today, 幫我睇吓份 report","reject":"今日 幫我睇吓份 report"}
+{"group":"mix","input":"tomorrow 幫我睇吓份 report","accept":"Tomorrow, 幫我睇吓份 report","reject":"聽日 幫我睇吓份 report"}
+{"group":"mix","input":"okay 幫我睇吓份 report","accept":"Okay, 幫我睇吓份 report","reject":"好 幫我睇吓份 report"}
+{"group":"mix","input":"first 幫我睇吓份 report","accept":"First, 幫我睇吓份 report","reject":"首先 幫我睇吓份 report"}
+{"group":"mix","input":"next 幫我睇吓份 report","accept":"Next, 幫我睇吓份 report","reject":"跟住 幫我睇吓份 report"}
+{"group":"mix","input":"later 幫我睇吓份 report","accept":"Later, 幫我睇吓份 report","reject":"遲啲 幫我睇吓份 report"}
+{"group":"mix","input":"finally 幫我睇吓份 report","accept":"Finally, 幫我睇吓份 report","reject":"最後 幫我睇吓份 report"}
+{"group":"mix","input":"tonight 幫我睇吓份 report","accept":"Tonight, 幫我睇吓份 report","reject":"今晚 幫我睇吓份 report"}
+{"group":"en","input":"please send the recording","accept":"Please send the recording","reject":"請傳送這個錄音"}
+{"group":"en","input":"please check the recording","accept":"Please check the recording","reject":"請檢查 the recording"}
+{"group":"en","input":"open the recording","accept":"Open the recording","reject":"打開這個錄音"}
+{"group":"en","input":"can you find the recording","accept":"Can you find the recording?","reject":"你能找到 the recording"}
+{"group":"en","input":"where is the recording","accept":"Where is the recording?","reject":"在哪裡可以找到這個錄音"}
+{"group":"en","input":"let me see the recording","accept":"Let me see the recording","reject":"讓我看看 the recording"}
+{"group":"en","input":"please review the recording","accept":"Please review the recording","reject":"請審閱這個錄音"}
+{"group":"en","input":"could you forward the recording","accept":"Could you forward the recording?","reject":"你可否轉寄 the recording"}
+{"group":"en","input":"do not delete the recording","accept":"Do not delete the recording","reject":"不要刪除這個錄音"}
+{"group":"en","input":"keep the recording","accept":"Keep the recording","reject":"保留 the recording"}
+{"group":"en","input":"save the recording","accept":"Save the recording","reject":"儲存這個錄音"}
+{"group":"en","input":"print the recording","accept":"Print the recording","reject":"列印 the recording"}
+{"group":"en","input":"show me the recording","accept":"Show me the recording","reject":"給我看這個錄音"}
+{"group":"en","input":"look at the recording","accept":"Look at the recording","reject":"看看 the recording"}
+{"group":"en","input":"tell me about the recording","accept":"Tell me about the recording","reject":"介紹一下這個錄音"}
+{"group":"en","input":"can we share the recording","accept":"Can we share the recording?","reject":"可以分享 the recording"}
+{"group":"en","input":"please copy the recording","accept":"Please copy the recording","reject":"請複製這個錄音"}
+{"group":"en","input":"we need the recording","accept":"We need the recording","reject":"我們需要 the recording"}
+{"group":"en","input":"I have the recording","accept":"I have the recording","reject":"我有這個錄音"}
+{"group":"en","input":"please update the recording","accept":"Please update the recording","reject":"請更新 the recording"}
+{"group":"mix","input":"唔該 check the recording 先","accept":"唔該，check the recording 先","reject":"Please check the recording 先"}
+{"group":"mix","input":"我哋 check the recording 先","accept":"我哋 check the recording 先","reject":"We check the recording 先"}
+{"group":"mix","input":"你哋 check the recording 先","accept":"你哋 check the recording 先","reject":"You check the recording 先"}
+{"group":"mix","input":"佢哋 check the recording 先","accept":"佢哋 check the recording 先","reject":"They check the recording 先"}
+{"group":"mix","input":"好呀 check the recording 先","accept":"好呀，check the recording 先","reject":"Sure check the recording 先"}
+{"group":"mix","input":"不如 check the recording 先","accept":"不如 check the recording 先","reject":"Let us check the recording 先"}
+{"group":"mix","input":"記得 check the recording 先","accept":"記得 check the recording 先","reject":"Remember to check the recording 先"}
+{"group":"mix","input":"麻煩你 check the recording 先","accept":"麻煩你，check the recording 先","reject":"Please check the recording 先"}
+{"group":"mix","input":"我會 check the recording 先","accept":"我會 check the recording 先","reject":"I will check the recording 先"}
+{"group":"mix","input":"佢會 check the recording 先","accept":"佢會 check the recording 先","reject":"He will check the recording 先"}
+{"group":"mix","input":"please 幫我睇吓份 recording","accept":"Please, 幫我睇吓份 recording","reject":"麻煩你 幫我睇吓份 recording"}
+{"group":"mix","input":"now 幫我睇吓份 recording","accept":"Now, 幫我睇吓份 recording","reject":"而家 幫我睇吓份 recording"}
+{"group":"mix","input":"today 幫我睇吓份 recording","accept":"Today, 幫我睇吓份 recording","reject":"今日 幫我睇吓份 recording"}
+{"group":"mix","input":"tomorrow 幫我睇吓份 recording","accept":"Tomorrow, 幫我睇吓份 recording","reject":"聽日 幫我睇吓份 recording"}
+{"group":"mix","input":"okay 幫我睇吓份 recording","accept":"Okay, 幫我睇吓份 recording","reject":"好 幫我睇吓份 recording"}
+{"group":"mix","input":"first 幫我睇吓份 recording","accept":"First, 幫我睇吓份 recording","reject":"首先 幫我睇吓份 recording"}
+{"group":"mix","input":"next 幫我睇吓份 recording","accept":"Next, 幫我睇吓份 recording","reject":"跟住 幫我睇吓份 recording"}
+{"group":"mix","input":"later 幫我睇吓份 recording","accept":"Later, 幫我睇吓份 recording","reject":"遲啲 幫我睇吓份 recording"}
+{"group":"mix","input":"finally 幫我睇吓份 recording","accept":"Finally, 幫我睇吓份 recording","reject":"最後 幫我睇吓份 recording"}
+{"group":"mix","input":"tonight 幫我睇吓份 recording","accept":"Tonight, 幫我睇吓份 recording","reject":"今晚 幫我睇吓份 recording"}
+{"group":"en","input":"please send the map","accept":"Please send the map","reject":"請傳送這個地圖"}
+{"group":"en","input":"please check the map","accept":"Please check the map","reject":"請檢查 the map"}
+{"group":"en","input":"open the map","accept":"Open the map","reject":"打開這個地圖"}
+{"group":"en","input":"can you find the map","accept":"Can you find the map?","reject":"你能找到 the map"}
+{"group":"en","input":"where is the map","accept":"Where is the map?","reject":"在哪裡可以找到這個地圖"}
+{"group":"en","input":"let me see the map","accept":"Let me see the map","reject":"讓我看看 the map"}
+{"group":"en","input":"please review the map","accept":"Please review the map","reject":"請審閱這個地圖"}
+{"group":"en","input":"could you forward the map","accept":"Could you forward the map?","reject":"你可否轉寄 the map"}
+{"group":"en","input":"do not delete the map","accept":"Do not delete the map","reject":"不要刪除這個地圖"}
+{"group":"en","input":"keep the map","accept":"Keep the map","reject":"保留 the map"}
+{"group":"en","input":"save the map","accept":"Save the map","reject":"儲存這個地圖"}
+{"group":"en","input":"print the map","accept":"Print the map","reject":"列印 the map"}
+{"group":"en","input":"show me the map","accept":"Show me the map","reject":"給我看這個地圖"}
+{"group":"en","input":"look at the map","accept":"Look at the map","reject":"看看 the map"}
+{"group":"en","input":"tell me about the map","accept":"Tell me about the map","reject":"介紹一下這個地圖"}
+{"group":"en","input":"can we share the map","accept":"Can we share the map?","reject":"可以分享 the map"}
+{"group":"en","input":"please copy the map","accept":"Please copy the map","reject":"請複製這個地圖"}
+{"group":"en","input":"we need the map","accept":"We need the map","reject":"我們需要 the map"}
+{"group":"en","input":"I have the map","accept":"I have the map","reject":"我有這個地圖"}
+{"group":"en","input":"please update the map","accept":"Please update the map","reject":"請更新 the map"}
+{"group":"mix","input":"唔該 check the map 先","accept":"唔該，check the map 先","reject":"Please check the map 先"}
+{"group":"mix","input":"我哋 check the map 先","accept":"我哋 check the map 先","reject":"We check the map 先"}
+{"group":"mix","input":"你哋 check the map 先","accept":"你哋 check the map 先","reject":"You check the map 先"}
+{"group":"mix","input":"佢哋 check the map 先","accept":"佢哋 check the map 先","reject":"They check the map 先"}
+{"group":"mix","input":"好呀 check the map 先","accept":"好呀，check the map 先","reject":"Sure check the map 先"}
+{"group":"mix","input":"不如 check the map 先","accept":"不如 check the map 先","reject":"Let us check the map 先"}
+{"group":"mix","input":"記得 check the map 先","accept":"記得 check the map 先","reject":"Remember to check the map 先"}
+{"group":"mix","input":"麻煩你 check the map 先","accept":"麻煩你，check the map 先","reject":"Please check the map 先"}
+{"group":"mix","input":"我會 check the map 先","accept":"我會 check the map 先","reject":"I will check the map 先"}
+{"group":"mix","input":"佢會 check the map 先","accept":"佢會 check the map 先","reject":"He will check the map 先"}
+{"group":"mix","input":"please 幫我睇吓份 map","accept":"Please, 幫我睇吓份 map","reject":"麻煩你 幫我睇吓份 map"}
+{"group":"mix","input":"now 幫我睇吓份 map","accept":"Now, 幫我睇吓份 map","reject":"而家 幫我睇吓份 map"}
+{"group":"mix","input":"today 幫我睇吓份 map","accept":"Today, 幫我睇吓份 map","reject":"今日 幫我睇吓份 map"}
+{"group":"mix","input":"tomorrow 幫我睇吓份 map","accept":"Tomorrow, 幫我睇吓份 map","reject":"聽日 幫我睇吓份 map"}
+{"group":"mix","input":"okay 幫我睇吓份 map","accept":"Okay, 幫我睇吓份 map","reject":"好 幫我睇吓份 map"}
+{"group":"mix","input":"first 幫我睇吓份 map","accept":"First, 幫我睇吓份 map","reject":"首先 幫我睇吓份 map"}
+{"group":"mix","input":"next 幫我睇吓份 map","accept":"Next, 幫我睇吓份 map","reject":"跟住 幫我睇吓份 map"}
+{"group":"mix","input":"later 幫我睇吓份 map","accept":"Later, 幫我睇吓份 map","reject":"遲啲 幫我睇吓份 map"}
+{"group":"mix","input":"finally 幫我睇吓份 map","accept":"Finally, 幫我睇吓份 map","reject":"最後 幫我睇吓份 map"}
+{"group":"mix","input":"tonight 幫我睇吓份 map","accept":"Tonight, 幫我睇吓份 map","reject":"今晚 幫我睇吓份 map"}
+{"group":"en","input":"please send the timeline","accept":"Please send the timeline","reject":"請傳送這個時間表"}
+{"group":"en","input":"please check the timeline","accept":"Please check the timeline","reject":"請檢查 the timeline"}
+{"group":"en","input":"open the timeline","accept":"Open the timeline","reject":"打開這個時間表"}
+{"group":"en","input":"can you find the timeline","accept":"Can you find the timeline?","reject":"你能找到 the timeline"}
+{"group":"en","input":"where is the timeline","accept":"Where is the timeline?","reject":"在哪裡可以找到這個時間表"}
+{"group":"en","input":"let me see the timeline","accept":"Let me see the timeline","reject":"讓我看看 the timeline"}
+{"group":"en","input":"please review the timeline","accept":"Please review the timeline","reject":"請審閱這個時間表"}
+{"group":"en","input":"could you forward the timeline","accept":"Could you forward the timeline?","reject":"你可否轉寄 the timeline"}
+{"group":"en","input":"do not delete the timeline","accept":"Do not delete the timeline","reject":"不要刪除這個時間表"}
+{"group":"en","input":"keep the timeline","accept":"Keep the timeline","reject":"保留 the timeline"}
+{"group":"en","input":"save the timeline","accept":"Save the timeline","reject":"儲存這個時間表"}
+{"group":"en","input":"print the timeline","accept":"Print the timeline","reject":"列印 the timeline"}
+{"group":"en","input":"show me the timeline","accept":"Show me the timeline","reject":"給我看這個時間表"}
+{"group":"en","input":"look at the timeline","accept":"Look at the timeline","reject":"看看 the timeline"}
+{"group":"en","input":"tell me about the timeline","accept":"Tell me about the timeline","reject":"介紹一下這個時間表"}
+{"group":"en","input":"can we share the timeline","accept":"Can we share the timeline?","reject":"可以分享 the timeline"}
+{"group":"en","input":"please copy the timeline","accept":"Please copy the timeline","reject":"請複製這個時間表"}
+{"group":"en","input":"we need the timeline","accept":"We need the timeline","reject":"我們需要 the timeline"}
+{"group":"en","input":"I have the timeline","accept":"I have the timeline","reject":"我有這個時間表"}
+{"group":"en","input":"please update the timeline","accept":"Please update the timeline","reject":"請更新 the timeline"}
+{"group":"mix","input":"唔該 check the timeline 先","accept":"唔該，check the timeline 先","reject":"Please check the timeline 先"}
+{"group":"mix","input":"我哋 check the timeline 先","accept":"我哋 check the timeline 先","reject":"We check the timeline 先"}
+{"group":"mix","input":"你哋 check the timeline 先","accept":"你哋 check the timeline 先","reject":"You check the timeline 先"}
+{"group":"mix","input":"佢哋 check the timeline 先","accept":"佢哋 check the timeline 先","reject":"They check the timeline 先"}
+{"group":"mix","input":"好呀 check the timeline 先","accept":"好呀，check the timeline 先","reject":"Sure check the timeline 先"}
+{"group":"mix","input":"不如 check the timeline 先","accept":"不如 check the timeline 先","reject":"Let us check the timeline 先"}
+{"group":"mix","input":"記得 check the timeline 先","accept":"記得 check the timeline 先","reject":"Remember to check the timeline 先"}
+{"group":"mix","input":"麻煩你 check the timeline 先","accept":"麻煩你，check the timeline 先","reject":"Please check the timeline 先"}
+{"group":"mix","input":"我會 check the timeline 先","accept":"我會 check the timeline 先","reject":"I will check the timeline 先"}
+{"group":"mix","input":"佢會 check the timeline 先","accept":"佢會 check the timeline 先","reject":"He will check the timeline 先"}
+{"group":"mix","input":"please 幫我睇吓份 timeline","accept":"Please, 幫我睇吓份 timeline","reject":"麻煩你 幫我睇吓份 timeline"}
+{"group":"mix","input":"now 幫我睇吓份 timeline","accept":"Now, 幫我睇吓份 timeline","reject":"而家 幫我睇吓份 timeline"}
+{"group":"mix","input":"today 幫我睇吓份 timeline","accept":"Today, 幫我睇吓份 timeline","reject":"今日 幫我睇吓份 timeline"}
+{"group":"mix","input":"tomorrow 幫我睇吓份 timeline","accept":"Tomorrow, 幫我睇吓份 timeline","reject":"聽日 幫我睇吓份 timeline"}
+{"group":"mix","input":"okay 幫我睇吓份 timeline","accept":"Okay, 幫我睇吓份 timeline","reject":"好 幫我睇吓份 timeline"}
+{"group":"mix","input":"first 幫我睇吓份 timeline","accept":"First, 幫我睇吓份 timeline","reject":"首先 幫我睇吓份 timeline"}
+{"group":"mix","input":"next 幫我睇吓份 timeline","accept":"Next, 幫我睇吓份 timeline","reject":"跟住 幫我睇吓份 timeline"}
+{"group":"mix","input":"later 幫我睇吓份 timeline","accept":"Later, 幫我睇吓份 timeline","reject":"遲啲 幫我睇吓份 timeline"}
+{"group":"mix","input":"finally 幫我睇吓份 timeline","accept":"Finally, 幫我睇吓份 timeline","reject":"最後 幫我睇吓份 timeline"}
+{"group":"mix","input":"tonight 幫我睇吓份 timeline","accept":"Tonight, 幫我睇吓份 timeline","reject":"今晚 幫我睇吓份 timeline"}
+{"group":"en","input":"please send the contract","accept":"Please send the contract","reject":"請傳送這個合約"}
+{"group":"en","input":"please check the contract","accept":"Please check the contract","reject":"請檢查 the contract"}
+{"group":"en","input":"open the contract","accept":"Open the contract","reject":"打開這個合約"}
+{"group":"en","input":"can you find the contract","accept":"Can you find the contract?","reject":"你能找到 the contract"}
+{"group":"en","input":"where is the contract","accept":"Where is the contract?","reject":"在哪裡可以找到這個合約"}
+{"group":"en","input":"let me see the contract","accept":"Let me see the contract","reject":"讓我看看 the contract"}
+{"group":"en","input":"please review the contract","accept":"Please review the contract","reject":"請審閱這個合約"}
+{"group":"en","input":"could you forward the contract","accept":"Could you forward the contract?","reject":"你可否轉寄 the contract"}
+{"group":"en","input":"do not delete the contract","accept":"Do not delete the contract","reject":"不要刪除這個合約"}
+{"group":"en","input":"keep the contract","accept":"Keep the contract","reject":"保留 the contract"}
+{"group":"en","input":"save the contract","accept":"Save the contract","reject":"儲存這個合約"}
+{"group":"en","input":"print the contract","accept":"Print the contract","reject":"列印 the contract"}
+{"group":"en","input":"show me the contract","accept":"Show me the contract","reject":"給我看這個合約"}
+{"group":"en","input":"look at the contract","accept":"Look at the contract","reject":"看看 the contract"}
+{"group":"en","input":"tell me about the contract","accept":"Tell me about the contract","reject":"介紹一下這個合約"}
+{"group":"en","input":"can we share the contract","accept":"Can we share the contract?","reject":"可以分享 the contract"}
+{"group":"en","input":"please copy the contract","accept":"Please copy the contract","reject":"請複製這個合約"}
+{"group":"en","input":"we need the contract","accept":"We need the contract","reject":"我們需要 the contract"}
+{"group":"en","input":"I have the contract","accept":"I have the contract","reject":"我有這個合約"}
+{"group":"en","input":"please update the contract","accept":"Please update the contract","reject":"請更新 the contract"}
+{"group":"mix","input":"唔該 check the contract 先","accept":"唔該，check the contract 先","reject":"Please check the contract 先"}
+{"group":"mix","input":"我哋 check the contract 先","accept":"我哋 check the contract 先","reject":"We check the contract 先"}
+{"group":"mix","input":"你哋 check the contract 先","accept":"你哋 check the contract 先","reject":"You check the contract 先"}
+{"group":"mix","input":"佢哋 check the contract 先","accept":"佢哋 check the contract 先","reject":"They check the contract 先"}
+{"group":"mix","input":"好呀 check the contract 先","accept":"好呀，check the contract 先","reject":"Sure check the contract 先"}
+{"group":"mix","input":"不如 check the contract 先","accept":"不如 check the contract 先","reject":"Let us check the contract 先"}
+{"group":"mix","input":"記得 check the contract 先","accept":"記得 check the contract 先","reject":"Remember to check the contract 先"}
+{"group":"mix","input":"麻煩你 check the contract 先","accept":"麻煩你，check the contract 先","reject":"Please check the contract 先"}
+{"group":"mix","input":"我會 check the contract 先","accept":"我會 check the contract 先","reject":"I will check the contract 先"}
+{"group":"mix","input":"佢會 check the contract 先","accept":"佢會 check the contract 先","reject":"He will check the contract 先"}
+{"group":"mix","input":"please 幫我睇吓份 contract","accept":"Please, 幫我睇吓份 contract","reject":"麻煩你 幫我睇吓份 contract"}
+{"group":"mix","input":"now 幫我睇吓份 contract","accept":"Now, 幫我睇吓份 contract","reject":"而家 幫我睇吓份 contract"}
+{"group":"mix","input":"today 幫我睇吓份 contract","accept":"Today, 幫我睇吓份 contract","reject":"今日 幫我睇吓份 contract"}
+{"group":"mix","input":"tomorrow 幫我睇吓份 contract","accept":"Tomorrow, 幫我睇吓份 contract","reject":"聽日 幫我睇吓份 contract"}
+{"group":"mix","input":"okay 幫我睇吓份 contract","accept":"Okay, 幫我睇吓份 contract","reject":"好 幫我睇吓份 contract"}
+{"group":"mix","input":"first 幫我睇吓份 contract","accept":"First, 幫我睇吓份 contract","reject":"首先 幫我睇吓份 contract"}
+{"group":"mix","input":"next 幫我睇吓份 contract","accept":"Next, 幫我睇吓份 contract","reject":"跟住 幫我睇吓份 contract"}
+{"group":"mix","input":"later 幫我睇吓份 contract","accept":"Later, 幫我睇吓份 contract","reject":"遲啲 幫我睇吓份 contract"}
+{"group":"mix","input":"finally 幫我睇吓份 contract","accept":"Finally, 幫我睇吓份 contract","reject":"最後 幫我睇吓份 contract"}
+{"group":"mix","input":"tonight 幫我睇吓份 contract","accept":"Tonight, 幫我睇吓份 contract","reject":"今晚 幫我睇吓份 contract"}
+{"group":"en","input":"please send the ticket","accept":"Please send the ticket","reject":"請傳送這個門票"}
+{"group":"en","input":"please check the ticket","accept":"Please check the ticket","reject":"請檢查 the ticket"}
+{"group":"en","input":"open the ticket","accept":"Open the ticket","reject":"打開這個門票"}
+{"group":"en","input":"can you find the ticket","accept":"Can you find the ticket?","reject":"你能找到 the ticket"}
+{"group":"en","input":"where is the ticket","accept":"Where is the ticket?","reject":"在哪裡可以找到這個門票"}
+{"group":"en","input":"let me see the ticket","accept":"Let me see the ticket","reject":"讓我看看 the ticket"}
+{"group":"en","input":"please review the ticket","accept":"Please review the ticket","reject":"請審閱這個門票"}
+{"group":"en","input":"could you forward the ticket","accept":"Could you forward the ticket?","reject":"你可否轉寄 the ticket"}
+{"group":"en","input":"do not delete the ticket","accept":"Do not delete the ticket","reject":"不要刪除這個門票"}
+{"group":"en","input":"keep the ticket","accept":"Keep the ticket","reject":"保留 the ticket"}
+{"group":"en","input":"save the ticket","accept":"Save the ticket","reject":"儲存這個門票"}
+{"group":"en","input":"print the ticket","accept":"Print the ticket","reject":"列印 the ticket"}
+{"group":"en","input":"show me the ticket","accept":"Show me the ticket","reject":"給我看這個門票"}
+{"group":"en","input":"look at the ticket","accept":"Look at the ticket","reject":"看看 the ticket"}
+{"group":"en","input":"tell me about the ticket","accept":"Tell me about the ticket","reject":"介紹一下這個門票"}
+{"group":"en","input":"can we share the ticket","accept":"Can we share the ticket?","reject":"可以分享 the ticket"}
+{"group":"en","input":"please copy the ticket","accept":"Please copy the ticket","reject":"請複製這個門票"}
+{"group":"en","input":"we need the ticket","accept":"We need the ticket","reject":"我們需要 the ticket"}
+{"group":"en","input":"I have the ticket","accept":"I have the ticket","reject":"我有這個門票"}
+{"group":"en","input":"please update the ticket","accept":"Please update the ticket","reject":"請更新 the ticket"}
+{"group":"mix","input":"唔該 check the ticket 先","accept":"唔該，check the ticket 先","reject":"Please check the ticket 先"}
+{"group":"mix","input":"我哋 check the ticket 先","accept":"我哋 check the ticket 先","reject":"We check the ticket 先"}
+{"group":"mix","input":"你哋 check the ticket 先","accept":"你哋 check the ticket 先","reject":"You check the ticket 先"}
+{"group":"mix","input":"佢哋 check the ticket 先","accept":"佢哋 check the ticket 先","reject":"They check the ticket 先"}
+{"group":"mix","input":"好呀 check the ticket 先","accept":"好呀，check the ticket 先","reject":"Sure check the ticket 先"}
+{"group":"mix","input":"不如 check the ticket 先","accept":"不如 check the ticket 先","reject":"Let us check the ticket 先"}
+{"group":"mix","input":"記得 check the ticket 先","accept":"記得 check the ticket 先","reject":"Remember to check the ticket 先"}
+{"group":"mix","input":"麻煩你 check the ticket 先","accept":"麻煩你，check the ticket 先","reject":"Please check the ticket 先"}
+{"group":"mix","input":"我會 check the ticket 先","accept":"我會 check the ticket 先","reject":"I will check the ticket 先"}
+{"group":"mix","input":"佢會 check the ticket 先","accept":"佢會 check the ticket 先","reject":"He will check the ticket 先"}
+{"group":"mix","input":"please 幫我睇吓份 ticket","accept":"Please, 幫我睇吓份 ticket","reject":"麻煩你 幫我睇吓份 ticket"}
+{"group":"mix","input":"now 幫我睇吓份 ticket","accept":"Now, 幫我睇吓份 ticket","reject":"而家 幫我睇吓份 ticket"}
+{"group":"mix","input":"today 幫我睇吓份 ticket","accept":"Today, 幫我睇吓份 ticket","reject":"今日 幫我睇吓份 ticket"}
+{"group":"mix","input":"tomorrow 幫我睇吓份 ticket","accept":"Tomorrow, 幫我睇吓份 ticket","reject":"聽日 幫我睇吓份 ticket"}
+{"group":"mix","input":"okay 幫我睇吓份 ticket","accept":"Okay, 幫我睇吓份 ticket","reject":"好 幫我睇吓份 ticket"}
+{"group":"mix","input":"first 幫我睇吓份 ticket","accept":"First, 幫我睇吓份 ticket","reject":"首先 幫我睇吓份 ticket"}
+{"group":"mix","input":"next 幫我睇吓份 ticket","accept":"Next, 幫我睇吓份 ticket","reject":"跟住 幫我睇吓份 ticket"}
+{"group":"mix","input":"later 幫我睇吓份 ticket","accept":"Later, 幫我睇吓份 ticket","reject":"遲啲 幫我睇吓份 ticket"}
+{"group":"mix","input":"finally 幫我睇吓份 ticket","accept":"Finally, 幫我睇吓份 ticket","reject":"最後 幫我睇吓份 ticket"}
+{"group":"mix","input":"tonight 幫我睇吓份 ticket","accept":"Tonight, 幫我睇吓份 ticket","reject":"今晚 幫我睇吓份 ticket"}
+{"group":"en","input":"please send the presentation","accept":"Please send the presentation","reject":"請傳送這個簡報"}
+{"group":"en","input":"please check the presentation","accept":"Please check the presentation","reject":"請檢查 the presentation"}
+{"group":"en","input":"open the presentation","accept":"Open the presentation","reject":"打開這個簡報"}
+{"group":"en","input":"can you find the presentation","accept":"Can you find the presentation?","reject":"你能找到 the presentation"}
+{"group":"en","input":"where is the presentation","accept":"Where is the presentation?","reject":"在哪裡可以找到這個簡報"}
+{"group":"en","input":"let me see the presentation","accept":"Let me see the presentation","reject":"讓我看看 the presentation"}
+{"group":"en","input":"please review the presentation","accept":"Please review the presentation","reject":"請審閱這個簡報"}
+{"group":"en","input":"could you forward the presentation","accept":"Could you forward the presentation?","reject":"你可否轉寄 the presentation"}
+{"group":"en","input":"do not delete the presentation","accept":"Do not delete the presentation","reject":"不要刪除這個簡報"}
+{"group":"en","input":"keep the presentation","accept":"Keep the presentation","reject":"保留 the presentation"}
+{"group":"en","input":"save the presentation","accept":"Save the presentation","reject":"儲存這個簡報"}
+{"group":"en","input":"print the presentation","accept":"Print the presentation","reject":"列印 the presentation"}
+{"group":"en","input":"show me the presentation","accept":"Show me the presentation","reject":"給我看這個簡報"}
+{"group":"en","input":"look at the presentation","accept":"Look at the presentation","reject":"看看 the presentation"}
+{"group":"en","input":"tell me about the presentation","accept":"Tell me about the presentation","reject":"介紹一下這個簡報"}
+{"group":"en","input":"can we share the presentation","accept":"Can we share the presentation?","reject":"可以分享 the presentation"}
+{"group":"en","input":"please copy the presentation","accept":"Please copy the presentation","reject":"請複製這個簡報"}
+{"group":"en","input":"we need the presentation","accept":"We need the presentation","reject":"我們需要 the presentation"}
+{"group":"en","input":"I have the presentation","accept":"I have the presentation","reject":"我有這個簡報"}
+{"group":"en","input":"please update the presentation","accept":"Please update the presentation","reject":"請更新 the presentation"}
+{"group":"mix","input":"唔該 check the presentation 先","accept":"唔該，check the presentation 先","reject":"Please check the presentation 先"}
+{"group":"mix","input":"我哋 check the presentation 先","accept":"我哋 check the presentation 先","reject":"We check the presentation 先"}
+{"group":"mix","input":"你哋 check the presentation 先","accept":"你哋 check the presentation 先","reject":"You check the presentation 先"}
+{"group":"mix","input":"佢哋 check the presentation 先","accept":"佢哋 check the presentation 先","reject":"They check the presentation 先"}
+{"group":"mix","input":"好呀 check the presentation 先","accept":"好呀，check the presentation 先","reject":"Sure check the presentation 先"}
+{"group":"mix","input":"不如 check the presentation 先","accept":"不如 check the presentation 先","reject":"Let us check the presentation 先"}
+{"group":"mix","input":"記得 check the presentation 先","accept":"記得 check the presentation 先","reject":"Remember to check the presentation 先"}
+{"group":"mix","input":"麻煩你 check the presentation 先","accept":"麻煩你，check the presentation 先","reject":"Please check the presentation 先"}
+{"group":"mix","input":"我會 check the presentation 先","accept":"我會 check the presentation 先","reject":"I will check the presentation 先"}
+{"group":"mix","input":"佢會 check the presentation 先","accept":"佢會 check the presentation 先","reject":"He will check the presentation 先"}
+{"group":"mix","input":"please 幫我睇吓份 presentation","accept":"Please, 幫我睇吓份 presentation","reject":"麻煩你 幫我睇吓份 presentation"}
+{"group":"mix","input":"now 幫我睇吓份 presentation","accept":"Now, 幫我睇吓份 presentation","reject":"而家 幫我睇吓份 presentation"}
+{"group":"mix","input":"today 幫我睇吓份 presentation","accept":"Today, 幫我睇吓份 presentation","reject":"今日 幫我睇吓份 presentation"}
+{"group":"mix","input":"tomorrow 幫我睇吓份 presentation","accept":"Tomorrow, 幫我睇吓份 presentation","reject":"聽日 幫我睇吓份 presentation"}
+{"group":"mix","input":"okay 幫我睇吓份 presentation","accept":"Okay, 幫我睇吓份 presentation","reject":"好 幫我睇吓份 presentation"}
+{"group":"mix","input":"first 幫我睇吓份 presentation","accept":"First, 幫我睇吓份 presentation","reject":"首先 幫我睇吓份 presentation"}
+{"group":"mix","input":"next 幫我睇吓份 presentation","accept":"Next, 幫我睇吓份 presentation","reject":"跟住 幫我睇吓份 presentation"}
+{"group":"mix","input":"later 幫我睇吓份 presentation","accept":"Later, 幫我睇吓份 presentation","reject":"遲啲 幫我睇吓份 presentation"}
+{"group":"mix","input":"finally 幫我睇吓份 presentation","accept":"Finally, 幫我睇吓份 presentation","reject":"最後 幫我睇吓份 presentation"}
+{"group":"mix","input":"tonight 幫我睇吓份 presentation","accept":"Tonight, 幫我睇吓份 presentation","reject":"今晚 幫我睇吓份 presentation"}
+{"group":"en","input":"please send the form","accept":"Please send the form","reject":"請傳送這個表格"}
+{"group":"en","input":"please check the form","accept":"Please check the form","reject":"請檢查 the form"}
+{"group":"en","input":"open the form","accept":"Open the form","reject":"打開這個表格"}
+{"group":"en","input":"can you find the form","accept":"Can you find the form?","reject":"你能找到 the form"}
+{"group":"en","input":"where is the form","accept":"Where is the form?","reject":"在哪裡可以找到這個表格"}
+{"group":"en","input":"let me see the form","accept":"Let me see the form","reject":"讓我看看 the form"}
+{"group":"en","input":"please review the form","accept":"Please review the form","reject":"請審閱這個表格"}
+{"group":"en","input":"could you forward the form","accept":"Could you forward the form?","reject":"你可否轉寄 the form"}
+{"group":"en","input":"do not delete the form","accept":"Do not delete the form","reject":"不要刪除這個表格"}
+{"group":"en","input":"keep the form","accept":"Keep the form","reject":"保留 the form"}
+{"group":"en","input":"save the form","accept":"Save the form","reject":"儲存這個表格"}
+{"group":"en","input":"print the form","accept":"Print the form","reject":"列印 the form"}
+{"group":"en","input":"show me the form","accept":"Show me the form","reject":"給我看這個表格"}
+{"group":"en","input":"look at the form","accept":"Look at the form","reject":"看看 the form"}
+{"group":"en","input":"tell me about the form","accept":"Tell me about the form","reject":"介紹一下這個表格"}
+{"group":"en","input":"can we share the form","accept":"Can we share the form?","reject":"可以分享 the form"}
+{"group":"en","input":"please copy the form","accept":"Please copy the form","reject":"請複製這個表格"}
+{"group":"en","input":"we need the form","accept":"We need the form","reject":"我們需要 the form"}
+{"group":"en","input":"I have the form","accept":"I have the form","reject":"我有這個表格"}
+{"group":"en","input":"please update the form","accept":"Please update the form","reject":"請更新 the form"}
+{"group":"mix","input":"唔該 check the form 先","accept":"唔該，check the form 先","reject":"Please check the form 先"}
+{"group":"mix","input":"我哋 check the form 先","accept":"我哋 check the form 先","reject":"We check the form 先"}
+{"group":"mix","input":"你哋 check the form 先","accept":"你哋 check the form 先","reject":"You check the form 先"}
+{"group":"mix","input":"佢哋 check the form 先","accept":"佢哋 check the form 先","reject":"They check the form 先"}
+{"group":"mix","input":"好呀 check the form 先","accept":"好呀，check the form 先","reject":"Sure check the form 先"}
+{"group":"mix","input":"不如 check the form 先","accept":"不如 check the form 先","reject":"Let us check the form 先"}
+{"group":"mix","input":"記得 check the form 先","accept":"記得 check the form 先","reject":"Remember to check the form 先"}
+{"group":"mix","input":"麻煩你 check the form 先","accept":"麻煩你，check the form 先","reject":"Please check the form 先"}
+{"group":"mix","input":"我會 check the form 先","accept":"我會 check the form 先","reject":"I will check the form 先"}
+{"group":"mix","input":"佢會 check the form 先","accept":"佢會 check the form 先","reject":"He will check the form 先"}
+{"group":"mix","input":"please 幫我睇吓份 form","accept":"Please, 幫我睇吓份 form","reject":"麻煩你 幫我睇吓份 form"}
+{"group":"mix","input":"now 幫我睇吓份 form","accept":"Now, 幫我睇吓份 form","reject":"而家 幫我睇吓份 form"}
+{"group":"mix","input":"today 幫我睇吓份 form","accept":"Today, 幫我睇吓份 form","reject":"今日 幫我睇吓份 form"}
+{"group":"mix","input":"tomorrow 幫我睇吓份 form","accept":"Tomorrow, 幫我睇吓份 form","reject":"聽日 幫我睇吓份 form"}
+{"group":"mix","input":"okay 幫我睇吓份 form","accept":"Okay, 幫我睇吓份 form","reject":"好 幫我睇吓份 form"}
+{"group":"mix","input":"first 幫我睇吓份 form","accept":"First, 幫我睇吓份 form","reject":"首先 幫我睇吓份 form"}
+{"group":"mix","input":"next 幫我睇吓份 form","accept":"Next, 幫我睇吓份 form","reject":"跟住 幫我睇吓份 form"}
+{"group":"mix","input":"later 幫我睇吓份 form","accept":"Later, 幫我睇吓份 form","reject":"遲啲 幫我睇吓份 form"}
+{"group":"mix","input":"finally 幫我睇吓份 form","accept":"Finally, 幫我睇吓份 form","reject":"最後 幫我睇吓份 form"}
+{"group":"mix","input":"tonight 幫我睇吓份 form","accept":"Tonight, 幫我睇吓份 form","reject":"今晚 幫我睇吓份 form"}
+{"group":"en","input":"please send the attachment","accept":"Please send the attachment","reject":"請傳送這個附件"}
+{"group":"en","input":"please check the attachment","accept":"Please check the attachment","reject":"請檢查 the attachment"}
+{"group":"en","input":"open the attachment","accept":"Open the attachment","reject":"打開這個附件"}
+{"group":"en","input":"can you find the attachment","accept":"Can you find the attachment?","reject":"你能找到 the attachment"}
+{"group":"en","input":"where is the attachment","accept":"Where is the attachment?","reject":"在哪裡可以找到這個附件"}
+{"group":"en","input":"let me see the attachment","accept":"Let me see the attachment","reject":"讓我看看 the attachment"}
+{"group":"en","input":"please review the attachment","accept":"Please review the attachment","reject":"請審閱這個附件"}
+{"group":"en","input":"could you forward the attachment","accept":"Could you forward the attachment?","reject":"你可否轉寄 the attachment"}
+{"group":"en","input":"do not delete the attachment","accept":"Do not delete the attachment","reject":"不要刪除這個附件"}
+{"group":"en","input":"keep the attachment","accept":"Keep the attachment","reject":"保留 the attachment"}
+{"group":"en","input":"save the attachment","accept":"Save the attachment","reject":"儲存這個附件"}
+{"group":"en","input":"print the attachment","accept":"Print the attachment","reject":"列印 the attachment"}
+{"group":"en","input":"show me the attachment","accept":"Show me the attachment","reject":"給我看這個附件"}
+{"group":"en","input":"look at the attachment","accept":"Look at the attachment","reject":"看看 the attachment"}
+{"group":"en","input":"tell me about the attachment","accept":"Tell me about the attachment","reject":"介紹一下這個附件"}
+{"group":"en","input":"can we share the attachment","accept":"Can we share the attachment?","reject":"可以分享 the attachment"}
+{"group":"en","input":"please copy the attachment","accept":"Please copy the attachment","reject":"請複製這個附件"}
+{"group":"en","input":"we need the attachment","accept":"We need the attachment","reject":"我們需要 the attachment"}
+{"group":"en","input":"I have the attachment","accept":"I have the attachment","reject":"我有這個附件"}
+{"group":"en","input":"please update the attachment","accept":"Please update the attachment","reject":"請更新 the attachment"}
+{"group":"mix","input":"唔該 check the attachment 先","accept":"唔該，check the attachment 先","reject":"Please check the attachment 先"}
+{"group":"mix","input":"我哋 check the attachment 先","accept":"我哋 check the attachment 先","reject":"We check the attachment 先"}
+{"group":"mix","input":"你哋 check the attachment 先","accept":"你哋 check the attachment 先","reject":"You check the attachment 先"}
+{"group":"mix","input":"佢哋 check the attachment 先","accept":"佢哋 check the attachment 先","reject":"They check the attachment 先"}
+{"group":"mix","input":"好呀 check the attachment 先","accept":"好呀，check the attachment 先","reject":"Sure check the attachment 先"}
+{"group":"mix","input":"不如 check the attachment 先","accept":"不如 check the attachment 先","reject":"Let us check the attachment 先"}
+{"group":"mix","input":"記得 check the attachment 先","accept":"記得 check the attachment 先","reject":"Remember to check the attachment 先"}
+{"group":"mix","input":"麻煩你 check the attachment 先","accept":"麻煩你，check the attachment 先","reject":"Please check the attachment 先"}
+{"group":"mix","input":"我會 check the attachment 先","accept":"我會 check the attachment 先","reject":"I will check the attachment 先"}
+{"group":"mix","input":"佢會 check the attachment 先","accept":"佢會 check the attachment 先","reject":"He will check the attachment 先"}
+{"group":"mix","input":"please 幫我睇吓份 attachment","accept":"Please, 幫我睇吓份 attachment","reject":"麻煩你 幫我睇吓份 attachment"}
+{"group":"mix","input":"now 幫我睇吓份 attachment","accept":"Now, 幫我睇吓份 attachment","reject":"而家 幫我睇吓份 attachment"}
+{"group":"mix","input":"today 幫我睇吓份 attachment","accept":"Today, 幫我睇吓份 attachment","reject":"今日 幫我睇吓份 attachment"}
+{"group":"mix","input":"tomorrow 幫我睇吓份 attachment","accept":"Tomorrow, 幫我睇吓份 attachment","reject":"聽日 幫我睇吓份 attachment"}
+{"group":"mix","input":"okay 幫我睇吓份 attachment","accept":"Okay, 幫我睇吓份 attachment","reject":"好 幫我睇吓份 attachment"}
+{"group":"mix","input":"first 幫我睇吓份 attachment","accept":"First, 幫我睇吓份 attachment","reject":"首先 幫我睇吓份 attachment"}
+{"group":"mix","input":"next 幫我睇吓份 attachment","accept":"Next, 幫我睇吓份 attachment","reject":"跟住 幫我睇吓份 attachment"}
+{"group":"mix","input":"later 幫我睇吓份 attachment","accept":"Later, 幫我睇吓份 attachment","reject":"遲啲 幫我睇吓份 attachment"}
+{"group":"mix","input":"finally 幫我睇吓份 attachment","accept":"Finally, 幫我睇吓份 attachment","reject":"最後 幫我睇吓份 attachment"}
+{"group":"mix","input":"tonight 幫我睇吓份 attachment","accept":"Tonight, 幫我睇吓份 attachment","reject":"今晚 幫我睇吓份 attachment"}
+{"group":"en","input":"please send the receipt","accept":"Please send the receipt","reject":"請傳送這個收據"}
+{"group":"en","input":"please check the receipt","accept":"Please check the receipt","reject":"請檢查 the receipt"}
+{"group":"en","input":"open the receipt","accept":"Open the receipt","reject":"打開這個收據"}
+{"group":"en","input":"can you find the receipt","accept":"Can you find the receipt?","reject":"你能找到 the receipt"}
+{"group":"en","input":"where is the receipt","accept":"Where is the receipt?","reject":"在哪裡可以找到這個收據"}
+{"group":"en","input":"let me see the receipt","accept":"Let me see the receipt","reject":"讓我看看 the receipt"}
+{"group":"en","input":"please review the receipt","accept":"Please review the receipt","reject":"請審閱這個收據"}
+{"group":"en","input":"could you forward the receipt","accept":"Could you forward the receipt?","reject":"你可否轉寄 the receipt"}
+{"group":"en","input":"do not delete the receipt","accept":"Do not delete the receipt","reject":"不要刪除這個收據"}
+{"group":"en","input":"keep the receipt","accept":"Keep the receipt","reject":"保留 the receipt"}
+{"group":"en","input":"save the receipt","accept":"Save the receipt","reject":"儲存這個收據"}
+{"group":"en","input":"print the receipt","accept":"Print the receipt","reject":"列印 the receipt"}
+{"group":"en","input":"show me the receipt","accept":"Show me the receipt","reject":"給我看這個收據"}
+{"group":"en","input":"look at the receipt","accept":"Look at the receipt","reject":"看看 the receipt"}
+{"group":"en","input":"tell me about the receipt","accept":"Tell me about the receipt","reject":"介紹一下這個收據"}
+{"group":"en","input":"can we share the receipt","accept":"Can we share the receipt?","reject":"可以分享 the receipt"}
+{"group":"en","input":"please copy the receipt","accept":"Please copy the receipt","reject":"請複製這個收據"}
+{"group":"en","input":"we need the receipt","accept":"We need the receipt","reject":"我們需要 the receipt"}
+{"group":"en","input":"I have the receipt","accept":"I have the receipt","reject":"我有這個收據"}
+{"group":"en","input":"please update the receipt","accept":"Please update the receipt","reject":"請更新 the receipt"}
+{"group":"mix","input":"唔該 check the receipt 先","accept":"唔該，check the receipt 先","reject":"Please check the receipt 先"}
+{"group":"mix","input":"我哋 check the receipt 先","accept":"我哋 check the receipt 先","reject":"We check the receipt 先"}
+{"group":"mix","input":"你哋 check the receipt 先","accept":"你哋 check the receipt 先","reject":"You check the receipt 先"}
+{"group":"mix","input":"佢哋 check the receipt 先","accept":"佢哋 check the receipt 先","reject":"They check the receipt 先"}
+{"group":"mix","input":"好呀 check the receipt 先","accept":"好呀，check the receipt 先","reject":"Sure check the receipt 先"}
+{"group":"mix","input":"不如 check the receipt 先","accept":"不如 check the receipt 先","reject":"Let us check the receipt 先"}
+{"group":"mix","input":"記得 check the receipt 先","accept":"記得 check the receipt 先","reject":"Remember to check the receipt 先"}
+{"group":"mix","input":"麻煩你 check the receipt 先","accept":"麻煩你，check the receipt 先","reject":"Please check the receipt 先"}
+{"group":"mix","input":"我會 check the receipt 先","accept":"我會 check the receipt 先","reject":"I will check the receipt 先"}
+{"group":"mix","input":"佢會 check the receipt 先","accept":"佢會 check the receipt 先","reject":"He will check the receipt 先"}
+{"group":"mix","input":"please 幫我睇吓份 receipt","accept":"Please, 幫我睇吓份 receipt","reject":"麻煩你 幫我睇吓份 receipt"}
+{"group":"mix","input":"now 幫我睇吓份 receipt","accept":"Now, 幫我睇吓份 receipt","reject":"而家 幫我睇吓份 receipt"}
+{"group":"mix","input":"today 幫我睇吓份 receipt","accept":"Today, 幫我睇吓份 receipt","reject":"今日 幫我睇吓份 receipt"}
+{"group":"mix","input":"tomorrow 幫我睇吓份 receipt","accept":"Tomorrow, 幫我睇吓份 receipt","reject":"聽日 幫我睇吓份 receipt"}
+{"group":"mix","input":"okay 幫我睇吓份 receipt","accept":"Okay, 幫我睇吓份 receipt","reject":"好 幫我睇吓份 receipt"}
+{"group":"mix","input":"first 幫我睇吓份 receipt","accept":"First, 幫我睇吓份 receipt","reject":"首先 幫我睇吓份 receipt"}
+{"group":"mix","input":"next 幫我睇吓份 receipt","accept":"Next, 幫我睇吓份 receipt","reject":"跟住 幫我睇吓份 receipt"}
+{"group":"mix","input":"later 幫我睇吓份 receipt","accept":"Later, 幫我睇吓份 receipt","reject":"遲啲 幫我睇吓份 receipt"}
+{"group":"mix","input":"finally 幫我睇吓份 receipt","accept":"Finally, 幫我睇吓份 receipt","reject":"最後 幫我睇吓份 receipt"}
+{"group":"mix","input":"tonight 幫我睇吓份 receipt","accept":"Tonight, 幫我睇吓份 receipt","reject":"今晚 幫我睇吓份 receipt"}
+{"group":"en","input":"please send the poster","accept":"Please send the poster","reject":"請傳送這個海報"}
+{"group":"en","input":"please check the poster","accept":"Please check the poster","reject":"請檢查 the poster"}
+{"group":"en","input":"open the poster","accept":"Open the poster","reject":"打開這個海報"}
+{"group":"en","input":"can you find the poster","accept":"Can you find the poster?","reject":"你能找到 the poster"}
+{"group":"en","input":"where is the poster","accept":"Where is the poster?","reject":"在哪裡可以找到這個海報"}
+{"group":"en","input":"let me see the poster","accept":"Let me see the poster","reject":"讓我看看 the poster"}
+{"group":"en","input":"please review the poster","accept":"Please review the poster","reject":"請審閱這個海報"}
+{"group":"en","input":"could you forward the poster","accept":"Could you forward the poster?","reject":"你可否轉寄 the poster"}
+{"group":"en","input":"do not delete the poster","accept":"Do not delete the poster","reject":"不要刪除這個海報"}
+{"group":"en","input":"keep the poster","accept":"Keep the poster","reject":"保留 the poster"}
+{"group":"en","input":"save the poster","accept":"Save the poster","reject":"儲存這個海報"}
+{"group":"en","input":"print the poster","accept":"Print the poster","reject":"列印 the poster"}
+{"group":"en","input":"show me the poster","accept":"Show me the poster","reject":"給我看這個海報"}
+{"group":"en","input":"look at the poster","accept":"Look at the poster","reject":"看看 the poster"}
+{"group":"en","input":"tell me about the poster","accept":"Tell me about the poster","reject":"介紹一下這個海報"}
+{"group":"en","input":"can we share the poster","accept":"Can we share the poster?","reject":"可以分享 the poster"}
+{"group":"en","input":"please copy the poster","accept":"Please copy the poster","reject":"請複製這個海報"}
+{"group":"en","input":"we need the poster","accept":"We need the poster","reject":"我們需要 the poster"}
+{"group":"en","input":"I have the poster","accept":"I have the poster","reject":"我有這個海報"}
+{"group":"en","input":"please update the poster","accept":"Please update the poster","reject":"請更新 the poster"}
+{"group":"mix","input":"唔該 check the poster 先","accept":"唔該，check the poster 先","reject":"Please check the poster 先"}
+{"group":"mix","input":"我哋 check the poster 先","accept":"我哋 check the poster 先","reject":"We check the poster 先"}
+{"group":"mix","input":"你哋 check the poster 先","accept":"你哋 check the poster 先","reject":"You check the poster 先"}
+{"group":"mix","input":"佢哋 check the poster 先","accept":"佢哋 check the poster 先","reject":"They check the poster 先"}
+{"group":"mix","input":"好呀 check the poster 先","accept":"好呀，check the poster 先","reject":"Sure check the poster 先"}
+{"group":"mix","input":"不如 check the poster 先","accept":"不如 check the poster 先","reject":"Let us check the poster 先"}
+{"group":"mix","input":"記得 check the poster 先","accept":"記得 check the poster 先","reject":"Remember to check the poster 先"}
+{"group":"mix","input":"麻煩你 check the poster 先","accept":"麻煩你，check the poster 先","reject":"Please check the poster 先"}
+{"group":"mix","input":"我會 check the poster 先","accept":"我會 check the poster 先","reject":"I will check the poster 先"}
+{"group":"mix","input":"佢會 check the poster 先","accept":"佢會 check the poster 先","reject":"He will check the poster 先"}
+{"group":"mix","input":"please 幫我睇吓份 poster","accept":"Please, 幫我睇吓份 poster","reject":"麻煩你 幫我睇吓份 poster"}
+{"group":"mix","input":"now 幫我睇吓份 poster","accept":"Now, 幫我睇吓份 poster","reject":"而家 幫我睇吓份 poster"}
+{"group":"mix","input":"today 幫我睇吓份 poster","accept":"Today, 幫我睇吓份 poster","reject":"今日 幫我睇吓份 poster"}
+{"group":"mix","input":"tomorrow 幫我睇吓份 poster","accept":"Tomorrow, 幫我睇吓份 poster","reject":"聽日 幫我睇吓份 poster"}
+{"group":"mix","input":"okay 幫我睇吓份 poster","accept":"Okay, 幫我睇吓份 poster","reject":"好 幫我睇吓份 poster"}
+{"group":"mix","input":"first 幫我睇吓份 poster","accept":"First, 幫我睇吓份 poster","reject":"首先 幫我睇吓份 poster"}
+{"group":"mix","input":"next 幫我睇吓份 poster","accept":"Next, 幫我睇吓份 poster","reject":"跟住 幫我睇吓份 poster"}
+{"group":"mix","input":"later 幫我睇吓份 poster","accept":"Later, 幫我睇吓份 poster","reject":"遲啲 幫我睇吓份 poster"}
+{"group":"mix","input":"finally 幫我睇吓份 poster","accept":"Finally, 幫我睇吓份 poster","reject":"最後 幫我睇吓份 poster"}
+{"group":"mix","input":"tonight 幫我睇吓份 poster","accept":"Tonight, 幫我睇吓份 poster","reject":"今晚 幫我睇吓份 poster"}
+{"group":"en","input":"please send the schedule","accept":"Please send the schedule","reject":"請傳送這個日程表"}
+{"group":"en","input":"please check the schedule","accept":"Please check the schedule","reject":"請檢查 the schedule"}
+{"group":"en","input":"open the schedule","accept":"Open the schedule","reject":"打開這個日程表"}
+{"group":"en","input":"can you find the schedule","accept":"Can you find the schedule?","reject":"你能找到 the schedule"}
+{"group":"en","input":"where is the schedule","accept":"Where is the schedule?","reject":"在哪裡可以找到這個日程表"}
+{"group":"en","input":"let me see the schedule","accept":"Let me see the schedule","reject":"讓我看看 the schedule"}
+{"group":"en","input":"please review the schedule","accept":"Please review the schedule","reject":"請審閱這個日程表"}
+{"group":"en","input":"could you forward the schedule","accept":"Could you forward the schedule?","reject":"你可否轉寄 the schedule"}
+{"group":"en","input":"do not delete the schedule","accept":"Do not delete the schedule","reject":"不要刪除這個日程表"}
+{"group":"en","input":"keep the schedule","accept":"Keep the schedule","reject":"保留 the schedule"}
+{"group":"en","input":"save the schedule","accept":"Save the schedule","reject":"儲存這個日程表"}
+{"group":"en","input":"print the schedule","accept":"Print the schedule","reject":"列印 the schedule"}
+{"group":"en","input":"show me the schedule","accept":"Show me the schedule","reject":"給我看這個日程表"}
+{"group":"en","input":"look at the schedule","accept":"Look at the schedule","reject":"看看 the schedule"}
+{"group":"en","input":"tell me about the schedule","accept":"Tell me about the schedule","reject":"介紹一下這個日程表"}
+{"group":"en","input":"can we share the schedule","accept":"Can we share the schedule?","reject":"可以分享 the schedule"}
+{"group":"en","input":"please copy the schedule","accept":"Please copy the schedule","reject":"請複製這個日程表"}
+{"group":"en","input":"we need the schedule","accept":"We need the schedule","reject":"我們需要 the schedule"}
+{"group":"en","input":"I have the schedule","accept":"I have the schedule","reject":"我有這個日程表"}
+{"group":"en","input":"please update the schedule","accept":"Please update the schedule","reject":"請更新 the schedule"}
+{"group":"mix","input":"唔該 check the schedule 先","accept":"唔該，check the schedule 先","reject":"Please check the schedule 先"}
+{"group":"mix","input":"我哋 check the schedule 先","accept":"我哋 check the schedule 先","reject":"We check the schedule 先"}
+{"group":"mix","input":"你哋 check the schedule 先","accept":"你哋 check the schedule 先","reject":"You check the schedule 先"}
+{"group":"mix","input":"佢哋 check the schedule 先","accept":"佢哋 check the schedule 先","reject":"They check the schedule 先"}
+{"group":"mix","input":"好呀 check the schedule 先","accept":"好呀，check the schedule 先","reject":"Sure check the schedule 先"}
+{"group":"mix","input":"不如 check the schedule 先","accept":"不如 check the schedule 先","reject":"Let us check the schedule 先"}
+{"group":"mix","input":"記得 check the schedule 先","accept":"記得 check the schedule 先","reject":"Remember to check the schedule 先"}
+{"group":"mix","input":"麻煩你 check the schedule 先","accept":"麻煩你，check the schedule 先","reject":"Please check the schedule 先"}
+{"group":"mix","input":"我會 check the schedule 先","accept":"我會 check the schedule 先","reject":"I will check the schedule 先"}
+{"group":"mix","input":"佢會 check the schedule 先","accept":"佢會 check the schedule 先","reject":"He will check the schedule 先"}
+{"group":"mix","input":"please 幫我睇吓份 schedule","accept":"Please, 幫我睇吓份 schedule","reject":"麻煩你 幫我睇吓份 schedule"}
+{"group":"mix","input":"now 幫我睇吓份 schedule","accept":"Now, 幫我睇吓份 schedule","reject":"而家 幫我睇吓份 schedule"}
+{"group":"mix","input":"today 幫我睇吓份 schedule","accept":"Today, 幫我睇吓份 schedule","reject":"今日 幫我睇吓份 schedule"}
+{"group":"mix","input":"tomorrow 幫我睇吓份 schedule","accept":"Tomorrow, 幫我睇吓份 schedule","reject":"聽日 幫我睇吓份 schedule"}
+{"group":"mix","input":"okay 幫我睇吓份 schedule","accept":"Okay, 幫我睇吓份 schedule","reject":"好 幫我睇吓份 schedule"}
+{"group":"mix","input":"first 幫我睇吓份 schedule","accept":"First, 幫我睇吓份 schedule","reject":"首先 幫我睇吓份 schedule"}
+{"group":"mix","input":"next 幫我睇吓份 schedule","accept":"Next, 幫我睇吓份 schedule","reject":"跟住 幫我睇吓份 schedule"}
+{"group":"mix","input":"later 幫我睇吓份 schedule","accept":"Later, 幫我睇吓份 schedule","reject":"遲啲 幫我睇吓份 schedule"}
+{"group":"mix","input":"finally 幫我睇吓份 schedule","accept":"Finally, 幫我睇吓份 schedule","reject":"最後 幫我睇吓份 schedule"}
+{"group":"mix","input":"tonight 幫我睇吓份 schedule","accept":"Tonight, 幫我睇吓份 schedule","reject":"今晚 幫我睇吓份 schedule"}
+{"group":"en","input":"please send the video","accept":"Please send the video","reject":"請傳送這個影片"}
+{"group":"en","input":"please check the video","accept":"Please check the video","reject":"請檢查 the video"}
+{"group":"en","input":"open the video","accept":"Open the video","reject":"打開這個影片"}
+{"group":"en","input":"can you find the video","accept":"Can you find the video?","reject":"你能找到 the video"}
+{"group":"en","input":"where is the video","accept":"Where is the video?","reject":"在哪裡可以找到這個影片"}
+{"group":"en","input":"let me see the video","accept":"Let me see the video","reject":"讓我看看 the video"}
+{"group":"en","input":"please review the video","accept":"Please review the video","reject":"請審閱這個影片"}
+{"group":"en","input":"could you forward the video","accept":"Could you forward the video?","reject":"你可否轉寄 the video"}
+{"group":"en","input":"do not delete the video","accept":"Do not delete the video","reject":"不要刪除這個影片"}
+{"group":"en","input":"keep the video","accept":"Keep the video","reject":"保留 the video"}
+{"group":"en","input":"save the video","accept":"Save the video","reject":"儲存這個影片"}
+{"group":"en","input":"print the video","accept":"Print the video","reject":"列印 the video"}
+{"group":"en","input":"show me the video","accept":"Show me the video","reject":"給我看這個影片"}
+{"group":"en","input":"look at the video","accept":"Look at the video","reject":"看看 the video"}
+{"group":"en","input":"tell me about the video","accept":"Tell me about the video","reject":"介紹一下這個影片"}
+{"group":"en","input":"can we share the video","accept":"Can we share the video?","reject":"可以分享 the video"}
+{"group":"en","input":"please copy the video","accept":"Please copy the video","reject":"請複製這個影片"}
+{"group":"en","input":"we need the video","accept":"We need the video","reject":"我們需要 the video"}
+{"group":"en","input":"I have the video","accept":"I have the video","reject":"我有這個影片"}
+{"group":"en","input":"please update the video","accept":"Please update the video","reject":"請更新 the video"}
+{"group":"mix","input":"唔該 check the video 先","accept":"唔該，check the video 先","reject":"Please check the video 先"}
+{"group":"mix","input":"我哋 check the video 先","accept":"我哋 check the video 先","reject":"We check the video 先"}
+{"group":"mix","input":"你哋 check the video 先","accept":"你哋 check the video 先","reject":"You check the video 先"}
+{"group":"mix","input":"佢哋 check the video 先","accept":"佢哋 check the video 先","reject":"They check the video 先"}
+{"group":"mix","input":"好呀 check the video 先","accept":"好呀，check the video 先","reject":"Sure check the video 先"}
+{"group":"mix","input":"不如 check the video 先","accept":"不如 check the video 先","reject":"Let us check the video 先"}
+{"group":"mix","input":"記得 check the video 先","accept":"記得 check the video 先","reject":"Remember to check the video 先"}
+{"group":"mix","input":"麻煩你 check the video 先","accept":"麻煩你，check the video 先","reject":"Please check the video 先"}
+{"group":"mix","input":"我會 check the video 先","accept":"我會 check the video 先","reject":"I will check the video 先"}
+{"group":"mix","input":"佢會 check the video 先","accept":"佢會 check the video 先","reject":"He will check the video 先"}
+{"group":"mix","input":"please 幫我睇吓份 video","accept":"Please, 幫我睇吓份 video","reject":"麻煩你 幫我睇吓份 video"}
+{"group":"mix","input":"now 幫我睇吓份 video","accept":"Now, 幫我睇吓份 video","reject":"而家 幫我睇吓份 video"}
+{"group":"mix","input":"today 幫我睇吓份 video","accept":"Today, 幫我睇吓份 video","reject":"今日 幫我睇吓份 video"}
+{"group":"mix","input":"tomorrow 幫我睇吓份 video","accept":"Tomorrow, 幫我睇吓份 video","reject":"聽日 幫我睇吓份 video"}
+{"group":"mix","input":"okay 幫我睇吓份 video","accept":"Okay, 幫我睇吓份 video","reject":"好 幫我睇吓份 video"}
+{"group":"mix","input":"first 幫我睇吓份 video","accept":"First, 幫我睇吓份 video","reject":"首先 幫我睇吓份 video"}
+{"group":"mix","input":"next 幫我睇吓份 video","accept":"Next, 幫我睇吓份 video","reject":"跟住 幫我睇吓份 video"}
+{"group":"mix","input":"later 幫我睇吓份 video","accept":"Later, 幫我睇吓份 video","reject":"遲啲 幫我睇吓份 video"}
+{"group":"mix","input":"finally 幫我睇吓份 video","accept":"Finally, 幫我睇吓份 video","reject":"最後 幫我睇吓份 video"}
+{"group":"mix","input":"tonight 幫我睇吓份 video","accept":"Tonight, 幫我睇吓份 video","reject":"今晚 幫我睇吓份 video"}
+{"group":"en","input":"please send the photo","accept":"Please send the photo","reject":"請傳送這個相片"}
+{"group":"en","input":"please check the photo","accept":"Please check the photo","reject":"請檢查 the photo"}
+{"group":"en","input":"open the photo","accept":"Open the photo","reject":"打開這個相片"}
+{"group":"en","input":"can you find the photo","accept":"Can you find the photo?","reject":"你能找到 the photo"}
+{"group":"en","input":"where is the photo","accept":"Where is the photo?","reject":"在哪裡可以找到這個相片"}
+{"group":"en","input":"let me see the photo","accept":"Let me see the photo","reject":"讓我看看 the photo"}
+{"group":"en","input":"please review the photo","accept":"Please review the photo","reject":"請審閱這個相片"}
+{"group":"en","input":"could you forward the photo","accept":"Could you forward the photo?","reject":"你可否轉寄 the photo"}
+{"group":"en","input":"do not delete the photo","accept":"Do not delete the photo","reject":"不要刪除這個相片"}
+{"group":"en","input":"keep the photo","accept":"Keep the photo","reject":"保留 the photo"}
+{"group":"en","input":"save the photo","accept":"Save the photo","reject":"儲存這個相片"}
+{"group":"en","input":"print the photo","accept":"Print the photo","reject":"列印 the photo"}
+{"group":"en","input":"show me the photo","accept":"Show me the photo","reject":"給我看這個相片"}
+{"group":"en","input":"look at the photo","accept":"Look at the photo","reject":"看看 the photo"}
+{"group":"en","input":"tell me about the photo","accept":"Tell me about the photo","reject":"介紹一下這個相片"}
+{"group":"en","input":"can we share the photo","accept":"Can we share the photo?","reject":"可以分享 the photo"}
+{"group":"en","input":"please copy the photo","accept":"Please copy the photo","reject":"請複製這個相片"}
+{"group":"en","input":"we need the photo","accept":"We need the photo","reject":"我們需要 the photo"}
+{"group":"en","input":"I have the photo","accept":"I have the photo","reject":"我有這個相片"}
+{"group":"en","input":"please update the photo","accept":"Please update the photo","reject":"請更新 the photo"}
+{"group":"mix","input":"唔該 check the photo 先","accept":"唔該，check the photo 先","reject":"Please check the photo 先"}
+{"group":"mix","input":"我哋 check the photo 先","accept":"我哋 check the photo 先","reject":"We check the photo 先"}
+{"group":"mix","input":"你哋 check the photo 先","accept":"你哋 check the photo 先","reject":"You check the photo 先"}
+{"group":"mix","input":"佢哋 check the photo 先","accept":"佢哋 check the photo 先","reject":"They check the photo 先"}
+{"group":"mix","input":"好呀 check the photo 先","accept":"好呀，check the photo 先","reject":"Sure check the photo 先"}
+{"group":"mix","input":"不如 check the photo 先","accept":"不如 check the photo 先","reject":"Let us check the photo 先"}
+{"group":"mix","input":"記得 check the photo 先","accept":"記得 check the photo 先","reject":"Remember to check the photo 先"}
+{"group":"mix","input":"麻煩你 check the photo 先","accept":"麻煩你，check the photo 先","reject":"Please check the photo 先"}
+{"group":"mix","input":"我會 check the photo 先","accept":"我會 check the photo 先","reject":"I will check the photo 先"}
+{"group":"mix","input":"佢會 check the photo 先","accept":"佢會 check the photo 先","reject":"He will check the photo 先"}
+{"group":"mix","input":"please 幫我睇吓份 photo","accept":"Please, 幫我睇吓份 photo","reject":"麻煩你 幫我睇吓份 photo"}
+{"group":"mix","input":"now 幫我睇吓份 photo","accept":"Now, 幫我睇吓份 photo","reject":"而家 幫我睇吓份 photo"}
+{"group":"mix","input":"today 幫我睇吓份 photo","accept":"Today, 幫我睇吓份 photo","reject":"今日 幫我睇吓份 photo"}
+{"group":"mix","input":"tomorrow 幫我睇吓份 photo","accept":"Tomorrow, 幫我睇吓份 photo","reject":"聽日 幫我睇吓份 photo"}
+{"group":"mix","input":"okay 幫我睇吓份 photo","accept":"Okay, 幫我睇吓份 photo","reject":"好 幫我睇吓份 photo"}
+{"group":"mix","input":"first 幫我睇吓份 photo","accept":"First, 幫我睇吓份 photo","reject":"首先 幫我睇吓份 photo"}
+{"group":"mix","input":"next 幫我睇吓份 photo","accept":"Next, 幫我睇吓份 photo","reject":"跟住 幫我睇吓份 photo"}
+{"group":"mix","input":"later 幫我睇吓份 photo","accept":"Later, 幫我睇吓份 photo","reject":"遲啲 幫我睇吓份 photo"}
+{"group":"mix","input":"finally 幫我睇吓份 photo","accept":"Finally, 幫我睇吓份 photo","reject":"最後 幫我睇吓份 photo"}
+{"group":"mix","input":"tonight 幫我睇吓份 photo","accept":"Tonight, 幫我睇吓份 photo","reject":"今晚 幫我睇吓份 photo"}
+{"group":"en","input":"please send the document","accept":"Please send the document","reject":"請傳送這個文件"}
+{"group":"en","input":"please check the document","accept":"Please check the document","reject":"請檢查 the document"}
+{"group":"en","input":"open the document","accept":"Open the document","reject":"打開這個文件"}
+{"group":"en","input":"can you find the document","accept":"Can you find the document?","reject":"你能找到 the document"}
+{"group":"en","input":"where is the document","accept":"Where is the document?","reject":"在哪裡可以找到這個文件"}
+{"group":"en","input":"let me see the document","accept":"Let me see the document","reject":"讓我看看 the document"}
+{"group":"en","input":"please review the document","accept":"Please review the document","reject":"請審閱這個文件"}
+{"group":"en","input":"could you forward the document","accept":"Could you forward the document?","reject":"你可否轉寄 the document"}
+{"group":"en","input":"do not delete the document","accept":"Do not delete the document","reject":"不要刪除這個文件"}
+{"group":"en","input":"keep the document","accept":"Keep the document","reject":"保留 the document"}
+{"group":"en","input":"save the document","accept":"Save the document","reject":"儲存這個文件"}
+{"group":"en","input":"print the document","accept":"Print the document","reject":"列印 the document"}
+{"group":"en","input":"show me the document","accept":"Show me the document","reject":"給我看這個文件"}
+{"group":"en","input":"look at the document","accept":"Look at the document","reject":"看看 the document"}
+{"group":"en","input":"tell me about the document","accept":"Tell me about the document","reject":"介紹一下這個文件"}
+{"group":"en","input":"can we share the document","accept":"Can we share the document?","reject":"可以分享 the document"}
+{"group":"en","input":"please copy the document","accept":"Please copy the document","reject":"請複製這個文件"}
+{"group":"en","input":"we need the document","accept":"We need the document","reject":"我們需要 the document"}
+{"group":"en","input":"I have the document","accept":"I have the document","reject":"我有這個文件"}
+{"group":"en","input":"please update the document","accept":"Please update the document","reject":"請更新 the document"}
+{"group":"mix","input":"唔該 check the document 先","accept":"唔該，check the document 先","reject":"Please check the document 先"}
+{"group":"mix","input":"我哋 check the document 先","accept":"我哋 check the document 先","reject":"We check the document 先"}
+{"group":"mix","input":"你哋 check the document 先","accept":"你哋 check the document 先","reject":"You check the document 先"}
+{"group":"mix","input":"佢哋 check the document 先","accept":"佢哋 check the document 先","reject":"They check the document 先"}
+{"group":"mix","input":"好呀 check the document 先","accept":"好呀，check the document 先","reject":"Sure check the document 先"}
+{"group":"mix","input":"不如 check the document 先","accept":"不如 check the document 先","reject":"Let us check the document 先"}
+{"group":"mix","input":"記得 check the document 先","accept":"記得 check the document 先","reject":"Remember to check the document 先"}
+{"group":"mix","input":"麻煩你 check the document 先","accept":"麻煩你，check the document 先","reject":"Please check the document 先"}
+{"group":"mix","input":"我會 check the document 先","accept":"我會 check the document 先","reject":"I will check the document 先"}
+{"group":"mix","input":"佢會 check the document 先","accept":"佢會 check the document 先","reject":"He will check the document 先"}
+{"group":"mix","input":"please 幫我睇吓份 document","accept":"Please, 幫我睇吓份 document","reject":"麻煩你 幫我睇吓份 document"}
+{"group":"mix","input":"now 幫我睇吓份 document","accept":"Now, 幫我睇吓份 document","reject":"而家 幫我睇吓份 document"}
+{"group":"mix","input":"today 幫我睇吓份 document","accept":"Today, 幫我睇吓份 document","reject":"今日 幫我睇吓份 document"}
+{"group":"mix","input":"tomorrow 幫我睇吓份 document","accept":"Tomorrow, 幫我睇吓份 document","reject":"聽日 幫我睇吓份 document"}
+{"group":"mix","input":"okay 幫我睇吓份 document","accept":"Okay, 幫我睇吓份 document","reject":"好 幫我睇吓份 document"}
+{"group":"mix","input":"first 幫我睇吓份 document","accept":"First, 幫我睇吓份 document","reject":"首先 幫我睇吓份 document"}
+{"group":"mix","input":"next 幫我睇吓份 document","accept":"Next, 幫我睇吓份 document","reject":"跟住 幫我睇吓份 document"}
+{"group":"mix","input":"later 幫我睇吓份 document","accept":"Later, 幫我睇吓份 document","reject":"遲啲 幫我睇吓份 document"}
+{"group":"mix","input":"finally 幫我睇吓份 document","accept":"Finally, 幫我睇吓份 document","reject":"最後 幫我睇吓份 document"}
+{"group":"mix","input":"tonight 幫我睇吓份 document","accept":"Tonight, 幫我睇吓份 document","reject":"今晚 幫我睇吓份 document"}
+{"group":"en","input":"please send the email","accept":"Please send the email","reject":"請傳送這個電郵"}
+{"group":"en","input":"please check the email","accept":"Please check the email","reject":"請檢查 the email"}
+{"group":"en","input":"open the email","accept":"Open the email","reject":"打開這個電郵"}
+{"group":"en","input":"can you find the email","accept":"Can you find the email?","reject":"你能找到 the email"}
+{"group":"en","input":"where is the email","accept":"Where is the email?","reject":"在哪裡可以找到這個電郵"}
+{"group":"en","input":"let me see the email","accept":"Let me see the email","reject":"讓我看看 the email"}
+{"group":"en","input":"please review the email","accept":"Please review the email","reject":"請審閱這個電郵"}
+{"group":"en","input":"could you forward the email","accept":"Could you forward the email?","reject":"你可否轉寄 the email"}
+{"group":"en","input":"do not delete the email","accept":"Do not delete the email","reject":"不要刪除這個電郵"}
+{"group":"en","input":"keep the email","accept":"Keep the email","reject":"保留 the email"}
+{"group":"en","input":"save the email","accept":"Save the email","reject":"儲存這個電郵"}
+{"group":"en","input":"print the email","accept":"Print the email","reject":"列印 the email"}
+{"group":"en","input":"show me the email","accept":"Show me the email","reject":"給我看這個電郵"}
+{"group":"en","input":"look at the email","accept":"Look at the email","reject":"看看 the email"}
+{"group":"en","input":"tell me about the email","accept":"Tell me about the email","reject":"介紹一下這個電郵"}
+{"group":"en","input":"can we share the email","accept":"Can we share the email?","reject":"可以分享 the email"}
+{"group":"en","input":"please copy the email","accept":"Please copy the email","reject":"請複製這個電郵"}
+{"group":"en","input":"we need the email","accept":"We need the email","reject":"我們需要 the email"}
+{"group":"en","input":"I have the email","accept":"I have the email","reject":"我有這個電郵"}
+{"group":"en","input":"please update the email","accept":"Please update the email","reject":"請更新 the email"}
+{"group":"mix","input":"唔該 check the email 先","accept":"唔該，check the email 先","reject":"Please check the email 先"}
+{"group":"mix","input":"我哋 check the email 先","accept":"我哋 check the email 先","reject":"We check the email 先"}
+{"group":"mix","input":"你哋 check the email 先","accept":"你哋 check the email 先","reject":"You check the email 先"}
+{"group":"mix","input":"佢哋 check the email 先","accept":"佢哋 check the email 先","reject":"They check the email 先"}
+{"group":"mix","input":"好呀 check the email 先","accept":"好呀，check the email 先","reject":"Sure check the email 先"}
+{"group":"mix","input":"不如 check the email 先","accept":"不如 check the email 先","reject":"Let us check the email 先"}
+{"group":"mix","input":"記得 check the email 先","accept":"記得 check the email 先","reject":"Remember to check the email 先"}
+{"group":"mix","input":"麻煩你 check the email 先","accept":"麻煩你，check the email 先","reject":"Please check the email 先"}
+{"group":"mix","input":"我會 check the email 先","accept":"我會 check the email 先","reject":"I will check the email 先"}
+{"group":"mix","input":"佢會 check the email 先","accept":"佢會 check the email 先","reject":"He will check the email 先"}
+{"group":"mix","input":"please 幫我睇吓份 email","accept":"Please, 幫我睇吓份 email","reject":"麻煩你 幫我睇吓份 email"}
+{"group":"mix","input":"now 幫我睇吓份 email","accept":"Now, 幫我睇吓份 email","reject":"而家 幫我睇吓份 email"}
+{"group":"mix","input":"today 幫我睇吓份 email","accept":"Today, 幫我睇吓份 email","reject":"今日 幫我睇吓份 email"}
+{"group":"mix","input":"tomorrow 幫我睇吓份 email","accept":"Tomorrow, 幫我睇吓份 email","reject":"聽日 幫我睇吓份 email"}
+{"group":"mix","input":"okay 幫我睇吓份 email","accept":"Okay, 幫我睇吓份 email","reject":"好 幫我睇吓份 email"}
+{"group":"mix","input":"first 幫我睇吓份 email","accept":"First, 幫我睇吓份 email","reject":"首先 幫我睇吓份 email"}
+{"group":"mix","input":"next 幫我睇吓份 email","accept":"Next, 幫我睇吓份 email","reject":"跟住 幫我睇吓份 email"}
+{"group":"mix","input":"later 幫我睇吓份 email","accept":"Later, 幫我睇吓份 email","reject":"遲啲 幫我睇吓份 email"}
+{"group":"mix","input":"finally 幫我睇吓份 email","accept":"Finally, 幫我睇吓份 email","reject":"最後 幫我睇吓份 email"}
+{"group":"mix","input":"tonight 幫我睇吓份 email","accept":"Tonight, 幫我睇吓份 email","reject":"今晚 幫我睇吓份 email"}
+{"group":"en","input":"please send the message","accept":"Please send the message","reject":"請傳送這個訊息"}
+{"group":"en","input":"please check the message","accept":"Please check the message","reject":"請檢查 the message"}
+{"group":"en","input":"open the message","accept":"Open the message","reject":"打開這個訊息"}
+{"group":"en","input":"can you find the message","accept":"Can you find the message?","reject":"你能找到 the message"}
+{"group":"en","input":"where is the message","accept":"Where is the message?","reject":"在哪裡可以找到這個訊息"}
+{"group":"en","input":"let me see the message","accept":"Let me see the message","reject":"讓我看看 the message"}
+{"group":"en","input":"please review the message","accept":"Please review the message","reject":"請審閱這個訊息"}
+{"group":"en","input":"could you forward the message","accept":"Could you forward the message?","reject":"你可否轉寄 the message"}
+{"group":"en","input":"do not delete the message","accept":"Do not delete the message","reject":"不要刪除這個訊息"}
+{"group":"en","input":"keep the message","accept":"Keep the message","reject":"保留 the message"}
+{"group":"en","input":"save the message","accept":"Save the message","reject":"儲存這個訊息"}
+{"group":"en","input":"print the message","accept":"Print the message","reject":"列印 the message"}
+{"group":"en","input":"show me the message","accept":"Show me the message","reject":"給我看這個訊息"}
+{"group":"en","input":"look at the message","accept":"Look at the message","reject":"看看 the message"}
+{"group":"en","input":"tell me about the message","accept":"Tell me about the message","reject":"介紹一下這個訊息"}
+{"group":"en","input":"can we share the message","accept":"Can we share the message?","reject":"可以分享 the message"}
+{"group":"en","input":"please copy the message","accept":"Please copy the message","reject":"請複製這個訊息"}
+{"group":"en","input":"we need the message","accept":"We need the message","reject":"我們需要 the message"}
+{"group":"en","input":"I have the message","accept":"I have the message","reject":"我有這個訊息"}
+{"group":"en","input":"please update the message","accept":"Please update the message","reject":"請更新 the message"}
+{"group":"mix","input":"唔該 check the message 先","accept":"唔該，check the message 先","reject":"Please check the message 先"}
+{"group":"mix","input":"我哋 check the message 先","accept":"我哋 check the message 先","reject":"We check the message 先"}
+{"group":"mix","input":"你哋 check the message 先","accept":"你哋 check the message 先","reject":"You check the message 先"}
+{"group":"mix","input":"佢哋 check the message 先","accept":"佢哋 check the message 先","reject":"They check the message 先"}
+{"group":"mix","input":"好呀 check the message 先","accept":"好呀，check the message 先","reject":"Sure check the message 先"}
+{"group":"mix","input":"不如 check the message 先","accept":"不如 check the message 先","reject":"Let us check the message 先"}
+{"group":"mix","input":"記得 check the message 先","accept":"記得 check the message 先","reject":"Remember to check the message 先"}
+{"group":"mix","input":"麻煩你 check the message 先","accept":"麻煩你，check the message 先","reject":"Please check the message 先"}
+{"group":"mix","input":"我會 check the message 先","accept":"我會 check the message 先","reject":"I will check the message 先"}
+{"group":"mix","input":"佢會 check the message 先","accept":"佢會 check the message 先","reject":"He will check the message 先"}
+{"group":"mix","input":"please 幫我睇吓份 message","accept":"Please, 幫我睇吓份 message","reject":"麻煩你 幫我睇吓份 message"}
+{"group":"mix","input":"now 幫我睇吓份 message","accept":"Now, 幫我睇吓份 message","reject":"而家 幫我睇吓份 message"}
+{"group":"mix","input":"today 幫我睇吓份 message","accept":"Today, 幫我睇吓份 message","reject":"今日 幫我睇吓份 message"}
+{"group":"mix","input":"tomorrow 幫我睇吓份 message","accept":"Tomorrow, 幫我睇吓份 message","reject":"聽日 幫我睇吓份 message"}
+{"group":"mix","input":"okay 幫我睇吓份 message","accept":"Okay, 幫我睇吓份 message","reject":"好 幫我睇吓份 message"}
+{"group":"mix","input":"first 幫我睇吓份 message","accept":"First, 幫我睇吓份 message","reject":"首先 幫我睇吓份 message"}
+{"group":"mix","input":"next 幫我睇吓份 message","accept":"Next, 幫我睇吓份 message","reject":"跟住 幫我睇吓份 message"}
+{"group":"mix","input":"later 幫我睇吓份 message","accept":"Later, 幫我睇吓份 message","reject":"遲啲 幫我睇吓份 message"}
+{"group":"mix","input":"finally 幫我睇吓份 message","accept":"Finally, 幫我睇吓份 message","reject":"最後 幫我睇吓份 message"}
+{"group":"mix","input":"tonight 幫我睇吓份 message","accept":"Tonight, 幫我睇吓份 message","reject":"今晚 幫我睇吓份 message"}
+{"group":"en","input":"please send the letter","accept":"Please send the letter","reject":"請傳送這個信件"}
+{"group":"en","input":"please check the letter","accept":"Please check the letter","reject":"請檢查 the letter"}
+{"group":"en","input":"open the letter","accept":"Open the letter","reject":"打開這個信件"}
+{"group":"en","input":"can you find the letter","accept":"Can you find the letter?","reject":"你能找到 the letter"}
+{"group":"en","input":"where is the letter","accept":"Where is the letter?","reject":"在哪裡可以找到這個信件"}
+{"group":"en","input":"let me see the letter","accept":"Let me see the letter","reject":"讓我看看 the letter"}
+{"group":"en","input":"please review the letter","accept":"Please review the letter","reject":"請審閱這個信件"}
+{"group":"en","input":"could you forward the letter","accept":"Could you forward the letter?","reject":"你可否轉寄 the letter"}
+{"group":"en","input":"do not delete the letter","accept":"Do not delete the letter","reject":"不要刪除這個信件"}
+{"group":"en","input":"keep the letter","accept":"Keep the letter","reject":"保留 the letter"}
+{"group":"en","input":"save the letter","accept":"Save the letter","reject":"儲存這個信件"}
+{"group":"en","input":"print the letter","accept":"Print the letter","reject":"列印 the letter"}
+{"group":"en","input":"show me the letter","accept":"Show me the letter","reject":"給我看這個信件"}
+{"group":"en","input":"look at the letter","accept":"Look at the letter","reject":"看看 the letter"}
+{"group":"en","input":"tell me about the letter","accept":"Tell me about the letter","reject":"介紹一下這個信件"}
+{"group":"en","input":"can we share the letter","accept":"Can we share the letter?","reject":"可以分享 the letter"}
+{"group":"en","input":"please copy the letter","accept":"Please copy the letter","reject":"請複製這個信件"}
+{"group":"en","input":"we need the letter","accept":"We need the letter","reject":"我們需要 the letter"}
+{"group":"en","input":"I have the letter","accept":"I have the letter","reject":"我有這個信件"}
+{"group":"en","input":"please update the letter","accept":"Please update the letter","reject":"請更新 the letter"}
+{"group":"mix","input":"唔該 check the letter 先","accept":"唔該，check the letter 先","reject":"Please check the letter 先"}
+{"group":"mix","input":"我哋 check the letter 先","accept":"我哋 check the letter 先","reject":"We check the letter 先"}
+{"group":"mix","input":"你哋 check the letter 先","accept":"你哋 check the letter 先","reject":"You check the letter 先"}
+{"group":"mix","input":"佢哋 check the letter 先","accept":"佢哋 check the letter 先","reject":"They check the letter 先"}
+{"group":"mix","input":"好呀 check the letter 先","accept":"好呀，check the letter 先","reject":"Sure check the letter 先"}
+{"group":"mix","input":"不如 check the letter 先","accept":"不如 check the letter 先","reject":"Let us check the letter 先"}
+{"group":"mix","input":"記得 check the letter 先","accept":"記得 check the letter 先","reject":"Remember to check the letter 先"}
+{"group":"mix","input":"麻煩你 check the letter 先","accept":"麻煩你，check the letter 先","reject":"Please check the letter 先"}
+{"group":"mix","input":"我會 check the letter 先","accept":"我會 check the letter 先","reject":"I will check the letter 先"}
+{"group":"mix","input":"佢會 check the letter 先","accept":"佢會 check the letter 先","reject":"He will check the letter 先"}
+{"group":"mix","input":"please 幫我睇吓份 letter","accept":"Please, 幫我睇吓份 letter","reject":"麻煩你 幫我睇吓份 letter"}
+{"group":"mix","input":"now 幫我睇吓份 letter","accept":"Now, 幫我睇吓份 letter","reject":"而家 幫我睇吓份 letter"}
+{"group":"mix","input":"today 幫我睇吓份 letter","accept":"Today, 幫我睇吓份 letter","reject":"今日 幫我睇吓份 letter"}
+{"group":"mix","input":"tomorrow 幫我睇吓份 letter","accept":"Tomorrow, 幫我睇吓份 letter","reject":"聽日 幫我睇吓份 letter"}
+{"group":"mix","input":"okay 幫我睇吓份 letter","accept":"Okay, 幫我睇吓份 letter","reject":"好 幫我睇吓份 letter"}
+{"group":"mix","input":"first 幫我睇吓份 letter","accept":"First, 幫我睇吓份 letter","reject":"首先 幫我睇吓份 letter"}
+{"group":"mix","input":"next 幫我睇吓份 letter","accept":"Next, 幫我睇吓份 letter","reject":"跟住 幫我睇吓份 letter"}
+{"group":"mix","input":"later 幫我睇吓份 letter","accept":"Later, 幫我睇吓份 letter","reject":"遲啲 幫我睇吓份 letter"}
+{"group":"mix","input":"finally 幫我睇吓份 letter","accept":"Finally, 幫我睇吓份 letter","reject":"最後 幫我睇吓份 letter"}
+{"group":"mix","input":"tonight 幫我睇吓份 letter","accept":"Tonight, 幫我睇吓份 letter","reject":"今晚 幫我睇吓份 letter"}

@@ -442,7 +442,7 @@ fn language_parts(
     let polish_notes =
         routed_language(config, store, transcript, detected_language).and_then(|profile| {
             profile
-                .writing_notes()
+                .dictation_notes(transcript)
                 .map(|text| llm::PolishLanguageNotes {
                     code: profile.code.clone(),
                     text: text.to_string(),
@@ -871,6 +871,19 @@ fn streaming_insert_strategy_for_config(
     }
 
     Some(strategy)
+}
+
+/// Once direct insertion has typed a prefix the final guard cannot take it back.
+/// Mixed-language setups and non-Latin scripts need a complete candidate
+/// before we can check that polish preserved every part of the dictation.
+fn needs_language_check_before_insert(config: &storage::AppConfig, transcript: &str) -> bool {
+    llm::scripts::has_non_latin(transcript)
+        || config.your_languages.as_ref().is_some_and(|codes| {
+            codes.len() > 1
+                || codes
+                    .iter()
+                    .any(|code| llm::scripts::conflicts_with_note(code, transcript))
+        })
 }
 
 fn streaming_insert_strategy_for_runtime(
@@ -2980,18 +2993,24 @@ impl PipelineHandle {
                 .lock()
                 .unwrap_or_else(|error| error.into_inner()) = Some(ai_preset.id.clone());
         }
-        let streaming_strategy =
-            (!remote_models && provider_plan.allow_streaming && !review_selection)
-                .then(|| streaming_insert_strategy_for_runtime(config, selected_text.as_deref()))
-                .flatten()
-                // Plan `copy-when-no-field`: never stream into something that is not a text field; the
-                // final
-                // result then goes through the Copy pill check instead.
-                .filter(|_| {
-                    crate::copy_pill::streaming_allowed(copy_pill.as_ref(), || {
-                        tokio::task::block_in_place(output::focus::check_focus)
-                    })
-                });
+        let plain_dictation = !translate_enabled
+            && voice_intent.kind == crate::voice_intent::VoiceIntentKind::DictateInsert
+            && (plain_replacement || !selected_text_has_content(selected_text.as_deref()));
+        let wait_for_guard = config.streaming_insert_enabled
+            && plain_dictation
+            && needs_language_check_before_insert(config, provider_text);
+        let can_stream = !remote_models && provider_plan.allow_streaming && !review_selection;
+        let streaming_strategy = (can_stream && !wait_for_guard)
+            .then(|| streaming_insert_strategy_for_runtime(config, selected_text.as_deref()))
+            .flatten()
+            // Plan `copy-when-no-field`: never stream into something that is not a text field; the
+            // final
+            // result then goes through the Copy pill check instead.
+            .filter(|_| {
+                crate::copy_pill::streaming_allowed(copy_pill.as_ref(), || {
+                    tokio::task::block_in_place(output::focus::check_focus)
+                })
+            });
         // Plan `copy-when-no-field`: the focused field's length before typing, to tell afterwards
         // whether the typed text landed (keystrokes into something that is not a field report
         // success).
@@ -3040,17 +3059,12 @@ impl PipelineHandle {
         )
         .unwrap_or_default();
         let library_store = crate::commands::language_presets::library_store(&self.app_handle).ok();
-        // Plain dictation: no translation, no selected text, no draft or question.
-        let plain_dictation = !translate_enabled
-            && voice_intent.kind == crate::voice_intent::VoiceIntentKind::DictateInsert
-            && (plain_replacement || !selected_text_has_content(selected_text.as_deref()));
         let language = language_parts(
             config,
             library_store.as_ref(),
             translate_enabled,
             &target_lang,
-            voice_intent.kind == crate::voice_intent::VoiceIntentKind::DictateInsert
-                && (plain_replacement || !selected_text_has_content(selected_text.as_deref())),
+            plain_dictation,
             provider_text,
             detected_language.as_deref(),
         );
@@ -3146,7 +3160,11 @@ impl PipelineHandle {
                     .is_some_and(|report| report.has_inserted_text());
                 let rejection = (plain_dictation && !streamed)
                     .then(|| {
-                        crate::llm::output_guard::rejection(provider_text, &response.polished_text)
+                        crate::llm::output_guard::dictation_rejection(
+                            provider_text,
+                            &response.polished_text,
+                            &config.polish_chinese_script,
+                        )
                     })
                     .flatten();
                 if let Some(reason) = rejection {
@@ -4445,6 +4463,29 @@ mod tests {
     }
 
     #[test]
+    fn direct_insertion_waits_for_non_latin_and_multilingual_dictation() {
+        let mut config = storage::AppConfig::default();
+        assert!(!needs_language_check_before_insert(
+            &config,
+            "check the draft"
+        ));
+        for text in ["check 份稿", "チェックして", "오늘 봐요", "Добрый день"]
+        {
+            assert!(needs_language_check_before_insert(&config, text));
+        }
+        config.your_languages = Some(vec!["en".into(), "ja".into()]);
+        assert!(needs_language_check_before_insert(
+            &config,
+            "check the draft"
+        ));
+        config.your_languages = Some(vec!["en".into(), "zh-Hant-HK".into()]);
+        assert!(needs_language_check_before_insert(
+            &config,
+            "check the draft"
+        ));
+    }
+
+    #[test]
     fn streaming_insert_strategy_uses_keyboard_for_auto_when_safe() {
         let mut config = storage::AppConfig {
             streaming_insert_enabled: true,
@@ -5597,6 +5638,27 @@ mod tests {
         let run = llm::builtin::warm_up_run();
         llm::builtin::stop_warm_up();
         assert_ne!(llm::builtin::warm_up_run(), run);
+    }
+
+    #[test]
+    fn an_english_transcript_tagged_yue_does_not_get_cantonese_polish_examples() {
+        let (mut config, store) = config_with_cantonese_preset();
+        let notes = |config: &storage::AppConfig, text: &str| {
+            language_parts(config, Some(&store), false, "en", true, text, Some("yue")).polish_notes
+        };
+        assert!(notes(&config, "Please call me tomorrow").is_none());
+        assert!(notes(&config, "OK").is_none());
+        assert!(notes(&config, "OK 聽日見").is_some());
+        assert!(notes(&config, "我今日好忙").is_some());
+        with_hint(&mut config, "zh-Hant-HK", "jyutping");
+        assert!(notes(&config, "jyutping").is_some());
+        config
+            .translation
+            .languages
+            .get_mut("zh-Hant-HK")
+            .unwrap()
+            .instructions = Some("Custom style".into());
+        assert_eq!(notes(&config, "OK").unwrap().text, "Custom style");
     }
 
     #[test]

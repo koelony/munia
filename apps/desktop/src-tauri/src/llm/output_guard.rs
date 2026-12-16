@@ -56,16 +56,139 @@ pub fn transcript_as_output(transcript: &str) -> String {
     }
 }
 
-/// True when `output` is not the transcript's language: CJK appeared or disappeared, or (for
-/// Latin-script text) fewer than `MIN_KEPT_WORDS` of the transcript's words are left.
+/// A script check alone cannot tell colloquial Cantonese from formal Chinese.
+/// Require evidence in *both* directions. A quoted written word already in the
+/// transcript, or a Cantonese word removed by a self-correction, is not enough.
+fn formalized_cantonese(spoken: &str, written: &str) -> bool {
+    const SUBSTITUTIONS: &[(&str, &[&str])] = &[
+        ("哋", &["們", "们"]),
+        ("佢", &["他", "她"]),
+        ("冇", &["沒有", "没有"]),
+        ("唔", &["不"]),
+        ("嘅", &["的"]),
+        ("喺", &["在"]),
+        ("係", &["是"]),
+        ("咗", &["了"]),
+        ("嚟", &["來", "来"]),
+        ("聽日", &["明天"]),
+        ("听日", &["明天"]),
+        ("嗰啲", &["那些"]),
+        ("呢啲", &["這些", "这些"]),
+        ("嗰陣", &["當時", "当时"]),
+        ("搵", &["找"]),
+        ("睇", &["看"]),
+        ("食飯", &["吃飯", "吃饭"]),
+        ("琴日", &["昨天"]),
+        ("而家", &["現在", "现在"]),
+        ("咁", &["那麼", "那么", "這麼", "这么"]),
+        ("頭先", &["剛才", "刚才"]),
+        ("邊個", &["誰", "谁"]),
+        ("嗰度", &["那裡", "那里"]),
+        ("畀", &["給", "给"]),
+        ("呢個", &["這個", "这个"]),
+        ("嗰個", &["那個", "那个"]),
+        ("點解", &["為什麼", "为什么"]),
+        ("點樣", &["怎麼", "怎么"]),
+        ("乜嘢", &["什麼", "什么"]),
+        ("邊度", &["哪裡", "哪里"]),
+    ];
+    SUBSTITUTIONS.iter().any(|(oral, formal)| {
+        spoken.matches(oral).count() > written.matches(oral).count()
+            && formal
+                .iter()
+                .any(|word| written.matches(word).count() > spoken.matches(word).count())
+    })
+}
+
+/// Latin words can touch other scripts on either side. Ignore fillers and
+/// spoken digits which may legitimately disappear during cleanup.
+fn latin_words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c| !super::scripts::latin(c)).filter(|word| {
+        word.chars().nth(1).is_some()
+            && !super::hesitations::is_latin_sound(word)
+            && !matches!(
+                *word,
+                "err"
+                    | "zero"
+                    | "one"
+                    | "two"
+                    | "three"
+                    | "four"
+                    | "five"
+                    | "six"
+                    | "seven"
+                    | "eight"
+                    | "nine"
+                    | "ten"
+                    | "point"
+            )
+    })
+}
+
+fn changed_mixed_language(spoken: &str, written: &str) -> bool {
+    use crate::stt::chinese_script::is_han;
+    if spoken.chars().any(is_han)
+        && !spoken.chars().any(|c| is_cjk(c) && !is_han(c))
+        // A wrong speech tag can also turn Mandarin into Cantonese.
+        // Keep the preset's dialect repairs for already colloquial text.
+        && (formalized_cantonese(spoken, written)
+            || (!spoken.chars().any(super::question_language::cantonese_marker)
+                && formalized_cantonese(written, spoken)))
+    {
+        return true;
+    }
+    let spoken = spoken.to_ascii_lowercase();
+    let written = written.to_ascii_lowercase();
+    let mut after = latin_words(&written);
+    let first = latin_words(&spoken).next();
+    let corrected = || {
+        ["唔係", "不對", "不对", "i mean"]
+            .iter()
+            .any(|cue| spoken.contains(cue) && !written.contains(cue))
+    };
+    match (first, after.next()) {
+        // A lone brand, abbreviation or unit can be an intentional spelling correction.
+        (None, Some(_)) => after.next().is_some(),
+        (Some(_), None) => {
+            // Even a deleted opening can reverse the meaning ("no", "sorry").
+            // Allow an explicitly abandoned alternative and a change to initials.
+            !written.chars().any(super::scripts::latin) && !corrected()
+        }
+        (Some(first), Some(next)) => {
+            // A translated opening can leave both scripts in the rest of the text.
+            let leading = |text: &str| text.chars().find(|c| c.is_alphabetic());
+            match (leading(&spoken), leading(&written)) {
+                (Some(a), Some(b)) if super::scripts::latin(a) && !super::scripts::latin(b) => {
+                    first != next && !corrected()
+                }
+                (Some(a), Some(b)) if !super::scripts::latin(a) && super::scripts::latin(b) => {
+                    !written.contains(a) && !latin_words(&spoken).any(|v| v == next)
+                }
+                _ => false,
+            }
+        }
+        _ => false,
+    }
+}
+
+/// True when `output` is not the transcript's language: CJK appeared or disappeared,
+/// a Cantonese or mixed utterance was translated, or (for Latin-script text) fewer than `MIN_KEPT_WORDS` of the transcript's words are left.
 pub fn changed_language(transcript: &str, output: &str) -> bool {
     let cjk_in = transcript.chars().any(is_cjk);
     let cjk_out = output.chars().any(is_cjk);
     if cjk_in != cjk_out {
         return output.chars().any(char::is_alphabetic);
     }
-    if cjk_in {
-        return false;
+    if super::scripts::replaced(transcript, output) {
+        return true;
+    }
+    if cjk_in || super::scripts::has_non_latin(transcript) {
+        if changed_mixed_language(transcript, output) {
+            return true;
+        }
+        if cjk_in {
+            return false;
+        }
     }
     let spoken = words(transcript);
     if spoken.len() < MIN_WORDS_TO_COMPARE {
@@ -177,6 +300,29 @@ pub fn answered_instead(transcript: &str, output: &str) -> bool {
     spoken > 0
         && (2 * units(output) > 3 * spoken + 2 * GROWTH_ALLOWANCE
             || invented_list(transcript, output))
+}
+
+/// A deliberate Chinese script preference can change character forms.
+/// In the default preserve mode, reject a flip only if both texts have
+/// a clear script. Japanese kanji do not imply a Chinese preference.
+pub fn dictation_rejection(transcript: &str, output: &str, script: &str) -> Option<&'static str> {
+    rejection(transcript, output).or_else(|| {
+        if script != "preserve"
+            || !transcript.chars().any(crate::stt::chinese_script::is_han)
+            || transcript
+                .chars()
+                .any(|c| is_cjk(c) && !crate::stt::chinese_script::is_han(c))
+        {
+            return None;
+        }
+        // The short marker list used to word the prompt can miss a flip
+        // when the sentence contains less frequent characters.
+        use crate::stt::chinese_script::script_balance;
+        let before = script_balance(transcript);
+        let after = script_balance(output);
+        (!before.is_eq() && before == after.reverse())
+            .then_some("changed the dictation's Chinese script")
+    })
 }
 
 /// Why the dictation's polish result was replaced by its transcript, if it was. Logged; never
@@ -332,6 +478,55 @@ mod tests {
     }
 
     #[test]
+    fn script_preferences_and_dialect_repairs_are_distinct() {
+        for (a, b) in [
+            ("我們明天見", "我们明天见"),
+            ("我们明天见", "我們明天見"),
+            ("鲸鱼游泳", "鯨魚游泳"),
+        ] {
+            assert!(dictation_rejection(a, b, "preserve").is_some());
+            assert!(dictation_rejection(a, b, "traditional").is_none());
+            assert!(dictation_rejection(a, b, "simplified").is_none());
+        }
+        assert!(dictation_rejection("明天見", "明天見。", "preserve").is_none());
+        assert!(dictation_rejection("我哋現在走", "我哋而家走", "preserve").is_none());
+        assert!(dictation_rejection("日本語の本", "日本語の本。", "preserve").is_none());
+    }
+
+    #[test]
+    fn catches_translations_that_still_contain_han() {
+        for (spoken, written) in [
+            ("我哋聽日去食飯", "我們明天去吃飯"),
+            ("他讀很多書", "佢讀很多書"),
+            ("我知道你不想說話", "我知道你唔想說話"),
+            ("他没有去过", "佢冇去过"),
+            ("no 我哋仲未收到", "我哋仲未收到"),
+            ("今日は何時に会いますか", "今天几点见面"),
+            ("これは test です", "これはテストです"),
+            ("please 明日も check して", "明日も check して"),
+            ("오늘은 check 해 주세요", "오늘은 확인해 주세요"),
+            ("내일 회의", "明天開會"),
+            ("До завтра", "See you"),
+            ("привет please check", "please check"),
+            ("我哋今晚去睇戲", "我哋今晚去看電影"),
+            ("聽日再講嗰啲問題", "聽日再講那些問題"),
+            (
+                "can you 幫我 check，再問 can you wait",
+                "可以幫我 check，再問 can you wait",
+            ),
+            ("呢份係佢嘅", "这份是他的"),
+            ("我哋嘅圖同佢嘅圖", "我哋的圖同佢嘅圖"),
+            ("明天係書名，我哋聽日先講", "明天係書名，我哋明天先講"),
+            ("幫我check份稿", "幫我檢查份稿"),
+            ("please 幫我 check 一下", "請幫我 check 一下"),
+            ("唔該 send the file 俾我", "Please send the file 俾我"),
+            ("等我返嚟先", "Wait for 我返嚟先"),
+        ] {
+            assert!(changed_language(spoken, written), "{spoken} => {written}");
+        }
+    }
+
+    #[test]
     fn ordinary_polish_is_not_a_language_change() {
         for (spoken, written) in [
             (
@@ -357,6 +552,24 @@ mod tests {
             ),
             ("我聽日要present個proposal", "我聽日要present個proposal"),
             ("我今日好忙", "我今日好忙。"),
+            ("呢個係我嘅目的", "呢個係我嘅目的。"),
+            ("我哋聽日搭的士", "我哋聽日搭的士"),
+            ("佢哋話明天係書名", "佢哋話《明天》係書名"),
+            ("聽日唔係後日先到", "後日先到"),
+            ("um 我哋聽日去", "我哋聽日去"),
+            ("要 five point two 個鐘", "要 5.2 個鐘"),
+            ("去 cafe 唔係去茶樓", "去茶樓"),
+            ("err 我哋走喇", "我哋走喇"),
+            ("我哋唔係去 cafe", "我哋唔係去 cafe"),
+            ("我哋要check呢份PDF", "我哋要 check 呢份 PDF"),
+            ("佢哋聽日開會", "佢哋听日开会"),
+            ("これは test です", "これは test です。"),
+            ("これはサンプルです", "これはさんぷるです。"),
+            ("日本語のテスト", "にほんごのテスト"),
+            ("오늘은 check 해 주세요", "오늘은 check 해 주세요."),
+            ("um お願いします", "お願いします"),
+            ("три четыре", "3 4"),
+            ("我們明天去吃飯", "我们明天去吃饭"),
             ("", ""),
         ] {
             assert!(

@@ -3748,6 +3748,7 @@ dependencies = [
  "fs4",
  "futures-util",
  "http",
+ "icu_properties",
  "keyring",
  "koel-relay",
  "libc",

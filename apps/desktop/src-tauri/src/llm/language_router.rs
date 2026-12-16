@@ -158,6 +158,18 @@ pub fn default_detect_codes(code: &str) -> Vec<String> {
 }
 
 impl LanguageProfile {
+    /// A recognizer may tag a transcript with a language it was trained on,
+    /// even when the text uses another script. Explicit edits and hints win.
+    pub fn dictation_notes(&self, transcript: &str) -> Option<&str> {
+        if self.source != InstructionsSource::Edited
+            && super::scripts::conflicts_with_note(&self.code, transcript)
+            && count_hints(&self.hints, transcript) == 0
+        {
+            return None;
+        }
+        self.writing_notes()
+    }
+
     /// Plan `languages-in-general`: the text polish and Ask get for this language: its
     /// instructions, except the generic built-in text of a language without a preset or an
     /// edit, which says how to translate into it, not how to write it. The Chinese built-in

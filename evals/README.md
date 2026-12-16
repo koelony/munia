@@ -30,6 +30,7 @@ Options for `polish` and `speech`:
 | `--n 3` | Samples per polish case (temperature noise); default 3. |
 | `--context prompt.chatgpt` | The app dictated into, a built-in profile id (`apps/desktop/src-tauri/src/app_detector/profiles.rs`); default: a general app. |
 | `--languages en,zh-Hant-HK` | The user's language list for polish routing (default: the app's default list). |
+| `--detected yue` | Simulate one detected speech code for a polish run. Omit to route on hints alone. Use separate runs for different codes. |
 | `--baseline <file>\|none` | Compare with this baseline; default `evals/baselines/<kind>-<model>.json` if it exists. |
 | `--save-baseline` | Write the results into that baseline file (only when intended, see AGENTS.md). |
 | `--cursor-context off` | Polish: do not give cases their `before_cursor` text. |
@@ -217,3 +218,13 @@ sentence with `FLEURS` train).
   anything dictated in real work. Write invented sentences that sound like real dictation.
 - **Holdout cases are never used for tuning.** Do not change a holdout case to make a score pass;
   fix a holdout case only when it is wrong, and say so in the PR.
+
+## Dictation language guard
+
+Run `cargo test --test language_drift` from `apps/desktop/src-tauri` without a model.
+[drift.jsonl](drift.jsonl) pairs each synthetic input with an acceptable cleanup and a
+language change to reject. The 1,200 original CC0 cases combine 20 places or objects with
+20 sentence patterns each for spoken Cantonese, English and mixed openings. Adjacent Han
+and Latin text, punctuation, digit forms, long sentences and both directions of an opening
+switch are included. These related contrasts check behavior. They cannot estimate how often
+a model makes the mistake. The ordinary polish and speech datasets remain separate.

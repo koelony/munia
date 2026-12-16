@@ -130,11 +130,12 @@ async fn ai_config() -> Result<(LlmConfig, bool), BoxError> {
 fn app_config() -> AppConfig {
     let mut config = AppConfig::default();
     if let Some(list) = env("MUNIA_EVAL_LANGUAGES") {
-        config.translation.targets = list
-            .split(',')
-            .map(|code| code.trim().to_string())
-            .filter(|code| !code.is_empty())
-            .collect();
+        config.your_languages = Some(
+            list.split(',')
+                .map(|code| code.trim().to_string())
+                .filter(|code| !code.is_empty())
+                .collect(),
+        );
     }
     if env("MUNIA_EVAL_PRESETS").is_some() {
         use_library_presets(&mut config);
@@ -156,7 +157,7 @@ fn use_library_presets(config: &mut AppConfig) {
         .expect("presets/languages/index.json");
     let dir = std::env::temp_dir().join(format!("munia-eval-presets-{}", std::process::id()));
     let store = LibraryStore::new(dir);
-    for code in config.translation.targets.clone() {
+    for code in config.your_languages.iter().flatten().cloned() {
         let (matches, _) = find_presets_for(&index.presets, &code);
         let Some(entry) = matches.first().and_then(|m| index.entry(&m.id)) else {
             continue;
@@ -194,10 +195,14 @@ fn eval_context() -> ContextProfile {
 }
 
 /// A plain dictation with default settings, as `pipeline.rs` builds it.
-fn dictation_request(config: &AppConfig, raw_text: &str) -> (PolishRequest, Option<String>) {
+fn dictation_request(
+    config: &AppConfig,
+    raw_text: &str,
+    detected: Option<&str>,
+) -> (PolishRequest, Option<String>) {
     use munia_lib::llm::language_router::{language_profiles, route};
     let mut profiles = language_profiles(config, PRESET_STORE.get());
-    let routed = route(&profiles, raw_text, None)
+    let routed = route(&profiles, raw_text, detected)
         .index()
         .map(|index| profiles.swap_remove(index));
     let route_code = routed.as_ref().map(|p| p.code.clone());
@@ -214,9 +219,13 @@ fn dictation_request(config: &AppConfig, raw_text: &str) -> (PolishRequest, Opti
         translate_enabled: false,
         target_lang: "en".into(),
         translation_instructions: String::new(),
-        polish_language_notes: routed.map(|profile| PolishLanguageNotes {
-            code: profile.code,
-            text: profile.instructions,
+        polish_language_notes: routed.and_then(|profile| {
+            profile
+                .dictation_notes(raw_text)
+                .map(|text| PolishLanguageNotes {
+                    code: profile.code.clone(),
+                    text: text.to_string(),
+                })
         }),
         selected_text: None,
         text_before_cursor: None,
@@ -252,7 +261,7 @@ async fn run_polish(cases: &[Value], out: &mut std::fs::File) -> Result<(), BoxE
     for (done, case) in cases.iter().enumerate() {
         let id = case["id"].as_str().unwrap_or_default();
         let raw = case["input"].as_str().unwrap_or_default();
-        let (mut req, route) = dictation_request(&config, raw);
+        let (mut req, route) = dictation_request(&config, raw, case["detected"].as_str());
         req.dictionary = match mode.as_deref() {
             None => Vec::new(),
             Some("all") => snapshot.words.clone(),
@@ -265,7 +274,11 @@ async fn run_polish(cases: &[Value], out: &mut std::fs::File) -> Result<(), BoxE
         let line = match provider.polish(&llm_config, &req, None).await {
             Ok(response) => {
                 let mut text = response.polished_text;
-                let guarded = llm::output_guard::rejection(raw, &text);
+                let guarded = llm::output_guard::dictation_rejection(
+                    raw,
+                    &text,
+                    &config.polish_chinese_script,
+                );
                 let mut rejected = None;
                 if guarded.is_some() {
                     rejected = Some(text);
@@ -402,4 +415,23 @@ async fn run_speech(clips: &[Value], out: &mut std::fs::File) -> Result<(), BoxE
         stt::builtin::engine().unload();
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn routes_by_spoken_language_without_adding_generic_translation_instructions() {
+        let mut config = AppConfig::default();
+        config.your_languages = Some(vec!["en".into(), "zh-Hant-HK".into()]);
+        config.translation.targets = vec!["ja".into()];
+        let (request, route) = dictation_request(&config, "please call back", Some("en"));
+        assert_eq!(route.as_deref(), Some("en"));
+        assert!(request.polish_language_notes.is_none());
+        let (request, route) = dictation_request(&config, "聽日去邊", Some("yue"));
+        assert_eq!(route.as_deref(), Some("zh-Hant-HK"));
+        assert_eq!(request.polish_language_notes.unwrap().code, "zh-Hant-HK");
+        assert!(dictation_request(&config, "你好", None).1.is_none());
+    }
 }
