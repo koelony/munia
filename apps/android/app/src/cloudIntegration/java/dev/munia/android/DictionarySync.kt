@@ -9,22 +9,18 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.core.content.edit
 import java.io.IOException
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONObject
 
-internal enum class SyncPhase { IDLE, WORKING, CHOOSE, OFFLINE, ERROR, LIMIT, INVALID, RESET, DELETED }
-internal enum class SyncAction { ENABLE, UPDATE, DELETE }
-internal data class Comparison(val epoch: String, val book: DictionaryBook) {
-    val count = book.items.count { it.isContent }
-}
+internal enum class SyncPhase { IDLE, WORKING, OFFLINE, ERROR, LIMIT, INVALID, RESET, DELETED }
 
-private const val OWNER = "dictionary-sync-owner"
 private const val LAST_SYNC = "dictionary-last-sync"
 private const val RESET = "dictionary-account-reset"
 private const val FOREGROUND_INTERVAL = 300_000L
 
-/** No timer for fetching. The only delayed work is the trailing edge of a local edit. */
+/** No timer for fetching. The only delayed work is the trailing edge of a cloud edit. */
 internal class DictionarySync(
     private val app: Context,
     private val store: DictionaryStore,
@@ -38,8 +34,8 @@ internal class DictionarySync(
     private var lastRequest: Long? = null
     private var started = false
     private var editing = false
-    private var action = SyncAction.UPDATE
-    private var observedToken = prefs.getString("token", null)
+    @Volatile private var observedToken = prefs.getString("token", null)
+    @Volatile private var observedUser = prefs.getString("username", null)
     private val upload = Runnable {
         editing = false
         request()
@@ -47,20 +43,30 @@ internal class DictionarySync(
 
     var phase = if (prefs.getBoolean(RESET, false)) SyncPhase.RESET else SyncPhase.IDLE
         private set
-    var comparison: Comparison? = null
+    var retryDeletes = false
         private set
     val signedIn get() = prefs.contains("token")
-    val enabled get() = signedIn && prefs.contains(OWNER) && prefs.getString(OWNER, null) == owner()
+    val enabled get() = activeOwner() != null
+    val canRestore get() = activeOwner()?.let { store.state?.clouds?.get(it)?.recovery } != null
     val lastSync get() = prefs.getLong(LAST_SYNC, 0L)
 
     // The session API's stable account key is username. Display name and email are mutable.
-    private fun owner(): String? = prefs.getString("username", null)?.takeIf { it.isNotBlank() }
+    private fun owner(): String? = observedUser?.takeIf { it.isNotBlank() }
         ?.let { dictionaryDigest(BuildConfig.KOEL_API_URL + "\u0000" + it) }
+
+    private fun activeOwner(): String? {
+        val saved = prefs.all
+        val bound = saved[DICTIONARY_OWNER] as? String ?: return null
+        return bound.takeIf { saved["token"] != null && saved["token"] == observedToken &&
+            saved["username"] == observedUser && bound == owner() }
+    }
 
     private val accountListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         val token = prefs.getString("token", null)
-        if (observedToken != token) {
+        val user = prefs.getString("username", null)
+        if (observedToken != token || observedUser != user) {
             observedToken = token
+            observedUser = user
             stop()
         }
     }
@@ -82,11 +88,15 @@ internal class DictionarySync(
     fun start() {
         prefs.registerOnSharedPreferenceChangeListener(accountListener)
         app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
-        store.onLocalEdit = {
-            if (enabled) {
+        store.activeOwner = ::activeOwner
+        store.accountChanged()
+        store.onCloudEdit = { account ->
+            if (account == activeOwner()) {
                 editing = true
+                prefs.edit { remove(LAST_SYNC) }
                 main.removeCallbacks(upload)
                 main.postDelayed(upload, 2000)
+                if (phase == SyncPhase.IDLE) publish(SyncPhase.IDLE)
             }
         }
         store.observe {
@@ -117,48 +127,58 @@ internal class DictionarySync(
     fun stop(reason: SyncPhase = SyncPhase.IDLE) {
         generation.incrementAndGet()
         editing = false
-        comparison = null
+        retryDeletes = false
         main.removeCallbacks(upload)
         prefs.edit {
-            remove(OWNER)
+            remove(DICTIONARY_OWNER)
             remove(LAST_SYNC)
             putBoolean(RESET, reason == SyncPhase.RESET)
         }
+        store.accountChanged()
         publish(reason)
     }
 
-    fun enable() = launch(SyncAction.ENABLE)
-    fun choose(choice: FirstSync) = launch(SyncAction.ENABLE, choice)
-    fun delete() {
-        stop()
-        launch(SyncAction.DELETE)
+    fun enable() {
+        if (!signedIn || enabled || phase == SyncPhase.WORKING) return
+        val account = owner() ?: return publish(SyncPhase.ERROR)
+        retryDeletes = false
+        prefs.edit {
+            putString(DICTIONARY_OWNER, account)
+            remove(RESET)
+        }
+        store.accountChanged()
+        refresh()
     }
 
-    val retryDeletes get() = action == SyncAction.DELETE
+    fun delete() {
+        if (!signedIn || phase == SyncPhase.WORKING) return
+        stop()
+        launch(delete = true)
+    }
 
-    fun retry() {
-        when (action) {
-            SyncAction.ENABLE -> enable()
-            SyncAction.UPDATE -> request()
-            SyncAction.DELETE -> delete()
-        }
+    fun refresh() {
+        if (!enabled || phase == SyncPhase.WORKING) return
+        editing = false
+        main.removeCallbacks(upload)
+        request()
+    }
+
+    fun restore() {
+        if (canRestore && phase != SyncPhase.WORKING) launch(restore = true)
     }
 
     private fun request(cleanup: Boolean = false) {
-        if (started && enabled && phase != SyncPhase.WORKING && !editing) launch(SyncAction.UPDATE, cleanup = cleanup)
+        if (started && enabled && phase != SyncPhase.WORKING && !editing) launch(cleanup = cleanup)
     }
 
-    private fun launch(operation: SyncAction, choice: FirstSync? = null, cleanup: Boolean = false) {
-        if (phase == SyncPhase.WORKING || !signedIn) return
-        val token = prefs.getString("token", null) ?: return
+    private fun launch(delete: Boolean = false, cleanup: Boolean = false, restore: Boolean = false) {
+        val token = observedToken ?: return
         val account = owner() ?: return publish(SyncPhase.ERROR)
-        val initial = store.state ?: return publish(SyncPhase.ERROR)
-        val prior = comparison
-        comparison = null
-        action = operation
+        if (store.state == null) return publish(SyncPhase.ERROR)
+        retryDeletes = delete
         val ticket = generation.incrementAndGet()
         fun active() = generation.get() == ticket && prefs.getString("token", null) == token &&
-            owner() == account && (operation != SyncAction.UPDATE || enabled)
+            prefs.getString("username", null) == observedUser && (delete || activeOwner() == account)
         fun checkSession() = check(active())
         val api = DictionaryProtocol { method, request ->
             checkSession()
@@ -169,63 +189,81 @@ internal class DictionarySync(
         worker.execute {
             try {
                 checkSession()
-                if (operation == SyncAction.DELETE) {
+                if (delete) {
                     api.deleteAll()
+                    store.reconcile { latest ->
+                        checkSession()
+                        latest.copy(clouds = latest.clouds - account)
+                    }
                     main.post { if (active()) publish(SyncPhase.DELETED) }
                     return@execute
                 }
-                val result = if (operation == SyncAction.ENABLE) {
-                    val confirmed = prior?.takeIf { choice != null && it.book == initial.book }
-                    val status = if (confirmed == null) api.status() else null
-                    val epoch = confirmed?.epoch ?: checkNotNull(status).getString("epoch")
-                    check(epoch.isNotBlank())
-                    if (status?.optBoolean("exists") == true && initial.book.items.isNotEmpty()) {
-                        main.post {
-                            if (active()) {
-                                comparison = Comparison(epoch, initial.book)
-                                publish(SyncPhase.CHOOSE)
-                            }
-                        }
-                        return@execute
-                    }
-                    api.start(initial.book, account, epoch, if (confirmed == null) FirstSync.COMBINE else checkNotNull(choice))
-                } else {
-                    val checkpoint = SyncCheckpoint.read(checkNotNull(initial.checkpoint))
-                    if (checkpoint.owner != account) throw DictionaryReset()
-                    api.update(initial.book, checkpoint)
-                }
-                checkSession()
-                val time = System.currentTimeMillis()
-                val pending = result.needsUpload()
-                val encoded = result.checkpoint.encode()
+
+                // Drain earlier taps, then snapshot only this account. Journal writes before the
+                // network call so cancellation, a lost response and process death are equivalent.
+                lateinit var initial: CloudDictionary
                 store.reconcile { latest ->
                     checkSession()
-                    DictionaryState(result.rebase(initial.book, latest.book), encoded)
+                    val cloud = latest.cloud(account)
+                    initial = if (restore) cloud.copy(book = cloud.book.withRecovered(cloud.recovery), recovery = null)
+                        else cloud
+                    if (restore) latest.withCloud(account, initial) else latest
+                }
+                val checkpoint = initial.checkpoint?.let(SyncCheckpoint::read)
+                val result = try {
+                    if (checkpoint == null) api.start(account) else {
+                        check(checkpoint.owner == account)
+                        val journal = checkpoint.beforeUpload(initial.book)
+                        if (journal != checkpoint) {
+                            val encoded = journal.encode()
+                            store.reconcile { latest ->
+                                checkSession()
+                                latest.withCloud(account, latest.cloud(account).copy(checkpoint = encoded))
+                            }
+                        }
+                        api.update(initial.book, checkpoint)
+                    }
+                } catch (_: DictionaryReset) {
+                    store.reconcile { latest ->
+                        checkSession()
+                        val reset = latest.cloud(account).afterReset()
+                        if (reset.recovery == null) latest.copy(clouds = latest.clouds - account)
+                        else latest.withCloud(account, reset)
+                    }
+                    main.post { if (active()) stop(SyncPhase.RESET) }
+                    return@execute
+                }
+                val encoded = result.checkpoint.encode()
+                var pending = false
+                var edited = false
+                store.reconcile { latest ->
+                    checkSession()
+                    val current = latest.cloud(account).book
+                    edited = current != initial.book
+                    // On the very first pull, any existing cloud entries were authored offline.
+                    val merged = result.rebase(if (checkpoint == null) DictionaryBook() else initial.book, current)
+                    pending = result.copy(book = merged).needsUpload()
+                    latest.withCloud(account, initial.copy(book = merged, checkpoint = encoded))
                 }
                 main.post {
                     if (!active()) return@post
-                    prefs.edit {
-                        putString(OWNER, account)
-                        remove(RESET)
-                        if (!pending && result.rejected == null) putLong(LAST_SYNC, time)
+                    if (!pending && !editing && result.rejected == null) {
+                        prefs.edit { putLong(LAST_SYNC, System.currentTimeMillis()) }
                     }
                     val status = when (result.rejected) {
-                        null -> if (pending && cleanup) SyncPhase.ERROR else SyncPhase.IDLE
+                        null -> if (pending && cleanup && !edited) SyncPhase.ERROR else SyncPhase.IDLE
                         "limit" -> SyncPhase.LIMIT
                         else -> SyncPhase.INVALID
                     }
                     publish(status)
-                    // Allow one follow-up for a merge or duplicate cleanup. A server that fails
-                    // to acknowledge writes must not turn a single event into a polling loop.
-                    if (status == SyncPhase.IDLE && (pending || store.state?.book != result.book)) {
-                        request(cleanup = pending)
-                    }
+                    // Bound retries for unacknowledged writes. Newly authored edits still get
+                    // their own trailing-edge request, even when a slow reply outlasted it.
+                    if (status == SyncPhase.IDLE && pending) request(cleanup = !edited)
                 }
             } catch (error: Exception) {
                 main.post {
                     if (!active()) return@post
-                    when (error) {
-                        is DictionaryReset -> stop(SyncPhase.RESET)
+                    when (if (error is ExecutionException) error.cause else error) {
                         is IOException -> publish(SyncPhase.OFFLINE)
                         is IllegalArgumentException -> publish(SyncPhase.LIMIT)
                         else -> publish(SyncPhase.ERROR)

@@ -1,17 +1,11 @@
 package dev.munia.android
 
-import java.security.MessageDigest
 import java.util.ArrayDeque
 import org.json.JSONArray
 import org.json.JSONObject
 
 internal class DictionaryReset : Exception()
 internal class FullSyncRequired : Exception()
-
-internal fun dictionaryDigest(value: String): String =
-    java.util.Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(value.toByteArray()))
-
-private fun DictionaryEntry.digest() = dictionaryDigest(encode().toString())
 
 /** The checkpoint holds fingerprints, never a second copy of private entries. */
 internal data class RemoteVersion(val revision: Long, val digest: String)
@@ -21,87 +15,145 @@ internal data class SyncCheckpoint(
     val epoch: String,
     val cursor: Long = 0,
     val versions: Map<String, RemoteVersion> = emptyMap(),
+    val attempted: Map<String, String> = emptyMap(),
 ) {
+    // Persist only fingerprints before sending a write. A lost reply can otherwise resurrect a
+    // just-added word deleted while the request was in flight, or undo a subsequent edit.
+    fun beforeUpload(book: DictionaryBook): SyncCheckpoint {
+        if (attempted.isNotEmpty()) return this
+        val writes = mutableMapOf<String, String>()
+        val remaining = versions.keys.toMutableSet()
+        for (entry in book.items) {
+            remaining.remove(entry.id)
+            val digest = entry.digest()
+            if (versions[entry.id]?.digest != digest) writes[entry.id] = digest
+        }
+        remaining.forEach { writes[it] = "" }
+        return copy(attempted = writes)
+    }
+
     fun encode(): String {
         val rows = JSONObject()
         versions.forEach { (id, version) ->
             rows.put(id, JSONArray().put(version.revision).put(version.digest))
         }
         return JSONObject().put("owner", owner).put("epoch", epoch).put("cursor", cursor)
-            .put("versions", rows).toString()
+            .put("versions", rows).put("attempted", JSONObject(attempted)).toString()
     }
 
     companion object {
         fun read(value: String): SyncCheckpoint {
             val data = JSONObject(value)
             val rows = data.getJSONObject("versions")
+            val attempted = data.optJSONObject("attempted") ?: JSONObject()
             return SyncCheckpoint(data.getString("owner"), data.getString("epoch"), data.getLong("cursor"),
                 rows.keys().asSequence().associateWith { id ->
                     val row = rows.getJSONArray(id)
                     RemoteVersion(row.getLong(0), row.getString(1))
-                })
+                }, attempted.keys().asSequence().associateWith { attempted.getString(it) })
         }
     }
 }
 
-internal enum class FirstSync { COMBINE, ACCOUNT }
 internal data class SyncResult(val book: DictionaryBook, val checkpoint: SyncCheckpoint, val rejected: String? = null) {
     fun needsUpload() = checkpoint.versions.size != book.items.size ||
         book.items.any { checkpoint.versions[it.id]?.digest != it.digest() }
 }
 
+/** A reset invalidates the entire old server snapshot. Quarantine only unsent edits and
+ * the parent presets needed to restore them. Old tombstones must not affect the new epoch. */
+internal fun CloudDictionary.afterReset(): CloudDictionary {
+    val versions = checkpoint?.let { SyncCheckpoint.read(it).versions }.orEmpty()
+    val changed = book.items.filter { it.digest() != versions[it.id]?.digest }
+    val ids = changed.flatMapTo(mutableSetOf()) { listOf(it.id, it.parent) }
+    val entries = book.items.filter { it.id in ids }
+    val pending = DictionaryBook(entries).withRecovered(recovery)
+    return CloudDictionary(recovery = pending.takeIf { it.items.isNotEmpty() })
+}
+
+/** If the user has already recreated an entry, keep their more recent version. */
+internal fun DictionaryBook.withRecovered(recovery: DictionaryBook?): DictionaryBook {
+    if (recovery == null) return this
+    val ids = items.mapTo(mutableSetOf()) { it.id }
+    val words = items.filter { it.type == EntryType.WORD }.mapTo(mutableSetOf()) { it.parent to it.text.lowercase() }
+    val add = recovery.items.filter { entry ->
+        entry.id !in ids && when (entry.type) {
+            EntryType.WORD -> (entry.parent to entry.text.lowercase()) !in words
+            EntryType.READY -> setting(entry.text) == null
+            else -> true
+        }
+    }
+    return DictionaryBook(items + add).checked()
+}
+
 /** Pull and push on a separate worker. No network call holds the dictionary store or a voice worker. */
 internal class DictionaryProtocol(private val rpc: (String, JSONObject) -> JSONObject) {
-    fun status(): JSONObject = rpc("GetStatus", JSONObject())
     fun deleteAll() { rpc("DeleteAll", JSONObject()) }
 
-    fun start(local: DictionaryBook, owner: String, epoch: String, choice: FirstSync): SyncResult {
-        val remote = exchange(DictionaryBook(), SyncCheckpoint(owner, epoch), full = true)
-        if (choice == FirstSync.ACCOUNT || local.items.isEmpty()) return remote
+    fun start(owner: String): SyncResult {
+        val epoch = rpc("GetStatus", JSONObject()).getString("epoch")
+        check(epoch.isNotBlank())
+        return exchange(DictionaryBook(), SyncCheckpoint(owner, epoch))
+    }
 
-        // Keep the account's canonical ID for switches and previously synced records. A newly
-        // created local item has its own UUID. Never duplicate the contents of a bundled set.
+    fun update(book: DictionaryBook, checkpoint: SyncCheckpoint): SyncResult {
+        if (checkpoint.attempted.isNotEmpty() || checkpoint.cursor == 0L && checkpoint.versions.isNotEmpty()) {
+            return rebuild(book, checkpoint)
+        }
+        return try {
+            exchange(book, checkpoint)
+        } catch (_: FullSyncRequired) {
+            rebuild(book, checkpoint)
+        }
+    }
+
+    /** Rebuild from a read-only pull before resuming writes. Keep only outstanding cloud edits.
+     * An unrelated, newer server edit still wins over a stale delete. */
+    private fun rebuild(book: DictionaryBook, prior: SyncCheckpoint): SyncResult {
+        val remote = exchange(DictionaryBook(), SyncCheckpoint(prior.owner, prior.epoch))
+        val live = book.items.associateBy { it.id }
         val rows = remote.book.items.associateByTo(linkedMapOf()) { it.id }
-        for (entry in local.items) {
+        val removed = (prior.versions.keys + prior.attempted.keys).filterTo(mutableSetOf()) { id ->
+            val server = remote.checkpoint.versions[id]
+            id !in live && (server == null || server == prior.versions[id] || server.digest == prior.attempted[id])
+        }
+        rows.entries.removeAll { it.key in removed || it.value.parent in removed }
+        for (entry in book.items) {
+            if (entry.id !in prior.attempted && entry.digest() == prior.versions[entry.id]?.digest) continue
             val id = if (entry.type == EntryType.READY) remote.book.setting(entry.text)?.id ?: entry.id else entry.id
             rows[id] = entry.copy(id = id)
         }
         return remote.copy(book = deduplicate(rows.values))
     }
 
-    fun update(local: DictionaryBook, checkpoint: SyncCheckpoint): SyncResult = try {
-        exchange(local, checkpoint, full = false)
-    } catch (_: FullSyncRequired) {
-        exchange(local, checkpoint, full = true)
-    }
-
-    private fun exchange(local: DictionaryBook, checkpoint: SyncCheckpoint, full: Boolean): SyncResult {
-        var since = if (full) 0L else checkpoint.cursor
+    private fun exchange(book: DictionaryBook, checkpoint: SyncCheckpoint): SyncResult {
+        var since = checkpoint.cursor
         val versions = checkpoint.versions
-        val rows = local.items.associateByTo(linkedMapOf()) { it.id }
+        val rows = book.items.associateByTo(linkedMapOf()) { it.id }
         val pending = ArrayDeque<JSONObject>()
         for ((id, version) in versions) if (!rows.containsKey(id)) {
             pending.add(JSONObject().put("id", id).put("baseRevision", version.revision.toString())
                 .put("deleted", JSONObject()))
         }
         // A parent must be admitted before its children, even across the 500-item boundary.
-        for (entry in local.items.sortedBy { it.isContent }) {
+        for (entry in book.items.sortedBy { it.isContent }) {
             val prior = versions[entry.id]
             if (prior == null || prior.digest != entry.digest()) {
                 pending.add(entry.encode().put("baseRevision", (prior?.revision ?: 0L).toString()))
             }
         }
-        val next = if (full) mutableMapOf() else versions.toMutableMap()
+        val next = versions.toMutableMap()
         val rejected = mutableMapOf<String, String>()
         val received = linkedMapOf<String, JSONObject>()
+        var more = false
         do {
             val batch = JSONArray()
-            while (pending.isNotEmpty() && batch.length() < 500) batch.put(pending.removeFirst())
+            while (!more && pending.isNotEmpty() && batch.length() < 500) batch.put(pending.removeFirst())
             val response = rpc("Sync", JSONObject().put("since", since.toString()).put("epoch", checkpoint.epoch)
                 .put("pageSize", 500).put("changes", batch))
             if (response.getString("epoch") != checkpoint.epoch) throw DictionaryReset()
             val cursor = response.optString("revision", "0").toLong()
-            val more = response.optBoolean("more")
+            more = response.optBoolean("more")
             check(cursor >= since && (!more || cursor > since || batch.length() > 0))
             since = cursor
             val failures = response.optJSONArray("rejected") ?: JSONArray()
@@ -118,7 +170,6 @@ internal class DictionaryProtocol(private val rpc: (String, JSONObject) -> JSONO
         } while (more || pending.isNotEmpty())
 
         // Only reconcile after the last page. A preset and its children can arrive on different pages.
-        if (full) rows.keys.removeAll { it in versions && it !in received && it !in rejected }
         for ((id, record) in received) {
             if (record.has("deleted")) {
                 next.remove(id)
@@ -133,8 +184,8 @@ internal class DictionaryProtocol(private val rpc: (String, JSONObject) -> JSONO
                 rows[id] = entry
             }
         }
-        val book = deduplicate(rows.values)
-        return SyncResult(book, checkpoint.copy(cursor = since, versions = next), rejected.values.firstOrNull())
+        return SyncResult(deduplicate(rows.values), checkpoint.copy(cursor = since, versions = next),
+            rejected.values.firstOrNull())
     }
 }
 
