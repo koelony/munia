@@ -30,7 +30,7 @@ use tokio::sync::Mutex;
 use crate::{
     credentials::{CredentialSecretReader, SystemCredentialVault},
     relay_models::{self, Capabilities, Failure, Reply, SearchReply, TextReply},
-    relay_wav::{canonical_pcm, read_identity, MAX_PCM_BYTES, SAMPLE_RATE},
+    relay_wav::{canonical_pcm, read_identity, MAX_PCM_BYTES, SAMPLE_RATE, WAV_HEADER_BYTES},
     storage::{ConfigManager, SpeechPreset},
     stt::whisper_compat::WhisperCompatProvider,
     timing::UploadProbe,
@@ -836,22 +836,23 @@ async fn transcribe_pcm(
     if chunks.is_empty() {
         return Ok(None);
     }
-    let wavs: Vec<Vec<u8>> = chunks
-        .into_iter()
-        .map(|chunk| WhisperCompatProvider::build_wav(chunk, SAMPLE_RATE))
-        .collect();
-    let total_wav_bytes: usize = wavs.iter().map(Vec::len).sum();
     if let Some(probe) = probe {
+        let total_wav_bytes = chunks
+            .iter()
+            .map(|part| part.len() + WAV_HEADER_BYTES)
+            .sum();
         probe.mark_started(total_wav_bytes);
     }
 
-    let mut pieces = Vec::with_capacity(wavs.len());
-    for wav in &wavs {
+    // Keep only the current WAV alongside the recording, even for a full ten-minute take.
+    let mut pieces = Vec::with_capacity(chunks.len());
+    for chunk in chunks {
+        let wav = WhisperCompatProvider::build_wav(chunk, SAMPLE_RATE);
         ensure!(
-            canonical_pcm(wav).is_some(),
+            canonical_pcm(&wav).is_some(),
             "Generated WAV did not satisfy canonical 16 kHz mono PCM16 format"
         );
-        let reply = transport.send_wav(wav).await?;
+        let reply = transport.send_wav(&wav).await?;
         let text =
             String::from_utf8(reply).context("Relay host returned non-UTF-8 transcript bytes")?;
         let trimmed = text.trim();
@@ -2405,6 +2406,36 @@ mod tests {
         let first = load_or_create_identity(&path).unwrap();
         let second = load_or_create_identity(&path).unwrap();
         assert_eq!(first.public(), second.public());
+    }
+
+    #[tokio::test]
+    async fn ten_minute_take_sends_bounded_wavs_and_returns_one_transcript() {
+        struct Counter(usize);
+        #[async_trait::async_trait]
+        impl HostTransport for Counter {
+            async fn send_wav(&mut self, payload: &[u8]) -> Result<Vec<u8>> {
+                assert_eq!(canonical_pcm(payload).unwrap().len(), MAX_PCM_BYTES);
+                self.0 += 1;
+                Ok(self.0.to_string().into_bytes())
+            }
+        }
+        let seconds = crate::stt::capabilities::RECORDING_LIMIT_SECONDS as usize;
+        let pcm = vec![0; seconds * SAMPLE_RATE as usize * 2];
+        let mut transport = Counter(0);
+        let probe = UploadProbe::default();
+        let text = transcribe_pcm(&mut transport, &pcm, Some(&probe))
+            .await
+            .unwrap();
+        let expected = (1..=20)
+            .map(|n| n.to_string())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(text, Some(expected));
+        assert_eq!(transport.0, 20);
+        assert_eq!(
+            probe.snapshot().wav_bytes,
+            (pcm.len() + 20 * WAV_HEADER_BYTES) as u64
+        );
     }
 
     #[test]
