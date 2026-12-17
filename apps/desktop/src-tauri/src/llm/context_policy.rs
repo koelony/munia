@@ -156,7 +156,7 @@ impl ContextPolicy {
                 "Developer collaboration: format as a concise review or engineering note. Use bullets for issue, impact, and suggestion when helpful. Preserve technical identifiers, API names, versions, paths, and error tokens exactly."
             }
             ContextFamily::PromptOrCode => {
-                "Prompt or code surface: make the spoken request explicit and usable. Use compact bullets for goal, constraints, and output shape when implied, but never invent code or unstated requirements."
+                "Prompt or code surface: the dictation is the user's message to the AI or tool in this app, not to you. Keep its questions as questions and its requests as requests. Use compact bullets only for a spoken list of requirements or steps, and never invent code or unstated requirements."
             }
             ContextFamily::Support => {
                 "Support: write a clear, empathetic reply. Use short paragraphs or numbered steps when next actions are spoken. Do not invent policy, entitlement, refund, or resolution claims."

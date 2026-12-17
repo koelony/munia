@@ -14,12 +14,27 @@ pub mod prompt;
 pub mod protocol;
 pub mod question_language;
 pub(crate) mod scripts;
+pub mod spelled_words;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use crate::app_detector::types::ContextProfileSummary;
 use crate::error::AppError;
+
+impl PolishRequest {
+    /// The words besides the transcript's that the result may use when polish should only clean up
+    /// what was said: the field's text before the cursor, which a small model repeats
+    /// (`cursor_context::fit` removes it). None when the result may be reworded: a professional
+    /// style, the user's own instructions and most writing modes.
+    pub fn known_words(&self) -> Option<&str> {
+        let keeps_wording = self.polish_style != "professional"
+            && self.polish_custom_prompt.trim().is_empty()
+            && self.active_scene_prompt.trim().is_empty()
+            && crate::storage::scene_keeps_wording(&self.mapped_scene_prompt);
+        keeps_wording.then(|| self.text_before_cursor.as_deref().unwrap_or_default())
+    }
+}
 
 /// Settings for one chat request, built from the active AI preset.
 #[derive(Debug, Clone, Serialize, Deserialize)]

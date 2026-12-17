@@ -11,7 +11,12 @@
 //! longer than the transcript is an answer, not the dictation (`answered_instead`). So is a
 //! numbered list the speaker never dictated: "list five things I should pack" followed by
 //! "1. Sunscreen 2. Beach towel …". A dictated list reuses the spoken words; an answer's list does
-//! not.
+//! not. A reply can also be as short as the dictation: "act as a game designer and discuss the game
+//! with me …" came back as "Hey, I'd love to help you design this game …". Polish reuses the
+//! spoken words there too, so a result made largely of other words is a reply (`replied`).
+//!
+//! Every check compares with the transcript polish was given, with spelled words resolved
+//! (`spelled_words`).
 
 /// Below this share of the transcript's words, a Latin-script result is another text.
 const MIN_KEPT_WORDS: f32 = 0.3;
@@ -26,6 +31,16 @@ const GROWTH_ALLOWANCE: usize = 12;
 const MAX_NEW_IN_LIST: f32 = 0.5;
 /// Fewer list units than this say too little to judge.
 const MIN_LIST_UNITS: usize = 4;
+/// A result with at least this share of words (or Chinese characters) that were never spoken is a
+/// reply. Measured: replies have 0.43 or more, polished dictations 0.22 or less.
+const MAX_NEW_IN_TEXT: f32 = 0.35;
+/// Fewer units than this, spoken or written, say too little to judge.
+const MIN_REPLY_UNITS: usize = 8;
+/// A reply has at least this many new words, so one or two rephrased words in a short dictation
+/// ("at like two in the morning" -> "at around 2 a.m.") do not count as one.
+const MIN_NEW_UNITS: usize = 5;
+/// Words that share this many letters are forms of one word ("design", "designer").
+const SAME_WORD_LETTERS: usize = 4;
 
 fn is_cjk(c: char) -> bool {
     matches!(c,
@@ -48,6 +63,7 @@ fn words(text: &str) -> std::collections::HashSet<String> {
 /// The transcript as dictation output when polish changed its language: trimmed, with a
 /// capital first letter (as polish would write it).
 pub fn transcript_as_output(transcript: &str) -> String {
+    let transcript = super::spelled_words::resolve_spelled_words(transcript);
     let text = transcript.trim();
     let mut chars = text.chars();
     match chars.next() {
@@ -292,6 +308,272 @@ fn invented_list(transcript: &str, output: &str) -> bool {
     new as f32 > MAX_NEW_IN_LIST * listed.len() as f32
 }
 
+/// True when `output` starts as an assistant's answer does and the speaker never said that. "Give
+/// me some ideas on how to improve …" came back as "Here are a few ideas on how to improve …",
+/// which has hardly a new word.
+fn opens_a_reply(transcript: &str, output: &str) -> bool {
+    const OPENINGS: &[&str] = &[
+        "here are",
+        "here is",
+        "sure,",
+        "sure!",
+        "certainly",
+        "of course",
+        "i would love to",
+        "i would be happy to",
+        "i would be glad to",
+        "i am happy to",
+        "i would recommend",
+        "hello! ",
+        "hey! ",
+        "great idea",
+        "great question",
+        "以下是",
+        "以下系",
+        "当然",
+        "好的，",
+        "好呀，",
+    ];
+    // One form for short and long words and for both Chinese scripts, so "here's" and "here is" match.
+    let plain = |text: &str| {
+        let text = text.trim().to_lowercase().replace('’', "'");
+        let text = text
+            .replace("here's", "here is")
+            .replace("i'd", "i would")
+            .replace("i'm", "i am");
+        crate::stt::chinese_script::convert(
+            &text,
+            crate::stt::chinese_script::ChineseScript::Simplified,
+        )
+    };
+    let (spoken, written) = (plain(transcript), plain(output));
+    OPENINGS.iter().any(|opening| {
+        written.starts_with(opening)
+            && !spoken.contains(opening.trim_end_matches([' ', '!', ',', '，']))
+    })
+}
+
+/// True when `output` is a reply to the dictation: too many of its words were never spoken.
+/// Digits ("twenty" -> "20") and other forms or spacings of a spoken word do not count as new.
+/// Only for a request that keeps the speaker's words (`PolishRequest::known_words`).
+fn replied(transcript: &str, output: &str) -> bool {
+    if opens_a_reply(transcript, output) {
+        return true;
+    }
+    let spoken = unit_tokens(transcript);
+    let written = unit_tokens(output);
+    if spoken.len() < MIN_REPLY_UNITS || written.len() < MIN_REPLY_UNITS {
+        return false;
+    }
+    let joined = spoken.concat();
+    let stem = |word: &str| word.chars().take(SAME_WORD_LETTERS).collect::<String>();
+    let stems: std::collections::HashSet<String> = spoken
+        .iter()
+        .map(|word| stem(word))
+        .filter(|stem| stem.chars().count() == SAME_WORD_LETTERS)
+        .collect();
+    let spoken: std::collections::HashSet<&str> = spoken.iter().map(String::as_str).collect();
+    let new = written
+        .iter()
+        .filter(|word| {
+            !spoken.contains(word.as_str())
+                && !word.chars().all(char::is_numeric)
+                && !(word.chars().count() >= SAME_WORD_LETTERS
+                    && (stems.contains(&stem(word)) || joined.contains(word.as_str())))
+        })
+        .count();
+    new >= MIN_NEW_UNITS && new as f32 >= MAX_NEW_IN_TEXT * written.len() as f32
+}
+
+/// Words that ask, in the Latin-script languages Munia has prompts for. German "was" is left out:
+/// English "I was" is far more common, and a German question usually has its mark.
+const QUESTION_WORDS: &[&str] = &[
+    "what",
+    "why",
+    "how",
+    "which",
+    "who",
+    "where",
+    "whether",
+    "can",
+    "could",
+    "would",
+    "should",
+    "please",
+    "let's",
+    "qué",
+    "cómo",
+    "cuál",
+    "cuándo",
+    "dónde",
+    "puedes",
+    "podrías",
+    "quel",
+    "quelle",
+    "comment",
+    "pourquoi",
+    "peux",
+    "pourrais",
+    "pouvez",
+    "wie",
+    "warum",
+    "welche",
+    "welcher",
+    "wann",
+    "kannst",
+    "könntest",
+    "können",
+    "bitte",
+];
+
+/// Verbs that request something at the start of a sentence ("Give me …", "so explain …"). Later in
+/// it they are ordinary words ("I will write the report").
+const REQUEST_VERBS: &[&str] = &[
+    // English
+    "help",
+    "tell",
+    "give",
+    "explain",
+    "suggest",
+    "recommend",
+    "list",
+    "write",
+    "create",
+    "generate",
+    "summarize",
+    "summarise",
+    "compare",
+    "discuss",
+    "ask",
+    "act",
+    "pretend",
+    "translate",
+    "describe",
+    "show",
+    "find",
+    "plan",
+    "review",
+    "answer",
+    "imagine",
+    "design",
+    // Spanish
+    "dime",
+    "dame",
+    "explica",
+    "explícame",
+    "escribe",
+    "ayúdame",
+    "haz",
+    "resume",
+    "crea",
+    // French
+    "dis",
+    "donne",
+    "explique",
+    "écris",
+    "aide",
+    "fais",
+    "résume",
+    "crée",
+    // German
+    "sag",
+    "gib",
+    "erkläre",
+    "schreib",
+    "schreibe",
+    "hilf",
+    "mach",
+    "erstelle",
+];
+
+/// The same for Chinese and Japanese, which have no spaces between words.
+const ASKING_CHARACTERS: &[&str] = &[
+    // Cantonese and Chinese
+    "點",
+    "点",
+    "乜",
+    "咩",
+    "邊個",
+    "邊度",
+    "幾",
+    "几",
+    "嗎",
+    "吗",
+    "可唔可以",
+    "係咪",
+    "有冇",
+    "幫我",
+    "帮我",
+    "你扮",
+    "請",
+    "请",
+    "什麼",
+    "什么",
+    "怎",
+    "為什麼",
+    "为什么",
+    "如何",
+    "誰",
+    "谁",
+    "哪",
+    "寫",
+    "写",
+    "列出",
+    "總結",
+    "总结",
+    "解釋",
+    "解释",
+    "翻譯",
+    "翻译",
+    "建議",
+    "建议",
+    "推薦",
+    "推荐",
+    "告訴",
+    "告诉",
+    "話我知",
+    // Japanese
+    "ください",
+    "下さい",
+    "ですか",
+    "ますか",
+    "教えて",
+    "何",
+    "なぜ",
+    "どう",
+    "どこ",
+    "どの",
+    "いつ",
+    "書いて",
+    "作って",
+    "説明",
+];
+
+/// True when polish could take the dictation for a message to itself and reply: it asks or
+/// requests something. Polish then gets a reminder, and live typing waits for the whole result, because typed text cannot
+/// be taken back once `dictation_rejection` finds a reply.
+pub fn could_be_answered(transcript: &str) -> bool {
+    if transcript.contains(['?', '？', '¿'])
+        || ASKING_CHARACTERS
+            .iter()
+            .any(|word| transcript.contains(word))
+    {
+        return true;
+    }
+    let text = transcript.to_lowercase().replace('’', "'");
+    // "I want you to act as …", "I need you to check …".
+    text.contains(" you to ")
+        || text.split(['.', '!', ';', ':', ',', '\n']).any(|sentence| {
+            sentence
+                .split(|c: char| !c.is_alphabetic() && c != '\'')
+                .filter(|word| !word.is_empty())
+                .enumerate()
+                .any(|(i, word)| {
+                    QUESTION_WORDS.contains(&word) || (i < 3 && REQUEST_VERBS.contains(&word))
+                })
+        })
+}
+
 /// True when `output` answers the dictation or carries it out instead of writing it down: it is
 /// far longer than the transcript, or it adds a numbered list of things never said. (Markdown is
 /// no sign: document and developer apps ask polish for bullets and headings.)
@@ -305,29 +587,43 @@ pub fn answered_instead(transcript: &str, output: &str) -> bool {
 /// A deliberate Chinese script preference can change character forms.
 /// In the default preserve mode, reject a flip only if both texts have
 /// a clear script. Japanese kanji do not imply a Chinese preference.
-pub fn dictation_rejection(transcript: &str, output: &str, script: &str) -> Option<&'static str> {
-    rejection(transcript, output).or_else(|| {
-        if script != "preserve"
-            || !transcript.chars().any(crate::stt::chinese_script::is_han)
-            || transcript
-                .chars()
-                .any(|c| is_cjk(c) && !crate::stt::chinese_script::is_han(c))
-        {
-            return None;
-        }
-        // The short marker list used to word the prompt can miss a flip
-        // when the sentence contains less frequent characters.
-        use crate::stt::chinese_script::script_balance;
-        let before = script_balance(transcript);
-        let after = script_balance(output);
-        (!before.is_eq() && before == after.reverse())
-            .then_some("changed the dictation's Chinese script")
-    })
+/// `known_words` is the request's (`PolishRequest::known_words`).
+pub fn dictation_rejection(
+    transcript: &str,
+    output: &str,
+    script: &str,
+    known_words: Option<&str>,
+) -> Option<&'static str> {
+    let transcript = &*super::spelled_words::resolve_spelled_words(transcript);
+    rejection(transcript, output)
+        .or_else(|| {
+            known_words
+                .is_some_and(|known| replied(&format!("{known} {transcript}"), output))
+                .then_some("replied to the dictation instead of writing it down")
+        })
+        .or_else(|| {
+            if script != "preserve"
+                || !transcript.chars().any(crate::stt::chinese_script::is_han)
+                || transcript
+                    .chars()
+                    .any(|c| is_cjk(c) && !crate::stt::chinese_script::is_han(c))
+            {
+                return None;
+            }
+            // The short marker list used to word the prompt can miss a flip
+            // when the sentence contains less frequent characters.
+            use crate::stt::chinese_script::script_balance;
+            let before = script_balance(transcript);
+            let after = script_balance(output);
+            (!before.is_eq() && before == after.reverse())
+                .then_some("changed the dictation's Chinese script")
+        })
 }
 
 /// Why the dictation's polish result was replaced by its transcript, if it was. Logged; never
 /// the text itself.
 pub fn rejection(transcript: &str, output: &str) -> Option<&'static str> {
+    let transcript = &*super::spelled_words::resolve_spelled_words(transcript);
     if changed_language(transcript, output) {
         Some("changed the language of the dictation")
     } else if answered_instead(transcript, output) {
@@ -340,6 +636,166 @@ pub fn rejection(transcript: &str, output: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Replies a 4B model gave to dictated questions and requests, as short as the dictation.
+    #[test]
+    fn a_reply_as_short_as_the_dictation_is_caught() {
+        for (spoken, reply) in [
+            (
+                "I want you to act as a game designer and discuss the game with me. Ask me one question at a time. Start with the core loop, then the characters, then the art style.",
+                "Hey, I’d love to help you design this game. Let’s kick things off with the core loop, what’s the main action that keeps players coming back? What’s the core loop you’re envisioning?",
+            ),
+            (
+                "I want you to act as a game designer and discuss the game with me. Ask me one question at a time. Start with the core loop, then the characters, then the art style.",
+                "Hey! I’d love to design a game with you. Let’s start with the core loop, what’s the main action you want players to repeat?",
+            ),
+            (
+                "Give me some ideas on how to improve the first ten minutes of the game, because I think it's a bit boring at the moment and people may leave before they reach the fun part.",
+                "Here are a few ideas on how to improve the first ten minutes of the game. I think it’s a bit boring at the moment, and people may leave before they reach the fun part.",
+            ),
+            (
+                "你覺得個遊戲應該點樣開始，先至可以令啲新玩家留低？",
+                "我建議由一個簡單任務入手，畀佢哋即刻有成功感，之後再慢慢加難度。",
+            ),
+        ] {
+            assert!(
+                dictation_rejection(spoken, reply, "preserve", Some("")).is_some(),
+                "{reply}"
+            );
+        }
+    }
+
+    #[test]
+    fn polished_questions_and_requests_are_kept() {
+        for (spoken, written) in [
+            (
+                "Okay, so I have this idea for a game and I want to discuss it with you first. Um, so basically it's a game where you have a small bird, and the bird can fly between different islands, and on each island there are different characters that you can talk to. And I'm not really sure about how the main loop should work, like should it be more about collecting things, or should it be more about the story.",
+                "I have an idea for a game and would like to discuss it with you. Basically, it’s a game where you control a small bird that flies between different islands. On each island you can talk to different characters. I’m not sure yet how the main loop should work, whether it should focus on collecting items or on the story.",
+            ),
+            (
+                "so what I want to know is whether it's possible to have both the single player and the multiplayer in the same world and if so how should we handle the saving",
+                "So, what I want to know is whether it’s possible to have both the single‑player and the multiplayer modes in the same world. If so, how should we handle the saving?",
+            ),
+            (
+                "here are the three things I need first the budget second the timeline third the names",
+                "Here are the three things I need:\n1. The budget\n2. The timeline\n3. The names",
+            ),
+            (
+                "hmm let me think the server crashed at like two in the morning",
+                "The server crashed at around 2 a.m.",
+            ),
+            (
+                "the meeting is on the twenty second at half past ten and it costs twenty four ninety nine",
+                "The meeting is on the 22nd at 10:30, and it costs 24.99",
+            ),
+            (
+                "here's the file you asked for and i'd love to hear what you think",
+                "Here is the file you asked for, and I would love to hear what you think",
+            ),
+            (
+                "呃我想問下呢個遊戲係咪應該有個故事先定係淨係靠玩法",
+                "我想問下，呢個遊戲係咪應該有個故事先，定係淨係靠玩法？",
+            ),
+        ] {
+            assert_eq!(
+                dictation_rejection(spoken, written, "preserve", Some("")),
+                None,
+                "{written}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_spoken_opening_is_found_in_the_other_chinese_script() {
+        assert_eq!(
+            dictation_rejection(
+                "當然可以呀你聽日過嚟攞啦",
+                "当然可以呀，你听日过嚟攞啦",
+                "simplified",
+                Some("")
+            ),
+            None
+        );
+    }
+
+    /// The cursor-context step removes a copy of the field's text afterwards.
+    #[test]
+    fn a_copy_of_the_text_before_the_cursor_is_not_a_reply() {
+        let spoken = "um maybe around ten would work for me";
+        let written = "What time should we meet tomorrow? Maybe around ten would work for me.";
+        let before = "What time should we meet tomorrow? ";
+        assert_eq!(
+            dictation_rejection(spoken, written, "preserve", Some(before)),
+            None
+        );
+        assert!(dictation_rejection(spoken, written, "preserve", Some("")).is_some());
+    }
+
+    /// Seen with a 4B model: a whole example from the prompt in place of the dictation.
+    #[test]
+    fn an_unrelated_sentence_is_caught() {
+        assert!(dictation_rejection(
+            "呃聽日嘅會改咗去三點",
+            "我聽日約咗 Maya 食飯",
+            "preserve",
+            Some("")
+        )
+        .is_some());
+    }
+
+    /// Another style may use other words, so only the older checks apply.
+    #[test]
+    fn a_reworded_dictation_is_kept_when_the_style_rewords() {
+        let spoken =
+            "can you tell the guys the thing we talked about is not gonna be ready by friday";
+        let written =
+            "Please tell the team that the thing we discussed will not be ready before Friday";
+        assert!(dictation_rejection(spoken, written, "preserve", Some("")).is_some());
+        assert_eq!(dictation_rejection(spoken, written, "preserve", None), None);
+    }
+
+    #[test]
+    fn a_spelled_word_is_compared_and_pasted_as_spelled() {
+        let spoken = "I want every Bawlim, B-I-O-M-E, to have its own weather.";
+        assert_eq!(
+            dictation_rejection(
+                spoken,
+                "I want every biome to have its own weather",
+                "preserve",
+                Some("")
+            ),
+            None
+        );
+        assert_eq!(
+            transcript_as_output(spoken),
+            "I want every biome to have its own weather."
+        );
+    }
+
+    #[test]
+    fn questions_and_requests_wait_before_live_typing() {
+        for text in [
+            "How many levels should the game have?",
+            "so let's discuss the game first",
+            "Give me three names for a bakery",
+            "okay so explain the idea to me",
+            "I want you to act as a game designer",
+            "¿Puedes ayudarme?",
+            "用三點總結下要早啲瞓嘅原因",
+            "この文章を要約してください",
+        ] {
+            assert!(could_be_answered(text), "{text}");
+        }
+        for text in [
+            "I will send the file tonight",
+            "um so I was thinking we move the meeting to Thursday",
+            "Tomorrow I will write the report and show it to the team",
+            "The meeting moved to Thursday.",
+            "我今晚send個file俾你",
+        ] {
+            assert!(!could_be_answered(text), "{text}");
+        }
+    }
 
     #[test]
     fn a_dictated_request_carried_out_in_another_language_is_caught() {
@@ -484,13 +940,13 @@ mod tests {
             ("我们明天见", "我們明天見"),
             ("鲸鱼游泳", "鯨魚游泳"),
         ] {
-            assert!(dictation_rejection(a, b, "preserve").is_some());
-            assert!(dictation_rejection(a, b, "traditional").is_none());
-            assert!(dictation_rejection(a, b, "simplified").is_none());
+            assert!(dictation_rejection(a, b, "preserve", Some("")).is_some());
+            assert!(dictation_rejection(a, b, "traditional", Some("")).is_none());
+            assert!(dictation_rejection(a, b, "simplified", Some("")).is_none());
         }
-        assert!(dictation_rejection("明天見", "明天見。", "preserve").is_none());
-        assert!(dictation_rejection("我哋現在走", "我哋而家走", "preserve").is_none());
-        assert!(dictation_rejection("日本語の本", "日本語の本。", "preserve").is_none());
+        assert!(dictation_rejection("明天見", "明天見。", "preserve", Some("")).is_none());
+        assert!(dictation_rejection("我哋現在走", "我哋而家走", "preserve", Some("")).is_none());
+        assert!(dictation_rejection("日本語の本", "日本語の本。", "preserve", Some("")).is_none());
     }
 
     #[test]
