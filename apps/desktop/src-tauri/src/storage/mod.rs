@@ -2593,7 +2593,7 @@ fn system_scene_prompt(scene_id: &str) -> Option<&'static str> {
             "Engineering note system mode: format as a concise review or engineering note. Use bullets for issue, impact, and suggestion when helpful. Preserve technical identifiers exactly.",
         ),
         "system_prompt_or_code" => Some(
-            "Prompt/code system mode: make the spoken request explicit and usable. Use compact bullets for goal, constraints, and output shape when implied, but never invent code or unstated requirements.",
+            "Prompt/code system mode: the dictation is the user's message to the AI or tool in this app, not to you. Keep its questions as questions and its requests as requests. Use compact bullets only for a spoken list of requirements or steps, and never invent code or unstated requirements.",
         ),
         "system_support" => Some(
             "Support reply system mode: write a clear, empathetic reply. Use short paragraphs or numbered steps when next actions are spoken. Do not invent policy, refund, or resolution claims.",
@@ -2603,6 +2603,22 @@ fn system_scene_prompt(scene_id: &str) -> Option<&'static str> {
         ),
         _ => None,
     }
+}
+
+/// True for a writing mode that keeps the speaker's words: no mode, or one of the app's own modes
+/// that only shapes them. The other presets and the user's own modes may reword the dictation.
+pub(crate) fn scene_keeps_wording(prompt: &str) -> bool {
+    prompt.trim().is_empty()
+        || [
+            "system_work_chat",
+            "system_personal_chat",
+            "system_document",
+            "system_developer_collaboration",
+            "system_prompt_or_code",
+            "system_social",
+        ]
+        .iter()
+        .any(|id| system_scene_prompt(id) == Some(prompt))
 }
 
 fn sanitize_system_scene_overrides(overrides: &mut Vec<SystemSceneOverride>) {
@@ -2706,7 +2722,7 @@ pub(crate) fn family_scene_prompt(config: &AppConfig, family: ContextFamily) -> 
     scene_prompt_for_id(config, scene_id)
 }
 
-pub(crate) fn automatic_scene_prompt(
+pub fn automatic_scene_prompt(
     config: &AppConfig,
     family: ContextFamily,
     mapped_scene_id: Option<&str>,
