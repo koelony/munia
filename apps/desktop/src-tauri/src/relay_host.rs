@@ -1445,18 +1445,22 @@ async fn bind_host(
                                         "Relay polish provider"
                                     );
                                     let answer = answer?;
-                                    let text =
-                                        if crate::llm::output_guard::rejection(&text, &answer)
-                                            .is_some()
-                                        {
-                                            return Err(Failure::Failed);
-                                        } else {
-                                            crate::llm::prompt::clean_dictation_output(
-                                                &crate::llm::prompt::plain_spaces(&answer),
-                                                &text,
-                                                req.context.family,
-                                            )
-                                        };
+                                    let text = if crate::llm::output_guard::dictation_rejection(
+                                        &text,
+                                        &answer,
+                                        &config.polish_chinese_script,
+                                        req.known_words(),
+                                    )
+                                    .is_some()
+                                    {
+                                        return Err(Failure::Failed);
+                                    } else {
+                                        crate::llm::prompt::clean_dictation_output(
+                                            &crate::llm::prompt::plain_spaces(&answer),
+                                            &text,
+                                            req.context.family,
+                                        )
+                                    };
                                     if text.trim().is_empty()
                                         || text.len() > relay_models::TEXT_BYTES
                                     {

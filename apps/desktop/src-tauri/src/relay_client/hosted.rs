@@ -236,9 +236,10 @@ impl HostedTransport<'_> {
     ) -> Result<String, HostedError> {
         use crate::voice_intent::VoiceIntentKind;
         let selection = req.voice_intent.kind == VoiceIntentKind::TranslateSelection;
+        let spoken = crate::llm::spelled_words::resolve_spelled_words(&req.raw_text);
         let source = match req.voice_intent.kind {
             VoiceIntentKind::TranslateSelection => req.selected_text.as_deref().unwrap_or_default(),
-            VoiceIntentKind::DictateInsert | VoiceIntentKind::TranslateInsert => &req.raw_text,
+            VoiceIntentKind::DictateInsert | VoiceIntentKind::TranslateInsert => &*spoken,
             _ => return Err(Code::KindNotAvailable.into()),
         }
         .trim();
@@ -551,7 +552,7 @@ mod tests {
             Some("hello world".into())
         );
         assert_eq!(transport.receipt().as_deref(), Some("5:first,5:second"));
-        let mut req = text_request("hello world");
+        let mut req = text_request("hello wurld, W-O-R-L-D");
         assert_eq!(transport.process(&req, &[]).await.unwrap(), "Hello world.");
         req.translate_enabled = true;
         req.target_lang = "ja".into();
