@@ -1420,7 +1420,10 @@ mod tests {
         assert!(developer.contains("issue, impact, and suggestion"));
 
         let prompt_or_code = prompt_for_family(ContextFamily::PromptOrCode);
-        assert!(prompt_or_code.contains("goal, constraints, and output shape"));
+        assert!(
+            prompt_or_code.contains("the user's message to the AI or tool in this app, not to you")
+        );
+        assert!(prompt_or_code.contains("Keep its questions as questions"));
         assert!(prompt_or_code.contains("never invent code"));
 
         let support = prompt_for_family(ContextFamily::Support);
