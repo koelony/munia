@@ -722,7 +722,7 @@
     "askAnythingDesc": "語音提問，一次回答。不帶聊天曆史。",
     "tryAsk": "試用 Ask",
     "cursorContext": "參考游標前的文字",
-    "cursorContextDesc": "聽寫會讀取輸入框裡游標前約 300 個字元，與你的話一起傳給 AI，讓結果接得上前文：大小寫、標點、語言。不會讀取密碼欄。",
+    "cursorContextDesc": "聽寫會讀取輸入框裡游標前約 300 個字元，以及游標後同一行餘下的文字，與你的話一起傳給 AI，讓結果接得上前後文：大小寫、標點、語言。不會讀取密碼欄。",
     "targetLanguage": "翻譯為",
     "aboutDescription": "開源 AI 語音輸入工具。說話即寫作 — 即時將語音轉化為潤色文本。",
     "openSource": "開源",

@@ -234,6 +234,7 @@ fn dictation_request(
         }),
         selected_text: None,
         text_before_cursor: None,
+        text_after_cursor: None,
         voice_intent: VoiceIntent::from_parts(
             VoiceIntentKind::DictateInsert,
             VoiceOutputPlacement::InsertAtCursor,
@@ -275,6 +276,7 @@ async fn run_polish(cases: &[Value], out: &mut std::fs::File) -> Result<(), BoxE
         };
         // Plan `cursor-context`: the field's text before the cursor, when the case has one.
         req.text_before_cursor = case["before_cursor"].as_str().map(str::to_string);
+        req.text_after_cursor = case["after_cursor"].as_str().map(str::to_string);
         let started = Instant::now();
         let line = match provider.polish(&llm_config, &req, None).await {
             Ok(response) => {
@@ -290,9 +292,13 @@ async fn run_polish(cases: &[Value], out: &mut std::fs::File) -> Result<(), BoxE
                     rejected = Some(text);
                     text = llm::output_guard::transcript_as_output(raw);
                 }
-                // Plan `cursor-context`: fitted after the field's text, as the pipeline does.
-                if let Some(before) = req.text_before_cursor.as_deref() {
-                    text = munia_lib::cursor_context::fit(before, &text);
+                // Plan `cursor-context`: fitted between the field's texts, as the pipeline does.
+                if req.text_before_cursor.is_some() || req.text_after_cursor.is_some() {
+                    text = munia_lib::cursor_context::fit(
+                        req.text_before_cursor.as_deref().unwrap_or_default(),
+                        req.text_after_cursor.as_deref().unwrap_or_default(),
+                        &text,
+                    );
                 }
                 json!({"id": id, "sample": case["sample"], "output": text, "guarded": guarded,
                        "rejected": rejected,

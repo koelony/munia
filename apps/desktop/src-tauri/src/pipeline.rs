@@ -491,6 +491,7 @@ fn polish_request(
         target_lang,
         selected_text,
         text_before_cursor: None,
+        text_after_cursor: None,
         voice_intent: voice_intent.clone(),
     }
 }
@@ -591,16 +592,18 @@ pub(crate) async fn relay_translate(
     (!response.polished_text.trim().is_empty()).then_some(response.polished_text)
 }
 
-/// Plan `cursor-context`: the read started at recording start, or `None` when there was none, it
-/// failed, or it is still waiting on a hung app after the recording (polish does not wait more
-/// than half a second for it).
-async fn take_text_before_cursor(
-    read: Option<tauri::async_runtime::JoinHandle<Option<String>>>,
-) -> Option<String> {
-    let read = read?;
+/// Plan `cursor-context`: the read started at recording start, or nothing when there was none,
+/// it failed, or it is still waiting on a hung app after the recording (polish does not wait
+/// more than half a second for it).
+async fn take_text_around_cursor(
+    read: Option<tauri::async_runtime::JoinHandle<crate::cursor_context::Around>>,
+) -> crate::cursor_context::Around {
+    let Some(read) = read else {
+        return Default::default();
+    };
     match tokio::time::timeout(std::time::Duration::from_millis(500), read).await {
-        Ok(Ok(text)) => text,
-        _ => None,
+        Ok(Ok(around)) => around,
+        _ => Default::default(),
     }
 }
 
@@ -1258,7 +1261,8 @@ pub struct PipelineHandle {
     preloaded_voice_mode: Arc<Mutex<Option<crate::voice_intent::VoiceMode>>>,
     /// Plan `cursor-context`: the read of the text before the cursor, started when a Dictate
     /// recording starts with "Use text before the cursor" on; taken by its polish.
-    text_before_cursor: Arc<Mutex<Option<tauri::async_runtime::JoinHandle<Option<String>>>>>,
+    text_before_cursor:
+        Arc<Mutex<Option<tauri::async_runtime::JoinHandle<crate::cursor_context::Around>>>>,
     recording_start: Arc<Mutex<Option<std::time::Instant>>>,
     /// Plan `speed-board`: where the current run's speech provider notes its upload moments.
     stt_upload_probe: Arc<Mutex<Option<crate::timing::UploadProbe>>>,
@@ -3106,7 +3110,9 @@ impl PipelineHandle {
             .unwrap_or_else(|e| e.into_inner())
             .take();
         if plain_dictation {
-            req.text_before_cursor = take_text_before_cursor(read).await;
+            let around = take_text_around_cursor(read).await;
+            req.text_before_cursor = around.before;
+            req.text_after_cursor = around.after;
         }
 
         let polish_result = async {
@@ -3177,11 +3183,16 @@ impl PipelineHandle {
                     response.polished_text =
                         crate::llm::output_guard::transcript_as_output(provider_text);
                 }
-                // Plan `cursor-context`: fitted after the field's text (no copy of it, sentence case, one
-                // space where they meet).
-                if let (Some(before), false) = (req.text_before_cursor.as_deref(), streamed) {
-                    response.polished_text =
-                        crate::cursor_context::fit(before, &response.polished_text);
+                // Plan `cursor-context`: fitted between the field's texts (no copy of them,
+                // sentence case, one space where they meet, no full stop mid-sentence).
+                let has_context =
+                    req.text_before_cursor.is_some() || req.text_after_cursor.is_some();
+                if has_context && !streamed {
+                    response.polished_text = crate::cursor_context::fit(
+                        req.text_before_cursor.as_deref().unwrap_or_default(),
+                        req.text_after_cursor.as_deref().unwrap_or_default(),
+                        &response.polished_text,
+                    );
                 }
                 if let Some(report) = streaming_report.as_ref() {
                     if report.has_inserted_text() {
@@ -5886,6 +5897,7 @@ mod tests {
             polish_language_notes: parts.polish_notes,
             selected_text: None,
             text_before_cursor: None,
+            text_after_cursor: None,
             voice_intent: crate::voice_intent::VoiceIntent::from_parts(
                 crate::voice_intent::VoiceIntentKind::DictateInsert,
                 crate::voice_intent::VoiceOutputPlacement::InsertAtCursor,
