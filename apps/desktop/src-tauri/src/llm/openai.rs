@@ -79,10 +79,13 @@ pub fn polish_messages(req: &PolishRequest) -> Vec<serde_json::Value> {
                 "role": "user",
                 "content": format!("<selected_text>\n{}\n</selected_text>", req.selected_text.as_ref().unwrap())
             }));
-    } else if let Some(before) = req.text_before_cursor.as_deref() {
+    } else if req.text_before_cursor.is_some() || req.text_after_cursor.is_some() {
         messages.push(serde_json::json!({
             "role": "user",
-            "content": crate::cursor_context::polish_message(before),
+            "content": crate::cursor_context::polish_message(
+                req.text_before_cursor.as_deref(),
+                req.text_after_cursor.as_deref(),
+            ),
         }));
     }
     let spoken = super::spoken_text(&req.raw_text);

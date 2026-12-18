@@ -475,7 +475,7 @@
     "askAnythingDesc": "Sprachfrage, einmalige Antwort. Kein Chatverlauf.",
     "tryAsk": "Fragen ausprobieren",
     "cursorContext": "Text vor dem Cursor nutzen",
-    "cursorContextDesc": "Diktieren liest bis zu etwa 300 Zeichen vor dem Cursor im Feld und sendet sie mit deinen Worten an die KI, damit sie daran anschließen: Großschreibung, Satzzeichen, Sprache. Nie aus Passwortfeldern.",
+    "cursorContextDesc": "Diktieren liest bis zu etwa 300 Zeichen vor dem Cursor im Feld und den Rest der Zeile danach und sendet sie mit deinen Worten an die KI, damit sie sich einfügen: Großschreibung, Satzzeichen, Sprache. Nie aus Passwortfeldern.",
     "targetLanguage": "Übersetzen in",
     "aboutDescription": "Open-Source-Werkzeug für KI-Spracheingabe. Sprechen statt schreiben – deine Stimme wird in Echtzeit zu überarbeitetem Text.",
     "openSource": "Open Source",
