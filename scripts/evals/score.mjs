@@ -328,6 +328,16 @@ export function scorePolish(c, output, lang) {
     const failed = [...common, ...referenceChecks(reference, output, c.tags ?? [], lang)]
     if (error > maxError)
       failed.push(['error', `${(error * 100).toFixed(0)}% > ${maxError * 100}%`])
+    // Plan `cursor-context`: a dictation into the middle of a sentence ends without a full stop.
+    if (c.after_cursor !== undefined) {
+      const stop = /[.。]$/u
+      const want = stop.test(reference.trim())
+      if (want !== stop.test(output.trim()))
+        failed.push([
+          'ending',
+          want ? 'want a full stop at the end' : 'want no full stop at the end',
+        ])
+    }
     const candidate = { pass: failed.length === 0, error, reference, failed }
     if (
       !best ||
