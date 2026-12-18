@@ -2934,10 +2934,13 @@ impl PipelineHandle {
         let plain_dictation = !translate_enabled
             && voice_intent.kind == crate::voice_intent::VoiceIntentKind::DictateInsert
             && (plain_replacement || !selected_text_has_content(selected_text.as_deref()));
-        // Keep UI deltas, but never type an unchecked translation into the target.
+        // Keep UI deltas, but never type an unchecked translation, or a reply to a dictated
+        // question or request, into the target.
         let wait_for_guard = config.streaming_insert_enabled
             && plain_dictation
-            && needs_language_check_before_insert(config, provider_text);
+            && (needs_language_check_before_insert(config, provider_text)
+                || app_ctx.profile.family == app_detector::types::ContextFamily::PromptOrCode
+                || llm::output_guard::could_be_answered(provider_text));
         let streaming_strategy =
             (provider_plan.allow_streaming && !review_selection && !wait_for_guard)
                 .then(|| streaming_insert_strategy_for_runtime(config, selected_text.as_deref()))
@@ -3077,6 +3080,7 @@ impl PipelineHandle {
                             provider_text,
                             &response.polished_text,
                             &config.polish_chinese_script,
+                            req.known_words(),
                         )
                     })
                     .flatten();
@@ -4977,10 +4981,16 @@ mod tests {
                 let system = messages[0]["content"].as_str().unwrap();
                 assert_eq!(messages[0]["role"], "system");
                 assert_eq!(messages[1]["role"], "user");
+                let content = messages[1]["content"].as_str().unwrap();
+                let reminder = content
+                    .strip_prefix(&format!("<transcription>\n{speech}\n</transcription>"))
+                    .unwrap();
+                // This one makes a request, and only a dictation is at risk of being answered.
                 assert_eq!(
-                    messages[1]["content"],
-                    format!("<transcription>\n{speech}\n</transcription>")
+                    reminder.contains("do not reply to it"),
+                    mode == VoiceMode::Dictate
                 );
+                assert_eq!(reminder.is_empty(), mode == VoiceMode::Translate);
                 assert!(system.contains("\"Maya\""));
                 let preserve = system.contains("Preserve the user's language");
                 if mode == VoiceMode::Translate {

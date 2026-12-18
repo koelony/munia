@@ -22,6 +22,7 @@ export const POLISH_TAGS = [
   'dialect',
   'mixed-language',
   'no-answer',
+  'spelled',
   'unfinished',
   'over-punctuation',
   'cursor-context',

@@ -206,13 +206,18 @@ fn dictation_request(
         .index()
         .map(|index| profiles.swap_remove(index));
     let route_code = routed.as_ref().map(|p| p.code.clone());
+    let context = eval_context();
+    // The app's writing mode for this kind of app, as the pipeline adds it.
+    let mapped_scene_prompt =
+        munia_lib::storage::automatic_scene_prompt(config, context.family, None)
+            .unwrap_or_default();
     let req = PolishRequest {
         raw_text: raw_text.into(),
-        context: eval_context().summary(),
+        context: context.summary(),
         dictionary: Vec::new(),
         correction_rules: Vec::new(),
         polish_style: config.polish_style.clone(),
-        mapped_scene_prompt: String::new(),
+        mapped_scene_prompt,
         active_scene_prompt: String::new(),
         polish_custom_prompt: config.polish_custom_prompt.clone(),
         polish_chinese_script: config.polish_chinese_script.clone(),
@@ -262,6 +267,7 @@ async fn run_polish(cases: &[Value], out: &mut std::fs::File) -> Result<(), BoxE
                     raw,
                     &text,
                     &config.polish_chinese_script,
+                    req.known_words(),
                 );
                 let mut rejected = None;
                 if guarded.is_some() {
