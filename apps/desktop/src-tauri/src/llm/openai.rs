@@ -95,7 +95,7 @@ pub fn polish_messages(req: &PolishRequest) -> Vec<serde_json::Value> {
             "content": crate::cursor_context::polish_message(before),
         }));
     }
-    let spoken = super::spelled_words::resolve_spelled_words(&req.raw_text);
+    let spoken = super::spoken_text(&req.raw_text);
     let mut transcription = format!(
         "<transcription>\n{}\n</transcription>",
         super::pause_commas::without_pause_commas(&spoken)
