@@ -35,7 +35,10 @@ internal object DiagnosticsEvents {
         "@d" to delivery,
         "@t" to "[0-9]{1,2}:[0-9]{2}",
         "@a" to "(?:AuthService/(?:BeginGoogleSignIn|GetSession|Register|SignInWithGoogle|SignInWithPassword|SignOut)|" +
-            "DeviceService/(?:Challenge|Heartbeat|List|Register|Rename)|PairingService/(?:Get|SelectHost))",
+            "DeviceService/(?:Challenge|Heartbeat|List|Register|Remove|Rename|Revoke)|" +
+            "DictionaryService/(?:DeleteAll|GetStatus|Sync)|" +
+            "PairingService/(?:Get|SelectHost)|" +
+            "UsageService/GetCurrent)",
     )
 
     private const val SUMMARY_PREFIX = "Koel Cloud API hour_summary "
