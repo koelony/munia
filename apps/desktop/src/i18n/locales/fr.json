@@ -475,7 +475,7 @@
     "askAnythingDesc": "Question vocale, réponse unique. Aucun historique de discussion.",
     "tryAsk": "Essayer Demander",
     "cursorContext": "Utiliser le texte avant le curseur",
-    "cursorContextDesc": "La dictée lit jusqu’à environ 300 caractères avant le curseur dans le champ et les envoie à l’IA avec vos mots, pour qu’ils prolongent ce qui est déjà écrit : majuscules, ponctuation, langue. Jamais dans les champs de mot de passe.",
+    "cursorContextDesc": "La dictée lit jusqu’à environ 300 caractères avant le curseur dans le champ, et la fin de sa ligne après lui, et les envoie à l’IA avec vos mots, pour qu’ils s’insèrent bien : majuscules, ponctuation, langue. Jamais dans les champs de mot de passe.",
     "targetLanguage": "Traduire en",
     "aboutDescription": "Outil de saisie vocale par IA open source. Parlez pour écrire — transformez votre voix en texte soigné en temps réel.",
     "openSource": "Open source",

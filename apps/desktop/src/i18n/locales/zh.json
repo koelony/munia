@@ -475,7 +475,7 @@
     "askAnythingDesc": "语音提问，一次回答。不带聊天历史。",
     "tryAsk": "试用 Ask",
     "cursorContext": "参考光标前的文字",
-    "cursorContextDesc": "听写会读取输入框里光标前约 300 个字符，与你的话一起发给 AI，让结果接得上前文：大小写、标点、语言。不会读取密码框。",
+    "cursorContextDesc": "听写会读取输入框里光标前约 300 个字符，以及光标后同一行剩下的文字，与你的话一起发给 AI，让结果接得上前后文：大小写、标点、语言。不会读取密码框。",
     "targetLanguage": "翻译为",
     "aboutDescription": "开源 AI 语音输入工具。说话即写作 — 实时将语音转化为润色文本。",
     "openSource": "开源",

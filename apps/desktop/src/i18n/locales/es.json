@@ -475,7 +475,7 @@
     "askAnythingDesc": "Pregunta por voz, respuesta única. Sin historial de chat.",
     "tryAsk": "Probar Preguntar",
     "cursorContext": "Usar el texto antes del cursor",
-    "cursorContextDesc": "Dictar lee hasta unos 300 caracteres antes del cursor en el campo y los envía a la IA con tus palabras, para que continúen lo que ya hay: mayúsculas, puntuación, idioma. Nunca en campos de contraseña.",
+    "cursorContextDesc": "Dictar lee hasta unos 300 caracteres antes del cursor en el campo, y el resto de su línea después, y los envía a la IA con tus palabras, para que encajen: mayúsculas, puntuación, idioma. Nunca en campos de contraseña.",
     "targetLanguage": "Traducir a",
     "aboutDescription": "Herramienta de código abierto de dictado por voz con IA. Habla para escribir: convierte tu voz en texto pulido en tiempo real.",
     "openSource": "Código abierto",

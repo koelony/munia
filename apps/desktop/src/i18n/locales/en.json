@@ -475,7 +475,7 @@
     "askAnythingDesc": "Voice question, one-shot answer. No chat history.",
     "tryAsk": "Try Ask",
     "cursorContext": "Use text before the cursor",
-    "cursorContextDesc": "Dictate reads up to about 300 characters before the cursor in the field and sends them to the AI with your words, so they continue what is there: capital letters, punctuation, language. Never from password fields.",
+    "cursorContextDesc": "Dictate reads up to about 300 characters before the cursor in the field, and the rest of its line after it, and sends them to the AI with your words, so they fit in: capital letters, punctuation, language. Never from password fields.",
     "targetLanguage": "Translate to",
     "aboutDescription": "Open-source AI voice input tool. Speak to write — turn your voice into polished text in real time.",
     "openSource": "Open Source",

@@ -11,7 +11,7 @@
 //   --llama-model <gguf>  (built-in AI)    --ai-url <url> --ai-model <name>  (any OpenAI-compatible)
 //   --whisper-model <ggml .bin> (built-in speech)  --speech-url <url> --speech-model <name>
 //   --dictionary off  (speech: do not give clips their dictionary words)
-//   --cursor-context off  (polish: do not give cases their before_cursor text)
+//   --cursor-context off  (polish: do not give cases their before_cursor or after_cursor text)
 //   --languages en,zh-Hant-HK  (the user's language list for polish routing; default: the app's)
 //   --detected yue  (speech language code to simulate, otherwise use hints alone)
 //   --presets  (those languages use their presets from presets/languages/, as downloaded ones)
@@ -240,6 +240,7 @@ function polish(options) {
       detected: options.detected,
       sample,
       ...(cursorContext && c.before_cursor ? { before_cursor: c.before_cursor } : {}),
+      ...(cursorContext && c.after_cursor ? { after_cursor: c.after_cursor } : {}),
     })),
   )
   console.log(`evals: ${cases.length} polish case(s) × ${n} sample(s) with ${model}`)

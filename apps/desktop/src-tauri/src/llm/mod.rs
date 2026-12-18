@@ -100,6 +100,9 @@ pub struct PolishRequest {
     /// into, when the user turned that on.
     #[serde(default)]
     pub text_before_cursor: Option<String>,
+    /// Plan `cursor-context`: the rest of the line after the cursor, read with the text before.
+    #[serde(default)]
+    pub text_after_cursor: Option<String>,
     pub voice_intent: crate::voice_intent::VoiceIntent,
 }
 
