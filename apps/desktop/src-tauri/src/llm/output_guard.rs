@@ -15,8 +15,8 @@
 //! with me …" came back as "Hey, I'd love to help you design this game …". Polish reuses the
 //! spoken words there too, so a result made largely of other words is a reply (`replied`).
 //!
-//! Every check compares with the transcript polish was given, with spelled words resolved
-//! (`spelled_words`).
+//! Every check compares with the transcript polish was given, with spelled words resolved and
+//! self-corrections applied (`super::spoken_text`).
 
 /// Below this share of the transcript's words, a Latin-script result is another text.
 const MIN_KEPT_WORDS: f32 = 0.3;
@@ -63,7 +63,7 @@ fn words(text: &str) -> std::collections::HashSet<String> {
 /// The transcript as dictation output when polish changed its language: trimmed, with a
 /// capital first letter (as polish would write it).
 pub fn transcript_as_output(transcript: &str) -> String {
-    let transcript = super::spelled_words::resolve_spelled_words(transcript);
+    let transcript = super::spoken_text(transcript);
     let text = transcript.trim();
     let mut chars = text.chars();
     match chars.next() {
@@ -594,7 +594,7 @@ pub fn dictation_rejection(
     script: &str,
     known_words: Option<&str>,
 ) -> Option<&'static str> {
-    let transcript = &*super::spelled_words::resolve_spelled_words(transcript);
+    let transcript = &*super::spoken_text(transcript);
     rejection(transcript, output)
         .or_else(|| {
             known_words
@@ -623,7 +623,7 @@ pub fn dictation_rejection(
 /// Why the dictation's polish result was replaced by its transcript, if it was. Logged; never
 /// the text itself.
 pub fn rejection(transcript: &str, output: &str) -> Option<&'static str> {
-    let transcript = &*super::spelled_words::resolve_spelled_words(transcript);
+    let transcript = &*super::spoken_text(transcript);
     if changed_language(transcript, output) {
         Some("changed the language of the dictation")
     } else if answered_instead(transcript, output) {
