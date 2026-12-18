@@ -157,12 +157,65 @@ pub fn focused_selected_text() -> SelectedText {
     platform::focused_selected_text()
 }
 
-/// Plan `cursor-context`: the text just before the caret in the focused field, at most
-/// `max_units` UTF-16 units of it, or `None` when there is none or it cannot be read. Never
-/// reads a password field (`AXSecureTextField`). Each attribute is a message to the focused app,
-/// capped by the same short timeout as the focus check.
-pub fn focused_text_before_cursor(max_units: usize) -> Option<String> {
-    platform::focused_text_before_cursor(max_units)
+/// Plan `cursor-context`: the field's text on both sides of the caret.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TextAroundCursor {
+    /// Up to the caret (a selection counts from its start); empty at the start of the field.
+    pub before: String,
+    /// From the end of the selection on; empty at the end of the field or when the app does not
+    /// tell its length.
+    pub after: String,
+}
+
+/// Why the text around the caret could not be read. Logged by name, never with any text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CursorMiss {
+    /// No focused element: no Accessibility permission, or an app that exposes none.
+    NoFocusedElement,
+    /// A password field, never read.
+    SecureField,
+    /// The focused element has no caret (`AXSelectedTextRange`): not a text field, or a web
+    /// view whose accessibility is off.
+    NoCaret,
+    /// The caret is at the start of an empty field: nothing to read.
+    EmptyField,
+    /// The app reported a caret but returned no text for it.
+    Unreadable,
+    /// Not implemented on this platform.
+    Unsupported,
+}
+
+/// What reading the caret did to the focused app's accessibility. Chromium browsers and
+/// Electron apps (Slack, VS Code, Discord, T3 Code…) build their accessibility tree only once an
+/// assistive app asks for it, so until then they report no focused text field at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppWake {
+    /// The first read worked, or did not fail in a way waking could fix.
+    NotNeeded,
+    /// Not a Chromium or Electron app: left alone.
+    NotChromium,
+    /// Turned on just now (`AXManualAccessibility`, else `AXEnhancedUserInterface`).
+    Woken,
+    /// Turned on before, in this run of Munia.
+    AlreadyAwake,
+    /// The app refused both switches.
+    Refused,
+}
+
+/// One read of the caret: the text, or why there is none, and what was done to the app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CursorRead {
+    pub text: Result<TextAroundCursor, CursorMiss>,
+    pub wake: AppWake,
+}
+
+/// Plan `cursor-context`: the text just before the caret in the focused field (at most
+/// `before_units` UTF-16 units) and just after it (at most `after_units`). Never reads a password
+/// field (`AXSecureTextField`). Each attribute is a message to the focused app, capped by the
+/// same short timeout as the focus check. A Chromium or Electron app that shows no text field is
+/// asked to turn its accessibility on, and read again for up to a quarter of a second.
+pub fn focused_text_around_cursor(before_units: usize, after_units: usize) -> CursorRead {
+    platform::focused_text_around_cursor(before_units, after_units)
 }
 
 /// Asks Accessibility about the focused element and decides. Takes a few milliseconds (each
@@ -232,6 +285,12 @@ mod platform {
         ) -> AXError;
         fn AXValueGetValue(value: CFTypeRef, the_type: u32, value_ptr: *mut c_void) -> Boolean;
         fn AXValueCreate(the_type: u32, value_ptr: *const c_void) -> CFTypeRef;
+        fn AXUIElementSetAttributeValue(
+            element: AXUIElementRef,
+            attribute: CFStringRef,
+            value: CFTypeRef,
+        ) -> AXError;
+        fn AXUIElementGetPid(element: AXUIElementRef, pid: *mut i32) -> AXError;
     }
 
     #[link(name = "CoreFoundation", kind = "framework")]
@@ -266,6 +325,7 @@ mod platform {
             string: CFStringRef,
             range: CFRange,
         ) -> CFStringRef;
+        static kCFBooleanTrue: CFTypeRef;
     }
 
     /// Core Foundation's `CFRange`: a start and a length in UTF-16 units.
@@ -394,7 +454,13 @@ mod platform {
         unsafe { AXUIElementSetMessagingTimeout(system.0, MESSAGING_TIMEOUT_SECONDS) };
         let focused = copy_attribute(system.0, "AXFocusedUIElement")?;
         unsafe { AXUIElementSetMessagingTimeout(focused.0, MESSAGING_TIMEOUT_SECONDS) };
-        if let Some(count) = copy_attribute(focused.0, "AXNumberOfCharacters") {
+        character_count(focused.0)
+    }
+
+    /// An element's character count: `AXNumberOfCharacters`, else the length of a string
+    /// `AXValue`, in UTF-16 units.
+    fn character_count(element: AXUIElementRef) -> Option<i64> {
+        if let Some(count) = copy_attribute(element, "AXNumberOfCharacters") {
             if unsafe { CFGetTypeID(count.0) == CFNumberGetTypeID() } {
                 let mut value: i64 = 0;
                 let ok = unsafe {
@@ -409,7 +475,7 @@ mod platform {
                 }
             }
         }
-        let value = copy_attribute(focused.0, "AXValue")?;
+        let value = copy_attribute(element, "AXValue")?;
         if unsafe { CFGetTypeID(value.0) != CFStringGetTypeID() } {
             return None;
         }
@@ -477,20 +543,69 @@ mod platform {
         }
     }
 
-    /// Plan `cursor-context`: the caret from `AXSelectedTextRange`, then the text before it,
-    /// through `AXStringForRange` (only that part crosses to Munia), or, for an app without
-    /// it, a substring of `AXValue`. A selection counts from its start.
-    pub(super) fn focused_text_before_cursor(max_units: usize) -> Option<String> {
-        let system = Owned::new(unsafe { AXUIElementCreateSystemWide() })?;
+    /// Tries after waking a Chromium or Electron app: it builds its accessibility tree in the
+    /// background, usually within a few dozen milliseconds.
+    const WAKE_RETRIES: u32 = 5;
+    const WAKE_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(50);
+
+    /// Plan `cursor-context`: see [`super::focused_text_around_cursor`].
+    pub(super) fn focused_text_around_cursor(
+        before_units: usize,
+        after_units: usize,
+    ) -> super::CursorRead {
+        use super::{AppWake, CursorMiss, CursorRead};
+        let Some(system) = Owned::new(unsafe { AXUIElementCreateSystemWide() }) else {
+            return CursorRead {
+                text: Err(CursorMiss::NoFocusedElement),
+                wake: AppWake::NotNeeded,
+            };
+        };
         unsafe { AXUIElementSetMessagingTimeout(system.0, MESSAGING_TIMEOUT_SECONDS) };
-        let focused = copy_attribute(system.0, "AXFocusedUIElement")?;
+        let wakeable = |text: &Result<_, CursorMiss>| {
+            matches!(
+                text,
+                Err(CursorMiss::NoFocusedElement | CursorMiss::NoCaret)
+            )
+        };
+        let mut text = read_around_caret(system.0, before_units, after_units);
+        if !wakeable(&text) {
+            return CursorRead {
+                text,
+                wake: AppWake::NotNeeded,
+            };
+        }
+        let wake = wake_focused_app(system.0);
+        if wake == AppWake::Woken {
+            for _ in 0..WAKE_RETRIES {
+                std::thread::sleep(WAKE_RETRY_DELAY);
+                text = read_around_caret(system.0, before_units, after_units);
+                if !wakeable(&text) {
+                    break;
+                }
+            }
+        }
+        CursorRead { text, wake }
+    }
+
+    /// The caret from `AXSelectedTextRange`, then the text on each side of it through
+    /// `AXStringForRange` (only those parts cross to Munia), or, for an app without it,
+    /// substrings of `AXValue`. A selection counts from its start before it and from its end
+    /// after it.
+    fn read_around_caret(
+        system: AXUIElementRef,
+        before_units: usize,
+        after_units: usize,
+    ) -> Result<super::TextAroundCursor, super::CursorMiss> {
+        use super::CursorMiss;
+        let focused =
+            copy_attribute(system, "AXFocusedUIElement").ok_or(CursorMiss::NoFocusedElement)?;
         unsafe { AXUIElementSetMessagingTimeout(focused.0, MESSAGING_TIMEOUT_SECONDS) };
         let role = string_attribute(focused.0, "AXRole");
         let subrole = string_attribute(focused.0, "AXSubrole");
         if [role.as_deref(), subrole.as_deref()].contains(&Some("AXSecureTextField")) {
-            return None;
+            return Err(CursorMiss::SecureField);
         }
-        let caret = copy_attribute(focused.0, "AXSelectedTextRange")?;
+        let caret = copy_attribute(focused.0, "AXSelectedTextRange").ok_or(CursorMiss::NoCaret)?;
         let mut selection = CFRange {
             location: 0,
             length: 0,
@@ -502,25 +617,153 @@ mod platform {
                 &mut selection as *mut CFRange as *mut c_void,
             )
         };
-        if ok == 0 || selection.location <= 0 {
-            return None;
+        if ok == 0 || selection.location < 0 || selection.length < 0 {
+            return Err(CursorMiss::NoCaret);
         }
-        let start = (selection.location - max_units as isize).max(0);
-        let range = CFRange {
-            location: start,
-            length: selection.location - start,
+        let before = if selection.location > 0 {
+            let start = (selection.location - before_units as isize).max(0);
+            let range = CFRange {
+                location: start,
+                length: selection.location - start,
+            };
+            text_in_range(focused.0, range).ok_or(CursorMiss::Unreadable)?
+        } else {
+            String::new()
         };
-        if let Some(text) = string_for_range(focused.0, range) {
+        let end = selection.location + selection.length;
+        let after = match character_count(focused.0) {
+            Some(total) if after_units > 0 && (end as i64) < total => {
+                let length = ((total - end as i64) as isize).min(after_units as isize);
+                text_in_range(
+                    focused.0,
+                    CFRange {
+                        location: end,
+                        length,
+                    },
+                )
+                .unwrap_or_default()
+            }
+            _ => String::new(),
+        };
+        if before.is_empty() && after.is_empty() {
+            return Err(if selection.location == 0 {
+                CursorMiss::EmptyField
+            } else {
+                CursorMiss::Unreadable
+            });
+        }
+        Ok(super::TextAroundCursor { before, after })
+    }
+
+    /// The text in `range` through `AXStringForRange`, else a substring of a string `AXValue`.
+    fn text_in_range(element: AXUIElementRef, range: CFRange) -> Option<String> {
+        if let Some(text) = string_for_range(element, range) {
             return Some(text);
         }
-        let value = copy_attribute(focused.0, "AXValue")?;
+        let value = copy_attribute(element, "AXValue")?;
         if unsafe { CFGetTypeID(value.0) != CFStringGetTypeID() }
-            || unsafe { CFStringGetLength(value.0) } < selection.location
+            || unsafe { CFStringGetLength(value.0) } < range.location + range.length
         {
             return None;
         }
         let part = Owned::new(unsafe { CFStringCreateWithSubstring(ptr::null(), value.0, range) })?;
         rust_string(part.0)
+    }
+
+    /// What was done to each app, by process ID, in this run of Munia, so an app is checked and
+    /// switched on once. Cleared when it grows past a few dozen entries (process IDs are reused).
+    static WOKEN_APPS: std::sync::Mutex<Option<std::collections::HashMap<i32, super::AppWake>>> =
+        std::sync::Mutex::new(None);
+
+    /// Turns on the focused app's accessibility tree when it is a Chromium or Electron app:
+    /// `AXManualAccessibility`, the switch Electron documents for assistive apps, else
+    /// `AXEnhancedUserInterface`, which Chromium browsers also follow. Native apps are never
+    /// touched: `AXEnhancedUserInterface` changes how some of them animate windows.
+    fn wake_focused_app(system: AXUIElementRef) -> super::AppWake {
+        use super::AppWake;
+        let Some(app) = copy_attribute(system, "AXFocusedApplication") else {
+            return AppWake::NotChromium;
+        };
+        let mut pid: i32 = 0;
+        if unsafe { AXUIElementGetPid(app.0, &mut pid) } != AX_ERROR_SUCCESS || pid <= 0 {
+            return AppWake::NotChromium;
+        }
+        let mut apps = WOKEN_APPS.lock().unwrap_or_else(|e| e.into_inner());
+        let apps = apps.get_or_insert_with(Default::default);
+        if let Some(done) = apps.get(&pid) {
+            return match done {
+                AppWake::Woken => AppWake::AlreadyAwake,
+                other => *other,
+            };
+        }
+        if apps.len() > 64 {
+            apps.clear();
+        }
+        let wake = if !is_chromium_app(pid) {
+            AppWake::NotChromium
+        } else {
+            unsafe { AXUIElementSetMessagingTimeout(app.0, MESSAGING_TIMEOUT_SECONDS) };
+            let switched_on = ["AXManualAccessibility", "AXEnhancedUserInterface"]
+                .iter()
+                .any(|name| set_true(app.0, name));
+            if switched_on {
+                AppWake::Woken
+            } else {
+                AppWake::Refused
+            }
+        };
+        apps.insert(pid, wake);
+        wake
+    }
+
+    fn set_true(element: AXUIElementRef, name: &str) -> bool {
+        let Some(attribute) = cf_string(name) else {
+            return false;
+        };
+        let error = unsafe { AXUIElementSetAttributeValue(element, attribute.0, kCFBooleanTrue) };
+        error == AX_ERROR_SUCCESS
+    }
+
+    /// Whether the process runs from a Chromium app bundle: Chrome, Edge, Brave, Arc, Vivaldi and
+    /// every Electron app ship Chromium's renderer helper app inside it.
+    fn is_chromium_app(pid: i32) -> bool {
+        let mut buffer = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        let length =
+            unsafe { libc::proc_pidpath(pid, buffer.as_mut_ptr().cast(), buffer.len() as u32) };
+        if length <= 0 {
+            return false;
+        }
+        let path = String::from_utf8_lossy(&buffer[..length as usize]).into_owned();
+        let Some(contents) = path.find(".app/Contents/").map(|at| &path[..at + 13]) else {
+            return false;
+        };
+        bundle_has_chromium(std::path::Path::new(contents))
+    }
+
+    /// A `… Helper (Renderer).app` in `<bundle>/Contents/Frameworks` (Electron) or in a
+    /// framework's `Helpers` there (Chrome and other Chromium browsers).
+    pub(super) fn bundle_has_chromium(contents: &std::path::Path) -> bool {
+        let renderer_helper_in = |dir: &std::path::Path| {
+            std::fs::read_dir(dir).is_ok_and(|entries| {
+                entries.flatten().any(|entry| {
+                    entry
+                        .file_name()
+                        .to_string_lossy()
+                        .ends_with(" Helper (Renderer).app")
+                })
+            })
+        };
+        let frameworks = contents.join("Frameworks");
+        if renderer_helper_in(&frameworks) {
+            return true;
+        }
+        std::fs::read_dir(&frameworks).is_ok_and(|entries| {
+            entries.flatten().any(|entry| {
+                let path = entry.path();
+                path.extension().is_some_and(|ext| ext == "framework")
+                    && renderer_helper_in(&path.join("Helpers"))
+            })
+        })
     }
 
     /// The parameterized attribute `AXStringForRange`, or `None` when the app has none.
@@ -588,9 +831,15 @@ mod platform {
         super::SelectedText::Unknown
     }
 
-    // TODO(windows): extract text before the caret via `IUIAutomationTextPattern2::GetCaretRange` on Windows.
-    pub(super) fn focused_text_before_cursor(_max_units: usize) -> Option<String> {
-        None
+    // TODO(windows): extract text around the caret via `IUIAutomationTextPattern2::GetCaretRange` on Windows.
+    pub(super) fn focused_text_around_cursor(
+        _before_units: usize,
+        _after_units: usize,
+    ) -> super::CursorRead {
+        super::CursorRead {
+            text: Err(super::CursorMiss::Unsupported),
+            wake: super::AppWake::NotNeeded,
+        }
     }
 }
 
@@ -737,5 +986,23 @@ mod tests {
             ..role("AXGroup")
         };
         assert_eq!(decide_focus(Some(&custom)), FocusDecision::Editable);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn chromium_and_electron_bundles_are_recognised_by_their_renderer_helper() {
+        let root = std::env::temp_dir().join(format!("munia-chromium-{}", std::process::id()));
+        let make = |path: &str| std::fs::create_dir_all(root.join(path)).unwrap();
+        make("Electron.app/Contents/Frameworks/Slack Helper (Renderer).app");
+        make("Electron.app/Contents/Frameworks/Electron Framework.framework");
+        make("Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper (Renderer).app");
+        make("Native.app/Contents/Frameworks/Sparkle.framework/Helpers/Updater.app");
+        make("Bare.app/Contents/MacOS");
+        let is = |app: &str| platform::bundle_has_chromium(&root.join(app).join("Contents"));
+        assert!(is("Electron.app"));
+        assert!(is("Chrome.app"));
+        assert!(!is("Native.app"));
+        assert!(!is("Bare.app"));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

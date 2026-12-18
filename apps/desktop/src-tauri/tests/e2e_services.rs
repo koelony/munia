@@ -148,6 +148,7 @@ fn dictation_request(raw_text: &str) -> PolishRequest {
         polish_language_notes: None,
         selected_text: None,
         text_before_cursor: None,
+        text_after_cursor: None,
         voice_intent: VoiceIntent::from_parts(
             VoiceIntentKind::DictateInsert,
             VoiceOutputPlacement::InsertAtCursor,

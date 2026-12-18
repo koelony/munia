@@ -1396,6 +1396,7 @@ fn plain_model_request(req: &crate::llm::PolishRequest) -> bool {
         VoiceIntentKind::DictateInsert | VoiceIntentKind::TranslateInsert
     ) && req.selected_text.is_none()
         && req.text_before_cursor.is_none()
+        && req.text_after_cursor.is_none()
         && req.polish_custom_prompt.trim().is_empty()
         && req.active_scene_prompt.trim().is_empty()
         && req.mapped_scene_prompt.trim().is_empty()
