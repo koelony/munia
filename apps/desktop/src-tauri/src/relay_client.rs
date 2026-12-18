@@ -1411,7 +1411,7 @@ fn paired_request(
 ) -> Result<Value> {
     let dictionary = supported.then(|| relay_models::dictionary::Dictionary::bounded(req, sizes));
     if supported && plain_model_request(req) {
-        let spoken = crate::llm::spelled_words::resolve_spelled_words(&req.raw_text);
+        let spoken = crate::llm::spoken_text(&req.raw_text);
         return Ok(if req.translate_enabled {
             json!({"v":1,"kind":"translate","text":spoken,"target":req.target_lang,"dictionary":dictionary})
         } else {
@@ -2505,7 +2505,7 @@ mod tests {
         let mut req = crate::pipeline::relay_polish_request(
             &AppConfig::new_install_default(),
             &LibraryStore::new(dir.path().to_owned()),
-            "My wurld, W-O-R-L-D",
+            "My wurld, W-O-R-L-D, at six, sorry, at four",
             dictionary,
         );
         req.dictionary
@@ -2520,7 +2520,7 @@ mod tests {
             req.target_lang = "fr".into();
             let request = paired_request(&req, &sizes, true).unwrap();
             assert_eq!(request["kind"], kind);
-            assert_eq!(request["text"], "My world");
+            assert_eq!(request["text"], "My world at four");
             let dict = &request["dictionary"];
             assert_eq!(dict["words"][0], "PersonalWord");
             assert_eq!(dict["corrections"][0]["to"], "PersonalCorrection");

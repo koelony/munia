@@ -236,7 +236,7 @@ impl HostedTransport<'_> {
     ) -> Result<String, HostedError> {
         use crate::voice_intent::VoiceIntentKind;
         let selection = req.voice_intent.kind == VoiceIntentKind::TranslateSelection;
-        let spoken = crate::llm::spelled_words::resolve_spelled_words(&req.raw_text);
+        let spoken = crate::llm::spoken_text(&req.raw_text);
         let source = match req.voice_intent.kind {
             VoiceIntentKind::TranslateSelection => req.selected_text.as_deref().unwrap_or_default(),
             VoiceIntentKind::DictateInsert | VoiceIntentKind::TranslateInsert => &*spoken,
