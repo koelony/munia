@@ -14,6 +14,7 @@ pub mod prompt;
 pub mod protocol;
 pub mod question_language;
 pub(crate) mod scripts;
+pub mod self_corrections;
 pub mod spelled_words;
 
 use async_trait::async_trait;
@@ -21,6 +22,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::app_detector::types::ContextProfileSummary;
 use crate::error::AppError;
+
+/// The transcript as the speaker meant it: spelled words written once (`spelled_words`) and
+/// self-corrections applied (`self_corrections`). Polish and its checks start from this.
+pub fn spoken_text(transcript: &str) -> std::borrow::Cow<'_, str> {
+    match spelled_words::resolve_spelled_words(transcript) {
+        std::borrow::Cow::Borrowed(text) => self_corrections::resolve_self_corrections(text),
+        std::borrow::Cow::Owned(text) => {
+            std::borrow::Cow::Owned(self_corrections::resolve_self_corrections(&text).into_owned())
+        }
+    }
+}
 
 impl PolishRequest {
     /// The words besides the transcript's that the result may use when polish should only clean up
