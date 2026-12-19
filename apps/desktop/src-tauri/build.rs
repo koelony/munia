@@ -51,6 +51,37 @@ fn desktop_flavor() {
     } else {
         "dev"
     };
+    // Only the selected public client ID belongs in the native browser flow.
+    // The matching secret stays on the account service.
+    const DEV_CLIENT: &str =
+        "387296637240-t7npao8l5s3i9h7bm6v9ogli1m4up01t.apps.googleusercontent.com";
+    const STAGING_CLIENT: &str =
+        "387296637240-iqilu1q2ektgv815rhlo3kglrc4ff3c3.apps.googleusercontent.com";
+    let client = if production {
+        const KEY: &str = "KOEL_GOOGLE_DESKTOP_CLIENT_ID_PRODUCTION";
+        println!("cargo:rerun-if-env-changed={KEY}");
+        let value = std::env::var(KEY).unwrap_or_default();
+        let value = value.trim();
+        if !value.is_empty() || std::env::var("PROFILE").as_deref() == Ok("release") {
+            assert!(
+                value != DEV_CLIENT
+                    && value != STAGING_CLIENT
+                    && value
+                        .strip_suffix(".apps.googleusercontent.com")
+                        .is_some_and(|id| {
+                            !id.is_empty()
+                                && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+                        }),
+                "Set {KEY} to a dedicated production desktop client ID"
+            );
+        }
+        value.to_owned()
+    } else if staging {
+        STAGING_CLIENT.to_owned()
+    } else {
+        DEV_CLIENT.to_owned()
+    };
+    println!("cargo:rustc-env=MUNIA_GOOGLE_DESKTOP_CLIENT_ID={client}");
     let origins: serde_json::Value =
         serde_json::from_str(include_str!("../cloud-origins.json")).unwrap();
     let defaults = &origins[environment];

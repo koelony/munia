@@ -130,6 +130,12 @@ environment and checksum in the maintainers' release record.
 Run these macOS commands from `apps/desktop/` after `npm ci`. Each release command builds
 the bundled AI server. The Tauri configurations select both the Rust features and Vite mode.
 
+The dev and staging builds select separate public Google desktop client IDs with their API
+origins. For a production build with Cloud, set `KOEL_GOOGLE_DESKTOP_CLIENT_ID_PRODUCTION`
+to the dedicated production desktop client ID. The build rejects either test client. Leave
+the client secret on the account service. A production debug test without a configured ID
+keeps Google sign-in disabled.
+
 ```sh
 npm run build:staging-app       # Munia Staging.app, release profile
 npm run build:production-app    # Munia.app with Cloud, release profile
