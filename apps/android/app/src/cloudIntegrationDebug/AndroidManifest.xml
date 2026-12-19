@@ -1,0 +1,18 @@
+<!-- Debug builds only: munia-preview links replay the pairing, account and settings screens with a
+     stand-in transport, and the local network config lets an emulator reach a local Worker. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application android:networkSecurityConfig="@xml/local_account_network">
+        <activity android:name=".MainActivity" android:exported="true" tools:node="merge">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="munia-preview" android:host="pair" />
+                <data android:scheme="munia-preview" android:host="account" />
+                <data android:scheme="munia-preview" android:host="settings" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".ImeTestActivity" android:exported="false"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
+    </application>
+</manifest>

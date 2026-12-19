@@ -296,9 +296,9 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
     fun onboardingSignIn(done: (String?) -> Unit) = google(false, done)
 
     private fun google(link: Boolean, done: ((String?) -> Unit)? = null) = task("Waiting for Google…", onFinished = done) {
-        check(service.api == "https://api-dev.koelony.com") { "Google sign-in requires the Koel Cloud API." }
+        check(service.api.startsWith("https://")) { "Google sign-in requires the Koel Cloud API." }
         val nonce = service.rpc("AuthService/BeginGoogleSignIn", auth = false).getString("nonce")
-        val option = GetSignInWithGoogleOption.Builder("387296637240-ntfkl0c6bep5ddqilkltihushg5dfb28.apps.googleusercontent.com")
+        val option = GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_WEB_CLIENT_ID)
             .setNonce(nonce).build()
         val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
         val credential = runBlocking {
