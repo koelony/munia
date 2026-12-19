@@ -26,6 +26,14 @@ number. They describe intent and structure, never to-do lists. Follow the rules 
 `docs/plans/README.md` whenever you create or change a plan. Read the relevant plan before
 building a feature.
 
+## Releases
+
+Desktop (macOS and Windows), Android and, later, iOS have their own release branches
+(`release/<platform>/X.Y`), tags and version numbers. They share `main`. Fixes land on `main` and
+reach a release branch by `git cherry-pick -x`. Never merge `main` into a release branch, and never
+create a `staging` branch: staging is an environment. Follow [Releasing](docs/releasing.md) and the
+`prepare-release` (desktop) and `prepare-android-build` skills.
+
 ## Research
 
 Evaluations of runtimes, engines, models and libraries, with their decisions, are in

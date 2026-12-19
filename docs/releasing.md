@@ -6,26 +6,48 @@ a **draft** release. Nothing is public until you publish the draft by hand.
 
 ## Branches and tags
 
+Desktop (macOS and Windows), Android and, later, iOS release on their own schedules with their
+own version numbers. They share `main`. A release that also changes Koel Cloud or Koel Relay
+follows the cross-repository order in the
+[Koel Cloud deployment guide](https://github.com/koelony/koel-cloud/blob/main/docs/deployment.md)
+(private). The Relay library goes first, then the services, then the apps.
+
 - **`main` is where work lands.** Every change reaches it through a pull request with the gate
-  passing. Merge to `main` only what is meant for the next release; unfinished features stay on
-  their pull-request branches until they are ready.
-- **A release line is a branch `release/X.Y`**, created from `main` when `X.Y.0` is cut (or, for
-  a line that was tagged on `main` before this rule, from its tag: `release/1.0` starts at
-  `v1.0.0`). All `X.Y.*` releases are tagged on it. It lives as long as `X.Y` gets patches.
-- **A release is an annotated tag** `vX.Y.Z` on its release branch (Semantic Versioning: a patch
-  `X.Y.Z+1` for fixes, a minor `X.Y+1.0` for features, a major for breaking changes such as a
-  settings format that older builds cannot read). The tag starts the Release workflow. Tags are
-  never moved or reused once a release is published; before that, a failed build may be tagged
-  again (see below).
-- **Patches go to the release branch in one of two ways:**
-  - **From `main`:** the fix is merged to `main` first, then cherry-picked onto `release/X.Y`
-    (`git cherry-pick -x <commit>`, so the commit says where it came from).
-  - **Hotfix straight to the release branch:** when `main` holds more than the fix, or the fix is
-    urgent, open the pull request against `release/X.Y`. After it is merged, bring the same fix to
-    `main` with a second pull request (cherry-pick it), so the next line has it too.
-- **Every patch bumps the version and adds its What's New entry on the release branch.** The same
-  What's New entry also goes to `main` (the version on `main` stays at its line's last value until
-  the next minor or major is prepared), so later releases keep the whole list.
+  passing. Merge to `main` only what is meant for the next release, or what ships turned off by a
+  feature flag. Unfinished features stay on their pull-request branches until they are ready.
+- **Each platform has its own release lines.** Create the branch from `main` when the line's
+  features freeze. It lives as long as the line gets fixes.
+
+  | Platform | Release branch | Tag | Version |
+  | --- | --- | --- | --- |
+  | Desktop (macOS and Windows) | `release/desktop/X.Y` | `vX.Y.Z` | `package.json` and `Cargo.toml`, one version for both systems |
+  | Android | `release/android/X.Y` | `android-vX.Y.Z` | `versionName`, plus a `versionCode` for every uploaded build |
+  | iOS (planned) | `release/ios/X.Y` | `ios-vX.Y.Z` | Its own version |
+
+  Desktop lines up to 1.3 keep their old names (`release/1.0` to `release/1.3`). Lines from 1.4
+  use `release/desktop/X.Y`. Desktop keeps the `vX.Y.Z` tags because the updater and the Release
+  workflow use them. Branch protection must match the nested names (`release/**`).
+- **A release is an annotated tag** on its release branch (Semantic Versioning: a patch for fixes,
+  a minor for features, a major for breaking changes such as a settings format that older builds
+  cannot read). The tag starts that platform's workflow. Tags are never moved or reused once a
+  release is published. Before that, a failed build may be tagged again (see below).
+- **Fixes go to a release branch in one of two ways:**
+  - **From `main`:** the fix is merged to `main` first, then cherry-picked onto each affected
+    release branch (`git cherry-pick -x <commit>`, so the commit says where it came from), through
+    a pull request against that branch.
+  - **Hotfix straight to the release branch:** when the fix is urgent or `main` has moved on, open
+    the pull request against the release branch. After it is merged, bring the same fix to `main`
+    with a second pull request, so the next line has it too.
+  - Never merge `main` into a release branch. It would bring unreleased work.
+  - A fix in shared code, such as the Koel Cloud client or the Relay protocol, is tested on every
+    platform it reaches. Platforms that don't need it keep their current build.
+- **Every desktop patch bumps the version and adds its What's New entry on the release branch.**
+  The same What's New entry also goes to `main` (the version on `main` stays at its line's last
+  value until the next minor or major is prepared), so later releases keep the whole list.
+- **Android test builds keep their version name.** Builds for Google Play internal and closed
+  testing stay at the line's `versionName` (for example `0.1.0`) and each gets a new, higher
+  `versionCode`. Play rejects a code it has seen before. Tag `android-vX.Y.Z` only for the build
+  that goes to production. See [Android testing on Google Play](#android-testing-on-google-play).
 - CI does not start on pull requests. Run the offline gate locally, and start the
   [CI workflow](../.github/workflows/ci.yml) by hand on the release branch before tagging.
 
@@ -76,21 +98,21 @@ The release notes come from What's New for that version
 
    ```sh
    git switch main && git pull
-   git switch -c release/X.Y && git push -u origin release/X.Y
+   git switch -c release/desktop/X.Y && git push -u origin release/desktop/X.Y
    git tag -a vX.Y.0 -m "Munia X.Y.0"
    git push origin vX.Y.0
    ```
 
 ### A patch (`X.Y.Z+1`)
 
-1. Get the fixes onto `release/X.Y`: cherry-picks from `main`, or hotfix pull requests against
-   `release/X.Y` (see above).
-2. On `release/X.Y` (through a pull request against it): bump the version to `X.Y.Z+1` in the
+1. Get the fixes onto `release/desktop/X.Y`: cherry-picks from `main`, or hotfix pull requests
+   against it (see above).
+2. On `release/desktop/X.Y` (through a pull request against it): bump the version to `X.Y.Z+1` in the
    two places and add its What's New entry. Add the same entry to `main` in a pull request.
 3. **Tag the release branch:**
 
    ```sh
-   git switch release/X.Y && git pull
+   git switch release/desktop/X.Y && git pull
    git tag -a vX.Y.Z+1 -m "Munia X.Y.Z+1"
    git push origin vX.Y.Z+1
    ```
@@ -135,7 +157,7 @@ to this manifest. Those clients can verify new Mac updates with the same public 
 ## Dry run
 
 Actions → **Release** → **Run workflow** builds the same files from the chosen branch (for
-example `release/X.Y`) without a tag. The workflow collects both platforms, the manifest, checksums and notes in a
+example `release/desktop/X.Y`) without a tag. The workflow collects both platforms, the manifest, checksums and notes in a
 seven-day artifact and skips the release step.
 Use it to check the pipeline before the first real tag.
 
@@ -276,7 +298,7 @@ A manual run on a branch without Android skips the build. Tags without the app f
 Create the `release` environment and restrict it to approved dry-run branches and protected
 `android-v*` tags before adding the signing secrets.
 
-Before tagging, increase `versionName` and `versionCode` in `apps/android/app/build.gradle.kts`,
+Before tagging, set `versionName` and increase `versionCode` in `apps/android/app/build.gradle.kts`,
 match the JNI package and lockfile version, and add a `## X.Y.Z` entry to
 `apps/android/CHANGELOG.md`. Run the Android release check and the manual workflow.
 Verify that the APK installs over the last release with the same signing certificate. A release
@@ -292,3 +314,31 @@ continue to see a desktop release. [GitHub release settings](https://docs.github
 The Android workflow uses the Linux NDK host and Bash on an Ubuntu runner. The preview JNI
 build script uses an empty Bash array for release Cargo flags, which fails under macOS Bash
 3.2 with nounset. Use Bash 4 or newer for a local Android APK build. Desktop packaging and artifact names stay the same.
+
+### Android testing on Google Play
+
+The Play app is `dev.munia.android`. The `.clouddev` package is for development devices only and
+never goes to Play.
+
+- **Signing.** Use Play App Signing. The `release` environment's keystore is the upload key. Google
+  re-signs the app with the app signing key. Register both certificates' SHA-1 (Play Console →
+  Test and release → App integrity) with the Google OAuth Android client of every Koel Cloud
+  environment the build talks to. Otherwise Google sign-in fails.
+- **Tracks.** Internal testing is for the team and reaches testers within minutes. Closed testing
+  is for invited testers. A personal developer account created after 13 November 2023 needs at
+  least 12 testers opted in to a closed test for the last 14 days before it can apply for
+  production. Time on the internal track doesn't count.
+  [Testing requirements](https://support.google.com/googleplay/android-developer/answer/14151465)
+- **Builds for testers** come from `release/android/X.Y` with Koel Cloud on, the staging origins
+  and full diagnostics. They keep the line's `versionName` and take the next `versionCode`. Record
+  each upload (version code, commit, checksum, track) in the Koel Cloud release record.
+- **The production build** uses the same commit, or a later fix on the same line, with the
+  production origins, diagnostics off and a higher `versionCode`. Tag it `android-vX.Y.Z`. A test
+  build is never promoted to production, because it carries staging origins and diagnostics.
+- **Store listing and declarations.** Before closed testing, complete the privacy policy URL, Data
+  safety, content rating, app access and target audience. Munia also needs the Accessibility API
+  declaration with its prominent disclosure, and the foreground service declaration for the
+  `microphone` and `connectedDevice` types.
+- **Payments.** The Android app sells nothing and links to no purchase page. People manage their
+  plan on the account site. Google Play's payments policy covers any purchase flow inside the app.
+  [Payments policy](https://support.google.com/googleplay/android-developer/answer/9858738)
