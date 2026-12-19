@@ -74,6 +74,7 @@ class MainActivity : Activity() {
     private val onboardingInProgress get() = onboardingPreferences.started && !onboardingPreferences.complete
     private val accountPrefs by lazy { accountPreferences(this) }
     private var dictionaryPage: DictionaryPage? = null
+    private var backButton: TextView? = null
     private val accountPage by lazy { AccountPage(this) }
     private var bottomNavigation: BottomNavigation? = null
     private val accountListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -126,6 +127,7 @@ class MainActivity : Activity() {
             screen == Screen.ONBOARDING || (screen == Screen.KEYBOARD_GUIDE && onboardingInProgress) -> {
                 if (onboarding.back()) showOnboardingStep() else finish()
             }
+            screen == Screen.DICTIONARY && dictionaryPage?.handleBack() == true -> Unit
             else -> display(parentScreen)
         }
     }
@@ -403,7 +405,18 @@ class MainActivity : Activity() {
             Screen.SETTINGS -> settings()
             Screen.ABOUT -> about()
             Screen.ACCOUNT, Screen.ACCOUNT_PAIRING -> accountPage.attach(page, scroll, next == Screen.ACCOUNT_PAIRING)
-            Screen.DICTIONARY -> dictionaryPage = DictionaryPage(this, page, scroll) { display(Screen.ACCOUNT) }
+            Screen.DICTIONARY -> dictionaryPage = DictionaryPage(
+                this,
+                page,
+                scroll,
+                signIn = { display(Screen.ACCOUNT) },
+                onBackTitleChanged = { label ->
+                    backButton?.apply {
+                        text = label
+                        contentDescription = "Back to $label"
+                    }
+                },
+            )
             Screen.LANGUAGES -> translationSettings()
             Screen.KEYBOARD_GUIDE -> keyboardGuide(onboardingInProgress && onboarding.step == OnboardingStep.KEYBOARD_GUIDE)
             Screen.PAIR -> pairingScreen()
@@ -450,6 +463,7 @@ class MainActivity : Activity() {
     }
 
     private fun toolbar() = column().apply {
+        backButton = null
         if (screen == Screen.KEYBOARD_GUIDE && onboardingInProgress && onboarding.step == OnboardingStep.KEYBOARD_GUIDE) {
             addView(onboardingHeader())
             return@apply
@@ -462,7 +476,11 @@ class MainActivity : Activity() {
             else -> null
         }
         if (parent != null) {
-            val back = brandBack(parent) { display(parentScreen) }
+            val back = brandBack(parent) {
+                if (screen == Screen.DICTIONARY && dictionaryPage?.handleBack() == true) return@brandBack
+                display(parentScreen)
+            }
+            backButton = back
             addView(back, LinearLayout.LayoutParams(-2, dp(48)))
             return@apply
         }
