@@ -134,7 +134,7 @@ impl UploadMarks {
 #[derive(Clone, Default)]
 pub struct UploadProbe(
     Arc<Mutex<UploadMarks>>,
-    #[cfg(feature = "relay-dev")] Arc<Mutex<Option<crate::relay_client::hosted::Take>>>,
+    #[cfg(feature = "cloud-integration")] Arc<Mutex<Option<crate::relay_client::hosted::Take>>>,
 );
 
 impl std::fmt::Debug for UploadProbe {
@@ -166,12 +166,12 @@ impl UploadProbe {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).finished_at = Some(Instant::now());
     }
 
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     pub(crate) fn set_cloud_take(&self, take: crate::relay_client::hosted::Take) {
         *self.1.lock().unwrap_or_else(|e| e.into_inner()) = Some(take);
     }
 
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     pub(crate) fn take_cloud_take(&self) -> Option<crate::relay_client::hosted::Take> {
         self.1.lock().unwrap_or_else(|e| e.into_inner()).take()
     }

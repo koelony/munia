@@ -210,11 +210,11 @@ fn llm_polish_user_error(error: &crate::error::AppError) -> crate::error::UserEr
         return error.to_user_error();
     }
 
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     if let crate::error::AppError::HostedInference(_) = error {
         return error.to_user_error();
     }
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     if let crate::error::AppError::Config(message) = error {
         let code = match message.as_str() {
             crate::relay_client::HOST_BUSY => Some("relay_host_busy"),
@@ -497,7 +497,7 @@ fn polish_request(
 }
 
 /// A paired request may use the host's style, but never reads the host's dictionary.
-#[cfg(feature = "relay-dev")]
+#[cfg(feature = "cloud-integration")]
 pub(crate) fn relay_polish_request(
     config: &storage::AppConfig,
     store: &llm::language_library::store::LibraryStore,
@@ -533,7 +533,7 @@ pub(crate) fn relay_polish_request(
 }
 
 /// Translate an admitted phone's transcript with the desktop language profile and AI preset.
-#[cfg(feature = "relay-dev")]
+#[cfg(feature = "cloud-integration")]
 pub(crate) async fn relay_translate(
     config: &storage::AppConfig,
     store: &llm::language_library::store::LibraryStore,
@@ -1321,7 +1321,7 @@ impl SelectionPreview {
 }
 
 struct PolishTextInput<'a> {
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     cloud_take: Option<crate::relay_client::hosted::Take>,
     session_id: Option<u64>,
     raw_text: &'a str,
@@ -2664,7 +2664,7 @@ impl PipelineHandle {
         // ── Phase 2: LLM polish + output ───────────────────────────────
         let polish_outcome = self
             .polish_text(PolishTextInput {
-                #[cfg(feature = "relay-dev")]
+                #[cfg(feature = "cloud-integration")]
                 cloud_take: upload_probe.take_cloud_take(),
                 raw_text: &raw_text,
                 session_id: stt_control.as_ref().map(|c| c.id),
@@ -2854,7 +2854,7 @@ impl PipelineHandle {
     /// Returns (final_text, llm_elapsed_duration).
     async fn polish_text(&self, input: PolishTextInput<'_>) -> PolishTextOutcome {
         let PolishTextInput {
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             cloud_take,
             session_id,
             raw_text,
@@ -2927,9 +2927,9 @@ impl PipelineHandle {
         let remote_models = config.uses_relay_models();
 
         // Polish off: paste the raw transcript. (The AI preset API key is optional.)
-        #[cfg(feature = "relay-dev")]
+        #[cfg(feature = "cloud-integration")]
         let cloud_translation = translate_enabled && config.active_speech_preset().is_cloud_host();
-        #[cfg(not(feature = "relay-dev"))]
+        #[cfg(not(feature = "cloud-integration"))]
         let cloud_translation = false;
         if !config.polish_enabled && !cloud_translation {
             if plain_replacement {
@@ -3116,7 +3116,7 @@ impl PipelineHandle {
         }
 
         let polish_result = async {
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             if remote_models {
                 let job = crate::relay_client::polish_for_preset(
                     config.active_speech_preset(),
@@ -3578,7 +3578,7 @@ impl PipelineHandle {
                     &self.app_handle,
                     llm_polish_user_error(&e),
                 );
-                #[cfg(feature = "relay-dev")]
+                #[cfg(feature = "cloud-integration")]
                 if let crate::error::AppError::HostedInference(error) = &e {
                     if error.code == crate::relay_client::hosted::Code::Unauthenticated {
                         return PolishTextOutcome::normal(String::new(), elapsed)
@@ -3694,7 +3694,7 @@ impl PipelineHandle {
         let dictionary_words = dictionary_store.snapshot().unwrap_or_default();
         let outcome = self
             .polish_text(PolishTextInput {
-                #[cfg(feature = "relay-dev")]
+                #[cfg(feature = "cloud-integration")]
                 cloud_take: None,
                 raw_text: utterance,
                 session_id: None,
@@ -3762,7 +3762,7 @@ impl PipelineHandle {
         let dictionary_words = dictionary_store.snapshot().unwrap_or_default();
         let outcome = self
             .polish_text(PolishTextInput {
-                #[cfg(feature = "relay-dev")]
+                #[cfg(feature = "cloud-integration")]
                 cloud_take: None,
                 raw_text: text,
                 session_id: None,
@@ -4329,6 +4329,9 @@ impl PipelineHandle {
             return;
         }
         let config = self.load_config().await;
+        if config.uses_relay_models() {
+            return;
+        }
 
         let stt_endpoint =
             stt::config::transcription_endpoint(&config.active_speech_preset().base_url).ok();
@@ -5002,7 +5005,7 @@ mod tests {
         assert_eq!(err.details.as_deref(), Some("quota exceeded"));
     }
 
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     #[test]
     fn llm_polish_user_error_explains_relay_host_busy_and_old_peers() {
         for (message, expected) in [

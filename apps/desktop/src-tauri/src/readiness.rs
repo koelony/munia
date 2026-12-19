@@ -27,7 +27,7 @@ pub enum Feature {
 /// Dictate needs only speech: without AI it pastes the raw transcript (see
 /// `without_unready_ai`). Translate and Ask need both.
 pub fn start_error(config: &AppConfig, feature: Feature) -> Option<UserError> {
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     if feature == Feature::Ask && config.active_speech_preset().is_cloud_host() {
         use crate::relay_client::hosted::{Code, HostedError};
         return Some(HostedError::from(Code::KindNotAvailable).user_error());

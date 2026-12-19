@@ -1062,15 +1062,15 @@ pub fn request_accessibility_permission() -> bool {
 pub struct DesktopCapabilities {
     #[serde(flatten)]
     platform: platform::PlatformCapabilities,
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     relay_dev: bool,
-    #[cfg(all(feature = "relay-dev", debug_assertions))]
+    #[cfg(feature = "cloud-integration")]
     account_dev: bool,
-    #[cfg(all(feature = "relay-dev", debug_assertions))]
+    #[cfg(feature = "cloud-integration")]
     default_device_name: Option<String>,
 }
 
-#[cfg(all(feature = "relay-dev", debug_assertions))]
+#[cfg(feature = "cloud-integration")]
 fn default_device_name() -> Option<String> {
     #[cfg(target_os = "macos")]
     let name = std::process::Command::new("/usr/sbin/scutil")
@@ -1097,11 +1097,11 @@ fn default_device_name() -> Option<String> {
 pub fn get_platform_capabilities() -> DesktopCapabilities {
     DesktopCapabilities {
         platform: platform::capabilities(),
-        #[cfg(feature = "relay-dev")]
+        #[cfg(feature = "cloud-integration")]
         relay_dev: true,
-        #[cfg(all(feature = "relay-dev", debug_assertions))]
+        #[cfg(feature = "cloud-integration")]
         account_dev: true,
-        #[cfg(all(feature = "relay-dev", debug_assertions))]
+        #[cfg(feature = "cloud-integration")]
         default_device_name: default_device_name(),
     }
 }

@@ -1,3 +1,6 @@
+#[cfg(all(feature = "cloud-integration", not(debug_assertions)))]
+compile_error!("Select a hosted environment for a Cloud release.");
+
 pub mod app_detector;
 pub mod ask_panel;
 pub mod audio;
@@ -29,17 +32,17 @@ pub mod pipeline;
 pub mod platform;
 pub mod readiness;
 pub mod recording_deadline;
-#[cfg(feature = "relay-dev")]
+#[cfg(feature = "cloud-integration")]
 mod relay_account_http;
-#[cfg(feature = "relay-dev")]
+#[cfg(feature = "cloud-integration")]
 pub mod relay_client;
-#[cfg(feature = "relay-dev")]
+#[cfg(feature = "cloud-integration")]
 mod relay_health;
-#[cfg(feature = "relay-dev")]
+#[cfg(feature = "cloud-integration")]
 mod relay_host;
-#[cfg(feature = "relay-dev")]
+#[cfg(feature = "cloud-integration")]
 mod relay_models;
-#[cfg(feature = "relay-poc")]
+#[cfg(any(feature = "relay-poc", feature = "cloud-integration"))]
 pub mod relay_wav;
 pub mod search_server;
 pub mod selection;
@@ -1801,7 +1804,7 @@ pub fn run() {
                     app_handle.state::<storage::ConfigManager>().load(),
                 )
                 .unwrap_or_default();
-                #[cfg(feature = "relay-dev")]
+                #[cfg(feature = "cloud-integration")]
                 {
                     tauri::async_runtime::block_on(relay_host::init(
                         &app_handle,
@@ -1984,7 +1987,7 @@ pub fn run() {
             if let Some(main_window) = app.get_webview_window("main") {
                 let handle = app.handle().clone();
                 main_window.on_window_event(move |event| {
-                    #[cfg(feature = "relay-dev")]
+                    #[cfg(feature = "cloud-integration")]
                     if matches!(event, tauri::WindowEvent::Focused(true)) {
                         let app = handle.clone();
                         tauri::async_runtime::spawn(async move {
@@ -2090,47 +2093,47 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_host::refresh_relay_network,
-            #[cfg(all(feature = "relay-dev", debug_assertions))]
+            #[cfg(feature = "cloud-integration")]
             relay_host::account::cloud_account,
-            #[cfg(all(feature = "cloud-integration", debug_assertions))]
+            #[cfg(feature = "cloud-integration")]
             relay_client::select_cloud_host,
-            #[cfg(all(feature = "cloud-integration", debug_assertions))]
+            #[cfg(feature = "cloud-integration")]
             relay_client::clear_expired_cloud_host,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_host::relay_status,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_host::set_relay_enabled,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_host::remove_relay_client,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_host::refresh_relay_pairing,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_host::stop_relay_pairing,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_host::relay_pairing_prompt,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_host::decide_relay_pairing,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_client::relay_client_status,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_client::relay_client_capabilities,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_client::relay_client_register,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_client::relay_client_request_pairing,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_client::relay_client_pair_local,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_client::relay_client_check_pairing,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_client::relay_client_set_force_relay,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_client::relay_client_test_connection,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_client::relay_client_use_for_speech,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_client::relay_client_clear,
             start_recording,
             stop_recording,
@@ -2236,7 +2239,7 @@ pub fn run() {
             commands::preset_share::pick_preset_import,
             commands::preset_share::apply_preset_import,
             commands::preset_share::cancel_preset_import,
-            #[cfg(all(feature = "cloud-integration", debug_assertions))]
+            #[cfg(feature = "cloud-integration")]
             relay_host::account::dictionary::dictionary_sync,
             commands::dictionary::dictionary_presets,
             commands::dictionary::edit_dictionary_preset,
@@ -2278,7 +2281,7 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|_app, _event| {
             if let tauri::RunEvent::Exit = _event {
-                #[cfg(feature = "relay-dev")]
+                #[cfg(feature = "cloud-integration")]
                 relay_host::stop(_app);
                 // No more shortcut retries while the app quits.
                 if let Some(supervisor) = _app.try_state::<hotkey::HotkeySupervisor>() {

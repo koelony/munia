@@ -186,14 +186,14 @@ impl WhisperCompatProvider {
         }
     }
 
-    #[cfg(any(test, feature = "relay-dev"))]
+    #[cfg(any(test, feature = "cloud-integration"))]
     fn with_request_timeout(mut self, timeout: std::time::Duration) -> Self {
         self.request_timeout_override = Some(timeout);
         self
     }
 
     /// Relay bounds each job separately and cannot safely retry a timed-out upload.
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     pub(crate) fn with_relay_timeout(self, timeout: std::time::Duration) -> Self {
         let mut provider = self.with_request_timeout(timeout);
         provider.retry_timeouts = false;

@@ -12,17 +12,17 @@ const SERVICE_NAME: &str = "Munia Dev Relay";
 const API_KEY_ACCOUNT_SUFFIX: &str = "api_key";
 const STORED_CREDENTIAL_VERSION: u8 = 1;
 
-#[cfg(all(feature = "relay-dev", debug_assertions))]
+#[cfg(any(all(test, feature = "cloud-integration"), feature = "relay-dev"))]
 static PREVIEW_CREDENTIALS: std::sync::OnceLock<
     std::sync::Mutex<std::collections::HashMap<String, String>>,
 > = std::sync::OnceLock::new();
 
-#[cfg(all(feature = "relay-dev", debug_assertions))]
+#[cfg(any(all(test, feature = "cloud-integration"), feature = "relay-dev"))]
 pub(crate) fn isolate_preview_credentials() {
     PREVIEW_CREDENTIALS.get_or_init(Default::default);
 }
 
-#[cfg(feature = "relay-dev")]
+#[cfg(feature = "cloud-integration")]
 pub(crate) async fn relay_credential<T: Send + 'static>(
     operation: impl FnOnce() -> Result<T> + Send + 'static,
 ) -> Result<T> {
@@ -132,7 +132,7 @@ fn system_entry(account: &str) -> Result<keyring::Entry> {
 
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 fn write_system_secret(account: &str, secret: &str) -> Result<()> {
-    #[cfg(all(feature = "relay-dev", debug_assertions))]
+    #[cfg(any(all(test, feature = "cloud-integration"), feature = "relay-dev"))]
     if let Some(preview) = PREVIEW_CREDENTIALS.get() {
         let mut preview = preview
             .lock()
@@ -154,7 +154,7 @@ fn write_system_secret(_account: &str, _secret: &str) -> Result<()> {
 
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 fn read_system_secret(account: &str) -> Result<Option<String>> {
-    #[cfg(all(feature = "relay-dev", debug_assertions))]
+    #[cfg(any(all(test, feature = "cloud-integration"), feature = "relay-dev"))]
     if let Some(preview) = PREVIEW_CREDENTIALS.get() {
         let preview = preview
             .lock()
@@ -177,7 +177,7 @@ fn read_system_secret(_account: &str) -> Result<Option<String>> {
 
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 fn delete_system_secret(account: &str) -> Result<()> {
-    #[cfg(all(feature = "relay-dev", debug_assertions))]
+    #[cfg(any(all(test, feature = "cloud-integration"), feature = "relay-dev"))]
     if let Some(preview) = PREVIEW_CREDENTIALS.get() {
         let mut preview = preview
             .lock()

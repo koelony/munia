@@ -1,4 +1,4 @@
-//! Desktop Relay Client (`relay-dev` feature).
+//! Desktop Relay Client (`cloud-integration` feature).
 //!
 //! Allows a desktop Munia instance to register a dedicated client Ed25519 identity
 //! (`relay-client.key`, `role = "client"`), pair with an approved remote Munia Host
@@ -243,8 +243,8 @@ pub struct RelayClient {
 impl RelayClient {
     pub fn new(data_dir: PathBuf) -> Self {
         let settings_file = data_dir.join(CLIENT_SETTINGS_FILE);
-        let settings = ClientSettings::load(&settings_file).unwrap_or_else(|error| {
-            tracing::warn!(%error, "Could not read saved Relay client settings; using defaults");
+        let settings = ClientSettings::load(&settings_file).unwrap_or_else(|_| {
+            tracing::warn!("Could not read saved Relay client settings; using defaults");
             ClientSettings::default()
         });
         Self {
@@ -303,7 +303,6 @@ impl RelayClient {
         settings.save(&self.settings_file)
     }
 
-    #[cfg(debug_assertions)]
     pub(crate) async fn account_relay_url(&self) -> String {
         self.state.lock().await.effective_relay_url()
     }
@@ -324,7 +323,6 @@ impl RelayClient {
         settings.save(&self.settings_file)
     }
 
-    #[cfg(debug_assertions)]
     pub(crate) async fn legacy_registered_device(&self) -> Option<(EndpointId, String)> {
         let settings = self.state.lock().await;
         Some((settings.registered_endpoint?, settings.device_name.clone()?))
@@ -576,7 +574,7 @@ fn parse_api_origin(api: &str) -> Result<String> {
 }
 
 async fn bind_relay_node(data_dir: &Path, key: SecretKey, url: RelayUrl) -> Result<Node> {
-    #[cfg(debug_assertions)]
+    #[cfg(feature = "relay-dev")]
     {
         let ca_path = data_dir.join("relay-ca.der");
         match fs::read(&ca_path) {
@@ -589,7 +587,7 @@ async fn bind_relay_node(data_dir: &Path, key: SecretKey, url: RelayUrl) -> Resu
             Err(err) => return Err(err).context("Could not read configured relay CA"),
         }
     }
-    #[cfg(not(debug_assertions))]
+    #[cfg(not(feature = "relay-dev"))]
     let _ = data_dir;
     Node::bind(key, Transport::RelayOnly { url: url.clone() })
         .await
@@ -919,11 +917,10 @@ pub async fn transcribe_pcm_for_preset(
                 "Relay client speech request completed"
             );
         }
-        Err(error) => {
+        Err(_) => {
             tracing::warn!(
                 path = path.presence_value(),
                 elapsed_ms,
-                %error,
                 "Relay client speech request failed"
             );
         }
@@ -1629,7 +1626,6 @@ pub(crate) async fn relay_client_capabilities(
     }
 }
 
-#[cfg(debug_assertions)]
 pub(crate) async fn clear_account_speech_presets(
     app: &tauri::AppHandle,
     config: &ConfigManager,
@@ -1642,7 +1638,6 @@ pub(crate) async fn clear_account_speech_presets(
     Ok(())
 }
 
-#[cfg(any(debug_assertions, test))]
 fn remove_account_speech_presets(cfg: &mut crate::storage::AppConfig) -> bool {
     let is_account_preset = |p: &SpeechPreset| p.is_relay() && p.base_url != LOCAL_RELAY;
     if !cfg.speech_presets.iter().any(is_account_preset) {
@@ -1826,7 +1821,6 @@ pub async fn relay_client_pair_local(
         .map_err(|error: anyhow::Error| error.to_string())
 }
 
-#[cfg(all(feature = "cloud-integration", debug_assertions))]
 fn remove_cloud_host(cfg: &mut crate::storage::AppConfig) -> bool {
     if cfg.active_speech_preset().is_cloud_host() {
         cfg.restore_speech_preset_after_relay();
@@ -1836,7 +1830,6 @@ fn remove_cloud_host(cfg: &mut crate::storage::AppConfig) -> bool {
     before != cfg.speech_presets.len()
 }
 
-#[cfg(all(feature = "cloud-integration", debug_assertions))]
 pub(crate) async fn clear_cloud_host(app: &tauri::AppHandle, config: &ConfigManager) -> Result<()> {
     let mut cfg = config.load().await?;
     let selected = cfg.active_speech_preset().is_cloud_host();
@@ -1851,7 +1844,6 @@ pub(crate) async fn clear_cloud_host(app: &tauri::AppHandle, config: &ConfigMana
     Ok(())
 }
 
-#[cfg(all(feature = "cloud-integration", debug_assertions))]
 #[tauri::command]
 pub(crate) async fn clear_expired_cloud_host(
     app: tauri::AppHandle,
@@ -1863,7 +1855,6 @@ pub(crate) async fn clear_expired_cloud_host(
         .map_err(|_| MODEL_UNAVAILABLE.into())
 }
 
-#[cfg(all(feature = "cloud-integration", debug_assertions))]
 #[tauri::command]
 pub(crate) async fn select_cloud_host(
     app: tauri::AppHandle,
@@ -2476,7 +2467,6 @@ mod tests {
         assert!(!is_tailscale_ip(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10))));
     }
 
-    #[cfg(all(feature = "cloud-integration", debug_assertions))]
     #[test]
     fn cloud_choice_preserves_other_hosts_and_leaves_no_route_across_accounts() {
         use crate::storage::{AppConfig, CLOUD_SPEECH_HOST};

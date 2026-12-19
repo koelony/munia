@@ -27,7 +27,7 @@ pub enum AppError {
     LlmQuota(String),
     Output(String),
     Config(String),
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     HostedInference(crate::relay_client::hosted::HostedError),
 }
 
@@ -58,7 +58,7 @@ impl AppError {
             AppError::LlmQuota(_) => false,
             AppError::Output(_) => false,
             AppError::Config(_) => false,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             AppError::HostedInference(_) => false,
         }
     }
@@ -89,7 +89,7 @@ impl AppError {
             AppError::LlmQuota(msg) => ("llm_quota_exceeded".to_string(), Some(msg.clone())),
             AppError::Output(msg) => ("output_fallback_clipboard".to_string(), Some(msg.clone())),
             AppError::Config(msg) => ("stt_failed".to_string(), Some(msg.clone())),
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             AppError::HostedInference(error) => return error.user_error(),
         };
         UserError {
@@ -121,7 +121,7 @@ impl std::fmt::Display for AppError {
             AppError::LlmQuota(msg) => write!(f, "LLM quota error: {}", msg),
             AppError::Output(msg) => write!(f, "Output error: {}", msg),
             AppError::Config(msg) => write!(f, "Config error: {}", msg),
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             AppError::HostedInference(error) => error.fmt(f),
         }
     }

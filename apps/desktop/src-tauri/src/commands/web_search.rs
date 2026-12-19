@@ -108,7 +108,7 @@ pub async fn save_web_search(
         }
         Ok(())
     })?;
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     if api_key.is_some() || previous_provider != provider {
         state.notify_hosted_models_changed();
     }

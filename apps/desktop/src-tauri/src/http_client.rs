@@ -19,7 +19,7 @@ fn is_loopback(address: &str) -> bool {
     }
 }
 
-#[cfg(feature = "relay-dev")]
+#[cfg(feature = "cloud-integration")]
 pub(crate) fn scoped(builder: ClientBuilder, address: &str) -> ClientBuilder {
     if is_loopback(address) {
         builder.no_proxy()
@@ -30,7 +30,7 @@ pub(crate) fn scoped(builder: ClientBuilder, address: &str) -> ClientBuilder {
 
 /// Share connections, never credentials. Each RPC sets its own authorization
 /// header, and reqwest keys its connection pool by destination.
-#[cfg(feature = "relay-dev")]
+#[cfg(feature = "cloud-integration")]
 pub(crate) fn account(address: &str) -> reqwest::Result<Client> {
     static LOCAL: OnceLock<Client> = OnceLock::new();
     static NETWORK: OnceLock<Client> = OnceLock::new();
@@ -101,7 +101,7 @@ pub(crate) struct Clients {
 }
 
 impl Clients {
-    #[cfg(any(feature = "relay-dev", test))]
+    #[cfg(any(feature = "cloud-integration", test))]
     pub(crate) fn build(builder: impl Fn() -> ClientBuilder) -> reqwest::Result<Self> {
         Ok(Self {
             network: builder().build()?,
@@ -116,7 +116,7 @@ impl Clients {
         }
     }
 
-    #[cfg(any(feature = "relay-dev", test))]
+    #[cfg(any(feature = "cloud-integration", test))]
     pub(crate) fn network(&self) -> &Client {
         &self.network
     }

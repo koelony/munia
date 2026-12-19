@@ -1,4 +1,3 @@
-#[cfg(feature = "cloud-integration")]
 pub mod dictionary;
 use super::*;
 use crate::credentials::{CredentialSecretReader, CredentialVault};
@@ -222,7 +221,6 @@ impl Client {
                 _ => {}
             }
         }
-        #[cfg(feature = "cloud-integration")]
         if method == "DictionaryService/Sync" && !response.status().is_success() {
             let error: Value = response.json().await?;
             match error["message"].as_str() {
@@ -583,13 +581,17 @@ async fn update_host(
         authorization: Some(authorization.clone()),
         ..access.clone()
     };
-    let url: koel_connect::RelayUrl = settings.relay_url.parse()?;
+    let url = crate::relay_client::validate_relay_url(&settings.relay_url)?;
+    #[cfg(feature = "relay-dev")]
     let ca = match fs::read(relay.data_dir.join("relay-ca.der")) {
         Ok(ca) => Some(ca),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
         Err(err) => return Err(err).context("Could not read configured relay CA"),
     };
     let bind = listener_address(direct_bind, wildcard)?;
+    #[cfg(not(feature = "relay-dev"))]
+    let node = Node::bind_multipath(key.clone(), url.clone(), bind).await;
+    #[cfg(feature = "relay-dev")]
     let node = match &ca {
         Some(ca) => Node::bind_dev_multipath(key.clone(), url.clone(), bind, ca.clone()).await,
         None => Node::bind_multipath(key.clone(), url.clone(), bind).await,
@@ -598,6 +600,9 @@ async fn update_host(
         Ok(node) => (node, true),
         Err(_) => {
             tracing::warn!("Koel Cloud direct listener unavailable; using relay");
+            #[cfg(not(feature = "relay-dev"))]
+            let node = Node::bind(key, Transport::RelayOnly { url }).await?;
+            #[cfg(feature = "relay-dev")]
             let node = match ca {
                 Some(ca) => Node::bind_dev_relay(key, url, ca).await?,
                 None => Node::bind(key, Transport::RelayOnly { url }).await?,
@@ -735,8 +740,8 @@ pub(super) async fn refresh_role(app: &tauri::AppHandle) -> Result<()> {
 
 pub(super) fn sync_at_start(app: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
-        if let Err(error) = refresh_role(&app).await {
-            tracing::warn!(%error, "Koel Cloud startup sync failed");
+        if refresh_role(&app).await.is_err() {
+            tracing::warn!("Koel Cloud startup sync failed");
         }
     });
 }
@@ -750,7 +755,10 @@ pub async fn cloud_account(
     action: String,
     fields: Value,
 ) -> Result<Value, Value> {
-    #[cfg(feature = "cloud-integration")]
+    #[cfg(not(feature = "relay-dev"))]
+    if matches!(action.as_str(), "createAccount" | "signin" | "linkGoogle") {
+        return Err(json!("Unsupported account action"));
+    }
     let _change = if matches!(
         action.as_str(),
         "signout" | "signin" | "google" | "linkGoogle"
@@ -765,14 +773,12 @@ pub async fn cloud_account(
     } else {
         None
     };
-    #[cfg(feature = "cloud-integration")]
     if matches!(action.as_str(), "signout" | "signin" | "google") {
         dictionary::stop(&app.state::<crate::storage::DictionaryStore>())
             .map_err(|_| json!("failed"))?;
     }
     let client_device = app.state::<crate::relay_client::RelayClient>();
     let result = run(&relay, &client_device, &api, &action, fields).await;
-    #[cfg(feature = "cloud-integration")]
     if result
         .as_ref()
         .is_err_and(|error| error.is::<SessionExpired>())
@@ -855,7 +861,6 @@ async fn run(
     let mut client = Client::new(api)?;
     if let Some(method) = match action {
         "session" => Some("AuthService/GetSession"),
-        #[cfg(feature = "cloud-integration")]
         "wordUsage" => Some("UsageService/GetCurrent"),
         "list" => Some("DeviceService/List"),
         "pending" => Some("PairingService/ListPending"),
@@ -886,43 +891,49 @@ async fn run(
         "Could not read the saved Relay settings"
     );
     match action {
+        #[cfg(feature = "relay-dev")]
         "createAccount" => {
             return client.auth_rpc("AuthService/Register", fields).await;
         }
         "signin" | "google" | "linkGoogle" => {
-            let response = if action == "signin" {
-                client
-                    .auth_rpc("AuthService/SignInWithPassword", fields.clone())
-                    .await?
-            } else {
-                ensure!(
-                    client.origin == "https://api-dev.koelony.com",
-                    "Google sign-in requires the Koel Cloud API"
-                );
-                let challenge = client
-                    .auth_rpc("AuthService/BeginGoogleSignIn", json!({}))
-                    .await?;
-                let grant =
-                    super::google::authorize(challenge["nonce"].as_str().context("Missing nonce")?)
+            let response = match action {
+                #[cfg(feature = "relay-dev")]
+                "signin" => {
+                    client
+                        .auth_rpc("AuthService/SignInWithPassword", fields.clone())
+                        .await?
+                }
+                _ => {
+                    ensure!(
+                        client.origin == "https://api-dev.koelony.com",
+                        "Google sign-in requires the Koel Cloud API"
+                    );
+                    let challenge = client
+                        .auth_rpc("AuthService/BeginGoogleSignIn", json!({}))
                         .await?;
-                client
-                    .rpc(
-                        "AuthService/SignInWithGoogle",
-                        grant,
-                        action == "linkGoogle",
+                    let grant = super::google::authorize(
+                        challenge["nonce"].as_str().context("Missing nonce")?,
                     )
-                    .await
-                    .map_err(|error| {
-                        if error
-                            .downcast_ref::<reqwest::Error>()
-                            .and_then(|e| e.status())
-                            == Some(reqwest::StatusCode::FORBIDDEN)
-                        {
-                            anyhow::anyhow!("This Google account is not allowed.")
-                        } else {
-                            error
-                        }
-                    })?
+                    .await?;
+                    client
+                        .rpc(
+                            "AuthService/SignInWithGoogle",
+                            grant,
+                            action == "linkGoogle",
+                        )
+                        .await
+                        .map_err(|error| {
+                            if error
+                                .downcast_ref::<reqwest::Error>()
+                                .and_then(|e| e.status())
+                                == Some(reqwest::StatusCode::FORBIDDEN)
+                            {
+                                anyhow::anyhow!("This Google account is not allowed.")
+                            } else {
+                                error
+                            }
+                        })?
+                }
             };
             let user = response["username"]
                 .as_str()
@@ -1052,6 +1063,7 @@ async fn run(
             let relay_url = fields["relay"]
                 .as_str()
                 .unwrap_or(crate::relay_client::DEFAULT_RELAY_URL);
+            crate::relay_client::validate_relay_url(relay_url)?;
             let (key, hosting) = {
                 let rt = relay.runtime.lock().await;
                 (
@@ -1176,16 +1188,7 @@ async fn run(
         }
         "relayUrl" => {
             let url = fields["relay"].as_str().context("Missing relay URL")?;
-            let parsed = url::Url::parse(url)?;
-            ensure!(
-                parsed.scheme() == "https"
-                    && parsed.host().is_some()
-                    && parsed.username().is_empty()
-                    && parsed.password().is_none()
-                    && parsed.fragment().is_none()
-                    && parsed.query().is_none(),
-                "Invalid relay URL"
-            );
+            crate::relay_client::validate_relay_url(url)?;
             let mut rt = relay.runtime.lock().await;
             if let Some(account) = rt.settings.account.as_mut() {
                 ensure!(account.origin == client.origin, "Different account origin");

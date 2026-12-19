@@ -164,9 +164,6 @@ impl<'a> HostedTransport<'a> {
 
 impl HostedTransport<'static> {
     pub(crate) async fn signed_in() -> Result<Self, HostedError> {
-        if !cfg!(all(feature = "cloud-integration", debug_assertions)) {
-            return Err(Code::Unavailable.into());
-        }
         let _change = SESSION_CHANGE.try_read().map_err(|_| Code::Unavailable)?;
         // Use the account's existing configured origin. No inference host or
         // credential can be supplied by an imported speech preset.

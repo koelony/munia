@@ -100,8 +100,8 @@ pub fn build_elevenlabs_config(
     })
 }
 
-/// Builds the Relay Client speech settings for a paired `relay` preset (`relay-dev`).
-#[cfg(feature = "relay-dev")]
+/// Builds the Relay Client speech settings for a paired `relay` preset (`cloud-integration`).
+#[cfg(feature = "cloud-integration")]
 pub fn build_relay_config(
     preset: &SpeechPreset,
 ) -> Result<super::relay::RelaySpeechConfig, String> {

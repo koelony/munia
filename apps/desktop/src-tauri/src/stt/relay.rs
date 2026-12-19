@@ -1,5 +1,5 @@
 //! Speech-to-text provider that forwards captured 16 kHz mono PCM16 audio over `koel-relay`
-//! to a paired remote Munia Host (`relay-dev` feature).
+//! to a paired remote Munia Host (`cloud-integration` feature).
 
 use std::path::PathBuf;
 

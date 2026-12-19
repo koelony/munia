@@ -2,7 +2,7 @@
   "productName": "Munia Dev Relay",
   "identifier": "dev.koelony.munia.relay-dev",
   "build": {
-    "features": ["cloud-integration", "relay-dev-logs"],
+    "features": ["relay-dev", "relay-dev-logs"],
     "beforeDevCommand": "npm run dev -- --mode cloud-integration",
     "beforeBuildCommand": "npm run build -- --mode cloud-integration"
   },
