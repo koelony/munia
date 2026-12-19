@@ -78,6 +78,33 @@ origin and asks for sign-in again if an existing session cannot be matched to th
 Upgrading ignores the old saved relay CA and removes the old URL preferences. Changing
 the relay origin also invalidates the previous connection check.
 
+### Builds for Google Play testers and production
+
+Release builds include Koel Cloud only for a named hosted environment. Without
+`-PkoelEnvironment`, a release build leaves Koel Cloud out even when `cloudIntegration` is set.
+
+```sh
+# Internal or closed testing: staging services, full diagnostics.
+KOEL_GOOGLE_WEB_CLIENT_ID=<staging web client ID> ./gradlew :app:bundleRelease \
+  -PcloudIntegration=true -PkoelEnvironment=staging -PdiagnosticsLog=true
+
+# Production: production services, no diagnostics.
+KOEL_GOOGLE_WEB_CLIENT_ID=<production web client ID> ./gradlew :app:bundleRelease \
+  -PcloudIntegration=true -PkoelEnvironment=production
+```
+
+- `koelEnvironment` is `staging` or `production`. It sets the default origins
+  (`api-staging`/`relay-staging` or `api`/`relay` on `koelony.com`). `KOEL_API_URL` and
+  `KOEL_RELAY_URL` can still override them, with HTTPS only.
+- `KOEL_GOOGLE_WEB_CLIENT_ID` is required for both. It is the web client that environment's
+  Worker accepts. Only dev builds have a built-in default.
+- Test logins, emulator HTTP, `KOEL_RELAY_CA`, the `munia-preview` links and the IME test
+  activity stay in debug builds. A production build fails if `-PdiagnosticsLog=true` is set.
+- The package is `dev.munia.android`. Register the Play app signing and upload certificates with
+  the environment's Google OAuth Android client. See
+  [Android testing on Google Play](../../docs/releasing.md#android-testing-on-google-play).
+- Check a build with `:app:verifyReleaseDiagnosticsPackaging`, using the same properties.
+
 Run the JVM and connected Android suites with Cloud integration enabled:
 
 ```sh

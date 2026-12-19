@@ -78,6 +78,10 @@ val bundleKoelRelayCa = tasks.register<BundleKoelRelayCa>("bundleKoelRelayCa") {
     if (koelRelayCa != null) certificate.set(koelRelayCa)
     outputDirectory.set(layout.buildDirectory.dir("generated/res/koelRelayCa"))
 }
+// Release builds trust only the public WebPKI roots, so their relay CA resource is always empty.
+val emptyKoelRelayCa = tasks.register<BundleKoelRelayCa>("emptyKoelRelayCa") {
+    outputDirectory.set(layout.buildDirectory.dir("generated/res/emptyKoelRelayCa"))
+}
 
 val featureFile = rootProject.layout.projectDirectory.file("../../features.json")
 val featureText = providers.fileContents(featureFile).asText.getOrElse("{}")
@@ -93,19 +97,56 @@ features.forEach { (name, value) ->
 }
 val floatingBubble = features["floatingBubble"] == true
 val diagnosticsLog = providers.gradleProperty("diagnosticsLog").orNull == "true"
+// Release builds include Koel Cloud only for a named hosted environment, so they never fall back
+// to dev origins. Builds for testers point at staging and may carry diagnostics. Production never does.
+val koelEnvironment = providers.gradleProperty("koelEnvironment").orNull?.also {
+    require(it in setOf("staging", "production")) { "koelEnvironment must be staging or production." }
+}
+require(!(diagnosticsLog && koelEnvironment == "production")) {
+    "Production builds never include diagnostics. Leave out -PdiagnosticsLog."
+}
+val releaseCloud = cloudIntegration && koelEnvironment != null
+require(!(releaseCloud && koelRelayCa != null)) {
+    "KOEL_RELAY_CA is for debug builds against a private relay. Hosted builds use public TLS."
+}
+fun cloudIn(buildType: String?) = cloudIntegration && (buildType == "debug" || releaseCloud)
+fun diagnosticsIn(buildType: String?) = diagnosticsLog && (buildType == "debug" || releaseCloud)
+val defaultApiOrigin = when (koelEnvironment) {
+    "staging" -> "https://api-staging.koelony.com"
+    "production" -> "https://api.koelony.com"
+    else -> "https://api-dev.koelony.com"
+}
+// The Worker verifies Google ID tokens against its environment's web client, so each hosted
+// environment names its own. Only dev has a built-in default.
+val googleWebClientId = koelSetting("KOEL_GOOGLE_WEB_CLIENT_ID").orNull?.trim()?.takeIf { it.isNotEmpty() }
+    ?: if (koelEnvironment == null) "387296637240-ntfkl0c6bep5ddqilkltihushg5dfb28.apps.googleusercontent.com" else null
+require(!cloudIntegration || koelEnvironment == null || googleWebClientId != null) {
+    "Set KOEL_GOOGLE_WEB_CLIENT_ID to the $koelEnvironment Google web client for Koel Cloud builds."
+}
+require(googleWebClientId == null || Regex("^[0-9]+-[a-z0-9]+\\.apps\\.googleusercontent\\.com$").matches(googleWebClientId)) {
+    "KOEL_GOOGLE_WEB_CLIENT_ID must be a Google OAuth client ID."
+}
+val defaultRelayOrigin = when (koelEnvironment) {
+    "staging" -> "https://relay-staging.koelony.com"
+    "production" -> "https://relay.koelony.com"
+    else -> "https://relay-dev.koelony.com"
+}
 
 androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(bundleDictionaries, BundleDictionaries::destination)
-        val expectsCloud = variant.buildType == "debug" && cloudIntegration
+        val expectsCloud = cloudIn(variant.buildType)
         if (expectsCloud) {
             variant.sources.manifests.addStaticManifestFile("src/cloudIntegration/AndroidManifest.xml")
+        }
+        if (expectsCloud && variant.buildType == "debug") {
+            variant.sources.manifests.addStaticManifestFile("src/cloudIntegrationDebug/AndroidManifest.xml")
         }
         if (expectsCloud && floatingBubble) {
             variant.sources.manifests.addStaticManifestFile("src/floatingBubble/AndroidManifest.xml")
         }
         val apkDirectory = variant.artifacts.get(SingleArtifact.APK)
-        val expectsDiagnostics = variant.buildType == "debug" && diagnosticsLog
+        val expectsDiagnostics = diagnosticsIn(variant.buildType)
         val variantTaskName = variant.name.replaceFirstChar { it.uppercase() }
         tasks.register("verify" + variantTaskName + "DiagnosticsPackaging") {
             description = "Checks the APK for the expected presence or absence of diagnostics code and sharing."
@@ -151,6 +192,14 @@ androidComponents {
         }
         if (diagnosticsLog) variant.sources.manifests.addStaticManifestFile("src/diagnosticsLog/AndroidManifest.xml")
     }
+    onVariants(selector().withBuildType("release")) { variant ->
+        if (cloudIn("release")) {
+            variant.sources.res?.addGeneratedSourceDirectory(emptyKoelRelayCa, BundleKoelRelayCa::outputDirectory)
+        }
+        if (diagnosticsIn("release")) {
+            variant.sources.manifests.addStaticManifestFile("src/diagnosticsLog/AndroidManifest.xml")
+        }
+    }
 }
 
 android {
@@ -175,18 +224,24 @@ android {
         buildTypes.getByName("debug") { applicationIdSuffix = ".clouddev" }
     }
 
-    buildTypes.getByName("debug") {
-        buildConfigField("boolean", "DIAGNOSTICS_LOG", diagnosticsLog.toString())
-        buildConfigField("boolean", "CLOUD_INTEGRATION", cloudIntegration.toString())
-        buildConfigField("boolean", "FLOATING_BUBBLE", (cloudIntegration && floatingBubble).toString())
-        if (cloudIntegration) {
-            val agentTestLogin = providers.gradleProperty("agentTestLogin").orNull == "true"
-            val koelApiUrl = koelOrigin("KOEL_API_URL", "https://api-dev.koelony.com", allowEmulatorHttp = true)
-            val koelRelayUrl = koelOrigin("KOEL_RELAY_URL", "https://relay-dev.koelony.com")
-            buildConfigField("boolean", "AGENT_TEST_LOGIN", agentTestLogin.toString())
-            buildConfigField("String", "KOEL_API_URL", "\"$koelApiUrl\"")
-            buildConfigField("String", "KOEL_RELAY_URL", "\"$koelRelayUrl\"")
-            buildConfigField("boolean", "KOEL_RELAY_CA", (koelRelayCa != null).toString())
+    listOf("debug", "release").forEach { type ->
+        buildTypes.getByName(type) {
+            val cloud = cloudIn(type)
+            val debug = type == "debug"
+            buildConfigField("boolean", "DIAGNOSTICS_LOG", diagnosticsIn(type).toString())
+            buildConfigField("boolean", "CLOUD_INTEGRATION", cloud.toString())
+            buildConfigField("boolean", "FLOATING_BUBBLE", (cloud && floatingBubble).toString())
+            if (cloud) {
+                // Test logins, emulator HTTP and a private relay CA exist only in debug builds.
+                val agentTestLogin = debug && providers.gradleProperty("agentTestLogin").orNull == "true"
+                val koelApiUrl = koelOrigin("KOEL_API_URL", defaultApiOrigin, allowEmulatorHttp = debug)
+                val koelRelayUrl = koelOrigin("KOEL_RELAY_URL", defaultRelayOrigin)
+                buildConfigField("boolean", "AGENT_TEST_LOGIN", agentTestLogin.toString())
+                buildConfigField("String", "KOEL_API_URL", "\"$koelApiUrl\"")
+                buildConfigField("String", "KOEL_RELAY_URL", "\"$koelRelayUrl\"")
+                buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
+                buildConfigField("boolean", "KOEL_RELAY_CA", (debug && koelRelayCa != null).toString())
+            }
         }
     }
 
@@ -194,10 +249,10 @@ android {
     testOptions.unitTests.isIncludeAndroidResources = true
 
     listOf("debug", "release").forEach { variant ->
-        val hooks = if (variant == "debug" && diagnosticsLog) "diagnosticsLog" else "standard"
+        val hooks = if (diagnosticsIn(variant)) "diagnosticsLog" else "standard"
         sourceSets[variant].java.srcDir("src/$hooks/java")
         if (hooks == "diagnosticsLog") sourceSets[variant].res.srcDir("src/$hooks/res")
-        val integration = if (variant == "debug" && cloudIntegration) "cloudIntegration" else "cloudIntegrationOff"
+        val integration = if (cloudIn(variant)) "cloudIntegration" else "cloudIntegrationOff"
         sourceSets[variant].java.srcDir("src/$integration/java")
     }
     if (cloudIntegration) {
@@ -205,6 +260,10 @@ android {
         sourceSets["debug"].jniLibs.srcDir(layout.buildDirectory.dir("relay-jni/debug"))
         sourceSets["testDebug"].java.srcDir("src/testDebugCloudIntegration/java")
         sourceSets["androidTest"].java.srcDir("src/androidTestCloudIntegration/java")
+    }
+    if (releaseCloud) {
+        sourceSets["release"].res.srcDir("src/cloudIntegration/res")
+        sourceSets["release"].jniLibs.srcDir(layout.buildDirectory.dir("relay-jni/release"))
     }
 
     if (diagnosticsLog) sourceSets["testDebug"].java.srcDir("src/testDiagnosticsLog/java")
@@ -220,23 +279,25 @@ android {
     }
 }
 
-if (cloudIntegration) {
-    val buildRelayJniDebug = tasks.register<Exec>("buildRelayJniDebug") {
+listOf("debug", "release").filter { cloudIn(it) }.forEach { type ->
+    val name = type.replaceFirstChar { it.uppercase() }
+    val diagnostics = diagnosticsIn(type)
+    val buildRelayJni = tasks.register<Exec>("buildRelayJni$name") {
         description = "Builds the KoelRelay JNI bridge (native/) for arm64-v8a with Cargo and the NDK."
         val native = rootProject.file("native")
-        val output = layout.buildDirectory.dir("relay-jni/debug")
+        val output = layout.buildDirectory.dir("relay-jni/$type")
         inputs.dir(native.resolve("src"))
         inputs.files(
             native.resolve("Cargo.toml"), native.resolve("Cargo.lock"),
             native.resolve("build.sh"), native.resolve(".cargo/config.toml"),
         )
         outputs.dir(output)
-        inputs.property("diagnosticsLog", diagnosticsLog)
-        environment("MUNIA_DIAGNOSTICS_LOG", if (diagnosticsLog) "1" else "0")
+        inputs.property("diagnosticsLog", diagnostics)
+        environment("MUNIA_DIAGNOSTICS_LOG", if (diagnostics) "1" else "0")
         environment("ANDROID_HOME", android.sdkDirectory.absolutePath)
         commandLine(native.resolve("build.sh").absolutePath, output.get().asFile.absolutePath)
     }
-    tasks.matching { it.name == "preDebugBuild" }.configureEach { dependsOn(buildRelayJniDebug) }
+    tasks.matching { it.name == "pre${name}Build" }.configureEach { dependsOn(buildRelayJni) }
 }
 
 kotlin {
@@ -244,19 +305,21 @@ kotlin {
 }
 
 dependencies {
-    if (diagnosticsLog) {
-        // Diagnostics sharing uses the FileProvider overload that accepts a display name.
-        debugImplementation("androidx.core:core:1.15.0")
+    listOf("debug", "release").forEach { type ->
+        if (diagnosticsIn(type)) {
+            // Diagnostics sharing uses the FileProvider overload that accepts a display name.
+            add("${type}Implementation", "androidx.core:core:1.15.0")
+        }
+        if (cloudIn(type)) {
+            add("${type}Implementation", "androidx.credentials:credentials:1.5.0")
+            add("${type}Implementation", "androidx.credentials:credentials-play-services-auth:1.5.0")
+            add("${type}Implementation", "com.google.android.libraries.identity.googleid:googleid:1.1.1")
+            add("${type}Implementation", "com.squareup.okhttp3:okhttp:4.12.1")
+            add("${type}Implementation", "com.google.zxing:core:3.5.4")
+            add("${type}Implementation", "com.journeyapps:zxing-android-embedded:4.3.0")
+        }
     }
-    if (cloudIntegration) {
-        debugImplementation("androidx.credentials:credentials:1.5.0")
-        debugImplementation("androidx.credentials:credentials-play-services-auth:1.5.0")
-        debugImplementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
-        debugImplementation("com.squareup.okhttp3:okhttp:4.12.1")
-        testDebugImplementation("com.squareup.okhttp3:mockwebserver:4.12.1")
-        debugImplementation("com.google.zxing:core:3.5.4")
-        debugImplementation("com.journeyapps:zxing-android-embedded:4.3.0")
-    }
+    if (cloudIntegration) testDebugImplementation("com.squareup.okhttp3:mockwebserver:4.12.1")
     implementation("androidx.dynamicanimation:dynamicanimation:1.1.0")
     implementation("org.bouncycastle:bcprov-jdk18on:1.83")
     testImplementation("junit:junit:4.13.2")
