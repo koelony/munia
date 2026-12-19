@@ -179,7 +179,9 @@ Dictate and Translate ask you where to run if no location is selected.
 
 ## Dictionary
 
-Open **Settings → Dictionary** to add words, pronunciations and corrections. Tap an entry
+Open **Settings → Dictionary** and choose **Words** or **Corrections** under **Personal**.
+Use the fields below search to add a word with an optional pronunciation, or enter the
+original phrase in **Replace** and the replacement in **With**. Tap an existing entry
 to edit or delete it. Undo restores the last deletion on this page. Personal stays on.
 New presets can be switched off. Bundled presets start off and are read-only. Expand one
 and choose **Make a copy** to create an editable preset. Search includes inactive sets.
