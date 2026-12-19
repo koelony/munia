@@ -201,7 +201,7 @@ impl NoSpeechGuard {
 /// (when `mvad_enabled` is true) runs FireRedAed mVAD (`mvad_dictation_100ms`). Both gates must
 /// pass before audio is sent to ASR.
 pub fn check_speech_gate(
-    provider: &str,
+    _provider: &str,
     pcm: &[u8],
     sample_rate: u32,
     mvad_enabled: bool,
@@ -217,7 +217,7 @@ pub fn check_speech_gate(
             Ok(decision) => {
                 let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
                 tracing::info!(
-                    "{provider}: mvad check: frames={}, active={}, max_probs=[s={:.2}, g={:.2}, m={:.2}], {:.1} ms: {}",
+                    "mvad check: frames={}, active={}, max_probs=[s={:.2}, g={:.2}, m={:.2}], {:.1} ms: {}",
                     decision.num_frames,
                     decision.active_frames,
                     decision.max_speech_prob,
@@ -230,24 +230,20 @@ pub fn check_speech_gate(
                     return (activity, Some(NoSpeechGuard::MvadFilter));
                 }
             }
-            Err(err) => {
-                tracing::warn!(
-                    "{provider}: mvad unavailable ({err}); falling back to voice check only"
-                );
-            }
+            Err(_) => tracing::warn!("mvad unavailable, falling back to voice check only"),
         }
     }
     (activity, None)
 }
 
 /// Logs the voice check's numbers and the decision. Never logs the transcript.
-pub fn log_decision(provider: &str, activity: &VoiceActivity, guard: Option<NoSpeechGuard>) {
+pub fn log_decision(_provider: &str, activity: &VoiceActivity, guard: Option<NoSpeechGuard>) {
     let decision = match guard {
         Some(guard) => format!("no speech ({})", guard.label()),
         None => "speech".to_string(),
     };
     tracing::info!(
-        "{provider}: speech check: {} ms, peak {:.0} dBFS, noise floor {:.0} dBFS, voiced {} ms: {decision}",
+        "speech check: {} ms, peak {:.0} dBFS, noise floor {:.0} dBFS, voiced {} ms: {decision}",
         activity.duration_ms,
         activity.peak_db,
         activity.noise_floor_db,

@@ -79,10 +79,7 @@ impl SttProvider for RelaySttProvider {
         }
         self.stt_config = Some(config.clone());
         self.audio_buffer.clear();
-        tracing::info!(
-            "{} relay speech provider ready (buffering mode)",
-            self.config.provider_name
-        );
+        tracing::info!("Relay speech provider ready (buffering mode)");
         Ok(())
     }
 

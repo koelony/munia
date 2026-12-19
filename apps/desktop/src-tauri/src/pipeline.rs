@@ -786,8 +786,8 @@ async fn send_warm_up(
                 );
                 return warmed;
             }
-            Err(error) => {
-                tracing::warn!("Built-in AI warm-up for {language} failed: {error}");
+            Err(_) => {
+                tracing::warn!("Built-in AI warm-up for {language} failed");
                 return warmed;
             }
         }
@@ -1939,8 +1939,8 @@ impl PipelineHandle {
         let stt_api_key = {
             match resolve_stt_config_secret(&config_data, &SystemCredentialVault) {
                 Ok(secret) => secret,
-                Err(error) => {
-                    tracing::warn!("Failed to read STT credential: {error}");
+                Err(_) => {
+                    tracing::warn!("Failed to read STT credential");
                     let _ = crate::capsule_state::publish_error(
                         &self.app_handle,
                         "Failed to read STT credential from the system vault.",
@@ -1964,13 +1964,8 @@ impl PipelineHandle {
         };
 
         let speech_preset = config_data.active_speech_preset();
-        tracing::debug!(
-            "Pipeline using speech preset: id={}, model={}, stt_key_len={}, stt_lang={}",
-            speech_preset.id,
-            speech_preset.model,
-            stt_api_key.len(),
-            speech_preset.language
-        );
+        // The model field can contain the paired device's endpoint ID.
+        tracing::debug!(provider = ?speech_preset.kind, "Pipeline speech provider");
 
         let mut provider =
             match stt::provider_for_preset(speech_preset, Some(self.shared_client.clone())) {
@@ -2079,7 +2074,7 @@ impl PipelineHandle {
                             .to_string()
                     }
                 };
-                tracing::error!("Recording startup failed: {}", message);
+                tracing::error!("Recording startup failed");
                 handle.stop();
                 let _ = crate::capsule_state::publish_error(&self.app_handle, message);
                 *self
@@ -2249,7 +2244,7 @@ impl PipelineHandle {
                         match chunk {
                             Some(data) => {
                                 if let Err(error) = provider.send_audio(&data).await {
-                                    tracing::error!("STT send audio error: {}", error);
+                                    tracing::error!("STT send audio error: {}", error.to_user_error().code);
                                     if let Some(user_error) = latch_stt_task_error_if_active(
                                         abort_flag_ref.as_ref(),
                                         active_session_id_ref.as_ref(),
@@ -2297,7 +2292,7 @@ impl PipelineHandle {
                                     }
                                     Some(Ok(None)) => {}
                                     Some(Err(e)) => {
-                                        tracing::error!("STT disconnect error: {}", e);
+                                        tracing::error!("STT disconnect error: {}", e.to_user_error().code);
                                         if should_finalize_stt_task(
                                             abort_flag_ref.as_ref(),
                                             active_session_id_ref.as_ref(),
@@ -2341,7 +2336,7 @@ impl PipelineHandle {
                                 }
                             }
                             Ok(Some(TranscriptEvent::Error { message })) => {
-                                tracing::error!("STT error: {}", message);
+                                tracing::error!("STT error");
                                 if should_finalize_stt_task(
                                     abort_flag_ref.as_ref(),
                                     active_session_id_ref.as_ref(),
@@ -2359,7 +2354,7 @@ impl PipelineHandle {
                                 break;
                             }
                             Err(e) => {
-                                tracing::error!("STT recv error: {}", e);
+                                tracing::error!("STT recv error: {}", e.to_user_error().code);
                                 if should_finalize_stt_task(
                                     abort_flag_ref.as_ref(),
                                     active_session_id_ref.as_ref(),
@@ -2760,9 +2755,8 @@ impl PipelineHandle {
         // text length, never the transcript or the polished text.
         if let Some(status) = polish_outcome.output_status.as_deref() {
             tracing::info!(
-                "Dictation output status: {} ({}); {} chars",
+                "Dictation output status: {}, {} chars",
                 status,
-                polish_outcome.output_error.as_deref().unwrap_or(""),
                 final_text.chars().count()
             );
         }
@@ -3138,8 +3132,8 @@ impl PipelineHandle {
             }
             let ai_preset = request_ai_preset(config, req.translate_enabled, &req.target_lang);
             let llm_api_key = resolve_llm_preset_secret(&ai_preset.id, &SystemCredentialVault)
-                .unwrap_or_else(|error| {
-                    tracing::warn!("Failed to read LLM credential: {error}");
+                .unwrap_or_else(|_| {
+                    tracing::warn!("Failed to read LLM credential");
                     String::new()
                 });
             let mut llm_config = llm::builtin::llm_config(ai_preset, llm_api_key).await?;
@@ -3534,7 +3528,9 @@ impl PipelineHandle {
                 let llm_error_code = llm_polish_user_error(&e).code;
                 if let Some(report) = streaming_report.as_ref() {
                     if report.has_inserted_text() {
-                        tracing::error!("LLM polish failed after partial streaming insert: {}", e);
+                        tracing::error!(
+                            "LLM polish failed after partial streaming insert: {llm_error_code}"
+                        );
                         let _ = crate::capsule_state::publish_error(
                             &self.app_handle,
                             llm_polish_user_error(&e),
@@ -3572,7 +3568,7 @@ impl PipelineHandle {
                     tracing::info!("Pipeline aborted after LLM error, skipping output");
                     return PolishTextOutcome::normal(String::new(), elapsed);
                 }
-                tracing::error!("LLM polish failed: {}", e);
+                tracing::error!("LLM polish failed: {llm_error_code}");
 
                 let _ = crate::capsule_state::publish_error(
                     &self.app_handle,
@@ -4310,14 +4306,15 @@ impl PipelineHandle {
     }
 
     async fn pre_warm_endpoint(&self, endpoint: &str) {
-        tracing::debug!("Pre-warming HTTP connection to {}", endpoint);
-        if let Err(error) = crate::http_client::for_url(&self.shared_client, endpoint)
+        tracing::debug!("Pre-warming HTTP connection");
+        if crate::http_client::for_url(&self.shared_client, endpoint)
             .head(endpoint)
             .timeout(std::time::Duration::from_secs(5))
             .send()
             .await
+            .is_err()
         {
-            tracing::debug!("HTTP connection pre-warm did not complete: {error}");
+            tracing::debug!("HTTP connection pre-warm did not complete");
         }
     }
 

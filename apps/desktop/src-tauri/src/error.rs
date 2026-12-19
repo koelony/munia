@@ -171,7 +171,7 @@ where
                     "Retryable error (attempt {}/{}): {}, retrying in {}ms",
                     attempt + 1,
                     max_retries,
-                    e,
+                    e.to_user_error().code,
                     delay_ms
                 );
                 let _ = app_handle.emit(

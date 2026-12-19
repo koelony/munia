@@ -45,7 +45,7 @@ const TEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 /// Settings for one Qwen Cloud speech preset.
 #[derive(Debug, Clone)]
 pub struct QwenCloudConfig {
-    /// Shown in logs; the speech preset name.
+    /// The user-defined speech preset name. Keep it out of logs.
     pub provider_name: String,
     /// Full `.../multimodal-generation/generation` URL.
     pub endpoint: String,
@@ -237,7 +237,6 @@ impl QwenCloudProvider {
         );
         // The body holds its own base64 copy; free the WAV for the retry loop.
         drop(wav);
-        let name = &self.config.provider_name;
         let mut attempt = 0u32;
         loop {
             let started = std::time::Instant::now();
@@ -250,12 +249,11 @@ impl QwenCloudProvider {
                 .send()
                 .await;
             tracing::info!(
-                "{name}: POST {} answered after {} ms ({})",
-                self.config.endpoint,
+                "Qwen Cloud: POST answered after {} ms ({})",
                 started.elapsed().as_millis(),
                 match &result {
                     Ok(resp) => format!("HTTP {}", resp.status().as_u16()),
-                    Err(error) => format!("error: {error}"),
+                    Err(_) => "request failed".to_string(),
                 }
             );
 
@@ -267,32 +265,35 @@ impl QwenCloudProvider {
                         let value: serde_json::Value = serde_json::from_str(&text)
                             .map_err(|e| AppError::Config(e.to_string()))?;
                         let transcript = parse_transcript(&value);
-                        tracing::info!("{name} transcription: {} chars", transcript.len());
+                        tracing::info!("Qwen Cloud transcription: {} chars", transcript.len());
                         return Ok((!transcript.is_empty()).then_some(transcript));
                     }
                     if is_no_speech_answer(status, &text) {
-                        tracing::info!("{name}: the service heard no speech");
+                        tracing::info!("Qwen Cloud: the service heard no speech");
                         return Ok(None);
                     }
                     let details = short_body(&text);
                     if status < 500 || attempt >= 2 {
-                        tracing::error!("{name} HTTP {status}: {details}");
+                        tracing::error!("Qwen Cloud HTTP {status}");
                         return Err(AppError::Api {
                             status,
                             body: details,
                         });
                     }
-                    format!("server error {status}: {details}")
+                    format!("server error {status}")
                 }
                 Err(error) if error.is_timeout() && attempt < 2 => "timeout".to_string(),
                 Err(error) if error.is_timeout() => {
-                    tracing::error!("{name}: no answer within {} s", REQUEST_TIMEOUT.as_secs());
+                    tracing::error!(
+                        "Qwen Cloud: no answer within {} s",
+                        REQUEST_TIMEOUT.as_secs()
+                    );
                     return Err(AppError::Timeout(REQUEST_TIMEOUT));
                 }
                 Err(error) => return Err(error.into()),
             };
             attempt += 1;
-            tracing::warn!("{name} {retryable} (attempt {attempt}/3)");
+            tracing::warn!("Qwen Cloud {retryable} (attempt {attempt}/3)");
             tokio::time::sleep(std::time::Duration::from_millis(
                 1000 * 2u64.pow(attempt - 1),
             ))
@@ -312,10 +313,7 @@ impl SttProvider for QwenCloudProvider {
         }
         self.stt_config = Some(config.clone());
         self.audio_buffer.clear();
-        tracing::info!(
-            "{} provider ready (buffering mode)",
-            self.config.provider_name
-        );
+        tracing::info!("Qwen Cloud provider ready (buffering mode)");
         Ok(())
     }
 
@@ -344,7 +342,7 @@ impl SttProvider for QwenCloudProvider {
             return Ok(None);
         };
         if self.audio_buffer.is_empty() {
-            tracing::info!("{}: no audio buffered, skipping", self.config.provider_name);
+            tracing::info!("Qwen Cloud: no audio buffered, skipping");
             return Ok(None);
         }
         if let Some(probe) = &self.upload_probe {
@@ -372,8 +370,7 @@ impl SttProvider for QwenCloudProvider {
             probe.mark_started(wav.len());
         }
         tracing::info!(
-            "{}: sending {:.1}s of audio for transcription",
-            self.config.provider_name,
+            "Qwen Cloud: sending {:.1}s of audio for transcription",
             audio_secs
         );
         let result = self.upload(&config, wav).await;
