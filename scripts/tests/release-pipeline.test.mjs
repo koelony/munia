@@ -38,10 +38,14 @@ test('main-like source does not require production endpoints', (t) => {
 
 test('detects release paths on future branches', (t) => {
   const { root, write } = fixture(t)
-  const capability = 'apps/desktop/src-tauri/src/commands/misc.rs'
-  write(capability, '#[cfg(all(feature = "relay-dev", debug_assertions))]\naccount_dev: true,')
+  const cloud = JSON.stringify({ build: { features: ['cloud-production'] } })
+  write('apps/desktop/src-tauri/tauri.production.conf.json', cloud)
+  write('apps/desktop/src-tauri/tauri.staging.conf.json', cloud)
   assert.equal(buildSettings(root, 'desktop').releaseEnabled, false)
-  write(capability, '#[cfg(feature = "relay-dev")]\naccount_dev: true,')
+  write('apps/desktop/src-tauri/tauri.release.conf.json', cloud)
+  assert.equal(buildSettings(root, 'desktop').releaseEnabled, true)
+  write('apps/desktop/src-tauri/tauri.release.conf.json', '{}')
+  write('.github/workflows/release.yml', 'npx tauri build --config src-tauri/tauri.production.conf.json')
   assert.equal(buildSettings(root, 'desktop').releaseEnabled, true)
   write('apps/android/app/src/release/java/dev/munia/android/AccountService.kt', '')
   assert.equal(buildSettings(root, 'android').releaseEnabled, true)
