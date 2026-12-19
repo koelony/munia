@@ -44,24 +44,65 @@ class DictionaryPageTest {
                 assertTrue(text(copy)!!.performClick())
             }
             fun dialog() = ShadowAlertDialog.getLatestAlertDialog()
-            fun input(copy: String) {
+            fun input(first: String, second: String? = null) {
                 val dialog = dialog()
-                descendants(dialog.window!!.decorView).filterIsInstance<EditText>().first().setText(copy)
+                val fields = descendants(dialog.window!!.decorView).filterIsInstance<EditText>().toList()
+                fields[0].setText(first)
+                if (second != null) fields[1].setText(second)
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
                 waitFor { !dialog.isShowing }
             }
             click("Dictionary")
+            waitFor { text("Personal") != null && text("Words") != null && text("Corrections") != null }
+            assertFalse(text("Personal")!!.isClickable)
+            assertNull(text("Add word"))
+            assertNull(text("Add correction"))
+
+            // Drill into dedicated Words subpage
+            click("Words")
+            waitFor { text("Add word") != null && text("Dictionary") != null }
+            assertNull(text("Add correction"))
             click("Add word")
             input("Jasmine")
             click("Jasmine")
             input("Jasmine tea")
-            val search = descendants(root).filterIsInstance<EditText>().single()
-            search.setText("no-match")
+            val wordSearch = descendants(root).filterIsInstance<EditText>().single()
+            wordSearch.setText("no-match")
             click("Clear search")
             click("Jasmine tea")
             dialog().getButton(AlertDialog.BUTTON_NEUTRAL).performClick()
             click("Undo")
             waitFor { text("Jasmine tea") != null }
+            click("Dictionary")
+            waitFor { text("Personal") != null && text("Settings") != null }
+
+            // Drill into dedicated Corrections subpage
+            click("Corrections")
+            waitFor { text("Add correction") != null && text("Dictionary") != null }
+            assertNull(text("Add word"))
+            click("Add correction")
+            input("koel type", "Munia")
+            waitFor { text("When I say “koel type”, write “Munia”") != null }
+            val correctionSwitch = descendants(root).filterIsInstance<Switch>()
+                .single { it.contentDescription == "Use correction for koel type" }
+            assertTrue(correctionSwitch.isChecked)
+            assertTrue(correctionSwitch.minHeight >= activity.dp(48) && correctionSwitch.minimumWidth >= activity.dp(48))
+            correctionSwitch.isChecked = false
+            waitFor {
+                !descendants(root).filterIsInstance<Switch>()
+                    .single { it.contentDescription == "Use correction for koel type" }.isChecked
+            }
+            click("Dictionary")
+            waitFor { text("Personal") != null && text("Settings") != null }
+
+            // Global search on hub finds both Personal words & corrections inline
+            val hubSearch = descendants(root).filterIsInstance<EditText>().single()
+            hubSearch.setText("Jasmine")
+            waitFor { text("Jasmine tea") != null }
+            hubSearch.setText("no-match")
+            click("Clear search")
+
+            // Presets remain directly on the hub
             click("Tech terms")
             click("Make a copy")
             input("Tools")
