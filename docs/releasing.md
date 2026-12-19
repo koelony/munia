@@ -46,8 +46,8 @@ follows the cross-repository order in the
   value until the next minor or major is prepared), so later releases keep the whole list.
 - **Android test builds keep their version name.** Builds for Google Play internal and closed
   testing stay at the line's `versionName` (for example `0.1.0`) and each gets a new, higher
-  `versionCode`. Play rejects a code it has seen before. Tag `android-vX.Y.Z` only for the build
-  that goes to production. See [Android testing on Google Play](#android-testing-on-google-play).
+  `versionCode`. Play rejects a code it has seen before. Tag `android-vX.Y.Z` on the commit of the
+  build that reaches production. See [Android testing on Google Play](#android-testing-on-google-play).
 - CI does not start on pull requests. Run the offline gate locally, and start the
   [CI workflow](../.github/workflows/ci.yml) by hand on the release branch before tagging.
 
@@ -317,24 +317,37 @@ build script uses an empty Bash array for release Cargo flags, which fails under
 
 ### Android testing on Google Play
 
-The Play app is `dev.munia.android`. The `.clouddev` package is for development devices only and
-never goes to Play.
+There are two Android apps, one per hosted environment. They install side by side and never
+share data or sign-in.
 
+| App | Package | Services | Diagnostics | Distribution |
+| --- | --- | --- | --- | --- |
+| Munia | `dev.munia.android` | Production | Off | Google Play: internal, closed, then production tracks |
+| Munia Staging | `dev.munia.android.staging` | Staging | On | The team only: signed APK, or a separate Play app's internal track |
+
+The `.clouddev` debug package is for development devices only and never goes to Play.
+
+- **One binary per Munia release.** Each Play track gets the same production build, and a build
+  moves from internal to closed to production by promotion in Play Console. Nothing is rebuilt
+  between tracks, so testers run exactly what ships.
+- **Staging is for checking changes before they reach Munia.** Every candidate runs on Munia
+  Staging against the staging services first. Then the same commit is built as Munia with the
+  production origins.
+- **Testing before launch.** Before the public launch, the production services are open only to
+  the testers' Google accounts. Testers get Lite from the admin site rather than by paying.
 - **Signing.** Use Play App Signing. The `release` environment's keystore is the upload key. Google
   re-signs the app with the app signing key. Register both certificates' SHA-1 (Play Console →
-  Test and release → App integrity) with the Google OAuth Android client of every Koel Cloud
-  environment the build talks to. Otherwise Google sign-in fails.
+  Test and release → App integrity) with the production Google OAuth Android client. Register
+  the Munia Staging signing certificate with the staging client. Otherwise Google sign-in fails.
 - **Tracks.** Internal testing is for the team and reaches testers within minutes. Closed testing
   is for invited testers. A personal developer account created after 13 November 2023 needs at
   least 12 testers opted in to a closed test for the last 14 days before it can apply for
   production. Time on the internal track doesn't count.
   [Testing requirements](https://support.google.com/googleplay/android-developer/answer/14151465)
-- **Builds for testers** come from `release/android/X.Y` with Koel Cloud on, the staging origins
-  and full diagnostics. They keep the line's `versionName` and take the next `versionCode`. Record
-  each upload (version code, commit, checksum, track) in the Koel Cloud release record.
-- **The production build** uses the same commit, or a later fix on the same line, with the
-  production origins, diagnostics off and a higher `versionCode`. Tag it `android-vX.Y.Z`. A test
-  build is never promoted to production, because it carries staging origins and diagnostics.
+- **Version codes.** Both apps keep the line's `versionName` (for example `0.1.0`) during testing
+  and take a new, higher `versionCode` for every upload. Record each build (app, version code,
+  commit, checksum, track) in the Koel Cloud release record. Tag `android-vX.Y.Z` on the commit of
+  the Munia build that reaches production.
 - **Store listing and declarations.** Before closed testing, complete the privacy policy URL, Data
   safety, content rating, app access and target audience. Munia also needs the Accessibility API
   declaration with its prominent disclosure, and the foreground service declaration for the

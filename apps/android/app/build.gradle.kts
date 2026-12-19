@@ -215,6 +215,8 @@ android {
         buildConfigField("boolean", "CLOUD_INTEGRATION", "false")
         buildConfigField("boolean", "FLOATING_BUBBLE", "false")
         buildConfigField("boolean", "DIAGNOSTICS_LOG", "false")
+        // Munia Staging installs next to Munia, so testers can tell the two apart.
+        manifestPlaceholders["appLabel"] = if (koelEnvironment == "staging") "Munia Staging" else "Munia"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The KoelRelay JNI bridge is built for 64-bit ARM phones and Apple Silicon emulators.
         ndk { abiFilters += "arm64-v8a" }
@@ -222,6 +224,11 @@ android {
 
     if (isolatedCloudApp) {
         buildTypes.getByName("debug") { applicationIdSuffix = ".clouddev" }
+    }
+    // Staging is a separate app with its own data, sign-in and Google client registration.
+    // Only production builds are dev.munia.android, the app on Google Play's public tracks.
+    if (koelEnvironment == "staging") {
+        buildTypes.getByName("release") { applicationIdSuffix = ".staging" }
     }
 
     listOf("debug", "release").forEach { type ->

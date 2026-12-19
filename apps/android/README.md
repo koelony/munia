@@ -84,14 +84,17 @@ Release builds include Koel Cloud only for a named hosted environment. Without
 `-PkoelEnvironment`, a release build leaves Koel Cloud out even when `cloudIntegration` is set.
 
 ```sh
-# Internal or closed testing: staging services, full diagnostics.
-KOEL_GOOGLE_WEB_CLIENT_ID=<staging web client ID> ./gradlew :app:bundleRelease \
+# Munia Staging (dev.munia.android.staging): staging services, full diagnostics.
+KOEL_GOOGLE_WEB_CLIENT_ID=<staging web client ID> ./gradlew :app:assembleRelease \
   -PcloudIntegration=true -PkoelEnvironment=staging -PdiagnosticsLog=true
 
-# Production: production services, no diagnostics.
+# Munia (dev.munia.android): production services, no diagnostics. Every Play track.
 KOEL_GOOGLE_WEB_CLIENT_ID=<production web client ID> ./gradlew :app:bundleRelease \
   -PcloudIntegration=true -PkoelEnvironment=production
 ```
+
+`-PkoelEnvironment=staging` also names the app **Munia Staging** and adds the `.staging`
+package suffix to release builds, so it installs next to Munia with its own data and sign-in.
 
 - `koelEnvironment` is `staging` or `production`. It sets the default origins
   (`api-staging`/`relay-staging` or `api`/`relay` on `koelony.com`). `KOEL_API_URL` and
@@ -100,8 +103,8 @@ KOEL_GOOGLE_WEB_CLIENT_ID=<production web client ID> ./gradlew :app:bundleReleas
   Worker accepts. Only dev builds have a built-in default.
 - Test logins, emulator HTTP, `KOEL_RELAY_CA`, the `munia-preview` links and the IME test
   activity stay in debug builds. A production build fails if `-PdiagnosticsLog=true` is set.
-- The package is `dev.munia.android`. Register the Play app signing and upload certificates with
-  the environment's Google OAuth Android client. See
+- Register each app's signing certificates with its environment's Google OAuth Android client:
+  the Play app signing and upload certificates for Munia, the staging certificate for Munia Staging. See
   [Android testing on Google Play](../../docs/releasing.md#android-testing-on-google-play).
 - Check a build with `:app:verifyReleaseDiagnosticsPackaging`, using the same properties.
 

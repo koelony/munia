@@ -15,9 +15,11 @@ and [Android testing on Google Play](../../../docs/releasing.md#android-testing-
 2. **Set the version.** Keep `versionName` at the line's version during testing. Set `versionCode`
    to one more than the highest code Play has seen on any track. Change it through a pull request
    against the release branch.
-3. **Choose the build.**
-   - For testers: Koel Cloud on, the staging origins, full diagnostics.
-   - For production: Koel Cloud on, the production origins, diagnostics off.
+3. **Choose the app.**
+   - Munia Staging (`dev.munia.android.staging`): Koel Cloud on, `koelEnvironment=staging`, full
+     diagnostics. For the team, to check a candidate against staging first.
+   - Munia (`dev.munia.android`): Koel Cloud on, `koelEnvironment=production`, diagnostics off.
+     The one binary for every Play track. Promote it between tracks rather than rebuilding.
 
    Follow `apps/android/README.md` for the Gradle properties. A release build must name its
    environment. It never falls back to dev origins.
