@@ -12,6 +12,12 @@ Local-only notes (sibling folders, machine setup) live in `CLAUDE.local.md`, whi
 committed. Keep private machine details out of committed files. Document public design and
 architecture references accurately, and retain any required notices for reused code.
 
+This repository is public. Never link to a private repository, name its paths or files, or write
+steps that need a private checkout: in docs, skills, code comments, commit messages, branch names
+or pull request text. Describe the service a client talks to (its origins, API and behavior), not
+where its code or operator notes live. Before pushing, search the diff for `github.com/koelony/`
+links and check that each one is public.
+
 Other projects may be used as references for product design, UX and stack research.
 A request to compare or reference another project does not authorise importing its code or
 assets. Develop features against Munia's own requirements; obtain explicit approval before

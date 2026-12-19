@@ -8,9 +8,9 @@ a **draft** release. Nothing is public until you publish the draft by hand.
 
 Desktop (macOS and Windows), Android and, later, iOS release on their own schedules with their
 own version numbers. They share `main`. A release that also changes Koel Cloud or Koel Relay
-follows the cross-repository order in the
-[Koel Cloud deployment guide](https://github.com/koelony/koel-cloud/blob/main/docs/deployment.md)
-(private). The Relay library goes first, then the services, then the apps.
+goes up from the lowest dependency: the [Koel Relay](https://github.com/koelony/koel-relay)
+library first, then the services, then the apps. The services must keep serving the oldest
+supported app before an app that needs them ships.
 
 - **`main` is where work lands.** Every change reaches it through a pull request with the gate
   passing. Merge to `main` only what is meant for the next release, or what ships turned off by a

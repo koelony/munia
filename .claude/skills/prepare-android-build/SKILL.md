@@ -26,6 +26,6 @@ and [Android testing on Google Play](../../../docs/releasing.md#android-testing-
    the target environment's Google OAuth Android client lists the Play app signing and upload
    SHA-1, and that its `/healthz` answers.
 5. **Hand over.** Give the maintainer the AAB, its SHA-256, the commit and the version code. The
-   maintainer uploads it to the chosen track. Add the build to the Koel Cloud release record. Tag
+   maintainer uploads it to the chosen track and records it with the release. Tag
    `android-vX.Y.Z` only for the production build, and publish its GitHub release as a
    prerelease that is not the latest.
