@@ -453,19 +453,20 @@ internal class DictionaryPage(
         }
         val first = input(when (type) {
             EntryType.WORD -> "Word (up to 100 characters)"
-            EntryType.CORRECTION -> "When I say (up to 120 characters)"
+            EntryType.CORRECTION -> "Replace"
             else -> "Preset name (up to 40 characters)"
         }, original?.text ?: source?.let { "${it.name} copy" }.orEmpty())
         val second = when (type) {
             EntryType.WORD -> input("Pronunciation (optional, up to 100 characters)", original?.extra.orEmpty())
-            EntryType.CORRECTION -> input("Write (up to 120 characters)", original?.extra.orEmpty())
+            EntryType.CORRECTION -> input("With", original?.extra.orEmpty())
             else -> null
         }
-        val warning = label("", 14f, brand.warning).apply {
+        val help = if (type == EntryType.CORRECTION) "Up to 120 characters per field." else ""
+        val message = label(help, 14f, brand.soft).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         form.gap(8)
-        form.addView(warning)
+        form.addView(message)
         val cloud = availableOwner
         val copy = if (destination == null && cloud != null && original?.isContent == true) {
             button("Copy to Cloud Personal", Emphasis.SECONDARY) {}.also { form.addView(it) }
@@ -496,7 +497,10 @@ internal class DictionaryPage(
                 if (detached || !window.isShowing) return@edit
                 save.isEnabled = true
                 copy?.isEnabled = true
-                if (failure != null) warning.text = failure else {
+                if (failure != null) {
+                    message.setTextColor(brand.warning)
+                    message.text = failure
+                } else {
                     window.dismiss()
                     if (copyToCloud) {
                         Toast.makeText(host, "Copied to Cloud Personal", Toast.LENGTH_SHORT).show()

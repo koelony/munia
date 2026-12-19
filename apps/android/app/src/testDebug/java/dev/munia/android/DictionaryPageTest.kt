@@ -44,6 +44,16 @@ class DictionaryPageTest {
                 assertTrue(text(copy)!!.performClick())
             }
             fun dialog() = ShadowAlertDialog.getLatestAlertDialog()
+            fun checkCorrectionFields(from: String, to: String) {
+                val views = descendants(dialog().window!!.decorView).filterIsInstance<TextView>().toList()
+                fun checkField(label: String, value: String) {
+                    val fieldId = views.single { it.text == label && it.labelFor != View.NO_ID }.labelFor
+                    val field = views.filterIsInstance<EditText>().single { it.id == fieldId }
+                    assertEquals(value, field.text.toString())
+                }
+                checkField("Replace", from)
+                checkField("With", to)
+            }
             fun input(first: String, second: String? = null) {
                 val dialog = dialog()
                 val fields = descendants(dialog.window!!.decorView).filterIsInstance<EditText>().toList()
@@ -81,6 +91,7 @@ class DictionaryPageTest {
             waitFor { text("Add correction") != null && text("Dictionary") != null }
             assertNull(text("Add word"))
             click("Add correction")
+            checkCorrectionFields("", "")
             input("koel type", "Munia")
             fun rule(to: String) = descendants(root).filterIsInstance<TextView>().firstOrNull {
                 it.contentDescription == "Edit correction. Replace “koel type” with “$to”"
@@ -90,6 +101,7 @@ class DictionaryPageTest {
             assertEquals(listOf("koel type", "→ Munia"), pair.text.toString().replace('\u00a0', ' ').lines())
             assertTrue(pair.minimumHeight >= activity.dp(48))
             assertTrue(pair.performClick())
+            checkCorrectionFields("koel type", "Munia")
             input("koel type", "Munia Keyboard")
             waitFor { rule("Munia Keyboard") != null }
             val correctionSwitch = descendants(root).filterIsInstance<Switch>()
@@ -109,6 +121,7 @@ class DictionaryPageTest {
             assertFalse(descendants(root).filterIsInstance<Switch>()
                 .single { it.contentDescription == "Use correction for koel type" }.isChecked)
             assertTrue(rule("Munia Keyboard")!!.performClick())
+            checkCorrectionFields("koel type", "Munia Keyboard")
             dialog().getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
             hubSearch.setText("Jasmine")
             waitFor { text("Jasmine tea") != null }
