@@ -43,6 +43,10 @@
     pointer-events: none;
   }
 
+  main.content-surface:has(.account-pane, .account-relay) .home-scenery {
+    display: none;
+  }
+
   .home-branches {
     position: absolute;
     right: -2px;

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { translate } from '../../../test-utils/i18nMock'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { APP_REPO_URL } from '../../../lib/constants'
-import { useAppStore } from '../../../stores/appStore'
+import { SHORTCUT_TOUR_FIRST_STEP, useAppStore } from '../../../stores/appStore'
 import { IDLE_SETUP_STATUS, useSpeechSetupStore } from '../../../stores/speechSetupStore'
 import * as tauri from '../../../lib/tauri'
 import en from '../../../i18n/locales/en.json'
@@ -149,7 +149,7 @@ describe('HomePage', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Take the shortcut tour' }))
       expect(useAppStore.getState().onboardingTour).toBe(true)
-      expect(useAppStore.getState().onboardingStep).toBe(6)
+      expect(useAppStore.getState().onboardingStep).toBe(SHORTCUT_TOUR_FIRST_STEP)
       expect(useAppStore.getState().onboardingCompleted).toBe(false)
     })
 

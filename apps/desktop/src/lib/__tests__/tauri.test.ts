@@ -8,7 +8,6 @@ import {
   exportDictionaryJson,
   getAiHardware,
   getCorrectionRules,
-  getSttRecordingCapability,
   openSettingsPane,
   previewDictionaryImport,
   removeCorrectionRule,
@@ -21,7 +20,6 @@ import {
   updateDictionaryEntry,
   waitForAccessibilityPermission,
 } from '../tauri'
-import { BUILTIN_SPEECH_PRESETS } from '../../stores/appStore'
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(),
@@ -157,25 +155,6 @@ describe('preset commands', () => {
 
     expect(invoke).toHaveBeenCalledWith('open_settings_pane', { pane: 'stt' })
   })
-
-  it('resolves the recording limit from the mode, seconds and the preset on screen', async () => {
-    vi.mocked(invoke).mockResolvedValue({})
-
-    await getSttRecordingCapability('custom', 300)
-    expect(invoke).toHaveBeenCalledWith('get_stt_recording_capability', {
-      mode: 'custom',
-      customSeconds: 300,
-      preset: null,
-    })
-
-    const preset = BUILTIN_SPEECH_PRESETS[0]
-    await getSttRecordingCapability('auto', 600, preset)
-    expect(invoke).toHaveBeenCalledWith('get_stt_recording_capability', {
-      mode: 'auto',
-      customSeconds: 600,
-      preset,
-    })
-  })
 })
 
 describe('dictionary correction commands', () => {
@@ -192,7 +171,7 @@ describe('dictionary correction commands', () => {
       { id: 1, pattern: '拓肯', replacement: 'Token', enabled: true },
     ])
 
-    expect(invoke).toHaveBeenCalledWith('get_correction_rules')
+    expect(invoke).toHaveBeenCalledWith('get_correction_rules', { preset: undefined })
   })
 
   it('adds a correction rule through the backend command', async () => {
@@ -270,7 +249,7 @@ describe('dictionary correction commands', () => {
       bytes: [65],
       format: 'txt',
     })
-    expect(invoke).toHaveBeenNthCalledWith(3, 'export_dictionary_json')
-    expect(invoke).toHaveBeenNthCalledWith(4, 'export_dictionary_csv')
+    expect(invoke).toHaveBeenNthCalledWith(3, 'export_dictionary_json', { preset: undefined })
+    expect(invoke).toHaveBeenNthCalledWith(4, 'export_dictionary_csv', { preset: undefined })
   })
 })

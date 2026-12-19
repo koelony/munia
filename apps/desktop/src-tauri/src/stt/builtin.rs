@@ -488,6 +488,7 @@ impl SttProvider for BuiltinProvider {
             &self.audio_buffer,
             config.sample_rate,
             config.mvad_enabled,
+            config.speech_profile,
         );
         if let Some(guard) = blocked {
             log_decision(&self.config.provider_name, &activity, Some(guard));

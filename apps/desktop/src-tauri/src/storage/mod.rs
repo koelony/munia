@@ -8,6 +8,8 @@ use std::sync::Mutex;
 use tauri_plugin_store::StoreExt;
 use unicode_normalization::UnicodeNormalization;
 
+pub mod dictionaries;
+pub(crate) mod dictionary_books;
 pub mod preset_share;
 
 const CUSTOM_SCENES_MAX_COUNT: usize = 100;
@@ -633,6 +635,11 @@ const LEGACY_BUILTIN_PRESET_NAME: &str = "Built-in (this Mac)";
 /// `quick-speech-setup`).
 pub const BUILTIN_WHISPER_PRESET_ID: &str = "builtin-speech-this-mac";
 
+/// Id of the paired Relay Host speech preset used by Desktop Relay Client (`relay-dev`).
+pub const RELAY_SPEECH_PRESET_ID: &str = "relay-speech-host";
+pub(crate) const CLOUD_SPEECH_HOST: &str = "koel-cloud";
+const DIRECT_SPEECH_PRESET_ID: &str = "relay-speech-direct";
+
 /// How a speech preset turns audio into text.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
@@ -650,6 +657,8 @@ pub enum SpeechProviderKind {
     /// `elevenlabs-speech`).
     #[serde(rename = "elevenlabs")]
     ElevenLabs,
+    /// Forward audio to a paired remote Munia host over KoelRelay (`relay-dev`).
+    Relay,
 }
 
 /// A saved speech-to-text setup. Usually an OpenAI-compatible
@@ -753,6 +762,47 @@ impl SpeechPreset {
         self.kind == SpeechProviderKind::ElevenLabs
     }
 
+    /// A paired Relay Host speech preset (`relay-dev`).
+    /// `base_url` holds the relay URL and `model` holds the paired host's 64-hex Endpoint ID.
+    pub fn relay(host_name: &str, relay_url: &str, host_endpoint_id: &str) -> Self {
+        let name = host_name.trim();
+        let display_name = if name.is_empty() {
+            "Koelony Relay".to_string()
+        } else {
+            name.to_string()
+        };
+        Self {
+            id: match relay_url {
+                "lan" => DIRECT_SPEECH_PRESET_ID,
+                CLOUD_SPEECH_HOST => CLOUD_SPEECH_HOST,
+                _ => RELAY_SPEECH_PRESET_ID,
+            }
+            .to_owned(),
+            name: display_name,
+            kind: SpeechProviderKind::Relay,
+            base_url: normalize_preset_base_url(relay_url),
+            model: host_endpoint_id.trim().to_ascii_lowercase(),
+            model_file: String::new(),
+            language: SPEECH_LANGUAGE_AUTO.to_string(),
+            builtin: false,
+            verified_at: None,
+        }
+    }
+
+    /// True when the preset forwards audio over KoelRelay to a paired desktop host.
+    pub fn is_relay(&self) -> bool {
+        self.kind == SpeechProviderKind::Relay
+    }
+
+    #[cfg(feature = "relay-dev")]
+    pub(crate) fn is_cloud_host(&self) -> bool {
+        cfg!(all(feature = "cloud-integration", debug_assertions))
+            && self.is_relay()
+            && self.id == CLOUD_SPEECH_HOST
+            && self.base_url == CLOUD_SPEECH_HOST
+            && self.model == CLOUD_SPEECH_HOST
+    }
+
     /// The speech templates of a new config.
     pub fn builtin_templates() -> Vec<Self> {
         vec![Self::builtin_default()]
@@ -798,7 +848,7 @@ impl SpeechPreset {
             && self.base_url == other.base_url
             && self.model == other.model
             && self.model_file == other.model_file
-            && (self.is_builtin_whisper() || self.language == other.language)
+            && (self.is_builtin_whisper() || self.is_relay() || self.language == other.language)
     }
 }
 
@@ -1155,6 +1205,9 @@ pub struct AppConfig {
     /// Saved speech-to-text endpoints. Never empty after `normalize_values`.
     pub speech_presets: Vec<SpeechPreset>,
     pub active_speech_preset_id: String,
+    /// Preset to restore when the user leaves a paired host.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speech_preset_before_relay: Option<String>,
     /// Saved chat (AI polish) endpoints. Never empty after `normalize_values`.
     pub ai_presets: Vec<AiPreset>,
     pub active_ai_preset_id: String,
@@ -1197,8 +1250,7 @@ pub struct AppConfig {
     pub auto_start: bool,
     pub close_to_tray: bool,
     pub start_minimized: bool,
-    pub recording_limit_mode: crate::stt::capabilities::RecordingLimitMode,
-    pub custom_recording_limit_seconds: u32,
+    /// Derived on load and save for compatibility with existing settings and hands-free mode.
     pub max_recording_seconds: u32,
     pub ui_language: String,
     /// Plan `si-mode`: show "AI" as "SI" (super intelligence) in the interface. Interface only.
@@ -1286,6 +1338,7 @@ impl Default for AppConfig {
         Self {
             speech_presets: SpeechPreset::builtin_templates(),
             active_speech_preset_id: BUILTIN_SPEECH_PRESET_ID.to_string(),
+            speech_preset_before_relay: None,
             ai_presets: AiPreset::builtin_templates(),
             active_ai_preset_id: BUILTIN_AI_PRESET_ID.to_string(),
             polish_enabled: true,
@@ -1325,9 +1378,7 @@ impl Default for AppConfig {
             auto_start: true,
             close_to_tray: true,
             start_minimized: false,
-            recording_limit_mode: crate::stt::capabilities::RecordingLimitMode::Auto,
-            custom_recording_limit_seconds: 600,
-            max_recording_seconds: 30,
+            max_recording_seconds: crate::stt::capabilities::RECORDING_LIMIT_SECONDS,
             ui_language: "en".to_string(),
             si_mode: false,
             input_device: String::new(),
@@ -1510,8 +1561,12 @@ impl AppConfig {
     }
 
     /// AI is ready when the active AI preset passed a Test since it last changed.
+    pub fn uses_relay_models(&self) -> bool {
+        cfg!(feature = "relay-dev") && self.active_speech_preset().is_relay()
+    }
+
     pub fn ai_ready(&self) -> bool {
-        self.active_ai_preset().verified_at.is_some()
+        self.uses_relay_models() || self.active_ai_preset().verified_at.is_some()
     }
 
     /// Marks the stored speech preset with the tested preset's id as verified, but only when
@@ -1519,6 +1574,75 @@ impl AppConfig {
     /// when the preset was marked.
     pub fn mark_speech_verified(&mut self, tested: &SpeechPreset, at: u64) -> bool {
         mark_verified(&mut self.speech_presets, tested, at)
+    }
+
+    /// Inserts or updates the paired Relay Host speech preset and makes it active.
+    /// Keeps an existing `verified_at` when the target host and relay URL did not change,
+    /// unless an explicit newer `verified_at` is supplied.
+    pub fn upsert_relay_speech_preset(
+        &mut self,
+        host_name: &str,
+        relay_url: &str,
+        host_endpoint_id: &str,
+        verified_at: Option<u64>,
+    ) -> SpeechPreset {
+        if !self.active_speech_preset().is_relay() {
+            self.speech_preset_before_relay = Some(self.active_speech_preset_id.clone());
+        }
+        // Earlier builds used the account preset id for a standalone direct pairing too.
+        // Give that entry its own id before adding an account host alongside it.
+        if let Some(direct) = self.speech_presets.iter_mut().find(|preset| {
+            preset.id == RELAY_SPEECH_PRESET_ID && preset.is_relay() && preset.base_url == "lan"
+        }) {
+            direct.id = DIRECT_SPEECH_PRESET_ID.into();
+            if self.active_speech_preset_id == RELAY_SPEECH_PRESET_ID {
+                self.active_speech_preset_id = DIRECT_SPEECH_PRESET_ID.into();
+            }
+        }
+        let mut fresh = SpeechPreset::relay(host_name, relay_url, host_endpoint_id);
+        fresh.verified_at = verified_at;
+        let host_kind = |preset: &SpeechPreset| match preset.base_url.as_str() {
+            "lan" => DIRECT_SPEECH_PRESET_ID,
+            CLOUD_SPEECH_HOST => CLOUD_SPEECH_HOST,
+            _ => RELAY_SPEECH_PRESET_ID,
+        };
+        let preset = match self
+            .speech_presets
+            .iter_mut()
+            .find(|preset| preset.is_relay() && host_kind(preset) == host_kind(&fresh))
+        {
+            Some(existing) => {
+                let preserved_verified = if existing.same_connection(&fresh) {
+                    verified_at.or(existing.verified_at)
+                } else {
+                    verified_at
+                };
+                let language = existing.language.clone();
+                *existing = fresh;
+                existing.language = language;
+                existing.verified_at = preserved_verified;
+                existing.clone()
+            }
+            None => {
+                self.speech_presets.push(fresh.clone());
+                fresh
+            }
+        };
+        self.active_speech_preset_id = preset.id.clone();
+        preset
+    }
+
+    pub fn restore_speech_preset_after_relay(&mut self) {
+        let previous = self.speech_preset_before_relay.take();
+        if self.active_speech_preset().is_relay() {
+            self.active_speech_preset_id = previous
+                .filter(|id| {
+                    self.speech_presets
+                        .iter()
+                        .any(|p| p.id == *id && !p.is_relay())
+                })
+                .unwrap_or_else(|| BUILTIN_SPEECH_PRESET_ID.to_owned());
+        }
     }
 
     /// Plan `quick-speech-setup`: adds (or updates) the "Built-in (on-device)" preset for an
@@ -1857,6 +1981,10 @@ impl AppConfig {
 
     pub(crate) fn normalize_values(&mut self) {
         self.normalize_presets();
+        #[cfg(not(feature = "relay-dev"))]
+        if self.active_speech_preset().is_relay() {
+            self.restore_speech_preset_after_relay();
+        }
         self.hands_free.normalize();
         self.polish_style = normalize_polish_style(&self.polish_style).to_string();
         self.polish_custom_prompt = sanitize_polish_custom_prompt(&self.polish_custom_prompt);
@@ -1878,7 +2006,8 @@ impl AppConfig {
         self.normalize_paste_shortcut();
         self.normalize_windows_sendinput_newline_mode();
         self.normalize_hotkey_settings();
-        self.recompute_recording_limit_mirror();
+        self.max_recording_seconds =
+            crate::stt::capabilities::resolve_recording_limit(self).effective_max_seconds;
         self.input_device = self.input_device.trim().to_string();
         self.builtin_ai_backend = normalize_builtin_backend(&self.builtin_ai_backend);
         self.builtin_speech_backend = normalize_builtin_backend(&self.builtin_speech_backend);
@@ -2026,23 +2155,6 @@ impl AppConfig {
         }
     }
 
-    pub(crate) fn recompute_recording_limit_mirror(&mut self) {
-        let resolved = crate::stt::capabilities::resolve_recording_limit(self);
-        self.max_recording_seconds = resolved.effective_max_seconds;
-    }
-
-    pub(crate) fn clamp_recording_limit_intent_for_save(&mut self) {
-        self.recompute_recording_limit_mirror();
-        if self.recording_limit_mode == crate::stt::capabilities::RecordingLimitMode::Custom {
-            self.custom_recording_limit_seconds =
-                crate::stt::capabilities::clamp_custom_seconds_to_app_range(
-                    self.custom_recording_limit_seconds,
-                );
-        } else if self.custom_recording_limit_seconds == 0 {
-            self.custom_recording_limit_seconds = 600;
-        }
-    }
-
     pub fn from_stored_value(value: serde_json::Value) -> Result<Self, serde_json::Error> {
         Self::from_stored_value_with_onboarding(value, false)
     }
@@ -2077,12 +2189,6 @@ impl AppConfig {
         let has_legacy_target = value
             .as_object()
             .is_some_and(|object| object.contains_key("target_lang"));
-        let has_recording_limit_mode = value
-            .as_object()
-            .is_some_and(|object| object.contains_key("recording_limit_mode"));
-        let has_custom_recording_limit = value
-            .as_object()
-            .is_some_and(|object| object.contains_key("custom_recording_limit_seconds"));
         let has_builtin_presets_version = value
             .as_object()
             .is_some_and(|object| object.contains_key("builtin_presets_version"));
@@ -2094,17 +2200,6 @@ impl AppConfig {
             config.builtin_presets_version = 0;
         }
         config.migrate_builtin_presets(onboarding_completed);
-        if !has_recording_limit_mode {
-            if config.max_recording_seconds == 0 || config.max_recording_seconds == 30 {
-                config.recording_limit_mode = crate::stt::capabilities::RecordingLimitMode::Auto;
-                config.custom_recording_limit_seconds = 600;
-            } else {
-                config.recording_limit_mode = crate::stt::capabilities::RecordingLimitMode::Custom;
-                config.custom_recording_limit_seconds = config.max_recording_seconds;
-            }
-        } else if !has_custom_recording_limit {
-            config.custom_recording_limit_seconds = 600;
-        }
         if !has_translation {
             config.translation = TranslationConfig::from_legacy(&config.target_lang);
         } else if !has_legacy_target {
@@ -2708,10 +2803,43 @@ fn stored_presets_need_migration(value: &serde_json::Value) -> bool {
         .is_none_or(|version| version < u64::from(BUILTIN_PRESETS_VERSION))
 }
 
+#[cfg(feature = "relay-dev")]
+pub(crate) const HOST_MODELS_LOCKED: &str = "The host is changing. Try again in a moment.";
+
+#[cfg(feature = "relay-dev")]
+fn hosted_model_settings(config: &AppConfig) -> serde_json::Value {
+    serde_json::json!({
+        "speech": config.speech_presets,
+        "speech_id": config.active_speech_preset_id,
+        "ai": config.ai_presets,
+        "ai_id": config.active_ai_preset_id,
+        "search": config.web_search,
+        "polish_enabled": config.polish_enabled,
+        "polish_style": config.polish_style,
+        "polish_prompt": config.polish_custom_prompt,
+        "polish_script": config.polish_chinese_script,
+        "scenes": config.custom_scenes,
+        "active_scene": config.active_scene,
+        "scene_overrides": config.system_scene_overrides,
+        "family_scenes": config.family_scene_assignments,
+        "languages": config.your_languages,
+        "translation": config.translation,
+        "speech_backend": config.builtin_speech_backend,
+        "ai_backend": config.builtin_ai_backend,
+        "ai_slots": config.builtin_ai_language_slots,
+    })
+}
+
 pub struct ConfigManager<R: tauri::Runtime = tauri::Wry> {
     app_handle: tauri::AppHandle<R>,
     settings_path: PathBuf,
     cache: Mutex<Option<AppConfig>>,
+    #[cfg(feature = "relay-dev")]
+    host_models_locked: std::sync::atomic::AtomicBool,
+    #[cfg(feature = "relay-dev")]
+    host_enabled: std::sync::atomic::AtomicBool,
+    #[cfg(feature = "relay-dev")]
+    hosted_models_changed: tokio::sync::watch::Sender<()>,
 }
 
 impl<R: tauri::Runtime> ConfigManager<R> {
@@ -2720,12 +2848,19 @@ impl<R: tauri::Runtime> ConfigManager<R> {
             app_handle,
             settings_path: "settings.json".into(),
             cache: Mutex::new(None),
+            #[cfg(feature = "relay-dev")]
+            host_models_locked: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(feature = "relay-dev")]
+            host_enabled: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(feature = "relay-dev")]
+            hosted_models_changed: tokio::sync::watch::channel(()).0,
         }
     }
 
     pub async fn load(&self) -> Result<AppConfig> {
-        if let Some(config) = self.cache.lock().unwrap_or_else(|e| e.into_inner()).clone() {
-            return Ok(config);
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(config) = cache.as_ref() {
+            return Ok(config.clone());
         }
 
         let mut migrated = false;
@@ -2754,7 +2889,7 @@ impl<R: tauri::Runtime> ConfigManager<R> {
             }
         }
 
-        *self.cache.lock().unwrap_or_else(|e| e.into_inner()) = Some(config.clone());
+        *cache = Some(config.clone());
         Ok(config)
     }
 
@@ -2769,13 +2904,89 @@ impl<R: tauri::Runtime> ConfigManager<R> {
             .unwrap_or(false)
     }
 
+    #[cfg(feature = "relay-dev")]
+    pub(crate) fn set_host_models_locked(&self, locked: bool) {
+        let _cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        self.host_models_locked
+            .store(locked, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    #[cfg(feature = "relay-dev")]
+    pub(crate) fn finish_host_models_transition(&self, enabled: bool) {
+        let _cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        self.host_enabled
+            .store(enabled, std::sync::atomic::Ordering::Relaxed);
+        self.host_models_locked
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    #[cfg(feature = "relay-dev")]
+    pub(crate) fn subscribe_hosted_models(&self) -> tokio::sync::watch::Receiver<()> {
+        self.hosted_models_changed.subscribe()
+    }
+
+    #[cfg(feature = "relay-dev")]
+    pub(crate) fn notify_hosted_models_changed(&self) {
+        self.hosted_models_changed.send_replace(());
+    }
+
+    /// Protect side effects (credential writes and deleting model files) that cannot be
+    /// rolled back by rejecting the later config save.
+    pub(crate) fn with_models_editable<T>(
+        &self,
+        edit: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        #[cfg(feature = "relay-dev")]
+        let _cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        #[cfg(feature = "relay-dev")]
+        if self
+            .host_models_locked
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return Err(HOST_MODELS_LOCKED.into());
+        }
+        edit()
+    }
+
+    #[cfg(feature = "relay-dev")]
+    pub(crate) fn finish_host_speech_transition(&self, local_speech_id: &str) -> Result<AppConfig> {
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        let mut config = cache
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("Could not read Speech settings"))?;
+        config.active_speech_preset_id = local_speech_id.into();
+        config.speech_preset_before_relay = None;
+        self.persist_config(&config)?;
+        *cache = Some(config.clone());
+        Ok(config)
+    }
+
     pub async fn save(&self, config: &AppConfig) -> Result<()> {
         let mut config = config.clone();
         config.normalize_values();
-        *self.cache.lock().unwrap_or_else(|e| e.into_inner()) = Some(config.clone());
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+
+        #[cfg(feature = "relay-dev")]
+        let models_changed = cache
+            .as_ref()
+            .is_none_or(|current| hosted_model_settings(current) != hosted_model_settings(&config));
+        #[cfg(feature = "relay-dev")]
+        {
+            use std::sync::atomic::Ordering::Relaxed;
+            if models_changed && self.host_models_locked.load(Relaxed) {
+                anyhow::bail!(HOST_MODELS_LOCKED);
+            }
+            if self.host_enabled.load(Relaxed) && config.active_speech_preset().is_relay() {
+                anyhow::bail!("A host must use its own Speech preset.");
+            }
+        }
 
         self.persist_config(&config)?;
-
+        *cache = Some(config);
+        #[cfg(feature = "relay-dev")]
+        if models_changed {
+            self.notify_hosted_models_changed();
+        }
         Ok(())
     }
 
@@ -2823,11 +3034,21 @@ pub struct CorrectionRule {
 
 pub struct DictionaryStore {
     conn: Mutex<Connection>,
+    #[cfg(feature = "cloud-integration")]
+    pub(crate) active_cloud: Mutex<Option<dictionary_books::CloudBook>>,
+    #[cfg(all(feature = "cloud-integration", debug_assertions))]
+    snapshot_reader: Option<Mutex<Connection>>,
 }
 
 impl DictionaryStore {
     pub fn new(db_path: PathBuf) -> Result<Self> {
-        let conn = Connection::open(&db_path)?;
+        let store = Self::open_book(db_path)?;
+        store.separate_legacy_dictionary()?;
+        Ok(store)
+    }
+
+    fn open_book(db_path: PathBuf) -> Result<Self> {
+        let mut conn = Connection::open(&db_path)?;
         conn.execute_batch("PRAGMA journal_mode=WAL;")?;
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS dictionary (
@@ -2843,25 +3064,52 @@ impl DictionaryStore {
                 created_at TEXT NOT NULL DEFAULT (datetime('now'))
             );",
         )?;
+        dictionaries::migrate(&mut conn)?;
         drop_legacy_history(&conn)?;
+        // A separate WAL reader sees the most recent *committed* dictionary while
+        // a sync transaction is applying a download. In-memory fixtures share conn.
+        #[cfg(all(feature = "cloud-integration", debug_assertions))]
+        let snapshot_reader = conn
+            .path()
+            .filter(|path| !path.is_empty())
+            .map(|path| {
+                Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            })
+            .transpose()?
+            .map(Mutex::new);
         Ok(Self {
+            #[cfg(feature = "cloud-integration")]
+            active_cloud: Mutex::default(),
+            #[cfg(all(feature = "cloud-integration", debug_assertions))]
+            snapshot_reader,
             conn: Mutex::new(conn),
         })
     }
 
     pub async fn add(&self, word: &str, pronunciation: Option<&str>) -> Result<()> {
+        self.add_in("", word, pronunciation).await
+    }
+
+    pub async fn add_in(
+        &self,
+        preset: &str,
+        word: &str,
+        pronunciation: Option<&str>,
+    ) -> Result<()> {
         let word = validate_dictionary_text(word, 100, "dictionary_word")?;
         let pronunciation = pronunciation
             .map(|value| validate_dictionary_text(value, 100, "dictionary_pronunciation"))
             .transpose()?
             .filter(|value| !value.is_empty());
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        if dictionary_identity_exists(&conn, &normalized_dictionary_identity(&word), None)? {
+        dictionaries::editable(&conn, preset)?;
+        if dictionary_identity_exists(&conn, preset, &normalized_dictionary_identity(&word), None)?
+        {
             anyhow::bail!("dictionary_duplicate");
         }
         conn.execute(
-            "INSERT INTO dictionary (word, pronunciation) VALUES (?1, ?2)",
-            rusqlite::params![word, pronunciation],
+            "INSERT INTO dictionary (word, pronunciation, preset_id,uid) VALUES (?1, ?2, ?3, ?4)",
+            rusqlite::params![word, pronunciation, preset, dictionaries::new_id()],
         )?;
         Ok(())
     }
@@ -2873,7 +3121,16 @@ impl DictionaryStore {
             .transpose()?
             .filter(|value| !value.is_empty());
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        if dictionary_identity_exists(&conn, &normalized_dictionary_identity(&word), Some(id))? {
+        let preset: String =
+            conn.query_row("SELECT preset_id FROM dictionary WHERE id=?", [id], |r| {
+                r.get(0)
+            })?;
+        if dictionary_identity_exists(
+            &conn,
+            &preset,
+            &normalized_dictionary_identity(&word),
+            Some(id),
+        )? {
             anyhow::bail!("dictionary_duplicate");
         }
         let updated = conn.execute(
@@ -2896,47 +3153,46 @@ impl DictionaryStore {
     }
 
     pub async fn list(&self) -> Result<Vec<DictionaryEntry>> {
-        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        let mut stmt =
-            conn.prepare("SELECT id, word, pronunciation FROM dictionary ORDER BY id ASC")?;
-        let rows = stmt.query_map([], |row| {
-            Ok(DictionaryEntry {
-                id: row.get(0)?,
-                word: row.get(1)?,
-                pronunciation: row.get(2)?,
-            })
-        })?;
-        let mut entries = Vec::new();
-        for row in rows {
-            entries.push(row?);
-        }
-        Ok(entries)
+        self.list_in("")
     }
-
+    pub fn list_in(&self, preset: &str) -> Result<Vec<DictionaryEntry>> {
+        dictionaries::entries(&self.conn.lock().unwrap_or_else(|e| e.into_inner()), preset)
+    }
     pub async fn words(&self) -> Vec<String> {
-        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        let mut stmt = match conn.prepare("SELECT word FROM dictionary") {
-            Ok(s) => s,
-            Err(_) => return Vec::new(),
-        };
-        let rows = match stmt.query_map([], |row| row.get::<_, String>(0)) {
-            Ok(r) => r,
-            Err(_) => return Vec::new(),
-        };
-        rows.filter_map(|r| r.ok()).collect()
+        self.snapshot().unwrap_or_default().words
     }
 
     pub async fn add_correction(&self, pattern: &str, replacement: &str) -> Result<()> {
+        self.add_correction_in("", pattern, replacement).await
+    }
+
+    pub async fn add_correction_in(
+        &self,
+        preset: &str,
+        pattern: &str,
+        replacement: &str,
+    ) -> Result<()> {
+        self.insert_correction(preset, pattern, replacement, true)
+    }
+
+    pub(crate) fn insert_correction(
+        &self,
+        preset: &str,
+        pattern: &str,
+        replacement: &str,
+        enabled: bool,
+    ) -> Result<()> {
         let pattern = validate_dictionary_text(pattern, 120, "correction_pattern")?;
         let replacement = validate_dictionary_text(replacement, 120, "correction_replacement")?;
         let identity = normalized_correction_identity(&pattern, &replacement);
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        if correction_identity_exists(&conn, &identity, None)? {
+        dictionaries::editable(&conn, preset)?;
+        if correction_identity_exists(&conn, preset, &identity, None)? {
             anyhow::bail!("correction_duplicate");
         }
         conn.execute(
-            "INSERT INTO correction_rules (pattern, replacement, enabled) VALUES (?1, ?2, 1)",
-            rusqlite::params![pattern, replacement],
+            "INSERT INTO correction_rules (pattern, replacement, enabled,preset_id,uid) VALUES (?1, ?2, ?3, ?4, ?5)",
+            rusqlite::params![pattern, replacement, enabled, preset, dictionaries::new_id()],
         )?;
         Ok(())
     }
@@ -2952,7 +3208,12 @@ impl DictionaryStore {
         let replacement = validate_dictionary_text(replacement, 120, "correction_replacement")?;
         let identity = normalized_correction_identity(&pattern, &replacement);
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        if correction_identity_exists(&conn, &identity, Some(id))? {
+        let preset: String = conn.query_row(
+            "SELECT preset_id FROM correction_rules WHERE id=?",
+            [id],
+            |r| r.get(0),
+        )?;
+        if correction_identity_exists(&conn, &preset, &identity, Some(id))? {
             anyhow::bail!("correction_duplicate");
         }
         let updated = conn.execute(
@@ -2986,52 +3247,37 @@ impl DictionaryStore {
     }
 
     pub async fn correction_rules(&self) -> Result<Vec<CorrectionRule>> {
-        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        let mut stmt = conn.prepare(
-            "SELECT id, pattern, replacement, enabled FROM correction_rules ORDER BY id ASC",
-        )?;
-        let rows = stmt.query_map([], |row| {
-            Ok(CorrectionRule {
-                id: row.get(0)?,
-                pattern: row.get(1)?,
-                replacement: row.get(2)?,
-                enabled: row.get::<_, i64>(3)? != 0,
-            })
-        })?;
-        let mut entries = Vec::new();
-        for row in rows {
-            entries.push(row?);
-        }
-        Ok(entries)
+        self.rules_in("")
     }
-
+    pub fn rules_in(&self, preset: &str) -> Result<Vec<CorrectionRule>> {
+        dictionaries::rules(&self.conn.lock().unwrap_or_else(|e| e.into_inner()), preset)
+    }
     pub async fn enabled_correction_rules(&self) -> Vec<CorrectionRule> {
-        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        let mut stmt = match conn.prepare(
-            "SELECT id, pattern, replacement, enabled FROM correction_rules WHERE enabled = 1 ORDER BY id ASC LIMIT 100",
-        ) {
-            Ok(s) => s,
-            Err(_) => return Vec::new(),
-        };
-        let rows = match stmt.query_map([], |row| {
-            Ok(CorrectionRule {
-                id: row.get(0)?,
-                pattern: row.get(1)?,
-                replacement: row.get(2)?,
-                enabled: row.get::<_, i64>(3)? != 0,
+        self.snapshot()
+            .unwrap_or_default()
+            .corrections
+            .into_iter()
+            .map(|r| CorrectionRule {
+                id: r.id,
+                pattern: r.pattern,
+                replacement: r.replacement,
+                enabled: r.enabled,
             })
-        }) {
-            Ok(r) => r,
-            Err(_) => return Vec::new(),
-        };
-        rows.filter_map(|r| r.ok()).collect()
+            .collect()
     }
 
     pub(crate) fn with_transaction<T>(
         &self,
         operation: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<T>,
     ) -> Result<T> {
-        let mut conn = self.conn.lock().unwrap_or_else(|error| error.into_inner());
+        Self::transaction_on(&self.conn, operation)
+    }
+
+    fn transaction_on<T>(
+        connection: &Mutex<Connection>,
+        operation: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<T>,
+    ) -> Result<T> {
+        let mut conn = connection.lock().unwrap_or_else(|error| error.into_inner());
         let transaction = conn.transaction()?;
         let result = operation(&transaction)?;
         transaction.commit()?;
@@ -3057,8 +3303,16 @@ pub(crate) fn normalized_correction_identity(pattern: &str, replacement: &str) -
     )
 }
 
+pub(crate) fn unsafe_dictionary_char(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
 fn validate_dictionary_text(value: &str, max_chars: usize, field: &str) -> Result<String> {
-    let value = value.replace('\0', "").trim().to_string();
+    let value = value.trim().nfc().collect::<String>();
+    if value.chars().any(unsafe_dictionary_char) {
+        anyhow::bail!("{field}_invalid");
+    }
     if value.is_empty() {
         anyhow::bail!("{field}_empty");
     }
@@ -3070,11 +3324,12 @@ fn validate_dictionary_text(value: &str, max_chars: usize, field: &str) -> Resul
 
 fn dictionary_identity_exists(
     conn: &Connection,
+    preset: &str,
     identity: &str,
     excluding_id: Option<i64>,
 ) -> Result<bool> {
-    let mut statement = conn.prepare("SELECT id, word FROM dictionary")?;
-    let rows = statement.query_map([], |row| {
+    let mut statement = conn.prepare("SELECT id, word FROM dictionary WHERE preset_id=?")?;
+    let rows = statement.query_map([preset], |row| {
         Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
     })?;
     for row in rows {
@@ -3088,11 +3343,13 @@ fn dictionary_identity_exists(
 
 fn correction_identity_exists(
     conn: &Connection,
+    preset: &str,
     identity: &(String, String),
     excluding_id: Option<i64>,
 ) -> Result<bool> {
-    let mut statement = conn.prepare("SELECT id, pattern, replacement FROM correction_rules")?;
-    let rows = statement.query_map([], |row| {
+    let mut statement =
+        conn.prepare("SELECT id, pattern, replacement FROM correction_rules WHERE preset_id=?")?;
+    let rows = statement.query_map([preset], |row| {
         Ok((
             row.get::<_, i64>(0)?,
             row.get::<_, String>(1)?,
@@ -3146,6 +3403,88 @@ mod tests {
             assert_eq!(manager.load().await.unwrap().auto_start, enabled);
             assert_eq!(std::fs::read(&path).unwrap(), before);
         }
+    }
+
+    #[cfg(feature = "relay-dev")]
+    #[tokio::test]
+    async fn host_transitions_block_edits_but_hosting_allows_local_model_changes() {
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+        let dir = tempfile::tempdir().unwrap();
+        let app = mock_builder()
+            .plugin(tauri_plugin_store::Builder::default().build())
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let manager = ConfigManager {
+            settings_path: dir.path().join("settings.json"),
+            ..ConfigManager::new(app.handle().clone())
+        };
+        let original = manager.load().await.unwrap();
+        let mut changes = manager.subscribe_hosted_models();
+        manager.set_host_models_locked(true);
+        let mut speech = original.clone();
+        speech.speech_presets[0].language = "fr".into();
+        let mut ai = original.clone();
+        ai.ai_presets[0].name = "New AI".into();
+        let mut search = original.clone();
+        search.web_search.provider = crate::web_search::SearchProviderKind::Searxng;
+        let mut style = original.clone();
+        style.polish_style = "professional".into();
+        for changed in [speech, ai, search, style] {
+            assert_eq!(
+                manager.save(&changed).await.unwrap_err().to_string(),
+                HOST_MODELS_LOCKED
+            );
+        }
+        assert!(manager
+            .with_models_editable::<()>(|| panic!("must not edit credentials"))
+            .is_err());
+        let mut unrelated = original.clone();
+        unrelated.measure_typing_speed = !original.measure_typing_speed;
+        manager.save(&unrelated).await.unwrap();
+        assert_eq!(
+            manager.load().await.unwrap().measure_typing_speed,
+            unrelated.measure_typing_speed
+        );
+        assert!(!changes.has_changed().unwrap());
+        manager.finish_host_models_transition(true);
+        unrelated.polish_style = "professional".into();
+        manager.save(&unrelated).await.unwrap();
+        assert!(changes.has_changed().unwrap());
+        changes.borrow_and_update();
+        manager.with_models_editable(|| Ok(())).unwrap();
+        assert!(!changes.has_changed().unwrap());
+
+        let mut remote = unrelated.clone();
+        remote.active_speech_preset_id = remote
+            .upsert_relay_speech_preset("Other device", "lan", &"a".repeat(64), Some(1))
+            .id;
+        assert!(manager.save(&remote).await.is_err());
+        assert!(!changes.has_changed().unwrap());
+        manager.finish_host_models_transition(false);
+        manager.save(&remote).await.unwrap();
+    }
+
+    #[test]
+    fn account_and_direct_hosts_preserve_all_local_models_when_switching_back() {
+        let mut config = AppConfig::new_install_default();
+        let original = config.clone();
+        let direct = config.upsert_relay_speech_preset("Direct", "lan", &"a".repeat(64), Some(1));
+        let cloud = config.upsert_relay_speech_preset(
+            "Cloud",
+            "https://relay.example.invalid",
+            &"b".repeat(64),
+            Some(1),
+        );
+        assert_ne!(direct.id, cloud.id);
+        assert!(config.speech_presets.iter().any(|p| p.id == direct.id));
+        config.active_speech_preset_id = direct.id;
+        config.restore_speech_preset_after_relay();
+        assert_eq!(
+            config.active_speech_preset_id,
+            original.active_speech_preset_id
+        );
+        assert_eq!(config.active_ai_preset_id, original.active_ai_preset_id);
+        assert_eq!(config.web_search, original.web_search);
     }
 
     #[tokio::test]
@@ -3412,6 +3751,61 @@ mod tests {
         assert_eq!(value["kind"], "qwen_cloud");
         let back: SpeechPreset = serde_json::from_value(value).unwrap();
         assert_eq!(back.kind, SpeechProviderKind::QwenCloud);
+    }
+
+    #[test]
+    fn relay_kind_round_trips_and_ignores_language_changes_for_verification() {
+        let host_id = "a".repeat(64);
+        let preset = SpeechPreset::relay("Workstation", "https://relay-dev.koelony.com/", &host_id);
+        assert!(preset.is_relay());
+        assert_eq!(preset.id, RELAY_SPEECH_PRESET_ID);
+        assert_eq!(preset.base_url, "https://relay-dev.koelony.com");
+        assert_eq!(preset.model, host_id);
+
+        let value = serde_json::to_value(&preset).unwrap();
+        assert_eq!(value["kind"], "relay");
+        let back: SpeechPreset = serde_json::from_value(value).unwrap();
+        assert_eq!(back.kind, SpeechProviderKind::Relay);
+
+        let mut other_lang = back.clone();
+        other_lang.language = "yue".to_string();
+        assert!(back.same_connection(&other_lang));
+
+        let mut config = AppConfig::default();
+        let saved = config.upsert_relay_speech_preset(
+            "Workstation",
+            "https://relay-dev.koelony.com",
+            &host_id,
+            Some(12345),
+        );
+        assert_eq!(config.active_speech_preset_id, RELAY_SPEECH_PRESET_ID);
+        assert_eq!(saved.verified_at, Some(12345));
+        assert!(config.speech_ready());
+    }
+
+    #[test]
+    fn stored_relay_speech_selection_respects_the_build() {
+        for url in ["lan", "https://relay.example.test"] {
+            let mut config = AppConfig::default();
+            let local = config.active_speech_preset_id.clone();
+            let relay = config.upsert_relay_speech_preset(
+                "Example workstation",
+                url,
+                &"b".repeat(64),
+                None,
+            );
+            let stored = serde_json::to_value(config).unwrap();
+
+            let loaded = AppConfig::from_stored_value(stored).unwrap();
+
+            let active = if cfg!(feature = "relay-dev") {
+                relay.id
+            } else {
+                local
+            };
+            assert_eq!(loaded.active_speech_preset_id, active);
+            assert!(loaded.speech_presets.iter().any(SpeechPreset::is_relay));
+        }
     }
 
     #[test]
@@ -3982,87 +4376,31 @@ mod tests {
     }
 
     #[test]
-    fn recording_limit_migrates_historical_default_to_provider_auto() {
-        let config = AppConfig::from_stored_value(serde_json::json!({
-            "max_recording_seconds": 30
-        }))
-        .unwrap();
-
-        assert_eq!(
-            config.recording_limit_mode,
-            crate::stt::capabilities::RecordingLimitMode::Auto
-        );
-        assert_eq!(config.custom_recording_limit_seconds, 600);
-        assert_eq!(config.max_recording_seconds, 600);
+    fn old_recording_limits_cannot_override_the_automatic_deadline() {
+        for seconds in [0, 30, 120, 720, 9999] {
+            let config = AppConfig::from_stored_value(serde_json::json!({
+                "max_recording_seconds": seconds,
+                "recording_limit_mode": "custom",
+                "custom_recording_limit_seconds": seconds,
+            }))
+            .unwrap();
+            assert_eq!(config.max_recording_seconds, 600);
+        }
     }
 
     #[test]
-    fn recording_limit_migrates_historical_custom_value_without_losing_intent() {
-        let config = AppConfig::from_stored_value(serde_json::json!({
-            "max_recording_seconds": 120
-        }))
-        .unwrap();
-
-        assert_eq!(
-            config.recording_limit_mode,
-            crate::stt::capabilities::RecordingLimitMode::Custom
-        );
-        assert_eq!(config.custom_recording_limit_seconds, 120);
-        assert_eq!(config.max_recording_seconds, 120);
-    }
-
-    #[test]
-    fn saving_with_qwen_cloud_keeps_a_longer_custom_limit_for_other_presets() {
+    fn recording_deadline_follows_changes_to_the_speech_service() {
         let mut config = AppConfig {
-            recording_limit_mode: crate::stt::capabilities::RecordingLimitMode::Custom,
-            custom_recording_limit_seconds: 600,
             active_speech_preset_id: "qwen".to_string(),
             ..AppConfig::default()
         };
         config.speech_presets.push(qwen_cloud_preset());
-        config.clamp_recording_limit_intent_for_save();
-        assert_eq!(config.max_recording_seconds, 290);
-        assert_eq!(config.custom_recording_limit_seconds, 600);
+        config.normalize_values();
+        assert_eq!(config.max_recording_seconds, 240);
 
         config.active_speech_preset_id = BUILTIN_WHISPER_PRESET_ID.to_string();
-        config.clamp_recording_limit_intent_for_save();
+        config.normalize_values();
         assert_eq!(config.max_recording_seconds, 600);
-
-        config.custom_recording_limit_seconds = 9_999;
-        config.clamp_recording_limit_intent_for_save();
-        assert_eq!(config.custom_recording_limit_seconds, 720);
-    }
-
-    #[test]
-    fn recording_limit_migrates_zero_to_a_safe_auto_default() {
-        let config = AppConfig::from_stored_value(serde_json::json!({
-            "max_recording_seconds": 0
-        }))
-        .unwrap();
-
-        assert_eq!(
-            config.recording_limit_mode,
-            crate::stt::capabilities::RecordingLimitMode::Auto
-        );
-        assert_eq!(config.custom_recording_limit_seconds, 600);
-        assert_eq!(config.max_recording_seconds, 600);
-    }
-
-    #[test]
-    fn recording_limit_clamps_the_compatibility_mirror_but_preserves_new_user_intent_on_load() {
-        let config = AppConfig::from_stored_value(serde_json::json!({
-            "recording_limit_mode": "custom",
-            "custom_recording_limit_seconds": 9999,
-            "max_recording_seconds": 9999
-        }))
-        .unwrap();
-
-        assert_eq!(
-            config.recording_limit_mode,
-            crate::stt::capabilities::RecordingLimitMode::Custom
-        );
-        assert_eq!(config.custom_recording_limit_seconds, 9999);
-        assert_eq!(config.max_recording_seconds, 720);
     }
 
     #[test]

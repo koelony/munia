@@ -7,7 +7,7 @@
 <p align="center"><b>Just say it.</b> Press a shortcut in any app, speak, and clean text lands where you're typing.</p>
 
 <p align="center">
-  Free and open source (MIT) · No account · No telemetry · Runs on your computer or your own servers
+  Free and open source (MIT) · Account optional · No telemetry · Runs on your computer or your own servers
 </p>
 
 <p align="center"><i>Munia was previously released as Typelite (before 1.2.0) and OraType (1.2.x).</i></p>
@@ -50,8 +50,8 @@ The Windows build is unsigned. If SmartScreen warns when you open the official d
 
 ### Build from source on macOS
 
-You need Rust ([rustup](https://rustup.rs/)), Node.js 22.12 or later, the Xcode Command Line Tools
-and CMake.
+You need Rust 1.98 or newer ([rustup](https://rustup.rs/)), Node.js 22.12 or later, the Xcode
+Command Line Tools and CMake.
 
 ```bash
 git clone https://github.com/koelony/munia.git
@@ -123,9 +123,9 @@ Munia is inspired by [Typeless](https://www.typeless.com/), a polished commercia
 |  | Typeless | Munia |
 |---|---|---|
 | Source | Closed | Open source (MIT) |
-| Price | Free tier and paid plans | Free |
-| Account | Sign-in required | None |
-| Where speech and AI run | The Typeless cloud | Your computer, your own server, or a cloud service you pick |
+| Price | Free tier and paid plans | Free. Koel Cloud is optional, with free and paid plans |
+| Account | Sign-in required | Optional, only for Koel Cloud |
+| Where speech and AI run | The Typeless cloud | Your computer, your own server, Koel Cloud, or another cloud service you pick |
 | Languages | Built in | Presets from a public library, plus a router |
 | Translate targets | Up to 3, switch from the pill | Up to 3, switch with a key or the pill while recording |
 
@@ -172,6 +172,7 @@ See [media generation](docs/media/README.md) for recording and Copy capsule stil
 | Document | Covers |
 |---|---|
 | [Guides](docs/guides/README.md) | Choose a setup: built-in, your own server, or a cloud key |
+| [Koel Cloud development](docs/koel-cloud.md#build-settings) | Enable Cloud integration for development and field tests. Standard desktop builds have it OFF. |
 | [Speech recognition](docs/guides/speech/README.md) | Connections and supported services |
 | [AI polish](docs/guides/ai-polish/README.md) | Connections, services and turning off thinking |
 | [Choosing models](docs/guides/models/README.md) | Speech and polish models by hardware |
@@ -185,11 +186,12 @@ See [media generation](docs/media/README.md) for recording and Copy capsule stil
 
 ## Privacy
 
-- No accounts, no analytics, no telemetry.
+- An account is optional, and only for Koel Cloud. The app has no analytics or telemetry.
 - No history of what you say. Insights keep only timings and a keystroke count (never which keys).
   You can turn typing measurement off, and **Settings → System → Clear insights data** deletes them.
 - Logs (`~/Library/Logs/Munia/munia.log`) hold timings and errors, never your text.
-- Audio goes only where you point it: the built-in models, your own server, or a service you chose.
+- Audio goes only where you point it: the built-in models, your own server, a service you chose, or Koel Cloud
+  once you sign in and select it.
 
 ## Related projects
 

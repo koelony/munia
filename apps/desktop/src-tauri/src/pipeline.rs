@@ -210,6 +210,26 @@ fn llm_polish_user_error(error: &crate::error::AppError) -> crate::error::UserEr
         return error.to_user_error();
     }
 
+    #[cfg(feature = "relay-dev")]
+    if let crate::error::AppError::HostedInference(_) = error {
+        return error.to_user_error();
+    }
+    #[cfg(feature = "relay-dev")]
+    if let crate::error::AppError::Config(message) = error {
+        let code = match message.as_str() {
+            crate::relay_client::HOST_BUSY => Some("relay_host_busy"),
+            crate::relay_client::UPDATE_HOST => Some("relay_host_update"),
+            _ => None,
+        };
+        if let Some(code) = code {
+            return crate::error::UserError {
+                code: code.into(),
+                details: None,
+                retry_count: 0,
+            };
+        }
+    }
+
     crate::error::UserError {
         code: "llm_failed".to_string(),
         details: Some(error.to_string()),
@@ -476,6 +496,102 @@ fn polish_request(
     }
 }
 
+/// A paired request may use the host's style, but never reads the host's dictionary.
+#[cfg(feature = "relay-dev")]
+pub(crate) fn relay_polish_request(
+    config: &storage::AppConfig,
+    store: &llm::language_library::store::LibraryStore,
+    text: &str,
+    dictionary: crate::relay_models::dictionary::Dictionary,
+) -> PolishRequest {
+    let (words, rules) = dictionary.into_parts();
+    let context = app_detector::types::ContextProfile::general_native();
+    let scene = storage::automatic_scene_prompt(config, context.family, None).unwrap_or_default();
+    let language = language_parts(config, Some(store), false, "", true, text, None);
+    polish_request(
+        config,
+        context.summary(),
+        scene,
+        words,
+        rules,
+        text,
+        language,
+        false,
+        String::new(),
+        None,
+        &crate::voice_intent::VoiceIntent {
+            kind: crate::voice_intent::VoiceIntentKind::DictateInsert,
+            placement: crate::voice_intent::VoiceOutputPlacement::InsertAtCursor,
+            confidence: 1.0,
+            search_provider: None,
+            payload: None,
+            grammar_locale: None,
+            fallback_reason: None,
+        },
+        None,
+    )
+}
+
+/// Translate an admitted phone's transcript with the desktop language profile and AI preset.
+#[cfg(feature = "relay-dev")]
+pub(crate) async fn relay_translate(
+    config: &storage::AppConfig,
+    store: &llm::language_library::store::LibraryStore,
+    client: crate::http_client::Clients,
+    text: &str,
+    target: String,
+    dictionary: crate::relay_models::dictionary::Dictionary,
+    health: &crate::relay_health::Check,
+) -> Option<String> {
+    use crate::voice_intent::{VoiceIntent, VoiceIntentKind, VoiceOutputPlacement};
+    if !config.polish_enabled {
+        return None;
+    }
+    let intent = VoiceIntent::from_parts(
+        VoiceIntentKind::TranslateInsert,
+        VoiceOutputPlacement::InsertAtCursor,
+        1.0,
+        None,
+        None,
+        None,
+        None,
+    )
+    .ok()?;
+    let language = language_parts(config, Some(store), true, &target, false, text, None);
+    let context = app_detector::types::ContextProfile::general_native();
+    let scene = storage::automatic_scene_prompt(config, context.family, None).unwrap_or_default();
+    let preset = request_ai_preset(config, true, &target);
+    let secret = resolve_llm_preset_secret(&preset.id, &SystemCredentialVault).ok()?;
+    let settings = llm::builtin::llm_config(preset, secret).await.ok()?;
+    let (words, rules) = dictionary.into_parts();
+    let req = polish_request(
+        config,
+        context.summary(),
+        scene,
+        words,
+        rules,
+        text,
+        language,
+        true,
+        target,
+        None,
+        &intent,
+        None,
+    );
+    use llm::LlmProvider;
+    let result = llm::openai::OpenAiProvider::for_relay_translation(client)
+        .polish(&settings, &req, None)
+        .await;
+    if result
+        .as_ref()
+        .map_or(true, |response| !response.polished_text.trim().is_empty())
+    {
+        health.record(&result);
+    }
+    let response = result.ok()?;
+    (!response.polished_text.trim().is_empty()).then_some(response.polished_text)
+}
+
 /// Plan `cursor-context`: the read started at recording start, or nothing when there was none,
 /// it failed, or it is still waiting on a hung app after the recording (polish does not wait
 /// more than half a second for it).
@@ -578,20 +694,14 @@ pub async fn warm_up_builtin_ai(app: tauri::AppHandle) {
     if !preset.is_builtin_llama() || !config.polish_enabled {
         return;
     }
-    let dictionary = dictionary_store.words().await;
-    let correction_rules: Vec<llm::CorrectionRule> = dictionary_store
-        .enabled_correction_rules()
-        .await
-        .into_iter()
-        .map(|rule| llm::CorrectionRule {
-            id: rule.id,
-            pattern: rule.pattern,
-            replacement: rule.replacement,
-            enabled: rule.enabled,
-        })
-        .collect();
+    let dictionary = dictionary_store.snapshot().unwrap_or_default();
     let store = crate::commands::language_presets::library_store(&app).ok();
-    let requests = warm_up_requests(&config, store.as_ref(), &dictionary, &correction_rules);
+    let requests = warm_up_requests(
+        &config,
+        store.as_ref(),
+        &dictionary.for_polish(""),
+        &dictionary.corrections,
+    );
     let Ok(llm_config) = llm::builtin::llm_config(preset, String::new()).await else {
         return;
     };
@@ -1141,8 +1251,7 @@ pub struct PipelineHandle {
     abort_flag: Arc<AtomicBool>,
     preloaded_config: Arc<Mutex<Option<storage::AppConfig>>>,
     preloaded_app_ctx: Arc<Mutex<Option<RecordingContext>>>,
-    preloaded_dictionary: Arc<Mutex<Option<Vec<String>>>>,
-    preloaded_correction_rules: Arc<Mutex<Option<Vec<llm::CorrectionRule>>>>,
+    preloaded_dictionary: Arc<Mutex<Option<storage::dictionaries::Snapshot>>>,
     preloaded_selected_text: Arc<Mutex<Option<String>>>,
     #[cfg(target_os = "macos")]
     selection_anchor: Arc<Mutex<Option<output::focus::SelectionAnchor>>>,
@@ -1212,6 +1321,8 @@ impl SelectionPreview {
 }
 
 struct PolishTextInput<'a> {
+    #[cfg(feature = "relay-dev")]
+    cloud_take: Option<crate::relay_client::hosted::Take>,
     session_id: Option<u64>,
     raw_text: &'a str,
     tutorial_translation_id: Option<u64>,
@@ -1219,8 +1330,7 @@ struct PolishTextInput<'a> {
     voice_mode: crate::voice_intent::VoiceMode,
     config: &'a storage::AppConfig,
     app_ctx: &'a RecordingContext,
-    dictionary_words: Vec<String>,
-    correction_rules: Vec<llm::CorrectionRule>,
+    dictionary_words: storage::dictionaries::Snapshot,
     selected_text: Option<String>,
     voice_intent: crate::voice_intent::VoiceIntent,
     popup_fallback_enabled: bool,
@@ -1496,7 +1606,6 @@ impl PipelineHandle {
             preloaded_config: Arc::new(Mutex::new(None)),
             preloaded_app_ctx: Arc::new(Mutex::new(None)),
             preloaded_dictionary: Arc::new(Mutex::new(None)),
-            preloaded_correction_rules: Arc::new(Mutex::new(None)),
             preloaded_selected_text: Arc::new(Mutex::new(None)),
             #[cfg(target_os = "macos")]
             selection_anchor: Default::default(),
@@ -1821,26 +1930,11 @@ impl PipelineHandle {
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = highlight;
         let dictionary_store = self.app_handle.state::<storage::DictionaryStore>();
-        let dict_words = dictionary_store.words().await;
-        let correction_rules = dictionary_store
-            .enabled_correction_rules()
-            .await
-            .into_iter()
-            .map(|rule| llm::CorrectionRule {
-                id: rule.id,
-                pattern: rule.pattern,
-                replacement: rule.replacement,
-                enabled: rule.enabled,
-            })
-            .collect::<Vec<_>>();
+        let dict_words = dictionary_store.snapshot().unwrap_or_default();
         *self
             .preloaded_dictionary
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = Some(dict_words);
-        *self
-            .preloaded_correction_rules
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(correction_rules);
 
         let stt_api_key = {
             match resolve_stt_config_secret(&config_data, &SystemCredentialVault) {
@@ -1861,10 +1955,6 @@ impl PipelineHandle {
                         .unwrap_or_else(|e| e.into_inner()) = None;
                     *self
                         .preloaded_dictionary
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner()) = None;
-                    *self
-                        .preloaded_correction_rules
                         .lock()
                         .unwrap_or_else(|e| e.into_inner()) = None;
                     self.set_state(PipelineState::Idle);
@@ -1899,10 +1989,6 @@ impl PipelineHandle {
                         .preloaded_dictionary
                         .lock()
                         .unwrap_or_else(|e| e.into_inner()) = None;
-                    *self
-                        .preloaded_correction_rules
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner()) = None;
                     self.set_state(PipelineState::Idle);
                     return Ok(());
                 }
@@ -1918,9 +2004,11 @@ impl PipelineHandle {
                 .preloaded_dictionary
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .clone()
+                .as_ref()
+                .map(|s| s.words.clone())
                 .unwrap_or_default(),
             mvad_enabled: config_data.mvad_enabled,
+            ..SttConfig::default()
         };
 
         // Plan `speed-board`: the provider notes when its upload starts and ends, for the Speed
@@ -1957,10 +2045,6 @@ impl PipelineHandle {
                     .unwrap_or_else(|e| e.into_inner()) = None;
                 *self
                     .preloaded_dictionary
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner()) = None;
-                *self
-                    .preloaded_correction_rules
                     .lock()
                     .unwrap_or_else(|e| e.into_inner()) = None;
                 self.set_state(PipelineState::Idle);
@@ -2010,10 +2094,6 @@ impl PipelineHandle {
                     .preloaded_dictionary
                     .lock()
                     .unwrap_or_else(|e| e.into_inner()) = None;
-                *self
-                    .preloaded_correction_rules
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner()) = None;
                 self.set_state(PipelineState::Idle);
                 return Ok(());
             }
@@ -2035,10 +2115,6 @@ impl PipelineHandle {
                 .unwrap_or_else(|e| e.into_inner()) = None;
             *self
                 .preloaded_dictionary
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) = None;
-            *self
-                .preloaded_correction_rules
                 .lock()
                 .unwrap_or_else(|e| e.into_inner()) = None;
             self.set_state(PipelineState::Idle);
@@ -2068,10 +2144,6 @@ impl PipelineHandle {
                 .preloaded_dictionary
                 .lock()
                 .unwrap_or_else(|e| e.into_inner()) = None;
-            *self
-                .preloaded_correction_rules
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) = None;
             self.set_state(PipelineState::Idle);
             return Ok(());
         }
@@ -2079,7 +2151,7 @@ impl PipelineHandle {
         let session_id = self.active_stt_session_id.fetch_add(1, Ordering::SeqCst) + 1;
         let resolved_limit = stt::capabilities::resolve_recording_limit(&config_data);
         let effective_max_seconds = resolved_limit.effective_max_seconds;
-        let deadline_explanation_key = resolved_limit.capability.explanation_key.clone();
+        let deadline_explanation_key = resolved_limit.explanation_key;
         let recording_deadline = crate::recording_deadline::RecordingDeadline::new(
             session_id,
             crate::recording_deadline::RecordingKind::Dictation,
@@ -2313,7 +2385,7 @@ impl PipelineHandle {
         let deadline_pipeline = self.clone();
         let deadline_app = self.app_handle.clone();
         let active_deadline_session_id = self.active_deadline_session_id.clone();
-        let deadline_provider_id = resolved_limit.capability.provider_id;
+        let deadline_provider_id = resolved_limit.provider_id;
         tokio::spawn(async move {
             let reached = crate::recording_deadline::drive_recording_deadline(
                 recording_deadline,
@@ -2482,12 +2554,6 @@ impl PipelineHandle {
             .unwrap_or_else(|e| e.into_inner())
             .take()
             .unwrap_or_default();
-        let correction_rules = self
-            .preloaded_correction_rules
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
-            .unwrap_or_default();
         let selected_text = self
             .preloaded_selected_text
             .lock()
@@ -2598,6 +2664,8 @@ impl PipelineHandle {
         // ── Phase 2: LLM polish + output ───────────────────────────────
         let polish_outcome = self
             .polish_text(PolishTextInput {
+                #[cfg(feature = "relay-dev")]
+                cloud_take: upload_probe.take_cloud_take(),
                 raw_text: &raw_text,
                 session_id: stt_control.as_ref().map(|c| c.id),
                 ask_review: None,
@@ -2609,7 +2677,6 @@ impl PipelineHandle {
                 config: &config,
                 app_ctx: &app_ctx,
                 dictionary_words,
-                correction_rules,
                 selected_text,
                 voice_intent,
                 popup_fallback_enabled: true,
@@ -2787,6 +2854,8 @@ impl PipelineHandle {
     /// Returns (final_text, llm_elapsed_duration).
     async fn polish_text(&self, input: PolishTextInput<'_>) -> PolishTextOutcome {
         let PolishTextInput {
+            #[cfg(feature = "relay-dev")]
+            cloud_take,
             session_id,
             raw_text,
             tutorial_translation_id,
@@ -2795,7 +2864,6 @@ impl PipelineHandle {
             config,
             app_ctx,
             dictionary_words,
-            correction_rules,
             selected_text,
             voice_intent,
             popup_fallback_enabled,
@@ -2856,17 +2924,14 @@ impl PipelineHandle {
             && voice_intent.kind == crate::voice_intent::VoiceIntentKind::DictateInsert;
         let (translate_enabled, target_lang) =
             request_translation(&voice_intent, provider_text, config);
-        let ai_preset = request_ai_preset(config, translate_enabled, &target_lang);
-        let llm_api_key = match resolve_llm_preset_secret(&ai_preset.id, &SystemCredentialVault) {
-            Ok(secret) => secret,
-            Err(error) => {
-                tracing::warn!("Failed to read LLM credential: {error}");
-                String::new()
-            }
-        };
+        let remote_models = config.uses_relay_models();
 
         // Polish off: paste the raw transcript. (The AI preset API key is optional.)
-        if !config.polish_enabled {
+        #[cfg(feature = "relay-dev")]
+        let cloud_translation = translate_enabled && config.active_speech_preset().is_cloud_host();
+        #[cfg(not(feature = "relay-dev"))]
+        let cloud_translation = false;
+        if !config.polish_enabled && !cloud_translation {
             if plain_replacement {
                 stage_review(provider_text, None);
                 return PolishTextOutcome::normal(
@@ -2925,16 +2990,13 @@ impl PipelineHandle {
         self.set_state(PipelineState::Polishing);
         let llm_start = std::time::Instant::now();
 
-        // Plan `ai-polish-setup`: for the Built-in preset this starts Munia's own server when
-        // needed.
-        *self
-            .last_ai_preset_id
-            .lock()
-            .unwrap_or_else(|error| error.into_inner()) = Some(ai_preset.id.clone());
-        let llm_config = llm::builtin::llm_config(ai_preset, llm_api_key).await;
-        let provider = llm::create_provider(Some(self.shared_client.clone()));
-
-        // Plain dictation: no translation, no selected text, no draft or question.
+        let ai_preset = config.active_ai_preset();
+        if !remote_models {
+            *self
+                .last_ai_preset_id
+                .lock()
+                .unwrap_or_else(|error| error.into_inner()) = Some(ai_preset.id.clone());
+        }
         let plain_dictation = !translate_enabled
             && voice_intent.kind == crate::voice_intent::VoiceIntentKind::DictateInsert
             && (plain_replacement || !selected_text_has_content(selected_text.as_deref()));
@@ -2945,18 +3007,18 @@ impl PipelineHandle {
             && (needs_language_check_before_insert(config, provider_text)
                 || app_ctx.profile.family == app_detector::types::ContextFamily::PromptOrCode
                 || llm::output_guard::could_be_answered(provider_text));
-        let streaming_strategy =
-            (provider_plan.allow_streaming && !review_selection && !wait_for_guard)
-                .then(|| streaming_insert_strategy_for_runtime(config, selected_text.as_deref()))
-                .flatten()
-                // Plan `copy-when-no-field`: never stream into something that is not a text field; the
-                // final
-                // result then goes through the Copy pill check instead.
-                .filter(|_| {
-                    crate::copy_pill::streaming_allowed(copy_pill.as_ref(), || {
-                        tokio::task::block_in_place(output::focus::check_focus)
-                    })
-                });
+        let can_stream = !remote_models && provider_plan.allow_streaming && !review_selection;
+        let streaming_strategy = (can_stream && !wait_for_guard)
+            .then(|| streaming_insert_strategy_for_runtime(config, selected_text.as_deref()))
+            .flatten()
+            // Plan `copy-when-no-field`: never stream into something that is not a text field; the
+            // final
+            // result then goes through the Copy pill check instead.
+            .filter(|_| {
+                crate::copy_pill::streaming_allowed(copy_pill.as_ref(), || {
+                    tokio::task::block_in_place(output::focus::check_focus)
+                })
+            });
         // Plan `copy-when-no-field`: the focused field's length before typing, to tell afterwards
         // whether the typed text landed (keystrokes into something that is not a field report
         // success).
@@ -3010,8 +3072,7 @@ impl PipelineHandle {
             library_store.as_ref(),
             translate_enabled,
             &target_lang,
-            voice_intent.kind == crate::voice_intent::VoiceIntentKind::DictateInsert
-                && (plain_replacement || !selected_text_has_content(selected_text.as_deref())),
+            plain_dictation,
             provider_text,
             detected_language.as_deref(),
         );
@@ -3028,8 +3089,8 @@ impl PipelineHandle {
             config,
             app_ctx.summary(),
             mapped_scene_prompt,
-            dictionary_words,
-            correction_rules,
+            dictionary_words.for_polish(selected_text.as_deref().unwrap_or(provider_text)),
+            dictionary_words.corrections,
             provider_text,
             language,
             translate_enabled,
@@ -3054,17 +3115,44 @@ impl PipelineHandle {
             req.text_after_cursor = around.after;
         }
 
-        let polish_result = match llm_config {
-            Ok(mut llm_config) => {
-                if let Some(slot) = slot {
-                    llm_config
-                        .extra_request_fields
-                        .insert("id_slot".to_string(), slot.into());
+        let polish_result = async {
+            #[cfg(feature = "relay-dev")]
+            if remote_models {
+                let job = crate::relay_client::polish_for_preset(
+                    config.active_speech_preset(),
+                    &req,
+                    &dictionary_words.preset_sizes,
+                    cloud_take,
+                );
+                if config.active_speech_preset().is_cloud_host() {
+                    let control = self.stt_session.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    if let Some(control) = control.filter(|c| Some(c.id) == session_id) {
+                        tokio::select! {
+                            biased;
+                            _ = control.abort.notified() => return Err(crate::error::AppError::Config("Cancelled".into())),
+                            result = job => return result,
+                        }
+                    }
                 }
-                provider.polish(&llm_config, &req, Some(&on_chunk)).await
+                return job.await;
             }
-            Err(error) => Err(error),
-        };
+            let ai_preset = request_ai_preset(config, req.translate_enabled, &req.target_lang);
+            let llm_api_key = resolve_llm_preset_secret(&ai_preset.id, &SystemCredentialVault)
+                .unwrap_or_else(|error| {
+                    tracing::warn!("Failed to read LLM credential: {error}");
+                    String::new()
+                });
+            let mut llm_config = llm::builtin::llm_config(ai_preset, llm_api_key).await?;
+            if let Some(slot) = slot {
+                llm_config
+                    .extra_request_fields
+                    .insert("id_slot".to_string(), slot.into());
+            }
+            llm::create_provider(Some(self.shared_client.clone()))
+                .polish(&llm_config, &req, Some(&on_chunk))
+                .await
+        }
+        .await;
         drop(on_chunk);
         let streaming_report = match streaming_worker.take() {
             Some(worker) => worker.finish().await,
@@ -3490,6 +3578,20 @@ impl PipelineHandle {
                     &self.app_handle,
                     llm_polish_user_error(&e),
                 );
+                #[cfg(feature = "relay-dev")]
+                if let crate::error::AppError::HostedInference(error) = &e {
+                    if error.code == crate::relay_client::hosted::Code::Unauthenticated {
+                        return PolishTextOutcome::normal(String::new(), elapsed)
+                            .with_error_code(llm_error_code);
+                    }
+                }
+                if remote_models && !plain_dictation && !provider_text.trim().is_empty() {
+                    self.hold_for_copy_pill(
+                        provider_text,
+                        &crate::copy_pill::CopyPillRun { target_lang: None },
+                        crate::copy_pill::HoldReason::NoTextField,
+                    );
+                }
                 if selected_text_has_content(selected_text_for_execution.as_deref())
                     || voice_intent_requires_generated_output(voice_intent.kind)
                 {
@@ -3589,20 +3691,11 @@ impl PipelineHandle {
         self.abort_flag.store(false, Ordering::SeqCst);
 
         let dictionary_store = self.app_handle.state::<storage::DictionaryStore>();
-        let dictionary_words = dictionary_store.words().await;
-        let correction_rules = dictionary_store
-            .enabled_correction_rules()
-            .await
-            .into_iter()
-            .map(|rule| llm::CorrectionRule {
-                id: rule.id,
-                pattern: rule.pattern,
-                replacement: rule.replacement,
-                enabled: rule.enabled,
-            })
-            .collect::<Vec<_>>();
+        let dictionary_words = dictionary_store.snapshot().unwrap_or_default();
         let outcome = self
             .polish_text(PolishTextInput {
+                #[cfg(feature = "relay-dev")]
+                cloud_take: None,
                 raw_text: utterance,
                 session_id: None,
                 tutorial_translation_id: None,
@@ -3611,7 +3704,6 @@ impl PipelineHandle {
                 config,
                 app_ctx,
                 dictionary_words,
-                correction_rules,
                 selected_text,
                 voice_intent,
                 popup_fallback_enabled: false,
@@ -3667,20 +3759,11 @@ impl PipelineHandle {
         }
         self.abort_flag.store(false, Ordering::SeqCst);
         let dictionary_store = self.app_handle.state::<storage::DictionaryStore>();
-        let dictionary_words = dictionary_store.words().await;
-        let correction_rules = dictionary_store
-            .enabled_correction_rules()
-            .await
-            .into_iter()
-            .map(|rule| llm::CorrectionRule {
-                id: rule.id,
-                pattern: rule.pattern,
-                replacement: rule.replacement,
-                enabled: rule.enabled,
-            })
-            .collect::<Vec<_>>();
+        let dictionary_words = dictionary_store.snapshot().unwrap_or_default();
         let outcome = self
             .polish_text(PolishTextInput {
+                #[cfg(feature = "relay-dev")]
+                cloud_take: None,
                 raw_text: text,
                 session_id: None,
                 tutorial_translation_id: None,
@@ -3689,7 +3772,6 @@ impl PipelineHandle {
                 config,
                 app_ctx,
                 dictionary_words,
-                correction_rules,
                 selected_text: None,
                 voice_intent,
                 popup_fallback_enabled: false,
@@ -4229,8 +4311,7 @@ impl PipelineHandle {
 
     async fn pre_warm_endpoint(&self, endpoint: &str) {
         tracing::debug!("Pre-warming HTTP connection to {}", endpoint);
-        if let Err(error) = self
-            .shared_client
+        if let Err(error) = crate::http_client::for_url(&self.shared_client, endpoint)
             .head(endpoint)
             .timeout(std::time::Duration::from_secs(5))
             .send()
@@ -4243,6 +4324,10 @@ impl PipelineHandle {
     /// Pre-warm the active STT and LLM hosts concurrently so the next dictation can reuse TLS.
     /// Called after startup and whenever provider connection settings change.
     pub async fn pre_warm(&self) {
+        // Relay Dev contacts its configured Speech service only for an admitted WAV request.
+        if cfg!(feature = "relay-dev") {
+            return;
+        }
         let config = self.load_config().await;
 
         let stt_endpoint =
@@ -4915,6 +5000,18 @@ mod tests {
         ));
         assert_eq!(err.code, "llm_quota_exceeded");
         assert_eq!(err.details.as_deref(), Some("quota exceeded"));
+    }
+
+    #[cfg(feature = "relay-dev")]
+    #[test]
+    fn llm_polish_user_error_explains_relay_host_busy_and_old_peers() {
+        for (message, expected) in [
+            (crate::relay_client::HOST_BUSY, "relay_host_busy"),
+            (crate::relay_client::UPDATE_HOST, "relay_host_update"),
+        ] {
+            let err = llm_polish_user_error(&crate::error::AppError::Config(message.into()));
+            assert_eq!(err.code, expected);
+        }
     }
 
     #[test]

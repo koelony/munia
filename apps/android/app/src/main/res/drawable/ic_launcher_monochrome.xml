@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One-colour bird from apps/desktop/src-tauri/icons/source/munia-tray.svg for themed icons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.11" android:scaleY="0.11" android:translateX="26.09" android:translateY="25.84">
+        <path android:fillColor="#000000" android:fillType="evenOdd" android:pathData="M388.745,114.29A204,204 0,1 0,242 460L446,460A153,153 0,0 0,395 345.961A76.5,76.5 0,0 1,447.163 212.45A204,204 0,0 0,469.343 197.751ZM369.837,161.09A153,153 0,0 0,113.841 227.32A127.5,127.5 0,0 0,338.249 239.272Z" />
+        <path android:fillColor="#000000" android:pathData="M271.325,166.75a25.5,25.5 0,1 0,51 0a25.5,25.5 0,1 0,-51 0Z" />
+    </group>
+</vector>

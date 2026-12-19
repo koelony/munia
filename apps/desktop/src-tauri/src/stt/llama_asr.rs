@@ -200,6 +200,7 @@ impl SttProvider for LlamaAsrProvider {
             &audio,
             config.sample_rate,
             config.mvad_enabled,
+            config.speech_profile,
         );
         if let Some(guard) = blocked {
             if let Some(probe) = &self.upload_probe {
@@ -234,6 +235,8 @@ impl SttProvider for LlamaAsrProvider {
         upload
             .connect(&SttConfig {
                 api_key: endpoint.api_key.clone(),
+                // This exact buffer already passed mVAD before starting the server.
+                mvad_enabled: false,
                 ..config
             })
             .await?;

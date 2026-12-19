@@ -1,3 +1,4 @@
+import { hostedErrorMessage, isCloudHost, pipelineHostedError } from '../lib/hostedInference'
 import { useEffect, useRef } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { syncCapsuleSnapshot } from './capsuleSnapshot'
@@ -24,6 +25,7 @@ import {
 } from '../lib/capsuleError'
 import { applyVerificationEvent, type PresetVerificationEvent } from '../lib/readiness'
 import {
+  activeSpeechPreset,
   endpointForError,
   recordAiResult,
   recordSpeechResult,
@@ -135,6 +137,15 @@ export function useTauriEvents(windowLabel: 'main' | 'capsule' = 'main') {
       if (state === 'preparing' || state === 'recording' || state === 'ask_recording') {
         // Clear any previous error, or the calm fade, when starting a new pipeline run
         setPipelineError(null)
+        const saved = useAppStore.getState()
+        if (
+          saved.accountUsage &&
+          isCloudHost(activeSpeechPreset(saved.savedConfig ?? saved.config))
+        )
+          useAppStore.setState({ accountUsage: null })
+        const remote = saved.remoteModels
+        if (remote?.hostedError && remote.models)
+          useAppStore.setState({ remoteModels: { ...remote, hostedError: undefined } })
         setQuietFade(false)
         useAppStore.setState({ askSearched: false })
         run.polished = false
@@ -204,6 +215,27 @@ export function useTauriEvents(windowLabel: 'main' | 'capsule' = 'main') {
     // Plan `typing-speed-and-nudge`: show the typing nudge in the pill.
     addListener<void>(TYPING_NUDGE_EVENT, () => useAppStore.getState().setTypingNudge(true))
     function applyPipelineError(payload: PipelineErrorPayload) {
+      if (typeof payload !== 'string' && payload.code === 'hosted_inference') {
+        const problem = pipelineHostedError(payload.details)
+        setPipelineError(hostedErrorMessage(problem, t, i18n?.language))
+        const state = useAppStore.getState()
+        if (
+          windowLabel === 'main' &&
+          isCloudHost(activeSpeechPreset(state.savedConfig ?? state.config))
+        ) {
+          if (problem.code === 'unauthenticated') {
+            useAppStore.setState({ accountWarning: 'Sign in again' })
+          } else if (
+            state.remoteModels &&
+            ['quota_exhausted', 'plan_required', 'unavailable', 'network', 'busy'].includes(
+              problem.code,
+            )
+          ) {
+            useAppStore.setState({ remoteModels: { ...state.remoteModels, hostedError: problem } })
+          }
+        }
+        return
+      }
       const capsuleErrorKey = capsuleErrorKeyFromPayload(payload)
       if (capsuleErrorKey === 'stt_no_speech_detected') {
         // Plan `quiet-no-speech`: hearing no speech is not an error. The pill ends with the calm
@@ -280,6 +312,10 @@ export function useTauriEvents(windowLabel: 'main' | 'capsule' = 'main') {
         }
       },
     )
+    if (windowLabel === 'main')
+      addListener<void>('cloud-host-cleared', () =>
+        useAppStore.setState({ chooseModelsAgain: true, remoteModels: null }),
+      )
     addListener<Partial<AppConfig>>('config:patch', (patch) => {
       applyPersistedConfigPatch(patch)
       if (patch.si_mode !== undefined) setSiMode(patch.si_mode)

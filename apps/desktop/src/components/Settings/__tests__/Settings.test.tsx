@@ -120,21 +120,6 @@ vi.mock('../../../lib/tauri', () => ({
   getConfig: vi.fn().mockResolvedValue(null),
   getLanguageLibraryStatus: vi.fn().mockResolvedValue({ latest: {}, updates: {} }),
   loadLanguagePreset: vi.fn().mockResolvedValue(null),
-  getSttRecordingCapability: vi.fn().mockResolvedValue({
-    capability: {
-      registryVersion: 1,
-      providerId: 'builtin-whisper-local',
-      transport: 'fileUpload',
-      recommendedMaxSeconds: 600,
-      hardMaxSeconds: 720,
-      maxUploadBytes: 24 * 1024 * 1024,
-      source: 'clientBuffer',
-      explanationKey: 'recordingLimits.reasons.clientBuffer',
-    },
-    mode: 'auto',
-    requestedSeconds: 600,
-    effectiveMaxSeconds: 600,
-  }),
   updateHotkey: vi.fn().mockResolvedValue(undefined),
   updateAskHotkey: vi.fn().mockResolvedValue(undefined),
   askAnything: vi.fn().mockResolvedValue('A concise answer.'),
@@ -1296,4 +1281,24 @@ describe('DirtyBar 行为', () => {
     expect(useAppStore.getState().savedConfig?.auto_start).toBe(true)
     expect(toast).toHaveBeenCalledWith('Shortcut registration failed', 'error')
   })
+})
+
+it('keeps Account out of Settings even with the dev capability enabled', () => {
+  useAppStore.setState({
+    platformCapabilities: {
+      os: 'macos',
+      sessionType: 'unknown',
+      globalHotkeyReliable: true,
+      keyboardOutputReliable: true,
+      clipboardAutoPasteReliable: true,
+      accountDev: true,
+    },
+  })
+  try {
+    render(<Settings />)
+    expect(screen.queryByRole('tab', { name: /account/i })).not.toBeInTheDocument()
+  } finally {
+    cleanup()
+    useAppStore.setState({ platformCapabilities: null })
+  }
 })

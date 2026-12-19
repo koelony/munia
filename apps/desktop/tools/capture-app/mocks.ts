@@ -350,23 +350,6 @@ export function handleCommand(
       return { presets: [], related: [], offline: false }
     case 'list_input_devices':
       return [{ name: 'MacBook Pro Microphone', is_default: true }]
-    case 'get_stt_recording_capability':
-      // `stt::capabilities::ResolvedRecordingLimit`; the old flat shape crashed the Speech pane.
-      return {
-        capability: {
-          registryVersion: 1,
-          providerId: cfg.speech_presets[0].id,
-          transport: 'fileUpload',
-          recommendedMaxSeconds: 600,
-          hardMaxSeconds: 720,
-          maxUploadBytes: 25_165_824,
-          source: 'clientBuffer',
-          explanationKey: 'clientBuffer',
-        },
-        mode: 'auto',
-        requestedSeconds: 600,
-        effectiveMaxSeconds: 600,
-      }
     case 'get_hotkey_status':
       // `HotkeyStatus`: every shortcut installed, no conflict (Settings → General).
       return {

@@ -30,7 +30,7 @@ const GENERATION_PATH: &str = "/services/aigc/multimodal-generation/generation";
 const COMPATIBLE_MODE_PATH: &str = "/compatible-mode/v1";
 const NATIVE_API_PATH: &str = "/api/v1";
 
-/// Suggested recording limit in "auto" mode.
+/// Automatic recording deadline for Qwen Cloud.
 pub const RECOMMENDED_MAX_SECONDS: u32 = 240;
 /// 300 s of audio still works; 330 s gets a `400` with an empty transcript that looks like
 /// silence. Stay below 5 minutes.
@@ -178,7 +178,7 @@ pub async fn check_connection(
     let wav = WhisperCompatProvider::build_wav(&[0u8; 3200], 16_000);
     let body = build_request_body(&config.model, &wav, 16_000, None);
     let started = std::time::Instant::now();
-    let resp = client
+    let resp = crate::http_client::for_url(client, &config.endpoint)
         .post(&config.endpoint)
         .bearer_auth(api_key)
         .json(&body)
@@ -212,11 +212,13 @@ pub struct QwenCloudProvider {
 
 impl QwenCloudProvider {
     pub fn new(config: QwenCloudConfig, client: Option<reqwest::Client>) -> Self {
+        let network = client.unwrap_or_default();
+        let client = crate::http_client::for_url(&network, &config.endpoint).clone();
         Self {
             config,
             stt_config: None,
             audio_buffer: Vec::new(),
-            client: client.unwrap_or_default(),
+            client,
             upload_probe: None,
         }
     }
@@ -355,6 +357,7 @@ impl SttProvider for QwenCloudProvider {
             &self.audio_buffer,
             config.sample_rate,
             config.mvad_enabled,
+            config.speech_profile,
         );
         if let Some(guard) = blocked {
             log_decision(&self.config.provider_name, &activity, Some(guard));

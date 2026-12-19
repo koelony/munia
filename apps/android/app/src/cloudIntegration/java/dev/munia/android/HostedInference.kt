@@ -1,0 +1,244 @@
+package dev.munia.android
+
+import android.content.Context
+import android.os.SystemClock
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.TimeUnit
+import okhttp3.Call
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import okio.BufferedSink
+import org.json.JSONObject
+
+internal const val HOSTED_HOST_ID = "koel-cloud"
+internal val hostedHost = RelayDevice("hosted:", HOSTED_HOST_ID, "Koel Cloud")
+internal val RelayDevice.isHosted: Boolean
+    get() = locator == hostedHost.locator && hostEndpointId == HOSTED_HOST_ID
+
+internal fun RelayDevice.newDictationReceipts(): DictationReceipts? =
+    if (isHosted) HostedDictationReceipts() else null
+
+private const val DICTATION_HEADER = "x-koel-dictation"
+private const val CAPABILITIES_JSON = """{"v":1,"kind":"capabilities"}"""
+
+internal enum class HostedError(val status: Int, val code: String, val failure: RelayFailure) {
+    INVALID_REQUEST(400, "invalid_request", RelayFailure.HOSTED_INVALID),
+    UNAUTHENTICATED(401, "unauthenticated", RelayFailure.HOSTED_SIGN_IN),
+    PLAN_REQUIRED(402, "plan_required", RelayFailure.HOSTED_PLAN),
+    QUOTA_EXHAUSTED(402, "quota_exhausted", RelayFailure.HOSTED_QUOTA),
+    KIND_UNAVAILABLE(403, "kind_not_available", RelayFailure.HOSTED_KIND),
+    TOO_LARGE(413, "too_large", RelayFailure.HOSTED_TOO_LARGE),
+    HANDLER_FAILED(422, "handler_failed", RelayFailure.HOSTED_FAILED),
+    RATE_LIMITED(429, "rate_limited", RelayFailure.HOSTED_LIMIT),
+    BUSY(503, "busy", RelayFailure.HOSTED_BUSY),
+    UNAVAILABLE(503, "unavailable", RelayFailure.HOSTED_UNAVAILABLE);
+
+    companion object {
+        fun read(status: Int, body: String): HostedError? {
+            val code = runCatching { JSONObject(body).optString("error") }.getOrNull()
+            return entries.firstOrNull { it.status == status && it.code == code }
+                ?: if (status == 402) PLAN_REQUIRED else entries.lastOrNull { it.status == status }
+        }
+    }
+}
+
+internal fun quotaResetDay(body: String): String? = runCatching {
+    val instant = Instant.parse(JSONObject(body).getString("resets_at"))
+    DateTimeFormatter.ofPattern("EEE, MMM d").withZone(ZoneId.of("Asia/Hong_Kong")).format(instant)
+}.getOrNull()
+
+internal fun hostedRetryDelay(header: String?, wallTime: Long): Long? {
+    val value = header?.trim().orEmpty()
+    value.toLongOrNull()?.takeIf { it >= 0 }?.let { return TimeUnit.SECONDS.toMillis(it) }
+    return runCatching {
+        val date = ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()
+        (date - wallTime).coerceAtLeast(0)
+    }.getOrNull()
+}
+
+/** Shared by concurrent requests for the same saved session. No request is replayed. */
+internal class HostedBackoff(private val now: () -> Long) {
+    private var until = 0L
+    private var failure = RelayFailure.HOSTED_UNAVAILABLE
+
+    @Synchronized fun current(): RelayFailure? = failure.takeIf { now() < until }
+
+    @Synchronized fun throttle(delay: Long, reason: RelayFailure) {
+        val time = now()
+        val notBefore = time + delay.coerceAtMost(Long.MAX_VALUE - time)
+        if (notBefore > until) {
+            until = notBefore
+            failure = reason
+        }
+    }
+}
+
+// One session shares backoff and capability negotiation across the keyboard and bubble.
+// Closing it also rejects work queued just before sign-out.
+internal class HostedSession(private val now: () -> Long = SystemClock::elapsedRealtime) {
+    val backoff = HostedBackoff(now)
+    private val calls = mutableSetOf<Call>()
+    @Volatile private var closed = false
+    private var checkedAt = 0L
+    private var dictionary: Boolean? = null
+
+    fun checkActive() {
+        if (closed) throw RelayException(RelayFailure.HOSTED_SIGN_IN.kind)
+    }
+
+    @Synchronized fun register(call: Call) {
+        checkActive()
+        calls.add(call)
+    }
+
+    @Synchronized fun remove(call: Call) { calls.remove(call) }
+
+    @Synchronized fun close() {
+        closed = true
+        calls.forEach { it.cancel() }
+        calls.clear()
+    }
+
+    @Synchronized fun rememberCapabilities(reply: String): Boolean {
+        checkActive()
+        if (runCatching { JSONObject(reply) }.isFailure) throw RelayException(RelayFailure.HOSTED_REPLY.kind)
+        checkedAt = now()
+        return (capabilitiesHealth(reply).dictionary == true).also { dictionary = it }
+    }
+
+    @Synchronized fun dictionarySupport() = dictionary?.takeIf { now() - checkedAt < 5 * 60_000L }
+}
+
+private const val HOSTED_JSON_BYTES = 64 * 1024 * 6 + 4096
+
+internal class HostedHostTransport(
+    private val api: String,
+    private val authorization: () -> String,
+    private val session: HostedSession,
+    private val onRejection: (HostedError) -> Unit = {},
+    private val receipts: DictationReceipts? = null,
+    private val continuation: String? = null,
+    private val dictionary: String? = null,
+    private val now: () -> Long = SystemClock::elapsedRealtime,
+    private val wallTime: () -> Long = System::currentTimeMillis,
+    private val record: (Int, String, Long) -> Unit = { status, code, elapsed ->
+        MuniaLog.i("Hosted inference status=$status outcome=$code total_ms=$elapsed")
+    },
+) : HostTransport {
+    fun checkCapabilities(registerCancel: (() -> Unit) -> Unit = {}): Boolean {
+        val reply = post(CAPABILITIES_JSON.toByteArray(), "application/json", 10_000L, null, registerCancel)
+        return session.rememberCapabilities(reply)
+    }
+
+    override fun request(
+        payload: ByteArray, contentType: String, timeoutMs: Long?, registerCancel: (() -> Unit) -> Unit,
+    ): String {
+        if (contentType == "audio/wav") return post(payload, contentType, timeoutMs, null, registerCancel)
+        // An unverified continuation would be counted as a separate request. Keep the raw text instead.
+        if (receipts != null && continuation == null) throw RelayException(RelayFailure.HOSTED_REPLY.kind)
+        // A fresh process may have a saved choice but no capabilities. Ask before sending any words.
+        val bytes = if (dictionary != null && (session.dictionarySupport() ?: checkCapabilities(registerCancel))) {
+            JSONObject(String(payload, Charsets.UTF_8)).withDictionary(dictionary).toString().toByteArray()
+        } else payload
+        return post(bytes, contentType, timeoutMs, continuation, registerCancel)
+    }
+
+    private fun post(
+        payload: ByteArray, contentType: String, timeoutMs: Long?, receipt: String?, registerCancel: (() -> Unit) -> Unit,
+    ): String {
+        session.checkActive()
+        val maximum = if (contentType == "audio/wav") RELAY_HOST_MAX_WAV_BYTES else HOSTED_JSON_BYTES
+        if (payload.size > maximum) throw RelayException(RelayFailure.HOSTED_TOO_LARGE.kind)
+        session.backoff.current()?.let { throw RelayException(it.kind) }
+        val started = now()
+        var status = 0
+        var outcome = "cancelled"
+        var active: Call? = null
+        try {
+            val body = object : RequestBody() {
+                override fun contentType() = contentType.toMediaType()
+                override fun contentLength() = payload.size.toLong()
+                override fun isOneShot() = true
+                override fun writeTo(sink: BufferedSink) { sink.write(payload) }
+            }
+            val request = Request.Builder().url("$api/inference/v1/host")
+                .header("Authorization", authorization()).post(body).apply {
+                    receipt?.let { header(DICTATION_HEADER, it) }
+                }.build()
+            val call = client.newCall(request)
+            call.timeout().timeout(timeoutMs ?: 240_000L, TimeUnit.MILLISECONDS)
+            session.register(call)
+            active = call
+            registerCancel(call::cancel)
+            call.execute().use { response ->
+                status = response.code
+                val source = checkNotNull(response.body).source()
+                if (status == 200) {
+                    if (source.request(RELAY_MAX_REQUEST_BYTES + 1L)) {
+                        throw RelayException(RelayFailure.HOSTED_REPLY.kind)
+                    }
+                    val text = source.readUtf8()
+                    session.checkActive()
+                    outcome = "ok"
+                    if (contentType == "audio/wav") receipts?.remember(text, response.header(DICTATION_HEADER))
+                    return text
+                }
+                val errorBody = if (source.request(4097L)) "" else source.readUtf8()
+                val error = HostedError.read(status, errorBody)
+                val failure = error?.failure ?: RelayFailure.HOSTED_UNAVAILABLE
+                if (status == 429 || status == 503) {
+                    hostedRetryDelay(response.header("Retry-After"), wallTime())
+                        ?.let { session.backoff.throttle(it, failure) }
+                }
+                error?.let(onRejection)
+                throw RelayException(failure.kind, if (error == HostedError.QUOTA_EXHAUSTED) quotaResetDay(errorBody) else null)
+            }
+        } catch (error: RelayException) {
+            outcome = HostedError.entries.firstOrNull { it.status == status && it.failure.kind == error.kind }?.code
+                ?: error.kind
+            throw error
+        } catch (_: InterruptedIOException) {
+            outcome = RelayFailure.HOSTED_TIMEOUT.kind
+            throw RelayException(outcome)
+        } catch (_: IOException) {
+            session.checkActive()
+            if (active?.isCanceled() == true) throw RelayException(RelayFailure.HOSTED_NETWORK.kind)
+            outcome = RelayFailure.HOSTED_NETWORK.kind
+            throw RelayException(outcome)
+        } finally {
+            active?.let(session::remove)
+            record(status, outcome, now() - started)
+        }
+    }
+
+    companion object {
+        private val client = OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.SECONDS) // The per-call budget covers the whole inference.
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .retryOnConnectionFailure(false)
+            .build()
+    }
+}
+
+internal fun hostedTransport(
+    context: Context, origin: HealthTarget, receipts: DictationReceipts? = null, continuation: String? = null,
+    dictionary: String? = null,
+): HostedHostTransport {
+    val service = AccountService(context)
+    val token = origin.accountSession ?: throw RelayException(RelayFailure.HOSTED_SIGN_IN.kind)
+    return HostedHostTransport(service.api, { service.hostedAuthorization(token) },
+        service.hostedState(token), { service.hostedRejected(token, it) }, receipts, continuation, dictionary)
+}
+
+internal fun checkHostedHost(context: Context, session: String) {
+    hostedTransport(context, HealthTarget(hostedHost, session)).checkCapabilities()
+}
