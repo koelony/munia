@@ -6,7 +6,7 @@ use tokio::net::TcpListener;
 use url::Url;
 use uuid::Uuid;
 
-const CLIENT: &str = "387296637240-t7npao8l5s3i9h7bm6v9ogli1m4up01t.apps.googleusercontent.com";
+const CLIENT: &str = env!("MUNIA_GOOGLE_DESKTOP_CLIENT_ID");
 
 fn callback(line: &str, state: &str) -> Result<String> {
     let mut fields = line.split_whitespace();
@@ -56,6 +56,7 @@ async fn write_http_response(
 }
 
 pub(super) async fn authorize(nonce: &str) -> Result<serde_json::Value> {
+    ensure!(!CLIENT.is_empty(), "Google sign-in is not configured");
     authorize_in_browser(nonce, |url| {
         tauri_plugin_opener::open_url(url.as_str(), None::<&str>)?;
         Ok(())
@@ -119,10 +120,14 @@ async fn authorize_in_browser(
 mod tests {
     use super::*;
     #[tokio::test]
-    #[ignore = "requires interactive Google consent against Koel Cloud dev"]
+    #[ignore = "requires interactive Google consent against the selected Koel Cloud environment"]
     async fn live_google_session() -> Result<()> {
         let browser = std::env::var("MUNIA_TEST_BROWSER")?;
-        let api = "https://api-dev.koelony.com/koel.cloud.v1.AuthService";
+        ensure!(!CLIENT.is_empty(), "Missing desktop OAuth client");
+        let api = format!(
+            "{}/koel.cloud.v1.AuthService",
+            crate::relay_client::GOOGLE_API_ORIGIN
+        );
         let http = reqwest::Client::new();
         let nonce: serde_json::Value = http
             .post(format!("{api}/BeginGoogleSignIn"))
@@ -162,7 +167,7 @@ mod tests {
             identity["username"].is_string() && identity["username"] == session["username"],
             "Account mismatch"
         );
-        println!("Verified account {}", identity["username"]);
+
         http.post(format!("{api}/SignOut"))
             .bearer_auth(token)
             .json(&serde_json::json!({}))
@@ -171,6 +176,23 @@ mod tests {
             .error_for_status()?;
         Ok(())
     }
+    #[test]
+    fn desktop_client_matches_the_selected_api() {
+        let expected = match crate::relay_client::GOOGLE_API_ORIGIN {
+            "https://api-dev.koelony.com" => {
+                "387296637240-t7npao8l5s3i9h7bm6v9ogli1m4up01t.apps.googleusercontent.com"
+            }
+            "https://api-staging.koelony.com" => {
+                "387296637240-iqilu1q2ektgv815rhlo3kglrc4ff3c3.apps.googleusercontent.com"
+            }
+            "https://api.koelony.com" => option_env!("KOEL_GOOGLE_DESKTOP_CLIENT_ID_PRODUCTION")
+                .unwrap_or_default()
+                .trim(),
+            _ => panic!("Unexpected Google API origin"),
+        };
+        assert_eq!(CLIENT, expected);
+    }
+
     #[test]
     fn callback_requires_state_and_code() {
         assert_eq!(
@@ -190,6 +212,9 @@ mod tests {
         let (tx, rx) = tokio::sync::oneshot::channel::<(String, String)>();
         let auth_task = tokio::spawn(async move {
             authorize_in_browser("test-nonce", move |url| {
+                assert!(url
+                    .query_pairs()
+                    .any(|(k, v)| k == "client_id" && v == CLIENT));
                 let redirect = url
                     .query_pairs()
                     .find(|(k, _)| k == "redirect_uri")
