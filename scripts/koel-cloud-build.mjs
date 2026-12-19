@@ -16,16 +16,24 @@ export function buildSettings(root, platform) {
     throw new Error('Set a release boolean for each platform in .github/koel-cloud.json.')
   }
 
-  // Cloud code can compile in release mode without shipping in the signed app.
-  // Check the configs and commands used by the release jobs, not the optional
-  // staging and local production overlays in the same directory.
-  const desktopRelease = ['tauri.conf.json', 'tauri.release.conf.json', 'tauri.windows.conf.json']
-    .some(file => {
-      const build = JSON.parse(read(`apps/desktop/src-tauri/${file}`) || '{}').build
-      return build?.features?.some(feature => ['cloud-integration', 'cloud-production', 'cloud-staging'].includes(feature))
-    }) || ['.github/workflows/release.yml', 'apps/desktop/scripts/build-portable-windows.ps1',
-      'apps/desktop/scripts/build-installer-windows.ps1'].some(file =>
-      /--config[= ]+[^\n]*tauri\.(?:production|staging)\.conf\.json|--features[= ]+[^\n]*cloud-(?:integration|production|staging)/.test(read(file)))
+  // Only configurations and commands used for signed releases count here.
+  // The local staging and production overlays are always available to developers.
+  const cloudFeatures = new Set(['cloud-integration', 'cloud-production', 'cloud-staging'])
+  const releaseConfigs = ['tauri.conf.json', 'tauri.release.conf.json', 'tauri.windows.conf.json']
+  const releaseCommands = [
+    '.github/workflows/release.yml',
+    'apps/desktop/scripts/build-portable-windows.ps1',
+    'apps/desktop/scripts/build-installer-windows.ps1',
+  ]
+  const desktopRelease = releaseConfigs.some(file => {
+    const { build } = JSON.parse(read(`apps/desktop/src-tauri/${file}`) || '{}')
+    return build?.features?.some(feature => cloudFeatures.has(feature))
+  }) || releaseCommands.some(file => {
+    const commands = read(file).replace(/^\s*#.*$/gm, '')
+    return /--config[= ]+[^\n]*tauri\.(?:production|staging)\.conf\.json/.test(commands) ||
+      /--features[= ]+[^\n]*cloud-(?:integration|production|staging)/.test(commands) ||
+      /\brun build:(?:production|staging)-app\b/.test(commands)
+  })
   const androidRelease = existsSync(join(root,
     'apps/android/app/src/release/java/dev/munia/android/AccountService.kt'))
   const releaseEnabled = config.release[platform] ||
