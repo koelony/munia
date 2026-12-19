@@ -148,21 +148,22 @@ The override can update `Cargo.lock` to use the local source. Run the check agai
 the override before committing and verify that the lockfile points to the pinned Git
 revision. Keep the local config outside the commit.
 
-## Build against a local Worker and relay
+## Build against a local account API and relay
 
-1. Start a local account API with disposable users at `http://localhost:8787`.
-2. Start a local TLS relay at `https://localhost:8443` with a test certificate covering the
-   host or loopback addresses you will use. Configure admission for the test devices.
-3. For desktop, export `VITE_KOEL_API_URL=http://localhost:8787`,
+These steps assume an account API on `http://localhost:8787` with disposable test accounts, and a
+relay on `https://localhost:8443` whose test certificate covers the names or loopback addresses
+the clients use. Change the ports below if yours differ.
+
+1. For desktop, export `VITE_KOEL_API_URL=http://localhost:8787`,
    `VITE_KOEL_RELAY_URL=https://localhost:8443` and `VITE_AGENT_TEST_LOGIN=1`. Put a copy of the
    public CA in DER format in the isolated Relay Dev data directory as `relay-ca.der`. Build the
    debug app and sign in under **Test login (agents)**.
-4. For an Android emulator, build from `apps/android` with
+2. For an Android emulator, build from `apps/android` with
    `./gradlew :app:assembleDebug -PisolatedCloudApp=true -PagentTestLogin=true -PKOEL_API_URL=http://10.0.2.2:8787 -PKOEL_RELAY_URL=https://10.0.2.2:8443 -PKOEL_RELAY_CA=/path/to/test-ca.der`.
    Include the diagnostics switch from the [Android build guide](../apps/android/README.md#koel-cloud-development-builds).
    This uses the emulator host's loopback services. An actual device needs a reachable HTTPS
    service with matching TLS. Use disposable accounts and keep private material outside Git.
-5. Verify the same smoke test as for hosted dev. Also revoke a disposable client and confirm that
+3. Verify the same smoke test as for hosted dev. Also revoke a disposable client and confirm that
    it cannot use the host. Bring down the test services when done.
 
 ## Google sign-in

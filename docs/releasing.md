@@ -7,8 +7,10 @@ a **draft** release. Nothing is public until you publish the draft by hand.
 ## Branches and tags
 
 Desktop (macOS and Windows), Android and, later, iOS release on their own schedules with their
-own version numbers. They share `main`. For a release that also changes Koel Cloud or KoelRelay,
-release the library first, then the services, then the apps. Record the versions and checksums
+own version numbers. They share `main`. A release that also changes Koel Cloud or Koel Relay
+goes up from the lowest dependency: the [Koel Relay](https://github.com/koelony/koel-relay)
+library first, then the services, then the apps. The services must keep serving the oldest
+supported app before an app that needs them ships. Record the versions and checksums
 in the maintainers' release record.
 
 - **`main` is where work lands.** Every change reaches it through a pull request with the gate
