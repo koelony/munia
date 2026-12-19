@@ -42,7 +42,7 @@ pub struct Snapshot {
     pub custom_count: usize,
     pub corrections: Vec<crate::llm::CorrectionRule>,
     /// Number of effective words and rules per editable preset, Personal first.
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     pub preset_sizes: Vec<(usize, usize)>,
 }
 
@@ -266,7 +266,7 @@ impl DictionaryStore {
     /// behind *both* editable dictionaries so polish and Relay can trim them.
     fn enabled_presets(&self) -> Result<Vec<EnabledPreset>> {
         let reader = &self.conn;
-        #[cfg(all(feature = "cloud-integration", debug_assertions))]
+        #[cfg(feature = "cloud-integration")]
         let reader = self.snapshot_reader.as_ref().unwrap_or(reader);
         Self::transaction_on(reader, |tx| {
             let sets = presets(tx)?;
@@ -296,7 +296,7 @@ impl DictionaryStore {
         let mut words = HashSet::new();
         let mut patterns = HashSet::new();
         for set in sets {
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             let before = (out.words.len(), out.corrections.len());
             for entry in set.entries {
                 if words.insert(normalized_dictionary_identity(&entry.word)) {
@@ -320,7 +320,7 @@ impl DictionaryStore {
                     });
                 }
             }
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             out.preset_sizes
                 .push((out.words.len() - before.0, out.corrections.len() - before.1));
         }
@@ -332,7 +332,7 @@ impl DictionaryStore {
 mod tests {
     use super::*;
 
-    #[cfg(all(feature = "cloud-integration", debug_assertions))]
+    #[cfg(feature = "cloud-integration")]
     #[tokio::test]
     async fn a_recording_can_start_during_a_sync_write() {
         let dir = tempfile::tempdir().unwrap();

@@ -164,9 +164,6 @@ impl<'a> HostedTransport<'a> {
 
 impl HostedTransport<'static> {
     pub(crate) async fn signed_in() -> Result<Self, HostedError> {
-        if !cfg!(all(feature = "cloud-integration", debug_assertions)) {
-            return Err(Code::Unavailable.into());
-        }
         let _change = SESSION_CHANGE.try_read().map_err(|_| Code::Unavailable)?;
         // Use the account's existing configured origin. No inference host or
         // credential can be supplied by an imported speech preset.
@@ -239,7 +236,7 @@ impl HostedTransport<'_> {
         let spoken = crate::llm::spoken_text(&req.raw_text);
         let source = match req.voice_intent.kind {
             VoiceIntentKind::TranslateSelection => req.selected_text.as_deref().unwrap_or_default(),
-            VoiceIntentKind::DictateInsert | VoiceIntentKind::TranslateInsert => &*spoken,
+            VoiceIntentKind::DictateInsert | VoiceIntentKind::TranslateInsert => &spoken,
             _ => return Err(Code::KindNotAvailable.into()),
         }
         .trim();
@@ -352,14 +349,14 @@ impl HostedTransport<'_> {
             ),
             Err(_) => (0, Err(Code::Network.into())),
         };
-        #[cfg(all(feature = "relay-dev-logs", debug_assertions))]
+        #[cfg(any(feature = "relay-dev-logs", feature = "cloud-staging"))]
         tracing::info!(
             elapsed_ms = started.elapsed().as_millis(),
             status,
             error_code = ?result.as_ref().err().map(|error| error.code),
             "Koel Cloud request"
         );
-        #[cfg(not(all(feature = "relay-dev-logs", debug_assertions)))]
+        #[cfg(not(any(feature = "relay-dev-logs", feature = "cloud-staging")))]
         let _ = (status, started);
         result
     }

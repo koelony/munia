@@ -1,5 +1,5 @@
 //! Speech-to-text provider that forwards captured 16 kHz mono PCM16 audio over `koel-relay`
-//! to a paired remote Munia Host (`relay-dev` feature).
+//! to a paired remote Munia Host (`cloud-integration` feature).
 
 use std::path::PathBuf;
 
@@ -79,10 +79,7 @@ impl SttProvider for RelaySttProvider {
         }
         self.stt_config = Some(config.clone());
         self.audio_buffer.clear();
-        tracing::info!(
-            "{} relay speech provider ready (buffering mode)",
-            self.config.provider_name
-        );
+        tracing::info!("Relay speech provider ready (buffering mode)");
         Ok(())
     }
 

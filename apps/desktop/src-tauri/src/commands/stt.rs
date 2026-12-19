@@ -54,7 +54,7 @@ pub async fn test_speech_preset(
         return Ok(elapsed);
     }
     if preset.is_relay() {
-        #[cfg(feature = "relay-dev")]
+        #[cfg(feature = "cloud-integration")]
         {
             if preset.is_cloud_host() {
                 let started = std::time::Instant::now();
@@ -70,9 +70,9 @@ pub async fn test_speech_preset(
             crate::commands::config::record_speech_test_passed(&app, &state, &preset).await;
             return Ok(result.latency_ms);
         }
-        #[cfg(not(feature = "relay-dev"))]
+        #[cfg(not(feature = "cloud-integration"))]
         {
-            return Err("Relay speech presets require a Relay Dev build".to_string());
+            return Err("Relay speech presets require a Cloud build".to_string());
         }
     }
     if storage::base_url_has_placeholder(&preset.base_url) {

@@ -500,7 +500,7 @@ pub async fn search(
     .await
 }
 
-#[cfg(feature = "relay-dev")]
+#[cfg(feature = "cloud-integration")]
 pub(crate) async fn relay_search(
     clients: &crate::http_client::Clients,
     config: &WebSearchConfig,

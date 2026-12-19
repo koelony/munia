@@ -1,8 +1,6 @@
-#[cfg(debug_assertions)]
 pub mod account;
-#[cfg(all(test, debug_assertions))]
+#[cfg(all(test, feature = "relay-dev", debug_assertions))]
 mod cloud_test;
-#[cfg(debug_assertions)]
 mod google;
 mod pairing;
 mod tailscale;
@@ -41,25 +39,23 @@ use crate::{
     timing::UploadProbe,
 };
 
-pub const BUNDLE_ID: &str = "dev.koelony.munia.relay-dev";
+pub const BUNDLE_ID: &str = env!("MUNIA_BUNDLE_ID");
 
-/// Relay Dev builds must not share the stable app's data. Besides the canonical
-/// `BUNDLE_ID`, debug builds accept `BUNDLE_ID.<suffix>` so an isolated preview instance (with its
-/// own app data directory) can run next to an existing Relay Dev app.
-pub fn is_relay_dev_bundle_id(identifier: &str) -> bool {
+/// Only debug Relay Dev allows a suffix for an isolated preview.
+pub fn matches_bundle_id(identifier: &str) -> bool {
     identifier == BUNDLE_ID
-        || (cfg!(debug_assertions)
+        || (cfg!(all(feature = "relay-dev", debug_assertions))
             && identifier
                 .strip_prefix(BUNDLE_ID)
                 .and_then(|rest| rest.strip_prefix('.'))
                 .is_some_and(|suffix| !suffix.is_empty()))
 }
+
 const SPEECH_SETUP_REQUIRED: &str = "Set up a Speech preset before hosting";
 const MODEL_RELOAD_DEBOUNCE: Duration = Duration::from_millis(1500);
 const CHUNK_JOB_LIMIT: usize = 2;
 // Android sends a small keepalive each minute. Allow for delayed ticks during
 // screen-off grace or Doze before severing an otherwise admitted Cloud session.
-#[cfg(feature = "relay-dev")]
 const CLOUD_SESSION_IDLE_TIMEOUT: Duration = Duration::from_secs(12 * 60);
 const SPEECH_HTTP_TIMEOUT: Duration = Duration::from_secs(90);
 const SPEECH_JOB_TIMEOUT: Duration = Duration::from_secs(100);
@@ -88,7 +84,6 @@ struct Settings {
     allowed_client: Option<EndpointId>,
     allowed_clients: HashSet<EndpointId>,
     device_metadata: HashMap<EndpointId, DeviceMetadata>,
-    #[cfg(debug_assertions)]
     account: Option<account::Registration>,
     speech_preset_id: Option<String>,
 }
@@ -182,15 +177,10 @@ struct Runtime {
     short_listener: Option<(Code, Listener)>,
     readable: bool,
     host: Option<Host>,
-    #[cfg(debug_assertions)]
     cloud: Option<account::CloudHost>,
-    #[cfg(debug_assertions)]
     last_path: tokio::sync::watch::Sender<Option<account::PresencePath>>,
-    #[cfg(debug_assertions)]
     cloud_warning: Option<String>,
-    #[cfg(debug_assertions)]
     account_save_pending: bool,
-    #[cfg(debug_assertions)]
     account_sync: account::AccountSync,
     error: Option<String>,
 }
@@ -326,7 +316,6 @@ impl Runtime {
     async fn stop(&mut self, cause: &str) -> Result<()> {
         self.stop_offer().await;
         self.model_config = None;
-        #[cfg(debug_assertions)]
         let cloud_result = match self.cloud.take() {
             Some(cloud) => cloud.shutdown(cause).await,
             None => Ok(()),
@@ -343,7 +332,6 @@ impl Runtime {
             }
             None => Ok(()),
         };
-        #[cfg(debug_assertions)]
         cloud_result?;
         lan_result
     }
@@ -380,10 +368,8 @@ impl Runtime {
             self.models.clone(),
             checks.clone(),
             self.pairing.clone(),
-            #[cfg(debug_assertions)]
             self.last_path.clone(),
             None,
-            #[cfg(debug_assertions)]
             None,
         )
         .await;
@@ -404,9 +390,7 @@ pub struct RelayHost {
     data_dir: PathBuf,
     settings_file: PathBuf,
     pub(crate) config_transition: Mutex<()>,
-    #[cfg(debug_assertions)]
     account_lock: Mutex<()>,
-    #[cfg(debug_assertions)]
     account_admissions: Arc<std::sync::Mutex<account::AuthorizationCache>>,
     runtime: Mutex<Runtime>,
 }
@@ -418,7 +402,6 @@ impl RelayHost {
         let readable = loaded.is_ok();
         let settings = loaded.unwrap_or_default();
         let admitted = Arc::new(RwLock::new(settings.allowed_clients.clone()));
-        #[cfg(debug_assertions)]
         let signed_out = settings
             .account
             .as_ref()
@@ -427,9 +410,7 @@ impl RelayHost {
             data_dir,
             settings_file,
             config_transition: Mutex::new(()),
-            #[cfg(debug_assertions)]
             account_lock: Mutex::new(()),
-            #[cfg(debug_assertions)]
             account_admissions: Arc::new(std::sync::Mutex::default()),
             runtime: Mutex::new(Runtime {
                 settings,
@@ -442,15 +423,10 @@ impl RelayHost {
                 short_listener: None,
                 readable,
                 host: None,
-                #[cfg(debug_assertions)]
                 cloud: None,
-                #[cfg(debug_assertions)]
                 last_path: tokio::sync::watch::channel(None).0,
-                #[cfg(debug_assertions)]
                 cloud_warning: signed_out.then(|| "Sign in again".to_owned()),
-                #[cfg(debug_assertions)]
                 account_save_pending: false,
-                #[cfg(debug_assertions)]
                 account_sync: account::AccountSync::default(),
                 error: (!readable).then(|| "Could not read the saved Relay settings".to_string()),
             }),
@@ -559,7 +535,7 @@ impl RelayHost {
 }
 
 pub async fn init(app: &tauri::AppHandle, data_dir: PathBuf, config: &AppConfig) {
-    #[cfg(all(feature = "relay-dev-logs", debug_assertions))]
+    #[cfg(any(feature = "relay-dev-logs", feature = "cloud-staging"))]
     crate::relay_account_http::start_hourly_diagnostics();
     let relay = RelayHost::new(data_dir, Some(app.clone()));
     let manager = app.state::<ConfigManager>();
@@ -580,7 +556,6 @@ pub async fn init(app: &tauri::AppHandle, data_dir: PathBuf, config: &AppConfig)
     }
     app.manage(relay);
     watch_hosted_models(app.clone(), changes);
-    #[cfg(debug_assertions)]
     account::sync_at_start(app.clone());
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -623,7 +598,6 @@ fn watch_hosted_models(app: tauri::AppHandle, mut changes: tokio::sync::watch::R
                 manager.finish_host_models_transition(true);
             }
             let _ = app.emit("relay-pairing-changed", ());
-            #[cfg(debug_assertions)]
             {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
@@ -644,13 +618,11 @@ pub fn stop(app: &tauri::AppHandle) {
 
 pub async fn refresh_network(app: &tauri::AppHandle) {
     let relay = app.state::<RelayHost>();
-    #[cfg(debug_assertions)]
     let before = relay.runtime.lock().await.cloud.is_some();
     if update_tailnet(app, &relay, &app.state::<ConfigManager>(), None)
         .await
         .is_ok()
     {
-        #[cfg(debug_assertions)]
         if before && relay.runtime.lock().await.cloud.is_none() {
             let _ = account::refresh_role(app).await;
         }
@@ -730,7 +702,6 @@ pub async fn refresh_relay_network(
     choice: Option<bool>,
 ) -> Result<Status, String> {
     let status = update_tailnet(&app, &relay, &config, choice).await?;
-    #[cfg(debug_assertions)]
     if status.enabled {
         tauri::async_runtime::spawn(async move {
             let _ = account::refresh_role(&app).await;
@@ -828,7 +799,6 @@ pub async fn set_relay_enabled(
     config.finish_host_models_transition(relay.is_hosting().await);
     let status = change?;
     let _ = app.emit("relay-pairing-changed", ());
-    #[cfg(debug_assertions)]
     {
         if status.running {
             app.state::<crate::relay_client::RelayClient>()
@@ -1171,6 +1141,10 @@ fn resolve_active_speech_preset(config: &AppConfig) -> Result<(SpeechPreset, Rel
     Ok((preset, backend))
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "LAN and Cloud listeners share the same host resources and pass separate transports"
+)]
 async fn bind_host(
     data_dir: &Path,
     settings: &Settings,
@@ -1181,9 +1155,9 @@ async fn bind_host(
     models: Arc<ModelBudget>,
     checks: Arc<Checks>,
     pairing: Arc<pairing::Pairing>,
-    #[cfg(debug_assertions)] last_path: tokio::sync::watch::Sender<Option<account::PresencePath>>,
+    last_path: tokio::sync::watch::Sender<Option<account::PresencePath>>,
     relay_node: Option<Node>,
-    #[cfg(debug_assertions)] account_access: Option<account::Client>,
+    account_access: Option<account::Client>,
 ) -> Result<Host> {
     let bind = settings
         .bind
@@ -1235,7 +1209,7 @@ async fn bind_host(
         Some(node) => node,
         None => Node::bind(secret, Transport::Lan { bind })
             .await
-            .map_err(|_| anyhow!("Unable to bind the Relay Dev LAN socket"))?,
+            .map_err(|_| anyhow!("Unable to bind the Relay LAN socket"))?,
     };
     let speech_backend = Arc::new(speech_backend);
     let stt_config = Arc::new(stt_config);
@@ -1252,7 +1226,6 @@ async fn bind_host(
     let address = node.addr();
     let relayed = address.relay_urls().next().is_some();
     let direct = address.ip_addrs().next().is_some();
-    #[cfg(debug_assertions)]
     let observed = if relayed && direct {
         // QUIC can switch paths on the same connection. The transport logs each selection.
         account::PresencePath::Unknown
@@ -1271,7 +1244,6 @@ async fn bind_host(
         (true, false) => "relay",
         _ => "direct",
     };
-    #[cfg(debug_assertions)]
     let refresh = account_access
         .clone()
         .map(|client| (client, admitted.clone()));
@@ -1279,9 +1251,7 @@ async fn bind_host(
         let translation_client = translation_client.clone();
         let models = Arc::clone(&models);
         let checks = Arc::clone(&checks);
-        #[cfg(debug_assertions)]
         let account_access = account_access.clone();
-        #[cfg(debug_assertions)]
         let last_path = last_path.clone();
         let tailnet = tailnet.clone();
         let admission = Arc::clone(&admission);
@@ -1311,7 +1281,6 @@ async fn bind_host(
                 },
             };
             let check_admission = || {
-                #[cfg(debug_assertions)]
                 if account_access
                     .as_ref()
                     .is_some_and(|access| !access.session_valid())
@@ -1349,11 +1318,9 @@ async fn bind_host(
                 return Ok(Vec::new());
             }
             let serve = async {
-                #[cfg(debug_assertions)]
                 last_path.send_replace(Some(observed));
                 let pcm = match request {
                     Request::Locators => {
-                        #[cfg(debug_assertions)]
                         if account_access
                             .as_ref()
                             .is_some_and(|access| !access.advertise_direct)
@@ -1534,6 +1501,11 @@ async fn bind_host(
                 check_admission()?;
                 let provider_started = std::time::Instant::now();
                 let probe = UploadProbe::default();
+                let backend = match speech_backend.as_ref() {
+                    RelaySpeechBackend::OpenaiCompatible(_) => "openai-compatible",
+                    RelaySpeechBackend::BuiltinLlamaAsr(_) => "llama-asr",
+                    RelaySpeechBackend::BuiltinWhisper(_) => "whisper",
+                };
                 let mut provider: Box<dyn SttProvider> = match speech_backend.as_ref() {
                     RelaySpeechBackend::OpenaiCompatible(cfg) => Box::new(
                         WhisperCompatProvider::with_client(cfg.clone(), client)
@@ -1548,20 +1520,17 @@ async fn bind_host(
                 };
                 provider.set_upload_probe(probe.clone());
                 if provider.connect(&stt_config).await.is_err() {
-                    tracing::warn!(backend = provider.name(), "Relay speech connect failed");
+                    tracing::warn!(backend, "Relay speech connect failed");
                     return Err(HandlerError);
                 }
                 if provider.send_audio(pcm).await.is_err() {
-                    tracing::warn!(
-                        backend = provider.name(),
-                        "Relay speech audio buffer failed"
-                    );
+                    tracing::warn!(backend, "Relay speech audio buffer failed");
                     return Err(HandlerError);
                 }
                 let answer = tokio::time::timeout(SPEECH_JOB_TIMEOUT, provider.disconnect()).await;
                 let marks = probe.snapshot();
                 tracing::info!(
-                    backend = provider.name(),
+                    backend,
                     provider_ms = provider_started.elapsed().as_millis(),
                     provider_upload_ms = marks
                         .started_at
@@ -1608,7 +1577,6 @@ async fn bind_host(
             Ok(result)
         }
     };
-    #[cfg(debug_assertions)]
     if let Some((client, clients)) = refresh {
         return Ok(node.serve_with_admission_refresh(
             admitted,
@@ -1639,20 +1607,16 @@ mod tests {
     use crate::{storage::SpeechPreset, stt::whisper_compat::WhisperCompatProvider};
 
     #[test]
-    fn relay_dev_bundle_ids_require_the_base_or_a_nonempty_suffix() {
-        assert!(is_relay_dev_bundle_id(BUNDLE_ID));
+    fn only_relay_dev_accepts_an_isolated_preview_identity() {
+        assert!(matches_bundle_id(BUNDLE_ID));
         assert_eq!(
-            is_relay_dev_bundle_id("dev.koelony.munia.relay-dev.ui-preview"),
-            cfg!(debug_assertions)
+            matches_bundle_id(&format!("{BUNDLE_ID}.ui-preview")),
+            cfg!(all(feature = "relay-dev", debug_assertions))
         );
-        assert!(!is_relay_dev_bundle_id("dev.koelony.munia"));
-        assert!(!is_relay_dev_bundle_id("dev.koelony.munia.relay-dev."));
-        assert!(!is_relay_dev_bundle_id(
-            "dev.koelony.munia.relay-development"
-        ));
+        assert!(!matches_bundle_id(&format!("{BUNDLE_ID}.")));
+        assert!(!matches_bundle_id(&format!("{BUNDLE_ID}other")));
     }
 
-    #[cfg(debug_assertions)]
     #[tokio::test]
     async fn reloading_an_enabled_host_serves_the_new_speech_endpoint() -> Result<()> {
         use wiremock::matchers::{body_partial_json, method, path};
@@ -1743,7 +1707,7 @@ mod tests {
                 username: "fixture".into(),
                 host: host_id,
                 name: "Fixture".into(),
-                relay_url: "https://relay.invalid".into(),
+                relay_url: "https://127.0.0.1:1".into(),
                 grants: HashMap::new(),
                 awaiting_validation: HashSet::new(),
                 last_path: account::PresencePath::Unknown,
@@ -1795,7 +1759,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(debug_assertions)]
     #[tokio::test]
     async fn real_model_results_update_capabilities_through_the_relay_handler() -> Result<()> {
         use crate::relay_health::Health;
@@ -1978,7 +1941,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(debug_assertions)]
     #[tokio::test]
     async fn network_retry_recovers_a_busy_socket_without_changing_host_preference() -> Result<()> {
         crate::credentials::isolate_preview_credentials();
@@ -2334,7 +2296,6 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires MUNIA_TEST_LAN_IP pointing to this Mac’s private Wi-Fi interface"]
     async fn lan_lifecycle_admission_and_local_speech_chunks() {
-        #[cfg(debug_assertions)]
         crate::credentials::isolate_preview_credentials();
         let ip: Ipv4Addr = std::env::var("MUNIA_TEST_LAN_IP").unwrap().parse().unwrap();
         let reserved = UdpSocket::bind((ip, 0)).unwrap();

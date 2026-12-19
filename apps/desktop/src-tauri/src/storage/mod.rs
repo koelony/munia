@@ -635,7 +635,7 @@ const LEGACY_BUILTIN_PRESET_NAME: &str = "Built-in (this Mac)";
 /// `quick-speech-setup`).
 pub const BUILTIN_WHISPER_PRESET_ID: &str = "builtin-speech-this-mac";
 
-/// Id of the paired Relay Host speech preset used by Desktop Relay Client (`relay-dev`).
+/// Id of the paired Relay Host speech preset used by Desktop Relay Client (`cloud-integration`).
 pub const RELAY_SPEECH_PRESET_ID: &str = "relay-speech-host";
 pub(crate) const CLOUD_SPEECH_HOST: &str = "koel-cloud";
 const DIRECT_SPEECH_PRESET_ID: &str = "relay-speech-direct";
@@ -657,7 +657,7 @@ pub enum SpeechProviderKind {
     /// `elevenlabs-speech`).
     #[serde(rename = "elevenlabs")]
     ElevenLabs,
-    /// Forward audio to a paired remote Munia host over KoelRelay (`relay-dev`).
+    /// Forward audio to a paired remote Munia host over KoelRelay (`cloud-integration`).
     Relay,
 }
 
@@ -762,7 +762,7 @@ impl SpeechPreset {
         self.kind == SpeechProviderKind::ElevenLabs
     }
 
-    /// A paired Relay Host speech preset (`relay-dev`).
+    /// A paired Relay Host speech preset (`cloud-integration`).
     /// `base_url` holds the relay URL and `model` holds the paired host's 64-hex Endpoint ID.
     pub fn relay(host_name: &str, relay_url: &str, host_endpoint_id: &str) -> Self {
         let name = host_name.trim();
@@ -794,10 +794,9 @@ impl SpeechPreset {
         self.kind == SpeechProviderKind::Relay
     }
 
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     pub(crate) fn is_cloud_host(&self) -> bool {
-        cfg!(all(feature = "cloud-integration", debug_assertions))
-            && self.is_relay()
+        self.is_relay()
             && self.id == CLOUD_SPEECH_HOST
             && self.base_url == CLOUD_SPEECH_HOST
             && self.model == CLOUD_SPEECH_HOST
@@ -1562,7 +1561,7 @@ impl AppConfig {
 
     /// AI is ready when the active AI preset passed a Test since it last changed.
     pub fn uses_relay_models(&self) -> bool {
-        cfg!(feature = "relay-dev") && self.active_speech_preset().is_relay()
+        cfg!(feature = "cloud-integration") && self.active_speech_preset().is_relay()
     }
 
     pub fn ai_ready(&self) -> bool {
@@ -1981,7 +1980,7 @@ impl AppConfig {
 
     pub(crate) fn normalize_values(&mut self) {
         self.normalize_presets();
-        #[cfg(not(feature = "relay-dev"))]
+        #[cfg(not(feature = "cloud-integration"))]
         if self.active_speech_preset().is_relay() {
             self.restore_speech_preset_after_relay();
         }
@@ -2803,10 +2802,10 @@ fn stored_presets_need_migration(value: &serde_json::Value) -> bool {
         .is_none_or(|version| version < u64::from(BUILTIN_PRESETS_VERSION))
 }
 
-#[cfg(feature = "relay-dev")]
+#[cfg(feature = "cloud-integration")]
 pub(crate) const HOST_MODELS_LOCKED: &str = "The host is changing. Try again in a moment.";
 
-#[cfg(feature = "relay-dev")]
+#[cfg(feature = "cloud-integration")]
 fn hosted_model_settings(config: &AppConfig) -> serde_json::Value {
     serde_json::json!({
         "speech": config.speech_presets,
@@ -2834,11 +2833,11 @@ pub struct ConfigManager<R: tauri::Runtime = tauri::Wry> {
     app_handle: tauri::AppHandle<R>,
     settings_path: PathBuf,
     cache: Mutex<Option<AppConfig>>,
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     host_models_locked: std::sync::atomic::AtomicBool,
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     host_enabled: std::sync::atomic::AtomicBool,
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     hosted_models_changed: tokio::sync::watch::Sender<()>,
 }
 
@@ -2848,11 +2847,11 @@ impl<R: tauri::Runtime> ConfigManager<R> {
             app_handle,
             settings_path: "settings.json".into(),
             cache: Mutex::new(None),
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             host_models_locked: std::sync::atomic::AtomicBool::new(false),
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             host_enabled: std::sync::atomic::AtomicBool::new(false),
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             hosted_models_changed: tokio::sync::watch::channel(()).0,
         }
     }
@@ -2904,14 +2903,14 @@ impl<R: tauri::Runtime> ConfigManager<R> {
             .unwrap_or(false)
     }
 
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     pub(crate) fn set_host_models_locked(&self, locked: bool) {
         let _cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         self.host_models_locked
             .store(locked, std::sync::atomic::Ordering::Relaxed);
     }
 
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     pub(crate) fn finish_host_models_transition(&self, enabled: bool) {
         let _cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         self.host_enabled
@@ -2920,12 +2919,12 @@ impl<R: tauri::Runtime> ConfigManager<R> {
             .store(false, std::sync::atomic::Ordering::Relaxed);
     }
 
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     pub(crate) fn subscribe_hosted_models(&self) -> tokio::sync::watch::Receiver<()> {
         self.hosted_models_changed.subscribe()
     }
 
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     pub(crate) fn notify_hosted_models_changed(&self) {
         self.hosted_models_changed.send_replace(());
     }
@@ -2936,9 +2935,9 @@ impl<R: tauri::Runtime> ConfigManager<R> {
         &self,
         edit: impl FnOnce() -> Result<T, String>,
     ) -> Result<T, String> {
-        #[cfg(feature = "relay-dev")]
+        #[cfg(feature = "cloud-integration")]
         let _cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
-        #[cfg(feature = "relay-dev")]
+        #[cfg(feature = "cloud-integration")]
         if self
             .host_models_locked
             .load(std::sync::atomic::Ordering::Relaxed)
@@ -2948,7 +2947,7 @@ impl<R: tauri::Runtime> ConfigManager<R> {
         edit()
     }
 
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     pub(crate) fn finish_host_speech_transition(&self, local_speech_id: &str) -> Result<AppConfig> {
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         let mut config = cache
@@ -2966,11 +2965,11 @@ impl<R: tauri::Runtime> ConfigManager<R> {
         config.normalize_values();
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
 
-        #[cfg(feature = "relay-dev")]
+        #[cfg(feature = "cloud-integration")]
         let models_changed = cache
             .as_ref()
             .is_none_or(|current| hosted_model_settings(current) != hosted_model_settings(&config));
-        #[cfg(feature = "relay-dev")]
+        #[cfg(feature = "cloud-integration")]
         {
             use std::sync::atomic::Ordering::Relaxed;
             if models_changed && self.host_models_locked.load(Relaxed) {
@@ -2983,7 +2982,7 @@ impl<R: tauri::Runtime> ConfigManager<R> {
 
         self.persist_config(&config)?;
         *cache = Some(config);
-        #[cfg(feature = "relay-dev")]
+        #[cfg(feature = "cloud-integration")]
         if models_changed {
             self.notify_hosted_models_changed();
         }
@@ -3036,7 +3035,7 @@ pub struct DictionaryStore {
     conn: Mutex<Connection>,
     #[cfg(feature = "cloud-integration")]
     pub(crate) active_cloud: Mutex<Option<dictionary_books::CloudBook>>,
-    #[cfg(all(feature = "cloud-integration", debug_assertions))]
+    #[cfg(feature = "cloud-integration")]
     snapshot_reader: Option<Mutex<Connection>>,
 }
 
@@ -3068,7 +3067,7 @@ impl DictionaryStore {
         drop_legacy_history(&conn)?;
         // A separate WAL reader sees the most recent *committed* dictionary while
         // a sync transaction is applying a download. In-memory fixtures share conn.
-        #[cfg(all(feature = "cloud-integration", debug_assertions))]
+        #[cfg(feature = "cloud-integration")]
         let snapshot_reader = conn
             .path()
             .filter(|path| !path.is_empty())
@@ -3080,7 +3079,7 @@ impl DictionaryStore {
         Ok(Self {
             #[cfg(feature = "cloud-integration")]
             active_cloud: Mutex::default(),
-            #[cfg(all(feature = "cloud-integration", debug_assertions))]
+            #[cfg(feature = "cloud-integration")]
             snapshot_reader,
             conn: Mutex::new(conn),
         })
@@ -3405,7 +3404,7 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     #[tokio::test]
     async fn host_transitions_block_edits_but_hosting_allows_local_model_changes() {
         use tauri::test::{mock_builder, mock_context, noop_assets};
@@ -3798,7 +3797,7 @@ mod tests {
 
             let loaded = AppConfig::from_stored_value(stored).unwrap();
 
-            let active = if cfg!(feature = "relay-dev") {
+            let active = if cfg!(feature = "cloud-integration") {
                 relay.id
             } else {
                 local

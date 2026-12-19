@@ -1,7 +1,7 @@
 # Koel Cloud setup and deployment
 
 Koel Cloud is optional. Default desktop builds run locally or use providers configured
-by the user. In a development build with Cloud integration enabled, devices can also
+by the user. In a build with Cloud integration enabled, devices can also
 pair directly without signing in.
 
 - **The account API** signs users in, registers devices, lists hosts and checks which devices can use
@@ -45,11 +45,19 @@ A dictionary that has never synced stays local.
 
 ## Environments
 
-Hosted dev is the only live Koel Cloud environment. Its account API and HTTPS relay answer
-`/healthz`. The dev relay restricts connections to an operator-managed list. Staging and production
-have health-only account Worker entry points, no attached account hostname and no deployed relay.
-Local development runs a separate account Worker and TLS relay with disposable state. Keep local
-tests separate from hosted dev accounts and device registrations.
+Choose the app for the environment. Each app has its own sign-in, data and permissions.
+Munia has no runtime switch to another environment. The hosted origins are fixed when the
+app is built. See [Desktop builds for testers and production](releasing.md#desktop-builds-for-testers-and-production).
+
+| Desktop app | Koel Cloud API | Relay | Account site |
+| --- | --- | --- | --- |
+| Munia with Cloud | `https://api.koelony.com` | `https://relay.koelony.com` | `https://app.koelony.com` |
+| Munia Staging | `https://api-staging.koelony.com` | `https://relay-staging.koelony.com` | `https://app-staging.koelony.com` |
+| Munia Dev Relay | `https://api-dev.koelony.com` | `https://relay-dev.koelony.com` | `https://app-dev.koelony.com` |
+
+Munia Staging is for the team only and is never published. A configured origin does not
+guarantee service availability. Check the target services before a test. Use disposable
+accounts and device registrations for local testing.
 
 ## Build settings
 
@@ -60,11 +68,15 @@ at runtime. The optional relay CA certificate is public trust material, not its 
 
 | App | Setting | Default | Example and where it is read |
 | --- | --- | --- | --- |
-| Desktop | Cloud integration | OFF in standard and production builds | Use `--debug --config src-tauri/tauri.relay-dev.conf.json`. The overlay enables Cargo's `cloud-integration` feature, selects Vite's `cloud-integration` mode, and uses an isolated bundle identity. |
-| Desktop | `relay-dev-logs` | OFF | The Relay Dev overlay enables file diagnostics for debug builds, including isolated field-test previews. |
-| Desktop | `VITE_KOEL_API_URL` | `https://api-dev.koelony.com` | `http://localhost:8787` for a local Worker. Vite compiles it into `cloudAccount.ts`; the frontend sends it to the native account command. |
-| Desktop | `VITE_KOEL_RELAY_URL` | `https://relay-dev.koelony.com` | `https://localhost:8443` for a local TLS relay. Vite reads it in `cloudAccount.ts`, and Rust reads it at compile time as the relay fallback in `relay_client.rs`. Export it for both builds. |
-| Desktop | `VITE_AGENT_TEST_LOGIN` | Unset | Set to `1` to expose the password test forms in `AccountPage.tsx`. Leave it unset for Google sign-in. |
+| Desktop | Cloud integration | Off | `cloud-integration` provides the shared native code. A release with Cloud requires exactly one of `cloud-staging` or `cloud-production`. |
+| Desktop | Staging | Off | `npm run build:staging-app` selects the staging Tauri overlay, Cargo's `cloud-staging` and Vite's `staging` mode. |
+| Desktop | Production | Cloud off | `npm run build:production-app` selects `cloud-production` in Cargo and Vite. `npm run build:app` uses Vite's standard `production` mode without Cloud. |
+| Desktop | Relay Dev | Off | `--debug --config src-tauri/tauri.relay-dev.conf.json` selects Cargo's `relay-dev` and `relay-dev-logs` and Vite's `cloud-integration` mode. |
+| Desktop | Field diagnostics | Off in Munia | Always on in Munia Staging. `relay-dev-logs` also enables the same diagnostics for isolated Relay Dev previews. |
+| Desktop | `VITE_KOEL_API_URL` | Environment API | Relay Dev accepts a local Worker at `http://localhost:8787`. Google sign-in requires the selected hosted API. |
+| Desktop | `VITE_KOEL_RELAY_URL` | Environment relay | Export `https://localhost:8443` for a local TLS relay in Relay Dev. Vite and Rust both read this setting at build time. |
+| Desktop | `VITE_KOEL_APP_URL` | Environment account site | HTTPS origin for Manage plan. |
+| Desktop | `VITE_AGENT_TEST_LOGIN` | Unset | Set to `1` only in Relay Dev for password test forms. Hosted release builds exclude password login. |
 | Android | `cloudIntegration` | OFF in standard debug and release builds | Use `:app:assembleDebug -PisolatedCloudApp=true -PdiagnosticsLog=true` to enable Cloud integration in an isolated development build. The Gradle property overrides the debug default. |
 | Android | `koelEnvironment` | Unset (dev origins in debug, Cloud left out of release) | `staging` or `production`. Required for Koel Cloud in a release build. Selects that environment's API and relay origins. See [Builds for Google Play testers and production](../apps/android/README.md#builds-for-google-play-testers-and-production). |
 | Android | `KOEL_GOOGLE_WEB_CLIENT_ID` | The dev web client, only without `koelEnvironment` | The Google web client of the target environment. Gradle writes `BuildConfig.GOOGLE_WEB_CLIENT_ID`. |
@@ -74,9 +86,13 @@ at runtime. The optional relay CA certificate is public trust material, not its 
 | Android | `isolatedCloudApp` | Absent; application ID `dev.munia.android` | `-PisolatedCloudApp=true` adds the debug suffix `.clouddev`. This also defaults Cloud integration to ON. This app has separate data and a separate Google client registration. |
 | Android | `agentTestLogin` | False | `-PagentTestLogin=true` exposes password test forms through `BuildConfig.AGENT_TEST_LOGIN` in the debug account screen. |
 
+Desktop reads [the shared origins](../apps/desktop/cloud-origins.json) when building the
+frontend and native app. Staging and production reject conflicting overrides. All hosted
+origins require HTTPS. Only Relay Dev accepts local test settings.
+
 An Android `-P` setting takes precedence over the corresponding environment variable for the three
 `KOEL_*` settings. The settings are read in Android's `apps/android/app/build.gradle.kts`. Rebuild
-to change an origin or an Android CA. Desktop can read a private test relay's public CA at runtime
+to change an origin or an Android CA. Only Munia Dev Relay can load a test relay's public CA at runtime
 from `relay-ca.der` in the Relay Dev app data directory.
 
 ## Build against hosted dev
@@ -95,22 +111,22 @@ from `relay-ca.der` in the Relay Dev app data directory.
 
 ## Desktop diagnostics for dev and field tests
 
-Select the Relay Dev Tauri configuration and build with `--debug` for development and field
-tests. The overlay enables Cargo's `cloud-integration` feature, which uses the existing
-`relay-dev` implementation, and Vite's `MUNIA_CLOUD_INTEGRATION` define. It also enables
-`relay-dev-logs`, including for bundles with a `…relay-dev.ui-preview` or
-`…relay-dev.ui-preview.*` identifier. Use the standard Tauri configuration for releases.
-With the standard configuration, Account, Relay, device pickers and Cloud onboarding are
-hidden. Native Relay startup, monitoring and IPC commands are compiled out.
+Use Munia Staging for team tests on the release profile. Use the debug Relay Dev
+configuration for dev services, local tests and isolated previews. Both record account,
+Speech and Polish timings, route changes, errors and host start and stop events. Keep
+dictated or translated text, transcripts, clipboard contents, account names, email
+addresses, tokens, device IDs and network addresses out of logs.
 
-Relay Dev writes Speech, Polish and account timings, the chosen route and path changes,
-and host start and stop events with their causes. Standard Relay Dev bundles use
-`~/Library/Logs/Munia Dev Relay/munia.log` on macOS and `%LOCALAPPDATA%\Munia Dev\Logs\munia.log`
-on Windows. For an isolated preview, look for the same filename one level deeper in the
-bundle-ID subdirectory. The Relay bundle identifier is `dev.koelony.munia.relay-dev`.
-For a field preview that needs the existing Relay Dev account and provider credentials, launch
+| App | macOS | Windows |
+| --- | --- | --- |
+| Munia Staging | `~/Library/Logs/Munia Staging/munia.log` | `%LOCALAPPDATA%\Munia Staging\Logs\munia.log` |
+| Munia Dev Relay | `~/Library/Logs/Munia Dev Relay/munia.log` | `%LOCALAPPDATA%\Munia Dev\Logs\munia.log` |
+| Munia (normal log only) | `~/Library/Logs/Munia/munia.log` | `%LOCALAPPDATA%\Munia\Logs\munia.log` |
+
+Only Relay Dev accepts isolated preview identifiers. For a preview, look for the same
+filename one level deeper in the bundle-ID subdirectory. For a field preview that needs the existing Relay Dev account and provider credentials, launch
 with `--reuse-relay-credentials`. UI previews use temporary credentials by default.
-Development logs keep at most 10 MiB across the current file and
+Staging and development logs keep at most 10 MiB across the current file and
 one rotated file. The app removes entries older than 24 hours on startup and checks again
 during writes and rotation.
 
@@ -170,14 +186,12 @@ build use the certificate that signs the installed app.
 | Relay | An operator rolls out the pinned relay image on the relay host and manages admission. | Check public TLS health, an allowed relayed request and rejection of a revoked or unlisted device. Restore the last working image and config if needed. |
 | Clients | Build against the intended public service origins and sign with the platform's release identity. | Smoke-test a signed artifact with a disposable account before publication. If a build is bad, follow the platform's signed-release recovery process and avoid reusing a published version. |
 
-## What still blocks a public release with Koel Cloud
+## Before a public release with Koel Cloud
 
-- A production account API with its own domain, database, OAuth setup and supported rollout is
-  still needed. A health-only Worker does not provide sign-in or device APIs.
-- A production relay with TLS, monitoring and account-driven admission is still needed. Hosted
-  dev uses a manual list, even for devices registered with the account API.
-- The current client configurations enable Koel Cloud for debug builds. Releasing clients with
-  the integration requires production build settings and service origins.
+- Verify the production API, database, Google OAuth client and relay admission. A health
+  check alone does not verify sign-in, device access or the relay path.
+- Confirm the release workflow selects the production configuration with field diagnostics
+  off. Run the [release checks](releasing.md#run-the-release-check-before-tagging).
 - Android has no configured release signing key in these workflows. The maintainer needs to
   provision the signing identity, register its certificate for Google sign-in and verify an
   upgrade with the signed release APK.
@@ -239,7 +253,7 @@ and revocations. Removing a device on the host refreshes the allowlist and
 closes its connection. A change from elsewhere is picked up at the next
 explicit host refresh or account check.
 
-Build desktop with the Relay Dev configuration to record each account API call
+Use Munia Staging or the Relay Dev configuration to record each account API call
 in its diagnostic log. An hourly summary groups completed calls by endpoint
 and HTTP status. Status 0 means no HTTP response. The log also shows
 `session-expired`, `polling-stopped` and `polling-resumed` when sign-in state

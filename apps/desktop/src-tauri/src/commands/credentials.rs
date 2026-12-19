@@ -63,7 +63,7 @@ pub async fn set_credential(
     let changed = key_changed(previous.as_deref(), &value);
     state.with_models_editable(|| save_secret(&vault, &namespace, &provider, &value))?;
     if changed {
-        #[cfg(feature = "relay-dev")]
+        #[cfg(feature = "cloud-integration")]
         state.notify_hosted_models_changed();
         if let Some(kind) = crate::storage::ServiceKind::from_credential_namespace(&namespace) {
             crate::commands::config::clear_preset_verification(
@@ -114,7 +114,7 @@ pub async fn clear_credential(
     state.with_models_editable(|| {
         clear_credential_from_vault(namespace.clone(), provider.clone(), &SystemCredentialVault)
     })?;
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     state.notify_hosted_models_changed();
     if let Some(kind) = crate::storage::ServiceKind::from_credential_namespace(&namespace) {
         crate::commands::config::clear_preset_verification(

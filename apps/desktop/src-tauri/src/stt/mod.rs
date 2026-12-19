@@ -9,7 +9,7 @@ pub mod llama_asr;
 pub mod models;
 pub mod mvad;
 pub mod qwen_cloud;
-#[cfg(feature = "relay-dev")]
+#[cfg(feature = "cloud-integration")]
 pub mod relay;
 pub mod silence;
 pub mod transcript;
@@ -60,7 +60,7 @@ impl Default for SttConfig {
     }
 }
 
-#[cfg(feature = "relay-dev")]
+#[cfg(feature = "cloud-integration")]
 impl SttConfig {
     pub(crate) fn voice_activity(&self, pcm: &[u8]) -> silence::VoiceActivity {
         silence::VoiceActivity::measure_with_profile(pcm, self.sample_rate, self.speech_profile)
@@ -151,15 +151,15 @@ pub fn provider_for_preset(
         )));
     }
     if preset.is_relay() {
-        #[cfg(feature = "relay-dev")]
+        #[cfg(feature = "cloud-integration")]
         {
             return Ok(Box::new(relay::RelaySttProvider::new(
                 config::build_relay_config(preset)?,
             )));
         }
-        #[cfg(not(feature = "relay-dev"))]
+        #[cfg(not(feature = "cloud-integration"))]
         {
-            return Err("Relay speech presets require a Relay Dev build".to_string());
+            return Err("Relay speech presets require a Cloud build".to_string());
         }
     }
     Ok(create_provider(
@@ -266,13 +266,13 @@ mod tests {
         assert!(provider_for_preset(&no_file, None).is_err());
     }
 
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     #[test]
     fn relay_presets_get_the_relay_provider() {
         let host = koel_connect::SecretKey::generate().public().to_string();
         let preset = crate::storage::SpeechPreset::relay(
             "Workstation",
-            "https://relay-dev.koelony.com",
+            crate::relay_client::DEFAULT_RELAY_URL,
             &host,
         );
         let provider = provider_for_preset(&preset, None).unwrap();
@@ -281,7 +281,7 @@ mod tests {
 
         let invalid = crate::storage::SpeechPreset::relay(
             "Bad Host",
-            "https://relay-dev.koelony.com",
+            crate::relay_client::DEFAULT_RELAY_URL,
             "not-a-valid-endpoint",
         );
         assert!(provider_for_preset(&invalid, None).is_err());

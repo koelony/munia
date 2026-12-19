@@ -224,8 +224,10 @@ pub fn pcm_le_to_int16_scale_16k(pcm: &[u8], sample_rate: u32) -> Vec<f64> {
         return Vec::new();
     }
     let raw: Vec<f64> = pcm
-        .chunks_exact(2)
-        .map(|b| f64::from(i16::from_le_bytes([b[0], b[1]])))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| f64::from(i16::from_le_bytes(*b)))
         .collect();
     if sample_rate == MVAD_SAMPLE_RATE || sample_rate == 0 {
         return raw;

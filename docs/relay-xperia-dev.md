@@ -16,7 +16,7 @@ listener starts. Restart the listener after changing them.
 
 ## Build and open
 
-The desktop manifest pins public KoelRelay v0.1.0 at `e8b6ee5fc3c4b8784c1200b83558525378f67fb0`.
+The desktop manifest pins public KoelRelay v0.1.0.
 See [the local override](koel-cloud.md#work-on-munia-and-koelrelay-together)
 when working on both projects. The Speech protocol remains compatible with the original
 Android POC.
@@ -35,7 +35,7 @@ cd ../..
 The Relay Dev configuration enables Cloud integration and file diagnostics.
 Isolated UI previews write to a bundle-ID subdirectory.
 See [desktop log paths](koel-cloud.md#desktop-diagnostics-for-dev-and-field-tests).
-Use the default Tauri configuration for releases.
+For release profiles, see [desktop builds](releasing.md#desktop-builds-for-testers-and-production).
 
 The config copy reads the installed stable bundle's settings file and accepts the
 active PC Speech preset. The script copies app preferences and onboarding state into

@@ -1066,7 +1066,7 @@ async fn send_ask_chat(
     api_key: &str,
     body: &serde_json::Value,
 ) -> Result<String, String> {
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     if config.uses_relay_models() {
         let messages = body["messages"]
             .as_array()
@@ -1243,7 +1243,7 @@ async fn answer_from_web(
         crate::web_search::SearchFocus::General
     };
     let outcome = async {
-        #[cfg(feature = "relay-dev")]
+        #[cfg(feature = "cloud-integration")]
         if config.uses_relay_models() {
             return crate::relay_client::search_for_preset(
                 config.active_speech_preset(),

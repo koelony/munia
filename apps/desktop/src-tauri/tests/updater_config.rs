@@ -55,3 +55,17 @@ fn desktop_identities_and_windows_bundle_metadata_use_the_munia_brand() {
         }
     }
 }
+
+#[test]
+fn staging_removes_the_production_feed_and_cannot_produce_update_packages() {
+    let staging: Value = serde_json::from_str(include_str!("../tauri.staging.conf.json")).unwrap();
+    let production: Value =
+        serde_json::from_str(include_str!("../tauri.production.conf.json")).unwrap();
+
+    // Tauri merges the overlay with the base config. Null removes a field.
+    assert_eq!(staging["plugins"].get("updater"), Some(&Value::Null));
+    assert_eq!(staging["bundle"]["createUpdaterArtifacts"], false);
+    assert!(production["plugins"].get("updater").is_none());
+    assert!(production.get("identifier").is_none());
+    assert!(production.get("productName").is_none());
+}

@@ -40,6 +40,12 @@ reach a release branch by `git cherry-pick -x`. Never merge `main` into a releas
 create a `staging` branch: staging is an environment. Follow [Releasing](docs/releasing.md) and the
 `prepare-release` (desktop) and `prepare-android-build` skills.
 
+Every candidate passes [the release gates](docs/releasing.md#from-staging-to-a-public-release):
+the team checks Munia Staging against staging, then the same commit is built once as Munia, and
+that one build goes through the internal test, the closed test and publishing. Testers use Munia
+on production, never Munia Staging. A production build has no environment switch, hidden menu,
+test login or diagnostics log. Switch environments by opening the other app.
+
 ## Research
 
 Evaluations of runtimes, engines, models and libraries, with their decisions, are in
@@ -95,11 +101,17 @@ MIT. Keep the required copyright and permission notices in `LICENSE` and
 
 - For Koel Cloud build settings, service environments and local tests, read [Koel Cloud setup
   and deployment](docs/koel-cloud.md).
-- Use `--debug --config src-tauri/tauri.relay-dev.conf.json` for desktop Koel Cloud dev and
-  field-test builds. Use the default configuration for releases.
+- From `apps/desktop/`, use `--debug --config src-tauri/tauri.relay-dev.conf.json` for Cloud
+  development and isolated previews. Use `npm run build:staging-app` for team tests on staging.
+  Both include file diagnostics. Never publish Munia Staging. Production uses
+  `npm run build:production-app` with Cloud or `npm run build:app` without it. Switch
+  environments by opening the other app. See [desktop builds](docs/releasing.md#desktop-builds-for-testers-and-production).
 - Include `-PdiagnosticsLog=true` in Android dev and field-test builds. Leave it out of
   release builds. See [Android development builds](apps/android/README.md#koel-cloud-development-builds).
 - Run the [offline gate](CONTRIBUTING.md#the-offline-gate) from the repository root.
+  For desktop Cloud changes, repeat `cargo test --lib` in `apps/desktop/src-tauri/` with
+  `--features cloud-integration`, `--features relay-dev,relay-dev-logs`,
+  `--features cloud-staging` and `--features cloud-production`.
 - End-to-end against real servers: `bash apps/desktop/scripts/e2e.sh` (whisper.cpp + an OpenAI-compatible
   chat server; set `MUNIA_E2E_AI_URL` etc., see `apps/desktop/src-tauri/tests/e2e_services.rs`). Speech
   audio is synthesised with macOS `say`. Built-in AI: `npm --prefix apps/desktop run build:llama-server`, then
@@ -109,9 +121,10 @@ MIT. Keep the required copyright and permission notices in `LICENSE` and
   `evals/` through the app's code and compare with `evals/baselines/`. Before adding cases or
   changing the polish prompt, follow `evals/AGENTS.md` (never tune on holdout, never copy case
   text into the prompt).
-- The app logs to `~/Library/Logs/Munia/munia.log` (timings, sizes, errors; never dictated
-  text). Each speech request logs endpoint, status and duration; `[Pipeline Timing]` lines give
-  the per-step breakdown. Ask the user for this file when debugging a report.
+- On macOS, look for `munia.log` under `~/Library/Logs/Munia/`, `~/Library/Logs/Munia Staging/`
+  or `~/Library/Logs/Munia Dev Relay/`. Log only timings, states and errors. Never log dictated
+  or translated text, transcripts, clipboard contents, account names, emails, tokens, device IDs
+  or network addresses.
 - Drive a dictation without the keyboard: `/Applications/Munia.app/Contents/MacOS/munia
   toggle` starts, a second call stops. The result is pasted into the frontmost app, so open an
   empty TextEdit document first. Until onboarding is finished the command does nothing

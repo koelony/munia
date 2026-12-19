@@ -271,9 +271,9 @@ async fn run_setup(
 
     // Point the preset at the model, start the server and test it; select the preset only
     // when the test passes.
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     let hosting = app.try_state::<crate::relay_host::RelayHost>();
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     let _transition = match hosting.as_ref() {
         Some(relay) => Some(relay.config_transition.lock().await),
         None => None,

@@ -1,11 +1,12 @@
 import { configDefaults, defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
+import { cloudBuild } from './cloud-build'
 
 export default defineConfig(({ mode }) => ({
   plugins: [react()],
   test: {
     environment: 'jsdom',
-    env: { MUNIA_CLOUD_INTEGRATION: String(mode === 'cloud-integration') },
+    env: cloudBuild(mode, {}),
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}'],

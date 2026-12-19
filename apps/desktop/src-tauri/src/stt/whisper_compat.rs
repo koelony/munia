@@ -16,7 +16,7 @@ use super::{SttConfig, SttProvider, TranscriptEvent};
 /// Configuration for a Whisper-compatible HTTP file-upload STT provider.
 #[derive(Clone, Debug)]
 pub struct WhisperCompatConfig {
-    /// Shown in logs; the speech preset name.
+    /// The user-defined speech preset name. Keep it out of logs.
     pub provider_name: String,
     /// Full `.../audio/transcriptions` URL.
     pub endpoint: String,
@@ -186,14 +186,14 @@ impl WhisperCompatProvider {
         }
     }
 
-    #[cfg(any(test, feature = "relay-dev"))]
+    #[cfg(any(test, feature = "cloud-integration"))]
     fn with_request_timeout(mut self, timeout: std::time::Duration) -> Self {
         self.request_timeout_override = Some(timeout);
         self
     }
 
     /// Relay bounds each job separately and cannot safely retry a timed-out upload.
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     pub(crate) fn with_relay_timeout(self, timeout: std::time::Duration) -> Self {
         let mut provider = self.with_request_timeout(timeout);
         provider.retry_timeouts = false;
@@ -264,10 +264,7 @@ impl SttProvider for WhisperCompatProvider {
     async fn connect(&mut self, config: &SttConfig) -> Result<(), AppError> {
         self.stt_config = Some(config.clone());
         self.audio_buffer.clear();
-        tracing::info!(
-            "{} provider ready (buffering mode)",
-            self.provider_config.provider_name
-        );
+        tracing::info!("Whisper-compatible provider ready (buffering mode)");
         Ok(())
     }
 
@@ -297,10 +294,7 @@ impl SttProvider for WhisperCompatProvider {
         };
 
         if self.audio_buffer.is_empty() {
-            tracing::info!(
-                "{}: no audio buffered, skipping",
-                self.provider_config.provider_name
-            );
+            tracing::info!("Whisper-compatible: no audio buffered, skipping");
             return Ok(None);
         }
 
@@ -332,8 +326,7 @@ impl SttProvider for WhisperCompatProvider {
         }
         self.audio_buffer.clear();
         tracing::info!(
-            "{}: sending {:.1}s of audio for transcription",
-            self.provider_config.provider_name,
+            "Whisper-compatible: sending {:.1}s of audio for transcription",
             audio_len_secs
         );
 
@@ -358,8 +351,7 @@ impl SttProvider for WhisperCompatProvider {
             if let Err(AppError::Api { status, .. }) = &result {
                 if matches!(status, 400 | 415 | 422) {
                     tracing::info!(
-                        "{}: the server refused verbose_json (HTTP {status}); using plain JSON",
-                        self.provider_config.provider_name
+                        "Speech server refused verbose_json (HTTP {status}), using plain JSON"
                     );
                     remember_verbose_json_refused(&self.provider_config.endpoint);
                     result = self
@@ -392,10 +384,7 @@ impl SttProvider for WhisperCompatProvider {
                 // The bundled GGUFs tag regular replies. An untagged reply can be a
                 // paraphrase of the prompt that the exact and prefix guards miss.
                 if !answer.qwen3_asr || first_is_echo {
-                    tracing::info!(
-                        "{}: retrying transcription without vocabulary",
-                        self.provider_config.provider_name
-                    );
+                    tracing::info!("Whisper-compatible: retrying transcription without vocabulary");
                     let mut retry_config = config.clone();
                     retry_config.vocabulary.clear();
                     // Share the initial upload's time budget and make only one recovery request.
@@ -426,10 +415,7 @@ impl SttProvider for WhisperCompatProvider {
         self.detected_language = answer.language.clone();
         self.answered_as_qwen3_asr = answer.qwen3_asr;
         if let Some(language) = &answer.language {
-            tracing::info!(
-                "{}: detected language {language}",
-                self.provider_config.provider_name
-            );
+            tracing::info!("Whisper-compatible: detected language {language}");
         }
         if answer.language_none {
             log_decision(
@@ -535,13 +521,11 @@ impl WhisperCompatProvider {
             let request_started = std::time::Instant::now();
             let resp_result = request.send().await;
             tracing::info!(
-                "{}: POST {} answered after {} ms ({})",
-                self.provider_config.provider_name,
-                self.provider_config.endpoint,
+                "Whisper-compatible: POST answered after {} ms ({})",
                 request_started.elapsed().as_millis(),
                 match &resp_result {
                     Ok(resp) => format!("HTTP {}", resp.status().as_u16()),
-                    Err(error) => format!("error: {error}"),
+                    Err(_) => "request failed".to_string(),
                 }
             );
 
@@ -556,7 +540,7 @@ impl WhisperCompatProvider {
                         let cap_hit = max_tokens.and_then(|cap| detect_output_cap_hit(&v, cap));
                         if let Some(hit) = cap_hit {
                             tracing::warn!(
-                                provider = %self.provider_config.provider_name,
+                                provider = "llama-server",
                                 dur_s = format_args!("{audio_len_secs:.2}"),
                                 max_tokens = hit.max_tokens,
                                 output_tokens = ?hit.output_tokens,
@@ -588,11 +572,7 @@ impl WhisperCompatProvider {
                             .and_then(super::normalize_detected_language)
                             .or_else(|| tagged.and_then(super::normalize_detected_language));
 
-                        tracing::info!(
-                            "{} transcription: {} chars",
-                            self.provider_config.provider_name,
-                            text.len()
-                        );
+                        tracing::info!("Whisper-compatible transcription: {} chars", text.len());
 
                         return Ok(Answer {
                             text: (!text.is_empty()).then_some(text),
@@ -602,19 +582,7 @@ impl WhisperCompatProvider {
                             language_none: false,
                         });
                     } else if !single_attempt && status.as_u16() >= 500 && attempt < 2 {
-                        let truncate_at = body
-                            .char_indices()
-                            .take_while(|&(i, _)| i < 200)
-                            .last()
-                            .map(|(i, c)| i + c.len_utf8())
-                            .unwrap_or(body.len());
-                        tracing::warn!(
-                            "{} server error {} (attempt {}/3): {}",
-                            self.provider_config.provider_name,
-                            status,
-                            attempt + 1,
-                            &body[..truncate_at]
-                        );
+                        tracing::warn!("Speech server HTTP {status} (attempt {}/3)", attempt + 1);
                         attempt += 1;
                         tokio::time::sleep(self.retry_delay(attempt)).await;
                         continue;
@@ -630,19 +598,9 @@ impl WhisperCompatProvider {
                         // A refused verbose_json is expected once per server (the caller asks
                         // again with plain JSON), so it is not an error in the log.
                         if verbose && matches!(status.as_u16(), 400 | 415 | 422) {
-                            tracing::debug!(
-                                "{} HTTP {} for verbose_json: {}",
-                                self.provider_config.provider_name,
-                                status,
-                                sanitized
-                            );
+                            tracing::debug!("Speech server HTTP {status} for verbose_json");
                         } else {
-                            tracing::error!(
-                                "{} HTTP {}: {}",
-                                self.provider_config.provider_name,
-                                status,
-                                sanitized
-                            );
+                            tracing::error!("Speech server HTTP {status}");
                         }
                         return Err(AppError::Api {
                             status: status.as_u16(),
@@ -651,19 +609,14 @@ impl WhisperCompatProvider {
                     }
                 }
                 Err(e) if !single_attempt && e.is_timeout() && retry_timeouts && attempt < 2 => {
-                    tracing::warn!(
-                        "{} timeout (attempt {}/3)",
-                        self.provider_config.provider_name,
-                        attempt + 1
-                    );
+                    tracing::warn!("Whisper-compatible timeout (attempt {}/3)", attempt + 1);
                     attempt += 1;
                     tokio::time::sleep(self.retry_delay(attempt)).await;
                     continue;
                 }
                 Err(e) if e.is_timeout() => {
                     tracing::warn!(
-                        "{} timeout (attempt {}/3); not retrying",
-                        self.provider_config.provider_name,
+                        "Whisper-compatible timeout (attempt {}/3), stopping retries",
                         attempt + 1
                     );
                     return Err(e.into());
@@ -1977,13 +1930,16 @@ mod tests {
         let logs = buffer.text();
         let speech_check_lines: Vec<&str> = logs
             .lines()
-            .filter(|line| line.contains("test-whisper: speech check:"))
+            .filter(|line| line.contains("speech check:"))
             .collect();
         assert_eq!(speech_check_lines.len(), 1, "{logs}");
         assert!(
             speech_check_lines[0].contains("no speech (qwen3-asr language none)"),
             "{logs}"
         );
+        assert!(!logs.contains("test-whisper"), "{logs}");
+        assert!(!logs.contains("127.0.0.1"), "{logs}");
+        assert!(!logs.contains("我哋嘅生活"), "{logs}");
         assert!(!logs.contains("empty transcript"), "{logs}");
         assert!(!logs.contains("reported no speech"), "{logs}");
     }

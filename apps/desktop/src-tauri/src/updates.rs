@@ -10,8 +10,7 @@
 //! only checks when the user presses Check for updates, and Home offers Update. A check asks
 //! GitHub for that one file; nothing about the user or what they said is sent.
 //!
-//! The development build (`dev-build` feature) never updates itself: its update would be the
-//! release app, which is a different app.
+//! Development and staging builds cannot install updates for the production app.
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -22,21 +21,30 @@ use tauri::{Emitter, Manager};
 /// Sent to every window when the status changes (Home's bar, Settings → System).
 pub const UPDATE_STATUS_EVENT: &str = "update:status";
 /// The first automatic check waits this long after start, so it never slows the launch.
-#[cfg_attr(feature = "dev-build", allow(dead_code))]
+#[cfg_attr(
+    any(feature = "dev-build", feature = "cloud-staging"),
+    allow(dead_code)
+)]
 const FIRST_CHECK_DELAY: Duration = Duration::from_secs(20);
 /// Then it checks this often while Munia runs.
-#[cfg_attr(feature = "dev-build", allow(dead_code))]
+#[cfg_attr(
+    any(feature = "dev-build", feature = "cloud-staging"),
+    allow(dead_code)
+)]
 const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 /// A download that takes longer than this (the Mac slept, the network went away) is given up,
 /// so the next check can run; otherwise the status would stay Downloading until a restart.
-#[cfg_attr(feature = "dev-build", allow(dead_code))]
+#[cfg_attr(
+    any(feature = "dev-build", feature = "cloud-staging"),
+    allow(dead_code)
+)]
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 /// A macOS app bundle or a Windows installation created by our NSIS installer. A debug
 /// build or `tauri dev` runs `target/debug/munia`, and the updater would replace that
 /// folder with the release app.
 pub fn self_updatable() -> bool {
-    if cfg!(feature = "dev-build") || cfg!(debug_assertions) {
+    if cfg!(any(feature = "dev-build", feature = "cloud-staging")) || cfg!(debug_assertions) {
         return false;
     }
     #[cfg(target_os = "macos")]
@@ -60,7 +68,10 @@ pub fn self_updatable() -> bool {
 /// Whether the app bundle can be replaced without an administrator password: its folder
 /// (`/Applications`, say) lets this user write. Otherwise the plugin would ask for the
 /// password in a dialog with no context, so an automatic check only offers the update.
-#[cfg_attr(feature = "dev-build", allow(dead_code))]
+#[cfg_attr(
+    any(feature = "dev-build", feature = "cloud-staging"),
+    allow(dead_code)
+)]
 fn bundle_replaceable() -> bool {
     let Ok(exe) = std::env::current_exe() else {
         return false;
@@ -120,7 +131,10 @@ pub enum UpdateStatus {
 pub struct UpdateState {
     status: Mutex<Option<UpdateStatus>>,
     /// A check or an install is running; a second one waits for nothing and returns.
-    #[cfg_attr(feature = "dev-build", allow(dead_code))]
+    #[cfg_attr(
+        any(feature = "dev-build", feature = "cloud-staging"),
+        allow(dead_code)
+    )]
     busy: tokio::sync::Mutex<()>,
 }
 
@@ -136,14 +150,20 @@ impl UpdateState {
             .unwrap_or(UpdateStatus::Idle)
     }
 
-    #[cfg_attr(feature = "dev-build", allow(dead_code))]
+    #[cfg_attr(
+        any(feature = "dev-build", feature = "cloud-staging"),
+        allow(dead_code)
+    )]
     fn set(&self, app: &tauri::AppHandle, status: UpdateStatus) {
         *self.status.lock().unwrap_or_else(|e| e.into_inner()) = Some(status.clone());
         let _ = app.emit(UPDATE_STATUS_EVENT, status);
     }
 }
 
-#[cfg_attr(feature = "dev-build", allow(dead_code))]
+#[cfg_attr(
+    any(feature = "dev-build", feature = "cloud-staging"),
+    allow(dead_code)
+)]
 fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -159,7 +179,7 @@ pub fn has_update_in_hand(status: &UpdateStatus) -> bool {
     )
 }
 
-#[cfg(not(feature = "dev-build"))]
+#[cfg(not(any(feature = "dev-build", feature = "cloud-staging")))]
 mod imp {
     use super::*;
     use tauri_plugin_updater::UpdaterExt;
@@ -301,12 +321,12 @@ mod imp {
 /// updates off stops them without a restart.
 pub fn start(app: &tauri::AppHandle) {
     app.manage(UpdateState::default());
-    if !self_updatable() {
+    let enabled = self_updatable();
+    if !enabled {
         tracing::info!("Updates: off (not a release app bundle)");
-        return;
     }
-    #[cfg(not(feature = "dev-build"))]
-    {
+    #[cfg(not(any(feature = "dev-build", feature = "cloud-staging")))]
+    if enabled {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(FIRST_CHECK_DELAY).await;
@@ -336,12 +356,12 @@ pub async fn check_for_update(
     app: tauri::AppHandle,
     config: tauri::State<'_, crate::storage::ConfigManager>,
 ) -> Result<UpdateStatus, String> {
-    #[cfg(feature = "dev-build")]
+    #[cfg(any(feature = "dev-build", feature = "cloud-staging"))]
     {
         let _ = (app, config);
         Ok(UpdateStatus::Disabled)
     }
-    #[cfg(not(feature = "dev-build"))]
+    #[cfg(not(any(feature = "dev-build", feature = "cloud-staging")))]
     {
         if !self_updatable() {
             return Ok(UpdateStatus::Disabled);
@@ -354,12 +374,12 @@ pub async fn check_for_update(
 /// Home or Settings → Update: downloads and installs the newer version.
 #[tauri::command]
 pub async fn install_update(app: tauri::AppHandle) -> Result<UpdateStatus, String> {
-    #[cfg(feature = "dev-build")]
+    #[cfg(any(feature = "dev-build", feature = "cloud-staging"))]
     {
         let _ = app;
         Ok(UpdateStatus::Disabled)
     }
-    #[cfg(not(feature = "dev-build"))]
+    #[cfg(not(any(feature = "dev-build", feature = "cloud-staging")))]
     {
         if !self_updatable() {
             return Ok(UpdateStatus::Disabled);

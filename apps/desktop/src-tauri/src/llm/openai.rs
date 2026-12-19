@@ -38,7 +38,7 @@ impl OpenAiProvider {
         }
     }
 
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     pub(crate) fn for_relay_translation(clients: crate::http_client::Clients) -> Self {
         Self {
             clients,

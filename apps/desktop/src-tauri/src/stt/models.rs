@@ -358,7 +358,7 @@ pub fn pairs(installed: Vec<InstalledModel>) -> Vec<(String, String)> {
 pub fn delete_model(dir: &Path, model: &KnownModel) -> std::io::Result<()> {
     for path in [dir.join(model.file_name), part_path(dir, model)] {
         match std::fs::remove_file(&path) {
-            Ok(()) => tracing::info!("Deleted {}", path.display()),
+            Ok(()) => tracing::info!("Deleted earlier model file"),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }

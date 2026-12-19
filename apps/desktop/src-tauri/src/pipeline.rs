@@ -210,11 +210,11 @@ fn llm_polish_user_error(error: &crate::error::AppError) -> crate::error::UserEr
         return error.to_user_error();
     }
 
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     if let crate::error::AppError::HostedInference(_) = error {
         return error.to_user_error();
     }
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     if let crate::error::AppError::Config(message) = error {
         let code = match message.as_str() {
             crate::relay_client::HOST_BUSY => Some("relay_host_busy"),
@@ -497,7 +497,7 @@ fn polish_request(
 }
 
 /// A paired request may use the host's style, but never reads the host's dictionary.
-#[cfg(feature = "relay-dev")]
+#[cfg(feature = "cloud-integration")]
 pub(crate) fn relay_polish_request(
     config: &storage::AppConfig,
     store: &llm::language_library::store::LibraryStore,
@@ -533,7 +533,7 @@ pub(crate) fn relay_polish_request(
 }
 
 /// Translate an admitted phone's transcript with the desktop language profile and AI preset.
-#[cfg(feature = "relay-dev")]
+#[cfg(feature = "cloud-integration")]
 pub(crate) async fn relay_translate(
     config: &storage::AppConfig,
     store: &llm::language_library::store::LibraryStore,
@@ -786,8 +786,8 @@ async fn send_warm_up(
                 );
                 return warmed;
             }
-            Err(error) => {
-                tracing::warn!("Built-in AI warm-up for {language} failed: {error}");
+            Err(_) => {
+                tracing::warn!("Built-in AI warm-up for {language} failed");
                 return warmed;
             }
         }
@@ -1321,7 +1321,7 @@ impl SelectionPreview {
 }
 
 struct PolishTextInput<'a> {
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     cloud_take: Option<crate::relay_client::hosted::Take>,
     session_id: Option<u64>,
     raw_text: &'a str,
@@ -1939,8 +1939,8 @@ impl PipelineHandle {
         let stt_api_key = {
             match resolve_stt_config_secret(&config_data, &SystemCredentialVault) {
                 Ok(secret) => secret,
-                Err(error) => {
-                    tracing::warn!("Failed to read STT credential: {error}");
+                Err(_) => {
+                    tracing::warn!("Failed to read STT credential");
                     let _ = crate::capsule_state::publish_error(
                         &self.app_handle,
                         "Failed to read STT credential from the system vault.",
@@ -1964,13 +1964,8 @@ impl PipelineHandle {
         };
 
         let speech_preset = config_data.active_speech_preset();
-        tracing::debug!(
-            "Pipeline using speech preset: id={}, model={}, stt_key_len={}, stt_lang={}",
-            speech_preset.id,
-            speech_preset.model,
-            stt_api_key.len(),
-            speech_preset.language
-        );
+        // The model field can contain the paired device's endpoint ID.
+        tracing::debug!(provider = ?speech_preset.kind, "Pipeline speech provider");
 
         let mut provider =
             match stt::provider_for_preset(speech_preset, Some(self.shared_client.clone())) {
@@ -2079,7 +2074,7 @@ impl PipelineHandle {
                             .to_string()
                     }
                 };
-                tracing::error!("Recording startup failed: {}", message);
+                tracing::error!("Recording startup failed");
                 handle.stop();
                 let _ = crate::capsule_state::publish_error(&self.app_handle, message);
                 *self
@@ -2249,7 +2244,7 @@ impl PipelineHandle {
                         match chunk {
                             Some(data) => {
                                 if let Err(error) = provider.send_audio(&data).await {
-                                    tracing::error!("STT send audio error: {}", error);
+                                    tracing::error!("STT send audio error: {}", error.to_user_error().code);
                                     if let Some(user_error) = latch_stt_task_error_if_active(
                                         abort_flag_ref.as_ref(),
                                         active_session_id_ref.as_ref(),
@@ -2297,7 +2292,7 @@ impl PipelineHandle {
                                     }
                                     Some(Ok(None)) => {}
                                     Some(Err(e)) => {
-                                        tracing::error!("STT disconnect error: {}", e);
+                                        tracing::error!("STT disconnect error: {}", e.to_user_error().code);
                                         if should_finalize_stt_task(
                                             abort_flag_ref.as_ref(),
                                             active_session_id_ref.as_ref(),
@@ -2341,7 +2336,7 @@ impl PipelineHandle {
                                 }
                             }
                             Ok(Some(TranscriptEvent::Error { message })) => {
-                                tracing::error!("STT error: {}", message);
+                                tracing::error!("STT error");
                                 if should_finalize_stt_task(
                                     abort_flag_ref.as_ref(),
                                     active_session_id_ref.as_ref(),
@@ -2359,7 +2354,7 @@ impl PipelineHandle {
                                 break;
                             }
                             Err(e) => {
-                                tracing::error!("STT recv error: {}", e);
+                                tracing::error!("STT recv error: {}", e.to_user_error().code);
                                 if should_finalize_stt_task(
                                     abort_flag_ref.as_ref(),
                                     active_session_id_ref.as_ref(),
@@ -2664,7 +2659,7 @@ impl PipelineHandle {
         // ── Phase 2: LLM polish + output ───────────────────────────────
         let polish_outcome = self
             .polish_text(PolishTextInput {
-                #[cfg(feature = "relay-dev")]
+                #[cfg(feature = "cloud-integration")]
                 cloud_take: upload_probe.take_cloud_take(),
                 raw_text: &raw_text,
                 session_id: stt_control.as_ref().map(|c| c.id),
@@ -2760,9 +2755,8 @@ impl PipelineHandle {
         // text length, never the transcript or the polished text.
         if let Some(status) = polish_outcome.output_status.as_deref() {
             tracing::info!(
-                "Dictation output status: {} ({}); {} chars",
+                "Dictation output status: {}, {} chars",
                 status,
-                polish_outcome.output_error.as_deref().unwrap_or(""),
                 final_text.chars().count()
             );
         }
@@ -2854,7 +2848,7 @@ impl PipelineHandle {
     /// Returns (final_text, llm_elapsed_duration).
     async fn polish_text(&self, input: PolishTextInput<'_>) -> PolishTextOutcome {
         let PolishTextInput {
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             cloud_take,
             session_id,
             raw_text,
@@ -2927,9 +2921,9 @@ impl PipelineHandle {
         let remote_models = config.uses_relay_models();
 
         // Polish off: paste the raw transcript. (The AI preset API key is optional.)
-        #[cfg(feature = "relay-dev")]
+        #[cfg(feature = "cloud-integration")]
         let cloud_translation = translate_enabled && config.active_speech_preset().is_cloud_host();
-        #[cfg(not(feature = "relay-dev"))]
+        #[cfg(not(feature = "cloud-integration"))]
         let cloud_translation = false;
         if !config.polish_enabled && !cloud_translation {
             if plain_replacement {
@@ -3116,7 +3110,7 @@ impl PipelineHandle {
         }
 
         let polish_result = async {
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             if remote_models {
                 let job = crate::relay_client::polish_for_preset(
                     config.active_speech_preset(),
@@ -3138,8 +3132,8 @@ impl PipelineHandle {
             }
             let ai_preset = request_ai_preset(config, req.translate_enabled, &req.target_lang);
             let llm_api_key = resolve_llm_preset_secret(&ai_preset.id, &SystemCredentialVault)
-                .unwrap_or_else(|error| {
-                    tracing::warn!("Failed to read LLM credential: {error}");
+                .unwrap_or_else(|_| {
+                    tracing::warn!("Failed to read LLM credential");
                     String::new()
                 });
             let mut llm_config = llm::builtin::llm_config(ai_preset, llm_api_key).await?;
@@ -3534,7 +3528,9 @@ impl PipelineHandle {
                 let llm_error_code = llm_polish_user_error(&e).code;
                 if let Some(report) = streaming_report.as_ref() {
                     if report.has_inserted_text() {
-                        tracing::error!("LLM polish failed after partial streaming insert: {}", e);
+                        tracing::error!(
+                            "LLM polish failed after partial streaming insert: {llm_error_code}"
+                        );
                         let _ = crate::capsule_state::publish_error(
                             &self.app_handle,
                             llm_polish_user_error(&e),
@@ -3572,13 +3568,13 @@ impl PipelineHandle {
                     tracing::info!("Pipeline aborted after LLM error, skipping output");
                     return PolishTextOutcome::normal(String::new(), elapsed);
                 }
-                tracing::error!("LLM polish failed: {}", e);
+                tracing::error!("LLM polish failed: {llm_error_code}");
 
                 let _ = crate::capsule_state::publish_error(
                     &self.app_handle,
                     llm_polish_user_error(&e),
                 );
-                #[cfg(feature = "relay-dev")]
+                #[cfg(feature = "cloud-integration")]
                 if let crate::error::AppError::HostedInference(error) = &e {
                     if error.code == crate::relay_client::hosted::Code::Unauthenticated {
                         return PolishTextOutcome::normal(String::new(), elapsed)
@@ -3694,7 +3690,7 @@ impl PipelineHandle {
         let dictionary_words = dictionary_store.snapshot().unwrap_or_default();
         let outcome = self
             .polish_text(PolishTextInput {
-                #[cfg(feature = "relay-dev")]
+                #[cfg(feature = "cloud-integration")]
                 cloud_take: None,
                 raw_text: utterance,
                 session_id: None,
@@ -3762,7 +3758,7 @@ impl PipelineHandle {
         let dictionary_words = dictionary_store.snapshot().unwrap_or_default();
         let outcome = self
             .polish_text(PolishTextInput {
-                #[cfg(feature = "relay-dev")]
+                #[cfg(feature = "cloud-integration")]
                 cloud_take: None,
                 raw_text: text,
                 session_id: None,
@@ -4310,14 +4306,15 @@ impl PipelineHandle {
     }
 
     async fn pre_warm_endpoint(&self, endpoint: &str) {
-        tracing::debug!("Pre-warming HTTP connection to {}", endpoint);
-        if let Err(error) = crate::http_client::for_url(&self.shared_client, endpoint)
+        tracing::debug!("Pre-warming HTTP connection");
+        if crate::http_client::for_url(&self.shared_client, endpoint)
             .head(endpoint)
             .timeout(std::time::Duration::from_secs(5))
             .send()
             .await
+            .is_err()
         {
-            tracing::debug!("HTTP connection pre-warm did not complete: {error}");
+            tracing::debug!("HTTP connection pre-warm did not complete");
         }
     }
 
@@ -4329,6 +4326,9 @@ impl PipelineHandle {
             return;
         }
         let config = self.load_config().await;
+        if config.uses_relay_models() {
+            return;
+        }
 
         let stt_endpoint =
             stt::config::transcription_endpoint(&config.active_speech_preset().base_url).ok();
@@ -5002,7 +5002,7 @@ mod tests {
         assert_eq!(err.details.as_deref(), Some("quota exceeded"));
     }
 
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     #[test]
     fn llm_polish_user_error_explains_relay_host_busy_and_old_peers() {
         for (message, expected) in [

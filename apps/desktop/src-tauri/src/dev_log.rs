@@ -1,4 +1,4 @@
-//! Bound development logs throughout the process lifetime. Keep the normal log filename and one
+//! Bound staging and development logs throughout the process lifetime. Keep the normal log filename and one
 //! rotated file so existing Relay Dev collection commands can find them.
 
 use chrono::{DateTime, TimeDelta, Utc};
@@ -22,7 +22,7 @@ pub(crate) struct DevLog {
 }
 
 impl DevLog {
-    #[cfg(feature = "dev-build")]
+    #[cfg(any(feature = "dev-build", feature = "cloud-staging"))]
     pub(crate) fn open(path: &Path) -> io::Result<Self> {
         Self::open_at(path, Utc::now(), PART_LIMIT)
     }

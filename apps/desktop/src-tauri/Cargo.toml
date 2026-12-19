@@ -25,10 +25,12 @@ name = "relay_pair"
 required-features = ["relay-dev"]
 
 [features]
-cloud-integration = ["relay-dev"]
-relay-dev = ["koel-connect/dev-relay-ca", "dev-build", "relay-poc", "dep:tempfile", "dep:subtle"]
+cloud-integration = ["tokio/process", "dep:koel-connect", "dep:tempfile", "dep:subtle"]
+cloud-production = ["cloud-integration"]
+cloud-staging = ["cloud-integration"]
+relay-dev = ["cloud-integration", "koel-connect/dev-relay-ca", "dev-build", "relay-poc"]
 # Enable file logging for isolated field-test bundles in relay-dev debug builds.
-relay-dev-logs = []
+relay-dev-logs = ["relay-dev"]
 relay-poc = ["dep:clap", "dep:koel-connect", "tokio/process", "tokio/rt-multi-thread", "tokio/signal"]
 devtools = ["tauri/devtools"]
 # A development build that installs next to the release app (`npm run build:dev-app`): its own
@@ -36,6 +38,7 @@ devtools = ["tauri/devtools"]
 dev-build = []
 
 [build-dependencies]
+serde_json = "1"
 tauri-build = { version = "=2.6.3", features = [] }
 
 [dependencies]

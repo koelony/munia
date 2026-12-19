@@ -779,7 +779,7 @@ impl SearchServer {
             .spawn()
             .map_err(|e| format!("start SearXNG: {e}"))?;
         tracing::info!(
-            "Built-in search: SearXNG {} started on 127.0.0.1:{port} (pid {})",
+            "Built-in search: SearXNG {} started (pid {})",
             short_commit(&installed.commit),
             child.id()
         );
@@ -1279,9 +1279,9 @@ pub async fn install_builtin_search(
     app: tauri::AppHandle,
     client: tauri::State<'_, reqwest::Client>,
 ) -> Result<BuiltinSearchStatus, String> {
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     let hosting = app.try_state::<crate::relay_host::RelayHost>();
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     let _transition = match hosting.as_ref() {
         Some(relay) => Some(relay.config_transition.lock().await),
         None => None,
@@ -1308,9 +1308,9 @@ pub async fn update_builtin_search(
     app: tauri::AppHandle,
     client: tauri::State<'_, reqwest::Client>,
 ) -> Result<BuiltinSearchStatus, String> {
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     let hosting = app.try_state::<crate::relay_host::RelayHost>();
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     let _transition = match hosting.as_ref() {
         Some(relay) => Some(relay.config_transition.lock().await),
         None => None,
@@ -1327,9 +1327,9 @@ pub async fn update_builtin_search(
 
 #[tauri::command]
 pub async fn remove_builtin_search(app: tauri::AppHandle) -> Result<BuiltinSearchStatus, String> {
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     let hosting = app.try_state::<crate::relay_host::RelayHost>();
-    #[cfg(feature = "relay-dev")]
+    #[cfg(feature = "cloud-integration")]
     let _transition = match hosting.as_ref() {
         Some(relay) => Some(relay.config_transition.lock().await),
         None => None,

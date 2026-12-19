@@ -14,4 +14,6 @@ Read [Cut a release](../../../docs/releasing.md#cut-a-release). Use the requeste
 
 ## Maintainer handoff
 
+Follow [the release gates](../../../docs/releasing.md#from-staging-to-a-public-release). For a release with Koel Cloud, the team checks Munia Staging from the release branch commit before the tag. The draft release is the internal test. Testers get the same build, and the draft is published only after they have checked it.
+
 After approval and merge, ensure `release/desktop/X.Y` contains the reviewed changes. For a new line create it at the approved main commit. For a patch bring the fixes, version bump and What's New onto the existing line as described in the release guide. Run CI and check the release dry run on the release branch. When ready to release, the maintainer creates the annotated tag `vX.Y.Z` on that commit and pushes it, then reviews the assets, checksums and notes before publishing the draft.

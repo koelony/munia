@@ -1,3 +1,13 @@
+#[cfg(all(
+    feature = "cloud-integration",
+    not(debug_assertions),
+    not(any(feature = "cloud-staging", feature = "cloud-production"))
+))]
+compile_error!("Choose cloud-staging or cloud-production for a Cloud release.");
+
+#[cfg(all(feature = "relay-poc", not(debug_assertions)))]
+compile_error!("The Relay proof-of-concept tools require a debug build.");
+
 pub mod app_detector;
 pub mod ask_panel;
 pub mod audio;
@@ -8,7 +18,7 @@ pub mod copy_pill;
 mod copy_pill_hit_test;
 pub mod credentials;
 pub mod cursor_context;
-#[cfg(any(feature = "dev-build", test))]
+#[cfg(any(feature = "dev-build", feature = "cloud-staging", test))]
 mod dev_log;
 pub mod dictionary_io;
 pub mod error;
@@ -29,17 +39,17 @@ pub mod pipeline;
 pub mod platform;
 pub mod readiness;
 pub mod recording_deadline;
-#[cfg(feature = "relay-dev")]
+#[cfg(feature = "cloud-integration")]
 mod relay_account_http;
-#[cfg(feature = "relay-dev")]
+#[cfg(feature = "cloud-integration")]
 pub mod relay_client;
-#[cfg(feature = "relay-dev")]
+#[cfg(feature = "cloud-integration")]
 mod relay_health;
-#[cfg(feature = "relay-dev")]
+#[cfg(feature = "cloud-integration")]
 mod relay_host;
-#[cfg(feature = "relay-dev")]
+#[cfg(feature = "cloud-integration")]
 mod relay_models;
-#[cfg(feature = "relay-poc")]
+#[cfg(any(feature = "relay-poc", feature = "cloud-integration"))]
 pub mod relay_wav;
 pub mod search_server;
 pub mod selection;
@@ -913,7 +923,7 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(APP_NAME, "Munia Dev");
+        assert_eq!(APP_NAME, "Munia Dev Relay");
         let local_app_data = std::path::Path::new("/mock/AppData/Local");
         assert_eq!(
             windows_log_file_path(local_app_data),
@@ -935,6 +945,47 @@ mod tests {
         assert_eq!(relay_id, Some(relay_host::BUNDLE_ID));
         assert_ne!(relay_id, prod_config["identifier"].as_str());
         assert_ne!(relay_id, windows_config["identifier"].as_str());
+    }
+
+    #[cfg(not(feature = "relay-dev"))]
+    #[test]
+    fn desktop_identity_and_log_paths_match_the_selected_app() {
+        let (name, id) = if cfg!(feature = "cloud-staging") {
+            ("Munia Staging", "dev.koelony.munia.staging")
+        } else if cfg!(feature = "dev-build") {
+            ("Munia Dev", "dev.koelony.munia.dev")
+        } else {
+            ("Munia", "dev.koelony.munia")
+        };
+        assert_eq!(APP_NAME, name);
+        assert_eq!(env!("MUNIA_BUNDLE_ID"), id);
+        let home = std::path::Path::new("/mock");
+        assert_eq!(
+            macos_log_file_path(home),
+            home.join("Library/Logs").join(name).join("munia.log")
+        );
+        assert_eq!(
+            windows_log_file_path(home),
+            home.join(name).join("Logs/munia.log")
+        );
+    }
+
+    #[cfg(feature = "cloud-production")]
+    #[test]
+    fn production_keeps_the_normal_log_without_field_diagnostics() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("munia.log");
+        tracing::subscriber::with_default(logging_subscriber(Some(&path)), || {
+            tracing::info!(target: "munia_lib::pipeline", "Pipeline ready");
+            tracing::info!(target: "koel_relay", path = "relay", "KoelRelay session path");
+            tracing::info!(target: "munia_lib::relay_host", "Relay host started");
+            tracing::warn!(target: "iroh::endpoint", "private-peer-address");
+        });
+        let output = std::fs::read_to_string(path).unwrap();
+        assert!(output.contains("Pipeline ready"));
+        assert!(!output.contains("KoelRelay session path"));
+        assert!(!output.contains("Relay host started"));
+        assert!(!output.contains("private-peer-address"));
     }
 
     #[test]
@@ -973,16 +1024,18 @@ mod tests {
         }
     }
 
-    #[cfg(all(feature = "relay-dev", feature = "relay-dev-logs", debug_assertions))]
+    #[cfg(any(feature = "relay-dev-logs", feature = "cloud-staging"))]
     #[test]
-    fn relay_dev_file_logging_captures_timing_paths_and_host_transitions() {
+    fn field_logging_captures_timing_paths_and_host_transitions() {
         let directory = tempfile::tempdir().unwrap();
         let default = directory.path().join("munia.log");
-        let path =
-            bundle_log_file_path("dev.koelony.munia.relay-dev.ui-preview.field-test", || {
-                Some(default.clone())
-            })
-            .unwrap();
+        let identifier = if cfg!(feature = "cloud-staging") {
+            relay_host::BUNDLE_ID
+        } else {
+            "dev.koelony.munia.relay-dev.ui-preview.field-test"
+        };
+        let path = bundle_log_file_path(identifier, || Some(default.clone())).unwrap();
+        #[cfg(feature = "relay-dev")]
         assert_eq!(
             bundle_log_file_path("dev.koelony.munia.relay-dev.ui-preview.bad/../path", || {
                 Some(default.clone())
@@ -1001,12 +1054,12 @@ mod tests {
                 voiced_ms: 220,
             };
             stt::silence::log_decision(
-                "fixture",
+                "private-preset-name",
                 &activity,
                 Some(stt::silence::NoSpeechGuard::VoiceCheck),
             );
             assert!(stt::silence::accept_transcript(
-                "fixture",
+                "private-preset-name",
                 &activity,
                 Some("我哋嘅生活。".into())
             )
@@ -1030,7 +1083,8 @@ mod tests {
         }
         assert!(!output.contains("Unrelated event"));
         assert!(!output.contains("我哋嘅生活"));
-        assert!(!default.exists());
+        assert!(!output.contains("private-preset-name"));
+        assert_eq!(default.exists(), cfg!(feature = "cloud-staging"));
     }
 }
 
@@ -1441,25 +1495,22 @@ fn dispatch_cli_action(app: &tauri::AppHandle, action: CliAction) {
     }
 }
 
-/// The app's name in the menu bar tooltip: "Munia Dev" for the development build, so the two
-/// apps can be told apart when both are installed.
-#[cfg(not(feature = "dev-build"))]
-pub(crate) const APP_NAME: &str = "Munia";
-#[cfg(feature = "dev-build")]
-pub(crate) const APP_NAME: &str = "Munia Dev";
+/// Matches the Tauri product name, including for direct Cargo tests.
+pub(crate) const APP_NAME: &str = env!("MUNIA_APP_NAME");
 
-#[cfg(any(target_os = "windows", all(test, feature = "relay-dev")))]
+#[cfg(any(target_os = "windows", test))]
 fn windows_log_file_path(local_app_data: &std::path::Path) -> std::path::PathBuf {
-    local_app_data.join(APP_NAME).join("Logs").join("munia.log")
-}
-
-#[cfg(any(target_os = "macos", all(test, feature = "relay-dev")))]
-fn macos_log_file_path(home: &std::path::Path) -> std::path::PathBuf {
+    // Keep existing Windows Relay Dev collection scripts working.
     #[cfg(feature = "relay-dev")]
-    let folder = "Munia Dev Relay";
+    let folder = env!("MUNIA_DEV_NAME");
     #[cfg(not(feature = "relay-dev"))]
     let folder = APP_NAME;
-    home.join("Library/Logs").join(folder).join("munia.log")
+    local_app_data.join(folder).join("Logs").join("munia.log")
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn macos_log_file_path(home: &std::path::Path) -> std::path::PathBuf {
+    home.join("Library/Logs").join(APP_NAME).join("munia.log")
 }
 
 /// Where the log file lives: `~/Library/Logs/Munia/munia.log` on macOS and
@@ -1480,12 +1531,17 @@ fn log_file_path() -> Option<std::path::PathBuf> {
     }
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     {
-        Some(std::env::temp_dir().join("munia").join("munia.log"))
+        let folder = if cfg!(feature = "cloud-staging") {
+            APP_NAME
+        } else {
+            "munia"
+        };
+        Some(std::env::temp_dir().join(folder).join("munia.log"))
     }
 }
 
 /// Keep one previous log: rename the current file to `munia.log.1` once it passes 5 MB.
-#[cfg(not(feature = "dev-build"))]
+#[cfg(not(any(feature = "dev-build", feature = "cloud-staging")))]
 fn open_log_file(path: &std::path::Path) -> Option<std::fs::File> {
     const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
     std::fs::create_dir_all(path.parent()?).ok()?;
@@ -1507,11 +1563,11 @@ fn logging_subscriber(
 ) -> impl tracing::Subscriber + Send + Sync {
     use tracing_subscriber::layer::SubscriberExt;
 
-    #[cfg(feature = "relay-dev")]
+    #[cfg(any(feature = "relay-dev", feature = "cloud-staging"))]
     let filter = EnvFilter::new(
         "off,munia_lib::relay_host=info,munia_lib::relay_client=info,munia_lib::stt::relay=info,munia_lib::stt::silence=info,koel_relay=info",
     );
-    #[cfg(all(feature = "relay-dev", feature = "relay-dev-logs"))]
+    #[cfg(any(feature = "relay-dev-logs", feature = "cloud-staging"))]
     let filter = filter
         .add_directive("munia_lib::relay_account_http=info".parse().unwrap())
         .add_directive(
@@ -1519,13 +1575,23 @@ fn logging_subscriber(
                 .parse()
                 .unwrap(),
         );
-    #[cfg(not(feature = "relay-dev"))]
+    #[cfg(not(any(feature = "relay-dev", feature = "cloud-staging")))]
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
         EnvFilter::new("info,munia_lib=debug,hyper_util=warn,reqwest=warn,tao=warn,whisper_rs=warn")
     });
-    #[cfg(feature = "dev-build")]
+    // Transport internals can include socket addresses or peer IDs. Only the
+    // restricted field-test filter above records route and account timings.
+    #[cfg(feature = "cloud-production")]
+    let filter = filter
+        .add_directive("iroh=off".parse().unwrap())
+        .add_directive("netwatch=off".parse().unwrap())
+        .add_directive("noq=off".parse().unwrap())
+        .add_directive("koel_relay=off".parse().unwrap())
+        .add_directive("munia_lib::relay_host=warn".parse().unwrap())
+        .add_directive("munia_lib::relay_client=warn".parse().unwrap());
+    #[cfg(any(feature = "dev-build", feature = "cloud-staging"))]
     let log_writer = log_path.and_then(|path| dev_log::DevLog::open(path).ok());
-    #[cfg(not(feature = "dev-build"))]
+    #[cfg(not(any(feature = "dev-build", feature = "cloud-staging")))]
     let log_writer = log_path.and_then(open_log_file);
     let file_layer = log_writer.map(|file| {
         tracing_subscriber::fmt::layer()
@@ -1544,10 +1610,6 @@ fn init_logging(log_path: Option<std::path::PathBuf>) {
     use tracing_subscriber::util::SubscriberInitExt;
 
     logging_subscriber(log_path.as_deref()).init();
-
-    if let Some(path) = log_path {
-        tracing::info!("Logging to {}", path.display());
-    }
 }
 
 fn desktop_context() -> tauri::Context<tauri::Wry> {
@@ -1569,7 +1631,7 @@ fn desktop_context() -> tauri::Context<tauri::Wry> {
 
 #[cfg(all(feature = "relay-dev", debug_assertions))]
 fn is_isolated_relay_preview(identifier: &str) -> bool {
-    const PREVIEW: &str = concat!("dev.koelony.munia.relay-dev", ".ui-preview");
+    const PREVIEW: &str = concat!(env!("MUNIA_BUNDLE_ID"), ".ui-preview");
     identifier == PREVIEW
         || identifier
             .strip_prefix(PREVIEW)
@@ -1631,6 +1693,8 @@ pub fn run() {
 
     capsule_diagnostics::start();
     let builder = tauri::Builder::default();
+    #[cfg(not(any(feature = "dev-build", feature = "cloud-staging")))]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(target_os = "macos")]
     let builder =
         builder.on_web_content_process_terminate(capsule_diagnostics::webcontent_terminated);
@@ -1647,8 +1711,6 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         // Plan `preset-sharing`: the save and open dialogs of preset Export and Import (used from Rust only).
         .plugin(tauri_plugin_dialog::init())
-        // Plan `auto-update`: in-app updates from GitHub Releases.
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .on_page_load(|_window, _payload| {
             #[cfg(feature = "relay-dev")]
             if _window.label() == "main"
@@ -1667,9 +1729,9 @@ pub fn run() {
         }))
         .manage(capsule_state::CapsuleState::default())
         .setup(|app| {
-            #[cfg(feature = "relay-dev")]
-            if !relay_host::is_relay_dev_bundle_id(&app.config().identifier) {
-                return Err(anyhow::anyhow!("Relay Dev requires its own bundle ID").into());
+            #[cfg(feature = "cloud-integration")]
+            if !relay_host::matches_bundle_id(&app.config().identifier) {
+                return Err(anyhow::anyhow!("Cloud configuration does not match this app").into());
             }
             #[cfg(all(feature = "relay-dev", debug_assertions))]
             if is_isolated_relay_preview(&app.config().identifier)
@@ -1801,7 +1863,7 @@ pub fn run() {
                     app_handle.state::<storage::ConfigManager>().load(),
                 )
                 .unwrap_or_default();
-                #[cfg(feature = "relay-dev")]
+                #[cfg(feature = "cloud-integration")]
                 {
                     tauri::async_runtime::block_on(relay_host::init(
                         &app_handle,
@@ -1872,11 +1934,17 @@ pub fn run() {
             // correctly on light and dark menu bars. Other platforms keep the app icon.
             // The development build adds a dot (icons/dev/tray.svg), since a template image
             // has no colour to tell the two apps apart.
-            #[cfg(all(target_os = "macos", not(feature = "dev-build")))]
+            #[cfg(all(
+                target_os = "macos",
+                not(any(feature = "dev-build", feature = "cloud-staging"))
+            ))]
             let tray_builder = TrayIconBuilder::new()
                 .icon(tauri::include_image!("icons/tray-template.png"))
                 .icon_as_template(true);
-            #[cfg(all(target_os = "macos", feature = "dev-build"))]
+            #[cfg(all(
+                target_os = "macos",
+                any(feature = "dev-build", feature = "cloud-staging")
+            ))]
             let tray_builder = TrayIconBuilder::new()
                 .icon(tauri::include_image!("icons/dev/tray-template.png"))
                 .icon_as_template(true);
@@ -1984,7 +2052,7 @@ pub fn run() {
             if let Some(main_window) = app.get_webview_window("main") {
                 let handle = app.handle().clone();
                 main_window.on_window_event(move |event| {
-                    #[cfg(feature = "relay-dev")]
+                    #[cfg(feature = "cloud-integration")]
                     if matches!(event, tauri::WindowEvent::Focused(true)) {
                         let app = handle.clone();
                         tauri::async_runtime::spawn(async move {
@@ -2090,47 +2158,47 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_host::refresh_relay_network,
-            #[cfg(all(feature = "relay-dev", debug_assertions))]
+            #[cfg(feature = "cloud-integration")]
             relay_host::account::cloud_account,
-            #[cfg(all(feature = "cloud-integration", debug_assertions))]
+            #[cfg(feature = "cloud-integration")]
             relay_client::select_cloud_host,
-            #[cfg(all(feature = "cloud-integration", debug_assertions))]
+            #[cfg(feature = "cloud-integration")]
             relay_client::clear_expired_cloud_host,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_host::relay_status,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_host::set_relay_enabled,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_host::remove_relay_client,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_host::refresh_relay_pairing,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_host::stop_relay_pairing,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_host::relay_pairing_prompt,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_host::decide_relay_pairing,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_client::relay_client_status,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_client::relay_client_capabilities,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_client::relay_client_register,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_client::relay_client_request_pairing,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_client::relay_client_pair_local,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_client::relay_client_check_pairing,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_client::relay_client_set_force_relay,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_client::relay_client_test_connection,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_client::relay_client_use_for_speech,
-            #[cfg(feature = "relay-dev")]
+            #[cfg(feature = "cloud-integration")]
             relay_client::relay_client_clear,
             start_recording,
             stop_recording,
@@ -2236,7 +2304,7 @@ pub fn run() {
             commands::preset_share::pick_preset_import,
             commands::preset_share::apply_preset_import,
             commands::preset_share::cancel_preset_import,
-            #[cfg(all(feature = "cloud-integration", debug_assertions))]
+            #[cfg(feature = "cloud-integration")]
             relay_host::account::dictionary::dictionary_sync,
             commands::dictionary::dictionary_presets,
             commands::dictionary::edit_dictionary_preset,
@@ -2278,7 +2346,7 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|_app, _event| {
             if let tauri::RunEvent::Exit = _event {
-                #[cfg(feature = "relay-dev")]
+                #[cfg(feature = "cloud-integration")]
                 relay_host::stop(_app);
                 // No more shortcut retries while the app quits.
                 if let Some(supervisor) = _app.try_state::<hotkey::HotkeySupervisor>() {

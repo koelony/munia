@@ -16,11 +16,24 @@ export function buildSettings(root, platform) {
     throw new Error('Set a release boolean for each platform in .github/koel-cloud.json.')
   }
 
-  const desktopCapability = read('apps/desktop/src-tauri/src/commands/misc.rs')
-  // Fail closed if the current desktop capability loses its debug-only guard before
-  // the release setting is updated. Keep the explicit setting in sync when enabling a build.
-  const desktopRelease = /^\s*account_dev: true,/m.test(desktopCapability) &&
-    !/#\[cfg\([^\n]*debug_assertions[^\n]*\)\]\s*account_dev: true,/.test(desktopCapability)
+  // Only configurations and commands used for signed releases count here.
+  // The local staging and production overlays are always available to developers.
+  const cloudFeatures = new Set(['cloud-integration', 'cloud-production', 'cloud-staging'])
+  const releaseConfigs = ['tauri.conf.json', 'tauri.release.conf.json', 'tauri.windows.conf.json']
+  const releaseCommands = [
+    '.github/workflows/release.yml',
+    'apps/desktop/scripts/build-portable-windows.ps1',
+    'apps/desktop/scripts/build-installer-windows.ps1',
+  ]
+  const desktopRelease = releaseConfigs.some(file => {
+    const { build } = JSON.parse(read(`apps/desktop/src-tauri/${file}`) || '{}')
+    return build?.features?.some(feature => cloudFeatures.has(feature))
+  }) || releaseCommands.some(file => {
+    const commands = read(file).replace(/^\s*#.*$/gm, '')
+    return /--config[= ]+[^\n]*tauri\.(?:production|staging)\.conf\.json/.test(commands) ||
+      /--features[= ]+[^\n]*cloud-(?:integration|production|staging)/.test(commands) ||
+      /\brun build:(?:production|staging)-app\b/.test(commands)
+  })
   const androidRelease = existsSync(join(root,
     'apps/android/app/src/release/java/dev/munia/android/AccountService.kt'))
   const releaseEnabled = config.release[platform] ||

@@ -96,7 +96,7 @@ export function isBuiltinSpeech(preset: Pick<SpeechPreset, 'kind'>): boolean {
   return preset.kind === 'builtin'
 }
 
-/** Id of the paired Relay Host speech preset (`relay-dev`). */
+/** Id of the paired Relay Host speech preset (`cloud-integration`). */
 export const RELAY_SPEECH_PRESET_ID = 'relay-speech-host'
 
 /** True when this speech preset forwards audio over KoelRelay to a paired desktop host. */
@@ -277,6 +277,7 @@ export interface PlatformCapabilities {
   globalHotkeyReliable: boolean
   keyboardOutputReliable: boolean
   clipboardAutoPasteReliable: boolean
+  /** Legacy IPC names for the account and relay capabilities in any Cloud build. */
   accountDev?: boolean
   defaultDeviceName?: string | null
   relayDev?: boolean

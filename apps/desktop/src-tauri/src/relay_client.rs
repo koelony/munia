@@ -1,4 +1,4 @@
-//! Desktop Relay Client (`relay-dev` feature).
+//! Desktop Relay Client (`cloud-integration` feature).
 //!
 //! Allows a desktop Munia instance to register a dedicated client Ed25519 identity
 //! (`relay-client.key`, `role = "client"`), pair with an approved remote Munia Host
@@ -53,10 +53,8 @@ impl HostTransport for Session {
     }
 }
 
-pub const DEFAULT_RELAY_URL: &str = match option_env!("VITE_KOEL_RELAY_URL") {
-    Some(url) if !url.is_empty() => url,
-    _ => "https://relay-dev.koelony.com",
-};
+pub const DEFAULT_RELAY_URL: &str = env!("MUNIA_RELAY_URL");
+pub(crate) const GOOGLE_API_ORIGIN: &str = env!("MUNIA_API_URL");
 const CLIENT_SETTINGS_FILE: &str = "relay-client.json";
 pub(crate) const CLIENT_IDENTITY_FILE: &str = "relay-client.key";
 const LOCATORS_REQUEST: &[u8] = br#"{"v":1,"kind":"locators"}"#;
@@ -243,8 +241,8 @@ pub struct RelayClient {
 impl RelayClient {
     pub fn new(data_dir: PathBuf) -> Self {
         let settings_file = data_dir.join(CLIENT_SETTINGS_FILE);
-        let settings = ClientSettings::load(&settings_file).unwrap_or_else(|error| {
-            tracing::warn!(%error, "Could not read saved Relay client settings; using defaults");
+        let settings = ClientSettings::load(&settings_file).unwrap_or_else(|_| {
+            tracing::warn!("Could not read saved Relay client settings; using defaults");
             ClientSettings::default()
         });
         Self {
@@ -303,7 +301,6 @@ impl RelayClient {
         settings.save(&self.settings_file)
     }
 
-    #[cfg(debug_assertions)]
     pub(crate) async fn account_relay_url(&self) -> String {
         self.state.lock().await.effective_relay_url()
     }
@@ -324,7 +321,6 @@ impl RelayClient {
         settings.save(&self.settings_file)
     }
 
-    #[cfg(debug_assertions)]
     pub(crate) async fn legacy_registered_device(&self) -> Option<(EndpointId, String)> {
         let settings = self.state.lock().await;
         Some((settings.registered_endpoint?, settings.device_name.clone()?))
@@ -393,6 +389,12 @@ pub fn validate_relay_url(raw: &str) -> Result<RelayUrl> {
             && parsed.fragment().is_none()
             && matches!(parsed.path(), "" | "/"),
         "Relay URL must use HTTPS without credentials, path, query, or fragment"
+    );
+    #[cfg(not(feature = "relay-dev"))]
+    ensure!(
+        parsed.origin().ascii_serialization() == DEFAULT_RELAY_URL
+            || (cfg!(test) && parsed.host_str() == Some("127.0.0.1")),
+        "Unexpected Koel Cloud relay origin"
     );
     trimmed.parse().context("Invalid relay URL")
 }
@@ -555,7 +557,7 @@ async fn load_account_token(origin: &str) -> Result<String> {
     Ok(token)
 }
 
-fn parse_api_origin(api: &str) -> Result<String> {
+pub(crate) fn parse_api_origin(api: &str) -> Result<String> {
     let url = url::Url::parse(api.trim()).context("Invalid API origin")?;
     ensure!(
         url.host().is_some()
@@ -572,11 +574,18 @@ fn parse_api_origin(api: &str) -> Result<String> {
                 && matches!(url.host_str(), Some("localhost" | "127.0.0.1"))),
         "Local HTTP or HTTPS required"
     );
-    Ok(url.origin().ascii_serialization())
+    let origin = url.origin().ascii_serialization();
+    #[cfg(not(feature = "relay-dev"))]
+    ensure!(
+        origin == GOOGLE_API_ORIGIN
+            || (cfg!(test) && matches!(url.host_str(), Some("localhost" | "127.0.0.1"))),
+        "Unexpected Koel Cloud API origin"
+    );
+    Ok(origin)
 }
 
 async fn bind_relay_node(data_dir: &Path, key: SecretKey, url: RelayUrl) -> Result<Node> {
-    #[cfg(debug_assertions)]
+    #[cfg(feature = "relay-dev")]
     {
         let ca_path = data_dir.join("relay-ca.der");
         match fs::read(&ca_path) {
@@ -589,7 +598,7 @@ async fn bind_relay_node(data_dir: &Path, key: SecretKey, url: RelayUrl) -> Resu
             Err(err) => return Err(err).context("Could not read configured relay CA"),
         }
     }
-    #[cfg(not(debug_assertions))]
+    #[cfg(not(feature = "relay-dev"))]
     let _ = data_dir;
     Node::bind(key, Transport::RelayOnly { url: url.clone() })
         .await
@@ -919,11 +928,10 @@ pub async fn transcribe_pcm_for_preset(
                 "Relay client speech request completed"
             );
         }
-        Err(error) => {
+        Err(_) => {
             tracing::warn!(
                 path = path.presence_value(),
                 elapsed_ms,
-                %error,
                 "Relay client speech request failed"
             );
         }
@@ -1003,6 +1011,7 @@ async fn connect_saved_preset_with_policy(
     } else {
         url.trim()
     };
+    validate_relay_url(url)?;
     let key = account_key(dir)?;
     let open = || {
         connect_session(
@@ -1629,7 +1638,6 @@ pub(crate) async fn relay_client_capabilities(
     }
 }
 
-#[cfg(debug_assertions)]
 pub(crate) async fn clear_account_speech_presets(
     app: &tauri::AppHandle,
     config: &ConfigManager,
@@ -1642,7 +1650,6 @@ pub(crate) async fn clear_account_speech_presets(
     Ok(())
 }
 
-#[cfg(any(debug_assertions, test))]
 fn remove_account_speech_presets(cfg: &mut crate::storage::AppConfig) -> bool {
     let is_account_preset = |p: &SpeechPreset| p.is_relay() && p.base_url != LOCAL_RELAY;
     if !cfg.speech_presets.iter().any(is_account_preset) {
@@ -1826,7 +1833,6 @@ pub async fn relay_client_pair_local(
         .map_err(|error: anyhow::Error| error.to_string())
 }
 
-#[cfg(all(feature = "cloud-integration", debug_assertions))]
 fn remove_cloud_host(cfg: &mut crate::storage::AppConfig) -> bool {
     if cfg.active_speech_preset().is_cloud_host() {
         cfg.restore_speech_preset_after_relay();
@@ -1836,7 +1842,6 @@ fn remove_cloud_host(cfg: &mut crate::storage::AppConfig) -> bool {
     before != cfg.speech_presets.len()
 }
 
-#[cfg(all(feature = "cloud-integration", debug_assertions))]
 pub(crate) async fn clear_cloud_host(app: &tauri::AppHandle, config: &ConfigManager) -> Result<()> {
     let mut cfg = config.load().await?;
     let selected = cfg.active_speech_preset().is_cloud_host();
@@ -1851,7 +1856,6 @@ pub(crate) async fn clear_cloud_host(app: &tauri::AppHandle, config: &ConfigMana
     Ok(())
 }
 
-#[cfg(all(feature = "cloud-integration", debug_assertions))]
 #[tauri::command]
 pub(crate) async fn clear_expired_cloud_host(
     app: tauri::AppHandle,
@@ -1863,7 +1867,6 @@ pub(crate) async fn clear_expired_cloud_host(
         .map_err(|_| MODEL_UNAVAILABLE.into())
 }
 
-#[cfg(all(feature = "cloud-integration", debug_assertions))]
 #[tauri::command]
 pub(crate) async fn select_cloud_host(
     app: tauri::AppHandle,
@@ -2257,6 +2260,27 @@ mod tests {
         SttConfig, SttProvider,
     };
 
+    #[cfg(any(feature = "cloud-production", feature = "cloud-staging"))]
+    #[test]
+    fn hosted_account_and_relay_reject_other_environments() {
+        let suffix = if cfg!(feature = "cloud-staging") {
+            "-staging"
+        } else {
+            ""
+        };
+        assert_eq!(
+            GOOGLE_API_ORIGIN,
+            format!("https://api{suffix}.koelony.com")
+        );
+        assert_eq!(
+            DEFAULT_RELAY_URL,
+            format!("https://relay{suffix}.koelony.com")
+        );
+        assert!(parse_api_origin(GOOGLE_API_ORIGIN).is_ok());
+        assert!(parse_api_origin("https://api-dev.koelony.com").is_err());
+        assert!(validate_relay_url("https://relay-dev.koelony.com").is_err());
+    }
+
     #[test]
     fn signing_out_restores_the_saved_api_preset_across_host_switches() {
         use crate::storage::{AppConfig, BUILTIN_SPEECH_PRESET_ID};
@@ -2476,7 +2500,6 @@ mod tests {
         assert!(!is_tailscale_ip(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10))));
     }
 
-    #[cfg(all(feature = "cloud-integration", debug_assertions))]
     #[test]
     fn cloud_choice_preserves_other_hosts_and_leaves_no_route_across_accounts() {
         use crate::storage::{AppConfig, CLOUD_SPEECH_HOST};
@@ -2537,8 +2560,10 @@ mod tests {
 
     #[test]
     fn relay_url_validation_accepts_https_and_rejects_bad_urls() {
-        assert!(validate_relay_url("https://relay-dev.koelony.com").is_ok());
-        assert!(validate_relay_url("https://relay-dev.koelony.com/").is_ok());
+        assert!(validate_relay_url(DEFAULT_RELAY_URL).is_ok());
+        assert!(
+            validate_relay_url(&format!("{}/", DEFAULT_RELAY_URL.trim_end_matches('/'))).is_ok()
+        );
         assert!(validate_relay_url("http://relay-dev.koelony.com").is_err());
         assert!(validate_relay_url("https://user:pass@relay-dev.koelony.com").is_err());
         assert!(validate_relay_url("https://relay-dev.koelony.com?x=1").is_err());

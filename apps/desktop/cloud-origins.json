@@ -1,0 +1,17 @@
+{
+  "dev": {
+    "VITE_KOEL_API_URL": "https://api-dev.koelony.com",
+    "VITE_KOEL_RELAY_URL": "https://relay-dev.koelony.com",
+    "VITE_KOEL_APP_URL": "https://app-dev.koelony.com"
+  },
+  "staging": {
+    "VITE_KOEL_API_URL": "https://api-staging.koelony.com",
+    "VITE_KOEL_RELAY_URL": "https://relay-staging.koelony.com",
+    "VITE_KOEL_APP_URL": "https://app-staging.koelony.com"
+  },
+  "production": {
+    "VITE_KOEL_API_URL": "https://api.koelony.com",
+    "VITE_KOEL_RELAY_URL": "https://relay.koelony.com",
+    "VITE_KOEL_APP_URL": "https://app.koelony.com"
+  }
+}
