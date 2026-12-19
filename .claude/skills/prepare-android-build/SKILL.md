@@ -1,0 +1,31 @@
+---
+name: prepare-android-build
+description: Prepare a Munia Android build for Google Play internal or closed testing, or the production release, from its release branch. Covers the release line, version code, environment origins, diagnostics, signing checks and the release record.
+---
+
+# Prepare an Android build
+
+Read [Branches and tags](../../../docs/releasing.md#branches-and-tags),
+[Android APK and Play bundle releases](../../../docs/releasing.md#android-apk-and-play-bundle-releases)
+and [Android testing on Google Play](../../../docs/releasing.md#android-testing-on-google-play).
+
+1. **Pick the line.** Use `release/android/X.Y`. If it doesn't exist yet, the maintainer creates it
+   from the approved `main` commit. Fixes reach it by `git cherry-pick -x` from `main`, or by a
+   hotfix pull request against it that is then brought to `main`. Never merge `main` into it.
+2. **Set the version.** Keep `versionName` at the line's version during testing. Set `versionCode`
+   to one more than the highest code Play has seen on any track. Change it through a pull request
+   against the release branch.
+3. **Choose the build.**
+   - For testers: Koel Cloud on, the staging origins, full diagnostics.
+   - For production: Koel Cloud on, the production origins, diagnostics off.
+
+   Follow `apps/android/README.md` for the Gradle properties. A release build must name its
+   environment. It never falls back to dev origins.
+4. **Check before uploading.** Run the Android release check and the unit suites with Cloud on and
+   off. Confirm that the signing certificate is the registered upload certificate. Confirm that
+   the target environment's Google OAuth Android client lists the Play app signing and upload
+   SHA-1, and that its `/healthz` answers.
+5. **Hand over.** Give the maintainer the AAB, its SHA-256, the commit and the version code. The
+   maintainer uploads it to the chosen track. Add the build to the Koel Cloud release record. Tag
+   `android-vX.Y.Z` only for the production build, and publish its GitHub release as a
+   prerelease that is not the latest.
