@@ -7,10 +7,9 @@ a **draft** release. Nothing is public until you publish the draft by hand.
 ## Branches and tags
 
 Desktop (macOS and Windows), Android and, later, iOS release on their own schedules with their
-own version numbers. They share `main`. A release that also changes Koel Cloud or Koel Relay
-follows the cross-repository order in the
-[Koel Cloud deployment guide](https://github.com/koelony/koel-cloud/blob/main/docs/deployment.md)
-(private). The Relay library goes first, then the services, then the apps.
+own version numbers. They share `main`. For a release that also changes Koel Cloud or KoelRelay,
+release the library first, then the services, then the apps. Record the versions and checksums
+in the maintainers' release record.
 
 - **`main` is where work lands.** Every change reaches it through a pull request with the gate
   passing. Merge to `main` only what is meant for the next release, or what ships turned off by a
@@ -80,6 +79,43 @@ needs Finder for it and skips it on CI. To try it locally:
 `bash scripts/build-dmg.sh "$PWD/src-tauri/target/release/bundle/macos/Munia.app" /tmp/Munia.dmg`.
 The release notes come from What's New for that version
 (`node scripts/release-notes.mjs X.Y.Z`), followed by install steps.
+
+## Desktop builds for testers and production
+
+The hosted environments use separate apps. They can be installed side by side. Each has its
+own data directory, Keychain service and permissions. To change environments, open the other
+app. Munia has no runtime setting or hidden menu for switching to staging or dev.
+
+| App | Bundle identifier | Services | Field diagnostics | App updates |
+| --- | --- | --- | --- | --- |
+| Munia Staging | `dev.koelony.munia.staging` | Staging | On | Off |
+| Munia | `dev.koelony.munia` | Production when built with Cloud | Off | Normal release updater |
+| Munia Dev Relay | `dev.koelony.munia.relay-dev` | Dev or local tests | On | Off |
+
+**Munia Staging is for the team only. Never publish it.** Test each candidate with staging
+services first. Check Google sign-in, device registration, direct and relayed connections,
+host selection, dictionary sync, hosted inference and usage with a disposable account. Check
+the [diagnostic log](koel-cloud.md#desktop-diagnostics-for-dev-and-field-tests) with synthetic
+input. Build Munia from the same commit with the production origins after those checks pass.
+Record the commit, app, environment and checksum in the maintainers' release record.
+
+Run these macOS commands from `apps/desktop/` after `npm ci`. Each release command builds
+the bundled AI server. The Tauri configurations select both the Rust features and Vite mode.
+
+```sh
+npm run build:staging-app       # Munia Staging.app, release profile
+npm run build:production-app    # Munia.app with Cloud, release profile
+npm run build:app               # Munia.app without Cloud, release profile
+npm run build:dev-app           # Munia Dev.app without Cloud
+npm exec -- tauri build --debug --bundles app --config src-tauri/tauri.relay-dev.conf.json
+```
+
+The local production build keeps the installed app's identifier, credentials and normal
+log. Its updater can install published releases. Only the signed Release workflow produces
+update packages. It still builds without Cloud. Before enabling Cloud in that workflow,
+select the production overlay alongside the packaging settings on both platforms and update
+the [release configuration](#build-configuration-and-signing-inventory) in the same change.
+Never use a staging artifact as a production update.
 
 ## Cut a release
 
@@ -279,9 +315,9 @@ approved private storage.
 include Koel Cloud. When the desktop depends on KoelRelay, Cargo fetches the public repository
 at the revision in the desktop manifest. Update the platform's release flag in the same
 change that enables Koel Cloud in the signed application. These flags control validation and do not
-enable an app feature. The workflow also checks for the desktop account debug guard being removed
-and for an Android account service in the release source set. Update those checks if the app's
-release wiring changes. The workflows set `VITE_KOEL_API_URL`, `VITE_KOEL_RELAY_URL` and `VITE_KOEL_APP_URL` for desktop
+enable an app feature. The preflight also checks the Tauri configurations and packaging
+commands used by the desktop release jobs and looks for an Android account service in the
+release source set. Optional local overlays alone do not enable the release jobs. The workflows set `VITE_KOEL_API_URL`, `VITE_KOEL_RELAY_URL` and `VITE_KOEL_APP_URL` for desktop
 and `KOEL_API_URL` and `KOEL_RELAY_URL` for Android when the repository variables are set. Keep
 password test login and test CA certificates out of release builds. Production service credentials
 stay on the services, not in GitHub's client builds.
