@@ -4,18 +4,27 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ContextWrapper
 import android.content.res.ColorStateList
-import androidx.core.widget.TextViewCompat
 import android.graphics.Color
+import android.graphics.Typeface
 import android.text.Editable
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
 import android.text.TextWatcher
+import android.text.style.ForegroundColorSpan
+import android.text.style.LeadingMarginSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
+import androidx.core.widget.TextViewCompat
+import kotlin.math.roundToInt
 
 /** Search includes disabled sets and never changes their switches. */
 internal class DictionaryPage(
@@ -361,6 +370,32 @@ internal class DictionaryPage(
         addEntryRows(key, entries, editable)
     }
 
+    private fun TextView.showEntry(entry: DictionaryEntry, editable: Boolean) {
+        if (entry.type != EntryType.CORRECTION) {
+            text = if (entry.extra.isEmpty()) entry.text else "${entry.text}\n${entry.extra}"
+            if (editable) contentDescription = "Edit $text"
+            return
+        }
+
+        // Keep the entire replacement pair in one touch target and one TalkBack label.
+        val prefix = "→\u00a0"
+        val start = entry.text.length + 1
+        textSize = 16f
+        typeface = Typeface.DEFAULT
+        setTextColor(if (entry.enabled) brand.ink else brand.soft)
+        val indent = paint.measureText(prefix).roundToInt()
+        text = SpannableString("${entry.text}\n$prefix${entry.extra}").apply {
+            setSpan(ForegroundColorSpan(brand.soft), 0, entry.text.length, SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(RelativeSizeSpan(0.875f), 0, entry.text.length, SPAN_EXCLUSIVE_EXCLUSIVE)
+            val accent = if (entry.enabled) brand.slate else brand.soft
+            setSpan(ForegroundColorSpan(accent), start, start + prefix.length, SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(StyleSpan(Typeface.BOLD), start + prefix.length, length, SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(LeadingMarginSpan.Standard(0, indent), start, length, SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        val rule = "Replace “${entry.text}” with “${entry.extra}”"
+        contentDescription = if (editable) "Edit correction. $rule" else rule
+    }
+
     private fun LinearLayout.addEntryRows(
         key: String,
         entries: List<DictionaryEntry>,
@@ -370,18 +405,16 @@ internal class DictionaryPage(
         val limit = limits[key] ?: 20
         for ((index, entry) in entries.take(limit).withIndex()) {
             if (leadingDivider || index > 0) deviceRowDivider()
-            val title = when {
-                entry.type == EntryType.CORRECTION -> "When I say “${entry.text}”, write “${entry.extra}”"
-                entry.extra.isNotEmpty() -> "${entry.text}\n${entry.extra}"
-                else -> entry.text
-            }
             if (!editable) {
-                addView(label(title, 15f).apply { setPadding(0, dp(10), 0, dp(10)) })
+                addView(label("", 15f).apply {
+                    showEntry(entry, editable = false)
+                    setPadding(0, dp(10), 0, dp(10))
+                })
             } else addView(row().apply {
-                weighted(control(title, Color.TRANSPARENT, brand.ink) { editor(entry.type, entry) }.apply {
+                weighted(control("", Color.TRANSPARENT, brand.ink) { editor(entry.type, entry) }.apply {
+                    showEntry(entry, editable = true)
                     setPadding(0, dp(8), 0, dp(8))
                     gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                    contentDescription = "Edit $title"
                 })
                 if (entry.type == EntryType.CORRECTION) {
                     addView(brandSwitch("Use correction for ${entry.text}").apply {

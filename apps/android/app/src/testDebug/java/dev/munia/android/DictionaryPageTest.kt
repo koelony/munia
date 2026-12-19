@@ -82,21 +82,34 @@ class DictionaryPageTest {
             assertNull(text("Add word"))
             click("Add correction")
             input("koel type", "Munia")
-            waitFor { text("When I say “koel type”, write “Munia”") != null }
+            fun rule(to: String) = descendants(root).filterIsInstance<TextView>().firstOrNull {
+                it.contentDescription == "Edit correction. Replace “koel type” with “$to”"
+            }
+            waitFor { rule("Munia") != null }
+            val pair = rule("Munia")!!
+            assertEquals(listOf("koel type", "→ Munia"), pair.text.toString().replace('\u00a0', ' ').lines())
+            assertTrue(pair.minimumHeight >= activity.dp(48))
+            assertTrue(pair.performClick())
+            input("koel type", "Munia Keyboard")
+            waitFor { rule("Munia Keyboard") != null }
             val correctionSwitch = descendants(root).filterIsInstance<Switch>()
                 .single { it.contentDescription == "Use correction for koel type" }
             assertTrue(correctionSwitch.isChecked)
             assertTrue(correctionSwitch.minHeight >= activity.dp(48) && correctionSwitch.minimumWidth >= activity.dp(48))
             correctionSwitch.isChecked = false
-            waitFor {
-                !descendants(root).filterIsInstance<Switch>()
-                    .single { it.contentDescription == "Use correction for koel type" }.isChecked
-            }
+            val store = (activity.application as MuniaApp).dictionary
+            waitFor { store.state?.book?.items?.any { it.text == "koel type" && !it.enabled } == true }
             click("Dictionary")
             waitFor { text("Personal") != null && text("Settings") != null }
 
             // Global search on hub finds both Personal words & corrections inline
             val hubSearch = descendants(root).filterIsInstance<EditText>().single()
+            hubSearch.setText("Keyboard")
+            waitFor { rule("Munia Keyboard") != null }
+            assertFalse(descendants(root).filterIsInstance<Switch>()
+                .single { it.contentDescription == "Use correction for koel type" }.isChecked)
+            assertTrue(rule("Munia Keyboard")!!.performClick())
+            dialog().getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
             hubSearch.setText("Jasmine")
             waitFor { text("Jasmine tea") != null }
             hubSearch.setText("no-match")
