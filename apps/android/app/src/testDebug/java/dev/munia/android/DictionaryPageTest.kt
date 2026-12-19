@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.Switch
 import android.widget.TextView
@@ -33,6 +34,9 @@ class DictionaryPageTest {
         }
         fail("Dictionary page did not settle")
     }
+
+    private fun field(root: View, hint: String) =
+        descendants(root).filterIsInstance<EditText>().single { it.hint.toString() == hint }
 
     @Test fun editSearchDeleteUndoAndCopyFromSettings() {
         Robolectric.buildActivity(MainActivity::class.java).use { controller ->
@@ -72,11 +76,17 @@ class DictionaryPageTest {
             click("Words")
             waitFor { text("Add word") != null && text("Dictionary") != null }
             assertNull(text("Add correction"))
+            val word = field(root, "Word")
+            assertTrue(word.minimumHeight >= activity.dp(48))
+            assertFalse(text("Add word")!!.isEnabled)
+            word.setText("Jasmine")
+            assertTrue(text("Add word")!!.isEnabled)
             click("Add word")
-            input("Jasmine")
+            waitFor { text("Jasmine") != null && word.text.isEmpty() }
+            assertFalse(dialog()?.isShowing == true)
             click("Jasmine")
             input("Jasmine tea")
-            val wordSearch = descendants(root).filterIsInstance<EditText>().single()
+            val wordSearch = field(root, "Search words")
             wordSearch.setText("no-match")
             click("Clear search")
             click("Jasmine tea")
@@ -90,13 +100,19 @@ class DictionaryPageTest {
             click("Corrections")
             waitFor { text("Add correction") != null && text("Dictionary") != null }
             assertNull(text("Add word"))
+            val replace = field(root, "Replace")
+            val with = field(root, "With")
+            replace.setText("koel type")
+            with.setText("  ")
+            assertFalse(text("Add correction")!!.isEnabled)
+            with.setText("Munia")
+            assertTrue(text("Add correction")!!.isEnabled)
             click("Add correction")
-            checkCorrectionFields("", "")
-            input("koel type", "Munia")
             fun rule(to: String) = descendants(root).filterIsInstance<TextView>().firstOrNull {
                 it.contentDescription == "Edit correction. Replace “koel type” with “$to”"
             }
-            waitFor { rule("Munia") != null }
+            waitFor { rule("Munia") != null && replace.text.isEmpty() && with.text.isEmpty() }
+            assertFalse(dialog()?.isShowing == true)
             val pair = rule("Munia")!!
             assertEquals(listOf("koel type", "→ Munia"), pair.text.toString().replace('\u00a0', ' ').lines())
             assertTrue(pair.minimumHeight >= activity.dp(48))
@@ -138,11 +154,87 @@ class DictionaryPageTest {
             assertFalse(switches.single { it.contentDescription == "Use Tech terms" }.isChecked)
             assertTrue(switches.all { it.minHeight >= activity.dp(48) && it.minimumWidth >= activity.dp(48) })
             assertFalse(text("Personal")!!.isClickable)
+            click("Add correction")
+            waitFor { text("Preset · Tools") != null }
+            field(root, "Replace").setText("git hub")
+            field(root, "With").setText("GitHub")
+            click("Add correction")
+            waitFor { field(root, "With").text.isEmpty() }
+            val book = store.state!!.book
+            assertEquals("GitHub", book.contents(book.presets.single().id).single { it.text == "git hub" }.extra)
+            assertFalse(book.contents("").any { it.text == "git hub" })
+            click("Dictionary")
             if (!BuildConfig.CLOUD_INTEGRATION) {
                 assertNull(text("Use cloud dictionary"))
                 assertNull(text("Cloud"))
                 assertNull(text("Refresh"))
                 assertNull(text("Sign in"))
+            }
+        }
+    }
+
+    @Test fun inlineEntrySurvivesFilteringAndFailedSaves() {
+        Robolectric.buildActivity(MainActivity::class.java).use { controller ->
+            val activity = controller.create(Bundle().apply { putString("screen", "DICTIONARY") }).start().resume().get()
+            val root = activity.window.decorView
+            fun control(name: String) = descendants(root).filterIsInstance<TextView>().firstOrNull { it.text.toString() == name }
+            waitFor { control("Words") != null }
+            control("Words")!!.performClick()
+            val word = field(root, "Word")
+            val pronunciation = field(root, "Pronunciation (optional)")
+            val search = field(root, "Search words")
+            val store = (activity.application as MuniaApp).dictionary
+            word.setText("Jasmine")
+            pronunciation.setText("jaz min")
+            store.reconcile { it.copy(book = it.book.put(DictionaryEntry(EntryType.WORD, "Orchid"))) }
+            waitFor { control("Orchid") != null }
+            search.setText("no match")
+            assertSame(word, field(root, "Word"))
+            assertEquals("Jasmine", word.text.toString())
+            pronunciation.onEditorAction(EditorInfo.IME_ACTION_DONE)
+            waitFor { control("Jasmine\njaz min") != null && pronunciation.text.isEmpty() }
+            assertTrue(search.text.isEmpty())
+            word.setText("jasmine")
+            control("Add word")!!.performClick()
+            waitFor { control("This word is already in the preset.") != null }
+            assertEquals("jasmine", word.text.toString())
+            word.setText("Lily")
+            control("Add word")!!.performClick()
+            waitFor { word.text.isEmpty() && control("Lily") != null }
+            assertEquals(3, store.state!!.book.contents("").size)
+        }
+    }
+
+    @Test fun cloudEntryAndUnsubmittedDraftStayOutOfLocalDictionary() {
+        if (!BuildConfig.CLOUD_INTEGRATION) return
+        Robolectric.buildActivity(MainActivity::class.java).use { controller ->
+            val activity = controller.create(Bundle().apply { putString("screen", "DICTIONARY") }).start().resume().get()
+            val root = activity.window.decorView
+            val store = (activity.application as MuniaApp).dictionary
+            fun control(name: String) = descendants(root).filterIsInstance<TextView>().firstOrNull { it.text.toString() == name }
+            waitFor { control("Words") != null }
+            val signedOut = store.activeOwner
+            try {
+                store.activeOwner = { "fixture" }
+                store.accountChanged()
+                control("Cloud")!!.performClick()
+                control("Words")!!.performClick()
+                val draft = field(root, "Word")
+                draft.setText("Cloud only")
+                control("Add word")!!.performClick()
+                waitFor { draft.text.isEmpty() && control("Cloud only") != null }
+                assertTrue(store.state!!.cloud("fixture").book.contents("").any { it.text == "Cloud only" })
+                draft.setText("Unsubmitted")
+                val staleButton = control("Add word")!!
+                store.activeOwner = signedOut
+                store.accountChanged()
+                staleButton.performClick()
+                control("Words")!!.performClick()
+                assertTrue(field(root, "Word").text.isEmpty())
+                assertNull(control("Cloud only"))
+                assertTrue(store.state!!.book.contents("").isEmpty())
+            } finally {
+                store.activeOwner = signedOut
             }
         }
     }
