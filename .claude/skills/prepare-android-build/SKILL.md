@@ -6,6 +6,7 @@ description: Prepare a Munia Android build for Google Play internal or closed te
 # Prepare an Android build
 
 Read [Branches and tags](../../../docs/releasing.md#branches-and-tags),
+[the release gates](../../../docs/releasing.md#from-staging-to-a-public-release),
 [Android APK and Play bundle releases](../../../docs/releasing.md#android-apk-and-play-bundle-releases)
 and [Android testing on Google Play](../../../docs/releasing.md#android-testing-on-google-play).
 
@@ -17,7 +18,8 @@ and [Android testing on Google Play](../../../docs/releasing.md#android-testing-
    against the release branch.
 3. **Choose the app.**
    - Munia Staging (`dev.munia.android.staging`): Koel Cloud on, `koelEnvironment=staging`, full
-     diagnostics. For the team, to check a candidate against staging first.
+     diagnostics. For the team, to check a candidate against staging first. Install it directly
+     on team devices. Never upload it to Play or give it to a tester.
    - Munia (`dev.munia.android`): Koel Cloud on, `koelEnvironment=production`, diagnostics off.
      The one binary for every Play track. Promote it between tracks rather than rebuilding.
 
@@ -28,6 +30,7 @@ and [Android testing on Google Play](../../../docs/releasing.md#android-testing-
    the target environment's Google OAuth Android client lists the Play app signing and upload
    SHA-1, and that its `/healthz` answers.
 5. **Hand over.** Give the maintainer the AAB, its SHA-256, the commit and the version code. The
-   maintainer uploads it to the chosen track and records it with the release. Tag
-   `android-vX.Y.Z` only for the production build, and publish its GitHub release as a
-   prerelease that is not the latest.
+   maintainer uploads it to the internal track and records it with the release. After the
+   team's internal test, the same build is promoted to the closed track, and to production with
+   the maintainer's go-ahead. Tag `android-vX.Y.Z` only for the build that reaches production,
+   and publish its GitHub release as a prerelease that is not the latest.

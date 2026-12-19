@@ -40,6 +40,12 @@ reach a release branch by `git cherry-pick -x`. Never merge `main` into a releas
 create a `staging` branch: staging is an environment. Follow [Releasing](docs/releasing.md) and the
 `prepare-release` (desktop) and `prepare-android-build` skills.
 
+Every candidate passes [the release gates](docs/releasing.md#from-staging-to-a-public-release):
+the team checks Munia Staging against staging, then the same commit is built once as Munia, and
+that one build goes through the internal test, the closed test and publishing. Testers use Munia
+on production, never Munia Staging. A production build has no environment switch, hidden menu,
+test login or diagnostics log. Switch environments by opening the other app.
+
 ## Research
 
 Evaluations of runtimes, engines, models and libraries, with their decisions, are in

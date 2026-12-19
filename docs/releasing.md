@@ -52,6 +52,31 @@ in the maintainers' release record.
 - CI does not start on pull requests. Run the offline gate locally, and start the
   [CI workflow](../.github/workflows/ci.yml) by hand on the release branch before tagging.
 
+## From staging to a public release
+
+Every candidate passes these gates in order, on each platform. A failed gate sends the fix to
+`main` and then to the release branch, and the candidate starts again at the first gate.
+
+1. **Staging check.** Build Munia Staging from the release branch commit. The team tests it on
+   their own devices against the staging services, with diagnostics on. Munia Staging is
+   installed directly on team devices. It never goes to a store, a public release or a tester.
+2. **Production build.** Build the same commit once as Munia, with the production origins and
+   diagnostics off. Every later gate uses this one build.
+3. **Internal test.** The team installs that build and checks it against the production
+   services: Android from Play's internal testing track, desktop from the draft GitHub release.
+4. **Closed test.** Testers get the same build: Android by promotion to the closed testing
+   track, desktop as the same signed file. Before the public launch, the production services
+   admit only the testers' accounts. Testers never get Munia Staging or staging data.
+5. **Publish.** With the maintainer's go-ahead, promote the build to production on Play, or
+   publish the GitHub release. Use a staged rollout where the store offers one.
+
+Each environment has its own app, and the apps install side by side: Munia Dev for development,
+Munia Staging for the team, Munia for everyone. To test another environment, open the other app.
+Munia has no runtime setting, hidden menu or debug option that switches environment, because
+anything in a public build can be found and turned on. The production build has no diagnostics
+log either. When a tester reports a problem, the team reproduces it on Munia Staging.
+[Android: test and debug features](https://developer.android.com/privacy-and-security/risks/test-debug)
+
 ## What the workflow builds
 
 | File | What it is |
@@ -98,8 +123,9 @@ app. Munia has no runtime setting or hidden menu for switching to staging or dev
 services first. Check Google sign-in, device registration, direct and relayed connections,
 host selection, dictionary sync, hosted inference and usage with a disposable account. Check
 the [diagnostic log](koel-cloud.md#desktop-diagnostics-for-dev-and-field-tests) with synthetic
-input. Build Munia from the same commit with the production origins after those checks pass.
-Record the commit, app, environment and checksum in the maintainers' release record.
+input. Build Munia from the same commit with the production origins after those checks pass,
+then follow [the release gates](#from-staging-to-a-public-release). Record the commit, app,
+environment and checksum in the maintainers' release record.
 
 Run these macOS commands from `apps/desktop/` after `npm ci`. Each release command builds
 the bundled AI server. The Tauri configurations select both the Rust features and Vite mode.
@@ -361,7 +387,7 @@ share data or sign-in.
 | App | Package | Services | Diagnostics | Distribution |
 | --- | --- | --- | --- | --- |
 | Munia | `dev.munia.android` | Production | Off | Google Play: internal, closed, then production tracks |
-| Munia Staging | `dev.munia.android.staging` | Staging | On | The team only: signed APK, or a separate Play app's internal track |
+| Munia Staging | `dev.munia.android.staging` | Staging | On | The team only, by direct install of the signed APK. Never on Play |
 
 The `.clouddev` debug package is for development devices only and never goes to Play.
 
@@ -370,9 +396,11 @@ The `.clouddev` debug package is for development devices only and never goes to 
   between tracks, so testers run exactly what ships.
 - **Staging is for checking changes before they reach Munia.** Every candidate runs on Munia
   Staging against the staging services first. Then the same commit is built as Munia with the
-  production origins.
-- **Testing before launch.** Before the public launch, the production services are open only to
-  the testers' Google accounts. Testers get Lite from the admin site rather than by paying.
+  production origins. See [the release gates](#from-staging-to-a-public-release).
+- **Testing before launch.** The internal and closed tracks run Munia against the production
+  services, which before the public launch are open only to the team's and testers' Google
+  accounts. Testers get Lite from the admin site rather than by paying. They never get Munia
+  Staging.
 - **Signing.** Use Play App Signing. The `release` environment's keystore is the upload key. Google
   re-signs the app with the app signing key. Register both certificates' SHA-1 (Play Console →
   Test and release → App integrity) with the production Google OAuth Android client. Register
@@ -384,7 +412,7 @@ The `.clouddev` debug package is for development devices only and never goes to 
   [Testing requirements](https://support.google.com/googleplay/android-developer/answer/14151465)
 - **Version codes.** Both apps keep the line's `versionName` (for example `0.1.0`) during testing
   and take a new, higher `versionCode` for every upload. Record each build (app, version code,
-  commit, checksum, track) in the Koel Cloud release record. Tag `android-vX.Y.Z` on the commit of
+  commit, checksum, track) in the maintainers' release record. Tag `android-vX.Y.Z` on the commit of
   the Munia build that reaches production.
 - **Store listing and declarations.** Before closed testing, complete the privacy policy URL, Data
   safety, content rating, app access and target audience. Munia also needs the Accessibility API
