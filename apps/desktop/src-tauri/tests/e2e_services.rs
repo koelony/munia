@@ -542,9 +542,11 @@ async fn builtin_speech_transcribes_an_english_sentence_in_process() {
 /// 16-bit PCM scaled by `db` (negative is quieter).
 fn scaled_pcm(pcm: &[u8], db: f64) -> Vec<u8> {
     let gain = 10f64.powf(db / 20.0);
-    pcm.chunks_exact(2)
+    pcm.as_chunks::<2>()
+        .0
+        .iter()
         .flat_map(|b| {
-            let s = f64::from(i16::from_le_bytes([b[0], b[1]])) * gain;
+            let s = f64::from(i16::from_le_bytes(*b)) * gain;
             (s.round().clamp(-32768.0, 32767.0) as i16).to_le_bytes()
         })
         .collect()

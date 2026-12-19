@@ -107,11 +107,7 @@ impl MvadGate {
                 data.len()
             ));
         }
-        let mut probs = Vec::with_capacity(t);
-        for chunk in data.chunks_exact(3) {
-            probs.push([chunk[0], chunk[1], chunk[2]]);
-        }
-        Ok(probs)
+        Ok(data.as_chunks::<3>().0.to_vec())
     }
 
     /// Evaluates 16 kHz mono PCM already scaled to signed 16-bit integer range `[-32768.0, 32767.0]`.

@@ -225,8 +225,10 @@ impl LocalWhisper {
             .ok_or_else(|| load_error_message("the model is not loaded"))?;
 
         let mut samples: Vec<f32> = pcm
-            .chunks_exact(2)
-            .map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0)
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| f32::from(i16::from_le_bytes(*b)) / 32768.0)
             .collect();
         if samples.len() < MIN_SAMPLES {
             samples.resize(MIN_SAMPLES, 0.0);

@@ -151,8 +151,8 @@ impl VoiceActivity {
 
 /// RMS level of one window in dBFS.
 fn window_level_db(window: &[u8]) -> f64 {
-    let squares = window.chunks_exact(2).map(|bytes| {
-        let sample = f64::from(i16::from_le_bytes([bytes[0], bytes[1]])) / 32768.0;
+    let squares = window.as_chunks::<2>().0.iter().map(|bytes| {
+        let sample = f64::from(i16::from_le_bytes(*bytes)) / 32768.0;
         sample * sample
     });
     let rms = (squares.sum::<f64>() / (window.len() / 2) as f64).sqrt();
@@ -373,8 +373,10 @@ pub(crate) mod test_audio {
     }
 
     pub fn from_pcm(pcm: &[u8]) -> Vec<f64> {
-        pcm.chunks_exact(2)
-            .map(|b| f64::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0)
+        pcm.as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| f64::from(i16::from_le_bytes(*b)) / 32768.0)
             .collect()
     }
 
