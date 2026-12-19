@@ -259,7 +259,7 @@ fn read_runs(path: &Path) -> Vec<RunTiming> {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
         Err(error) => {
-            tracing::warn!("Insights: could not read {}: {error}", path.display());
+            tracing::warn!("Insights: could not read timings: {error}");
             return Vec::new();
         }
     };
@@ -271,11 +271,8 @@ fn read_runs(path: &Path) -> Vec<RunTiming> {
             }
             runs
         }
-        Err(error) => {
-            tracing::warn!(
-                "Insights: ignoring an unreadable {}: {error}",
-                path.display()
-            );
+        Err(_) => {
+            tracing::warn!("Insights: ignoring unreadable timings");
             Vec::new()
         }
     }
@@ -325,7 +322,7 @@ impl RunTimingBuffer {
         inner.runs.push_back(run.clone());
         if let Some(path) = &self.path {
             if let Err(error) = write_runs(path, &inner.runs) {
-                tracing::warn!("Insights: could not save {}: {error}", path.display());
+                tracing::warn!("Insights: could not save timings: {error}");
             }
         }
         run

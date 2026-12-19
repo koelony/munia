@@ -597,7 +597,7 @@ impl ServerManager {
         self.write_pid(Some(child.pid()));
         let slots = identity.slots;
         tracing::info!(
-            "{label} starting: {} on port {port}, {slots} slot{}",
+            "{label} starting: {}, {slots} slot{}",
             identity
                 .model_path
                 .file_name()
@@ -666,7 +666,7 @@ impl ServerManager {
             },
         };
         if let Err(error) = result {
-            tracing::warn!("Could not update {}: {error}", path.display());
+            tracing::warn!("Could not update built-in server PID file: {error}");
         }
     }
 }
@@ -1135,8 +1135,12 @@ fn forward_log(stream: impl std::io::Read + Send + 'static, last_error: Arc<Mute
             let line: String = line.chars().take(300).collect();
             match log_level_for(&line) {
                 Some(tracing::Level::WARN) => {
-                    tracing::warn!("[llama-server] {line}");
+                    // Keep stderr available to the local error handler, never in the log.
+                    tracing::warn!("[llama-server] server reported a warning or error");
                     *lock(&last_error) = line;
+                }
+                Some(_) if line.contains("listening on") => {
+                    tracing::info!("[llama-server] listening")
                 }
                 Some(_) => tracing::info!("[llama-server] {line}"),
                 None => {}
@@ -1364,7 +1368,7 @@ pub fn sync_with_config(config: &AppConfig, store: Option<&LibraryStore>) {
             tauri::async_runtime::spawn(async move {
                 match server().ensure(&model_file, &alias).await {
                     Ok(_) => warm_up(),
-                    Err(error) => tracing::warn!("Built-in AI server did not start: {error}"),
+                    Err(_) => tracing::warn!("Built-in AI server did not start"),
                 }
             });
         }

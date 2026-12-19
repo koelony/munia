@@ -779,7 +779,7 @@ impl SearchServer {
             .spawn()
             .map_err(|e| format!("start SearXNG: {e}"))?;
         tracing::info!(
-            "Built-in search: SearXNG {} started on 127.0.0.1:{port} (pid {})",
+            "Built-in search: SearXNG {} started (pid {})",
             short_commit(&installed.commit),
             child.id()
         );

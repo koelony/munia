@@ -452,7 +452,7 @@ impl SttProvider for BuiltinProvider {
         self.audio_buffer.clear();
         // Load while the user speaks, so stop → text does not include the load.
         self.preload = Some(tokio::task::spawn_blocking(move || engine().preload(&path)));
-        tracing::info!("{} provider ready (in-process)", self.config.provider_name);
+        tracing::info!("Built-in speech provider ready (in-process)");
         Ok(())
     }
 
@@ -479,7 +479,7 @@ impl SttProvider for BuiltinProvider {
         };
         let preload = self.preload.take();
         if self.audio_buffer.is_empty() {
-            tracing::info!("{}: no audio buffered, skipping", self.config.provider_name);
+            tracing::info!("Built-in speech: no audio buffered, skipping");
             return Ok(None);
         }
         if let Some(probe) = &self.upload_probe {
@@ -505,17 +505,13 @@ impl SttProvider for BuiltinProvider {
         if let Some(preload) = preload {
             match preload.await {
                 Ok(Ok(Some(took))) => tracing::info!(
-                    "{}: model loaded during the recording in {} ms",
-                    self.config.provider_name,
+                    "Built-in speech: model loaded during the recording in {} ms",
                     took.as_millis()
                 ),
                 Ok(Ok(None)) => {}
                 // transcribe() tries again and reports the error.
-                Ok(Err(error)) => tracing::warn!("{}: {error}", self.config.provider_name),
-                Err(error) => tracing::warn!(
-                    "{}: preload task failed: {error}",
-                    self.config.provider_name
-                ),
+                Ok(Err(_)) => tracing::warn!("Built-in speech: preload failed"),
+                Err(_) => tracing::warn!("Built-in speech: preload task failed"),
             }
         }
         let path = engine().model_path(&self.config.model_file);
@@ -536,10 +532,7 @@ impl SttProvider for BuiltinProvider {
         let transcription = result.map_err(AppError::Config)?;
         self.detected_language = transcription.language.clone();
         if let Some(language) = &transcription.language {
-            tracing::info!(
-                "{}: detected language {language}",
-                self.config.provider_name
-            );
+            tracing::info!("Built-in speech: detected language {language}");
         }
         if transcription.text.is_empty() && transcription.dropped_segments > 0 {
             log_decision(
