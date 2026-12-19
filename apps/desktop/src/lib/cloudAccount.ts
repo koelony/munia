@@ -58,11 +58,11 @@ export function rememberAccountDeviceName(name: string) {
 }
 
 export function accountOrigin(): string {
-  return import.meta.env.VITE_KOEL_API_URL?.trim() || 'https://api-dev.koelony.com'
+  return import.meta.env.VITE_KOEL_API_URL
 }
 
 export function accountRelayUrl(): string {
-  return import.meta.env.VITE_KOEL_RELAY_URL?.trim() || 'https://relay-dev.koelony.com'
+  return import.meta.env.VITE_KOEL_RELAY_URL
 }
 
 export function accountRpc<T>(action: string, fields: Record<string, string> = {}) {

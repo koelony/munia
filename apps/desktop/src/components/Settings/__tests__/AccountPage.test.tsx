@@ -14,6 +14,8 @@ vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }))
 beforeEach(() => {
   vi.mocked(openUrl).mockResolvedValue(undefined)
   vi.stubEnv('VITE_KOEL_APP_URL', '')
+  vi.stubEnv('VITE_KOEL_API_URL', 'https://api-dev.koelony.com')
+  vi.stubEnv('VITE_KOEL_RELAY_URL', 'https://relay-dev.koelony.com')
   vi.stubEnv('MUNIA_CLOUD_INTEGRATION', 'true')
 })
 
@@ -105,8 +107,7 @@ it('shows only Google sign-in by default', () => {
 it.each([undefined, 'https://relay.example.test'])(
   'uses the build-time relay override or default (%s) and ignores legacy preferences',
   async (override) => {
-    vi.stubEnv('VITE_KOEL_RELAY_URL', override)
-    vi.stubEnv('VITE_KOEL_API_URL', undefined)
+    if (override) vi.stubEnv('VITE_KOEL_RELAY_URL', override)
     localStorage.setItem('account-user', 'demo')
     localStorage.setItem('account-api', 'https://old-api.example.test')
     localStorage.setItem('account-relay', 'https://old-relay.example.test')
