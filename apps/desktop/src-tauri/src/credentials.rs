@@ -4,11 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::storage::AppConfig;
 
-/// Developer builds only look up keys from their own flavor.
-#[cfg(not(feature = "relay-dev"))]
 const SERVICE_NAME: &str = crate::APP_NAME;
-#[cfg(feature = "relay-dev")]
-const SERVICE_NAME: &str = "Munia Dev Relay";
 const API_KEY_ACCOUNT_SUFFIX: &str = "api_key";
 const STORED_CREDENTIAL_VERSION: u8 = 1;
 

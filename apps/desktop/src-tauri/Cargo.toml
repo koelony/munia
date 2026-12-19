@@ -26,6 +26,8 @@ required-features = ["relay-dev"]
 
 [features]
 cloud-integration = ["tokio/process", "dep:koel-connect", "dep:tempfile", "dep:subtle"]
+cloud-production = ["cloud-integration"]
+cloud-staging = ["cloud-integration"]
 relay-dev = ["cloud-integration", "koel-connect/dev-relay-ca", "dev-build", "relay-poc"]
 # Enable file logging for isolated field-test bundles in relay-dev debug builds.
 relay-dev-logs = ["relay-dev"]
@@ -36,6 +38,7 @@ devtools = ["tauri/devtools"]
 dev-build = []
 
 [build-dependencies]
+serde_json = "1"
 tauri-build = { version = "=2.6.3", features = [] }
 
 [dependencies]

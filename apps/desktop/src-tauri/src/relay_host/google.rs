@@ -14,19 +14,19 @@ fn callback(line: &str, state: &str) -> Result<String> {
     let path = fields.next().context("Missing callback")?;
     ensure!(path.starts_with("/?"), "Invalid callback path");
     let url = Url::parse(&format!("http://127.0.0.1{path}"))?;
-    let mut values = url.query_pairs();
+
     ensure!(
-        values
-            .clone()
+        url.query_pairs()
             .filter(|(k, _)| k == "state")
             .map(|(_, v)| v)
             .eq([state]),
         "Google sign-in state mismatch"
     );
-    if values.clone().any(|(k, _)| k == "error") {
+    if url.query_pairs().any(|(k, _)| k == "error") {
         bail!("Google sign-in cancelled");
     }
-    let code = values
+    let code = url
+        .query_pairs()
         .find(|(k, _)| k == "code")
         .context("Missing Google authorization code")?
         .1;

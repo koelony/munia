@@ -146,32 +146,17 @@ impl std::error::Error for AuthResponseStatus {}
 
 impl Client {
     pub(super) fn new(api: &str) -> Result<Self> {
-        let url = url::Url::parse(api)?;
-        ensure!(
-            url.host().is_some()
-                && url.path() == "/"
-                && url.username().is_empty()
-                && url.password().is_none()
-                && url.fragment().is_none()
-                && url.query().is_none(),
-            "Invalid API origin"
-        );
-        ensure!(
-            url.scheme() == "https"
-                || (url.scheme() == "http"
-                    && matches!(url.host_str(), Some("localhost" | "127.0.0.1"))),
-            "Local HTTP or HTTPS required"
-        );
+        let origin = crate::relay_client::parse_api_origin(api)?;
         Ok(Self {
-            origin: url.origin().ascii_serialization(),
-            http: crate::http_client::account(url.as_str())?,
+            http: crate::http_client::account(&origin)?,
+            origin,
             token: None,
             authorization: None,
             advertise_direct: true,
         })
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "relay-dev", debug_assertions))]
     pub(super) fn with_authorization_cache(&self) -> Self {
         Self {
             authorization: Some(Arc::new(std::sync::Mutex::default())),
@@ -905,7 +890,7 @@ async fn run(
                 }
                 _ => {
                     ensure!(
-                        client.origin == "https://api-dev.koelony.com",
+                        client.origin == crate::relay_client::GOOGLE_API_ORIGIN,
                         "Google sign-in requires the Koel Cloud API"
                     );
                     let challenge = client
@@ -950,7 +935,7 @@ async fn run(
                 SystemCredentialVault.set_secret("account-dev", &origin, &stored_token)
             })
             .await?;
-            #[cfg(feature = "relay-dev-logs")]
+            #[cfg(any(feature = "relay-dev-logs", feature = "cloud-staging"))]
             budget::session_saved(&client.origin, &token);
             let _operation = relay.account_lock.lock().await;
             let (old, hosting) = {
@@ -1186,6 +1171,7 @@ async fn run(
             approve(relay, &client, host, endpoint, id).await?;
             reconcile(relay, &client).await?;
         }
+        #[cfg(feature = "relay-dev")]
         "relayUrl" => {
             let url = fields["relay"].as_str().context("Missing relay URL")?;
             crate::relay_client::validate_relay_url(url)?;

@@ -1,4 +1,86 @@
+// Read the same product names and identifiers as the bundle step. Direct Cargo
+// tests also need the chosen identity, even without the Tauri CLI's TAURI_CONFIG.
+fn desktop_flavor() {
+    let staging = cfg!(feature = "cloud-staging");
+    let production = cfg!(feature = "cloud-production");
+    let relay_dev = cfg!(feature = "relay-dev");
+    let dev = cfg!(feature = "dev-build");
+    assert!(!(staging && production), "Choose one Cloud environment");
+    if staging || production {
+        assert!(
+            !dev && !cfg!(feature = "relay-poc") && !cfg!(feature = "devtools"),
+            "Hosted releases cannot include development features"
+        );
+    } else if cfg!(feature = "cloud-integration") {
+        assert!(
+            std::env::var("PROFILE").as_deref() != Ok("release"),
+            "Choose cloud-staging or cloud-production for a Cloud release"
+        );
+    }
+
+    let config = if relay_dev {
+        let dev_config: serde_json::Value =
+            serde_json::from_str(include_str!("tauri.dev-build.conf.json")).unwrap();
+        println!(
+            "cargo:rustc-env=MUNIA_DEV_NAME={}",
+            dev_config["productName"].as_str().unwrap()
+        );
+        include_str!("tauri.relay-dev.conf.json")
+    } else if staging {
+        include_str!("tauri.staging.conf.json")
+    } else if dev {
+        include_str!("tauri.dev-build.conf.json")
+    } else {
+        include_str!("tauri.conf.json")
+    };
+    let identity: serde_json::Value = serde_json::from_str(config).unwrap();
+    for (key, field) in [("APP_NAME", "productName"), ("BUNDLE_ID", "identifier")] {
+        println!(
+            "cargo:rustc-env=MUNIA_{key}={}",
+            identity[field].as_str().unwrap()
+        );
+    }
+
+    if !cfg!(feature = "cloud-integration") {
+        return;
+    }
+    let environment = if staging {
+        "staging"
+    } else if production {
+        "production"
+    } else {
+        "dev"
+    };
+    let origins: serde_json::Value =
+        serde_json::from_str(include_str!("../cloud-origins.json")).unwrap();
+    let defaults = &origins[environment];
+    for (name, value) in defaults.as_object().unwrap() {
+        println!("cargo:rerun-if-env-changed={name}");
+        let origin = value.as_str().unwrap();
+        assert!(origin.starts_with("https://"));
+        let supplied = std::env::var(name).unwrap_or_default();
+        let supplied = supplied.trim();
+        if (staging || production) && !supplied.is_empty() && supplied != origin {
+            panic!("{name} does not match {environment}");
+        }
+        // Local dev may override the relay. Google login always uses the
+        // selected hosted API and never forwards a grant to a local Worker.
+        if name == "VITE_KOEL_RELAY_URL" {
+            let relay = if supplied.is_empty() {
+                origin
+            } else {
+                supplied
+            };
+            assert!(relay.starts_with("https://"), "The relay requires HTTPS");
+            println!("cargo:rustc-env=MUNIA_RELAY_URL={relay}");
+        } else if name == "VITE_KOEL_API_URL" {
+            println!("cargo:rustc-env=MUNIA_API_URL={origin}");
+        }
+    }
+}
+
 fn main() {
+    desktop_flavor();
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let target_env = std::env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
     if target_os == "windows" && target_env == "msvc" {

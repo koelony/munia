@@ -53,10 +53,8 @@ impl HostTransport for Session {
     }
 }
 
-pub const DEFAULT_RELAY_URL: &str = match option_env!("VITE_KOEL_RELAY_URL") {
-    Some(url) if !url.is_empty() => url,
-    _ => "https://relay-dev.koelony.com",
-};
+pub const DEFAULT_RELAY_URL: &str = env!("MUNIA_RELAY_URL");
+pub(crate) const GOOGLE_API_ORIGIN: &str = env!("MUNIA_API_URL");
 const CLIENT_SETTINGS_FILE: &str = "relay-client.json";
 pub(crate) const CLIENT_IDENTITY_FILE: &str = "relay-client.key";
 const LOCATORS_REQUEST: &[u8] = br#"{"v":1,"kind":"locators"}"#;
@@ -392,6 +390,12 @@ pub fn validate_relay_url(raw: &str) -> Result<RelayUrl> {
             && matches!(parsed.path(), "" | "/"),
         "Relay URL must use HTTPS without credentials, path, query, or fragment"
     );
+    #[cfg(not(feature = "relay-dev"))]
+    ensure!(
+        parsed.origin().ascii_serialization() == DEFAULT_RELAY_URL
+            || (cfg!(test) && parsed.host_str() == Some("127.0.0.1")),
+        "Unexpected Koel Cloud relay origin"
+    );
     trimmed.parse().context("Invalid relay URL")
 }
 
@@ -553,7 +557,7 @@ async fn load_account_token(origin: &str) -> Result<String> {
     Ok(token)
 }
 
-fn parse_api_origin(api: &str) -> Result<String> {
+pub(crate) fn parse_api_origin(api: &str) -> Result<String> {
     let url = url::Url::parse(api.trim()).context("Invalid API origin")?;
     ensure!(
         url.host().is_some()
@@ -570,7 +574,14 @@ fn parse_api_origin(api: &str) -> Result<String> {
                 && matches!(url.host_str(), Some("localhost" | "127.0.0.1"))),
         "Local HTTP or HTTPS required"
     );
-    Ok(url.origin().ascii_serialization())
+    let origin = url.origin().ascii_serialization();
+    #[cfg(not(feature = "relay-dev"))]
+    ensure!(
+        origin == GOOGLE_API_ORIGIN
+            || (cfg!(test) && matches!(url.host_str(), Some("localhost" | "127.0.0.1"))),
+        "Unexpected Koel Cloud API origin"
+    );
+    Ok(origin)
 }
 
 async fn bind_relay_node(data_dir: &Path, key: SecretKey, url: RelayUrl) -> Result<Node> {
@@ -1000,6 +1011,7 @@ async fn connect_saved_preset_with_policy(
     } else {
         url.trim()
     };
+    validate_relay_url(url)?;
     let key = account_key(dir)?;
     let open = || {
         connect_session(
@@ -2248,6 +2260,27 @@ mod tests {
         SttConfig, SttProvider,
     };
 
+    #[cfg(any(feature = "cloud-production", feature = "cloud-staging"))]
+    #[test]
+    fn hosted_account_and_relay_reject_other_environments() {
+        let suffix = if cfg!(feature = "cloud-staging") {
+            "-staging"
+        } else {
+            ""
+        };
+        assert_eq!(
+            GOOGLE_API_ORIGIN,
+            format!("https://api{suffix}.koelony.com")
+        );
+        assert_eq!(
+            DEFAULT_RELAY_URL,
+            format!("https://relay{suffix}.koelony.com")
+        );
+        assert!(parse_api_origin(GOOGLE_API_ORIGIN).is_ok());
+        assert!(parse_api_origin("https://api-dev.koelony.com").is_err());
+        assert!(validate_relay_url("https://relay-dev.koelony.com").is_err());
+    }
+
     #[test]
     fn signing_out_restores_the_saved_api_preset_across_host_switches() {
         use crate::storage::{AppConfig, BUILTIN_SPEECH_PRESET_ID};
@@ -2527,8 +2560,10 @@ mod tests {
 
     #[test]
     fn relay_url_validation_accepts_https_and_rejects_bad_urls() {
-        assert!(validate_relay_url("https://relay-dev.koelony.com").is_ok());
-        assert!(validate_relay_url("https://relay-dev.koelony.com/").is_ok());
+        assert!(validate_relay_url(DEFAULT_RELAY_URL).is_ok());
+        assert!(
+            validate_relay_url(&format!("{}/", DEFAULT_RELAY_URL.trim_end_matches('/'))).is_ok()
+        );
         assert!(validate_relay_url("http://relay-dev.koelony.com").is_err());
         assert!(validate_relay_url("https://user:pass@relay-dev.koelony.com").is_err());
         assert!(validate_relay_url("https://relay-dev.koelony.com?x=1").is_err());

@@ -272,7 +272,7 @@ mod tests {
         let host = koel_connect::SecretKey::generate().public().to_string();
         let preset = crate::storage::SpeechPreset::relay(
             "Workstation",
-            "https://relay-dev.koelony.com",
+            crate::relay_client::DEFAULT_RELAY_URL,
             &host,
         );
         let provider = provider_for_preset(&preset, None).unwrap();
@@ -281,7 +281,7 @@ mod tests {
 
         let invalid = crate::storage::SpeechPreset::relay(
             "Bad Host",
-            "https://relay-dev.koelony.com",
+            crate::relay_client::DEFAULT_RELAY_URL,
             "not-a-valid-endpoint",
         );
         assert!(provider_for_preset(&invalid, None).is_err());

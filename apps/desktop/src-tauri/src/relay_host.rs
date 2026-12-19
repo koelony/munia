@@ -39,21 +39,18 @@ use crate::{
     timing::UploadProbe,
 };
 
-#[cfg(feature = "relay-dev")]
-pub const BUNDLE_ID: &str = "dev.koelony.munia.relay-dev";
+pub const BUNDLE_ID: &str = env!("MUNIA_BUNDLE_ID");
 
-/// Relay Dev builds must not share the stable app's data. Besides the canonical
-/// `BUNDLE_ID`, debug builds accept `BUNDLE_ID.<suffix>` so an isolated preview instance (with its
-/// own app data directory) can run next to an existing Relay Dev app.
-#[cfg(feature = "relay-dev")]
-pub fn is_relay_dev_bundle_id(identifier: &str) -> bool {
+/// Only debug Relay Dev allows a suffix for an isolated preview.
+pub fn matches_bundle_id(identifier: &str) -> bool {
     identifier == BUNDLE_ID
-        || (cfg!(debug_assertions)
+        || (cfg!(all(feature = "relay-dev", debug_assertions))
             && identifier
                 .strip_prefix(BUNDLE_ID)
                 .and_then(|rest| rest.strip_prefix('.'))
                 .is_some_and(|suffix| !suffix.is_empty()))
 }
+
 const SPEECH_SETUP_REQUIRED: &str = "Set up a Speech preset before hosting";
 const MODEL_RELOAD_DEBOUNCE: Duration = Duration::from_millis(1500);
 const CHUNK_JOB_LIMIT: usize = 2;
@@ -538,7 +535,7 @@ impl RelayHost {
 }
 
 pub async fn init(app: &tauri::AppHandle, data_dir: PathBuf, config: &AppConfig) {
-    #[cfg(all(feature = "relay-dev-logs", debug_assertions))]
+    #[cfg(any(feature = "relay-dev-logs", feature = "cloud-staging"))]
     crate::relay_account_http::start_hourly_diagnostics();
     let relay = RelayHost::new(data_dir, Some(app.clone()));
     let manager = app.state::<ConfigManager>();
@@ -1144,6 +1141,10 @@ fn resolve_active_speech_preset(config: &AppConfig) -> Result<(SpeechPreset, Rel
     Ok((preset, backend))
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "LAN and Cloud listeners share the same host resources and pass separate transports"
+)]
 async fn bind_host(
     data_dir: &Path,
     settings: &Settings,
@@ -1500,6 +1501,11 @@ async fn bind_host(
                 check_admission()?;
                 let provider_started = std::time::Instant::now();
                 let probe = UploadProbe::default();
+                let backend = match speech_backend.as_ref() {
+                    RelaySpeechBackend::OpenaiCompatible(_) => "openai-compatible",
+                    RelaySpeechBackend::BuiltinLlamaAsr(_) => "llama-asr",
+                    RelaySpeechBackend::BuiltinWhisper(_) => "whisper",
+                };
                 let mut provider: Box<dyn SttProvider> = match speech_backend.as_ref() {
                     RelaySpeechBackend::OpenaiCompatible(cfg) => Box::new(
                         WhisperCompatProvider::with_client(cfg.clone(), client)
@@ -1514,20 +1520,17 @@ async fn bind_host(
                 };
                 provider.set_upload_probe(probe.clone());
                 if provider.connect(&stt_config).await.is_err() {
-                    tracing::warn!(backend = provider.name(), "Relay speech connect failed");
+                    tracing::warn!(backend, "Relay speech connect failed");
                     return Err(HandlerError);
                 }
                 if provider.send_audio(pcm).await.is_err() {
-                    tracing::warn!(
-                        backend = provider.name(),
-                        "Relay speech audio buffer failed"
-                    );
+                    tracing::warn!(backend, "Relay speech audio buffer failed");
                     return Err(HandlerError);
                 }
                 let answer = tokio::time::timeout(SPEECH_JOB_TIMEOUT, provider.disconnect()).await;
                 let marks = probe.snapshot();
                 tracing::info!(
-                    backend = provider.name(),
+                    backend,
                     provider_ms = provider_started.elapsed().as_millis(),
                     provider_upload_ms = marks
                         .started_at
@@ -1603,19 +1606,15 @@ mod tests {
     use super::*;
     use crate::{storage::SpeechPreset, stt::whisper_compat::WhisperCompatProvider};
 
-    #[cfg(feature = "relay-dev")]
     #[test]
-    fn relay_dev_bundle_ids_require_the_base_or_a_nonempty_suffix() {
-        assert!(is_relay_dev_bundle_id(BUNDLE_ID));
+    fn only_relay_dev_accepts_an_isolated_preview_identity() {
+        assert!(matches_bundle_id(BUNDLE_ID));
         assert_eq!(
-            is_relay_dev_bundle_id("dev.koelony.munia.relay-dev.ui-preview"),
-            cfg!(debug_assertions)
+            matches_bundle_id(&format!("{BUNDLE_ID}.ui-preview")),
+            cfg!(all(feature = "relay-dev", debug_assertions))
         );
-        assert!(!is_relay_dev_bundle_id("dev.koelony.munia"));
-        assert!(!is_relay_dev_bundle_id("dev.koelony.munia.relay-dev."));
-        assert!(!is_relay_dev_bundle_id(
-            "dev.koelony.munia.relay-development"
-        ));
+        assert!(!matches_bundle_id(&format!("{BUNDLE_ID}.")));
+        assert!(!matches_bundle_id(&format!("{BUNDLE_ID}other")));
     }
 
     #[tokio::test]
@@ -1708,7 +1707,7 @@ mod tests {
                 username: "fixture".into(),
                 host: host_id,
                 name: "Fixture".into(),
-                relay_url: "https://relay.invalid".into(),
+                relay_url: "https://127.0.0.1:1".into(),
                 grants: HashMap::new(),
                 awaiting_validation: HashSet::new(),
                 last_path: account::PresencePath::Unknown,

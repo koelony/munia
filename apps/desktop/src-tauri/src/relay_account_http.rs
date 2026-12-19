@@ -36,7 +36,7 @@ struct Budget {
     hosted: Option<(Fingerprint, tokio::sync::watch::Sender<()>)>,
     retry_at: Option<Instant>,
     strikes: u32,
-    #[cfg(feature = "relay-dev-logs")]
+    #[cfg(any(feature = "relay-dev-logs", feature = "cloud-staging"))]
     session_trace: diagnostics::SessionTrace,
 }
 
@@ -60,7 +60,7 @@ pub(crate) fn check_session(origin: &str, token: &str) -> Result<()> {
     if budget(origin, |state| {
         let token = fingerprint(token);
         let expired = state.expired.contains(&token);
-        #[cfg(feature = "relay-dev-logs")]
+        #[cfg(any(feature = "relay-dev-logs", feature = "cloud-staging"))]
         if !expired {
             state.session_trace.observe(token);
         }
@@ -120,35 +120,35 @@ pub(crate) async fn send(
     method: &'static str,
     request: reqwest::RequestBuilder,
 ) -> reqwest::Result<Response> {
-    #[cfg(feature = "relay-dev-logs")]
+    #[cfg(any(feature = "relay-dev-logs", feature = "cloud-staging"))]
     let mut call = diagnostics::Call::start(method);
-    #[cfg(not(feature = "relay-dev-logs"))]
+    #[cfg(not(any(feature = "relay-dev-logs", feature = "cloud-staging")))]
     let _ = method;
 
     let result = request.send().await;
-    #[cfg(feature = "relay-dev-logs")]
+    #[cfg(any(feature = "relay-dev-logs", feature = "cloud-staging"))]
     if let Ok(response) = &result {
         call.status = response.status().as_u16();
     }
     result
 }
 
-#[cfg(all(feature = "relay-dev-logs", debug_assertions))]
+#[cfg(any(feature = "relay-dev-logs", feature = "cloud-staging"))]
 pub(crate) fn start_hourly_diagnostics() {
     diagnostics::start_hourly();
 }
 
 pub(crate) fn missing_session(origin: &str) -> SessionExpired {
-    #[cfg(feature = "relay-dev-logs")]
+    #[cfg(any(feature = "relay-dev-logs", feature = "cloud-staging"))]
     if budget(origin, |state| state.session_trace.pause(None)) {
         diagnostics::trace_expiry();
     }
-    #[cfg(not(feature = "relay-dev-logs"))]
+    #[cfg(not(any(feature = "relay-dev-logs", feature = "cloud-staging")))]
     let _ = origin;
     SessionExpired
 }
 
-#[cfg(all(feature = "relay-dev-logs", debug_assertions))]
+#[cfg(any(feature = "relay-dev-logs", feature = "cloud-staging"))]
 pub(crate) fn session_saved(origin: &str, token: &str) {
     if budget(origin, |state| {
         state.session_trace.resume(fingerprint(token))
@@ -189,7 +189,7 @@ pub(crate) async fn after_response(
                 }
                 state.expired.insert(expired_token)
             });
-            #[cfg(feature = "relay-dev-logs")]
+            #[cfg(any(feature = "relay-dev-logs", feature = "cloud-staging"))]
             if first
                 && budget(origin, |state| {
                     state.session_trace.pause(Some(expired_token))
@@ -239,15 +239,13 @@ pub(crate) async fn after_response(
     Ok(())
 }
 
-#[cfg(feature = "relay-dev-logs")]
+#[cfg(any(feature = "relay-dev-logs", feature = "cloud-staging"))]
 mod diagnostics {
     use super::Fingerprint;
     use std::{collections::BTreeMap, sync::Mutex};
-    #[cfg(debug_assertions)]
     use std::{sync::Once, time::Duration};
     use tokio::time::Instant;
 
-    #[cfg(debug_assertions)]
     const HOUR: Duration = Duration::from_secs(3600);
 
     #[derive(Default)]
@@ -271,7 +269,6 @@ mod diagnostics {
             true
         }
 
-        #[cfg(any(debug_assertions, test))]
         pub(super) fn resume(&mut self, token: Fingerprint) -> bool {
             self.active = Some(token);
             std::mem::replace(&mut self.paused, false)
@@ -297,7 +294,6 @@ mod diagnostics {
             *self.by_status.entry((endpoint, status)).or_default() += 1;
         }
 
-        #[cfg(any(debug_assertions, test))]
         fn take(&mut self) -> (u64, String) {
             let counts = std::mem::take(&mut self.by_status);
             let total = counts.values().sum();
@@ -353,7 +349,6 @@ mod diagnostics {
         }
     }
 
-    #[cfg(debug_assertions)]
     async fn hourly(mut summarize: impl FnMut(Duration)) {
         let mut start = Instant::now();
         loop {
@@ -364,7 +359,6 @@ mod diagnostics {
         }
     }
 
-    #[cfg(debug_assertions)]
     pub(super) fn start_hourly() {
         static START: Once = Once::new();
         START.call_once(|| {
@@ -400,7 +394,6 @@ mod diagnostics {
             assert_eq!(counts.take(), (1, "DeviceService/List:200=1".into()));
         }
 
-        #[cfg(debug_assertions)]
         #[tokio::test(start_paused = true)]
         async fn hourly_clock_emits_on_time_even_without_an_http_request() {
             let (send, mut receive) = tokio::sync::mpsc::unbounded_channel();
@@ -417,7 +410,6 @@ mod diagnostics {
             task.abort();
         }
 
-        #[cfg(debug_assertions)]
         #[tokio::test]
         async fn file_diagnostics_record_http_metadata_and_transitions_without_user_data() {
             use wiremock::{matchers::method, Mock, MockServer, ResponseTemplate};
