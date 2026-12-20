@@ -1487,6 +1487,12 @@ class MainActivity : Activity() {
         if (BuildConfig.CLOUD_INTEGRATION) {
             product.addView(label("Dictate and Translate use Koel Cloud or a paired device you choose in Settings.", 14f, brand.soft))
         }
+        serviceNotice(this)?.let { notice ->
+            product.gap(10)
+            product.addView(label(notice.title, 14f, brand.warning, strong = true))
+            product.gap(4)
+            product.addView(label(notice.detail, 14f, brand.soft))
+        }
         val error = label("", 14f, brand.redText).apply {
             visibility = View.GONE
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE

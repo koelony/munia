@@ -14,6 +14,9 @@ internal object AccountPresence {
 }
 
 
+@Suppress("NOTHING_TO_INLINE", "UNUSED_PARAMETER")
+internal inline fun bindCloudEnvironment(context: Context) = Unit
+
 internal fun accountPreferences(context: Context) =
     context.getSharedPreferences("account-dev", Context.MODE_PRIVATE)
 

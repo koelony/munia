@@ -105,26 +105,51 @@ val koelEnvironment = providers.gradleProperty("koelEnvironment").orNull?.also {
 require(!(diagnosticsLog && koelEnvironment == "production")) {
     "Production builds never include diagnostics. Leave out -PdiagnosticsLog."
 }
+// The services and the app identity are separate switches. koelEnvironment picks the services.
+// appIdentity picks the release package and name: `staging` is Munia Staging
+// (dev.munia.android.staging, the default for staging) and `munia` is Munia (dev.munia.android,
+// the default otherwise). Munia's first closed test on Google Play runs Munia against staging.
+val appIdentity = providers.gradleProperty("appIdentity").orNull?.also {
+    require(it in setOf("munia", "staging")) { "appIdentity must be munia or staging." }
+} ?: if (koelEnvironment == "staging") "staging" else "munia"
+require(appIdentity == "munia" || koelEnvironment == "staging") {
+    "Munia Staging uses only the staging services. Build appIdentity=staging with -PkoelEnvironment=staging."
+}
+// Every Cloud build that isn't on production names its service in About.
+val serviceEnvironment = koelEnvironment ?: "dev"
 val releaseCloud = cloudIntegration && koelEnvironment != null
 require(!(releaseCloud && koelRelayCa != null)) {
     "KOEL_RELAY_CA is for debug builds against a private relay. Hosted builds use public TLS."
 }
 fun cloudIn(buildType: String?) = cloudIntegration && (buildType == "debug" || releaseCloud)
 fun diagnosticsIn(buildType: String?) = diagnosticsLog && (buildType == "debug" || releaseCloud)
+fun serviceLabelIn(buildType: String?) = cloudIn(buildType) && serviceEnvironment != "production"
 val defaultApiOrigin = when (koelEnvironment) {
     "staging" -> "https://api-staging.koelony.com"
     "production" -> "https://api.koelony.com"
     else -> "https://api-dev.koelony.com"
 }
-// The Worker verifies Google ID tokens against its environment's web client, so each hosted
-// environment names its own. Only dev has a built-in default.
+// The Worker verifies Google ID tokens against the web clients it accepts, so each hosted build
+// names one. Only dev has a built-in default.
+val devGoogleWebClientId = "387296637240-ntfkl0c6bep5ddqilkltihushg5dfb28.apps.googleusercontent.com"
 val googleWebClientId = koelSetting("KOEL_GOOGLE_WEB_CLIENT_ID").orNull?.trim()?.takeIf { it.isNotEmpty() }
-    ?: if (koelEnvironment == null) "387296637240-ntfkl0c6bep5ddqilkltihushg5dfb28.apps.googleusercontent.com" else null
+    ?: if (koelEnvironment == null) devGoogleWebClientId else null
 require(!cloudIntegration || koelEnvironment == null || googleWebClientId != null) {
     "Set KOEL_GOOGLE_WEB_CLIENT_ID to the $koelEnvironment Google web client for Koel Cloud builds."
 }
 require(googleWebClientId == null || Regex("^[0-9]+-[a-z0-9]+\\.apps\\.googleusercontent\\.com$").matches(googleWebClientId)) {
     "KOEL_GOOGLE_WEB_CLIENT_ID must be a Google OAuth client ID."
+}
+// Google registers each package and signing certificate pair in one Cloud project. Munia's
+// release clients are in the production project at every stage, even while it tests against
+// staging. Munia Staging's are in the dev and staging project. The web client must come from
+// the same project, or Google sign-in fails on the device.
+if (releaseCloud) {
+    val devProject = googleWebClientId?.substringBefore('-') == devGoogleWebClientId.substringBefore('-')
+    require(devProject == (appIdentity == "staging")) {
+        if (devProject) "Munia signs in through the production Google Cloud project. Set KOEL_GOOGLE_WEB_CLIENT_ID to its web client."
+        else "Munia Staging signs in through the dev and staging Google Cloud project. Set KOEL_GOOGLE_WEB_CLIENT_ID to the staging web client."
+    }
 }
 val defaultRelayOrigin = when (koelEnvironment) {
     "staging" -> "https://relay-staging.koelony.com"
@@ -147,9 +172,11 @@ androidComponents {
         }
         val apkDirectory = variant.artifacts.get(SingleArtifact.APK)
         val expectsDiagnostics = diagnosticsIn(variant.buildType)
+        val expectsServiceLabel = serviceLabelIn(variant.buildType)
         val variantTaskName = variant.name.replaceFirstChar { it.uppercase() }
         tasks.register("verify" + variantTaskName + "DiagnosticsPackaging") {
-            description = "Checks the APK for the expected presence or absence of diagnostics code and sharing."
+            description = "Checks the APK for the expected presence or absence of diagnostics code and sharing, " +
+                "and of the label that names a non-production service."
             inputs.dir(apkDirectory)
             doLast {
                 val apks = apkDirectory.get().asFile.listFiles { file -> file.extension == "apk" }.orEmpty()
@@ -180,7 +207,13 @@ androidComponents {
                             "Unexpected diagnostics in " + apk.name +
                                 " (expected=$expectsDiagnostics code=$containsStore provider=$containsProvider ui=$containsUi replay=$containsReplay native=$containsNativeSink)"
                         }
-                        logger.lifecycle(apk.name + " diagnostics enabled=" + expectsDiagnostics)
+                        // Production builds don't ship the service label's code or strings at all.
+                        val containsServiceLabel = contains("resources.arsc", "service_label_staging")
+                        check(containsServiceLabel == expectsServiceLabel) {
+                            "Unexpected service label in " + apk.name + " (expected=$expectsServiceLabel)"
+                        }
+                        logger.lifecycle(apk.name + " diagnostics enabled=" + expectsDiagnostics +
+                            " service label=" + expectsServiceLabel)
                     }
                 }
             }
@@ -231,7 +264,7 @@ android {
         buildConfigField("boolean", "FLOATING_BUBBLE", "false")
         buildConfigField("boolean", "DIAGNOSTICS_LOG", "false")
         // Munia Staging installs next to Munia, so testers can tell the two apart.
-        manifestPlaceholders["appLabel"] = if (koelEnvironment == "staging") "Munia Staging" else "Munia"
+        manifestPlaceholders["appLabel"] = if (appIdentity == "staging") "Munia Staging" else "Munia"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The KoelRelay JNI bridge is built for 64-bit ARM phones and Apple Silicon emulators.
         ndk { abiFilters += "arm64-v8a" }
@@ -240,9 +273,9 @@ android {
     if (isolatedCloudApp) {
         buildTypes.getByName("debug") { applicationIdSuffix = ".clouddev" }
     }
-    // Staging is a separate app with its own data, sign-in and Google client registration.
-    // Only production builds are dev.munia.android, the app on Google Play's public tracks.
-    if (koelEnvironment == "staging") {
+    // Munia Staging is a separate app with its own data, sign-in and Google client registration.
+    // dev.munia.android is the app on Google Play's closed and public tracks.
+    if (appIdentity == "staging") {
         buildTypes.getByName("release") { applicationIdSuffix = ".staging" }
     }
 
@@ -259,6 +292,7 @@ android {
                 val koelApiUrl = koelOrigin("KOEL_API_URL", defaultApiOrigin, allowEmulatorHttp = debug)
                 val koelRelayUrl = koelOrigin("KOEL_RELAY_URL", defaultRelayOrigin)
                 buildConfigField("boolean", "AGENT_TEST_LOGIN", agentTestLogin.toString())
+                buildConfigField("String", "KOEL_ENVIRONMENT", "\"$serviceEnvironment\"")
                 buildConfigField("String", "KOEL_API_URL", "\"$koelApiUrl\"")
                 buildConfigField("String", "KOEL_RELAY_URL", "\"$koelRelayUrl\"")
                 buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
@@ -276,6 +310,9 @@ android {
         if (hooks == "diagnosticsLog") sourceSets[variant].res.srcDir("src/$hooks/res")
         val integration = if (cloudIn(variant)) "cloudIntegration" else "cloudIntegrationOff"
         sourceSets[variant].java.srcDir("src/$integration/java")
+        val label = if (serviceLabelIn(variant)) "serviceLabel" else "serviceLabelOff"
+        sourceSets[variant].java.srcDir("src/$label/java")
+        if (serviceLabelIn(variant)) sourceSets[variant].res.srcDir("src/serviceLabel/res")
     }
     if (cloudIntegration) {
         sourceSets["debug"].res.srcDir("src/cloudIntegration/res")
