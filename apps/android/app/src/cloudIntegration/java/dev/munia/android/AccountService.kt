@@ -179,8 +179,10 @@ internal class AccountService(private val context: Context) {
             conn.outputStream.use { it.write(body.toString().toByteArray()) }
             status = conn.responseCode
             AccountBudget.response(status, conn.getHeaderField("Retry-After"))
-            if (method == "AuthService/SignInWithGoogle" && status == 403)
+            if (method == "AuthService/SignInWithGoogle" && status == 403) {
+                if (body.optBoolean("reauthenticate")) error(context.getString(R.string.account_delete_wrong_google))
                 error("This Google account is not allowed.")
+            }
             if (auth && status == 401) {
                 expireIfUnchanged(checkNotNull(session))
                 throw AccountSessionEnded()

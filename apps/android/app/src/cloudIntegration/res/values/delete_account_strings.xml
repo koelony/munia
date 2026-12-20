@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_delete">Delete account</string>
+    <string name="account_delete_confirmation">Your Koelony account, synced dictionary, and registered devices will be deleted. Any active Lite subscription will end. Sign in with the same Google account to confirm.</string>
+    <string name="account_delete_verify">Verify and delete</string>
+    <string name="account_delete_waiting">Waiting for Google…</string>
+    <string name="account_delete_pending">Your deletion request was accepted. We’re finishing the deletion.</string>
+    <string name="account_delete_done">Your Koelony account has been deleted.</string>
+    <string name="account_delete_wrong_google">Use the Google account already linked to Koelony.</string>
+</resources>
