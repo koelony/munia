@@ -716,16 +716,20 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         var connecting = false
         var loading = false
         var problem: String? = null
+        var quotaRejected = false
+        val token = prefs.getString("token", null)
+        var sourceUsage = cloudUsage?.takeIf { it.first == token }?.second
         var draw: () -> Unit = {}
         fun applyChoice(source: InferenceSource) {
             if (source == InferenceSource.DEVICE) {
                 onPair()
                 return
             }
-            val token = prefs.getString("token", null) ?: return
-            if (AccountPlan.read(prefs)?.lite != true || connecting) return
+            if (token == null || prefs.getString("token", null) != token ||
+                AccountPlan.read(prefs) == null || connecting) return
             connecting = true
             problem = null
+            quotaRejected = false
             draw()
             Thread {
                 val result = runCatching { checkHostedHost(this, token) }
@@ -735,9 +739,9 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                     problem = result.exceptionOrNull()?.let { error ->
                         val failure = RelayFailure.of(error).takeIf { it.isHostedFailure }
                             ?: RelayFailure.HOSTED_UNAVAILABLE
-                        val day = (error as? RelayException)?.quotaResetDay
-                        val advice = day?.let(failure::quotaAdvice) ?: failure.advice(hostedHost.locator)
-                        "${failure.title()}. $advice"
+                        quotaRejected = failure == RelayFailure.HOSTED_QUOTA
+                        if (quotaRejected) cloudQuotaMessage(this, (error as? RelayException)?.quotaResetAt)
+                        else "${failure.title()}. ${failure.advice(hostedHost.locator)}"
                     }
                     if (result.isSuccess && service.selectHostedHost(token)) onCloud() else draw()
                 }
@@ -745,17 +749,20 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         }
         draw = {
             panel.removeAllViews()
-            val plan = AccountPlan.read(prefs)
+            val current = token != null && prefs.getString("token", null) == token
+            val plan = AccountPlan.read(prefs).takeIf { current }
             val lite = plan?.lite == true
+            val words = sourceUsage?.takeIf { current && it.optString("plan") == "free" }?.let(::freeWords)
             val now = System.currentTimeMillis()
             val online = devices().any { row ->
                 isCloudHostCandidate(row.optString("role"), row.optBoolean("revoked")) &&
                     isOnlineSourceDevice(row.optLong("seen"), row.optBoolean("speechReady", true), now)
             }
-            val selected = selection?.takeUnless { it == InferenceSource.CLOUD && !lite }
-                ?: if (onboarding) initialInferenceSource(lite, online)
-                else if (lite && selectedAccountHost(this)?.isHosted == true) InferenceSource.CLOUD
-                else InferenceSource.DEVICE
+            val selected = if (plan == null) InferenceSource.DEVICE else selection ?: when {
+                !onboarding && selectedAccountHost(this)?.isHosted == true -> InferenceSource.CLOUD
+                !onboarding && (selectedAccountRelay(this) != null || SpeechSetup(this).relay != null) -> InferenceSource.DEVICE
+                else -> initialInferenceSource(online)
+            }
             if (onboarding && plan != null) {
                 val since = plan.joinedAt?.let { day(it, "yMMM", ZoneOffset.UTC) }
                 panel.addView(MembershipCard(this, lite, accountLabel(prefs),
@@ -777,19 +784,20 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                 panel.gap(9)
             }
             val why = when {
-                lite -> R.string.source_choice_cloud_detail
-                plan != null -> R.string.source_choice_excluded
-                loading -> R.string.source_choice_checking_plan
-                else -> R.string.source_choice_plan_unavailable
+                lite -> getString(R.string.source_choice_cloud_detail)
+                plan != null -> freeCloudAllowance(words)
+                loading -> getString(R.string.source_choice_checking_plan)
+                else -> getString(R.string.source_choice_plan_unavailable)
             }
-            val cloud = SourceChoiceCard(this, R.string.source_choice_cloud, why, lite && !connecting)
-            val pair = SourceChoiceCard(this, R.string.source_choice_pair, R.string.source_choice_devices_detail, !connecting)
+            val cloud = SourceChoiceCard(this, R.string.source_choice_cloud, why, plan != null && !connecting)
+            val pair = SourceChoiceCard(this, R.string.source_choice_pair,
+                getString(R.string.source_choice_devices_detail), !connecting)
             fun select(source: InferenceSource) {
                 selection = source
                 cloud.showSelection(source == InferenceSource.CLOUD)
                 pair.showSelection(source == InferenceSource.DEVICE)
             }
-            if (lite && !connecting) cloud.setOnClickListener { select(InferenceSource.CLOUD) }
+            if (plan != null && !connecting) cloud.setOnClickListener { select(InferenceSource.CLOUD) }
             if (!connecting) pair.setOnClickListener { select(InferenceSource.DEVICE) }
             cloud.showSelection(selected == InferenceSource.CLOUD)
             pair.showSelection(selected == InferenceSource.DEVICE)
@@ -800,25 +808,33 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             panel.addView(button(getString(if (connecting) R.string.source_choice_checking_connection
                 else R.string.source_choice_continue), Emphasis.PRIMARY) { applyChoice(selection ?: selected) }
                 .apply { isEnabled = !connecting })
-            problem?.let {
+            val quota = sourceUsage?.takeIf {
+                !lite && words?.left == 0L && it.optString("creditBalance", "0").toULongOrNull() == 0uL
+            }?.let {
+                val reset = runCatching { Instant.parse(it.getString("resetsAt")) }.getOrNull()
+                if (reset?.isAfter(Instant.now()) != false) cloudQuotaMessage(this, reset) else null
+            }
+            (problem ?: quota)?.let {
                 panel.gap(7)
-                panel.addView(label(it, 14f, brand.redText).apply {
+                panel.addView(label(it, 14f, if (it == quota || quotaRejected) brand.soft else brand.redText).apply {
                     accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
                 })
             }
         }
-        val token = prefs.getString("token", null)
         if (token != null) {
             val plan = AccountPlan.read(prefs)
             val profileStale = plan == null || plan.periodEnd?.isAfter(Instant.now()) == false
             val directoryStale = System.currentTimeMillis() - prefs.getLong("devices-refreshed", 0) >= 60_000
-            if (profileStale || directoryStale) {
+            if (profileStale || directoryStale || plan?.lite != true) {
                 loading = true
                 Thread {
                     if (profileStale) runCatching { service.refreshProfile() }
+                    val usage = if (prefs.getString("token", null) == token && AccountPlan.read(prefs)?.lite != true)
+                        runCatching { service.rpc("UsageService/GetCurrent", expectedToken = token) }.getOrNull() else null
                     if (directoryStale && prefs.getString("token", null) == token) runCatching { refresh() }
                     host.runOnUiThread {
                         loading = false
+                        if (usage != null && prefs.getString("token", null) == token) sourceUsage = usage
                         if (panel.isAttachedToWindow) draw()
                     }
                 }.start()

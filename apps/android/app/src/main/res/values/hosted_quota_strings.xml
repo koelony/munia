@@ -1,0 +1,5 @@
+<resources>
+    <string name="hosted_quota_title">Weekly Cloud words used up.</string>
+    <string name="hosted_quota_reset">Resets %1$s (Hong Kong time).</string>
+    <string name="hosted_quota_pair">Pair a device or try again after the weekly reset.</string>
+</resources>

@@ -1647,14 +1647,15 @@
     "deviceDetail": "Verwende Sprache und KI auf einem gekoppelten Gerät.",
     "chooseDevice": "Gerät auswählen",
     "cloudDetail": "Verwende Koelony Cloud für Sprache, Textüberarbeitung und Übersetzung.",
-    "excluded": "Nur höhere Tarife können eine Verbindung herstellen.",
     "noDevices": "Keine Geräte gekoppelt",
     "liteIncluded": "Enthält Sprache, Textüberarbeitung und Übersetzung mit Koelony Cloud. Du kannst auch deine Geräte verwenden.",
-    "freeIncluded": "Verwende Sprache und KI auf diesem oder einem gekoppelten Gerät.",
+    "freeIncluded": "Nutze das wöchentliche Wortkontingent von Koelony Cloud oder deine Geräte.",
     "continue": "Weiter",
     "pair": "Gerät koppeln",
     "pairHelp": "Öffne auf dem anderen Gerät den Bereich „Geräte“ in Munia und zeige den Kopplungscode an.",
     "upgrade": "Tarif wechseln",
-    "connectDevice": "Gerät verbinden"
+    "connectDevice": "Gerät verbinden",
+    "allowance": "{{limit}} Wörter pro Woche",
+    "allowanceLeft": "{{limit}} Wörter pro Woche · {{left}} übrig"
   }
 }

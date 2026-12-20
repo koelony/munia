@@ -1647,14 +1647,15 @@
     "deviceDetail": "用已配對裝置上設定好嘅語音同 AI。",
     "chooseDevice": "揀一部裝置",
     "cloudDetail": "用 Koelony Cloud 處理語音辨識、潤飾同翻譯。",
-    "excluded": "升級方案先用到。",
     "noDevices": "未有已配對嘅裝置",
     "liteIncluded": "包 Koelony Cloud 語音辨識、潤飾同翻譯。你亦可以用自己嘅裝置。",
-    "freeIncluded": "可以用呢部裝置或者已配對裝置嘅語音同 AI。",
+    "freeIncluded": "可以用 Koelony Cloud 嘅每週字數，亦可以用自己嘅裝置。",
     "continue": "繼續",
     "pair": "配對裝置",
     "pairHelp": "喺另一部裝置開 Munia 嘅「裝置」頁，再顯示配對碼。",
     "upgrade": "升級",
-    "connectDevice": "連接裝置"
+    "connectDevice": "連接裝置",
+    "allowance": "每星期 {{limit}} 字",
+    "allowanceLeft": "每星期 {{limit}} 字 · 仲有 {{left}} 字"
   }
 }

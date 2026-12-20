@@ -1,35 +1,62 @@
-import { ExternalLink } from 'lucide-react'
-import { openUrl } from '@tauri-apps/plugin-opener'
-import { useId, useState, type ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { accountPlanUrl } from '../lib/cloudAccount'
-import type { CloudSource } from '../lib/cloudSourceChoice'
+import { useFreeCloudUsage } from '../hooks/useFreeCloudUsage'
+import { freeCloudAllowance, type CloudSource } from '../lib/cloudSourceChoice'
+import { hostedErrorMessage, type HostedError } from '../lib/hostedInference'
+import { CloudUpgradeLink } from './CloudUpgradeLink'
 import type { Plan } from './MembershipCard'
 import './cloud-source-choice.css'
 
 export function CloudSourceChoice({
   plan,
+  user,
   source,
   onChange,
   hasDevices,
+  quota,
   busy = false,
   children,
 }: {
   plan: Plan
+  user?: string
   source: CloudSource
   onChange: (source: CloudSource) => void
   hasDevices: boolean
+  quota?: HostedError
   busy?: boolean
   children?: ReactNode
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const id = useId()
-  const [openFailed, setOpenFailed] = useState(false)
-  const billing = plan === 'free' ? accountPlanUrl() : null
+  const usage = useFreeCloudUsage(plan === 'free' ? user : undefined)
+  const { limit, left: knownLeft, exhausted } = freeCloudAllowance(usage)
+  const left = quota ? 0 : knownLeft
+  const number = new Intl.NumberFormat(i18n?.language)
+  const reset = Date.parse(usage?.resetsAt ?? '')
+  const quotaNotice =
+    quota ??
+    (exhausted
+      ? {
+          code: 'quota_exhausted' as const,
+          resetsAtMs: Number.isFinite(reset) ? reset : undefined,
+        }
+      : undefined)
   const options = [
     { id: 'local', title: t('cloudPlan.local'), detail: t('cloudPlan.localDesktop') },
     { id: 'devices', title: t('cloudPlan.devices'), detail: t('cloudPlan.deviceDetail') },
-    { id: 'cloud', title: 'Koelony Cloud', detail: t('cloudPlan.cloudDetail') },
+    {
+      id: 'cloud',
+      title: 'Koelony Cloud',
+      detail:
+        plan === 'free'
+          ? left === undefined
+            ? t('cloudPlan.allowance', { limit: number.format(limit) })
+            : t('cloudPlan.allowanceLeft', {
+                limit: number.format(limit),
+                left: number.format(left),
+              })
+          : t('cloudPlan.cloudDetail'),
+    },
   ] as const
 
   return (
@@ -38,45 +65,9 @@ export function CloudSourceChoice({
       aria-label={t('cloudPlan.settingsTitle')}
       disabled={busy}
     >
-      {options.map(({ id: value, title, detail }) => {
-        if (value === 'cloud' && plan === 'free') {
-          const copy = (
-            <span>
-              <strong>{title}</strong>
-              <span>{t('cloudPlan.excluded')}</span>
-            </span>
-          )
-          return (
-            <div className="cloud-source-option" data-disabled="true" key={value}>
-              {billing ? (
-                <button
-                  type="button"
-                  className="cloud-source-choice cloud-source-upgrade"
-                  onClick={() => {
-                    setOpenFailed(false)
-                    void openUrl(billing).catch(() => setOpenFailed(true))
-                  }}
-                >
-                  {copy}
-                  <span className="cloud-source-upgrade-action">
-                    {t('cloudPlan.upgrade')} <ExternalLink size={13} aria-hidden="true" />
-                  </span>
-                </button>
-              ) : (
-                <div className="cloud-source-choice cloud-source-unavailable" aria-disabled="true">
-                  {copy}
-                </div>
-              )}
-              {openFailed && (
-                <p className="px-3 pb-2 text-error" role="alert">
-                  {t('membership.openFailed')}
-                </p>
-              )}
-            </div>
-          )
-        }
-        return (
-          <div className="cloud-source-option" data-selected={source === value} key={value}>
+      {options.map(({ id: value, title, detail }) => (
+        <div className="cloud-source-option" data-selected={source === value} key={value}>
+          <div className="cloud-source-choice-row">
             <label className="cloud-source-choice">
               <input
                 type="radio"
@@ -93,12 +84,22 @@ export function CloudSourceChoice({
                 <span className="cloud-source-reason">{t('cloudPlan.noDevices')}</span>
               )}
             </label>
-            {value === 'devices' && source === value && children && (
-              <div className="cloud-source-device-list">{children}</div>
+            {value === 'cloud' && (plan === 'free' || quotaNotice) && (
+              <div className="cloud-source-upgrade">
+                <CloudUpgradeLink />
+              </div>
             )}
           </div>
-        )
-      })}
+          {value === 'cloud' && quotaNotice && (
+            <p className="cloud-source-device-list text-text-secondary" role="status">
+              {hostedErrorMessage(quotaNotice, t, i18n?.language)}
+            </p>
+          )}
+          {value === 'devices' && source === value && children && (
+            <div className="cloud-source-device-list">{children}</div>
+          )}
+        </div>
+      ))}
     </fieldset>
   )
 }

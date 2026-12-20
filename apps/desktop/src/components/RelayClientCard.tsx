@@ -11,6 +11,7 @@ import {
   selectCloudHost,
 } from '../lib/hostedInference'
 import { accountOrigin, accountRpc } from '../lib/cloudAccount'
+import { CloudUpgradeLink } from './CloudUpgradeLink'
 import { CloudSourceChoice } from './CloudSourceChoice'
 import type { CloudSource } from '../lib/cloudSourceChoice'
 import {
@@ -221,11 +222,13 @@ export function RelayClientCard({
         ? { code: 'unauthenticated' as const }
         : remoteModels?.hostedError
       : null)
+  const quota = hostedNotice?.code === 'quota_exhausted' ? hostedNotice : undefined
+  const sourceCards = compact && sourceChoice && (plan === 'free' || plan === 'lite')
   const hostedFeedback = (
     <>
       {chooseAgain && !compact && !hostedSelected && <Row help={t('hosted.chooseAgain')} />}
       {hostedSelected && <Row help={t('hosted.searchOff')} />}
-      {hostedNotice && (
+      {hostedNotice && (!quota || !sourceCards) && (
         <Row>
           <p className="min-w-0 text-[13px]" role="alert">
             {hostedErrorMessage(hostedNotice, t, i18n?.language)}
@@ -242,6 +245,7 @@ export function RelayClientCard({
               {t('relayClient.retry')}
             </button>
           )}
+          {quota && <CloudUpgradeLink />}
           {hostedNotice.code === 'unauthenticated' && (
             <button type="button" className="link-button" onClick={() => navigate('account')}>
               {t('nav.account')}
@@ -252,13 +256,9 @@ export function RelayClientCard({
     </>
   )
   const selected = remote && active.base_url !== 'lan' ? active.model : null
-  if (compact && sourceChoice && (plan === 'free' || plan === 'lite')) {
+  if (sourceCards) {
     const source: CloudSource =
-      showDevices || (remote && !hostedSelected)
-        ? 'devices'
-        : hostedSelected && plan === 'lite'
-          ? 'cloud'
-          : 'local'
+      showDevices || (remote && !hostedSelected) ? 'devices' : hostedSelected ? 'cloud' : 'local'
     const cloudOffline = offline || warning === 'Offline'
     const hasDevices = Boolean(direct || hosts.length)
     const activeDevice =
@@ -271,6 +271,8 @@ export function RelayClientCard({
         </div>
         <CloudSourceChoice
           plan={plan}
+          user={currentProfile?.username}
+          quota={quota}
           source={source}
           hasDevices={hasDevices}
           busy={pending !== null}

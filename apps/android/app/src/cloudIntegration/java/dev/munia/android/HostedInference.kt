@@ -5,7 +5,6 @@ import android.os.SystemClock
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.time.Instant
-import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
@@ -49,9 +48,8 @@ internal enum class HostedError(val status: Int, val code: String, val failure: 
     }
 }
 
-internal fun quotaResetDay(body: String): String? = runCatching {
-    val instant = Instant.parse(JSONObject(body).getString("resets_at"))
-    DateTimeFormatter.ofPattern("EEE, MMM d").withZone(ZoneId.of("Asia/Hong_Kong")).format(instant)
+internal fun quotaResetAt(body: String): Instant? = runCatching {
+    Instant.parse(JSONObject(body).getString("resets_at"))
 }.getOrNull()
 
 internal fun hostedRetryDelay(header: String?, wallTime: Long): Long? {
@@ -198,7 +196,7 @@ internal class HostedHostTransport(
                         ?.let { session.backoff.throttle(it, failure) }
                 }
                 error?.let(onRejection)
-                throw RelayException(failure.kind, if (error == HostedError.QUOTA_EXHAUSTED) quotaResetDay(errorBody) else null)
+                throw RelayException(failure.kind, if (error == HostedError.QUOTA_EXHAUSTED) quotaResetAt(errorBody) else null)
             }
         } catch (error: RelayException) {
             outcome = HostedError.entries.firstOrNull { it.status == status && it.failure.kind == error.kind }?.code

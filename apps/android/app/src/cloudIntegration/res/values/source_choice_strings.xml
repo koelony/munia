@@ -9,7 +9,6 @@
     <string name="source_choice_devices_detail">Use another device.</string>
     <string name="source_choice_cloud">Koelony Cloud</string>
     <string name="source_choice_cloud_detail">Speech, polish and translation.</string>
-    <string name="source_choice_excluded">Only upgraded plans can connect.</string>
     <string name="source_choice_pair">Pair a device</string>
     <string name="source_choice_since">Member since %1$s</string>
     <string name="source_choice_renews">Renews %1$s</string>
@@ -30,4 +29,6 @@
     <string name="source_choice_no_devices">No other devices yet.</string>
     <string name="source_choice_online">Online · Relay</string>
     <string name="source_choice_offline">Offline</string>
+    <string name="source_choice_allowance">%1$s words a week</string>
+    <string name="source_choice_allowance_left">%1$s words a week · %2$s left</string>
 </resources>

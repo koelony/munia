@@ -1,3 +1,5 @@
+import { accountPlanUrl } from '../lib/cloudAccount'
+import { cloudIntegrationEnabled } from '../lib/cloudIntegration'
 import { hostedErrorMessage, isCloudHost, pipelineHostedError } from '../lib/hostedInference'
 import { useEffect, useRef } from 'react'
 import { invoke } from '@tauri-apps/api/core'
@@ -217,7 +219,12 @@ export function useTauriEvents(windowLabel: 'main' | 'capsule' = 'main') {
     function applyPipelineError(payload: PipelineErrorPayload) {
       if (typeof payload !== 'string' && payload.code === 'hosted_inference') {
         const problem = pipelineHostedError(payload.details)
-        setPipelineError(hostedErrorMessage(problem, t, i18n?.language))
+        const upgrade =
+          problem.code === 'quota_exhausted' && cloudIntegrationEnabled() && accountPlanUrl()
+        setPipelineError(
+          hostedErrorMessage(problem, t, i18n?.language),
+          upgrade ? 'upgrade-cloud' : null,
+        )
         const state = useAppStore.getState()
         if (
           windowLabel === 'main' &&

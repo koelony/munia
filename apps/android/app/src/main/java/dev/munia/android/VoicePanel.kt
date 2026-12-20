@@ -457,7 +457,9 @@ internal class VoicePanel(
                         }
                         is RelayEvent.Failed -> {
                             sending = false
-                            translationFailed(source, event.failure.title(device), event.advice(device.locator), event.failure.hostMayReturn)
+                            val title = if (event.failure == RelayFailure.HOSTED_QUOTA) context.getString(R.string.hosted_quota_title)
+                            else event.failure.title(device)
+                            translationFailed(source, title, event.advice(context, device.locator), event.failure.hostMayReturn)
                         }
                         else -> Unit
                     }
@@ -511,7 +513,7 @@ internal class VoicePanel(
             val gapNote = (if (last) gapsSoFar else gaps).takeIf { it.isNotEmpty() }?.let { list ->
                 val failure = list.first().second
                 val gap = "Couldn't transcribe ${list.joinToString { it.first.label() }}: ${failure.title()}."
-                if (failure == RelayFailure.HOSTED_QUOTA) "$gap ${route.advice(failure)}" else gap
+                if (failure == RelayFailure.HOSTED_QUOTA) cloudQuotaMessage(context, route.quotaResetAt) else gap
             }
             if (!last) {
                 if (capture.active) headline.text = dictating else busy(finishingSpeech(device))
@@ -530,7 +532,7 @@ internal class VoicePanel(
                         listOfNotNull(gapNote, stitch(transcript)).joinToString("\n"), error = true,
                         transcript = true, copy = stitch(transcript))
                     !insertedAny && gapsSoFar.isNotEmpty() -> gapsSoFar.first().second.let {
-                        idle(it.title(), "${route.advice(it)} Nothing was inserted.", error = true, retry = it.hostMayReturn)
+                        idle(it.voiceTitle(), "${route.advice(it)} Nothing was inserted.", error = true, retry = it.hostMayReturn)
                     }
                     gapNote != null -> idle("Inserted with a gap · $length", gapNote, error = true, copy = stitch(recovered))
                     insertedAny && polishFailed ->
@@ -542,7 +544,7 @@ internal class VoicePanel(
                 val all = stitch(transcript)
                 when {
                     all.isBlank() && gapsSoFar.isNotEmpty() -> gapsSoFar.first().second.let {
-                        idle(it.title(), route.advice(it), error = true, retry = it.hostMayReturn)
+                        idle(it.voiceTitle(), route.advice(it), error = true, retry = it.hostMayReturn)
                     }
                     gapNote != null -> idle("Transcribed with a gap · $length", "$gapNote\n$all", error = true, transcript = true)
                     all.isNotBlank() -> idle("Transcribed · $length", all, transcript = true)
@@ -551,6 +553,9 @@ internal class VoicePanel(
             }
         }
     }
+
+    private fun RelayFailure.voiceTitle(): String = if (this == RelayFailure.HOSTED_QUOTA)
+        context.getString(R.string.hosted_quota_title) else title()
 
     private fun showPolishing() {
         if (capture.active) {

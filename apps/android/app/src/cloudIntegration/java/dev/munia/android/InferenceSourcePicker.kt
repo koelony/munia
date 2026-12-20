@@ -13,7 +13,7 @@ import androidx.core.graphics.ColorUtils
 internal class SourceChoiceCard(
     private val ui: Context,
     title: Int,
-    detail: Int,
+    detail: String,
     available: Boolean,
 ) : LinearLayout(ui) {
     private val check = ui.label("✓", 20f, ui.brand.slate, strong = true).apply {
@@ -27,7 +27,7 @@ internal class SourceChoiceCard(
         isEnabled = available
         isFocusable = available
         val titleText = ui.getString(title)
-        val detailText = ui.getString(detail)
+        val detailText = detail
         if (available) contentDescription = "$titleText. $detailText"
         addView(ui.column().apply {
             if (available) importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -61,8 +61,17 @@ internal class SourceChoiceCard(
 
 internal enum class InferenceSource { CLOUD, DEVICE }
 
-internal fun initialInferenceSource(lite: Boolean, onlineDevice: Boolean): InferenceSource =
-    if (lite && !onlineDevice) InferenceSource.CLOUD else InferenceSource.DEVICE
+internal fun initialInferenceSource(onlineDevice: Boolean): InferenceSource =
+    if (onlineDevice) InferenceSource.DEVICE else InferenceSource.CLOUD
+
+private const val FREE_WEEKLY_WORDS = 2_000L
+
+internal fun Context.freeCloudAllowance(words: FreeWords?): String {
+    val number = java.text.NumberFormat.getIntegerInstance(resources.configuration.locales[0])
+    val limit = number.format(words?.limit ?: FREE_WEEKLY_WORDS)
+    if (words == null) return getString(R.string.source_choice_allowance, limit)
+    return getString(R.string.source_choice_allowance_left, limit, number.format(words.left))
+}
 
 internal fun isOnlineSourceDevice(seenSeconds: Long, speechReady: Boolean, nowMs: Long): Boolean =
     speechReady && seenSeconds > 0 && nowMs - seenSeconds * 1000 in -5_000L until 60_000L

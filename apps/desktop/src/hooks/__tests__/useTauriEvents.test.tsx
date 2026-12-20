@@ -162,6 +162,7 @@ describe('useTauriEvents', () => {
     })
     try {
       render(<HookHarness />)
+      vi.stubEnv('VITE_KOEL_APP_URL', 'https://app-staging.koelony.com')
       const problem = { code: 'quota_exhausted', resetsAtMs: Date.parse('2026-12-20T16:00:00Z') }
       act(() =>
         eventListeners.get('pipeline:error')?.({
@@ -169,6 +170,7 @@ describe('useTauriEvents', () => {
         }),
       )
       expect(useAppStore.getState().pipelineError).toBe('hosted.quotaReset')
+      expect(useAppStore.getState().pipelineErrorAction).toBe('upgrade-cloud')
       expect(useAppStore.getState().remoteModels?.hostedError).toMatchObject(problem)
       act(() => eventListeners.get('cloud-host-cleared')?.({ payload: null }))
       expect(useAppStore.getState().remoteModels).toBeNull()

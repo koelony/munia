@@ -9,7 +9,6 @@
     <string name="source_choice_devices_detail">用另一部裝置。</string>
     <string name="source_choice_cloud">Koelony Cloud</string>
     <string name="source_choice_cloud_detail">語音辨識、潤飾同翻譯。</string>
-    <string name="source_choice_excluded">升級方案先用到。</string>
     <string name="source_choice_pair">配對裝置</string>
     <string name="source_choice_since">%1$s 加入</string>
     <string name="source_choice_renews">%1$s 續期</string>
@@ -30,4 +29,6 @@
     <string name="source_choice_no_devices">暫時未有其他裝置。</string>
     <string name="source_choice_online">在線 · Relay</string>
     <string name="source_choice_offline">離線</string>
+    <string name="source_choice_allowance">每星期 %1$s 字</string>
+    <string name="source_choice_allowance_left">每星期 %1$s 字 · 仲有 %2$s 字</string>
 </resources>

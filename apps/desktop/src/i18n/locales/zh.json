@@ -1647,14 +1647,15 @@
     "deviceDetail": "使用已配对设备上的语音和 AI。",
     "chooseDevice": "选择设备",
     "cloudDetail": "使用 Koelony Cloud 进行语音识别、润色和翻译。",
-    "excluded": "只有升级后的方案才能连接。",
     "noDevices": "没有已配对的设备",
     "liteIncluded": "包含 Koelony Cloud 语音识别、润色和翻译。也可以使用自己的设备。",
-    "freeIncluded": "使用此设备或已配对设备上的语音和 AI。",
+    "freeIncluded": "可使用 Koelony Cloud 的每周字数额度，也可使用自己的设备。",
     "continue": "继续",
     "pair": "配对设备",
     "pairHelp": "在另一台设备上的 Munia 打开「设备」，然后显示配对码。",
     "upgrade": "升级",
-    "connectDevice": "连接设备"
+    "connectDevice": "连接设备",
+    "allowance": "每周 {{limit}} 字",
+    "allowanceLeft": "每周 {{limit}} 字 · 剩余 {{left}} 字"
   }
 }

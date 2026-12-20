@@ -6,6 +6,7 @@ import {
   isOnlineSpeechDevice,
   type CloudSource,
 } from '../../lib/cloudSourceChoice'
+import type { HostedError } from '../../lib/hostedInference'
 import { CloudSourceChoice } from '../CloudSourceChoice'
 import { MembershipCard, type Plan } from '../MembershipCard'
 import type { OnboardingRelay, RelayHostChoice } from './useOnboardingRelay'
@@ -16,6 +17,7 @@ export function CloudPlanSetup({
   formId,
   hidden,
   busy,
+  quota,
   onContinue,
 }: {
   profile: AccountProfile & { plan: Plan }
@@ -23,15 +25,14 @@ export function CloudPlanSetup({
   formId: string
   hidden: boolean
   busy: boolean
+  quota?: HostedError
   onContinue: (source: CloudSource, host?: RelayHostChoice) => void
 }) {
   const { t, i18n } = useTranslation()
   const [choice, choose] = useState<CloudSource | null>(null)
   const [device, chooseDevice] = useState('')
   const online = relay.hosts.find((host) => isOnlineSpeechDevice(host))
-  const source =
-    (profile.plan === 'free' && choice === 'cloud' ? null : choice) ??
-    initialCloudSource(profile.plan, Boolean(online))
+  const source = choice ?? initialCloudSource(Boolean(online))
   const host = relay.hosts.find((host) => host.endpoint === device) ?? online ?? relay.hosts[0]
   const end = Date.parse(profile.planPeriodEnd ?? '')
   const period =
@@ -69,6 +70,8 @@ export function CloudPlanSetup({
         </div>
         <CloudSourceChoice
           plan={profile.plan}
+          user={profile.username}
+          quota={quota}
           source={source}
           onChange={choose}
           hasDevices={relay.loading || relay.hosts.length > 0}

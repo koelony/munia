@@ -1647,14 +1647,15 @@
     "deviceDetail": "ペアリング済みデバイスの音声と AI を使います。",
     "chooseDevice": "デバイスを選択",
     "cloudDetail": "Koelony Cloud で音声認識、推敲、翻訳を行います。",
-    "excluded": "上位プランでのみ接続できます。",
     "noDevices": "ペアリング済みデバイスがありません",
     "liteIncluded": "Koelony Cloud の音声認識、推敲、翻訳が含まれます。ご自身のデバイスも使えます。",
-    "freeIncluded": "このデバイスかペアリング済みデバイスの音声と AI を使います。",
+    "freeIncluded": "Koelony Cloud を週ごとの単語数の上限まで利用するか、ご自身のデバイスを使えます。",
     "continue": "続ける",
     "pair": "デバイスをペアリング",
     "pairHelp": "もう一方のデバイスで Munia の「デバイス」を開き、ペアリングコードを表示します。",
     "upgrade": "アップグレード",
-    "connectDevice": "デバイスを接続"
+    "connectDevice": "デバイスを接続",
+    "allowance": "週 {{limit}} 語",
+    "allowanceLeft": "週 {{limit}} 語 · 残り {{left}} 語"
   }
 }

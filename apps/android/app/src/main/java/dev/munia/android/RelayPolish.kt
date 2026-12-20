@@ -74,11 +74,11 @@ internal class DictationRoute(
     val dictionary get() = if (relaySupportsDictionary) snapshot?.invoke() else null
     val hostedDictionary get() = if (device.isHosted) snapshot?.invoke() else null
     val receipts = device.newDictationReceipts()
-    var quotaResetDay: String? = null
+    var quotaResetAt: java.time.Instant? = null
         internal set
 
     fun advice(failure: RelayFailure): String = if (failure == RelayFailure.HOSTED_QUOTA)
-        failure.quotaAdvice(quotaResetDay) else failure.advice(device.locator)
+        cloudQuotaAdvice(app, quotaResetAt) else failure.advice(device.locator)
 
     fun isCurrent(): Boolean = active() && RelayHealth.isSelected(origin)
 

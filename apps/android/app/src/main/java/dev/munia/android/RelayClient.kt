@@ -43,9 +43,10 @@ internal sealed interface RelayEvent {
     data class Connected(val path: String, val updated: RelayDevice? = null) : RelayEvent
     data class Transcript(val text: String, val path: String) : RelayEvent
     data class Failed(
-        val failure: RelayFailure, val admissionExpired: Boolean = false, val quotaResetDay: String? = null,
+        val failure: RelayFailure, val admissionExpired: Boolean = false, val quotaResetAt: java.time.Instant? = null,
     ) : RelayEvent {
-        fun advice(locator: String) = quotaResetDay?.let(failure::quotaAdvice) ?: failure.advice(locator)
+        fun advice(context: Context, locator: String) = if (failure == RelayFailure.HOSTED_QUOTA)
+            cloudQuotaAdvice(context, quotaResetAt) else failure.advice(locator)
     }
 }
 
@@ -220,7 +221,7 @@ internal object RelayClient {
                         MuniaLog.i("Relay error: ${error.javaClass.simpleName} kind=${(error as? RelayException)?.kind ?: "-"}")
                         val failure = RelayFailure.of(error)
                         RelayEvent.Failed(if (payload != null && polish == null && failure == RelayFailure.HOST_FAILED)
-                            RelayFailure.TRANSLATION_FAILED else failure, quotaResetDay = (error as? RelayException)?.quotaResetDay)
+                            RelayFailure.TRANSLATION_FAILED else failure, quotaResetAt = (error as? RelayException)?.quotaResetAt)
                     }
                     val failure = (event as? RelayEvent.Failed)?.failure
                     val outcome = when {
@@ -234,8 +235,8 @@ internal object RelayClient {
                         "queue_ms=${dequeued - submitted} upload_enqueue_ms=$uploadMillis request_ms=$requestMillis " +
                         "total_ms=${SystemClock.elapsedRealtime() - submitted}")
                     result.finish(event) {
-                        if (route != null && event is RelayEvent.Failed && event.quotaResetDay != null) {
-                            route.quotaResetDay = event.quotaResetDay
+                        if (route != null && event is RelayEvent.Failed && event.quotaResetAt != null) {
+                            route.quotaResetAt = event.quotaResetAt
                         }
                         if (!hosted) when (event) {
                             is RelayEvent.Transcript -> when {

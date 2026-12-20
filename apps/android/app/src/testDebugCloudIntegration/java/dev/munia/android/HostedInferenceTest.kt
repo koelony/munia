@@ -101,10 +101,8 @@ class HostedInferenceTest {
         replies.add(Reply(402, """{"error":"quota_exhausted","resets_at":"2026-12-20T16:00:00.000Z"}"""))
         val error = assertThrows(RelayException::class.java) { send() }
         assertEquals(RelayFailure.HOSTED_QUOTA, RelayFailure.of(error))
-        assertEquals("Mon, Dec 21", error.quotaResetDay)
+        assertEquals(Instant.parse("2026-12-20T16:00:00Z"), error.quotaResetAt)
         assertEquals(1, requests.size)
-        assertEquals("Resets Mon, Dec 21 (Hong Kong time).", RelayFailure.HOSTED_QUOTA.quotaAdvice(error.quotaResetDay!!))
-        assertFalse(RelayFailure.HOSTED_QUOTA.quotaAdvice().contains("Monday"))
     }
 
     @Test fun rejectsOversizedJsonAndAudioBeforeSending() {

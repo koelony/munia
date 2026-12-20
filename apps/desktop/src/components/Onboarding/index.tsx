@@ -1,6 +1,11 @@
 import { CloudPlanSetup } from './CloudPlanSetup'
 import { LocalRelayPairing } from '../RelayClientCard'
-import { selectCloudHost, hostedError, hostedErrorMessage } from '../../lib/hostedInference'
+import {
+  selectCloudHost,
+  hostedError,
+  hostedErrorMessage,
+  type HostedError,
+} from '../../lib/hostedInference'
 import type { CloudSource } from '../../lib/cloudSourceChoice'
 import { cloudIntegrationEnabled } from '../../lib/cloudIntegration'
 import { useEffect, useRef, useState } from 'react'
@@ -152,6 +157,7 @@ export function Onboarding({
       : null
   const planStep = cloudStep && planProfile !== null
   const [planPairing, setPlanPairing] = useState(false)
+  const [cloudQuota, setCloudQuota] = useState<HostedError>()
   const sourceForm = 'onboarding-inference-source'
   const exerciseDone = page?.kind === 'exercise' && statuses[page.exercise.id] === 'done'
   // The tour starts at the Dictate step; the earlier steps are already done.
@@ -290,10 +296,11 @@ export function Onboarding({
       else setPlanPairing(true)
       return
     }
-    if (cloudApplying.current || plan !== 'lite') return
+    if (cloudApplying.current || !planProfile) return
     cloudApplying.current = true
     setApplying(true)
     setCloudError('')
+    setCloudQuota(undefined)
     try {
       await selectCloudHost()
       const { speech_presets, active_speech_preset_id } = await getConfig()
@@ -305,7 +312,8 @@ export function Onboarding({
       const problem = hostedError(error)
       if (problem.code === 'unauthenticated')
         useAppStore.setState({ accountWarning: 'Sign in again' })
-      setCloudError(hostedErrorMessage(problem, t, i18n?.language))
+      if (problem.code === 'quota_exhausted') setCloudQuota(problem)
+      else setCloudError(hostedErrorMessage(problem, t, i18n?.language))
     } finally {
       cloudApplying.current = false
       setApplying(false)
@@ -494,6 +502,7 @@ export function Onboarding({
               <CloudPlanSetup
                 key={planProfile.username}
                 profile={planProfile}
+                quota={cloudQuota}
                 relay={relay}
                 formId={sourceForm}
                 hidden={planPairing}
