@@ -78,10 +78,35 @@ origin and asks for sign-in again if an existing session cannot be matched to th
 Upgrading ignores the old saved relay CA and removes the old URL preferences. Changing
 the relay origin also invalidates the previous connection check.
 
+#### When an update changes the service
+
+Koel Cloud data on the device belongs to the API origin it came from. When an update points
+the same package at another origin, such as a production build installed over a staging build
+of Munia, the app starts that service signed out on first launch:
+
+- A signed-in user is asked to sign in again. The session, cached profile, plan, device list,
+  host selection, admission and connection checks are cleared.
+- Account pairing gets a new device key, so the new service never sees the old registration.
+- Cloud dictionary copies and their unsent edits are deleted. They were always kept per
+  origin and account, so none could reach the other service.
+- The local dictionary, direct Wi-Fi and Tailscale pairings and app settings stay. Direct
+  pairings never use a hosted relay.
+- A build without diagnostics deletes the diagnostics log an earlier build left behind.
+
+The same happens on debug builds when `KOEL_API_URL` changes between installs.
+
 ### Builds for Google Play testers and production
 
 Release builds include Koel Cloud only for a named hosted environment. Without
 `-PkoelEnvironment`, a release build leaves Koel Cloud out even when `cloudIntegration` is set.
+
+Two switches describe a release build:
+
+- `-PkoelEnvironment` picks the **services**: `staging` or `production`.
+- `-PappIdentity` picks the **app**, meaning its release package and name: `staging` for Munia
+  Staging (`dev.munia.android.staging`) or `munia` for Munia (`dev.munia.android`). It defaults
+  to `staging` with the staging services and to `munia` otherwise, so existing commands build
+  the same apps as before.
 
 Set `MUNIA_ANDROID_VERSION_NAME` to the release line's `X.Y.Z` and `MUNIA_ANDROID_VERSION_CODE`
 to a positive integer up to 2100000000. Use Gradle properties (`-P`) or environment variables
@@ -100,13 +125,26 @@ KOEL_GOOGLE_WEB_CLIENT_ID="$STAGING_WEB_CLIENT_ID" ./gradlew :app:bundleRelease 
 KOEL_GOOGLE_WEB_CLIENT_ID="$PRODUCTION_WEB_CLIENT_ID" ./gradlew :app:bundleRelease \
   -PcloudIntegration=true -PkoelEnvironment=production \
   -PMUNIA_ANDROID_VERSION_NAME=0.1.0 -PMUNIA_ANDROID_VERSION_CODE=2
+
+# First Play launch only: Munia (dev.munia.android) on staging services, full diagnostics.
+# Its sign-in clients are in the production Google Cloud project, so it uses that web client.
+KOEL_GOOGLE_WEB_CLIENT_ID="$PRODUCTION_WEB_CLIENT_ID" ./gradlew :app:bundleRelease \
+  -PcloudIntegration=true -PkoelEnvironment=staging -PappIdentity=munia -PdiagnosticsLog=true \
+  -PMUNIA_ANDROID_VERSION_NAME=0.1.0 -PMUNIA_ANDROID_VERSION_CODE=2
 ```
 
-`-PkoelEnvironment=staging` also names the app **Munia Staging** and adds the `.staging`
-package suffix to release builds, so it installs next to Munia with its own data and sign-in.
+The last build is for Munia's first closed test on Google Play, which runs against staging
+until the production services are ready. See
+[First Play launch](../../docs/releasing.md#first-play-launch). It uses Munia's package, upload
+key and version code sequence, so its codes and the production build's codes never repeat.
+
+The Munia Staging identity, the default with `-PkoelEnvironment=staging`, names the app
+**Munia Staging** and adds the `.staging` package suffix to release builds, so it installs
+next to Munia with its own data and sign-in.
+
 Sign `app/build/outputs/bundle/release/app-release.aab` with the matching upload key.
-Use Munia Staging's own Play Console app on the internal testing track only. Never promote
-it to closed, open or production tracks. The team and invited internal testers need both a
+Munia Staging uses its own Play Console app, on the internal testing track only, from the end
+of the first Play launch. Never promote it to closed, open or production tracks. The team and invited internal testers need both a
 Play invitation and a place on the staging sign-in allowlist. Desktop testers download
 Munia Staging directly. For a local diagnostics APK, use `:app:assembleRelease` with the same
 settings, the staging app signing key and a code at least as high as the installed build.
@@ -114,14 +152,26 @@ settings, the staging app signing key and a code at least as high as the install
 - `koelEnvironment` is `staging` or `production`. It sets the default origins
   (`api-staging`/`relay-staging` or `api`/`relay` on `koelony.com`). `KOEL_API_URL` and
   `KOEL_RELAY_URL` can still override them, with HTTPS only.
-- `KOEL_GOOGLE_WEB_CLIENT_ID` is required for both. It is the web client that environment's
-  Worker accepts. Only dev builds have a built-in default.
+- `appIdentity` is `munia` or `staging`. Gradle refuses `appIdentity=staging` without the
+  staging services, so Munia Staging never reaches production.
+- `KOEL_GOOGLE_WEB_CLIENT_ID` is required for both. It is a web client that the environment's
+  Worker accepts. Only dev builds have a built-in default. Google registers each package and
+  signing certificate in one Cloud project, so the web client must come from the same project
+  as the app's Android clients: Munia uses the production project's web client on every
+  service, and Munia Staging uses the dev and staging project's. Gradle refuses a release
+  that mixes them.
+- Every Cloud build that isn't on production shows **Staging service** or **Dev service**
+  under **About**, in English and Traditional Chinese (Hong Kong). Production builds leave out
+  that code and its strings, and `verifyReleaseDiagnosticsPackaging` fails if they appear.
 - Test logins, emulator HTTP, `KOEL_RELAY_CA`, the `munia-preview` links and the IME test
   activity stay in debug builds. A production build fails if `-PdiagnosticsLog=true` is set.
 - Register each app's Play app signing and upload certificates with Google OAuth for its
-  package and environment. See
+  package, in that app's Google Cloud project. See
   [Android testing on Google Play](../../docs/releasing.md#android-testing-on-google-play).
-- Check a build with `:app:verifyReleaseDiagnosticsPackaging`, using the same properties.
+- Check a build with `:app:assembleRelease :app:verifyReleaseDiagnosticsPackaging`, using the
+  same properties.
+- Play signs installed copies with its app signing key. An APK you sign locally with the
+  upload key can't update a copy installed from Play, so testers get Munia from Play.
 
 Run the JVM and connected Android suites with Cloud integration enabled:
 

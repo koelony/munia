@@ -62,7 +62,7 @@ private object Diagnostics {
 
     fun initialize(app: Context, version: String) {
         worker.execute {
-            store = DiagnosticsStore(File(app.filesDir, "diagnostics"), version).also {
+            store = DiagnosticsStore(File(app.filesDir, DIAGNOSTICS_DIRECTORY), version).also {
                 runCatching { it.pruneExpired() }
             }
         }

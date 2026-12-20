@@ -40,11 +40,7 @@ internal fun accountPreferences(context: Context) = synchronized(migrationLock) 
     val savedOrigin = prefs.getString(SESSION_ORIGIN, null) ?: legacyApi
     if (prefs.contains("token") && savedOrigin != BuildConfig.KOEL_API_URL) {
         // Never send an existing session to a different account service.
-        stopHostedSession()
-        prefs.edit().clear().putBoolean("expired", true).apply()
-        AccountBudget.sessionExpired()
-        context.getSharedPreferences("speech_setup", Context.MODE_PRIVATE)
-            .edit().remove("relay_check").apply()
+        forgetAccountService(context, prefs)
     } else if (legacyApi != null || legacyRelay != null) {
         val edit = prefs.edit().remove("api").remove("relay")
         if (prefs.contains("token")) edit.putString(SESSION_ORIGIN, BuildConfig.KOEL_API_URL)
@@ -63,6 +59,19 @@ internal fun accountPreferences(context: Context) = synchronized(migrationLock) 
         edit.apply()
     }
     prefs
+}
+
+/**
+ * Forget the session and everything cached from its account service: profile, plan, device list,
+ * host selection, admission and connection checks. A signed-in user is asked to sign in again.
+ */
+internal fun forgetAccountService(context: Context, prefs: SharedPreferences) = synchronized(migrationLock) {
+    stopHostedSession()
+    val signedIn = prefs.contains("token")
+    prefs.edit().clear().apply { if (signedIn) putBoolean("expired", true) }.apply()
+    if (signedIn) AccountBudget.sessionExpired()
+    context.getSharedPreferences("speech_setup", Context.MODE_PRIVATE).edit()
+        .remove("relay_check").remove("account_check").remove("account_check_host").apply()
 }
 
 internal fun bundledRelayCa(context: Context): ByteArray? =
