@@ -213,6 +213,11 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         }
         if (signedIn && !pairing) {
             body.gap(13)
+            if (BuildConfig.CLOUD_INTEGRATION) {
+                body.addView(control(getString(R.string.account_delete), Color.TRANSPARENT, brand.ink) {
+                    if (!busy) confirmDeleteAccount()
+                }.apply { isEnabled = !busy })
+            }
             if (BuildConfig.AGENT_TEST_LOGIN) {
                 body.addView(control("Link Google account", Color.TRANSPARENT, brand.slate) { google(true) })
             }
@@ -296,6 +301,11 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
     fun onboardingSignIn(done: (String?) -> Unit) = google(false, done)
 
     private fun google(link: Boolean, done: ((String?) -> Unit)? = null) = task("Waiting for Google…", onFinished = done) {
+        val result = service.rpc("AuthService/SignInWithGoogle", googleProof(), auth = link)
+        finishSignIn(result.getString("username"), result)
+    }
+
+    private fun googleProof(): JSONObject {
         check(service.api.startsWith("https://")) { "Google sign-in requires the Koel Cloud API." }
         val nonce = service.rpc("AuthService/BeginGoogleSignIn", auth = false).getString("nonce")
         val option = GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_WEB_CLIENT_ID)
@@ -306,8 +316,38 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         }
         check(credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) { "Unexpected Google credential." }
         val token = GoogleIdTokenCredential.createFrom(credential.data).idToken
-        val result = service.rpc("AuthService/SignInWithGoogle", data("nonce" to nonce, "idToken" to token), auth = link)
-        finishSignIn(result.getString("username"), result)
+        return data("nonce" to nonce, "idToken" to token)
+    }
+
+    private fun confirmDeleteAccount() {
+        AlertDialog.Builder(host)
+            .setTitle(R.string.account_delete)
+            .setMessage(R.string.account_delete_confirmation)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.account_delete_verify) { _, _ -> deleteAccount() }
+            .show()
+    }
+
+    private fun deleteAccount() {
+        val session = prefs.getString("token", null) ?: return
+        var pending = false
+        task(getString(R.string.account_delete_waiting), onSuccess = {
+            notice = getString(if (pending) R.string.account_delete_pending else R.string.account_delete_done)
+        }) {
+            val proof = googleProof().put("reauthenticate", true)
+            service.rpc("AuthService/SignInWithGoogle", proof, expectedToken = session)
+            val result = service.rpc(
+                "AuthService/DeleteAccount",
+                data("confirmation" to "DELETE"),
+                expectedToken = session,
+                timeoutMs = 30_000,
+            )
+            pending = result.optBoolean("pending")
+            if (prefs.getString("token", null) == session) {
+                (host.application as MuniaApp).dictionaryAccount.signedOut()
+                service.clearSession()
+            }
+        }
     }
 
     private fun signIn(username: String, password: String) {
