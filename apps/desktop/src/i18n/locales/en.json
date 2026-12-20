@@ -5,9 +5,9 @@
     "chooseAgain": "Choose where Munia runs.",
     "searchOff": "Ask Anything and web search are unavailable while Koel Cloud is selected.",
     "retryAfter": "Wait {{count}}s before trying again.",
-    "quotaReset": "Your weekly Cloud words are used up. Resets {{day}} (Hong Kong time).",
+    "quotaReset": "Weekly Cloud words used up. Resets {{day}} (Hong Kong time).",
     "errors": {
-      "quota_exhausted": "Your weekly Cloud words are used up.",
+      "quota_exhausted": "Weekly Cloud words used up.",
       "invalid_request": "Koel Cloud could not read this request.",
       "unauthenticated": "Sign in to Koel Cloud again or choose where Munia runs.",
       "plan_required": "Check your plan in Account or choose where Munia runs.",
@@ -1647,14 +1647,15 @@
     "deviceDetail": "Use speech and AI set up on a paired device.",
     "chooseDevice": "Choose a device",
     "cloudDetail": "Use Koelony Cloud for speech, polish and translation.",
-    "excluded": "Only upgraded plans can connect.",
     "noDevices": "No devices paired",
     "liteIncluded": "Koelony Cloud speech, polish and translation are included. You can also use your devices.",
-    "freeIncluded": "Use speech and AI on this device or a paired device.",
+    "freeIncluded": "Use Koelony Cloud within the weekly word allowance, or use your devices.",
     "continue": "Continue",
     "pair": "Pair a device",
     "pairHelp": "Open Devices in Munia on the other device, then show its pairing code.",
     "upgrade": "Upgrade",
-    "connectDevice": "Connect a device"
+    "connectDevice": "Connect a device",
+    "allowance": "{{limit}} words a week",
+    "allowanceLeft": "{{limit}} words a week · {{left}} left"
   }
 }

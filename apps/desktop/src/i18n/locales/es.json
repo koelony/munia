@@ -1647,14 +1647,15 @@
     "deviceDetail": "Usa la voz y la IA de un dispositivo emparejado.",
     "chooseDevice": "Elegir un dispositivo",
     "cloudDetail": "Usa Koelony Cloud para voz, mejora de texto y traducción.",
-    "excluded": "Solo los planes superiores pueden conectarse.",
     "noDevices": "No hay dispositivos emparejados",
     "liteIncluded": "Incluye voz, mejora de texto y traducción de Koelony Cloud. También puedes usar tus dispositivos.",
-    "freeIncluded": "Usa la voz y la IA de este dispositivo o de uno emparejado.",
+    "freeIncluded": "Usa el cupo semanal de palabras de Koelony Cloud o tus dispositivos.",
     "continue": "Continuar",
     "pair": "Emparejar un dispositivo",
     "pairHelp": "Abre Dispositivos en Munia en el otro dispositivo y muestra su código de emparejamiento.",
     "upgrade": "Mejorar plan",
-    "connectDevice": "Conectar un dispositivo"
+    "connectDevice": "Conectar un dispositivo",
+    "allowance": "{{limit}} palabras por semana",
+    "allowanceLeft": "{{limit}} palabras por semana · quedan {{left}}"
   }
 }

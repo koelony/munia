@@ -54,7 +54,10 @@ export function hostedError(error: unknown): HostedError {
 export function hostedErrorMessage(error: HostedError, t: TFunction, language?: string) {
   if (error.code === 'quota_exhausted' && error.resetsAtMs !== undefined) {
     const day = new Intl.DateTimeFormat(language, {
-      weekday: 'long',
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
       month: 'short',
       day: 'numeric',
       timeZone: 'Asia/Hong_Kong',

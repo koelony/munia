@@ -1647,14 +1647,15 @@
     "deviceDetail": "Utilisez la voix et l’IA d’un appareil associé.",
     "chooseDevice": "Choisir un appareil",
     "cloudDetail": "Utilisez Koelony Cloud pour la voix, la reformulation et la traduction.",
-    "excluded": "Seuls les forfaits supérieurs peuvent se connecter.",
     "noDevices": "Aucun appareil associé",
     "liteIncluded": "Inclut la voix, la reformulation et la traduction avec Koelony Cloud. Vos appareils restent disponibles.",
-    "freeIncluded": "Utilisez la voix et l’IA de cet appareil ou d’un appareil associé.",
+    "freeIncluded": "Utilisez le quota hebdomadaire de Koelony Cloud ou vos appareils.",
     "continue": "Continuer",
     "pair": "Associer un appareil",
     "pairHelp": "Ouvrez Appareils dans Munia sur l’autre appareil et affichez son code d’association.",
     "upgrade": "Changer de forfait",
-    "connectDevice": "Connecter un appareil"
+    "connectDevice": "Connecter un appareil",
+    "allowance": "{{limit}} mots par semaine",
+    "allowanceLeft": "{{limit}} mots par semaine · {{left}} restants"
   }
 }

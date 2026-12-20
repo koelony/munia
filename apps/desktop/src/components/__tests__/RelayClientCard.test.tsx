@@ -417,7 +417,7 @@ it.each([
   ['invalid_request', 'could not read this request'],
   ['unauthenticated', 'Sign in to Koel Cloud again'],
   ['plan_required', 'Check your plan'],
-  ['quota_exhausted', 'weekly Cloud words are used up'],
+  ['quota_exhausted', 'Weekly Cloud words used up'],
   ['kind_not_available', 'does not offer this feature'],
   ['too_large', 'request is too large'],
   ['handler_failed', 'could not process the request'],
@@ -442,22 +442,31 @@ it.each([
   fireEvent.change(picker, { target: { value: 'koel-cloud' } })
   const alert = await screen.findByRole('alert')
   expect(alert).toHaveTextContent(message)
-  if (code === 'quota_exhausted') expect(alert).toHaveTextContent('Monday')
+  if (code === 'quota_exhausted') expect(alert).toHaveTextContent(/Mon.*00:00/)
   expect(picker).toHaveValue('this-device')
 })
 
-it('offers pairing and keeps Cloud non-selectable in Free Settings without devices', async () => {
+it('offers pairing and lets a Free account select Cloud without devices', async () => {
   prepareCloudHost('free')
-  vi.mocked(invoke).mockImplementation(async (command) =>
-    command === 'relay_client_status' ? baseStatus({ registered: true }) : { devices: [] },
-  )
+  const existing = vi.mocked(invoke).getMockImplementation()
+  vi.mocked(invoke).mockImplementation((command, args) => {
+    if (command === 'cloud_account')
+      return Promise.resolve(
+        args && 'action' in args && args.action === 'wordUsage'
+          ? { plan: 'free', limit: 2000, weekUsed: '760' }
+          : { devices: [] },
+      )
+    return existing!(command, args)
+  })
   render(<RelayClientCard compact sourceChoice />)
   expect(screen.getByText('Current plan · Free')).toBeVisible()
-  expect(screen.getByText('Only upgraded plans can connect.')).toBeVisible()
-  expect(screen.queryByRole('radio', { name: /Koelony Cloud/ })).toBeNull()
+  expect(await screen.findByText('2,000 words a week · 1,240 left')).toBeVisible()
   fireEvent.click(screen.getByRole('radio', { name: /My devices/ }))
   expect(await screen.findByRole('button', { name: /manual/i })).toBeVisible()
-  expect(invoke).not.toHaveBeenCalledWith('select_cloud_host', expect.anything())
+  fireEvent.click(screen.getByRole('radio', { name: /Koelony Cloud/ }))
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith('select_cloud_host', { api: expect.any(String) }),
+  )
 })
 
 it('requests a new choice after the previous cloud session ended', () => {

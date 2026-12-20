@@ -527,6 +527,7 @@ export interface AppConfig {
 
 /** A Settings pane a setup message can open. */
 export type SetupPane = 'stt' | 'llm'
+type PipelineErrorAction = SetupPane | 'upgrade-cloud'
 
 export type TestStatus = 'idle' | 'testing' | 'success' | 'error'
 
@@ -675,8 +676,8 @@ interface AppState {
   // Pipeline error
   pipelineError: string | null
   /** The Settings pane the capsule's "Set up" button opens, for setup messages only. */
-  pipelineErrorAction: SetupPane | null
-  setPipelineError: (error: string | null, action?: SetupPane | null) => void
+  pipelineErrorAction: PipelineErrorAction | null
+  setPipelineError: (error: string | null, action?: PipelineErrorAction | null) => void
 
   // macOS Accessibility permission
   accessibilityTrusted: boolean

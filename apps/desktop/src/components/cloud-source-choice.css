@@ -54,13 +54,13 @@
   gap: 10px;
   padding: 9px 11px;
 }
-.cloud-source-option[data-disabled='true'] {
-  background: var(--color-bg-secondary);
-  color: var(--color-text-secondary);
+.cloud-source-choice-row {
+  display: flex;
+  align-items: center;
 }
-.cloud-source-unavailable {
-  grid-template-columns: 1fr;
-  padding-left: 33px;
+.cloud-source-choice-row > label {
+  flex: 1;
+  cursor: pointer;
 }
 .cloud-source-choice input {
   accent-color: var(--color-accent);
@@ -87,14 +87,7 @@
   padding: 4px 8px;
 }
 .cloud-source-upgrade {
-  width: 100%;
-  text-align: start;
-  grid-template-columns: 1fr auto;
-  padding-left: 33px;
-  border-radius: inherit;
-}
-.cloud-source-upgrade:hover {
-  background: var(--color-bg-hover);
+  padding-inline-end: 11px;
 }
 .cloud-source-upgrade-action {
   display: inline-flex;
