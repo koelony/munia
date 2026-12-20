@@ -45,9 +45,9 @@ in the maintainers' release record.
 - **Every desktop patch bumps the version and adds its What's New entry on the release branch.**
   The same What's New entry also goes to `main` (the version on `main` stays at its line's last
   value until the next minor or major is prepared), so later releases keep the whole list.
-- **Android test builds keep their version name.** Builds for Google Play internal and closed
-  testing stay at the line's `versionName` (for example `0.1.0`) and each gets a new, higher
-  `versionCode`. Play rejects a code it has seen before. Tag `android-vX.Y.Z` on the commit of the
+- **Android test builds keep their version name.** Keep the candidate's `versionName` (for
+  example `0.1.0`) through testing. Each new upload needs a higher `versionCode` for its package.
+  Promoting a build keeps its code. Tag `android-vX.Y.Z` on the commit of the
   build that reaches production. See [Android testing on Google Play](#android-testing-on-google-play).
 - CI does not start on pull requests. Run the offline gate locally, and start the
   [CI workflow](../.github/workflows/ci.yml) by hand on the release branch before tagging.
@@ -57,21 +57,22 @@ in the maintainers' release record.
 Every candidate passes these gates in order, on each platform. A failed gate sends the fix to
 `main` and then to the release branch, and the candidate starts again at the first gate.
 
-1. **Staging check.** Build Munia Staging from the release branch commit. The team tests it on
-   their own devices against the staging services, with diagnostics on. Munia Staging is
-   installed directly on team devices. It never goes to a store, a public release or a tester.
+1. **Staging check.** Build Munia Staging from the release branch commit with diagnostics on.
+   The team and invited internal testers must be on the staging sign-in allowlist. On Android,
+   use the separate Munia Staging app in Play Console on the internal testing track only.
+   Never promote it to closed, open or production tracks. Desktop testers download it directly.
 2. **Production build.** Build the same commit once as Munia, with the production origins and
    diagnostics off. Every later gate uses this one build.
 3. **Internal test.** The team installs that build and checks it against the production
    services: Android from Play's internal testing track, desktop from the draft GitHub release.
 4. **Closed test.** Testers get the same build: Android by promotion to the closed testing
    track, desktop as the same signed file. Before the public launch, the production services
-   admit only the testers' accounts. Testers never get Munia Staging or staging data.
+   admit only the testers' accounts. Closed testing always uses Munia on production.
 5. **Publish.** With the maintainer's go-ahead, promote the build to production on Play, or
    publish the GitHub release. Use a staged rollout where the store offers one.
 
 Each environment has its own app, and the apps install side by side: Munia Dev for development,
-Munia Staging for the team, Munia for everyone. To test another environment, open the other app.
+Munia Staging for internal checks, Munia for production. Open the other app to switch environments.
 Munia has no runtime setting, hidden menu or debug option that switches environment, because
 anything in a public build can be found and turned on. The production build has no diagnostics
 log either. When a tester reports a problem, the team reproduces it on Munia Staging.
@@ -119,7 +120,7 @@ app. Munia has no runtime setting or hidden menu for switching to staging or dev
 | Munia | `dev.koelony.munia` | Production when built with Cloud | Off | Normal release updater |
 | Munia Dev Relay | `dev.koelony.munia.relay-dev` | Dev or local tests | On | Off |
 
-**Munia Staging is for the team only. Never publish it.** Test each candidate with staging
+**Send Munia Staging directly to approved internal desktop testers.** Test each candidate with staging
 services first. Check Google sign-in, device registration, direct and relayed connections,
 host selection, dictionary sync, hosted inference and usage with a disposable account. Check
 the [diagnostic log](koel-cloud.md#desktop-diagnostics-for-dev-and-field-tests) with synthetic
@@ -339,6 +340,7 @@ approved private storage.
 | `KOEL_APP_URL` | Repository variable | HTTPS account site origin for the desktop Manage plan link. | Desktop Cloud release validation fails. |
 | `KOEL_RELAY_URL` | Repository variable | TLS relay origin issued by the relay operator. Use only the public HTTPS production origin in a Koel Cloud release. | A release with Koel Cloud fails validation. Development builds can use app defaults. |
 | `ANDROID_ALLOW_OPEN_RELEASE_CHECKLIST` | `release` environment variable | Optional maintainer-approved exception. Set to `true` for a tagged Android run with an open checklist. | An open checklist blocks the tagged release. |
+| `MUNIA_ANDROID_VERSION_CODE` | `release` environment variable | Set to the tested Munia production build’s code before tagging. | A tagged Android build fails without a valid code. |
 | `ANDROID_KEYSTORE_BASE64` | `release` environment secret | Base64 of the authorized Android release keystore. Follow the [Android signing guide](https://developer.android.com/studio/publish/app-signing). | The Android signing job cannot run. |
 | `ANDROID_KEYSTORE_PASSWORD` | `release` environment secret | Password for that keystore. | The signer cannot open the keystore. |
 | `ANDROID_KEY_ALIAS` | `release` environment secret | Alias of the authorized entry in the keystore. | The signer cannot find the signing key. |
@@ -368,9 +370,21 @@ A manual run on a branch without Android skips the build. Tags without the app f
 Create the `release` environment and restrict it to approved dry-run branches and protected
 `android-v*` tags before adding the signing secrets.
 
-Before tagging, set `versionName` and increase `versionCode` in `apps/android/app/build.gradle.kts`,
-match the JNI package and lockfile version, and add a `## X.Y.Z` entry to
-`apps/android/CHANGELOG.md`. Run the Android release check and the manual workflow.
+On `release/android/X.Y`, set the candidate's `versionName` to `X.Y.Z` in
+`apps/android/app/build.gradle.kts`, match the JNI package and lockfile version, and add a
+`## X.Y.Z` entry to `apps/android/CHANGELOG.md`. The release check reads this source version.
+Run it and the manual workflow before tagging.
+
+Reserve code 1 for local builds. For each package, take one more than the highest code already
+uploaded to Play or reserved for that package, across all tracks and release branches. Start at 2.
+Record it before building. Keep counting across patches and new lines, including hotfixes.
+Use the [release Gradle settings](../apps/android/README.md#builds-for-google-play-testers-and-production)
+for local builds. For Munia, enter the new code as the manual workflow's `version_code` input.
+Leaving it blank produces a dry run with the local default. Never upload a dry run.
+The workflow takes the name from the checked source version. Before tagging, set the `release`
+environment's `MUNIA_ANDROID_VERSION_CODE` to the code that reached production. The tag rebuilds
+the APK for the GitHub draft. Keep the original tested AAB on Play.
+
 Verify that the APK installs over the last release with the same signing certificate. A release
 that uses Google sign-in needs the signing certificate registered for its package before rollout.
 
@@ -393,25 +407,28 @@ share data or sign-in.
 | App | Package | Services | Diagnostics | Distribution |
 | --- | --- | --- | --- | --- |
 | Munia | `dev.munia.android` | Production | Off | Google Play: internal, closed, then production tracks |
-| Munia Staging | `dev.munia.android.staging` | Staging | On | The team only, by direct install of the signed APK. Never on Play |
+| Munia Staging | `dev.munia.android.staging` | Staging | On | Separate Play Console app, internal testing only |
 
 The `.clouddev` debug package is for development devices only and never goes to Play.
 
 - **One binary per Munia release.** Each Play track gets the same production build, and a build
   moves from internal to closed to production by promotion in Play Console. Nothing is rebuilt
   between tracks, so testers run exactly what ships.
-- **Staging is for checking changes before they reach Munia.** Every candidate runs on Munia
-  Staging against the staging services first. Then the same commit is built as Munia with the
-  production origins. See [the release gates](#from-staging-to-a-public-release).
+- **Staging access.** Add the team and invited internal testers to the Munia Staging internal
+  track and the staging sign-in allowlist. Play access alone cannot grant sign-in. Share the
+  opt-in link only with those testers. Never use closed, open or production tracks for this app.
+  After the staging check, build the same commit as Munia with production origins.
+  See [the release gates](#from-staging-to-a-public-release).
 - **Testing before launch.** The internal and closed tracks run Munia against the production
   services, which before the public launch are open only to the team's and testers' Google
-  accounts. Testers get Lite from the admin site rather than by paying. They never get Munia
-  Staging.
-- **Signing.** Use Play App Signing. The `release` environment's keystore is the upload key. Google
-  re-signs the app with the app signing key. Register both certificates' SHA-1 (Play Console →
-  Test and release → App integrity) with the production Google OAuth Android client. Register
-  the Munia Staging signing certificate with the staging client. Otherwise Google sign-in fails.
-- **Tracks.** Internal testing is for the team and reaches testers within minutes. Closed testing
+  accounts. Grant closed testers Lite from the admin site.
+- **Signing.** Use Play App Signing for each app. The `release` environment holds Munia's
+  production upload key. For Munia Staging, import the existing staging app signing key with
+  Play's encrypted key export tool (PEPK) before the first upload. This keeps Play installs
+  compatible with locally signed staging APKs. Check both certificate fingerprints under
+  **App integrity** and register each distinct package and SHA-1 pair for Google sign-in in
+  the matching environment. Keep staging and production keys separate.
+- **Munia tracks.** The team checks production services on the internal track. Closed testing
   is for invited testers. A personal developer account created after 13 November 2023 needs at
   least 12 testers opted in to a closed test for the last 14 days before it can apply for
   production. Time on the internal track doesn't count.

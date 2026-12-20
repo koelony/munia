@@ -4,6 +4,11 @@ on:
   push:
     tags: ['android-v*']
   workflow_dispatch:
+    inputs:
+      version_code:
+        description: 'Next Play versionCode for Munia (omit for a local-version dry run)'
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -86,7 +91,14 @@ jobs:
           rustup target add aarch64-linux-android
       - name: Verify release APK contents and build the Play bundle
         working-directory: apps/android
-        run: bash ./gradlew --no-daemon :app:verifyReleaseDiagnosticsPackaging :app:bundleRelease
+        env:
+          MUNIA_ANDROID_VERSION_NAME: ${{ steps.version.outputs.version }}
+          MUNIA_ANDROID_VERSION_CODE: ${{ github.event_name == 'push' && vars.MUNIA_ANDROID_VERSION_CODE || inputs.version_code }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && -z "$MUNIA_ANDROID_VERSION_CODE" ]]; then
+            unset MUNIA_ANDROID_VERSION_CODE
+          fi
+          bash ./gradlew --no-daemon :app:verifyReleaseDiagnosticsPackaging :app:bundleRelease
       - name: Sign and verify the APK and Play bundle
         env:
           VERSION: ${{ steps.version.outputs.version }}

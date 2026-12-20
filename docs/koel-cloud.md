@@ -55,7 +55,8 @@ app is built. See [Desktop builds for testers and production](releasing.md#deskt
 | Munia Staging | `https://api-staging.koelony.com` | `https://relay-staging.koelony.com` | `https://app-staging.koelony.com` |
 | Munia Dev Relay | `https://api-dev.koelony.com` | `https://relay-dev.koelony.com` | `https://app-dev.koelony.com` |
 
-Munia Staging is for the team only and is never published. A configured origin does not
+The team and invited internal testers on the staging sign-in allowlist download Munia Staging
+directly for desktop or join its separate Android app's Play internal test. A configured origin does not
 guarantee service availability. Check the target services before a test. Use disposable
 accounts and device registrations for local testing.
 

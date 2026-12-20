@@ -41,9 +41,11 @@ create a `staging` branch: staging is an environment. Follow [Releasing](docs/re
 `prepare-release` (desktop) and `prepare-android-build` skills.
 
 Every candidate passes [the release gates](docs/releasing.md#from-staging-to-a-public-release):
-the team checks Munia Staging against staging, then the same commit is built once as Munia, and
-that one build goes through the internal test, the closed test and publishing. Testers use Munia
-on production, never Munia Staging. A production build has no environment switch, hidden menu,
+the team and invited internal testers check Munia Staging with diagnostics on. Put their accounts
+on the staging sign-in allowlist. Use the separate Munia Staging app in Play Console on the
+internal testing track only, never closed, open or production. Desktop testers download it directly.
+Then build the same commit once as Munia against production and promote that build from internal
+to closed testing and publication. A production build has no environment switch, hidden menu,
 test login or diagnostics log. Switch environments by opening the other app.
 
 ## Research
@@ -106,8 +108,8 @@ MIT. Keep the required copyright and permission notices in `LICENSE` and
   Both include file diagnostics. Never publish Munia Staging. Production uses
   `npm run build:production-app` with Cloud or `npm run build:app` without it. Switch
   environments by opening the other app. See [desktop builds](docs/releasing.md#desktop-builds-for-testers-and-production).
-- Include `-PdiagnosticsLog=true` in Android dev and field-test builds. Leave it out of
-  release builds. See [Android development builds](apps/android/README.md#koel-cloud-development-builds).
+- Include `-PdiagnosticsLog=true` in Android dev, field-test and Munia Staging builds.
+  Leave it out of production builds. See [Android development builds](apps/android/README.md#koel-cloud-development-builds).
 - Run the [offline gate](CONTRIBUTING.md#the-offline-gate) from the repository root.
   For desktop Cloud changes, repeat `cargo test --lib` in `apps/desktop/src-tauri/` with
   `--features cloud-integration`, `--features relay-dev,relay-dev-logs`,

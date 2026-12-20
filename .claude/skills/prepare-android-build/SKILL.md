@@ -13,13 +13,17 @@ and [Android testing on Google Play](../../../docs/releasing.md#android-testing-
 1. **Pick the line.** Use `release/android/X.Y`. If it doesn't exist yet, the maintainer creates it
    from the approved `main` commit. Fixes reach it by `git cherry-pick -x` from `main`, or by a
    hotfix pull request against it that is then brought to `main`. Never merge `main` into it.
-2. **Set the version.** Keep `versionName` at the line's version during testing. Set `versionCode`
-   to one more than the highest code Play has seen on any track. Change it through a pull request
-   against the release branch.
+2. **Set the version.** Keep `MUNIA_ANDROID_VERSION_NAME` at the candidate's `X.Y.Z`.
+   Reserve `MUNIA_ANDROID_VERSION_CODE` one above the highest code uploaded or reserved for
+   that package across all tracks and branches. Start at 2. Pass both as Gradle properties or
+   environment variables. The manual release workflow for Munia uses the source version and
+   the `version_code` input. An empty input is for dry runs only.
 3. **Choose the app.**
    - Munia Staging (`dev.munia.android.staging`): Koel Cloud on, `koelEnvironment=staging`, full
-     diagnostics. For the team, to check a candidate against staging first. Install it directly
-     on team devices. Never upload it to Play or give it to a tester.
+     diagnostics. Build the AAB with `:app:bundleRelease`. Use its own Play Console app on
+     the internal testing track only, never closed, open or production. Put the team and invited
+     internal testers on both the Play list and the staging sign-in allowlist. Desktop testers
+     download Munia Staging directly.
    - Munia (`dev.munia.android`): Koel Cloud on, `koelEnvironment=production`, diagnostics off.
      The one binary for every Play track. Promote it between tracks rather than rebuilding.
 
@@ -29,8 +33,10 @@ and [Android testing on Google Play](../../../docs/releasing.md#android-testing-
    off. Confirm that the signing certificate is the registered upload certificate. Confirm that
    the target environment's Google OAuth Android client lists the Play app signing and upload
    SHA-1, and that its `/healthz` answers.
-5. **Hand over.** Give the maintainer the AAB, its SHA-256, the commit and the version code. The
-   maintainer uploads it to the internal track and records it with the release. After the
-   team's internal test, the same build is promoted to the closed track, and to production with
-   the maintainer's go-ahead. Tag `android-vX.Y.Z` only for the build that reaches production,
-   and publish its GitHub release as a prerelease that is not the latest.
+5. **Hand over.** Give the maintainer the signed AAB, SHA-256, commit, package and version.
+   Record the upload to that app's internal track. For Munia Staging, confirm the existing
+   staging key is the Play app signing key and stop after internal testing.
+6. **Munia only.** After the production app passes internal testing, promote that build to
+   closed testing and, with approval, production. Set the `release` environment variable
+   `MUNIA_ANDROID_VERSION_CODE` to that build's code before tagging `android-vX.Y.Z`.
+   Publish its GitHub release as a prerelease with **Set as the latest release** off.

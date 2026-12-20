@@ -98,7 +98,7 @@ features.forEach { (name, value) ->
 val floatingBubble = features["floatingBubble"] == true
 val diagnosticsLog = providers.gradleProperty("diagnosticsLog").orNull == "true"
 // Release builds include Koel Cloud only for a named hosted environment, so they never fall back
-// to dev origins. Builds for testers point at staging and may carry diagnostics. Production never does.
+// to dev origins. Only staging releases may carry diagnostics.
 val koelEnvironment = providers.gradleProperty("koelEnvironment").orNull?.also {
     require(it in setOf("staging", "production")) { "koelEnvironment must be staging or production." }
 }
@@ -193,6 +193,21 @@ androidComponents {
         if (diagnosticsLog) variant.sources.manifests.addStaticManifestFile("src/diagnosticsLog/AndroidManifest.xml")
     }
     onVariants(selector().withBuildType("release")) { variant ->
+        // Keep defaultConfig as the source version for preflight and for debug builds.
+        val code = koelSetting("MUNIA_ANDROID_VERSION_CODE").map { raw ->
+            raw.toIntOrNull()?.takeIf { it in 1..2_100_000_000 && it.toString() == raw }
+                ?: throw GradleException("MUNIA_ANDROID_VERSION_CODE must be an integer from 1 to 2100000000.")
+        }
+        val name = koelSetting("MUNIA_ANDROID_VERSION_NAME").map { raw ->
+            require(Regex("""(0|[1-9][0-9]*)([.](0|[1-9][0-9]*)){2}""").matches(raw)) {
+                "MUNIA_ANDROID_VERSION_NAME must be X.Y.Z."
+            }
+            raw
+        }
+        variant.outputs.forEach { output ->
+            if (code.isPresent) output.versionCode.set(code)
+            if (name.isPresent) output.versionName.set(name)
+        }
         if (cloudIn("release")) {
             variant.sources.res?.addGeneratedSourceDirectory(emptyKoelRelayCa, BundleKoelRelayCa::outputDirectory)
         }

@@ -24,7 +24,7 @@ target. Desktop build tooling is independent of Android.
 `-PcloudIntegration=true` enables the `BuildConfig.CLOUD_INTEGRATION` flag in debug builds.
 Standard debug and all release builds default to OFF. The isolated development command below
 defaults to ON. Pass `-PcloudIntegration=false` to verify the OFF state with the same isolated
-package. Release builds always exclude Cloud integration.
+package. Release builds also need a named hosted environment to include Cloud integration.
 
 OFF builds show Home, Dictionary and Appearance settings, and About. Android voice input uses Relay, so the
 voice onboarding, Devices settings, Account, keyboard and floating bubble are unavailable in
@@ -35,7 +35,7 @@ an enabled build of the same package.
 
 ### Koel Cloud development builds
 
-For dev and field-test APKs, include `-PdiagnosticsLog=true`. Leave it out of release builds.
+Include `-PdiagnosticsLog=true` for dev, field tests and Munia Staging. Omit it for production.
 
 ```sh
 ./gradlew :app:assembleDebug -PisolatedCloudApp=true -PdiagnosticsLog=true
@@ -83,18 +83,33 @@ the relay origin also invalidates the previous connection check.
 Release builds include Koel Cloud only for a named hosted environment. Without
 `-PkoelEnvironment`, a release build leaves Koel Cloud out even when `cloudIntegration` is set.
 
+Set `MUNIA_ANDROID_VERSION_NAME` to the release line's `X.Y.Z` and `MUNIA_ANDROID_VERSION_CODE`
+to a positive integer up to 2100000000. Use Gradle properties (`-P`) or environment variables
+with the same names. Properties take precedence. These settings affect release APKs and bundles
+only. Debug builds and local builds without overrides keep the source defaults (currently
+`0.1.0` and `1`). Allocate a [new code per upload](../../docs/releasing.md#android-apk-and-play-bundle-releases)
+for each package. The commands below use example versions.
+
 ```sh
 # Munia Staging (dev.munia.android.staging): staging services, full diagnostics.
-KOEL_GOOGLE_WEB_CLIENT_ID=<staging web client ID> ./gradlew :app:assembleRelease \
-  -PcloudIntegration=true -PkoelEnvironment=staging -PdiagnosticsLog=true
+KOEL_GOOGLE_WEB_CLIENT_ID="$STAGING_WEB_CLIENT_ID" ./gradlew :app:bundleRelease \
+  -PcloudIntegration=true -PkoelEnvironment=staging -PdiagnosticsLog=true \
+  -PMUNIA_ANDROID_VERSION_NAME=0.1.0 -PMUNIA_ANDROID_VERSION_CODE=2
 
 # Munia (dev.munia.android): production services, no diagnostics. Every Play track.
-KOEL_GOOGLE_WEB_CLIENT_ID=<production web client ID> ./gradlew :app:bundleRelease \
-  -PcloudIntegration=true -PkoelEnvironment=production
+KOEL_GOOGLE_WEB_CLIENT_ID="$PRODUCTION_WEB_CLIENT_ID" ./gradlew :app:bundleRelease \
+  -PcloudIntegration=true -PkoelEnvironment=production \
+  -PMUNIA_ANDROID_VERSION_NAME=0.1.0 -PMUNIA_ANDROID_VERSION_CODE=2
 ```
 
 `-PkoelEnvironment=staging` also names the app **Munia Staging** and adds the `.staging`
 package suffix to release builds, so it installs next to Munia with its own data and sign-in.
+Sign `app/build/outputs/bundle/release/app-release.aab` with the matching upload key.
+Use Munia Staging's own Play Console app on the internal testing track only. Never promote
+it to closed, open or production tracks. The team and invited internal testers need both a
+Play invitation and a place on the staging sign-in allowlist. Desktop testers download
+Munia Staging directly. For a local diagnostics APK, use `:app:assembleRelease` with the same
+settings, the staging app signing key and a code at least as high as the installed build.
 
 - `koelEnvironment` is `staging` or `production`. It sets the default origins
   (`api-staging`/`relay-staging` or `api`/`relay` on `koelony.com`). `KOEL_API_URL` and
@@ -103,8 +118,8 @@ package suffix to release builds, so it installs next to Munia with its own data
   Worker accepts. Only dev builds have a built-in default.
 - Test logins, emulator HTTP, `KOEL_RELAY_CA`, the `munia-preview` links and the IME test
   activity stay in debug builds. A production build fails if `-PdiagnosticsLog=true` is set.
-- Register each app's signing certificates with its environment's Google OAuth Android client:
-  the Play app signing and upload certificates for Munia, the staging certificate for Munia Staging. See
+- Register each app's Play app signing and upload certificates with Google OAuth for its
+  package and environment. See
   [Android testing on Google Play](../../docs/releasing.md#android-testing-on-google-play).
 - Check a build with `:app:verifyReleaseDiagnosticsPackaging`, using the same properties.
 
