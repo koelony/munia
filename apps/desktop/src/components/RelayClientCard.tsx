@@ -11,6 +11,8 @@ import {
   selectCloudHost,
 } from '../lib/hostedInference'
 import { accountOrigin, accountRpc } from '../lib/cloudAccount'
+import { CloudSourceChoice } from './CloudSourceChoice'
+import type { CloudSource } from '../lib/cloudSourceChoice'
 import {
   getRelayClientStatus,
   pairLocalRelay,
@@ -62,9 +64,11 @@ function OfflineHostStatus({ nextCheckAt }: { nextCheckAt: number }) {
 
 export function RelayClientCard({
   compact = false,
+  sourceChoice = false,
   summary,
 }: {
   compact?: boolean
+  sourceChoice?: boolean
   summary?: ReactNode
 }) {
   const { t, i18n } = useTranslation()
@@ -74,7 +78,11 @@ export function RelayClientCard({
   const chooseAgain = useAppStore((s) => s.chooseModelsAgain)
   const hostedSelected = isCloudHost(active)
   const profile = useAppStore((state) => state.accountProfile)
-  const showHosted = signedIn && profile?.username === localStorage.getItem('account-user')
+  const currentProfile =
+    signedIn && profile?.username === localStorage.getItem('account-user') ? profile : null
+  const plan = currentProfile?.plan
+  const showHosted = currentProfile !== null
+  const [showDevices, setShowDevices] = useState(false)
   const remoteModels = useRemoteModels()
   const { navigate } = useRoute()
   const [status, setStatus] = useState<RelayClientStatus | null>(null)
@@ -244,6 +252,86 @@ export function RelayClientCard({
     </>
   )
   const selected = remote && active.base_url !== 'lan' ? active.model : null
+  if (compact && sourceChoice && (plan === 'free' || plan === 'lite')) {
+    const source: CloudSource =
+      showDevices || (remote && !hostedSelected)
+        ? 'devices'
+        : hostedSelected && plan === 'lite'
+          ? 'cloud'
+          : 'local'
+    const cloudOffline = offline || warning === 'Offline'
+    const hasDevices = Boolean(direct || hosts.length)
+    const activeDevice =
+      active.id === direct?.id ? 'local' : selected && !hostedSelected ? selected : ''
+    return (
+      <section className="cloud-source">
+        <div className="cloud-source-header">
+          <h2>{t('cloudPlan.settingsTitle')}</h2>
+          <p>{t('cloudPlan.currentPlan', { plan: plan === 'lite' ? 'Lite' : 'Free' })}</p>
+        </div>
+        <CloudSourceChoice
+          plan={plan}
+          source={source}
+          hasDevices={hasDevices}
+          busy={pending !== null}
+          onChange={(choice) => {
+            setShowDevices(choice === 'devices')
+            if (choice === 'cloud') void chooseHosted()
+            else if (choice === 'local') void chooseThisDevice()
+          }}
+        >
+          {hasDevices && (
+            <select
+              aria-label={t('cloudPlan.chooseDevice')}
+              value={activeDevice}
+              onChange={(event) => {
+                if (event.target.value === 'local') void connectDirect()
+                else {
+                  const host = hosts.find((item) => item.endpoint === event.target.value)
+                  if (host) void connect(host)
+                }
+              }}
+            >
+              <option value="" disabled>
+                {t('cloudPlan.chooseDevice')}
+              </option>
+              {direct && <option value="local">{direct.name}</option>}
+              {hosts.map((host) => (
+                <option key={host.endpoint} value={host.endpoint} disabled={cloudOffline}>
+                  {host.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </CloudSourceChoice>
+        {source === 'devices' && !hasDevices && <LocalRelayPairing />}
+        {(summary ||
+          remoteModels?.nextCheckAt ||
+          hostedSelected ||
+          hostedNotice ||
+          notice ||
+          pending) && (
+          <Group>
+            {summary}
+            {pending && (
+              <Row>
+                <span role="status">{t('relayClient.connectingHost')}</span>
+              </Row>
+            )}
+            {remoteModels?.nextCheckAt && (
+              <OfflineHostStatus nextCheckAt={remoteModels.nextCheckAt} />
+            )}
+            {hostedFeedback}
+            {notice && (
+              <Row>
+                <p role="alert">{notice}</p>
+              </Row>
+            )}
+          </Group>
+        )}
+      </section>
+    )
+  }
   if (compact) {
     const cloudOffline = offline || warning === 'Offline'
     const shown =
@@ -439,7 +527,7 @@ export function RelayClientCard({
   )
 }
 
-export function LocalRelayPairing() {
+export function LocalRelayPairing({ onPaired }: { onPaired?: () => void } = {}) {
   const { t } = useTranslation()
   const [code, setCode] = useState('')
   const [ip, setIp] = useState('')
@@ -513,6 +601,7 @@ export function LocalRelayPairing() {
                   (result) => {
                     setCode('')
                     setNotice(result.pathLabel)
+                    onPaired?.()
                   },
                   (problem) => {
                     setNotice('')
