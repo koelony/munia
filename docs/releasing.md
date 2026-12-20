@@ -57,21 +57,22 @@ in the maintainers' release record.
 Every candidate passes these gates in order, on each platform. A failed gate sends the fix to
 `main` and then to the release branch, and the candidate starts again at the first gate.
 
-1. **Staging check.** Build Munia Staging from the release branch commit. The team tests it on
-   their own devices against the staging services, with diagnostics on. Munia Staging is
-   installed directly on team devices. It never goes to a store, a public release or a tester.
+1. **Staging check.** Build Munia Staging from the release branch commit with diagnostics on.
+   The team and invited internal testers must be on the staging sign-in allowlist. On Android,
+   use the separate Munia Staging app in Play Console on the internal testing track only.
+   Never promote it to closed, open or production tracks. Desktop testers download it directly.
 2. **Production build.** Build the same commit once as Munia, with the production origins and
    diagnostics off. Every later gate uses this one build.
 3. **Internal test.** The team installs that build and checks it against the production
    services: Android from Play's internal testing track, desktop from the draft GitHub release.
 4. **Closed test.** Testers get the same build: Android by promotion to the closed testing
    track, desktop as the same signed file. Before the public launch, the production services
-   admit only the testers' accounts. Testers never get Munia Staging or staging data.
+   admit only the testers' accounts. Closed testing always uses Munia on production.
 5. **Publish.** With the maintainer's go-ahead, promote the build to production on Play, or
    publish the GitHub release. Use a staged rollout where the store offers one.
 
 Each environment has its own app, and the apps install side by side: Munia Dev for development,
-Munia Staging for the team, Munia for everyone. To test another environment, open the other app.
+Munia Staging for internal checks, Munia for production. Open the other app to switch environments.
 Munia has no runtime setting, hidden menu or debug option that switches environment, because
 anything in a public build can be found and turned on. The production build has no diagnostics
 log either. When a tester reports a problem, the team reproduces it on Munia Staging.
@@ -119,7 +120,7 @@ app. Munia has no runtime setting or hidden menu for switching to staging or dev
 | Munia | `dev.koelony.munia` | Production when built with Cloud | Off | Normal release updater |
 | Munia Dev Relay | `dev.koelony.munia.relay-dev` | Dev or local tests | On | Off |
 
-**Munia Staging is for the team only. Never publish it.** Test each candidate with staging
+**Send Munia Staging directly to approved internal desktop testers.** Test each candidate with staging
 services first. Check Google sign-in, device registration, direct and relayed connections,
 host selection, dictionary sync, hosted inference and usage with a disposable account. Check
 the [diagnostic log](koel-cloud.md#desktop-diagnostics-for-dev-and-field-tests) with synthetic
@@ -406,25 +407,28 @@ share data or sign-in.
 | App | Package | Services | Diagnostics | Distribution |
 | --- | --- | --- | --- | --- |
 | Munia | `dev.munia.android` | Production | Off | Google Play: internal, closed, then production tracks |
-| Munia Staging | `dev.munia.android.staging` | Staging | On | The team only, by direct install of the signed APK. Never on Play |
+| Munia Staging | `dev.munia.android.staging` | Staging | On | Separate Play Console app, internal testing only |
 
 The `.clouddev` debug package is for development devices only and never goes to Play.
 
 - **One binary per Munia release.** Each Play track gets the same production build, and a build
   moves from internal to closed to production by promotion in Play Console. Nothing is rebuilt
   between tracks, so testers run exactly what ships.
-- **Staging is for checking changes before they reach Munia.** Every candidate runs on Munia
-  Staging against the staging services first. Then the same commit is built as Munia with the
-  production origins. See [the release gates](#from-staging-to-a-public-release).
+- **Staging access.** Add the team and invited internal testers to the Munia Staging internal
+  track and the staging sign-in allowlist. Play access alone cannot grant sign-in. Share the
+  opt-in link only with those testers. Never use closed, open or production tracks for this app.
+  After the staging check, build the same commit as Munia with production origins.
+  See [the release gates](#from-staging-to-a-public-release).
 - **Testing before launch.** The internal and closed tracks run Munia against the production
   services, which before the public launch are open only to the team's and testers' Google
-  accounts. Testers get Lite from the admin site rather than by paying. They never get Munia
-  Staging.
-- **Signing.** Use Play App Signing. The `release` environment's keystore is the upload key. Google
-  re-signs the app with the app signing key. Register both certificates' SHA-1 (Play Console →
-  Test and release → App integrity) with the production Google OAuth Android client. Register
-  the Munia Staging signing certificate with the staging client. Otherwise Google sign-in fails.
-- **Tracks.** Internal testing is for the team and reaches testers within minutes. Closed testing
+  accounts. Grant closed testers Lite from the admin site.
+- **Signing.** Use Play App Signing for each app. The `release` environment holds Munia's
+  production upload key. For Munia Staging, import the existing staging app signing key with
+  Play's encrypted key export tool (PEPK) before the first upload. This keeps Play installs
+  compatible with locally signed staging APKs. Check both certificate fingerprints under
+  **App integrity** and register each distinct package and SHA-1 pair for Google sign-in in
+  the matching environment. Keep staging and production keys separate.
+- **Munia tracks.** The team checks production services on the internal track. Closed testing
   is for invited testers. A personal developer account created after 13 November 2023 needs at
   least 12 testers opted in to a closed test for the last 14 days before it can apply for
   production. Time on the internal track doesn't count.
