@@ -4,6 +4,63 @@ use crate::credentials::{CredentialSecretReader, CredentialVault};
 use crate::relay_account_http::{self as budget, RateLimited, SessionExpired};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
+use std::sync::{LazyLock, Mutex};
+
+/// The deletion attempt whose Google verification the user cancelled.
+static CANCELLED_DELETION: Mutex<Option<String>> = Mutex::new(None);
+static DELETION_CANCEL: LazyLock<tokio::sync::Notify> = LazyLock::new(tokio::sync::Notify::new);
+
+fn valid_attempt(attempt: &str) -> bool {
+    (8..=64).contains(&attempt.len())
+        && attempt
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+}
+
+fn cancel_deletion(attempt: &str) {
+    if valid_attempt(attempt) {
+        *CANCELLED_DELETION.lock().unwrap_or_else(|e| e.into_inner()) = Some(attempt.to_owned());
+        DELETION_CANCEL.notify_waiters();
+    }
+}
+
+fn deletion_was_cancelled(attempt: &str, clear: bool) -> bool {
+    let mut cancelled = CANCELLED_DELETION.lock().unwrap_or_else(|e| e.into_inner());
+    let matched = cancelled.as_deref() == Some(attempt);
+    if matched && clear {
+        *cancelled = None;
+    }
+    matched
+}
+
+/// Resolves once this attempt is cancelled. Cancelling only abandons the wait for Google:
+/// nothing has been deleted yet, and the server-side challenge simply expires.
+async fn deletion_cancelled(attempt: &str) {
+    if !valid_attempt(attempt) {
+        return std::future::pending().await;
+    }
+    loop {
+        // Created before the check, so a cancel between the two still wakes it.
+        let notified = DELETION_CANCEL.notified();
+        if deletion_was_cancelled(attempt, false) {
+            return;
+        }
+        notified.await;
+    }
+}
+
+/// Wait for Google unless the user cancels this attempt first.
+async fn deletion_proof<F>(attempt: &str, verification: F) -> Result<Value>
+where
+    F: std::future::Future<Output = Result<Value>>,
+{
+    let proof = tokio::select! {
+        proof = verification => proof,
+        () = deletion_cancelled(attempt) => Err(anyhow::anyhow!("cancelled")),
+    };
+    deletion_was_cancelled(attempt, true);
+    proof
+}
 
 const SIGN_IN: &str = "Sign in again";
 const OFFLINE: &str = "Offline";
@@ -746,6 +803,11 @@ pub async fn cloud_account(
     if matches!(action.as_str(), "createAccount" | "signin" | "linkGoogle") {
         return Err(json!("Unsupported account action"));
     }
+    if action == "cancelDeleteAccount" {
+        // Takes no lock: the deletion it cancels holds the session lock while it waits.
+        cancel_deletion(fields["attempt"].as_str().unwrap_or_default());
+        return Ok(json!({}));
+    }
     let _change = if matches!(
         action.as_str(),
         "signout" | "signin" | "google" | "linkGoogle"
@@ -1059,7 +1121,9 @@ async fn run(
                 )
                 .await?;
             let nonce = challenge["nonce"].as_str().context("Missing nonce")?;
-            let mut proof = super::google::authorize_deletion(nonce).await?;
+            let attempt = fields["attempt"].as_str().unwrap_or_default();
+            let mut proof =
+                deletion_proof(attempt, super::google::authorize_deletion(nonce)).await?;
             proof["reauthenticate"] = json!(true);
             client
                 .rpc("AuthService/SignInWithGoogle", proof, true)
@@ -1356,6 +1420,36 @@ mod tests {
                 }],
             })
         }
+    }
+
+    #[tokio::test]
+    async fn cancelling_a_deletion_abandons_only_that_attempts_google_wait() {
+        // One test, because the cancel record is a single process-wide slot.
+        let waiting = tokio::spawn(deletion_proof(
+            "attempt-one-0001",
+            std::future::pending::<Result<Value>>(),
+        ));
+        tokio::task::yield_now().await;
+        cancel_deletion("attempt-other-002");
+        cancel_deletion("bad id");
+        tokio::task::yield_now().await;
+        assert!(!waiting.is_finished());
+        cancel_deletion("attempt-one-0001");
+        let error = waiting.await.unwrap().unwrap_err();
+        assert_eq!(error.to_string(), "cancelled");
+
+        // A cancel that lands before the wait starts still applies to its attempt.
+        cancel_deletion("attempt-early-03");
+        let early = deletion_proof("attempt-early-03", std::future::pending::<Result<Value>>());
+        assert_eq!(early.await.unwrap_err().to_string(), "cancelled");
+
+        // A stale cancel for a finished attempt never touches a new one.
+        let proof = deletion_proof("attempt-later-04", async {
+            Ok(json!({"idToken": "fixture"}))
+        })
+        .await
+        .unwrap();
+        assert_eq!(proof["idToken"], "fixture");
     }
 
     #[tokio::test]

@@ -347,12 +347,22 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         }) {
             val proof = googleProof(session).put("reauthenticate", true)
             service.rpc("AuthService/SignInWithGoogle", proof, expectedToken = session)
-            val result = service.rpc(
-                "AuthService/DeleteAccount",
-                data("confirmation" to "DELETE", "reauthenticationNonce" to proof.getString("nonce")),
-                expectedToken = session,
-                timeoutMs = 30_000,
-            )
+            val result = try {
+                service.rpc(
+                    "AuthService/DeleteAccount",
+                    data("confirmation" to "DELETE", "reauthenticationNonce" to proof.getString("nonce")),
+                    expectedToken = session,
+                    timeoutMs = 30_000,
+                )
+            } catch (lost: java.io.IOException) {
+                // The reply may be lost after the service accepted the request, which revokes every
+                // session. Check now instead of waiting for the next 401: if this session is gone,
+                // the request went through, and dictionary sync stops with the cleared token.
+                runCatching { service.rpc("UsageService/GetCurrent", expectedToken = session) }
+                if (prefs.getString("token", null) == session) throw lost
+                if (prefs.getString("token", null) == null) service.clearSession()
+                JSONObject().put("pending", true)
+            }
             pending = result.optBoolean("pending")
             if (prefs.getString("token", null) == session) {
                 (host.application as MuniaApp).dictionaryAccount.signedOut()

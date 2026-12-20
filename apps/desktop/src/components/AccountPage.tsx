@@ -574,6 +574,15 @@ function DeleteAccountDialog({
   const [confirmation, setConfirmation] = useState('')
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [cancelling, setCancelling] = useState(false)
+  const attempt = useRef('')
+  // While Google verification is pending, Cancel abandons that wait. Nothing is deleted yet,
+  // and the challenge expires on its own. Once verified, the deletion request still finishes.
+  const cancel = () => {
+    if (!busy) return onClose()
+    setCancelling(true)
+    void rpc('cancelDeleteAccount', { attempt: attempt.current }).catch(() => {})
+  }
 
   useEffect(() => {
     const element = dialog.current
@@ -588,7 +597,7 @@ function DeleteAccountDialog({
       className="m-auto w-[min(420px,calc(100%-48px))] rounded-2xl border border-hairline bg-bg-secondary p-5 text-text-primary shadow-2xl backdrop:bg-black/50"
       onCancel={(event) => {
         event.preventDefault()
-        if (!busy) onClose()
+        cancel()
       }}
     >
       <h2 id="delete-account-title" className="text-[17px] font-semibold">
@@ -600,12 +609,18 @@ function DeleteAccountDialog({
         onSubmit={async (event) => {
           event.preventDefault()
           if (busy || confirmation !== 'DELETE') return
+          attempt.current = crypto.randomUUID()
           setBusy(true)
           setFailed(false)
+          setCancelling(false)
           try {
-            const result = await rpc<{ pending?: boolean }>('deleteAccount', { confirmation })
+            const result = await rpc<{ pending?: boolean }>('deleteAccount', {
+              confirmation,
+              attempt: attempt.current,
+            })
             onDeleted(Boolean(result.pending))
-          } catch {
+          } catch (error) {
+            if (error === 'cancelled') return onClose()
             setBusy(false)
             setFailed(true)
           }
@@ -629,7 +644,7 @@ function DeleteAccountDialog({
           </p>
         )}
         <div className="flex justify-end gap-2">
-          <button type="button" className="btn-secondary" disabled={busy} onClick={onClose}>
+          <button type="button" className="btn-secondary" disabled={cancelling} onClick={cancel}>
             {t('deviceRows.cancel')}
           </button>
           <button
