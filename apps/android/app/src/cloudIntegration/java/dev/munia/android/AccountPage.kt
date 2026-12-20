@@ -214,9 +214,15 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         if (signedIn && !pairing) {
             body.gap(13)
             if (BuildConfig.CLOUD_INTEGRATION) {
-                body.addView(control(getString(R.string.account_delete), Color.TRANSPARENT, brand.ink) {
-                    if (!busy) confirmDeleteAccount()
-                }.apply { isEnabled = !busy })
+                body.addView(
+                    control(getString(R.string.account_delete), Color.TRANSPARENT, brand.redText) {
+                        if (!busy) confirmDeleteAccount()
+                    }.apply {
+                        isEnabled = !busy
+                        setPaddingRelative(0, paddingTop, paddingEnd, paddingBottom)
+                    },
+                    LinearLayout.LayoutParams(-2, -2),
+                )
             }
             if (BuildConfig.AGENT_TEST_LOGIN) {
                 body.addView(control("Link Google account", Color.TRANSPARENT, brand.slate) { google(true) })
