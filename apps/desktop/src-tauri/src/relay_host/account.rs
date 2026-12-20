@@ -191,6 +191,8 @@ impl Client {
             .json(&body);
         if method == "PairingService/AuthorizeClient" {
             request = request.timeout(Duration::from_secs(4));
+        } else if method == "AuthService/DeleteAccount" {
+            request = request.timeout(Duration::from_secs(30));
         }
         if let Some(token) = token {
             request = request.bearer_auth(token);
@@ -758,6 +760,11 @@ pub async fn cloud_account(
     } else {
         None
     };
+    let _deletion = if action == "deleteAccount" {
+        Some(crate::relay_client::hosted::SESSION_CHANGE.write().await)
+    } else {
+        None
+    };
     if matches!(action.as_str(), "signout" | "signin" | "google") {
         dictionary::stop(&app.state::<crate::storage::DictionaryStore>())
             .map_err(|_| json!("failed"))?;
@@ -770,6 +777,13 @@ pub async fn cloud_account(
     {
         let _ = dictionary::stop(&app.state::<crate::storage::DictionaryStore>());
         let _ = crate::relay_client::clear_cloud_host(&app, &config).await;
+    }
+    if action == "deleteAccount" && result.is_ok() {
+        let _ = dictionary::stop(&app.state::<crate::storage::DictionaryStore>());
+        let _ = crate::relay_client::clear_cloud_host(&app, &config).await;
+        let _ = client_device.on_host_account_change(true).await;
+        let _ = crate::relay_client::clear_account_speech_presets(&app, &config).await;
+        let _ = app.emit("relay-pairing-changed", ());
     }
     let result = result.map_err(|e| match e.downcast_ref::<AuthResponseStatus>() {
         Some(status) => json!({ "status": status.0 }),
@@ -1030,6 +1044,34 @@ async fn run(
                 "displayName": response.get("displayName"),
                 "email": response.get("email"),
             }));
+        }
+        "deleteAccount" => {
+            ensure!(fields["confirmation"] == "DELETE", "Confirmation required");
+            ensure!(
+                client.origin == crate::relay_client::GOOGLE_API_ORIGIN,
+                "Google sign-in requires the Koel Cloud API"
+            );
+            let challenge = client
+                .auth_rpc("AuthService/BeginGoogleSignIn", json!({}))
+                .await?;
+            let mut proof =
+                super::google::authorize(challenge["nonce"].as_str().context("Missing nonce")?)
+                    .await?;
+            proof["reauthenticate"] = json!(true);
+            client
+                .rpc("AuthService/SignInWithGoogle", proof, true)
+                .await?;
+            let result = client
+                .rpc("AuthService/DeleteAccount", fields, true)
+                .await?;
+            budget::end_hosted_session(&client.origin);
+            let origin = client.origin.clone();
+            let _ = crate::credentials::relay_credential(move || {
+                SystemCredentialVault.remove_secret("account-dev", &origin)
+            })
+            .await;
+            let _ = clear_registration(relay).await;
+            return Ok(result);
         }
         "signout" => {
             {

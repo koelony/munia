@@ -463,3 +463,54 @@ it('omits membership and its request with Cloud off', () => {
     expect.objectContaining({ action: 'wordUsage' }),
   )
 })
+
+it('requires typed confirmation and clears the saved account when deletion is accepted', async () => {
+  const dialog = HTMLDialogElement.prototype
+  const showModal = Object.getOwnPropertyDescriptor(dialog, 'showModal')
+  const close = Object.getOwnPropertyDescriptor(dialog, 'close')
+  Object.defineProperties(dialog, {
+    showModal: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = true
+      },
+    },
+    close: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = false
+      },
+    },
+  })
+  try {
+    localStorage.setItem('account-user', 'demo')
+    vi.mocked(invoke).mockImplementation(async (_cmd, args) =>
+      (args as { action?: string } | undefined)?.action === 'deleteAccount'
+        ? { pending: true }
+        : { devices: [] },
+    )
+    render(<AccountPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete account' }))
+    const submit = screen.getByRole('button', { name: 'Verify and delete' })
+    expect(submit).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('Type DELETE to confirm.'), {
+      target: { value: 'DELETE' },
+    })
+    fireEvent.click(submit)
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('cloud_account', {
+        api: 'https://api-dev.koelony.com',
+        action: 'deleteAccount',
+        fields: { confirmation: 'DELETE' },
+      }),
+    )
+    expect(await screen.findByText(/Your deletion request was accepted/)).toBeVisible()
+    expect(localStorage.getItem('account-user')).toBeNull()
+  } finally {
+    cleanup()
+    if (showModal) Object.defineProperty(dialog, 'showModal', showModal)
+    else Reflect.deleteProperty(dialog, 'showModal')
+    if (close) Object.defineProperty(dialog, 'close', close)
+    else Reflect.deleteProperty(dialog, 'close')
+  }
+})

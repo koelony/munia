@@ -126,6 +126,8 @@ export function AccountPage() {
   const [seenAt, setSeenAt] = useState(() => Number(localStorage.getItem('account-seen') || 0))
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleted, setDeleted] = useState<'pending' | 'complete' | null>(null)
   const directoryRequest = useRef(0)
   const cancelRefresh = useCallback(() => {
     directoryRequest.current++
@@ -296,8 +298,11 @@ export function AccountPage() {
     )
   }
   const signedIn = Boolean(user) && !expired
-  const status = (warning || offline || message) && (
+  const status = (warning || offline || message || deleted) && (
     <div className="cloud-card mb-4 px-3 py-2" role="status">
+      {deleted && (
+        <p>{t(deleted === 'pending' ? 'deviceRows.deletePending' : 'deviceRows.deleteDone')}</p>
+      )}
       {warning && <p>{expired ? t('deviceRows.sessionEnded') : warning}</p>}
       {offline && !expired && (
         <p>
@@ -322,7 +327,12 @@ export function AccountPage() {
             {status}
             <div className="cloud-card flex flex-col items-center gap-4 px-5 py-6 text-center">
               <p className="text-[15px] text-text-secondary">{t('deviceRows.connectAnywhere')}</p>
-              <GoogleSignInButton onClick={() => google()} />
+              <GoogleSignInButton
+                onClick={() => {
+                  setDeleted(null)
+                  google()
+                }}
+              />
             </div>
             {agentTestLogin && (
               <form
@@ -531,11 +541,110 @@ export function AccountPage() {
           >
             {t('deviceRows.signOut')}
           </button>
+          {cloudIntegrationEnabled() && (
+            <button type="button" className="btn-secondary" onClick={() => setDeleteOpen(true)}>
+              {t('deviceRows.deleteAccount')}
+            </button>
+          )}
         </div>
       </fieldset>
+      {deleteOpen && (
+        <DeleteAccountDialog
+          onClose={() => setDeleteOpen(false)}
+          onDeleted={(pending) => {
+            setDeleteOpen(false)
+            setDeleted(pending ? 'pending' : 'complete')
+            forget()
+          }}
+        />
+      )}
     </PageFrame>
   )
 }
+
+function DeleteAccountDialog({
+  onClose,
+  onDeleted,
+}: {
+  onClose: () => void
+  onDeleted: (pending: boolean) => void
+}) {
+  const { t } = useTranslation()
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [confirmation, setConfirmation] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    const element = dialog.current
+    element?.showModal()
+    return () => element?.close()
+  }, [])
+
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby="delete-account-title"
+      className="m-auto w-[min(420px,calc(100%-48px))] rounded-2xl border border-hairline bg-bg-secondary p-5 text-text-primary shadow-2xl backdrop:bg-black/50"
+      onCancel={(event) => {
+        event.preventDefault()
+        if (!busy) onClose()
+      }}
+    >
+      <h2 id="delete-account-title" className="text-[17px] font-semibold">
+        {t('deviceRows.deleteAccount')}
+      </h2>
+      <p className="mt-2 text-[13px] text-text-secondary">{t('deviceRows.deleteHelp')}</p>
+      <form
+        className="mt-4 space-y-3"
+        onSubmit={async (event) => {
+          event.preventDefault()
+          if (busy || confirmation !== 'DELETE') return
+          setBusy(true)
+          setFailed(false)
+          try {
+            const result = await rpc<{ pending?: boolean }>('deleteAccount', { confirmation })
+            onDeleted(Boolean(result.pending))
+          } catch {
+            setBusy(false)
+            setFailed(true)
+          }
+        }}
+      >
+        <label className="block text-[13px]" htmlFor="delete-account-confirmation">
+          {t('deviceRows.deleteType')}
+        </label>
+        <input
+          id="delete-account-confirmation"
+          className="field w-full"
+          value={confirmation}
+          onChange={(event) => setConfirmation(event.target.value)}
+          disabled={busy}
+          autoComplete="off"
+          spellCheck={false}
+        />
+        {failed && (
+          <p role="alert" className="text-[13px] text-error">
+            {t('deviceRows.deleteError')}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <button type="button" className="btn-secondary" disabled={busy} onClick={onClose}>
+            {t('deviceRows.cancel')}
+          </button>
+          <button
+            type="submit"
+            className="btn-secondary text-error"
+            disabled={busy || confirmation !== 'DELETE'}
+          >
+            {t(busy ? 'deviceRows.deleteWaiting' : 'deviceRows.deleteVerify')}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  )
+}
+
 export function AccountRelay() {
   const { t } = useTranslation()
   const { navigate } = useRoute()
