@@ -29,7 +29,7 @@
     "build:llama-server": "bash scripts/build-llama-server.sh",
     "build:app": "bash scripts/build-llama-server.sh && APPLE_SIGNING_IDENTITY=\"$(bash scripts/signing-identity.sh)\" tauri build --bundles app --config src-tauri/tauri.bundle.conf.json",
     "build:production-app": "bash scripts/build-llama-server.sh && APPLE_SIGNING_IDENTITY=\"$(bash scripts/signing-identity.sh)\" tauri build --bundles app --config src-tauri/tauri.production.conf.json",
-    "build:staging-app": "bash scripts/build-llama-server.sh && tauri build --bundles app --config src-tauri/tauri.staging.conf.json",
+    "build:staging-app": "bash scripts/build-llama-server.sh && APPLE_SIGNING_IDENTITY=\"$(bash scripts/signing-identity.sh)\" tauri build --bundles app --config src-tauri/tauri.staging.conf.json",
     "build:dev-app": "bash scripts/build-llama-server.sh && APPLE_SIGNING_IDENTITY=\"$(bash scripts/signing-identity.sh)\" tauri build --bundles app --features dev-build --config src-tauri/tauri.dev-build.conf.json",
     "lint": "eslint src/",
     "format": "prettier --write src/",
