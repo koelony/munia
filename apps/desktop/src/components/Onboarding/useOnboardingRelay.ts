@@ -116,6 +116,11 @@ export function useOnboardingRelay(active: boolean, mockHosts?: MockRelayHosts) 
     }
 
     void refreshDirectory()
+    void accountRpc<AccountProfile | null>('session')
+      .then((session) => {
+        if (current && session?.username === user) useAppStore.setState({ accountProfile: session })
+      })
+      .catch(() => {})
     return () => {
       current = false
     }
@@ -228,6 +233,7 @@ export function useOnboardingRelay(active: boolean, mockHosts?: MockRelayHosts) 
   return {
     mock,
     signedIn,
+    profile: profile?.username === user ? profile : null,
     label: mock ? '' : accountLabel(user, profile, true),
     expired: expired && !mock,
     name,

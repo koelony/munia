@@ -122,8 +122,10 @@ class MainActivity : Activity() {
     }
     private var pairing: PairingSession? = null
     private val pairingTick = Handler(Looper.getMainLooper())
+    private var settingsPairing = false
     private val onBack = OnBackInvokedCallback {
         when {
+            BuildConfig.CLOUD_INTEGRATION && screen == Screen.SETTINGS && settingsPairing -> showSettingsPairing(false)
             screen == Screen.ONBOARDING || (screen == Screen.KEYBOARD_GUIDE && onboardingInProgress) -> {
                 if (onboarding.back()) showOnboardingStep() else finish()
             }
@@ -605,6 +607,14 @@ class MainActivity : Activity() {
             hostPicker = { panel, onReady ->
                 accountPage.renderHostPicker(panel, onHostReadinessChanged = onReady, onSelected = {})
             },
+            connectionStep = if (BuildConfig.CLOUD_INTEGRATION) when (onboarding.step) {
+                OnboardingStep.HOST -> accountPage.onboardingSourceStep(
+                    onCloud = { onboardingAction(OnboardingAction.PRIMARY) },
+                    onPair = { onboardingAction(OnboardingAction.SECONDARY) },
+                )
+                OnboardingStep.DIRECT -> accountPage.pairingStep(::renderDevicePairing)
+                else -> null
+            } else null,
             manualPairing = ::manualPairingFields,
             bubbleStyle = { side, size, mode ->
                 preferences.floatingBubbleSide = side
@@ -615,7 +625,7 @@ class MainActivity : Activity() {
         root.addView(view.build(), LinearLayout.LayoutParams(-1, 0, 1f))
         scroll = view.scroll
         page = scroll.getChildAt(0) as LinearLayout
-        if (onboarding.step == OnboardingStep.DIRECT) relayError = view.pairingError
+        if (!BuildConfig.CLOUD_INTEGRATION && onboarding.step == OnboardingStep.DIRECT) relayError = view.pairingError
     }
 
     private fun onboardingAction(action: OnboardingAction) {
@@ -1125,7 +1135,50 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun showSettingsPairing(show: Boolean) {
+        settingsPairing = show
+        display(Screen.SETTINGS)
+    }
+
+    private fun renderDevicePairing(panel: LinearLayout) {
+        val inOnboarding = screen == Screen.ONBOARDING
+        val done = {
+            if (inOnboarding) onboardingAction(OnboardingAction.SECONDARY)
+            else showSettingsPairing(false)
+        }
+        val back = {
+            if (inOnboarding) { if (onboarding.back()) showOnboardingStep() }
+            else showSettingsPairing(false)
+        }
+        val footer = column()
+        fun update(ready: Boolean) {
+            footer.removeAllViews()
+            footer.addView(accountPage.pairingNavigation(ready || setup.relay != null, inOnboarding, back, done))
+        }
+        accountPage.renderAccountDevices(panel, ::update, done)
+        setup.localRelay?.let { relay ->
+            panel.addView(brandCard("Paired directly").apply {
+                localPairingControls(this, relay, setup.relay == relay)
+            })
+            panel.gap(12)
+        }
+        accountPage.renderDirectPairing(panel, ::scanRelayQr, ::manualPairingFields)
+        relayError = label("", 14f, brand.redText).apply {
+            visibility = View.GONE
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }.also(panel::addView)
+        panel.addView(footer)
+        update(false)
+    }
+
     private fun settings() {
+        if (BuildConfig.CLOUD_INTEGRATION && settingsPairing) {
+            accountPage.pairingStep(::renderDevicePairing)?.let { step ->
+                page.brandPageHeading(step.title, step.subtitle)
+                step.render(page)
+                return
+            }
+        }
         page.brandPageHeading("Settings", null)
         page.addView(button("Dictionary", Emphasis.SECONDARY) { display(Screen.DICTIONARY) }.apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
@@ -1196,7 +1249,7 @@ class MainActivity : Activity() {
         page.gap(10)
     }
 
-    private fun relayAccountEntry(onHostListChanged: () -> Unit) {
+    private fun relayAccountEntry() {
         val signedIn = accountPrefs.contains("token")
         val expired = accountPrefs.getBoolean("expired", false)
         if (!signedIn || expired) {
@@ -1216,10 +1269,8 @@ class MainActivity : Activity() {
             return
         }
 
-        var cloudOffline = false
         fun accountStatus(): String {
             if (accountPrefs.getBoolean("expired", false)) return "Sign in again"
-            if (cloudOffline) return "Offline"
             val account = accountLabel(accountPrefs)
             return if (account.isBlank()) "Connected" else account
         }
@@ -1233,7 +1284,6 @@ class MainActivity : Activity() {
             statusLabel.text = status
             statusLabel.setTextColor(when {
                 accountPrefs.getBoolean("expired", false) -> brand.warning
-                cloudOffline -> brand.soft
                 else -> brand.success
             })
             entry.contentDescription = "Account, $status"
@@ -1285,18 +1335,13 @@ class MainActivity : Activity() {
             setPaddingRelative(paddingStart, dp(7), paddingEnd, paddingBottom)
         }
         panel.addView(accountRow, LinearLayout.LayoutParams(-1, -2))
-        panel.deviceRowDivider()
-        panel.gap(8)
-        accountPage.renderHostPicker(panel, onServiceAvailabilityChanged = { online ->
-            cloudOffline = !online
-            refreshLabel(accountRow)
-            onHostListChanged()
-        }) {
+        page.gap(12)
+        accountPage.renderSourceChoice(page, onCloud = {
             setup.relayCheck = null
             val offset = scroll.scrollY
             display(Screen.SETTINGS)
             scroll.post { scroll.scrollTo(0, offset) }
-        }
+        }, onPair = { showSettingsPairing(true) })
         if (!accountPrefs.getBoolean("registered", false)) {
             panel.addView(button("Register this device", Emphasis.PRIMARY) { display(Screen.ACCOUNT) })
         }
@@ -1493,6 +1538,10 @@ class MainActivity : Activity() {
     }
 
     private fun showRelay() {
+        if (BuildConfig.CLOUD_INTEGRATION) {
+            relayAccountEntry()
+            if (accountPrefs.contains("token") && !accountPrefs.getBoolean("expired", false)) return
+        }
         val saved = setup.localRelay
         val localControls = saved?.let { column() }
         var localActive: Boolean? = null
@@ -1505,7 +1554,6 @@ class MainActivity : Activity() {
             localControls.removeAllViews()
             localPairingControls(localControls, saved, active)
         }
-        if (BuildConfig.CLOUD_INTEGRATION) relayAccountEntry(::refreshLocalControls)
         if (localControls != null) {
             card("Paired directly").addView(localControls)
             refreshLocalControls()
@@ -1823,7 +1871,10 @@ class MainActivity : Activity() {
         if (onboardingInProgress && onboarding.step == OnboardingStep.DIRECT) {
             onboarding.connectedOrSkipped()
             showOnboardingStep()
-        } else display(Screen.SETTINGS)
+        } else {
+            settingsPairing = false
+            display(Screen.SETTINGS)
+        }
     }
 
     private fun renderPairing() {

@@ -1635,5 +1635,26 @@
     "generalHelp": "Cuando dictas o preguntas, {{appName}} elige de esta lista el idioma en que hablaste y sigue su preajuste, con modelos integrados, tu propio servidor o una clave de API. El preajuste de un idioma también se usa al traducir a ese idioma.",
     "useMac": "Añadir {{languages}}",
     "changeLanguages": "Cambiar tus idiomas"
+  },
+  "cloudPlan": {
+    "onboardingTitle": "Elige dónde se ejecuta Munia",
+    "onboardingDetail": "Elige dónde procesar la voz, mejorar el texto y traducir.",
+    "settingsTitle": "Origen de voz e IA",
+    "currentPlan": "Plan actual · {{plan}}",
+    "local": "Este dispositivo",
+    "localDesktop": "Configura la voz y la IA en este dispositivo.",
+    "devices": "Mis dispositivos",
+    "deviceDetail": "Usa la voz y la IA de un dispositivo emparejado.",
+    "chooseDevice": "Elegir un dispositivo",
+    "cloudDetail": "Usa Koelony Cloud para voz, mejora de texto y traducción.",
+    "excluded": "Solo los planes superiores pueden conectarse.",
+    "noDevices": "No hay dispositivos emparejados",
+    "liteIncluded": "Incluye voz, mejora de texto y traducción de Koelony Cloud. También puedes usar tus dispositivos.",
+    "freeIncluded": "Usa la voz y la IA de este dispositivo o de uno emparejado.",
+    "continue": "Continuar",
+    "pair": "Emparejar un dispositivo",
+    "pairHelp": "Abre Dispositivos en Munia en el otro dispositivo y muestra su código de emparejamiento.",
+    "upgrade": "Mejorar plan",
+    "connectDevice": "Conectar un dispositivo"
   }
 }

@@ -339,6 +339,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             register(name)
         }
         refresh()
+        runCatching { service.refreshProfile() }
         host.runOnUiThread { if (scroll != null && !pairing) refreshWordUsage() }
     }
 
@@ -690,6 +691,184 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         prefs.edit().putBoolean("registered", true).putString("name", deviceName).apply()
     }
 
+    fun onboardingSourceStep(onCloud: () -> Unit, onPair: () -> Unit) = OnboardingConnectionStep(
+        getString(R.string.source_choice_step),
+        getString(R.string.source_choice_title),
+        getString(R.string.source_choice_onboarding_intro),
+    ) { panel -> renderSourceChoice(panel, onboarding = true, onCloud, onPair) }
+
+    fun pairingStep(content: (LinearLayout) -> Unit) = OnboardingConnectionStep(
+        getString(R.string.source_choice_step),
+        getString(R.string.source_choice_pair),
+        getString(if (prefs.contains("token")) R.string.source_choice_pair_intro else R.string.source_choice_direct_intro),
+        content,
+    )
+
+    fun renderSourceChoice(
+        container: LinearLayout,
+        onboarding: Boolean = false,
+        onCloud: () -> Unit,
+        onPair: () -> Unit,
+    ) {
+        val panel = column()
+        container.addView(panel)
+        var selection: InferenceSource? = null
+        var connecting = false
+        var loading = false
+        var problem: String? = null
+        var draw: () -> Unit = {}
+        fun applyChoice(source: InferenceSource) {
+            if (source == InferenceSource.DEVICE) {
+                onPair()
+                return
+            }
+            val token = prefs.getString("token", null) ?: return
+            if (AccountPlan.read(prefs)?.lite != true || connecting) return
+            connecting = true
+            problem = null
+            draw()
+            Thread {
+                val result = runCatching { checkHostedHost(this, token) }
+                host.runOnUiThread {
+                    if (!panel.isAttachedToWindow) return@runOnUiThread
+                    connecting = false
+                    problem = result.exceptionOrNull()?.let { error ->
+                        val failure = RelayFailure.of(error).takeIf { it.isHostedFailure }
+                            ?: RelayFailure.HOSTED_UNAVAILABLE
+                        val day = (error as? RelayException)?.quotaResetDay
+                        val advice = day?.let(failure::quotaAdvice) ?: failure.advice(hostedHost.locator)
+                        "${failure.title()}. $advice"
+                    }
+                    if (result.isSuccess && service.selectHostedHost(token)) onCloud() else draw()
+                }
+            }.start()
+        }
+        draw = {
+            panel.removeAllViews()
+            val plan = AccountPlan.read(prefs)
+            val lite = plan?.lite == true
+            val now = System.currentTimeMillis()
+            val online = devices().any { row ->
+                isCloudHostCandidate(row.optString("role"), row.optBoolean("revoked")) &&
+                    isOnlineSourceDevice(row.optLong("seen"), row.optBoolean("speechReady", true), now)
+            }
+            val selected = selection?.takeUnless { it == InferenceSource.CLOUD && !lite }
+                ?: if (onboarding) initialInferenceSource(lite, online)
+                else if (lite && selectedAccountHost(this)?.isHosted == true) InferenceSource.CLOUD
+                else InferenceSource.DEVICE
+            if (onboarding && plan != null) {
+                val since = plan.joinedAt?.let { day(it, "yMMM", ZoneOffset.UTC) }
+                panel.addView(MembershipCard(this, lite, accountLabel(prefs),
+                    since?.let { getString(R.string.source_choice_since, it) }.orEmpty()),
+                    LinearLayout.LayoutParams(dp(244), -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
+                plan.periodEnd?.let {
+                    val date = getString(if (plan.ending) R.string.source_choice_ends else R.string.source_choice_renews, day(it))
+                    panel.gap(9)
+                    panel.addView(label(date, 13f, strong = true).apply { gravity = Gravity.CENTER })
+                }
+                panel.gap(16)
+            } else if (!onboarding) {
+                panel.addView(displayLabel(getString(R.string.source_choice_source_title), 22f).apply {
+                    isAccessibilityHeading = true
+                })
+                panel.gap(5)
+                if (plan != null) panel.addView(label(getString(R.string.source_choice_current,
+                    if (lite) "Lite" else "Free"), 14f, brand.soft, strong = true))
+                panel.gap(9)
+            }
+            val why = when {
+                lite -> R.string.source_choice_cloud_detail
+                plan != null -> R.string.source_choice_excluded
+                loading -> R.string.source_choice_checking_plan
+                else -> R.string.source_choice_plan_unavailable
+            }
+            val cloud = SourceChoiceCard(this, R.string.source_choice_cloud, why, lite && !connecting)
+            val pair = SourceChoiceCard(this, R.string.source_choice_pair, R.string.source_choice_devices_detail, !connecting)
+            fun select(source: InferenceSource) {
+                selection = source
+                cloud.showSelection(source == InferenceSource.CLOUD)
+                pair.showSelection(source == InferenceSource.DEVICE)
+            }
+            if (lite && !connecting) cloud.setOnClickListener { select(InferenceSource.CLOUD) }
+            if (!connecting) pair.setOnClickListener { select(InferenceSource.DEVICE) }
+            cloud.showSelection(selected == InferenceSource.CLOUD)
+            pair.showSelection(selected == InferenceSource.DEVICE)
+            panel.addView(cloud, LinearLayout.LayoutParams(-1, -2))
+            panel.gap(8)
+            panel.addView(pair, LinearLayout.LayoutParams(-1, -2))
+            panel.gap(16)
+            panel.addView(button(getString(if (connecting) R.string.source_choice_checking_connection
+                else R.string.source_choice_continue), Emphasis.PRIMARY) { applyChoice(selection ?: selected) }
+                .apply { isEnabled = !connecting })
+            problem?.let {
+                panel.gap(7)
+                panel.addView(label(it, 14f, brand.redText).apply {
+                    accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                })
+            }
+        }
+        val token = prefs.getString("token", null)
+        if (token != null) {
+            val plan = AccountPlan.read(prefs)
+            val profileStale = plan == null || plan.periodEnd?.isAfter(Instant.now()) == false
+            val directoryStale = System.currentTimeMillis() - prefs.getLong("devices-refreshed", 0) >= 60_000
+            if (profileStale || directoryStale) {
+                loading = true
+                Thread {
+                    if (profileStale) runCatching { service.refreshProfile() }
+                    if (directoryStale && prefs.getString("token", null) == token) runCatching { refresh() }
+                    host.runOnUiThread {
+                        loading = false
+                        if (panel.isAttachedToWindow) draw()
+                    }
+                }.start()
+            }
+        }
+        draw()
+    }
+
+    fun renderAccountDevices(
+        container: LinearLayout,
+        onHostReadinessChanged: (Boolean) -> Unit,
+        onSelected: () -> Unit,
+    ) {
+        if (!prefs.contains("token") || prefs.getBoolean("expired", false)) return
+        container.addView(brandCard(getString(R.string.source_choice_devices)).apply {
+            renderHostPicker(this, onHostReadinessChanged = onHostReadinessChanged, onSelected = onSelected)
+            if (!prefs.getBoolean("registered", false)) {
+                addView(label(getString(R.string.cloud_no_host_available), 14f, brand.soft))
+            }
+        })
+        container.gap(12)
+    }
+
+    fun pairingNavigation(ready: Boolean, onboarding: Boolean, onBack: () -> Unit, onContinue: () -> Unit) =
+        column().apply {
+            gap(12)
+            if (onboarding) addView(button(getString(if (ready) R.string.source_choice_continue
+                else R.string.source_choice_skip), Emphasis.SECONDARY, onContinue))
+            addView(button(getString(R.string.source_choice_back), Emphasis.SEGMENT, onBack))
+        }
+
+    fun renderDirectPairing(
+        container: LinearLayout,
+        onScan: () -> Unit,
+        manualPairing: (LinearLayout) -> Unit,
+    ) {
+        container.addView(brandCard(getString(R.string.source_choice_direct)).apply {
+            addView(label(getString(R.string.source_choice_direct_detail), 14f, brand.soft))
+            gap(10)
+            addView(button(getString(R.string.source_choice_scan), Emphasis.PRIMARY, onScan))
+            gap(6)
+            val fields = column().apply { visibility = View.GONE }
+            addView(button(getString(R.string.source_choice_same_network), Emphasis.SECONDARY) {
+                if (fields.childCount == 0) manualPairing(fields)
+                fields.visibility = if (fields.visibility == View.GONE) View.VISIBLE else View.GONE
+            })
+            addView(fields)
+        }, LinearLayout.LayoutParams(-1, -2))
+    }
+
     fun renderHostPicker(
         container: LinearLayout,
         onServiceAvailabilityChanged: (Boolean) -> Unit = {},
@@ -705,9 +884,6 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             }
         }.apply { orientation = LinearLayout.VERTICAL }
         container.addView(panel)
-        val prompt = label(getString(R.string.cloud_choose_host), 14f, brand.soft)
-        panel.addView(prompt)
-        panel.gap(4)
         val hosts = column()
         panel.addView(hosts)
         val status = label(getString(R.string.cloud_checking_hosts), 14f, brand.soft)
@@ -732,17 +908,15 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             val candidates = if (prefs.getBoolean("registered", false)) rows.filter {
                 isCloudHostCandidate(it.optString("role"), it.optBoolean("revoked"))
             } else emptyList()
-            val hostedReady = selected?.isHosted == true && signedIn
             val admittedEndpoint = prefs.getString("admitted-host", null)
             val selectedIsReady = connectingEndpoint == null && candidates.any {
                 val endpoint = it.optString("endpoint")
                 endpoint == selected?.hostEndpointId && endpoint == admittedEndpoint && endpoint != failedEndpoint
             }
-            onHostReadinessChanged(hostedReady || selectedIsReady)
+            onHostReadinessChanged(selectedIsReady)
             directoryAvailable?.let(onServiceAvailabilityChanged)
-            prompt.visibility = if (signedIn) View.VISIBLE else View.GONE
             val registered = prefs.getBoolean("registered", false)
-            status.setText(if (directoryAvailable == null) R.string.cloud_checking_hosts else R.string.cloud_no_host_available)
+            status.setText(if (directoryAvailable == null) R.string.source_choice_loading else R.string.source_choice_no_devices)
             status.visibility = if (signedIn && registered && candidates.isEmpty() && directoryAvailable != false)
                 View.VISIBLE else View.GONE
             error.text = problem.orEmpty()
@@ -804,48 +978,8 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                     }
                 }
             }
-            if (signedIn) {
-                fun chooseHosted() {
-                    val token = prefs.getString("token", null) ?: return
-                    connectingEndpoint = HOSTED_HOST_ID
-                    problem = null
-                    showRows(latestRows)
-                    worker.execute {
-                        val result = runCatching { checkHostedHost(this, token) }
-                        panel.post {
-                            if (!panel.isAttachedToWindow) return@post
-                            connectingEndpoint = null
-                            problem = result.exceptionOrNull()?.let { error ->
-                                val failure = RelayFailure.of(error).takeIf { it.isHostedFailure }
-                                    ?: RelayFailure.HOSTED_UNAVAILABLE
-                                val day = (error as? RelayException)?.quotaResetDay
-                                val advice = day?.let(failure::quotaAdvice) ?: failure.advice(hostedHost.locator)
-                                "${failure.title()}. $advice"
-                            }
-                            val selectedNow = result.isSuccess && service.selectHostedHost(token)
-                            showRows(latestRows)
-                            if (selectedNow) onSelected()
-                        }
-                    }
-                }
-                hosts.addView(deviceRow(hostedHost.title,
-                    label(getString(R.string.cloud_processing_notice), 13f, brand.soft).apply {
-                        if (hostedReady) {
-                            text = getString(R.string.cloud_in_use, text)
-                            setTextColor(brand.success)
-                        }
-                        if (connectingEndpoint == HOSTED_HOST_ID) {
-                            append(" " + getString(R.string.cloud_connecting))
-                            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-                        }
-                    },
-                    icon = R.drawable.ic_cloud,
-                    inUse = hostedReady,
-                    onClick = if (connectingEndpoint != null || hostedReady) null else ::chooseHosted))
-            }
-
             candidates.forEachIndexed { index, device ->
-                if (index > 0 || signedIn) hosts.deviceRowDivider()
+                if (index > 0) hosts.deviceRowDivider()
                 val endpoint = device.getString("endpoint")
                 val name = device.getString("name")
                 val chosen = endpoint != failedEndpoint && endpoint == selected?.hostEndpointId &&
@@ -854,7 +988,9 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                     { select(endpoint, name) }
                 }
                 hosts.addView(deviceRow(
-                    name, "Desktop",
+                    name, getString(if (isOnlineSourceDevice(device.optLong("seen"),
+                        device.optBoolean("speechReady", true), System.currentTimeMillis()))
+                        R.string.source_choice_online else R.string.source_choice_offline),
                     inUse = chosen,
                     connecting = connectingEndpoint == endpoint,
                     connectionFailed = failedEndpoint == endpoint,

@@ -1635,5 +1635,26 @@
     "generalHelp": "Wenn du diktierst oder fragst, wählt {{appName}} aus dieser Liste die Sprache, die du gesprochen hast, und folgt ihrer Voreinstellung, mit integrierten Modellen, deinem eigenen Server oder einem API-Schlüssel. Die Voreinstellung einer Sprache gilt auch, wenn du in sie übersetzt.",
     "useMac": "{{languages}} hinzufügen",
     "changeLanguages": "Deine Sprachen ändern"
+  },
+  "cloudPlan": {
+    "onboardingTitle": "Auswählen, wo Munia läuft",
+    "onboardingDetail": "Wähle, wo Sprache, Textüberarbeitung und Übersetzung verarbeitet werden.",
+    "settingsTitle": "Quelle für Sprache und KI",
+    "currentPlan": "Aktueller Tarif · {{plan}}",
+    "local": "Dieses Gerät",
+    "localDesktop": "Richte Sprache und KI auf diesem Gerät ein.",
+    "devices": "Meine Geräte",
+    "deviceDetail": "Verwende Sprache und KI auf einem gekoppelten Gerät.",
+    "chooseDevice": "Gerät auswählen",
+    "cloudDetail": "Verwende Koelony Cloud für Sprache, Textüberarbeitung und Übersetzung.",
+    "excluded": "Nur höhere Tarife können eine Verbindung herstellen.",
+    "noDevices": "Keine Geräte gekoppelt",
+    "liteIncluded": "Enthält Sprache, Textüberarbeitung und Übersetzung mit Koelony Cloud. Du kannst auch deine Geräte verwenden.",
+    "freeIncluded": "Verwende Sprache und KI auf diesem oder einem gekoppelten Gerät.",
+    "continue": "Weiter",
+    "pair": "Gerät koppeln",
+    "pairHelp": "Öffne auf dem anderen Gerät den Bereich „Geräte“ in Munia und zeige den Kopplungscode an.",
+    "upgrade": "Tarif wechseln",
+    "connectDevice": "Gerät verbinden"
   }
 }

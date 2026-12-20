@@ -1,3 +1,7 @@
+import { CloudPlanSetup } from './CloudPlanSetup'
+import { LocalRelayPairing } from '../RelayClientCard'
+import { selectCloudHost, hostedError, hostedErrorMessage } from '../../lib/hostedInference'
+import type { CloudSource } from '../../lib/cloudSourceChoice'
 import { cloudIntegrationEnabled } from '../../lib/cloudIntegration'
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
@@ -69,7 +73,7 @@ export function Onboarding({
   onPreviewClose,
   mockHosts,
 }: { onPreviewClose?: () => void; mockHosts?: MockRelayHosts } = {}) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const reducedMotion = useReducedMotion()
   const savedStep = useAppStore((s) => s.onboardingStep)
   const setSavedStep = useAppStore((s) => s.setOnboardingStep)
@@ -141,6 +145,14 @@ export function Onboarding({
   const progressStep = visibleSteps.indexOf(step)
   const isLast = step === TOTAL_STEPS - 1
   const cloudStep = step === KOEL_CLOUD_STEP
+  const plan = relay.profile?.plan
+  const planProfile =
+    relay.signedIn && relay.profile && (plan === 'free' || plan === 'lite')
+      ? { ...relay.profile, plan }
+      : null
+  const planStep = cloudStep && planProfile !== null
+  const [planPairing, setPlanPairing] = useState(false)
+  const sourceForm = 'onboarding-inference-source'
   const exerciseDone = page?.kind === 'exercise' && statuses[page.exercise.id] === 'done'
   // The tour starts at the Dictate step; the earlier steps are already done.
   const firstStep = tour ? SHORTCUT_TOUR_FIRST_STEP : 0
@@ -268,6 +280,47 @@ export function Onboarding({
     } finally {
       cloudApplying.current = false
       setApplying(false)
+    }
+  }
+
+  const finishCloudChoice = async (source: CloudSource, host?: RelayHostChoice) => {
+    if (source === 'local') return skipCloud()
+    if (source === 'devices') {
+      if (host) relay.useHost(host, useRelaySpeech)
+      else setPlanPairing(true)
+      return
+    }
+    if (cloudApplying.current || plan !== 'lite') return
+    cloudApplying.current = true
+    setApplying(true)
+    setCloudError('')
+    try {
+      await selectCloudHost()
+      const { speech_presets, active_speech_preset_id } = await getConfig()
+      applyPersistedConfigPatch({ speech_presets, active_speech_preset_id })
+      setSpeechSkipped(true)
+      relay.cancel()
+      setStep(WEB_SEARCH_STEP)
+    } catch (error) {
+      const problem = hostedError(error)
+      if (problem.code === 'unauthenticated')
+        useAppStore.setState({ accountWarning: 'Sign in again' })
+      setCloudError(hostedErrorMessage(problem, t, i18n?.language))
+    } finally {
+      cloudApplying.current = false
+      setApplying(false)
+    }
+  }
+
+  const finishDirectPairing = async () => {
+    try {
+      const { speech_presets, active_speech_preset_id } = await getConfig()
+      applyPersistedConfigPatch({ speech_presets, active_speech_preset_id })
+      setSpeechSkipped(true)
+      setPlanPairing(false)
+      setStep(AI_STEP)
+    } catch {
+      setCloudError(t('relayClient.unavailable'))
     }
   }
 
@@ -401,17 +454,27 @@ export function Onboarding({
     <OnboardingLayout
       step={progressStep}
       totalSteps={visibleSteps.length}
-      title={titles[step]?.title ?? ''}
-      subtitle={titles[step]?.subtitle}
-      canNext={canNext}
+      title={
+        planStep
+          ? t(planPairing ? 'cloudPlan.pair' : 'cloudPlan.onboardingTitle')
+          : (titles[step]?.title ?? '')
+      }
+      subtitle={
+        planStep
+          ? t(planPairing ? 'cloudPlan.pairHelp' : 'cloudPlan.onboardingDetail')
+          : titles[step]?.subtitle
+      }
+      canNext={planStep ? !applying && !relay.busy && !relay.loading : canNext}
       canBack={step > firstStep && !applying}
-      nextLabel={nextLabel}
+      nextLabel={planStep ? t('cloudPlan.continue') : nextLabel}
       onNext={handleNext}
-      onBack={handleBack}
+      onBack={planStep && planPairing ? () => setPlanPairing(false) : handleBack}
       onSkip={page?.kind === 'exercise' && !exerciseDone ? handleSkip : undefined}
       onClose={preview ? handleClosePreview : tour ? handleCloseTour : undefined}
       engineStep={engineStep}
       cloudStep={cloudStep}
+      wideCloudStep={planStep}
+      nextForm={planStep && !planPairing ? sourceForm : undefined}
     >
       <AnimatePresence mode="wait">
         <motion.div
@@ -426,15 +489,35 @@ export function Onboarding({
           {step === 0 && <WelcomeStep permissions={permissions} onSkip={() => goTo(1)} />}
           {step === 1 && <MicrophoneStep />}
           {step === LANGUAGES_STEP && <LanguagesStep />}
-          {cloudStep && (
-            <KoelCloudStep
-              relay={relay}
-              selected={relayChoice}
-              applying={applying}
-              skipError={cloudError}
-              onUseSpeech={useRelaySpeech}
-              onContinue={skipCloud}
-            />
+          {planStep && planProfile ? (
+            <>
+              <CloudPlanSetup
+                key={planProfile.username}
+                profile={planProfile}
+                relay={relay}
+                formId={sourceForm}
+                hidden={planPairing}
+                busy={applying || relay.busy}
+                onContinue={finishCloudChoice}
+              />
+              {planPairing && <LocalRelayPairing onPaired={finishDirectPairing} />}
+              {(relay.notice || relay.error || cloudError) && (
+                <p className="mt-2 text-[13px]" role={relay.notice ? 'status' : 'alert'}>
+                  {cloudError || relay.error || relay.notice}
+                </p>
+              )}
+            </>
+          ) : (
+            cloudStep && (
+              <KoelCloudStep
+                relay={relay}
+                selected={relayChoice}
+                applying={applying}
+                skipError={cloudError}
+                onUseSpeech={useRelaySpeech}
+                onContinue={skipCloud}
+              />
+            )
           )}
           {step === SPEECH_STEP && (
             <SttSetupStep

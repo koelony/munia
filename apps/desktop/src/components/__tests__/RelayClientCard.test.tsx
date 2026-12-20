@@ -446,15 +446,17 @@ it.each([
   expect(picker).toHaveValue('this-device')
 })
 
-it('discloses processing before selection even with no paired computer', async () => {
+it('offers pairing and keeps Cloud non-selectable in Free Settings without devices', async () => {
   prepareCloudHost('free')
   vi.mocked(invoke).mockImplementation(async (command) =>
     command === 'relay_client_status' ? baseStatus({ registered: true }) : { devices: [] },
   )
-  render(<RelayClientCard compact />)
-  expect(screen.getByText(/sends recordings and text to Koel Cloud/)).toBeVisible()
-  expect(screen.getByRole('option', { name: 'Koel Cloud' })).toBeEnabled()
-  expect(screen.getByRole('combobox')).toHaveValue('this-device')
+  render(<RelayClientCard compact sourceChoice />)
+  expect(screen.getByText('Current plan · Free')).toBeVisible()
+  expect(screen.getByText('Only upgraded plans can connect.')).toBeVisible()
+  expect(screen.queryByRole('radio', { name: /Koelony Cloud/ })).toBeNull()
+  fireEvent.click(screen.getByRole('radio', { name: /My devices/ }))
+  expect(await screen.findByRole('button', { name: /manual/i })).toBeVisible()
   expect(invoke).not.toHaveBeenCalledWith('select_cloud_host', expect.anything())
 })
 

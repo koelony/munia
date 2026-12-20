@@ -1635,5 +1635,26 @@
     "generalHelp": "Quand vous dictez ou posez une question, {{appName}} choisit dans cette liste la langue que vous avez parlée et suit son préréglage, avec les modèles intégrés, votre propre serveur ou une clé API. Le préréglage d’une langue s’applique aussi quand vous traduisez vers elle.",
     "useMac": "Ajouter {{languages}}",
     "changeLanguages": "Modifier vos langues"
+  },
+  "cloudPlan": {
+    "onboardingTitle": "Choisir où Munia fonctionne",
+    "onboardingDetail": "Choisissez où traiter la voix, reformuler et traduire.",
+    "settingsTitle": "Source vocale et IA",
+    "currentPlan": "Forfait actuel · {{plan}}",
+    "local": "Cet appareil",
+    "localDesktop": "Configurez la voix et l’IA sur cet appareil.",
+    "devices": "Mes appareils",
+    "deviceDetail": "Utilisez la voix et l’IA d’un appareil associé.",
+    "chooseDevice": "Choisir un appareil",
+    "cloudDetail": "Utilisez Koelony Cloud pour la voix, la reformulation et la traduction.",
+    "excluded": "Seuls les forfaits supérieurs peuvent se connecter.",
+    "noDevices": "Aucun appareil associé",
+    "liteIncluded": "Inclut la voix, la reformulation et la traduction avec Koelony Cloud. Vos appareils restent disponibles.",
+    "freeIncluded": "Utilisez la voix et l’IA de cet appareil ou d’un appareil associé.",
+    "continue": "Continuer",
+    "pair": "Associer un appareil",
+    "pairHelp": "Ouvrez Appareils dans Munia sur l’autre appareil et affichez son code d’association.",
+    "upgrade": "Changer de forfait",
+    "connectDevice": "Connecter un appareil"
   }
 }

@@ -1635,5 +1635,26 @@
     "generalHelp": "When you dictate or ask, {{appName}} picks the language you spoke from this list and follows its preset, with built-in models, your own server or an API key. A language’s preset also applies when you translate into it.",
     "useMac": "Add {{languages}}",
     "changeLanguages": "Change your languages"
+  },
+  "cloudPlan": {
+    "onboardingTitle": "Choose where Munia runs",
+    "onboardingDetail": "Choose where to process speech, polish and translation.",
+    "settingsTitle": "Speech and AI source",
+    "currentPlan": "Current plan · {{plan}}",
+    "local": "This device",
+    "localDesktop": "Set up speech and AI on this device.",
+    "devices": "My devices",
+    "deviceDetail": "Use speech and AI set up on a paired device.",
+    "chooseDevice": "Choose a device",
+    "cloudDetail": "Use Koelony Cloud for speech, polish and translation.",
+    "excluded": "Only upgraded plans can connect.",
+    "noDevices": "No devices paired",
+    "liteIncluded": "Koelony Cloud speech, polish and translation are included. You can also use your devices.",
+    "freeIncluded": "Use speech and AI on this device or a paired device.",
+    "continue": "Continue",
+    "pair": "Pair a device",
+    "pairHelp": "Open Devices in Munia on the other device, then show its pairing code.",
+    "upgrade": "Upgrade",
+    "connectDevice": "Connect a device"
   }
 }

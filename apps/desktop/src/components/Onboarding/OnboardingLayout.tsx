@@ -23,6 +23,8 @@ interface Props {
   /** Give Speech and AI their own scrolling tab panels. */
   engineStep?: boolean
   cloudStep?: boolean
+  wideCloudStep?: boolean
+  nextForm?: string
   children: React.ReactNode
 }
 
@@ -40,6 +42,8 @@ export function OnboardingLayout({
   onClose,
   engineStep = false,
   cloudStep = false,
+  wideCloudStep = false,
+  nextForm,
   children,
 }: Props) {
   const { t } = useTranslation()
@@ -97,7 +101,7 @@ export function OnboardingLayout({
               {subtitle && <p className="page-subtitle">{subtitle}</p>}
             </div>
             <div
-              className={`mx-auto w-full ${engineStep ? 'flex min-h-0 max-w-[480px] flex-1 flex-col' : 'max-w-[400px]'}`}
+              className={`mx-auto w-full ${engineStep ? 'flex min-h-0 max-w-[480px] flex-1 flex-col' : wideCloudStep ? 'max-w-[600px]' : 'max-w-[400px]'}`}
             >
               {children}
             </div>
@@ -123,10 +127,11 @@ export function OnboardingLayout({
               {t('onboarding.layout.skip')}
             </button>
           )}
-          {!cloudStep && (
+          {(!cloudStep || nextForm) && (
             <button
-              type="button"
-              onClick={onNext}
+              type={nextForm ? 'submit' : 'button'}
+              form={nextForm}
+              onClick={nextForm ? undefined : onNext}
               disabled={!canNext}
               className="btn-accent px-5 py-1.5 text-[13px] font-medium"
             >

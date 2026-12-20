@@ -231,6 +231,7 @@ internal class AccountService(private val context: Context) {
             .putString("token", encode(c.doFinal(token.toByteArray())))
             .putString(SESSION_ORIGIN, api)
             .putString("username", username)
+            .apply { AccountPlan.fromSession(result)?.save(this) }
             .apply()
         if (wasExpired) AccountBudget.sessionResumed()
     }

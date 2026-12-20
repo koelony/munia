@@ -1635,5 +1635,26 @@
     "generalHelp": "听写或提问时，{{appName}} 会从这个列表找出你说的语言，并按它的预设处理，无论使用内置模型、你的服务器还是 API 密钥。翻译成该语言时，也会使用它的预设。",
     "useMac": "添加{{languages}}",
     "changeLanguages": "更改你的语言"
+  },
+  "cloudPlan": {
+    "onboardingTitle": "选择处理位置",
+    "onboardingDetail": "选择在哪里处理语音、润色和翻译。",
+    "settingsTitle": "语音和 AI 来源",
+    "currentPlan": "当前方案 · {{plan}}",
+    "local": "此设备",
+    "localDesktop": "在此设备上设置语音和 AI。",
+    "devices": "我的设备",
+    "deviceDetail": "使用已配对设备上的语音和 AI。",
+    "chooseDevice": "选择设备",
+    "cloudDetail": "使用 Koelony Cloud 进行语音识别、润色和翻译。",
+    "excluded": "只有升级后的方案才能连接。",
+    "noDevices": "没有已配对的设备",
+    "liteIncluded": "包含 Koelony Cloud 语音识别、润色和翻译。也可以使用自己的设备。",
+    "freeIncluded": "使用此设备或已配对设备上的语音和 AI。",
+    "continue": "继续",
+    "pair": "配对设备",
+    "pairHelp": "在另一台设备上的 Munia 打开「设备」，然后显示配对码。",
+    "upgrade": "升级",
+    "connectDevice": "连接设备"
   }
 }

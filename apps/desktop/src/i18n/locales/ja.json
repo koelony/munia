@@ -1635,5 +1635,26 @@
     "generalHelp": "音声入力や質問のとき、{{appName}} はこのリストから話した言語を選び、その言語のプリセットに従います。内蔵モデル、自分のサーバ、API キーのどれを使っても同じです。言語のプリセットは、その言語に翻訳するときにも使います。",
     "useMac": "{{languages}}を追加",
     "changeLanguages": "話す言語を変更"
+  },
+  "cloudPlan": {
+    "onboardingTitle": "Munia の処理先を選択",
+    "onboardingDetail": "音声認識、文章の推敲、翻訳の処理先を選びます。",
+    "settingsTitle": "音声と AI の処理先",
+    "currentPlan": "現在のプラン · {{plan}}",
+    "local": "このデバイス",
+    "localDesktop": "このデバイスで音声と AI を設定します。",
+    "devices": "自分のデバイス",
+    "deviceDetail": "ペアリング済みデバイスの音声と AI を使います。",
+    "chooseDevice": "デバイスを選択",
+    "cloudDetail": "Koelony Cloud で音声認識、推敲、翻訳を行います。",
+    "excluded": "上位プランでのみ接続できます。",
+    "noDevices": "ペアリング済みデバイスがありません",
+    "liteIncluded": "Koelony Cloud の音声認識、推敲、翻訳が含まれます。ご自身のデバイスも使えます。",
+    "freeIncluded": "このデバイスかペアリング済みデバイスの音声と AI を使います。",
+    "continue": "続ける",
+    "pair": "デバイスをペアリング",
+    "pairHelp": "もう一方のデバイスで Munia の「デバイス」を開き、ペアリングコードを表示します。",
+    "upgrade": "アップグレード",
+    "connectDevice": "デバイスを接続"
   }
 }

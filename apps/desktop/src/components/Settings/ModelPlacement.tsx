@@ -38,6 +38,6 @@ export function ModelPlacement({
       </span>
     </Row>
   )
-  if (choose) return <RelayClientCard compact summary={summary} />
+  if (choose) return <RelayClientCard compact sourceChoice={model !== 'search'} summary={summary} />
   return summary ? <Group>{summary}</Group> : null
 }
