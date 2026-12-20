@@ -51,7 +51,7 @@ internal object RelayNative {
 }
 
 /** Thrown by the bridge as `kind: detail`; [kind] is one of the values in [RelayFailure]. */
-internal class RelayException(message: String, val quotaResetDay: String? = null) : IOException(message) {
+internal class RelayException(message: String, val quotaResetAt: java.time.Instant? = null) : IOException(message) {
     val kind: String get() = message.orEmpty().substringBefore(':')
 }
 
@@ -135,17 +135,13 @@ internal enum class RelayFailure(val kind: String) {
         ACCOUNT_BUSY -> "Try again shortly."
         HOSTED_SIGN_IN -> "Open Account to sign in."
         HOSTED_PLAN -> "Choose another host in Settings."
-        HOSTED_QUOTA -> quotaAdvice()
+        HOSTED_QUOTA -> "Pair a device in Settings or try again after the weekly reset."
         HOSTED_KIND -> "Choose another host to use this feature."
         HOSTED_TOO_LARGE -> "Try a shorter recording or less text."
         HOSTED_LIMIT, HOSTED_BUSY, HOSTED_UNAVAILABLE -> "Try again shortly."
         HOSTED_NETWORK -> "Check your internet connection and try again."
         HOSTED_INVALID, HOSTED_FAILED, HOSTED_TIMEOUT, HOSTED_REPLY -> "Try again."
     }
-
-    fun quotaAdvice(day: String? = null): String =
-        if (day == null) "Choose another host in Settings or try again after the weekly reset."
-        else "Resets $day (Hong Kong time)."
 
     companion object {
         fun of(error: Throwable): RelayFailure {

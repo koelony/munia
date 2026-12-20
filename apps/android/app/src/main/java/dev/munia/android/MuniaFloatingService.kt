@@ -88,7 +88,7 @@ class MuniaFloatingService : AccessibilityService() {
     private var readbackTask: Runnable? = null
     private var rawReason: RawDictationReason? = null
     private var hostedPolishFailure: RelayEvent.Failed? = null
-    private var quotaResetDay: String? = null
+    private var quotaResetAt: java.time.Instant? = null
     private var gapCount = 0
     private var firstGapFailure: RelayFailure? = null
     private var editorAnchor: BubbleEditorSnapshot? = null
@@ -827,7 +827,7 @@ class MuniaFloatingService : AccessibilityService() {
         insertedAny = false
         rawReason = null
         hostedPolishFailure = null
-        quotaResetDay = null
+        quotaResetAt = null
         recordingNote = null
         gapCount = 0
         firstGapFailure = null
@@ -974,7 +974,7 @@ class MuniaFloatingService : AccessibilityService() {
 
         override fun commit(text: String, gaps: List<Pair<ChunkSpan, RelayFailure>>) {
             if (token != job) return
-            quotaResetDay = route.quotaResetDay
+            quotaResetAt = route.quotaResetAt
             if (translation == null) checkNotNull(pipeline).add(text, gaps, last = true)
             else {
                 val source = translation.accept(text, gaps.firstOrNull()?.second, last = true) ?: return
@@ -989,7 +989,7 @@ class MuniaFloatingService : AccessibilityService() {
         dictation = null
         val failure = translation.failure
         if (failure != null || source.isBlank()) {
-            val message = if (failure == RelayFailure.HOSTED_QUOTA) "${failure.title()}. ${route.advice(failure)}"
+            val message = if (failure == RelayFailure.HOSTED_QUOTA) cloudQuotaMessage(this, route.quotaResetAt)
                 else failure?.title(relay) ?: getString(R.string.floating_bubble_no_speech)
             showTranslationFailure(source, message)
             return
@@ -1021,7 +1021,7 @@ class MuniaFloatingService : AccessibilityService() {
                 is RelayEvent.Failed -> {
                     translating = false
                     showTranslationFailure(source, if (event.failure == RelayFailure.HOSTED_QUOTA)
-                        "${event.failure.title(relay)}. ${event.advice(relay.locator)}"
+                        cloudQuotaMessage(this, event.quotaResetAt)
                     else if (event.failure.isHostedFailure || route.isCurrent()) event.failure.title(relay)
                         else getString(R.string.floating_bubble_route_changed))
                 }
@@ -1227,7 +1227,7 @@ class MuniaFloatingService : AccessibilityService() {
             else null
         val rawNotice = rawReason?.let { rawDictationNotice(this, it, !result.pending, hostedPolishFailure) }
         val hostedGap = firstGapFailure?.takeIf { it.isHostedFailure }?.let {
-            if (it == RelayFailure.HOSTED_QUOTA) "${it.title()}. ${it.quotaAdvice(quotaResetDay)}" else it.title()
+            if (it == RelayFailure.HOSTED_QUOTA) cloudQuotaMessage(this, quotaResetAt) else it.title()
         }
         noticeDetail = listOfNotNull(gapNotice, hostedGap, rawNotice).joinToString("\n")
         if (!result.pending && (gapCount > 0 || rawReason?.meansFailure == true)) {
@@ -1245,7 +1245,7 @@ class MuniaFloatingService : AccessibilityService() {
             !insertedAny && firstGapFailure != null -> {
                 val failure = checkNotNull(firstGapFailure)
                 val title = if (failure == RelayFailure.HOSTED_QUOTA)
-                    "${failure.title(device)}. ${failure.quotaAdvice(quotaResetDay)}" else failure.title(device)
+                    cloudQuotaMessage(this, quotaResetAt) else failure.title(device)
                 showTransientError(title, when {
                     failure in setOf(RelayFailure.NOT_APPROVED, RelayFailure.HOSTED_PLAN, RelayFailure.HOSTED_QUOTA, RelayFailure.HOSTED_SIGN_IN) ->
                         NoticeAction.OPEN_SETTINGS
