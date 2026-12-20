@@ -1052,17 +1052,24 @@ async fn run(
                 "Google sign-in requires the Koel Cloud API"
             );
             let challenge = client
-                .auth_rpc("AuthService/BeginGoogleSignIn", json!({}))
+                .rpc(
+                    "AuthService/BeginGoogleSignIn",
+                    json!({"forDeletion": true}),
+                    true,
+                )
                 .await?;
-            let mut proof =
-                super::google::authorize(challenge["nonce"].as_str().context("Missing nonce")?)
-                    .await?;
+            let nonce = challenge["nonce"].as_str().context("Missing nonce")?;
+            let mut proof = super::google::authorize_deletion(nonce).await?;
             proof["reauthenticate"] = json!(true);
             client
                 .rpc("AuthService/SignInWithGoogle", proof, true)
                 .await?;
             let result = client
-                .rpc("AuthService/DeleteAccount", fields, true)
+                .rpc(
+                    "AuthService/DeleteAccount",
+                    json!({"confirmation": "DELETE", "reauthenticationNonce": nonce}),
+                    true,
+                )
                 .await?;
             budget::end_hosted_session(&client.origin);
             let origin = client.origin.clone();

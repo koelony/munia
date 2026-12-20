@@ -311,9 +311,14 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         finishSignIn(result.getString("username"), result)
     }
 
-    private fun googleProof(): JSONObject {
+    private fun googleProof(deletionSession: String? = null): JSONObject {
         check(service.api.startsWith("https://")) { "Google sign-in requires the Koel Cloud API." }
-        val nonce = service.rpc("AuthService/BeginGoogleSignIn", auth = false).getString("nonce")
+        val nonce = service.rpc(
+            "AuthService/BeginGoogleSignIn",
+            JSONObject().put("forDeletion", deletionSession != null),
+            auth = deletionSession != null,
+            expectedToken = deletionSession,
+        ).getString("nonce")
         val option = GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_WEB_CLIENT_ID)
             .setNonce(nonce).build()
         val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
@@ -340,11 +345,11 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         task(getString(R.string.account_delete_waiting), onSuccess = {
             notice = getString(if (pending) R.string.account_delete_pending else R.string.account_delete_done)
         }) {
-            val proof = googleProof().put("reauthenticate", true)
+            val proof = googleProof(session).put("reauthenticate", true)
             service.rpc("AuthService/SignInWithGoogle", proof, expectedToken = session)
             val result = service.rpc(
                 "AuthService/DeleteAccount",
-                data("confirmation" to "DELETE"),
+                data("confirmation" to "DELETE", "reauthenticationNonce" to proof.getString("nonce")),
                 expectedToken = session,
                 timeoutMs = 30_000,
             )

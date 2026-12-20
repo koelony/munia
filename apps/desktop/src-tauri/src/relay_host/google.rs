@@ -56,8 +56,16 @@ async fn write_http_response(
 }
 
 pub(super) async fn authorize(nonce: &str) -> Result<serde_json::Value> {
+    authorize_google(nonce, false).await
+}
+
+pub(super) async fn authorize_deletion(nonce: &str) -> Result<serde_json::Value> {
+    authorize_google(nonce, true).await
+}
+
+async fn authorize_google(nonce: &str, for_deletion: bool) -> Result<serde_json::Value> {
     ensure!(!CLIENT.is_empty(), "Google sign-in is not configured");
-    authorize_in_browser(nonce, |url| {
+    authorize_in_browser(nonce, for_deletion, |url| {
         tauri_plugin_opener::open_url(url.as_str(), None::<&str>)?;
         Ok(())
     })
@@ -66,6 +74,7 @@ pub(super) async fn authorize(nonce: &str) -> Result<serde_json::Value> {
 
 async fn authorize_in_browser(
     nonce: &str,
+    for_deletion: bool,
     launch: impl FnOnce(&Url) -> Result<()>,
 ) -> Result<serde_json::Value> {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
@@ -84,6 +93,10 @@ async fn authorize_in_browser(
         ("code_challenge", &challenge),
         ("code_challenge_method", "S256"),
     ]);
+    if for_deletion {
+        url.query_pairs_mut()
+            .append_pair("prompt", "select_account");
+    }
     launch(&url)?;
     let code = tokio::time::timeout(std::time::Duration::from_secs(300), async {
         loop {
@@ -137,14 +150,17 @@ mod tests {
             .error_for_status()?
             .json()
             .await?;
-        let grant =
-            authorize_in_browser(nonce["nonce"].as_str().context("Missing nonce")?, |url| {
+        let grant = authorize_in_browser(
+            nonce["nonce"].as_str().context("Missing nonce")?,
+            false,
+            |url| {
                 std::process::Command::new(browser)
                     .arg(url.as_str())
                     .spawn()?;
                 Ok(())
-            })
-            .await?;
+            },
+        )
+        .await?;
         let session: serde_json::Value = http
             .post(format!("{api}/SignInWithGoogle"))
             .json(&grant)
@@ -211,7 +227,7 @@ mod tests {
     async fn authorize_ignores_empty_preconnect_and_favicon_probes() {
         let (tx, rx) = tokio::sync::oneshot::channel::<(String, String)>();
         let auth_task = tokio::spawn(async move {
-            authorize_in_browser("test-nonce", move |url| {
+            authorize_in_browser("test-nonce", false, move |url| {
                 assert!(url
                     .query_pairs()
                     .any(|(k, v)| k == "client_id" && v == CLIENT));
