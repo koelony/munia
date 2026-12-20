@@ -45,9 +45,9 @@ in the maintainers' release record.
 - **Every desktop patch bumps the version and adds its What's New entry on the release branch.**
   The same What's New entry also goes to `main` (the version on `main` stays at its line's last
   value until the next minor or major is prepared), so later releases keep the whole list.
-- **Android test builds keep their version name.** Builds for Google Play internal and closed
-  testing stay at the line's `versionName` (for example `0.1.0`) and each gets a new, higher
-  `versionCode`. Play rejects a code it has seen before. Tag `android-vX.Y.Z` on the commit of the
+- **Android test builds keep their version name.** Keep the candidate's `versionName` (for
+  example `0.1.0`) through testing. Each new upload needs a higher `versionCode` for its package.
+  Promoting a build keeps its code. Tag `android-vX.Y.Z` on the commit of the
   build that reaches production. See [Android testing on Google Play](#android-testing-on-google-play).
 - CI does not start on pull requests. Run the offline gate locally, and start the
   [CI workflow](../.github/workflows/ci.yml) by hand on the release branch before tagging.
@@ -339,6 +339,7 @@ approved private storage.
 | `KOEL_APP_URL` | Repository variable | HTTPS account site origin for the desktop Manage plan link. | Desktop Cloud release validation fails. |
 | `KOEL_RELAY_URL` | Repository variable | TLS relay origin issued by the relay operator. Use only the public HTTPS production origin in a Koel Cloud release. | A release with Koel Cloud fails validation. Development builds can use app defaults. |
 | `ANDROID_ALLOW_OPEN_RELEASE_CHECKLIST` | `release` environment variable | Optional maintainer-approved exception. Set to `true` for a tagged Android run with an open checklist. | An open checklist blocks the tagged release. |
+| `MUNIA_ANDROID_VERSION_CODE` | `release` environment variable | Set to the tested Munia production build’s code before tagging. | A tagged Android build fails without a valid code. |
 | `ANDROID_KEYSTORE_BASE64` | `release` environment secret | Base64 of the authorized Android release keystore. Follow the [Android signing guide](https://developer.android.com/studio/publish/app-signing). | The Android signing job cannot run. |
 | `ANDROID_KEYSTORE_PASSWORD` | `release` environment secret | Password for that keystore. | The signer cannot open the keystore. |
 | `ANDROID_KEY_ALIAS` | `release` environment secret | Alias of the authorized entry in the keystore. | The signer cannot find the signing key. |
@@ -368,9 +369,21 @@ A manual run on a branch without Android skips the build. Tags without the app f
 Create the `release` environment and restrict it to approved dry-run branches and protected
 `android-v*` tags before adding the signing secrets.
 
-Before tagging, set `versionName` and increase `versionCode` in `apps/android/app/build.gradle.kts`,
-match the JNI package and lockfile version, and add a `## X.Y.Z` entry to
-`apps/android/CHANGELOG.md`. Run the Android release check and the manual workflow.
+On `release/android/X.Y`, set the candidate's `versionName` to `X.Y.Z` in
+`apps/android/app/build.gradle.kts`, match the JNI package and lockfile version, and add a
+`## X.Y.Z` entry to `apps/android/CHANGELOG.md`. The release check reads this source version.
+Run it and the manual workflow before tagging.
+
+Reserve code 1 for local builds. For each package, take one more than the highest code already
+uploaded to Play or reserved for that package, across all tracks and release branches. Start at 2.
+Record it before building. Keep counting across patches and new lines, including hotfixes.
+Use the [release Gradle settings](../apps/android/README.md#builds-for-google-play-testers-and-production)
+for local builds. For Munia, enter the new code as the manual workflow's `version_code` input.
+Leaving it blank produces a dry run with the local default. Never upload a dry run.
+The workflow takes the name from the checked source version. Before tagging, set the `release`
+environment's `MUNIA_ANDROID_VERSION_CODE` to the code that reached production. The tag rebuilds
+the APK for the GitHub draft. Keep the original tested AAB on Play.
+
 Verify that the APK installs over the last release with the same signing certificate. A release
 that uses Google sign-in needs the signing certificate registered for its package before rollout.
 

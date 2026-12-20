@@ -83,14 +83,23 @@ the relay origin also invalidates the previous connection check.
 Release builds include Koel Cloud only for a named hosted environment. Without
 `-PkoelEnvironment`, a release build leaves Koel Cloud out even when `cloudIntegration` is set.
 
+Set `MUNIA_ANDROID_VERSION_NAME` to the release line's `X.Y.Z` and `MUNIA_ANDROID_VERSION_CODE`
+to a positive integer up to 2100000000. Use Gradle properties (`-P`) or environment variables
+with the same names. Properties take precedence. These settings affect release APKs and bundles
+only. Debug builds and local builds without overrides keep the source defaults (currently
+`0.1.0` and `1`). Allocate a [new code per upload](../../docs/releasing.md#android-apk-and-play-bundle-releases)
+for each package. The commands below use example versions.
+
 ```sh
 # Munia Staging (dev.munia.android.staging): staging services, full diagnostics.
 KOEL_GOOGLE_WEB_CLIENT_ID=<staging web client ID> ./gradlew :app:assembleRelease \
-  -PcloudIntegration=true -PkoelEnvironment=staging -PdiagnosticsLog=true
+  -PcloudIntegration=true -PkoelEnvironment=staging -PdiagnosticsLog=true \
+  -PMUNIA_ANDROID_VERSION_NAME=0.1.0 -PMUNIA_ANDROID_VERSION_CODE=2
 
 # Munia (dev.munia.android): production services, no diagnostics. Every Play track.
 KOEL_GOOGLE_WEB_CLIENT_ID=<production web client ID> ./gradlew :app:bundleRelease \
-  -PcloudIntegration=true -PkoelEnvironment=production
+  -PcloudIntegration=true -PkoelEnvironment=production \
+  -PMUNIA_ANDROID_VERSION_NAME=0.1.0 -PMUNIA_ANDROID_VERSION_CODE=2
 ```
 
 `-PkoelEnvironment=staging` also names the app **Munia Staging** and adds the `.staging`

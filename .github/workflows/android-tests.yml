@@ -42,4 +42,11 @@ jobs:
       - name: Verify release packaging
         if: matrix.cloud == false
         working-directory: apps/android
-        run: ./gradlew --no-daemon :app:verifyReleaseDiagnosticsPackaging :app:bundleRelease
+        env:
+          MUNIA_ANDROID_VERSION_CODE: '41'
+          MUNIA_ANDROID_VERSION_NAME: '3.2.1'
+        run: |
+          ./gradlew --no-daemon :app:verifyReleaseDiagnosticsPackaging :app:bundleRelease \
+            -PMUNIA_ANDROID_VERSION_CODE=42
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging \
+            app/build/outputs/apk/release/app-release-unsigned.apk | grep -F "versionCode='42' versionName='3.2.1'"
