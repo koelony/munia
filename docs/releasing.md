@@ -54,6 +54,14 @@ in the maintainers' release record.
 
 ## From staging to a public release
 
+Before a platform freezes its release line, maintainers can build Munia Staging from a
+reviewed, recorded integration merge to test the services. When the feature set and
+service dependencies pass integration, merge the approved work to `main`. Cut
+`release/<platform>/X.Y` from the reviewed `main` commit at feature freeze. Build and test
+Munia Staging again from that frozen SHA before making the production build. Record both
+SHAs separately. Use local platform builds for integration and staging. Coordinate the
+signing, packaging and checksum checks with the platform maintainer.
+
 Every candidate passes these gates in order, on each platform. A failed gate sends the fix to
 `main` and then to the release branch, and the candidate starts again at the first gate.
 
@@ -126,7 +134,12 @@ host selection, dictionary sync, hosted inference and usage with a disposable ac
 the [diagnostic log](koel-cloud.md#desktop-diagnostics-for-dev-and-field-tests) with synthetic
 input. Build Munia from the same commit with the production origins after those checks pass,
 then follow [the release gates](#from-staging-to-a-public-release). Record the commit, app,
-environment and checksum in the maintainers' release record.
+environment and checksum in the maintainers' release record. The documented staging bundle
+targets Apple Silicon macOS. Use a separately tested Windows staging package before
+inviting Windows testers. For an ad hoc signed Mac bundle, verify the published checksum
+and expect Gatekeeper to require **Open Anyway** on the receiving Mac. Developer ID signing
+and notarization remove that manual exception for standard distribution.
+[Apple notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
 
 Run these macOS commands from `apps/desktop/` after `npm ci`. Each release command builds
 the bundled AI server. The Tauri configurations select both the Rust features and Vite mode.
