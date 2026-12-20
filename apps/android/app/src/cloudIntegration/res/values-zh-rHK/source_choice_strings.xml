@@ -1,0 +1,33 @@
+<resources>
+    <string name="source_choice_step">第 2 步（共 3 步）</string>
+    <string name="source_choice_title">揀處理位置</string>
+    <string name="source_choice_onboarding_intro">喺邊度處理語音同 AI？</string>
+    <string name="source_choice_settings">設定</string>
+    <string name="source_choice_source_title">語音同 AI</string>
+    <string name="source_choice_current">方案 · %1$s</string>
+    <string name="source_choice_devices">我嘅裝置</string>
+    <string name="source_choice_devices_detail">用另一部裝置。</string>
+    <string name="source_choice_cloud">Koelony Cloud</string>
+    <string name="source_choice_cloud_detail">語音辨識、潤飾同翻譯。</string>
+    <string name="source_choice_excluded">升級方案先用到。</string>
+    <string name="source_choice_pair">配對裝置</string>
+    <string name="source_choice_since">%1$s 加入</string>
+    <string name="source_choice_renews">%1$s 續期</string>
+    <string name="source_choice_ends">%1$s 到期</string>
+    <string name="source_choice_continue">繼續</string>
+    <string name="source_choice_pair_intro">經 Relay 連線，或者直接配對。</string>
+    <string name="source_choice_direct_intro">直接連接另一部裝置。</string>
+    <string name="source_choice_direct">直接配對</string>
+    <string name="source_choice_direct_detail">掃描配對碼，或者用同一個網絡。</string>
+    <string name="source_choice_scan">掃描 QR 碼</string>
+    <string name="source_choice_same_network">用同一個網絡配對</string>
+    <string name="source_choice_back">返回</string>
+    <string name="source_choice_checking_plan">查緊你嘅方案…</string>
+    <string name="source_choice_plan_unavailable">未能取得方案資料</string>
+    <string name="source_choice_checking_connection">連線中…</string>
+    <string name="source_choice_skip">遲啲先設定</string>
+    <string name="source_choice_loading">載入緊裝置…</string>
+    <string name="source_choice_no_devices">暫時未有其他裝置。</string>
+    <string name="source_choice_online">在線 · Relay</string>
+    <string name="source_choice_offline">離線</string>
+</resources>

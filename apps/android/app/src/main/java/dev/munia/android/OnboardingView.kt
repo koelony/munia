@@ -39,6 +39,13 @@ internal data class OnboardingPageState(
 
 internal enum class OnboardingAction { PRIMARY, SECONDARY, ACCESS_HELP, TAILSCALE, CONNECT }
 
+internal data class OnboardingConnectionStep(
+    val stepLabel: String,
+    val title: String,
+    val subtitle: String,
+    val render: (LinearLayout) -> Unit,
+)
+
 /** The same view is rendered by the activity and the Android preview tool. */
 internal class OnboardingView(
     private val ui: Context,
@@ -46,6 +53,7 @@ internal class OnboardingView(
     private val act: (OnboardingAction) -> Unit = {},
     private val selectInput: (bubble: Boolean, enabled: Boolean) -> Unit = { _, _ -> },
     private val hostPicker: (LinearLayout, (Boolean) -> Unit) -> Unit = { _, _ -> },
+    private val connectionStep: OnboardingConnectionStep? = null,
     private val manualPairing: (LinearLayout) -> Unit = {},
     private val bubbleStyle: (BubbleEdge, Int, VoiceMode) -> Unit = { _, _, _ -> },
 ) {
@@ -72,18 +80,21 @@ internal class OnboardingView(
             isVerticalScrollBarEnabled = false
             addView(ui.column().apply {
                 setPadding(ui.dp(22), ui.dp(18), ui.dp(22), ui.dp(18))
-                addView(ui.label("Step ${step.number} of 3", 13f, colors.soft))
-                gap(12)
-                val (title, detail) = heading()
-                addView(ui.displayLabel(title, 30f).apply { isAccessibilityHeading = true })
+                addView(ui.label(connectionStep?.stepLabel ?: "Step ${step.number} of 3", 13f, colors.soft))
+                gap(if (connectionStep == null) 12 else 7)
+                val (title, detail) = connectionStep?.let { it.title to it.subtitle } ?: heading()
+                addView(ui.displayLabel(title, if (connectionStep == null) 30f else 26f).apply { isAccessibilityHeading = true })
                 gap(8)
                 addView(ui.label(detail, 16f, colors.soft))
-                gap(24)
-                content(this)
-                if (step in illustrated) illustration(this)
+                gap(if (connectionStep == null) 24 else 13)
+                if (connectionStep != null) connectionStep.render(this)
+                else {
+                    content(this)
+                    if (step in illustrated) illustration(this)
+                }
             }, FrameLayout.LayoutParams(-1, -2))
         }, LinearLayout.LayoutParams(-1, 0, 1f))
-        addView(ui.column().apply {
+        if (connectionStep == null) addView(ui.column().apply {
             setPadding(ui.dp(22), ui.dp(8), ui.dp(22), ui.dp(16))
             if (step == OnboardingStep.INPUT) {
                 addView(inputHint)
