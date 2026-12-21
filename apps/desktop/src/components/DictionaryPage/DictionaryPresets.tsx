@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Copy, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
 import {
   dictionaryPresets,
   editDictionaryPreset,
@@ -17,18 +17,17 @@ export function DictionaryPresets({ cloud }: { cloud?: CloudDictionary }) {
   const { t } = useTranslation()
   const [sets, setSets] = useState<DictionaryPreset[]>([])
   const [id, select] = useState('')
-  const [mode, setMode] = useState<'new' | 'copy' | 'rename' | 'delete' | null>(null)
+  const [mode, setMode] = useState<'new' | 'rename' | 'delete' | null>(null)
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const current = sets.find((s) => s.id === id)
-  const label = (set: DictionaryPreset) => (set.ready ? t('dictSets.' + set.id) : set.name)
   const generation = useRef(0)
   const mounted = useRef(false)
   const load = useCallback(
     async (nextId?: string) => {
       const request = ++generation.current
       try {
-        const next = await dictionaryPresets(cloud)
+        const next = (await dictionaryPresets(cloud)).filter((s) => !s.ready)
         if (!mounted.current || generation.current !== request) return
         setSets(next)
         if (nextId !== undefined) select(nextId)
@@ -69,8 +68,8 @@ export function DictionaryPresets({ cloud }: { cloud?: CloudDictionary }) {
       setBusy(false)
     }
   }
-  const changeName = (action: 'new' | 'copy' | 'rename') => {
-    setName(action === 'new' || !current ? '' : label(current))
+  const changeName = (action: 'new' | 'rename') => {
+    setName(action === 'new' || !current ? '' : current.name)
     setMode(action)
   }
   return (
@@ -87,17 +86,15 @@ export function DictionaryPresets({ cloud }: { cloud?: CloudDictionary }) {
             }}
           >
             <option value="">{t('dictSets.personal')}</option>
-            {[false, true].map((ready) => (
-              <optgroup key={String(ready)} label={t(ready ? 'dictSets.ready' : 'dictSets.yours')}>
-                {sets
-                  .filter((s) => s.ready === ready)
-                  .map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {label(s)}
-                    </option>
-                  ))}
+            {sets.length > 0 && (
+              <optgroup label={t('dictSets.yours')}>
+                {sets.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
               </optgroup>
-            ))}
+            )}
           </select>
           {current && (
             <Toggle
@@ -106,42 +103,33 @@ export function DictionaryPresets({ cloud }: { cloud?: CloudDictionary }) {
               onChange={(enabled) => void edit({ kind: 'enable', id, enabled })}
             />
           )}
-          {current?.ready ? (
-            <button className="btn-secondary" onClick={() => changeName('copy')}>
-              <Copy size={13} />
-              {t('dictSets.copy')}
-            </button>
-          ) : (
-            current && (
-              <>
-                <button
-                  className="btn-icon"
-                  title={t('dictSets.rename')}
-                  aria-label={t('dictSets.rename')}
-                  onClick={() => changeName('rename')}
-                >
-                  <Pencil size={14} />
-                </button>
-                <button
-                  className="btn-icon hover:text-error"
-                  title={t('dictSets.delete')}
-                  aria-label={t('dictSets.delete')}
-                  onClick={() => setMode('delete')}
-                >
-                  <Trash2 size={14} />
-                </button>
-              </>
-            )
+          {current && (
+            <>
+              <button
+                className="btn-icon"
+                title={t('dictSets.rename')}
+                aria-label={t('dictSets.rename')}
+                onClick={() => changeName('rename')}
+              >
+                <Pencil size={14} />
+              </button>
+              <button
+                className="btn-icon hover:text-error"
+                title={t('dictSets.delete')}
+                aria-label={t('dictSets.delete')}
+                onClick={() => setMode('delete')}
+              >
+                <Trash2 size={14} />
+              </button>
+            </>
           )}
           <button className="btn-secondary" onClick={() => changeName('new')}>
             <Plus size={13} />
             {t('dictSets.new')}
           </button>
         </div>
-        {!mode && (!current || current.ready) && (
-          <p className="mt-1.5 text-[12px] text-text-secondary">
-            {t(current ? 'dictSets.readonly' : 'dictSets.always')}
-          </p>
+        {!mode && !current && (
+          <p className="mt-1.5 text-[12px] text-text-secondary">{t('dictSets.always')}</p>
         )}
         {mode && (
           <form
@@ -154,9 +142,7 @@ export function DictionaryPresets({ cloud }: { cloud?: CloudDictionary }) {
               if (mode === 'delete') void edit({ kind: 'delete', id })
               else if (name.trim())
                 void edit(
-                  mode === 'rename'
-                    ? { kind: 'rename', id, name }
-                    : { kind: 'create', name, copy: mode === 'copy' ? id : undefined },
+                  mode === 'rename' ? { kind: 'rename', id, name } : { kind: 'create', name },
                 )
             }}
           >
@@ -186,7 +172,7 @@ export function DictionaryPresets({ cloud }: { cloud?: CloudDictionary }) {
           </form>
         )}
       </fieldset>
-      <DictionaryPane key={id} preset={id} cloud={cloud} readOnly={current?.ready} />
+      <DictionaryPane key={id} preset={id} cloud={cloud} />
     </>
   )
 }

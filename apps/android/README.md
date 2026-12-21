@@ -26,7 +26,7 @@ Standard debug and all release builds default to OFF. The isolated development c
 defaults to ON. Pass `-PcloudIntegration=false` to verify the OFF state with the same isolated
 package. Release builds also need a named hosted environment to include Cloud integration.
 
-OFF builds show Home, Dictionary and Appearance settings, and About. Android voice input uses Relay, so the
+OFF builds show Home, Dictionary, Appearance settings, and About. Android voice input uses Relay, so the
 voice onboarding, Devices settings, Account, keyboard and floating bubble are unavailable in
 this build. Gradle omits the account client, Relay JNI library, network access and related Android
 components and permissions. The normal network-state permission remains for shared code.
@@ -274,21 +274,19 @@ Dictate and Translate ask you where to run if no location is selected.
 
 ## Dictionary
 
-Open **Settings → Dictionary** and choose **Words** or **Corrections** under **Personal**.
-Use the fields below search to add a word with an optional pronunciation, or enter the
-original phrase in **Replace** and the replacement in **With**. Tap an existing entry
-to edit or delete it. Undo restores the last deletion on this page. Personal stays on.
-New presets can be switched off. Bundled presets start off and are read-only. Expand one
-and choose **Make a copy** to create an editable preset. Search includes inactive sets.
+Open **Dictionary** from the bottom navigation bar and choose **Words** or **Corrections** under
+**Personal**. Use the fields below search to add a word with an optional pronunciation, or enter the
+original phrase in **Replace** and the replacement in **With**. Tap an existing entry to edit or
+delete it. Undo restores the last deletion on this page. Personal stays on. New presets can be
+switched off. Search includes inactive sets.
 
-The Gradle build copies the [shared catalogue and credits](../../presets/dictionaries/README.md)
-into the app. Editing works offline. Munia atomically replaces a versioned JSON file in
+Editing works offline. Munia atomically replaces a versioned JSON file in
 Android’s private `noBackupFilesDir`, outside cloud backup and device transfer. An unknown
 format or unreadable file is left alone.
 
 A recording takes one snapshot. Only hosts that advertise dictionary support receive it,
-only for Polish and Translate. Munia uses local entries first, then cloud entries, then
-bundled lists. Personal comes before editable presets in each dictionary. The combined
+only for Polish and Translate. Munia uses local entries first, then cloud entries.
+Personal comes before editable presets in each dictionary. The combined
 request is limited to 200 words, 100 corrections and
 8 KiB of UTF-8 JSON. Pronunciations stay out of these requests. Audio requests are unchanged.
 
@@ -299,11 +297,10 @@ builds, sign in and turn on **Use cloud dictionary** to use this account’s ent
 Both lists apply to recordings regardless of which list is open for editing. The first
 enabled spelling or correction for a phrase wins, with Local ahead of Cloud.
 
-Select **Local** or **Cloud** before adding or changing words, corrections, presets or
-ready-made selections. **Copy to Cloud Personal** in a local word or correction editor adds
+Select **Local** or **Cloud** before adding or changing words, corrections or presets.
+**Copy to Cloud Personal** in a local word or correction editor adds
 an independent copy to the account’s Personal list. Enabling or refreshing never uploads
-or replaces the local dictionary. Only the slug and switch of a ready-made set sync.
-A copy made with **Make a copy** is an editable preset in the selected list.
+or replaces the local dictionary.
 
 **Refresh** checks for changes now. Cloud edits are saved offline and normally sync two
 seconds after editing stops. Sync also runs at startup, when Dictionary opens, on

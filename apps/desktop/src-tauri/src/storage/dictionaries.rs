@@ -2,26 +2,6 @@ use super::*;
 use rusqlite::params;
 use uuid::Uuid;
 
-#[derive(Deserialize)]
-struct Catalogue {
-    slug: String,
-    words: Vec<String>,
-}
-
-fn catalogue() -> &'static [Catalogue] {
-    static SETS: std::sync::OnceLock<Vec<Catalogue>> = std::sync::OnceLock::new();
-    SETS.get_or_init(|| {
-        [
-            include_str!("../../../../../presets/dictionaries/hk-places.json"),
-            include_str!("../../../../../presets/dictionaries/hk-mtr.json"),
-            include_str!("../../../../../presets/dictionaries/tech-terms.json"),
-        ]
-        .iter()
-        .map(|data| serde_json::from_str(data).expect("validated dictionary"))
-        .collect()
-    })
-}
-
 #[derive(Serialize)]
 pub struct Preset {
     pub id: String,
@@ -33,7 +13,6 @@ pub struct Preset {
 struct EnabledPreset {
     entries: Vec<DictionaryEntry>,
     rules: Vec<CorrectionRule>,
-    ready: bool,
 }
 
 #[derive(Default, Clone)]
@@ -122,7 +101,7 @@ pub(crate) fn editable(db: &Connection, id: &str) -> Result<()> {
 }
 
 fn presets(db: &Connection) -> Result<Vec<Preset>> {
-    let mut out = db
+    Ok(db
         .prepare("SELECT uid,name,enabled FROM dictionary_presets ORDER BY rowid")?
         .query_map([], |r| {
             Ok(Preset {
@@ -132,36 +111,10 @@ fn presets(db: &Connection) -> Result<Vec<Preset>> {
                 ready: false,
             })
         })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    for set in catalogue() {
-        let enabled = db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM dictionary_ready WHERE slug=? AND enabled)",
-            [&set.slug],
-            |r| r.get(0),
-        )?;
-        out.push(Preset {
-            id: set.slug.clone(),
-            name: String::new(),
-            enabled,
-            ready: true,
-        });
-    }
-    Ok(out)
+        .collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
 pub(super) fn entries(db: &Connection, id: &str) -> Result<Vec<DictionaryEntry>> {
-    if let Some(set) = catalogue().iter().find(|s| s.slug == id) {
-        return Ok(set
-            .words
-            .iter()
-            .enumerate()
-            .map(|(i, word)| DictionaryEntry {
-                id: -(i as i64) - 1,
-                word: word.clone(),
-                pronunciation: None,
-            })
-            .collect());
-    }
     Ok(db
         .prepare("SELECT id,word,pronunciation FROM dictionary WHERE preset_id=? ORDER BY id")?
         .query_map([id], |r| {
@@ -187,6 +140,7 @@ impl DictionaryStore {
 
     pub fn create_preset(&self, name: &str, copy: Option<&str>) -> Result<String> {
         let name = validate_dictionary_text(name, 40, "preset")?;
+        anyhow::ensure!(copy.is_none(), "unknown_dictionary");
         self.with_transaction(|tx| {
             anyhow::ensure!(
                 tx.query_row("SELECT count(*) FROM dictionary_presets", [], |r| r
@@ -199,17 +153,6 @@ impl DictionaryStore {
                 "INSERT INTO dictionary_presets VALUES (?,?,1)",
                 params![id, name],
             )?;
-            if let Some(slug) = copy {
-                let set = catalogue()
-                    .iter()
-                    .find(|s| s.slug == slug)
-                    .ok_or_else(|| anyhow::anyhow!("unknown_dictionary"))?;
-                let mut insert =
-                    tx.prepare("INSERT INTO dictionary(uid,preset_id,word) VALUES (?,?,?)")?;
-                for word in &set.words {
-                    insert.execute(params![new_id(), id, word])?;
-                }
-            }
             Ok(id)
         })
     }
@@ -230,21 +173,13 @@ impl DictionaryStore {
 
     pub fn set_preset_enabled(&self, id: &str, enabled: bool) -> Result<()> {
         self.with_transaction(|tx| {
-            if catalogue().iter().any(|s| s.slug == id) {
+            anyhow::ensure!(
                 tx.execute(
-                    "INSERT INTO dictionary_ready(uid,slug,enabled) VALUES (?,?,?)
-                    ON CONFLICT(slug) DO UPDATE SET enabled=excluded.enabled",
-                    params![new_id(), id, enabled],
-                )?;
-            } else {
-                anyhow::ensure!(
-                    tx.execute(
-                        "UPDATE dictionary_presets SET enabled=? WHERE uid=?",
-                        params![enabled, id]
-                    )? == 1,
-                    "preset_missing"
-                );
-            }
+                    "UPDATE dictionary_presets SET enabled=? WHERE uid=?",
+                    params![enabled, id]
+                )? == 1,
+                "preset_missing"
+            );
             Ok(())
         })
     }
@@ -262,8 +197,8 @@ impl DictionaryStore {
         })
     }
 
-    /// Read each book in its own consistent transaction. Keep catalogue words
-    /// behind *both* editable dictionaries so polish and Relay can trim them.
+    /// Read each book in its own consistent transaction. Legacy `dictionary_ready`
+    /// rows remain in SQLite for sync compatibility but are never included in prompts.
     fn enabled_presets(&self) -> Result<Vec<EnabledPreset>> {
         let reader = &self.conn;
         #[cfg(feature = "cloud-integration")]
@@ -273,11 +208,9 @@ impl DictionaryStore {
             std::iter::once("")
                 .chain(sets.iter().filter(|s| s.enabled).map(|s| s.id.as_str()))
                 .map(|id| {
-                    let ready = catalogue().iter().any(|s| s.slug == id);
                     Ok(EnabledPreset {
                         entries: entries(tx, id)?,
-                        rules: if ready { Vec::new() } else { rules(tx, id)? },
-                        ready,
+                        rules: rules(tx, id)?,
                     })
                 })
                 .collect()
@@ -291,7 +224,6 @@ impl DictionaryStore {
             // An unavailable cache must not suppress device spellings.
             sets.extend(cloud.store.enabled_presets().unwrap_or_default());
         }
-        sets.sort_by_key(|set| set.ready);
         let mut out = Snapshot::default();
         let mut words = HashSet::new();
         let mut patterns = HashSet::new();
@@ -302,9 +234,6 @@ impl DictionaryStore {
                 if words.insert(normalized_dictionary_identity(&entry.word)) {
                     out.words.push(entry.word);
                 }
-            }
-            if set.ready {
-                continue;
             }
             out.custom_count = out.words.len();
             for rule in set.rules {
@@ -384,35 +313,32 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn copies_are_independent_and_personal_wins_in_a_snapshot() {
+    async fn custom_presets_respect_personal_precedence_and_exclude_ready_made_sets() {
         let store = DictionaryStore::new(":memory:".into()).unwrap();
         store.add("github", None).await.unwrap();
         store.add_correction("one", "two").await.unwrap();
-        let id = store.create_preset("Tools", Some("tech-terms")).unwrap();
+        assert!(store.create_preset("Tools", Some("tech-terms")).is_err());
+        let id = store.create_preset("Tools", None).unwrap();
+        store.add_in(&id, "GitHub", None).await.unwrap();
         store.add_correction_in(&id, "one", "three").await.unwrap();
         store.add_in(&id, "Only here", None).await.unwrap();
         let before = store.snapshot().unwrap();
-        assert_eq!(before.words[0], "github");
-        assert_eq!(
-            before
-                .words
-                .iter()
-                .filter(|w| w.eq_ignore_ascii_case("GitHub"))
-                .count(),
-            1
-        );
+        assert_eq!(before.words, ["github", "Only here"]);
         assert_eq!(before.corrections[0].replacement, "two");
         assert!(store.add_in("tech-terms", "fake", None).await.is_err());
         assert!(store.delete_preset("").is_err());
         assert!(store.set_preset_enabled("", false).is_err());
+        assert!(store.set_preset_enabled("tech-terms", true).is_err());
         assert!(store.delete_preset("tech-terms").is_err());
         store.set_preset_enabled(&id, false).unwrap();
         assert_eq!(store.words().await, ["github"]);
         assert!(before.words.iter().any(|w| w == "Only here"));
         store.rename_preset(&id, "Renamed").unwrap();
+        assert_eq!(store.presets().unwrap().len(), 1);
+        assert_eq!(store.presets().unwrap()[0].name, "Renamed");
         store.delete_preset(&id).unwrap();
-        store.set_preset_enabled("tech-terms", true).unwrap();
-        assert!(!store.words().await.iter().any(|w| w == "Only here"));
+        assert!(store.presets().unwrap().is_empty());
+        assert_eq!(store.words().await, ["github"]);
         assert_eq!(store.correction_rules().await.unwrap().len(), 1);
     }
 }
@@ -458,23 +384,29 @@ mod integration {
     }
 
     #[tokio::test]
-    async fn hints_and_prompts_share_one_order_but_only_match_relevant_catalogue_terms() {
+    async fn legacy_ready_made_rows_are_hidden_and_never_injected_into_prompts() {
         let store = DictionaryStore::new(":memory:".into()).unwrap();
         store.add("First", None).await.unwrap();
-        for set in store.presets().unwrap() {
-            assert!(!set.enabled);
-            store.set_preset_enabled(&set.id, true).unwrap();
-        }
+        store
+            .with_transaction(|tx| {
+                for slug in ["hk-places", "hk-mtr", "tech-terms"] {
+                    tx.execute(
+                        "INSERT INTO dictionary_ready(uid,slug,enabled) VALUES (?,?,1)",
+                        params![new_id(), slug],
+                    )?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        assert!(store.presets().unwrap().is_empty());
+        assert!(store.list_in("hk-mtr").unwrap().is_empty());
         let snapshot = store.snapshot().unwrap();
-        assert_eq!(snapshot.words.len(), 157);
-        assert_eq!(
-            snapshot.for_polish("我喺鰂魚涌用 github"),
-            ["First", "鰂魚涌", "GitHub"]
-        );
+        assert_eq!(snapshot.words, ["First"]);
+        assert_eq!(snapshot.custom_count, 1);
+        assert_eq!(snapshot.for_polish("我喺鰂魚涌用 github"), ["First"]);
         assert_eq!(snapshot.for_polish("see you tomorrow"), ["First"]);
         let prompt = crate::stt::vocabulary::speech_prompt(&snapshot.words).unwrap();
-        assert!(prompt.starts_with("First, "));
-        assert!(prompt.split(", ").count() <= 40 && prompt.chars().count() <= 400);
+        assert_eq!(prompt, "First");
         assert!(store.add("\u{202e}bad", None).await.is_err());
     }
 }

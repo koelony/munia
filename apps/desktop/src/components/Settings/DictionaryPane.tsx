@@ -84,8 +84,7 @@ function downloadText(content: string, format: 'json' | 'csv') {
 export function DictionaryPane({
   preset,
   cloud,
-  readOnly = false,
-}: { preset?: string; cloud?: CloudDictionary; readOnly?: boolean } = {}) {
+}: { preset?: string; cloud?: CloudDictionary } = {}) {
   const availableCloud = useContext(CloudDictionaryContext)
   const copyTarget = cloud ? undefined : availableCloud
   const personal = useAppStore((state) => state.dictionary)
@@ -304,17 +303,15 @@ export function DictionaryPane({
   return (
     <div>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        {!readOnly && (
-          <SegmentedControl
-            ariaLabel={t('nav.dictionary')}
-            options={[
-              { value: 'words', label: t('dictionary.words') },
-              { value: 'corrections', label: t('dictionary.corrections') },
-            ]}
-            value={activeSection}
-            onChange={(value) => setActiveSection(value as 'words' | 'corrections')}
-          />
-        )}
+        <SegmentedControl
+          ariaLabel={t('nav.dictionary')}
+          options={[
+            { value: 'words', label: t('dictionary.words') },
+            { value: 'corrections', label: t('dictionary.corrections') },
+          ]}
+          value={activeSection}
+          onChange={(value) => setActiveSection(value as 'words' | 'corrections')}
+        />
         <div className="relative ml-auto min-w-[140px] max-w-[240px] flex-[1_1_140px]">
           <Search
             size={13}
@@ -327,32 +324,28 @@ export function DictionaryPane({
             className="field w-full pl-7"
           />
         </div>
-        {!readOnly && (
-          <>
-            <button
-              ref={importButtonRef}
-              type="button"
-              onClick={() => importInputRef.current?.click()}
-              aria-label={t('dictionary.import')}
-              title={t('dictionary.import')}
-              className="btn-icon"
-            >
-              <Upload size={14} />
-            </button>
-            <input
-              ref={importInputRef}
-              type="file"
-              accept=".txt,.csv,.json,text/plain,text/csv,application/json"
-              aria-label={t('dictionary.importFile')}
-              className="hidden"
-              onChange={(event) => {
-                const file = event.target.files?.[0]
-                event.target.value = ''
-                void handleImportFile(file)
-              }}
-            />
-          </>
-        )}
+        <button
+          ref={importButtonRef}
+          type="button"
+          onClick={() => importInputRef.current?.click()}
+          aria-label={t('dictionary.import')}
+          title={t('dictionary.import')}
+          className="btn-icon"
+        >
+          <Upload size={14} />
+        </button>
+        <input
+          ref={importInputRef}
+          type="file"
+          accept=".txt,.csv,.json,text/plain,text/csv,application/json"
+          aria-label={t('dictionary.importFile')}
+          className="hidden"
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            event.target.value = ''
+            void handleImportFile(file)
+          }}
+        />
         <div className="relative">
           <button
             ref={exportButtonRef}
@@ -394,14 +387,12 @@ export function DictionaryPane({
         </div>
       </div>
 
-      {!readOnly && (
-        <DictionaryAddForm
-          preset={preset}
-          cloud={cloud}
-          activeSection={activeSection}
-          onAdded={refreshDictionary}
-        />
-      )}
+      <DictionaryAddForm
+        preset={preset}
+        cloud={cloud}
+        activeSection={activeSection}
+        onAdded={refreshDictionary}
+      />
 
       {activeSection === 'words' && (
         <>
@@ -456,41 +447,37 @@ export function DictionaryPane({
                     <span className="min-w-0 flex-1 truncate text-[13px] text-text-primary">
                       {entry.word}
                     </span>
-                    {!readOnly && (
-                      <span className="mono-value min-w-0 flex-1 truncate text-right">
-                        {entry.pronunciation || '—'}
-                      </span>
-                    )}
+                    <span className="mono-value min-w-0 flex-1 truncate text-right">
+                      {entry.pronunciation || '—'}
+                    </span>
                     {copyTarget && <CopyToCloud cloud={copyTarget} row={entry} />}
-                    {!readOnly && (
-                      <div className="flex flex-none justify-end">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setEditing({
-                              kind: 'dictionary',
-                              id: entry.id,
-                              word: entry.word,
-                              pronunciation: entry.pronunciation ?? '',
-                            })
-                          }
-                          aria-label={`${t('dictionary.editEntry')} ${entry.word}`}
-                          title={t('dictionary.editEntry')}
-                          className={iconButton}
-                        >
-                          <Pencil size={13} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleRemove(entry.id)}
-                          aria-label={t('dictionary.removeEntry')}
-                          title={t('dictionary.removeEntry')}
-                          className={`${iconButton} hover:text-error`}
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    )}
+                    <div className="flex flex-none justify-end">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditing({
+                            kind: 'dictionary',
+                            id: entry.id,
+                            word: entry.word,
+                            pronunciation: entry.pronunciation ?? '',
+                          })
+                        }
+                        aria-label={`${t('dictionary.editEntry')} ${entry.word}`}
+                        title={t('dictionary.editEntry')}
+                        className={iconButton}
+                      >
+                        <Pencil size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleRemove(entry.id)}
+                        aria-label={t('dictionary.removeEntry')}
+                        title={t('dictionary.removeEntry')}
+                        className={`${iconButton} hover:text-error`}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
                   </div>
                 ),
               )

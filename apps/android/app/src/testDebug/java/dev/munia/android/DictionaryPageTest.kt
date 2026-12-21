@@ -38,11 +38,13 @@ class DictionaryPageTest {
     private fun field(root: View, hint: String) =
         descendants(root).filterIsInstance<EditText>().single { it.hint.toString() == hint }
 
-    @Test fun editSearchDeleteUndoAndCopyFromSettings() {
+    @Test fun editSearchDeleteUndoAndCustomPresetsFromDictionaryTab() {
         Robolectric.buildActivity(MainActivity::class.java).use { controller ->
             val activity = controller.create(Bundle().apply { putString("screen", "SETTINGS") }).start().resume().get()
             val root = activity.window.decorView
             fun text(copy: String) = descendants(root).filterIsInstance<TextView>().firstOrNull { it.text.toString() == copy }
+            fun bottomNav() = descendants(root).filterIsInstance<BottomNavigation>().firstOrNull()
+            fun navTab(title: String) = descendants(bottomNav()!!).firstOrNull { it.contentDescription?.toString() == title }
             fun click(copy: String) {
                 waitFor { text(copy) != null }
                 assertTrue(text(copy)!!.performClick())
@@ -66,15 +68,27 @@ class DictionaryPageTest {
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
                 waitFor { !dialog.isShowing }
             }
-            click("Dictionary")
+            // Dictionary is a top-level tab and no longer appears as a button inside Settings.
+            assertNull(text("Dictionary"))
+            assertTrue(navTab("Dictionary")!!.performClick())
             waitFor { text("Personal") != null && text("Words") != null && text("Corrections") != null }
+            assertEquals(View.VISIBLE, bottomNav()!!.visibility)
+            assertTrue(navTab("Dictionary")!!.isSelected)
+            assertNotNull(text("Munia"))
+            assertNull(text("Settings"))
+            assertNull(text("Ready-made presets"))
+            assertNull(text("Tech terms"))
+            assertNull(text("Hong Kong places"))
+            assertNull(text("MTR stations"))
             assertFalse(text("Personal")!!.isClickable)
             assertNull(text("Add word"))
             assertNull(text("Add correction"))
 
-            // Drill into dedicated Words subpage
+            // Drill into dedicated Words subpage: toolbar switches to "Dictionary" back button.
             click("Words")
             waitFor { text("Add word") != null && text("Dictionary") != null }
+            assertNull(text("Munia"))
+            assertEquals(View.GONE, bottomNav()!!.visibility)
             assertNull(text("Add correction"))
             val word = field(root, "Word")
             assertTrue(word.minimumHeight >= activity.dp(48))
@@ -94,11 +108,16 @@ class DictionaryPageTest {
             click("Undo")
             waitFor { text("Jasmine tea") != null }
             click("Dictionary")
-            waitFor { text("Personal") != null && text("Settings") != null }
+            waitFor { text("Personal") != null && text("Munia") != null }
+            assertNull(text("Settings"))
+            assertEquals(View.VISIBLE, bottomNav()!!.visibility)
+            assertTrue(navTab("Dictionary")!!.isSelected)
 
             // Drill into dedicated Corrections subpage
             click("Corrections")
             waitFor { text("Add correction") != null && text("Dictionary") != null }
+            assertNull(text("Munia"))
+            assertEquals(View.GONE, bottomNav()!!.visibility)
             assertNull(text("Add word"))
             val replace = field(root, "Replace")
             val with = field(root, "With")
@@ -127,11 +146,17 @@ class DictionaryPageTest {
             correctionSwitch.isChecked = false
             val store = (activity.application as MuniaApp).dictionary
             waitFor { store.state?.book?.items?.any { it.text == "koel type" && !it.enabled } == true }
-            click("Dictionary")
-            waitFor { text("Personal") != null && text("Settings") != null }
+            // System Back from subpage returns cleanly to the Dictionary root hub.
+            val onBack = org.robolectric.util.ReflectionHelpers.getField<android.window.OnBackInvokedCallback>(activity, "onBack")
+            onBack.onBackInvoked()
+            waitFor { text("Personal") != null && text("Munia") != null }
+            assertEquals(View.VISIBLE, bottomNav()!!.visibility)
 
-            // Global search on hub finds both Personal words & corrections inline
+            // Global search on hub finds both Personal words & corrections inline, never ready-made sets.
             val hubSearch = descendants(root).filterIsInstance<EditText>().single()
+            hubSearch.setText("Tech terms")
+            waitFor { text("No matching words, corrections or presets.") != null }
+            click("Clear search")
             hubSearch.setText("Keyboard")
             waitFor { rule("Munia Keyboard") != null }
             assertFalse(descendants(root).filterIsInstance<Switch>()
@@ -144,18 +169,17 @@ class DictionaryPageTest {
             hubSearch.setText("no-match")
             click("Clear search")
 
-            // Presets remain directly on the hub
-            click("Tech terms")
-            click("Make a copy")
+            // Custom presets remain directly on the hub
+            click("New preset")
             input("Tools")
             waitFor { text("Tools") != null }
             val switches = descendants(root).filterIsInstance<Switch>().toList()
             assertTrue(switches.single { it.contentDescription == "Use Tools" }.isChecked)
-            assertFalse(switches.single { it.contentDescription == "Use Tech terms" }.isChecked)
             assertTrue(switches.all { it.minHeight >= activity.dp(48) && it.minimumWidth >= activity.dp(48) })
             assertFalse(text("Personal")!!.isClickable)
             click("Add correction")
-            waitFor { text("Preset · Tools") != null }
+            waitFor { text("Preset · Tools") != null && text("Dictionary") != null }
+            assertEquals(View.GONE, bottomNav()!!.visibility)
             field(root, "Replace").setText("git hub")
             field(root, "With").setText("GitHub")
             click("Add correction")
@@ -164,12 +188,18 @@ class DictionaryPageTest {
             assertEquals("GitHub", book.contents(book.presets.single().id).single { it.text == "git hub" }.extra)
             assertFalse(book.contents("").any { it.text == "git hub" })
             click("Dictionary")
+            waitFor { text("Personal") != null && text("Munia") != null }
             if (!BuildConfig.CLOUD_INTEGRATION) {
                 assertNull(text("Use cloud dictionary"))
                 assertNull(text("Cloud"))
                 assertNull(text("Refresh"))
                 assertNull(text("Sign in"))
             }
+
+            // System Back on the Dictionary root hub returns to Home like other top-level tabs.
+            onBack.onBackInvoked()
+            waitFor { navTab("Home")!!.isSelected }
+            assertTrue(navTab("Home")!!.isSelected)
         }
     }
 

@@ -10,7 +10,6 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
-import androidx.core.widget.TextViewCompat
 import android.database.ContentObserver
 import android.graphics.Color
 import android.animation.ValueAnimator
@@ -58,10 +57,11 @@ internal const val QR_ERROR = "dev.munia.android.relayQrError"
 class MainActivity : Activity() {
     internal enum class Screen(val tabTitle: String? = null, val tabIcon: Int = 0, val filledTabIcon: Int = 0) {
         HOME("Home", R.drawable.ic_nav_home, R.drawable.ic_nav_home_filled),
+        DICTIONARY("Dictionary", R.drawable.ic_nav_dictionary, R.drawable.ic_nav_dictionary_filled),
         ACCOUNT("Account", R.drawable.ic_nav_account, R.drawable.ic_nav_account_filled),
         SETTINGS("Settings", R.drawable.ic_nav_settings, R.drawable.ic_nav_settings_filled),
         ABOUT("About", R.drawable.ic_nav_about, R.drawable.ic_nav_about_filled),
-        DICTIONARY, LANGUAGES, KEYBOARD_GUIDE, PAIR, ACCOUNT_PAIRING, ONBOARDING,
+        LANGUAGES, KEYBOARD_GUIDE, PAIR, ACCOUNT_PAIRING, ONBOARDING,
     }
     private var pendingCloudNotificationStart = false
     private var screen = Screen.HOME
@@ -74,7 +74,8 @@ class MainActivity : Activity() {
     private val onboardingInProgress get() = onboardingPreferences.started && !onboardingPreferences.complete
     private val accountPrefs by lazy { accountPreferences(this) }
     private var dictionaryPage: DictionaryPage? = null
-    private var backButton: TextView? = null
+    private var dictionarySubpage = false
+    private var toolbarSlot: FrameLayout? = null
     private val accountPage by lazy { AccountPage(this) }
     private var bottomNavigation: BottomNavigation? = null
     private val accountListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -105,7 +106,7 @@ class MainActivity : Activity() {
     private val parentScreen: Screen
         get() = when (screen) {
             Screen.PAIR -> if (onboardingInProgress && onboarding.step == OnboardingStep.DIRECT) Screen.ONBOARDING else Screen.SETTINGS
-            Screen.DICTIONARY, Screen.ACCOUNT_PAIRING -> Screen.SETTINGS
+            Screen.ACCOUNT_PAIRING -> Screen.SETTINGS
             else -> Screen.HOME
         }
     /** The request-to-connect attempt on the PAIR screen; its token lives only here, in memory. */
@@ -213,7 +214,7 @@ class MainActivity : Activity() {
                 if (showing != imeVisible) {
                     imeVisible = showing
                     MuniaLog.i("Munia activity IME visibility changed shown=$showing")
-                    bottomNavigation?.visibility = if (showing) View.GONE else View.VISIBLE
+                    bottomNavigation?.visibility = if (showing || !showTopLevelChrome()) View.GONE else View.VISIBLE
                     // Make room for the steps and the field while a keyboard is up.
                     guideArt?.visibility = if (showing) View.GONE else View.VISIBLE
                     if (!showing) voicePanel?.refreshTarget()
@@ -341,6 +342,8 @@ class MainActivity : Activity() {
         endPairing()
         dictionaryPage?.detach()
         dictionaryPage = null
+        dictionarySubpage = false
+        toolbarSlot = null
         if (screen == Screen.ACCOUNT || screen == Screen.ACCOUNT_PAIRING) accountPage.detach()
         capture.close()
         super.onDestroy()
@@ -360,6 +363,8 @@ class MainActivity : Activity() {
         homeHealth = null
         dictionaryPage?.detach()
         dictionaryPage = null
+        dictionarySubpage = false
+        toolbarSlot = null
         if (screen == Screen.ACCOUNT || screen == Screen.ACCOUNT_PAIRING) accountPage.detach()
         draft = practice?.text?.toString() ?: draft
         practice = null
@@ -387,17 +392,18 @@ class MainActivity : Activity() {
         }
         updateBackCallback()
         root.removeAllViews()
-        val decorationVisibility = if (next.tabTitle != null) View.VISIBLE else View.GONE
-        flock.visibility = decorationVisibility
-        scenery.visibility = decorationVisibility
         if (next == Screen.ONBOARDING) {
+            flock.visibility = View.GONE
+            scenery.visibility = View.GONE
             bottomNavigation = null
             renderOnboarding()
             applyBottomInsets()
             root.requestFocus()
             return
         }
-        root.addView(toolbar())
+        val headerSlot = FrameLayout(this)
+        toolbarSlot = headerSlot
+        root.addView(headerSlot, LinearLayout.LayoutParams(-1, -2))
         scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false }
         page = column().apply { setPadding(dp(22), dp(6), dp(22), dp(26)) }
         scroll.addView(page)
@@ -412,10 +418,11 @@ class MainActivity : Activity() {
                 page,
                 scroll,
                 signIn = { display(Screen.ACCOUNT) },
-                onBackTitleChanged = { label ->
-                    backButton?.apply {
-                        text = label
-                        contentDescription = "Back to $label"
+                onSubpageChanged = { inSubpage ->
+                    if (dictionarySubpage != inSubpage) {
+                        dictionarySubpage = inSubpage
+                        if (!inSubpage) hideEditorKeyboard("dictionary_hub")
+                        updateChrome()
                     }
                 },
             )
@@ -428,14 +435,28 @@ class MainActivity : Activity() {
             BottomNavigation(this, topLevelTabs(BuildConfig.CLOUD_INTEGRATION), next) { tab ->
                 if (tab != screen) display(tab)
             }.also {
-                it.visibility = if (imeVisible) View.GONE else View.VISIBLE
                 root.addView(it, LinearLayout.LayoutParams(-1, -2))
             }
         } else null
-        applyBottomInsets()
+        updateChrome()
         updateAccountAttention()
         root.requestFocus()
         observeHomeHealth()
+    }
+
+    private fun showTopLevelChrome() = screen.tabTitle != null && !(screen == Screen.DICTIONARY && dictionarySubpage)
+
+    private fun updateChrome() {
+        val topLevel = showTopLevelChrome()
+        val decorationVisibility = if (topLevel) View.VISIBLE else View.GONE
+        flock.visibility = decorationVisibility
+        scenery.visibility = decorationVisibility
+        toolbarSlot?.let { slot ->
+            slot.removeAllViews()
+            slot.addView(toolbar(), FrameLayout.LayoutParams(-1, -2))
+        }
+        bottomNavigation?.visibility = if (topLevel && !imeVisible) View.VISIBLE else View.GONE
+        applyBottomInsets()
     }
 
     private fun hideEditorKeyboard(cause: String) {
@@ -445,8 +466,9 @@ class MainActivity : Activity() {
 
     private fun applyBottomInsets() {
         val bar = bottomNavigation
+        val barVisible = bar != null && bar.visibility == View.VISIBLE
         bar?.setPadding(0, 0, 0, bottomInset)
-        root.setPadding(0, 0, 0, if (bar == null || imeVisible) maxOf(bottomInset, keyboardInset) else 0)
+        root.setPadding(0, 0, 0, if (!barVisible || imeVisible) maxOf(bottomInset, keyboardInset) else 0)
     }
 
     private fun updateAccountAttention() {
@@ -465,7 +487,6 @@ class MainActivity : Activity() {
     }
 
     private fun toolbar() = column().apply {
-        backButton = null
         if (screen == Screen.KEYBOARD_GUIDE && onboardingInProgress && onboarding.step == OnboardingStep.KEYBOARD_GUIDE) {
             addView(onboardingHeader())
             return@apply
@@ -473,7 +494,8 @@ class MainActivity : Activity() {
         setPadding(dp(20), dp(4), dp(20), dp(10))
         val parent = when (screen) {
             Screen.PAIR -> if (parentScreen == Screen.ONBOARDING) "Pair directly" else "Settings"
-            Screen.DICTIONARY, Screen.ACCOUNT_PAIRING -> "Settings"
+            Screen.ACCOUNT_PAIRING -> "Settings"
+            Screen.DICTIONARY -> if (dictionarySubpage) "Dictionary" else null
             Screen.KEYBOARD_GUIDE, Screen.LANGUAGES -> "Home"
             else -> null
         }
@@ -482,7 +504,6 @@ class MainActivity : Activity() {
                 if (screen == Screen.DICTIONARY && dictionaryPage?.handleBack() == true) return@brandBack
                 display(parentScreen)
             }
-            backButton = back
             addView(back, LinearLayout.LayoutParams(-2, dp(48)))
             return@apply
         }
@@ -1185,12 +1206,6 @@ class MainActivity : Activity() {
             }
         }
         page.brandPageHeading("Settings", null)
-        page.addView(button("Dictionary", Emphasis.SECONDARY) { display(Screen.DICTIONARY) }.apply {
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_settings_chevron, 0)
-            TextViewCompat.setCompoundDrawableTintList(this, ColorStateList.valueOf(brand.slate))
-        })
-        page.gap(20)
         if (BuildConfig.CLOUD_INTEGRATION) {
             settingsSection("Devices")
             showRelay()

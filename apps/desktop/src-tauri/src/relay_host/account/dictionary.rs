@@ -828,7 +828,15 @@ mod tests {
         store.add("Device", None).await.unwrap();
         store.add_correction("private", "Device").await.unwrap();
         store.create_preset("private", None).unwrap();
-        store.set_preset_enabled("hk-mtr", true).unwrap();
+        store
+            .with_transaction(|db| {
+                Item::ReadyMade {
+                    slug: "hk-mtr".into(),
+                    enabled: true,
+                }
+                .save(db, &Uuid::new_v4().to_string())
+            })
+            .unwrap();
         sync(&server, |req: &Request| {
             let body: Value = req.body_json().unwrap();
             assert_eq!(body["changes"], json!([]));
@@ -845,7 +853,7 @@ mod tests {
         assert_eq!(store.list().await.unwrap().len(), 1);
         let cloud = store.book(Some(scope)).unwrap();
         assert_eq!(cloud.words().await, ["Alpha"]);
-        assert_eq!(&store.words().await[..2], ["Device", "Alpha"]);
+        assert_eq!(store.words().await, ["Device", "Alpha"]);
         execute(&client, &store, "a", "sync").await.unwrap();
         execute(&client, &store, "a", "delete").await.unwrap();
         assert!(store.book(Some(scope)).is_err());
@@ -909,7 +917,15 @@ mod tests {
         let (server, client, store) = fixture(0).await;
         let cloud = enable_empty(&server, &client, &store).await;
         let id = cloud.create_preset("Set", None).unwrap();
-        cloud.set_preset_enabled("hk-mtr", true).unwrap();
+        cloud
+            .with_transaction(|db| {
+                Item::ReadyMade {
+                    slug: "hk-mtr".into(),
+                    enabled: true,
+                }
+                .save(db, &Uuid::new_v4().to_string())
+            })
+            .unwrap();
         let mut db_rows = Rows::new();
         for n in 0..500 {
             db_rows.insert(
@@ -1187,7 +1203,15 @@ mod tests {
             let store = DictionaryStore::new(path.clone()).unwrap();
             store.add("Existing", None).await.unwrap();
             store.add_correction("a", "b").await.unwrap();
-            store.set_preset_enabled("hk-mtr", true).unwrap();
+            store
+                .with_transaction(|db| {
+                    Item::ReadyMade {
+                        slug: "hk-mtr".into(),
+                        enabled: true,
+                    }
+                    .save(db, &Uuid::new_v4().to_string())
+                })
+                .unwrap();
             store.create_preset("Set", None).unwrap();
             let rows = store
                 .with_transaction(|db| {
@@ -1277,6 +1301,10 @@ mod tests {
             })
             .unwrap();
         assert_eq!(store.words().await, ["Local"]);
-        assert_eq!(store.presets().unwrap().len(), 3);
+        assert!(store.presets().unwrap().is_empty());
+        assert!(store
+            .with_transaction(|db| local(db))
+            .unwrap()
+            .contains_key(SECOND));
     }
 }

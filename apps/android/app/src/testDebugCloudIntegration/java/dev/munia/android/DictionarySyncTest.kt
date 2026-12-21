@@ -188,10 +188,10 @@ class DictionarySyncTest {
         edit(item, first)
         val capture = store.snapshot()
         assertEquals("""["Device","Bamboo"]""", JSONObject(capture()!!).getJSONArray("words").toString())
-        assertEquals(DictionaryBook().put(local).prompt(emptyList()), before())
+        assertEquals(DictionaryBook().put(local).prompt(), before())
         sync.stop()
         assertEquals(before(), capture())
-        assertEquals(DictionaryBook().put(local).prompt(emptyList()), store.snapshot().invoke())
+        assertEquals(DictionaryBook().put(local).prompt(), store.snapshot().invoke())
         sync.refresh()
         clock.idleFor(Duration.ofSeconds(3))
         assertTrue(sent.isEmpty())
@@ -202,7 +202,7 @@ class DictionarySyncTest {
         settle { sync.phase == SyncPhase.IDLE }
         val second = checkNotNull(store.activeOwner())
         assertNotEquals(first, second)
-        assertEquals(DictionaryBook().put(local).prompt(emptyList()), store.snapshot().invoke())
+        assertEquals(DictionaryBook().put(local).prompt(), store.snapshot().invoke())
         assertTrue(store.state!!.cloud(second).book.items.isEmpty())
         val secondWord = DictionaryEntry(EntryType.WORD, "Grove")
         edit(secondWord, second)
@@ -210,7 +210,7 @@ class DictionarySyncTest {
         store.edit({ error("Must not run") }, first) { rejected = it != null }
         assertTrue(rejected)
         prefs.edit().clear().commit()
-        assertEquals(DictionaryBook().put(local).prompt(emptyList()), store.snapshot().invoke())
+        assertEquals(DictionaryBook().put(local).prompt(), store.snapshot().invoke())
         prefs.edit().putString("username", "first").putString("token", "new").commit()
         clock.idle()
         assertFalse(sync.enabled)
@@ -226,7 +226,7 @@ class DictionarySyncTest {
         settle { sync.phase == SyncPhase.DELETED }
         assertFalse(store.state!!.clouds.containsKey(first))
         assertEquals(saved.cloud(second), store.state!!.cloud(second))
-        assertEquals(saved.book.prompt(emptyList()), store.snapshot().invoke())
+        assertEquals(saved.book.prompt(), store.snapshot().invoke())
     }
 
     @Test fun firstOfflineCloudEditsSurviveReenableAndAReadOnlyInitialPull() {

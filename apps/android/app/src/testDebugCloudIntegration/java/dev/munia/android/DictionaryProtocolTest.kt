@@ -112,7 +112,7 @@ class DictionaryProtocolTest {
         val result = DictionaryProtocol { _, _ -> reply(1, canonical.encode().put("revision", "1")) }
             .update(DictionaryBook().put(option), checkpoint)
         assertEquals(canonical, result.book.items.single())
-        assertNull(result.book.prompt(emptyList()))
+        assertNull(result.book.prompt())
         assertFalse(result.needsUpload())
     }
 

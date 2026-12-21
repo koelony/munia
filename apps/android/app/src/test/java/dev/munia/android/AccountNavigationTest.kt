@@ -10,8 +10,8 @@ import org.junit.Test
 import java.io.File
 
 class AccountNavigationTest {
-    @Test fun bottomTabsPutAccountBetweenHomeAndSettingsInDebugBuilds() {
-        val debugTabs = listOf(Screen.HOME, Screen.ACCOUNT, Screen.SETTINGS, Screen.ABOUT)
+    @Test fun bottomTabsOrderIncludesDictionaryAndHidesAccountWhenUnavailable() {
+        val debugTabs = listOf(Screen.HOME, Screen.DICTIONARY, Screen.ACCOUNT, Screen.SETTINGS, Screen.ABOUT)
         assertEquals(debugTabs, MainActivity.topLevelTabs(accountAvailable = true))
         assertEquals(debugTabs - Screen.ACCOUNT, MainActivity.topLevelTabs(accountAvailable = false))
         for (tab in debugTabs) {

@@ -123,8 +123,6 @@ internal class DictionaryStore(private val app: Context) {
     private val observers = mutableSetOf<() -> Unit>()
     @Volatile var state: DictionaryState? = null
         private set
-    @Volatile var ready: List<ReadyDictionary> = emptyList()
-        private set
     @Volatile private var prompts = DictionaryPrompts(null, null, null)
     @Volatile var activeOwner: () -> String? = { null }
     @Volatile private var session = Any()
@@ -143,7 +141,6 @@ internal class DictionaryStore(private val app: Context) {
         val legacyOwner = app.getSharedPreferences("account-dev", Context.MODE_PRIVATE).getString(DICTIONARY_OWNER, null)
         io.execute {
             try {
-                ready = readReadyDictionaries(app)
                 publish(file.read(legacyOwner))
             } catch (_: Exception) {
                 loadFailed = true
@@ -160,9 +157,9 @@ internal class DictionaryStore(private val app: Context) {
 
     private fun publish(value: DictionaryState) {
         val owner = activeOwner()
-        val local = value.book.prompt(ready)
+        val local = value.book.prompt()
         val cloud = owner?.let { value.clouds[it]?.book }
-        prompts = DictionaryPrompts(local, owner, if (cloud == null) local else value.book.prompt(ready, cloud))
+        prompts = DictionaryPrompts(local, owner, if (cloud == null) local else value.book.prompt(cloud))
         state = value
         loadFailed = false
         notifyObservers()
@@ -219,17 +216,4 @@ internal class DictionaryStore(private val app: Context) {
             }
         }
     }
-}
-
-internal fun readReadyDictionaries(app: Context) = listOf(
-    "hk-places" to "Hong Kong places",
-    "hk-mtr" to "MTR stations",
-    "tech-terms" to "Tech terms",
-).map { (slug, name) ->
-    val set = app.assets.open("dictionaries/$slug.json").bufferedReader().use { JSONObject(it.readText()) }
-    val words = set.getJSONArray("words")
-    require(set.getString("slug") == slug && words.length() in 1..100 && set.getJSONArray("corrections").length() == 0)
-    ReadyDictionary(slug, name, List(words.length()) {
-        DictionaryEntry(EntryType.WORD, words.getString(it)).normalized()
-    })
 }

@@ -80,8 +80,6 @@ internal data class DictionaryEntry(
     }
 }
 
-internal data class ReadyDictionary(val slug: String, val name: String, val entries: List<DictionaryEntry>)
-
 internal data class DictionaryBook(val items: List<DictionaryEntry> = emptyList()) {
     val presets = items.filter { it.type == EntryType.PRESET }
     fun setting(slug: String) = items.firstOrNull { it.type == EntryType.READY && it.text == slug }
@@ -115,11 +113,6 @@ internal data class DictionaryBook(val items: List<DictionaryEntry> = emptyList(
 
     fun remove(id: String) = copy(items = items.filterNot { it.id == id || it.parent == id })
 
-    fun duplicate(set: ReadyDictionary, name: String): DictionaryBook {
-        val preset = DictionaryEntry(EntryType.PRESET, name).normalized()
-        return copy(items = items + preset + set.entries.map { it.copy(id = newEntryId(), parent = preset.id) }).checked()
-    }
-
     fun copyToPersonal(entry: DictionaryEntry): DictionaryBook {
         require(entry.isContent)
         val copy = entry.copy(id = newEntryId(), parent = "").normalized()
@@ -138,22 +131,17 @@ internal data class DictionaryBook(val items: List<DictionaryEntry> = emptyList(
     }
 
     /** Each book resolves its own preset IDs. Apply one budget to the local-first result. */
-    fun prompt(ready: List<ReadyDictionary>, cloud: DictionaryBook? = null): String? {
+    fun prompt(cloud: DictionaryBook? = null): String? {
         val words = JSONArray()
         val corrections = JSONArray()
         val json = JSONObject().put("words", words).put("corrections", corrections)
         var bytes = json.toString().toByteArray().size
         val seen = mutableSetOf<Pair<EntryType, String>>()
-        // Put user-authored terms from both books ahead of bundled catalogues.
-        // A single catalogue can otherwise exhaust the budget before Cloud Personal.
+        // Legacy EntryType.READY records remain readable for sync compatibility but are never
+        // injected into prompts because users can no longer manage them in the UI.
         val active = sequence {
             yieldAll(activeEntries())
             if (cloud != null) yieldAll(cloud.activeEntries())
-            for (set in ready) {
-                if (setting(set.slug)?.enabled == true || cloud?.setting(set.slug)?.enabled == true) {
-                    yieldAll(set.entries.filter { it.enabled })
-                }
-            }
         }
         for (entry in active) {
             // The first enabled rule for a phrase decides its replacement.

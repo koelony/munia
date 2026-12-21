@@ -189,7 +189,7 @@ class HostedInferenceTest {
     @Test fun sendsOnlyTheBoundedDictionaryAfterAnExplicitBooleanCapability() {
         val prompt = DictionaryBook((1..240).map {
             DictionaryEntry(EntryType.WORD, "$it" + "詞".repeat(24))
-        } + DictionaryEntry(EntryType.CORRECTION, "a", "b")).prompt(emptyList())!!
+        } + DictionaryEntry(EntryType.CORRECTION, "a", "b")).prompt()!!
         val polish = polishPayload("sample")!!.payload
         val translate = translationPayload("sample", TranslationLanguage.CANTONESE)
         for (capabilities in listOf("{}", """{"dictionary":"true"}""", """{"dictionary":false}""", """{"dictionary":true}""")) {
