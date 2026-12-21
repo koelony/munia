@@ -15,14 +15,20 @@ pub struct UserError {
 /// Provides `is_retryable()` for retry logic and `to_user_error()` for frontend display.
 #[derive(Debug)]
 pub enum AppError {
+    Connect(reqwest::Error),
     Network(String),
     Timeout(Duration),
-    Api { status: u16, body: String },
+    Api {
+        status: u16,
+        body: String,
+    },
     Auth(String),
     Quota(String),
     LlmQuota(String),
     Output(String),
     Config(String),
+    #[cfg(feature = "cloud-integration")]
+    HostedInference(crate::relay_client::hosted::HostedError),
 }
 
 /// "HTTP 500: <first line of the server's message>" so the user sees why a request failed.
@@ -43,6 +49,7 @@ fn api_error_details(status: u16, body: &str) -> String {
 impl AppError {
     pub fn is_retryable(&self) -> bool {
         match self {
+            AppError::Connect(_) => true,
             AppError::Network(_) => true,
             AppError::Timeout(_) => true,
             AppError::Api { status, .. } => *status >= 500,
@@ -51,11 +58,17 @@ impl AppError {
             AppError::LlmQuota(_) => false,
             AppError::Output(_) => false,
             AppError::Config(_) => false,
+            #[cfg(feature = "cloud-integration")]
+            AppError::HostedInference(_) => false,
         }
     }
 
     pub fn to_user_error(&self) -> UserError {
         let (code, details) = match self {
+            AppError::Connect(e) if e.is_timeout() => {
+                return AppError::Timeout(Duration::from_secs(30)).to_user_error();
+            }
+            AppError::Connect(e) => ("stt_unreachable".to_string(), Some(e.to_string())),
             AppError::Network(msg) => ("stt_unreachable".to_string(), Some(msg.clone())),
             AppError::Timeout(d) => (
                 "stt_timeout".to_string(),
@@ -76,6 +89,8 @@ impl AppError {
             AppError::LlmQuota(msg) => ("llm_quota_exceeded".to_string(), Some(msg.clone())),
             AppError::Output(msg) => ("output_fallback_clipboard".to_string(), Some(msg.clone())),
             AppError::Config(msg) => ("stt_failed".to_string(), Some(msg.clone())),
+            #[cfg(feature = "cloud-integration")]
+            AppError::HostedInference(error) => return error.user_error(),
         };
         UserError {
             code,
@@ -94,6 +109,10 @@ impl AppError {
 impl std::fmt::Display for AppError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            AppError::Connect(e) if e.is_timeout() => {
+                AppError::Timeout(Duration::from_secs(30)).fmt(f)
+            }
+            AppError::Connect(e) => write!(f, "Network error: {e}"),
             AppError::Network(msg) => write!(f, "Network error: {}", msg),
             AppError::Timeout(d) => write!(f, "Timeout after {:.1}s", d.as_secs_f64()),
             AppError::Api { status, body } => write!(f, "API error {}: {}", status, body),
@@ -102,6 +121,8 @@ impl std::fmt::Display for AppError {
             AppError::LlmQuota(msg) => write!(f, "LLM quota error: {}", msg),
             AppError::Output(msg) => write!(f, "Output error: {}", msg),
             AppError::Config(msg) => write!(f, "Config error: {}", msg),
+            #[cfg(feature = "cloud-integration")]
+            AppError::HostedInference(error) => error.fmt(f),
         }
     }
 }
@@ -110,7 +131,9 @@ impl std::error::Error for AppError {}
 
 impl From<reqwest::Error> for AppError {
     fn from(e: reqwest::Error) -> Self {
-        if e.is_timeout() {
+        if e.is_connect() {
+            AppError::Connect(e)
+        } else if e.is_timeout() {
             AppError::Timeout(Duration::from_secs(30))
         } else if let Some(status) = e.status() {
             AppError::Api {
@@ -148,7 +171,7 @@ where
                     "Retryable error (attempt {}/{}): {}, retrying in {}ms",
                     attempt + 1,
                     max_retries,
-                    e,
+                    e.to_user_error().code,
                     delay_ms
                 );
                 let _ = app_handle.emit(

@@ -100,6 +100,44 @@ pub fn build_elevenlabs_config(
     })
 }
 
+/// Builds the Relay Client speech settings for a paired `relay` preset (`cloud-integration`).
+#[cfg(feature = "cloud-integration")]
+pub fn build_relay_config(
+    preset: &SpeechPreset,
+) -> Result<super::relay::RelaySpeechConfig, String> {
+    if !preset.is_relay() {
+        return Err("This preset is not a Relay speech preset".to_string());
+    }
+    use super::relay::{RelaySpeechConfig, RelaySpeechTarget};
+    if preset.is_cloud_host() {
+        return Ok(RelaySpeechConfig {
+            provider_name: crate::storage::CLOUD_SERVICE_NAME.into(),
+            target: RelaySpeechTarget::Hosted,
+        });
+    }
+    let host_endpoint_id = crate::relay_client::parse_endpoint_id(&preset.model)
+        .map_err(|error| error.to_string())?
+        .to_string();
+    let relay_url = if preset.base_url == crate::relay_client::LOCAL_RELAY {
+        preset.base_url.clone()
+    } else if preset.base_url.trim().is_empty() {
+        crate::relay_client::DEFAULT_RELAY_URL.to_string()
+    } else {
+        crate::relay_client::validate_relay_url(&preset.base_url)
+            .map_err(|error| error.to_string())?
+            .to_string()
+            .trim_end_matches('/')
+            .to_string()
+    };
+    Ok(super::relay::RelaySpeechConfig {
+        provider_name: preset.name.clone(),
+        target: RelaySpeechTarget::Paired {
+            relay_url,
+            host_endpoint_id,
+        },
+    })
+}
+
 /// Builds the uploader settings for a speech preset.
 pub fn build_whisper_config(preset: &SpeechPreset) -> Result<WhisperCompatConfig, String> {
     if preset.is_builtin_whisper() {
@@ -110,6 +148,9 @@ pub fn build_whisper_config(preset: &SpeechPreset) -> Result<WhisperCompatConfig
     }
     if preset.is_elevenlabs() {
         return Err("This preset uses the ElevenLabs API".to_string());
+    }
+    if preset.is_relay() {
+        return Err("This preset uses a paired Relay host".to_string());
     }
     let model = preset.model.trim();
     if model.is_empty() {

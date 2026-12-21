@@ -542,9 +542,11 @@ async fn builtin_speech_transcribes_an_english_sentence_in_process() {
 /// 16-bit PCM scaled by `db` (negative is quieter).
 fn scaled_pcm(pcm: &[u8], db: f64) -> Vec<u8> {
     let gain = 10f64.powf(db / 20.0);
-    pcm.chunks_exact(2)
+    pcm.as_chunks::<2>()
+        .0
+        .iter()
         .flat_map(|b| {
-            let s = f64::from(i16::from_le_bytes([b[0], b[1]])) * gain;
+            let s = f64::from(i16::from_le_bytes(*b)) * gain;
             (s.round().clamp(-32768.0, 32767.0) as i16).to_le_bytes()
         })
         .collect()
@@ -1319,13 +1321,20 @@ async fn schedule_answer(
     results: &[munia_lib::web_search::SearchResult],
     today: chrono::NaiveDate,
 ) -> Option<String> {
-    use munia_lib::web_search::{answer_messages, pages};
+    use munia_lib::web_search::{self, pages, schedule};
+    if !results
+        .iter()
+        .any(|result| schedule::first_future_date(result, today).is_some())
+    {
+        return None;
+    }
     let client = reqwest::Client::new();
+    let prompt_date = today.format("%A %-d %B %Y").to_string();
     let body = llm::protocol::build_chat_body(
         &config.model,
-        answer_messages(question, results, &today.to_string(), None),
-        640,
-        0.0,
+        web_search::answer_messages(question, results, &prompt_date, None),
+        220,
+        0.2,
         false,
         &config.extra_request_fields,
     );
@@ -1343,8 +1352,9 @@ async fn schedule_answer(
     let answer = llm::protocol::response_text(&response);
     let evidence = pages::evidence_text(results, &[], today);
     (!pages::date_mentions(&answer).is_empty()
-        && pages::unsupported_dates(&answer, &evidence, today, true) == 0)
-        .then_some(answer)
+        && pages::unsupported_dates(&answer, &evidence, today, true) == 0
+        && !web_search::cited_numbers(&answer, results.len()).is_empty())
+    .then_some(answer)
 }
 
 /// Regression for the reported F1 answer: old dates and undated calendars cannot become a
@@ -1369,8 +1379,10 @@ async fn ask_upcoming_schedule_requires_supported_future_date() {
         "意大利站 2026年9月19日。新加坡站 2026年10月11日。馬來西亞站 2026年10月2日至4日。".into();
     let answer = schedule_answer(&config, "幾時下場F1?", &[result], today)
         .await
-        .expect("a supported future date");
-    assert!(answer.contains("馬來西亞") && answer.contains("10月2日") && answer.contains("[1]"));
+        .expect("answer cites a supported upcoming event");
+    assert!(answer.contains("[1]"), "{answer}");
+    assert!(answer.contains("馬來西亞站"), "{answer}");
+    assert!(answer.contains("10月2日"), "{answer}");
 }
 
 #[tokio::test]

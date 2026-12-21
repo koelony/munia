@@ -1,0 +1,12 @@
+<resources>
+    <item type="id" name="bubble_dictate" />
+    <item type="id" name="bubble_translate" />
+    <item type="id" name="bubble_settings" />
+    <item type="id" name="bubble_finish" />
+    <item type="id" name="bubble_cancel" />
+    <item type="id" name="bubble_use_raw" />
+    <item type="id" name="bubble_move_left" />
+    <item type="id" name="bubble_move_right" />
+    <item type="id" name="bubble_move_up" />
+    <item type="id" name="bubble_move_down" />
+</resources>

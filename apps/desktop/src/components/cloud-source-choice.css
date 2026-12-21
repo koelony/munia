@@ -1,0 +1,98 @@
+.cloud-source {
+  display: grid;
+  gap: 14px;
+  font-size: 13px;
+}
+.cloud-source-summary {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(180px, 245px) minmax(0, 1fr);
+  gap: 20px;
+}
+.cloud-source-summary p {
+  margin: 5px 0 0;
+}
+.cloud-source-summary p,
+.cloud-source-choice span span,
+.cloud-source-header p {
+  color: var(--color-text-secondary);
+}
+.cloud-source-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.cloud-source-header h2 {
+  font-size: 15px;
+  font-weight: 650;
+}
+.cloud-source-header p {
+  white-space: nowrap;
+}
+.cloud-source-options {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.cloud-source-option {
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-bg-elevated);
+}
+.cloud-source-option[data-selected='true'] {
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+}
+.cloud-source-choice {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  padding: 9px 11px;
+}
+.cloud-source-choice-row {
+  display: flex;
+  align-items: center;
+}
+.cloud-source-choice-row > label {
+  flex: 1;
+  cursor: pointer;
+}
+.cloud-source-choice input {
+  accent-color: var(--color-accent);
+}
+.cloud-source-choice strong,
+.cloud-source-choice span span {
+  display: block;
+}
+.cloud-source-choice span span {
+  font-size: 12px;
+}
+.cloud-source-reason {
+  max-width: 125px;
+  text-align: end;
+  font-size: 11px;
+  color: var(--color-text-secondary);
+}
+.cloud-source-device-list {
+  padding: 0 11px 9px 34px;
+}
+.cloud-source-device-list select {
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+.cloud-source-upgrade {
+  padding-inline-end: 11px;
+}
+.cloud-source-upgrade-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--color-accent);
+  font-weight: 650;
+}

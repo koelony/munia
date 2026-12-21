@@ -1,0 +1,8 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="110dp" android:height="62dp" android:viewportWidth="110" android:viewportHeight="62">
+    <path android:strokeColor="@color/scenery_branch" android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:pathData="M2,60 C25,47 43,39 78,19 M28,46 Q33,33 26,23 M43,38 Q61,41 71,38 M62,28 Q64,19 62,14" />
+    <path android:fillColor="@color/scenery_branch"
+        android:pathData="M25,24 Q12,24 10,13 Q22,13 25,24 Z M62,15 Q53,12 54,2 Q63,5 62,15 Z M70,38 Q81,31 94,38 Q82,46 70,38 Z M77,19 Q82,7 103,5 Q97,19 77,19 Z" />
+</vector>

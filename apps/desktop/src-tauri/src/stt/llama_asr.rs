@@ -154,16 +154,13 @@ impl SttProvider for LlamaAsrProvider {
         tauri::async_runtime::spawn(async move {
             if !ready.is_closed() {
                 let result = lease_server(&server_config).await;
-                if let Err(error) = &result {
-                    tracing::warn!("{}", start_error(error.clone()));
+                if result.is_err() {
+                    tracing::warn!("Built-in speech (Qwen3-ASR) could not start");
                 }
                 let _ = ready.send(result);
             }
         });
-        tracing::info!(
-            "{} provider ready (buffering mode)",
-            self.config.provider_name
-        );
+        tracing::info!("Built-in Qwen3-ASR provider ready (buffering mode)");
         Ok(())
     }
 
@@ -200,6 +197,7 @@ impl SttProvider for LlamaAsrProvider {
             &audio,
             config.sample_rate,
             config.mvad_enabled,
+            config.speech_profile,
         );
         if let Some(guard) = blocked {
             if let Some(probe) = &self.upload_probe {
@@ -234,6 +232,8 @@ impl SttProvider for LlamaAsrProvider {
         upload
             .connect(&SttConfig {
                 api_key: endpoint.api_key.clone(),
+                // This exact buffer already passed mVAD before starting the server.
+                mvad_enabled: false,
                 ..config
             })
             .await?;
@@ -328,8 +328,8 @@ pub fn sync_with_config(config: &AppConfig) {
         // built-in server in sync, but leave initial model setup to the Test action.
         let stop = configured.is_none();
         if let Some(wanted) = verified.or_else(|| server.running_model_file().and(configured)) {
-            if let Err(error) = ensure_server(&wanted).await {
-                tracing::warn!("{}", start_error(error));
+            if ensure_server(&wanted).await.is_err() {
+                tracing::warn!("Built-in speech (Qwen3-ASR) could not start");
             }
         } else if stop {
             server.stop();

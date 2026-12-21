@@ -29,7 +29,7 @@ TypeScript:
 
 You need:
 
-- **Rust.** Install [rustup](https://rustup.rs/). The repository's `rust-toolchain.toml` selects
+- **Rust 1.98 or newer.** Install [rustup](https://rustup.rs/). The repository's `rust-toolchain.toml` selects
   the stable toolchain with `rustfmt` and `clippy`, so `cargo` inside the repository uses it
   automatically.
 - **Node.js** 22.12 or later, with npm.
@@ -75,6 +75,9 @@ It is a separate app, so it never touches the release app's data:
 | Log | `~/Library/Logs/Munia/munia.log` | `~/Library/Logs/Munia Dev/munia.log` |
 | Accessibility and Microphone | its own grant | its own grant (reset with `tccutil reset Accessibility dev.koelony.munia.dev`) |
 
+Development logs rotate during use and keep up to 10 MiB between the two files.
+Startup and ongoing writes remove entries older than 24 hours.
+
 The development build starts with a fresh setup and no keys; copy a preset over with the share buttons on its Settings card
 (export it in one app, import it in the other). Both apps listen for the same shortcuts, so **quit the release app
 (or give one of them other shortcuts) while you test**. Drive it without the keyboard with
@@ -85,9 +88,20 @@ from `app-icon.svg` there).
 The build uses the Cargo feature `dev-build` (log folder, Keychain service, tooltip) and
 `src-tauri/tauri.dev-build.conf.json` (name and bundle id). Releases are never built with them.
 
+For desktop Koel Cloud development, use
+`--debug --config src-tauri/tauri.relay-dev.conf.json` as described in the
+[Relay Dev build guide](docs/relay-xperia-dev.md#build-and-open). Team tests against staging
+use `npm run build:staging-app`. See [desktop builds](docs/releasing.md#desktop-builds-for-testers-and-production).
+
 The [brand and rename checklist](docs/dev/rebrand.md) covers product metadata, icons and persisted identities.
 
+Use `-PdiagnosticsLog=true` for Android dev and field-test APKs. Leave it out of release
+builds. See [Android development builds](apps/android/README.md#koel-cloud-development-builds).
+
 ### The offline gate
+
+For Koel Cloud development builds and account/relay test environments, see the
+[Koel Cloud setup and deployment guide](docs/koel-cloud.md).
 
 Every pull request must pass the offline gate with no warnings. Run these commands from the
 repository root after building the frontend with `npm --prefix apps/desktop run build`.
@@ -137,6 +151,17 @@ created). A plan explains what is built and why; it is not a to-do list. Read
 [docs/plans/README.md](docs/plans/README.md) for the rules, and read the relevant plan before you
 change a feature. Refer to plans by their slug, for example "plan `quick-speech-setup`", in
 code comments, tests and commit messages. A small fix needs no plan.
+
+### Build-time feature flags
+
+Use the root `features.json` to gate features that are ready to merge but still need review.
+It maps feature names to JSON booleans. Omitting a flag turns it off. The build rejects
+unknown names and values that aren't booleans. Feature flags are read when building.
+
+To add a flag, add its name to `knownFeatures` in Android's `app/build.gradle.kts` and
+wire the build constant to the user entry points. Keep feature-specific Android components and
+permissions in an optional manifest. Build and check both values. Only Android reads this file
+so far.
 
 ### Commits and pull requests
 

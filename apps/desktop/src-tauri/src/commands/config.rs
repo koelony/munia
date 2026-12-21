@@ -15,18 +15,6 @@ fn config_patch_between(previous: &storage::AppConfig, next: &storage::AppConfig
             json!(next.max_recording_seconds),
         );
     }
-    if previous.recording_limit_mode != next.recording_limit_mode {
-        patch.insert(
-            "recording_limit_mode".to_string(),
-            json!(next.recording_limit_mode),
-        );
-    }
-    if previous.custom_recording_limit_seconds != next.custom_recording_limit_seconds {
-        patch.insert(
-            "custom_recording_limit_seconds".to_string(),
-            json!(next.custom_recording_limit_seconds),
-        );
-    }
     if previous.ui_language != next.ui_language {
         patch.insert("ui_language".to_string(), json!(next.ui_language));
     }
@@ -81,7 +69,6 @@ fn prepare_config_for_save(mut config: storage::AppConfig) -> Result<storage::Ap
     sync_hotkey_fields_before_save(&mut config);
     crate::hotkey::validate_hotkey_config(&config.hotkeys).map_err(|e| e.to_string())?;
     config.normalize_values();
-    config.clamp_recording_limit_intent_for_save();
     crate::hotkey::validate_hotkey_config(&config.hotkeys).map_err(|e| e.to_string())?;
     Ok(config)
 }
@@ -240,6 +227,23 @@ pub async fn update_config(
 ) -> Result<(), String> {
     let previous = state.load().await.map_err(|e| e.to_string())?;
     let mut config = prepare_config_for_save(config)?;
+    // Only the explicit, session-checked picker may activate hosted processing.
+    // In particular, a stale webview save cannot undo a sign-out.
+    #[cfg(feature = "cloud-integration")]
+    if config.active_speech_preset().is_cloud_host()
+        && !previous.active_speech_preset().is_cloud_host()
+    {
+        return Err("Choose where Munia runs.".into());
+    }
+    // The saved return preset belongs to the backend, including for older frontend snapshots.
+    config.speech_preset_before_relay = match (
+        previous.active_speech_preset().is_relay(),
+        config.active_speech_preset().is_relay(),
+    ) {
+        (false, true) => Some(previous.active_speech_preset_id.clone()),
+        (true, false) => None,
+        _ => previous.speech_preset_before_relay.clone(),
+    };
     #[cfg(target_os = "windows")]
     {
         config.show_in_dock = previous.show_in_dock;
@@ -581,20 +585,7 @@ mod tests {
     }
 
     #[test]
-    fn config_patch_includes_recording_limit_intent_changes() {
-        let previous = storage::AppConfig::default();
-        let mut next = previous.clone();
-        next.recording_limit_mode = crate::stt::capabilities::RecordingLimitMode::Custom;
-        next.custom_recording_limit_seconds = 120;
-
-        let patch = config_patch_between(&previous, &next);
-
-        assert_eq!(patch["recording_limit_mode"], "custom");
-        assert_eq!(patch["custom_recording_limit_seconds"], 120);
-    }
-
-    #[test]
-    fn prepare_config_recomputes_auto_mirror() {
+    fn prepare_config_recomputes_recording_deadline() {
         let config = storage::AppConfig {
             max_recording_seconds: 30,
             ..storage::AppConfig::default()
@@ -603,7 +594,6 @@ mod tests {
         let prepared = prepare_config_for_save(config).unwrap();
 
         assert_eq!(prepared.max_recording_seconds, 600);
-        assert_eq!(prepared.custom_recording_limit_seconds, 600);
     }
 
     #[test]
@@ -633,20 +623,6 @@ mod tests {
         next.theme = "dark".to_string();
 
         assert!(!provider_connection_config_changed(&previous, &next));
-    }
-
-    #[test]
-    fn prepare_config_clamps_custom_intent_only_when_settings_are_saved() {
-        let config = storage::AppConfig {
-            recording_limit_mode: crate::stt::capabilities::RecordingLimitMode::Custom,
-            custom_recording_limit_seconds: 9_999,
-            ..storage::AppConfig::default()
-        };
-
-        let prepared = prepare_config_for_save(config).unwrap();
-
-        assert_eq!(prepared.custom_recording_limit_seconds, 720);
-        assert_eq!(prepared.max_recording_seconds, 720);
     }
 
     #[test]

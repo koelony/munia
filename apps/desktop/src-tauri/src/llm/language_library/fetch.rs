@@ -72,7 +72,7 @@ pub async fn refresh_index(
         Ok(response) => response,
         Err(error) => {
             tracing::info!(
-                "Language presets: GET {url} failed after {} ms: {error}",
+                "Language presets: GET failed after {} ms",
                 started.elapsed().as_millis()
             );
             return Err(FetchError::Offline(error.to_string()));
@@ -81,7 +81,7 @@ pub async fn refresh_index(
     let status = response.status();
     if status == reqwest::StatusCode::NOT_MODIFIED {
         tracing::info!(
-            "Language presets: GET {url} -> 304 in {} ms",
+            "Language presets: GET -> 304 in {} ms",
             started.elapsed().as_millis()
         );
         if let Some(index) = cached {
@@ -92,7 +92,7 @@ pub async fn refresh_index(
     }
     if !status.is_success() {
         tracing::info!(
-            "Language presets: GET {url} -> {} in {} ms",
+            "Language presets: GET -> {} in {} ms",
             status.as_u16(),
             started.elapsed().as_millis()
         );
@@ -108,7 +108,7 @@ pub async fn refresh_index(
         .await
         .map_err(|error| FetchError::Offline(error.to_string()))?;
     tracing::info!(
-        "Language presets: GET {url} -> {} ({} bytes) in {} ms",
+        "Language presets: GET -> {} ({} bytes) in {} ms",
         status.as_u16(),
         bytes.len(),
         started.elapsed().as_millis()
@@ -142,7 +142,7 @@ async fn download_file(
         .await
         .map_err(|error| format!("The download failed ({error})"))?;
     tracing::info!(
-        "Language presets: GET {url} -> {} ({} bytes) in {} ms",
+        "Language presets: GET -> {} ({} bytes) in {} ms",
         status.as_u16(),
         bytes.len(),
         started.elapsed().as_millis()

@@ -9,6 +9,8 @@ pub mod llama_asr;
 pub mod models;
 pub mod mvad;
 pub mod qwen_cloud;
+#[cfg(feature = "cloud-integration")]
+pub mod relay;
 pub mod silence;
 pub mod transcript;
 pub mod vocabulary;
@@ -29,6 +31,9 @@ pub struct SttConfig {
     /// Language hint (ISO code). `None` lets the server auto-detect.
     pub language: Option<String>,
     pub sample_rate: u32,
+    /// How to measure voice in this recording. Remote PCM uses the same rule on every host.
+    #[serde(skip, default = "silence::SpeechProfile::current")]
+    pub speech_profile: silence::SpeechProfile,
     /// Plan `dictionary-to-speech`: the personal dictionary's words, which the recognizer is
     /// told to expect (see [`vocabulary::speech_prompt`]). Empty sends nothing.
     #[serde(default)]
@@ -48,9 +53,17 @@ impl Default for SttConfig {
             api_key: String::new(),
             language: None,
             sample_rate: 16000,
+            speech_profile: silence::SpeechProfile::current(),
             vocabulary: Vec::new(),
             mvad_enabled: true,
         }
+    }
+}
+
+#[cfg(feature = "cloud-integration")]
+impl SttConfig {
+    pub(crate) fn voice_activity(&self, pcm: &[u8]) -> silence::VoiceActivity {
+        silence::VoiceActivity::measure_with_profile(pcm, self.sample_rate, self.speech_profile)
     }
 }
 
@@ -137,6 +150,18 @@ pub fn provider_for_preset(
             client,
         )));
     }
+    if preset.is_relay() {
+        #[cfg(feature = "cloud-integration")]
+        {
+            return Ok(Box::new(relay::RelaySttProvider::new(
+                config::build_relay_config(preset)?,
+            )));
+        }
+        #[cfg(not(feature = "cloud-integration"))]
+        {
+            return Err("Relay speech presets require a Cloud build".to_string());
+        }
+    }
     Ok(create_provider(
         config::build_whisper_config(preset)?,
         client,
@@ -149,7 +174,10 @@ pub fn create_provider(
     client: Option<reqwest::Client>,
 ) -> Box<dyn SttProvider> {
     match client {
-        Some(client) => Box::new(WhisperCompatProvider::with_client(config, client)),
+        Some(client) => {
+            let client = crate::http_client::for_url(&client, &config.endpoint).clone();
+            Box::new(WhisperCompatProvider::with_client(config, client))
+        }
         None => Box::new(WhisperCompatProvider::new(config)),
     }
 }
@@ -236,5 +264,26 @@ mod tests {
         let mut no_file = preset.clone();
         no_file.model_file.clear();
         assert!(provider_for_preset(&no_file, None).is_err());
+    }
+
+    #[cfg(feature = "cloud-integration")]
+    #[test]
+    fn relay_presets_get_the_relay_provider() {
+        let host = koel_connect::SecretKey::generate().public().to_string();
+        let preset = crate::storage::SpeechPreset::relay(
+            "Workstation",
+            crate::relay_client::DEFAULT_RELAY_URL,
+            &host,
+        );
+        let provider = provider_for_preset(&preset, None).unwrap();
+        assert_eq!(provider.name(), "Workstation");
+        assert!(config::build_whisper_config(&preset).is_err());
+
+        let invalid = crate::storage::SpeechPreset::relay(
+            "Bad Host",
+            crate::relay_client::DEFAULT_RELAY_URL,
+            "not-a-valid-endpoint",
+        );
+        assert!(provider_for_preset(&invalid, None).is_err());
     }
 }

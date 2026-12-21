@@ -12,6 +12,12 @@ Local-only notes (sibling folders, machine setup) live in `CLAUDE.local.md`, whi
 committed. Keep private machine details out of committed files. Document public design and
 architecture references accurately, and retain any required notices for reused code.
 
+This repository is public. Never link to a private repository, name its paths or files, or write
+steps that need a private checkout: in docs, skills, code comments, commit messages, branch names
+or pull request text. Describe the service a client talks to (its origins, API and behavior), not
+where its code or operator notes live. Before pushing, search the diff for `github.com/koelony/`
+links and check that each one is public.
+
 Other projects may be used as references for product design, UX and stack research.
 A request to compare or reference another project does not authorise importing its code or
 assets. Develop features against Munia's own requirements; obtain explicit approval before
@@ -26,6 +32,22 @@ number. They describe intent and structure, never to-do lists. Follow the rules 
 `docs/plans/README.md` whenever you create or change a plan. Read the relevant plan before
 building a feature.
 
+## Releases
+
+Desktop (macOS and Windows), Android and, later, iOS have their own release branches
+(`release/<platform>/X.Y`), tags and version numbers. They share `main`. Fixes land on `main` and
+reach a release branch by `git cherry-pick -x`. Never merge `main` into a release branch, and never
+create a `staging` branch: staging is an environment. Follow [Releasing](docs/releasing.md) and the
+`prepare-release` (desktop) and `prepare-android-build` skills.
+
+Every candidate passes [the release gates](docs/releasing.md#from-staging-to-a-public-release):
+the team and invited internal testers check Munia Staging with diagnostics on. Put their accounts
+on the staging sign-in allowlist. Use the separate Munia Staging app in Play Console on the
+internal testing track only, never closed, open or production. Desktop testers download it directly.
+Then build the same commit once as Munia against production and promote that build from internal
+to closed testing and publication. A production build has no environment switch, hidden menu,
+test login or diagnostics log. Switch environments by opening the other app.
+
 ## Research
 
 Evaluations of runtimes, engines, models and libraries, with their decisions, are in
@@ -36,8 +58,8 @@ repeat an entry unless its "Reopen when" conditions are met.
 
 - Everything must be free and open source. No paid APIs or cloud STT/LLM by default; a cloud
   service is used only when the user opts in with their own key (plan `qwen-cloud-speech`).
-- Must be reliable and safe: no telemetry, no cloud sign-in, audio stays on the user's machines
-  unless they choose such a service.
+- Sign-in is never required. Koel Cloud is optional, and Munia must work without an account.
+- Must be reliable and safe: no telemetry. Audio stays on the user's devices unless they choose a service.
 - Updates (plan `auto-update`): the update check fetches only `latest.json` from GitHub Releases
   (on by default, off in Settings → System → Updates) and sends nothing about the user.
 - "No history" is about content: Munia never stores what the user said (audio, transcripts,
@@ -79,7 +101,19 @@ MIT. Keep the required copyright and permission notices in `LICENSE` and
 
 ## Testing and logs
 
+- For Koel Cloud build settings, service environments and local tests, read [Koel Cloud setup
+  and deployment](docs/koel-cloud.md).
+- From `apps/desktop/`, use `--debug --config src-tauri/tauri.relay-dev.conf.json` for Cloud
+  development and isolated previews. Use `npm run build:staging-app` for team tests on staging.
+  Both include file diagnostics. Never publish Munia Staging. Production uses
+  `npm run build:production-app` with Cloud or `npm run build:app` without it. Switch
+  environments by opening the other app. See [desktop builds](docs/releasing.md#desktop-builds-for-testers-and-production).
+- Include `-PdiagnosticsLog=true` in Android dev, field-test and Munia Staging builds.
+  Leave it out of production builds. See [Android development builds](apps/android/README.md#koel-cloud-development-builds).
 - Run the [offline gate](CONTRIBUTING.md#the-offline-gate) from the repository root.
+  For desktop Cloud changes, repeat `cargo test --lib` in `apps/desktop/src-tauri/` with
+  `--features cloud-integration`, `--features relay-dev,relay-dev-logs`,
+  `--features cloud-staging` and `--features cloud-production`.
 - End-to-end against real servers: `bash apps/desktop/scripts/e2e.sh` (whisper.cpp + an OpenAI-compatible
   chat server; set `MUNIA_E2E_AI_URL` etc., see `apps/desktop/src-tauri/tests/e2e_services.rs`). Speech
   audio is synthesised with macOS `say`. Built-in AI: `npm --prefix apps/desktop run build:llama-server`, then
@@ -89,9 +123,10 @@ MIT. Keep the required copyright and permission notices in `LICENSE` and
   `evals/` through the app's code and compare with `evals/baselines/`. Before adding cases or
   changing the polish prompt, follow `evals/AGENTS.md` (never tune on holdout, never copy case
   text into the prompt).
-- The app logs to `~/Library/Logs/Munia/munia.log` (timings, sizes, errors; never dictated
-  text). Each speech request logs endpoint, status and duration; `[Pipeline Timing]` lines give
-  the per-step breakdown. Ask the user for this file when debugging a report.
+- On macOS, look for `munia.log` under `~/Library/Logs/Munia/`, `~/Library/Logs/Munia Staging/`
+  or `~/Library/Logs/Munia Dev Relay/`. Log only timings, states and errors. Never log dictated
+  or translated text, transcripts, clipboard contents, account names, emails, tokens, device IDs
+  or network addresses.
 - Drive a dictation without the keyboard: `/Applications/Munia.app/Contents/MacOS/munia
   toggle` starts, a second call stops. The result is pasted into the frontmost app, so open an
   empty TextEdit document first. Until onboarding is finished the command does nothing
@@ -173,7 +208,7 @@ MIT. Keep the required copyright and permission notices in `LICENSE` and
   about 13 tokens per second, plus the transcript's tokens, so a ten-minute dictation needs
   `--ctx-size 12288`.
 - Only Command Line Tools are installed on this Mac. `xcodebuild` needs full Xcode.
-- The global Rust default is pinned to 1.85.0 on purpose. Use `rustup override set stable` per
-  project instead of changing the default.
+- The desktop app requires Rust 1.98 or newer. The repository selects stable. Use
+  `cargo +1.98.0` when checking the minimum without changing the machine's default.
 - Windows auto-creates "block" firewall rules for a new listening exe the first time it runs.
   They override allow rules, so check for them.

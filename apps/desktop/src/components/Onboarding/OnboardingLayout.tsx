@@ -22,6 +22,9 @@ interface Props {
   onClose?: () => void
   /** Give Speech and AI their own scrolling tab panels. */
   engineStep?: boolean
+  cloudStep?: boolean
+  wideCloudStep?: boolean
+  nextForm?: string
   children: React.ReactNode
 }
 
@@ -38,6 +41,9 @@ export function OnboardingLayout({
   onSkip,
   onClose,
   engineStep = false,
+  cloudStep = false,
+  wideCloudStep = false,
+  nextForm,
   children,
 }: Props) {
   const { t } = useTranslation()
@@ -52,8 +58,10 @@ export function OnboardingLayout({
     <div className="app-window flex h-full w-full flex-col">
       <MainWindowChrome onClose={handleClose} />
 
-      <div className="onboarding-surface content-surface relative isolate flex min-h-0 flex-1 flex-col border-l-0">
-        <HomeScenery />
+      <div
+        className={`onboarding-surface content-surface relative isolate flex min-h-0 flex-1 flex-col border-l-0 ${cloudStep ? 'cloud-content' : ''}`}
+      >
+        {!cloudStep && <HomeScenery />}
         {/* Close button, above the drag strip so it stays clickable, on the same line as the
             window buttons (`trafficLightPosition` y 24 in tauri.conf.json). */}
         <div className="relative z-50 h-9 flex-none">
@@ -93,7 +101,7 @@ export function OnboardingLayout({
               {subtitle && <p className="page-subtitle">{subtitle}</p>}
             </div>
             <div
-              className={`mx-auto w-full ${engineStep ? 'flex min-h-0 max-w-[480px] flex-1 flex-col' : 'max-w-[400px]'}`}
+              className={`mx-auto w-full ${engineStep ? 'flex min-h-0 max-w-[480px] flex-1 flex-col' : wideCloudStep ? 'max-w-[600px]' : 'max-w-[400px]'}`}
             >
               {children}
             </div>
@@ -119,14 +127,17 @@ export function OnboardingLayout({
               {t('onboarding.layout.skip')}
             </button>
           )}
-          <button
-            type="button"
-            onClick={onNext}
-            disabled={!canNext}
-            className="btn-accent px-5 py-1.5 text-[13px] font-medium"
-          >
-            {nextLabel}
-          </button>
+          {(!cloudStep || nextForm) && (
+            <button
+              type={nextForm ? 'submit' : 'button'}
+              form={nextForm}
+              onClick={nextForm ? undefined : onNext}
+              disabled={!canNext}
+              className="btn-accent px-5 py-1.5 text-[13px] font-medium"
+            >
+              {nextLabel}
+            </button>
+          )}
         </div>
       </div>
     </div>

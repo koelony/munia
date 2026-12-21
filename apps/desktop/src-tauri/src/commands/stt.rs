@@ -2,25 +2,6 @@ use crate::credentials::{resolve_config_secret, SystemCredentialVault};
 use crate::storage;
 use crate::stt;
 
-/// Recording limit for the given mode, used by Settings → Speech to show the limit.
-/// `preset` is the speech preset on screen (it may not be saved yet); without it the saved
-/// active preset is used.
-#[tauri::command]
-pub async fn get_stt_recording_capability(
-    state: tauri::State<'_, storage::ConfigManager>,
-    mode: stt::capabilities::RecordingLimitMode,
-    custom_seconds: u32,
-    preset: Option<storage::SpeechPreset>,
-) -> Result<stt::capabilities::ResolvedRecordingLimit, String> {
-    let mut config = state.load().await.map_err(|error| error.to_string())?;
-    config.recording_limit_mode = mode;
-    config.custom_recording_limit_seconds = custom_seconds;
-    Ok(match &preset {
-        Some(preset) => stt::capabilities::resolve_recording_limit_for(preset, &config),
-        None => stt::capabilities::resolve_recording_limit(&config),
-    })
-}
-
 /// Builds the multipart form the Test button sends: 0.1 s of silence as a WAV file.
 /// Uses the same field names (`model`, `file`, `language`) as a real recording.
 fn silent_test_form(
@@ -72,6 +53,28 @@ pub async fn test_speech_preset(
         crate::commands::config::record_speech_test_passed(&app, &state, &preset).await;
         return Ok(elapsed);
     }
+    if preset.is_relay() {
+        #[cfg(feature = "cloud-integration")]
+        {
+            if preset.is_cloud_host() {
+                let started = std::time::Instant::now();
+                crate::relay_client::cloud_capabilities()
+                    .await
+                    .map_err(|error| error.to_string())?;
+                crate::commands::config::record_speech_test_passed(&app, &state, &preset).await;
+                return Ok(started.elapsed().as_millis() as u32);
+            }
+            let result = crate::relay_client::test_preset_connection(&preset)
+                .await
+                .map_err(|error| error.to_string())?;
+            crate::commands::config::record_speech_test_passed(&app, &state, &preset).await;
+            return Ok(result.latency_ms);
+        }
+        #[cfg(not(feature = "cloud-integration"))]
+        {
+            return Err("Relay speech presets require a Cloud build".to_string());
+        }
+    }
     if storage::base_url_has_placeholder(&preset.base_url) {
         return Err(storage::PLACEHOLDER_URL_ERROR.to_string());
     }
@@ -96,7 +99,7 @@ pub async fn test_speech_preset(
     let form = silent_test_form(&preset, &cfg.model)?;
 
     let started = std::time::Instant::now();
-    let mut request = client
+    let mut request = crate::http_client::for_url(&client, &cfg.endpoint)
         .post(&cfg.endpoint)
         .multipart(form)
         .timeout(std::time::Duration::from_secs(15));

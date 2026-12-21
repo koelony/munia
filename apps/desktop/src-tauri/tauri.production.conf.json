@@ -1,0 +1,10 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "features": ["cloud-production"],
+    "beforeBuildCommand": "npm run build -- --mode cloud-production"
+  },
+  "bundle": {
+    "externalBin": ["binaries/llama-server"]
+  }
+}

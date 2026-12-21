@@ -1,4 +1,5 @@
 import React from 'react'
+import { openUrl } from '@tauri-apps/plugin-opener'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CapsuleError } from '../CapsuleError'
@@ -7,6 +8,7 @@ import { useAppStore } from '../../../stores/appStore'
 import { getSizeForState, SETUP_ERROR_SIZE, ERROR_PILL_SIZE } from '../../../hooks/useCapsuleResize'
 
 vi.mock('../../../lib/tauri')
+vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn().mockResolvedValue(undefined) }))
 
 vi.mock('framer-motion', () => ({
   motion: {
@@ -30,6 +32,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  vi.unstubAllEnvs()
 })
 
 describe('capsule setup messages', () => {
@@ -43,6 +46,17 @@ describe('capsule setup messages', () => {
     expect(tauri.openSettingsPane).toHaveBeenCalledWith('stt')
     expect(useAppStore.getState().pipelineError).toBeNull()
     expect(useAppStore.getState().pipelineErrorAction).toBeNull()
+  })
+
+  it('opens the current account site from the quota message', () => {
+    vi.stubEnv('VITE_KOEL_APP_URL', 'https://app-staging.koelony.com')
+    useAppStore
+      .getState()
+      .setPipelineError('Weekly Cloud words used up. Resets Mon 08:00.', 'upgrade-cloud')
+    render(<CapsuleError />)
+    expect(screen.getByText(/Resets Mon 08:00/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Upgrade' }))
+    expect(openUrl).toHaveBeenCalledWith('https://app-staging.koelony.com/account')
   })
 
   it('has no button for ordinary errors', () => {

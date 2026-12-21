@@ -757,7 +757,7 @@ export function useCapsuleResize(
     // Serialize window updates; overlapping async resizes interleave setSize/setPosition.
     queue.current = queue.current.then(run).catch(() => {})
     return () => {
-      generation.current++
+      generation.current = myGeneration + 1
       wake.current()
     }
   }, [

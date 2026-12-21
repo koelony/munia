@@ -45,6 +45,9 @@ const SILENT_WINDOW_DB: f64 = -100.0;
 pub enum SpeechProfile {
     MacOs,
     Windows,
+    /// PCM captured by another device, independent of the host platform. Keep this
+    /// profile in sync with Android's RelayVoice.
+    Relay,
 }
 
 impl SpeechProfile {
@@ -58,7 +61,7 @@ impl SpeechProfile {
 
     const fn absolute_floor_db(self) -> f64 {
         match self {
-            Self::MacOs => ABSOLUTE_FLOOR_DB,
+            Self::MacOs | Self::Relay => ABSOLUTE_FLOOR_DB,
             Self::Windows => WINDOWS_ABSOLUTE_FLOOR_DB,
         }
     }
@@ -135,7 +138,7 @@ impl VoiceActivity {
     /// True when the recording holds enough voice under the requested profile.
     pub fn has_speech_with_profile(&self, profile: SpeechProfile) -> bool {
         match profile {
-            SpeechProfile::MacOs => self.voiced_ms >= MIN_VOICED_MS,
+            SpeechProfile::MacOs | SpeechProfile::Relay => self.voiced_ms >= MIN_VOICED_MS,
             SpeechProfile::Windows => {
                 self.voiced_ms >= MIN_VOICED_MS
                     || (self.voiced_ms >= WINDOWS_SNR_MIN_VOICED_MS
@@ -148,8 +151,8 @@ impl VoiceActivity {
 
 /// RMS level of one window in dBFS.
 fn window_level_db(window: &[u8]) -> f64 {
-    let squares = window.chunks_exact(2).map(|bytes| {
-        let sample = f64::from(i16::from_le_bytes([bytes[0], bytes[1]])) / 32768.0;
+    let squares = window.as_chunks::<2>().0.iter().map(|bytes| {
+        let sample = f64::from(i16::from_le_bytes(*bytes)) / 32768.0;
         sample * sample
     });
     let rms = (squares.sum::<f64>() / (window.len() / 2) as f64).sqrt();
@@ -198,13 +201,14 @@ impl NoSpeechGuard {
 /// (when `mvad_enabled` is true) runs FireRedAed mVAD (`mvad_dictation_100ms`). Both gates must
 /// pass before audio is sent to ASR.
 pub fn check_speech_gate(
-    provider: &str,
+    _provider: &str,
     pcm: &[u8],
     sample_rate: u32,
     mvad_enabled: bool,
+    profile: SpeechProfile,
 ) -> (VoiceActivity, Option<NoSpeechGuard>) {
-    let activity = VoiceActivity::measure(pcm, sample_rate);
-    if !activity.has_speech() {
+    let activity = VoiceActivity::measure_with_profile(pcm, sample_rate, profile);
+    if !activity.has_speech_with_profile(profile) {
         return (activity, Some(NoSpeechGuard::VoiceCheck));
     }
     if mvad_enabled {
@@ -213,7 +217,7 @@ pub fn check_speech_gate(
             Ok(decision) => {
                 let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
                 tracing::info!(
-                    "{provider}: mvad check: frames={}, active={}, max_probs=[s={:.2}, g={:.2}, m={:.2}], {:.1} ms: {}",
+                    "mvad check: frames={}, active={}, max_probs=[s={:.2}, g={:.2}, m={:.2}], {:.1} ms: {}",
                     decision.num_frames,
                     decision.active_frames,
                     decision.max_speech_prob,
@@ -226,25 +230,21 @@ pub fn check_speech_gate(
                     return (activity, Some(NoSpeechGuard::MvadFilter));
                 }
             }
-            Err(err) => {
-                tracing::warn!(
-                    "{provider}: mvad unavailable ({err}); falling back to voice check only"
-                );
-            }
+            Err(_) => tracing::warn!("mvad unavailable, falling back to voice check only"),
         }
     }
     (activity, None)
 }
 
 /// Logs the voice check's numbers and the decision. Never logs the transcript.
-pub fn log_decision(provider: &str, activity: &VoiceActivity, guard: Option<NoSpeechGuard>) {
+pub fn log_decision(_provider: &str, activity: &VoiceActivity, guard: Option<NoSpeechGuard>) {
     let decision = match guard {
         Some(guard) => format!("no speech ({})", guard.label()),
         None => "speech".to_string(),
     };
     tracing::info!(
-        "{provider}: speech check: {:.1} s, peak {:.0} dBFS, noise floor {:.0} dBFS, voiced {} ms: {decision}",
-        f64::from(activity.duration_ms) / 1000.0,
+        "speech check: {} ms, peak {:.0} dBFS, noise floor {:.0} dBFS, voiced {} ms: {decision}",
+        activity.duration_ms,
         activity.peak_db,
         activity.noise_floor_db,
         activity.voiced_ms,
@@ -373,8 +373,10 @@ pub(crate) mod test_audio {
     }
 
     pub fn from_pcm(pcm: &[u8]) -> Vec<f64> {
-        pcm.chunks_exact(2)
-            .map(|b| f64::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0)
+        pcm.as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| f64::from(i16::from_le_bytes(*b)) / 32768.0)
             .collect()
     }
 
@@ -422,6 +424,52 @@ mod tests {
             activity.duration_ms, activity.peak_db, activity.noise_floor_db, activity.voiced_ms
         );
         activity
+    }
+
+    #[test]
+    fn relay_profile_rejects_silence_noise_and_a_click_but_keeps_a_short_word() {
+        let profile = SpeechProfile::Relay;
+        let mut click = vec![0.0; RATE as usize / 2];
+        add_click(&mut click, 250);
+        for samples in [
+            vec![0.0; RATE as usize * 58 / 100],
+            hiss(-55.0, 0.58),
+            hiss(-38.0, 0.58),
+            click,
+        ] {
+            let activity = VoiceActivity::measure_with_profile(&to_pcm(&samples), RATE, profile);
+            assert!(!activity.has_speech_with_profile(profile), "{activity:?}");
+        }
+
+        // 580 ms of PCM16 mono including the synthetic Cantonese word 好 (macOS Sinji).
+        let pcm = include_bytes!("../../tests/fixtures/relay-short-cantonese.pcm");
+        let activity = VoiceActivity::measure_with_profile(pcm, RATE, profile);
+        assert_eq!(activity.duration_ms, 580);
+        assert_eq!(activity.voiced_ms, 340);
+        assert!(activity.has_speech_with_profile(profile));
+        assert!(accept_transcript("fixture", &activity, Some("我哋嘅生活。".into())).is_none());
+        assert_eq!(
+            accept_transcript("fixture", &activity, Some("好".into())).as_deref(),
+            Some("好")
+        );
+    }
+
+    #[test]
+    fn relay_does_not_inherit_the_hosts_quiet_windows_exception() {
+        let mut transient = vec![0.0; RATE as usize * 58 / 100];
+        transient[2560..5120].copy_from_slice(&hiss(-50.0, 0.16));
+        let pcm = to_pcm(&transient);
+        for (profile, expected) in [
+            (SpeechProfile::Windows, true),
+            (SpeechProfile::Relay, false),
+        ] {
+            let activity = VoiceActivity::measure_with_profile(&pcm, RATE, profile);
+            assert_eq!(
+                activity.has_speech_with_profile(profile),
+                expected,
+                "{activity:?}"
+            );
+        }
     }
 
     #[test]
@@ -674,6 +722,16 @@ mod tests {
 
         let mac = VoiceActivity::measure_with_profile(&pcm, RATE, SpeechProfile::MacOs);
         let win = VoiceActivity::measure_with_profile(&pcm, RATE, SpeechProfile::Windows);
+        assert_eq!(
+            check_speech_gate("test", &pcm, RATE, false, SpeechProfile::Windows).1,
+            None
+        );
+        for enabled in [false, true] {
+            assert_eq!(
+                check_speech_gate("test", &pcm, RATE, enabled, SpeechProfile::Relay).1,
+                Some(NoSpeechGuard::VoiceCheck)
+            );
+        }
         assert_eq!(mac.voiced_ms, 0);
         assert!(!mac.has_speech_with_profile(SpeechProfile::MacOs));
         assert!(win.voiced_ms >= 300, "win voiced_ms = {}", win.voiced_ms);
@@ -736,11 +794,13 @@ mod tests {
         padded.extend_from_slice(&pcm);
         padded.extend(vec![0u8; (sr as usize / 2) * 2]);
 
-        let (activity_off, guard_off) = check_speech_gate("test", &padded, sr, false);
+        let (activity_off, guard_off) =
+            check_speech_gate("test", &padded, sr, false, SpeechProfile::Relay);
         assert!(activity_off.has_speech());
         assert_eq!(guard_off, None);
 
-        let (activity_on, guard_on) = check_speech_gate("test", &padded, sr, true);
+        let (activity_on, guard_on) =
+            check_speech_gate("test", &padded, sr, true, SpeechProfile::Relay);
         assert!(activity_on.has_speech());
         assert_eq!(guard_on, Some(NoSpeechGuard::MvadFilter));
     }
@@ -757,7 +817,8 @@ mod tests {
             padded.extend_from_slice(&pcm);
             padded.extend(vec![0u8; (sr as usize / 4) * 2]);
 
-            let (activity, guard) = check_speech_gate("test", &padded, sr, true);
+            let (activity, guard) =
+                check_speech_gate("test", &padded, sr, true, SpeechProfile::Relay);
             assert!(activity.has_speech(), "{file} should pass VoiceCheck");
             assert_eq!(guard, None, "{file} should pass chained VoiceCheck + mVAD");
         }

@@ -64,7 +64,7 @@ In `apps/desktop/src-tauri/src/storage/mod.rs`:
 
 Then pick the provider from the kind, in one place: `provider_for_preset` in `stt/mod.rs`. The
 Test command (`commands/stt.rs`, `test_speech_preset`) and anything with per-service limits
-(`stt/capabilities.rs`: Qwen's 290-second recording limit) branch on the saved kind too. Nothing
+(`stt/capabilities.rs`: Qwen's four-minute automatic deadline) branch on the saved kind too. Nothing
 at dictation time should guess the kind from the address again.
 
 ## 4. Preset sharing

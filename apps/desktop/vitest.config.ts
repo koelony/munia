@@ -1,10 +1,12 @@
 import { configDefaults, defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
+import { cloudBuild } from './cloud-build'
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
   test: {
     environment: 'jsdom',
+    env: cloudBuild(mode, {}),
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}'],
@@ -21,4 +23,4 @@ export default defineConfig({
     // Plan `ask-panel-select-text`: a test reads globals.css (?raw) to check selectable styles.
     css: { include: [/globals\.css/] },
   },
-})
+}))
