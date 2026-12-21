@@ -111,7 +111,7 @@ pub fn build_relay_config(
     use super::relay::{RelaySpeechConfig, RelaySpeechTarget};
     if preset.is_cloud_host() {
         return Ok(RelaySpeechConfig {
-            provider_name: "Koel Cloud".into(),
+            provider_name: crate::storage::CLOUD_SERVICE_NAME.into(),
             target: RelaySpeechTarget::Hosted,
         });
     }

@@ -638,6 +638,10 @@ pub const BUILTIN_WHISPER_PRESET_ID: &str = "builtin-speech-this-mac";
 /// Id of the paired Relay Host speech preset used by Desktop Relay Client (`cloud-integration`).
 pub const RELAY_SPEECH_PRESET_ID: &str = "relay-speech-host";
 pub(crate) const CLOUD_SPEECH_HOST: &str = "koel-cloud";
+/// The hosted service's name in the app. Earlier builds saved its speech preset as
+/// [`LEGACY_CLOUD_PRESET_NAME`].
+pub(crate) const CLOUD_SERVICE_NAME: &str = "Koelony Cloud";
+const LEGACY_CLOUD_PRESET_NAME: &str = "Koel Cloud";
 const DIRECT_SPEECH_PRESET_ID: &str = "relay-speech-direct";
 
 /// How a speech preset turns audio into text.
@@ -1921,6 +1925,12 @@ impl AppConfig {
             preset.name = preset_name_or_default(&preset.name, &preset.model);
             if preset.is_builtin_whisper() && preset.name == LEGACY_BUILTIN_PRESET_NAME {
                 preset.name = BUILTIN_PRESET_NAME.to_string();
+            }
+            if preset.is_relay()
+                && preset.base_url.trim() == CLOUD_SPEECH_HOST
+                && preset.name == LEGACY_CLOUD_PRESET_NAME
+            {
+                preset.name = CLOUD_SERVICE_NAME.to_string();
             }
             if preset.is_builtin_whisper() {
                 preset.base_url.clear();
@@ -3847,6 +3857,31 @@ mod tests {
         assert_eq!(config.speech_presets[0].name, BUILTIN_PRESET_NAME);
         assert_eq!(config.speech_presets[1].name, "Built-in (this Mac)");
         assert_eq!(config.ai_presets[0].name, BUILTIN_PRESET_NAME);
+    }
+
+    #[test]
+    fn the_cloud_preset_takes_the_new_service_name() {
+        // The hosted service was renamed. A paired device the user named "Koel Cloud" keeps it.
+        let config = AppConfig::from_stored_value(serde_json::json!({
+            "speech_presets": [
+                {"id": CLOUD_SPEECH_HOST, "name": "Koel Cloud", "kind": "relay",
+                 "base_url": CLOUD_SPEECH_HOST, "model": CLOUD_SPEECH_HOST, "language": "auto"},
+                {"id": RELAY_SPEECH_PRESET_ID, "name": "Koel Cloud", "kind": "relay",
+                 "base_url": "https://relay.example.test", "model": "a".repeat(64), "language": "auto"}
+            ],
+            "active_speech_preset_id": CLOUD_SPEECH_HOST
+        }))
+        .unwrap();
+
+        let name = |id: &str| {
+            config
+                .speech_presets
+                .iter()
+                .find(|preset| preset.id == id)
+                .map(|preset| preset.name.clone())
+        };
+        assert_eq!(name(CLOUD_SPEECH_HOST).as_deref(), Some(CLOUD_SERVICE_NAME));
+        assert_eq!(name(RELAY_SPEECH_PRESET_ID).as_deref(), Some("Koel Cloud"));
     }
 
     #[test]

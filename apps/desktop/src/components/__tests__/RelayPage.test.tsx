@@ -247,10 +247,10 @@ it.each([
 })
 
 it.each([
-  { user: '', warning: null, label: 'Koel Cloud · Sign in' },
-  { user: 'demo', warning: null, label: 'Koel Cloud · Connected · Example account' },
-  { user: 'demo', warning: 'Sign in again', label: 'Koel Cloud · Sign in again' },
-  { user: 'demo', warning: 'Offline', label: 'Koel Cloud · Offline' },
+  { user: '', warning: null, label: 'Koelony Cloud · Sign in' },
+  { user: 'demo', warning: null, label: 'Koelony Cloud · Connected · Example account' },
+  { user: 'demo', warning: 'Sign in again', label: 'Koelony Cloud · Sign in again' },
+  { user: 'demo', warning: 'Offline', label: 'Koelony Cloud · Offline' },
 ])('opens Account from the $label row', async ({ user, warning, label }) => {
   if (user) localStorage.setItem('account-user', user)
   useAppStore.setState({

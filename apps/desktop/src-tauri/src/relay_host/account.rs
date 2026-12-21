@@ -967,7 +967,7 @@ async fn run(
                 _ => {
                     ensure!(
                         client.origin == crate::relay_client::GOOGLE_API_ORIGIN,
-                        "Google sign-in requires the Koel Cloud API"
+                        "Google sign-in requires the Koelony Cloud API"
                     );
                     let challenge = client
                         .auth_rpc("AuthService/BeginGoogleSignIn", json!({}))
@@ -1111,7 +1111,7 @@ async fn run(
             ensure!(fields["confirmation"] == "DELETE", "Confirmation required");
             ensure!(
                 client.origin == crate::relay_client::GOOGLE_API_ORIGIN,
-                "Google sign-in requires the Koel Cloud API"
+                "Google sign-in requires the Koelony Cloud API"
             );
             let challenge = client
                 .rpc(

@@ -7,7 +7,7 @@ import android.widget.ScrollView
 /** Shared navigation references this stub when Cloud integration is excluded. */
 @Suppress("UNUSED_PARAMETER")
 internal class AccountPage(private val host: Activity) {
-    fun onboardingSignIn(done: (String?) -> Unit) = done("Koel Cloud is unavailable.")
+    fun onboardingSignIn(done: (String?) -> Unit) = done("Koelony Cloud is unavailable.")
     fun attach(container: LinearLayout, scroll: ScrollView, pairing: Boolean) = Unit
     fun renderHostPicker(
         container: LinearLayout,

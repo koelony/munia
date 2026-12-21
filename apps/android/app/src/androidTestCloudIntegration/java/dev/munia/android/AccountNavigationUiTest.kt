@@ -82,7 +82,7 @@ class AccountNavigationUiTest {
         assertText(reopened, "About Munia")
         onMain { assertTrue(requireNotNull(find(reopened, "About")).isSelected) }
         click(reopened, "Account")
-        assertText(reopened, "Account · Koel Cloud")
+        assertText(reopened, "Account · Koelony Cloud")
         onMain { assertTrue(requireNotNull(find(reopened, "Account")).isSelected) }
     }
 
@@ -90,7 +90,7 @@ class AccountNavigationUiTest {
         val expectedAgentLogin = arguments.getString("expectedAgentLogin")?.toBooleanStrict() ?: false
         assertEquals(expectedAgentLogin, BuildConfig.AGENT_TEST_LOGIN)
         val current = launch("ACCOUNT")
-        assertText(current, "Account · Koel Cloud")
+        assertText(current, "Account · Koelony Cloud")
         assertText(current, "Connect your devices from anywhere")
         onMain {
             assertTrue(find(current, "Sign in with Google") is ImageButton)
@@ -112,9 +112,9 @@ class AccountNavigationUiTest {
 
     @Test fun devicesRoutesSignedOutAndConnectedCloudActionsToTheAccountTab() {
         var current = launch("SETTINGS")
-        assertText(current, "Koel Cloud")
+        assertText(current, "Koelony Cloud")
         click(current, "Sign in")
-        assertText(current, "Account · Koel Cloud")
+        assertText(current, "Account · Koelony Cloud")
         onMain { assertTrue(requireNotNull(find(current, "Account")).isSelected) }
         account.edit().putBoolean("expired", true).commit()
         await("Account attention state") {
@@ -130,12 +130,12 @@ class AccountNavigationUiTest {
         assertText(current, "Register this device")
         onMain { assertNull(find(current, "No host available")) }
         onMain {
-            val connected = requireNotNull(find(current, "Koel Cloud, Connected · fixture-user"))
+            val connected = requireNotNull(find(current, "Koelony Cloud, Connected · fixture-user"))
             // Exercise the stored callback with a signed-out fixture so opening Account makes no RPC.
             account.edit().clear().commit()
             assertTrue(connected.performClick())
         }
-        assertText(current, "Account · Koel Cloud")
+        assertText(current, "Account · Koelony Cloud")
         assertText(current, "Sign in with Google")
     }
 

@@ -21,7 +21,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
 private const val SESSION_ORIGIN = "session-origin"
-private const val CLOUD_ACTION_FAILED = "Koel Cloud couldn’t do this. Try again later."
+private const val CLOUD_ACTION_FAILED = "Koelony Cloud couldn’t do this. Try again later."
 private val migrationLock = Any()
 
 // Access under migrationLock. Never retain a second copy of the credential.

@@ -374,7 +374,7 @@ function prepareCloudHost(plan: 'free' | 'lite') {
       const preset = {
         ...config.speech_presets[0],
         id: 'koel-cloud',
-        name: 'Koel Cloud',
+        name: 'Koelony Cloud',
         base_url: 'koel-cloud',
         model: 'koel-cloud',
         kind: 'relay' as const,
@@ -393,21 +393,21 @@ it('lets a Free account choose hosted inference alongside paired hosts', async (
   prepareCloudHost('free')
   render(<RelayClientCard />)
   expect(await screen.findByRole('button', { name: 'Studio Desktop' })).toBeVisible()
-  fireEvent.click(screen.getByRole('button', { name: /Koel Cloud/ }))
+  fireEvent.click(screen.getByRole('button', { name: /Koelony Cloud/ }))
   await waitFor(() =>
     expect(invoke).toHaveBeenCalledWith('select_cloud_host', { api: expect.any(String) }),
   )
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
-it('selects Koel Cloud from the shared Settings picker and explains the unavailable services', async () => {
+it('selects Koelony Cloud from the shared Settings picker and explains the unavailable services', async () => {
   prepareCloudHost('lite')
   render(<RelayClientCard compact />)
   const picker = screen.getByRole('combobox', { name: 'Models run on' })
   await screen.findByRole('option', { name: 'Studio' })
   fireEvent.change(picker, { target: { value: 'koel-cloud' } })
   expect(await screen.findByText(/web search are unavailable/)).toBeVisible()
-  expect(screen.getByText(/recordings and text to Koel Cloud/)).toBeVisible()
+  expect(screen.getByText(/recordings and text to Koelony Cloud/)).toBeVisible()
   expect(picker).toHaveValue('koel-cloud')
   expect(invoke).toHaveBeenCalledWith('select_cloud_host', { api: expect.any(String) })
   expect(invoke).not.toHaveBeenCalledWith('relay_client_use_for_speech', { enabled: true })
@@ -415,7 +415,7 @@ it('selects Koel Cloud from the shared Settings picker and explains the unavaila
 
 it.each([
   ['invalid_request', 'could not read this request'],
-  ['unauthenticated', 'Sign in to Koel Cloud again'],
+  ['unauthenticated', 'Sign in to Koelony Cloud again'],
   ['plan_required', 'Check your plan'],
   ['quota_exhausted', 'Weekly Cloud words used up'],
   ['kind_not_available', 'does not offer this feature'],
@@ -473,7 +473,7 @@ it('requests a new choice after the previous cloud session ended', () => {
   enableRelayDev()
   useAppStore.setState({ chooseModelsAgain: true })
   render(<RelayClientCard compact />)
-  expect(screen.queryByRole('option', { name: 'Koel Cloud' })).toBeNull()
+  expect(screen.queryByRole('option', { name: 'Koelony Cloud' })).toBeNull()
   const picker = screen.getByRole('combobox')
   expect(picker).toHaveDisplayValue('Choose where Munia runs.')
   fireEvent.change(picker, { target: { value: 'this-device' } })
@@ -484,6 +484,6 @@ it('hides hosted models in a standard build even with a cached profile', () => {
   prepareCloudHost('free')
   vi.stubEnv('MUNIA_CLOUD_INTEGRATION', 'false')
   render(<RelayClientCard />)
-  expect(screen.queryByText('Koel Cloud')).toBeNull()
+  expect(screen.queryByText('Koelony Cloud')).toBeNull()
   expect(invoke).not.toHaveBeenCalled()
 })

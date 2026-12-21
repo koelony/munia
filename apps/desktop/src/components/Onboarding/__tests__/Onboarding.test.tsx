@@ -615,7 +615,7 @@ describe('Onboarding → Your languages', () => {
   })
 })
 
-describe('Optional Koel Cloud step', () => {
+describe('Optional Koelony Cloud step', () => {
   beforeEach(() => {
     vi.stubEnv('MUNIA_CLOUD_INTEGRATION', 'true')
     useAppStore.setState({
@@ -638,13 +638,13 @@ describe('Optional Koel Cloud step', () => {
     localStorage.setItem('account-user', 'fixture-user')
     render(<Onboarding />)
     expect(screen.getByRole('heading', { name: 'Speech recognition' })).toBeVisible()
-    expect(screen.queryByRole('heading', { name: 'Koel Cloud' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Koelony Cloud' })).toBeNull()
     expect(invoke).not.toHaveBeenCalledWith('cloud_account', expect.anything())
   })
 
   it('lets an unsigned user skip to Speech and return', async () => {
     render(<Onboarding />)
-    expect(screen.getByRole('heading', { name: 'Koel Cloud' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Koelony Cloud' })).toBeVisible()
     expect(layout()).toHaveAttribute('data-total-steps', '16')
     fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }))
     expect(await screen.findByRole('heading', { name: 'Speech recognition' })).toBeVisible()

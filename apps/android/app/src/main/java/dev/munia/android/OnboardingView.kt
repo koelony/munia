@@ -26,6 +26,8 @@ internal data class OnboardingPageState(
     val keyboardEnabled: Boolean = false,
     val tailscale: Boolean = false,
     val cloudHost: String? = null,
+    /** True when [cloudHost] is Koelony Cloud itself rather than one of the account's devices. */
+    val cloudHosted: Boolean = false,
     val directlyPaired: Boolean = false,
     val hostReady: Boolean = false,
     val signingIn: Boolean = false,
@@ -114,7 +116,7 @@ internal class OnboardingView(
             else -> "Allow microphone access" to "Munia needs to hear you when you dictate or translate."
         }
         OnboardingStep.CLOUD -> "Set up voice input" to "Choose where Munia processes your voice."
-        OnboardingStep.HOST -> "Choose where Munia runs" to "Use Koel Cloud or a computer running Munia Relay."
+        OnboardingStep.HOST -> "Choose where Munia runs" to "Use Koelony Cloud or a computer running Munia Relay."
         OnboardingStep.DIRECT -> "Pair directly" to "Use a QR code to connect without signing in."
         OnboardingStep.INPUT -> "How do you want to talk to Munia?" to if (state.bubbleAvailable)
             "Choose one or both. You can change this in Settings." else "Turn on Munia Keyboard to use voice in text fields."
@@ -170,15 +172,15 @@ internal class OnboardingView(
                 })
             }
             OnboardingStep.CLOUD -> if (state.alreadyConnected) {
-                addView(ui.brandCard(if (state.cloudHost != null) "Koel Cloud" else "Paired directly").apply {
-                    state.cloudHost?.takeUnless { it == "Koel Cloud" }?.let { addView(ui.label(it, 15f, colors.soft)) }
+                addView(ui.brandCard(if (state.cloudHost != null) "Koelony Cloud" else "Paired directly").apply {
+                    state.cloudHost?.takeUnless { state.cloudHosted }?.let { addView(ui.label(it, 15f, colors.soft)) }
                 })
             } else addView(ui.brandCard().apply {
-                addView(ui.displayLabel("Koel Cloud", 24f).apply { isAccessibilityHeading = true })
+                addView(ui.displayLabel("Koelony Cloud", 24f).apply { isAccessibilityHeading = true })
                 gap(6)
                 addView(ui.label("Recommended", 13f, colors.soft, strong = true))
                 gap(8)
-                addView(ui.label("Sign in, then choose Koel Cloud or your computer.", 15f, colors.soft))
+                addView(ui.label("Sign in, then choose Koelony Cloud or your computer.", 15f, colors.soft))
                 state.connectionMessage?.let { gap(10); addView(ui.label(it, 14f, colors.redText)) }
             })
             OnboardingStep.HOST -> addView(ui.brandCard().also { card ->
@@ -252,8 +254,8 @@ internal class OnboardingView(
                 summaryRow(this, "Microphone", state.microphoneGranted)
                 deviceRowDivider()
                 val connection = when {
-                    state.cloudHost == "Koel Cloud" -> "Koel Cloud"
-                    state.cloudHost != null -> "Koel Cloud: ${state.cloudHost}"
+                    state.cloudHosted -> "Koelony Cloud"
+                    state.cloudHost != null -> "Koelony Cloud: ${state.cloudHost}"
                     state.directlyPaired -> "Paired directly"
                     else -> "Not connected yet"
                 }

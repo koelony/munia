@@ -1,7 +1,7 @@
 # Munia for Android
 
 A native Kotlin app. In development builds with Cloud integration enabled, Munia Keyboard,
-Dictate and Translate can use a paired device over Relay or Koel Cloud.
+Dictate and Translate can use a paired device over Relay or Koelony Cloud.
 
 One recording lasts up to ten minutes. The keyboard and floating button show a countdown
 in the final minute. Audio is sent in chunks of up to 28 seconds, then joined for a single
@@ -188,7 +188,7 @@ The tests exercise the deployment settings without contacting either service.
 
 ## Choose where Munia runs
 
-With Cloud integration enabled, sign in and select **Koel Cloud** under **Settings → Devices**
+With Cloud integration enabled, sign in and select **Koelony Cloud** under **Settings → Devices**
 to send recordings and text there for speech recognition, Polish and Translate. No computer
 is needed. Signing in alone does not change the selection. Direct pairing still works without
 an account. After a hosted session ends, choose again before recording. A saved direct pairing
@@ -237,7 +237,7 @@ build. Run the new Android build alongside the event-driven desktop host.
 
 ## App and voice keyboard
 
-On first launch, grant microphone access, then connect over Koel Cloud in supported dev builds
+On first launch, grant microphone access, then connect over Koelony Cloud in supported dev builds
 or scan a Relay pairing code. Choose Munia Keyboard, the floating bubble on supported builds,
 or both. The app remembers your place when you open Android settings. If you skip the connection,
 Home offers a link to connect later. **Try voice input** and **Language settings** are available

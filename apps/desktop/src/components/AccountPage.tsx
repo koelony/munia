@@ -315,7 +315,7 @@ export function AccountPage() {
   )
   const title = (
     <h1 className="page-title">
-      {t('nav.account')} <span className="text-[0.8em] text-text-secondary">· Koel Cloud</span>
+      {t('nav.account')} <span className="text-[0.8em] text-text-secondary">· Koelony Cloud</span>
     </h1>
   )
 
@@ -412,7 +412,7 @@ export function AccountPage() {
                   }
                 }}
               >
-                Use a new Koel Cloud device key
+                Use a new Koelony Cloud device key
               </button>
             </Row>
           </Group>

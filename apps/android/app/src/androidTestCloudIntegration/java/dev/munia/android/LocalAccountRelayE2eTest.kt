@@ -155,7 +155,7 @@ class LocalAccountRelayE2eTest {
             val elapsed = milliseconds {
                 val reply = awaitResult { RelayClient.check(context, device, retry = false, onEvent = it) }
                 assertEquals(RelayEvent.Failed(RelayFailure.ACCOUNT_OFFLINE), reply)
-                assertEquals("Koel Cloud is offline", RelayFailure.ACCOUNT_OFFLINE.title())
+                assertEquals("Koelony Cloud is offline", RelayFailure.ACCOUNT_OFFLINE.title())
             }
             assertTrue("Account outage took ${elapsed}ms", elapsed < 5600)
             android.util.Log.i("MuniaCloudMatrix", "account outage in ${elapsed}ms")

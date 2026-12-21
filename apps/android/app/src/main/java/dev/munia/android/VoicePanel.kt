@@ -442,7 +442,7 @@ internal class VoicePanel(
                         is RelayEvent.Transcript -> {
                             if (event.text.isBlank()) {
                                 sending = false
-                                translationFailed(source, "Translation failed", if (device.isHosted) "Koel Cloud returned no text." else "The paired device returned no text.")
+                                translationFailed(source, "Translation failed", if (device.isHosted) "Koelony Cloud returned no text." else "The paired device returned no text.")
                             } else if (insert == null) {
                                 sending = false
                                 idle("Translated", event.text, transcript = true)
@@ -670,7 +670,7 @@ internal class VoicePanel(
 
     /** Why Dictate can't produce text right now, as a title and what to do, or null when it can. */
     private fun setupProblem(device: RelayDevice?): Pair<String, String>? {
-        if (device == null) return "Choose where Munia runs" to "Open Settings to choose Koel Cloud or a paired device."
+        if (device == null) return "Choose where Munia runs" to "Open Settings to choose Koelony Cloud or a paired device."
         if (!device.isHosted && !RelayNative.available)
             return RelayFailure.UNAVAILABLE.title() to RelayFailure.UNAVAILABLE.advice(context, device)
         return null

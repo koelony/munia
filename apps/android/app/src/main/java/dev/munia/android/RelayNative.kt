@@ -55,7 +55,7 @@ internal class RelayException(message: String, val quotaResetAt: java.time.Insta
     val kind: String get() = message.orEmpty().substringBefore(':')
 }
 
-internal class AccountRateLimited : IllegalStateException("Koel Cloud is busy. Try again shortly.")
+internal class AccountRateLimited : IllegalStateException("Koelony Cloud is busy. Try again shortly.")
 
 /** User-facing Relay outcomes. The text never includes audio, transcripts or keys. */
 internal enum class RelayFailure(val kind: String) {
@@ -86,21 +86,21 @@ internal enum class RelayFailure(val kind: String) {
         HOST_OFFLINE -> "Selected host is offline"
         ACCOUNT_ACCESS -> "Could not connect to the selected host"
         ACCOUNT_SESSION -> "Sign in again"
-        ACCOUNT_OFFLINE -> "Koel Cloud is offline"
-        ACCOUNT_BUSY -> "Koel Cloud is busy"
-        HOSTED_INVALID -> "Koel Cloud couldn’t read this request"
-        HOSTED_SIGN_IN -> "Sign in again to use Koel Cloud"
-        HOSTED_PLAN -> "Koel Cloud isn’t available on this plan"
+        ACCOUNT_OFFLINE -> "Koelony Cloud is offline"
+        ACCOUNT_BUSY -> "Koelony Cloud is busy"
+        HOSTED_INVALID -> "Koelony Cloud couldn’t read this request"
+        HOSTED_SIGN_IN -> "Sign in again to use Koelony Cloud"
+        HOSTED_PLAN -> "Koelony Cloud isn’t available on this plan"
         HOSTED_QUOTA -> "Weekly Cloud words used up"
-        HOSTED_KIND -> "This feature is unavailable on Koel Cloud"
-        HOSTED_TOO_LARGE -> "Request too large for Koel Cloud"
-        HOSTED_FAILED -> "Koel Cloud couldn’t process this request"
-        HOSTED_LIMIT -> "Too many Koel Cloud requests"
-        HOSTED_BUSY -> "Koel Cloud is busy"
-        HOSTED_UNAVAILABLE -> "Koel Cloud is unavailable"
-        HOSTED_TIMEOUT -> "Koel Cloud didn’t answer in time"
-        HOSTED_NETWORK -> "Can’t connect to Koel Cloud"
-        HOSTED_REPLY -> "Unreadable reply from Koel Cloud"
+        HOSTED_KIND -> "This feature is unavailable on Koelony Cloud"
+        HOSTED_TOO_LARGE -> "Request too large for Koelony Cloud"
+        HOSTED_FAILED -> "Koelony Cloud couldn’t process this request"
+        HOSTED_LIMIT -> "Too many Koelony Cloud requests"
+        HOSTED_BUSY -> "Koelony Cloud is busy"
+        HOSTED_UNAVAILABLE -> "Koelony Cloud is unavailable"
+        HOSTED_TIMEOUT -> "Koelony Cloud didn’t answer in time"
+        HOSTED_NETWORK -> "Can’t connect to Koelony Cloud"
+        HOSTED_REPLY -> "Unreadable reply from Koelony Cloud"
     }
 
     fun advice(context: android.content.Context, device: RelayDevice): String {
@@ -131,7 +131,7 @@ internal enum class RelayFailure(val kind: String) {
         HOST_OFFLINE -> "Choose an available host in Settings or turn the selected host on."
         ACCOUNT_ACCESS -> "Choose an available host in Settings."
         ACCOUNT_SESSION -> "Open Account to check this device’s registration."
-        ACCOUNT_OFFLINE -> "The connection will return when Koel Cloud is available."
+        ACCOUNT_OFFLINE -> "The connection will return when Koelony Cloud is available."
         ACCOUNT_BUSY -> "Try again shortly."
         HOSTED_SIGN_IN -> "Open Account to sign in."
         HOSTED_PLAN -> "Choose another host in Settings."

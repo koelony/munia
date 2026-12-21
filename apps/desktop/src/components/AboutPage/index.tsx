@@ -46,7 +46,7 @@ export function AboutPage({
                 )
               }
             >
-              Preview Koel Cloud onboarding
+              Preview Koelony Cloud onboarding
             </button>
           </div>
         )}

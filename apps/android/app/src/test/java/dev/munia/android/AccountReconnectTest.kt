@@ -71,7 +71,7 @@ class AccountReconnectTest {
                 throw AccountRateLimited()
             })
         }
-        assertEquals("Koel Cloud is busy. Try again shortly.", error.message)
+        assertEquals("Koelony Cloud is busy. Try again shortly.", error.message)
         assertEquals(1, reads)
         assertEquals(1, attempts)
     }

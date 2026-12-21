@@ -17,7 +17,7 @@ import okio.BufferedSink
 import org.json.JSONObject
 
 internal const val HOSTED_HOST_ID = "koel-cloud"
-internal val hostedHost = RelayDevice("hosted:", HOSTED_HOST_ID, "Koel Cloud")
+internal val hostedHost = RelayDevice("hosted:", HOSTED_HOST_ID, "Koelony Cloud")
 internal val RelayDevice.isHosted: Boolean
     get() = locator == hostedHost.locator && hostEndpointId == HOSTED_HOST_ID
 

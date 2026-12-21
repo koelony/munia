@@ -394,7 +394,7 @@ pub fn validate_relay_url(raw: &str) -> Result<RelayUrl> {
     ensure!(
         parsed.origin().ascii_serialization() == DEFAULT_RELAY_URL
             || (cfg!(test) && parsed.host_str() == Some("127.0.0.1")),
-        "Unexpected Koel Cloud relay origin"
+        "Unexpected Koelony Cloud relay origin"
     );
     trimmed.parse().context("Invalid relay URL")
 }
@@ -579,7 +579,7 @@ pub(crate) fn parse_api_origin(api: &str) -> Result<String> {
     ensure!(
         origin == GOOGLE_API_ORIGIN
             || (cfg!(test) && matches!(url.host_str(), Some("localhost" | "127.0.0.1"))),
-        "Unexpected Koel Cloud API origin"
+        "Unexpected Koelony Cloud API origin"
     );
     Ok(origin)
 }
@@ -1900,7 +1900,7 @@ pub(crate) async fn select_cloud_host(
     take.ensure_current()?;
     let now = chrono::Utc::now().timestamp_millis().max(1) as u64;
     cfg.upsert_relay_speech_preset(
-        "Koel Cloud",
+        crate::storage::CLOUD_SERVICE_NAME,
         crate::storage::CLOUD_SPEECH_HOST,
         crate::storage::CLOUD_SPEECH_HOST,
         Some(now),
@@ -2502,14 +2502,19 @@ mod tests {
 
     #[test]
     fn cloud_choice_preserves_other_hosts_and_leaves_no_route_across_accounts() {
-        use crate::storage::{AppConfig, CLOUD_SPEECH_HOST};
+        use crate::storage::{AppConfig, CLOUD_SERVICE_NAME, CLOUD_SPEECH_HOST};
         let mut cfg = AppConfig::new_install_default();
         let local = cfg.active_speech_preset_id.clone();
         assert!(!cfg.active_speech_preset().is_cloud_host());
         cfg.upsert_relay_speech_preset("Direct", "lan", &"a".repeat(64), Some(1));
         cfg.upsert_relay_speech_preset("Paired", DEFAULT_RELAY_URL, &"b".repeat(64), Some(1));
         let previous = cfg.speech_presets.clone();
-        cfg.upsert_relay_speech_preset("Koel Cloud", CLOUD_SPEECH_HOST, CLOUD_SPEECH_HOST, Some(2));
+        cfg.upsert_relay_speech_preset(
+            CLOUD_SERVICE_NAME,
+            CLOUD_SPEECH_HOST,
+            CLOUD_SPEECH_HOST,
+            Some(2),
+        );
         cfg.normalize_values();
         assert!(cfg.active_speech_preset().is_cloud_host());
         assert!(cfg.speech_ready());

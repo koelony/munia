@@ -192,7 +192,7 @@ export function Onboarding({
     },
     { title: t('onboarding.steps.microphone'), subtitle: t('onboarding.steps.microphoneSub') },
     { title: t('onboarding.steps.languages'), subtitle: t('onboarding.steps.languagesSub') },
-    { title: 'Koel Cloud', subtitle: undefined },
+    { title: 'Koelony Cloud', subtitle: undefined },
     {
       title: t('onboarding.steps.speechRecognition'),
       subtitle: t('onboarding.steps.speechRecognitionSub'),

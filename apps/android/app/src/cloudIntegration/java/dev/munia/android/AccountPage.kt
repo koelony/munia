@@ -146,10 +146,10 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                     notice =
                         when {
                             offline && prefs.contains("devices-refreshed") ->
-                                "Koel Cloud is offline. Devices last refreshed " +
+                                "Koelony Cloud is offline. Devices last refreshed " +
                                     relative(prefs.getLong("devices-refreshed", 0)) +
                                     "."
-                            offline -> "Koel Cloud is unavailable. Try again."
+                            offline -> "Koelony Cloud is unavailable. Try again."
                             error?.message?.startsWith("Your session ended.") == true -> ""
                             else -> error?.message.orEmpty()
                         }
@@ -174,7 +174,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         body.brandPageHeading(
             "Account",
             if (signedIn) "Signed in as " + accountLabel(prefs, includeEmail = true) else null,
-            titleSuffix = "Koel Cloud",
+            titleSuffix = "Koelony Cloud",
         )
         val message =
             notice.ifEmpty {
@@ -198,7 +198,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                 addView(brandCard(art = CardArt.SPRIG).apply {
                     gravity = Gravity.CENTER_HORIZONTAL
                     addView(label(
-                        "Use Koel Cloud or connect your devices",
+                        "Use Koelony Cloud or connect your devices",
                         16f,
                         brand.soft,
                     ).apply {
@@ -312,7 +312,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
     }
 
     private fun googleProof(deletionSession: String? = null): JSONObject {
-        check(service.api.startsWith("https://")) { "Google sign-in requires the Koel Cloud API." }
+        check(service.api.startsWith("https://")) { "Google sign-in requires the Koelony Cloud API." }
         val nonce = service.rpc(
             "AuthService/BeginGoogleSignIn",
             JSONObject().put("forDeletion", deletionSession != null),
@@ -630,9 +630,9 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             })
         }
         if (registrationConflict) {
-            action("Use a new Koel Cloud device key") {
+            action("Use a new Koelony Cloud device key") {
                 AlertDialog.Builder(host)
-                    .setMessage("Create a new Koel Cloud key? Local pairings are kept.")
+                    .setMessage("Create a new Koelony Cloud key? Local pairings are kept.")
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Create") { _, _ ->
                         PhoneIdentity.replaceAccountKey(this)
@@ -1016,8 +1016,8 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                             connectingEndpoint = null
                             when {
                                 prefs.getBoolean("expired", false) -> problem = "Sign in again"
-                                result.exceptionOrNull() is java.io.IOException -> problem = "Koel Cloud is offline"
-                                result.exceptionOrNull() is AccountRateLimited -> problem = "Koel Cloud is busy"
+                                result.exceptionOrNull() is java.io.IOException -> problem = "Koelony Cloud is offline"
+                                result.exceptionOrNull() is AccountRateLimited -> problem = "Koelony Cloud is busy"
                                 else -> failedEndpoint = endpoint
                             }
                             showRows(latestRows)
@@ -1113,8 +1113,8 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                         directoryAvailable = false
                         problem = when {
                             prefs.getBoolean("expired", false) -> "Sign in again"
-                            it is AccountRateLimited -> "Koel Cloud is busy"
-                            else -> "Koel Cloud is offline"
+                            it is AccountRateLimited -> "Koelony Cloud is busy"
+                            else -> "Koelony Cloud is offline"
                         }
                         showRows(emptyList())
                     }

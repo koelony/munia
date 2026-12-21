@@ -1,23 +1,23 @@
 {
   "hosted": {
-    "name": "Koel Cloud",
-    "detail": "Koel Cloud を選ぶと、Munia は音声認識、文章の推敲、翻訳のために録音とテキストを Koel Cloud に送信します。",
+    "name": "Koelony Cloud",
+    "detail": "Koelony Cloud を選ぶと、Munia は音声認識、文章の推敲、翻訳のために録音とテキストを Koelony Cloud に送信します。",
     "chooseAgain": "Munia の実行場所を選んでください。",
-    "searchOff": "Koel Cloud の選択中は、質問機能とウェブ検索を利用できません。",
+    "searchOff": "Koelony Cloud の選択中は、質問機能とウェブ検索を利用できません。",
     "retryAfter": "{{count}} 秒待ってから再試行してください。",
     "quotaReset": "今週のクラウド単語数を使い切りました。香港時間の{{day}}にリセットされます。",
     "errors": {
       "quota_exhausted": "今週のクラウド単語数を使い切りました。",
-      "invalid_request": "Koel Cloud がリクエストを読み取れませんでした。",
-      "unauthenticated": "Koel Cloud に再度サインインするか、Munia の実行場所を選んでください。",
+      "invalid_request": "Koelony Cloud がリクエストを読み取れませんでした。",
+      "unauthenticated": "Koelony Cloud に再度サインインするか、Munia の実行場所を選んでください。",
       "plan_required": "アカウントでプランを確認するか、Munia の実行場所を選んでください。",
-      "kind_not_available": "この機能は Koel Cloud では利用できません。",
-      "too_large": "リクエストが Koel Cloud の上限を超えています。録音を短くするか、テキストを減らしてください。",
-      "handler_failed": "Koel Cloud がリクエストを処理できませんでした。",
-      "rate_limited": "Koel Cloud へのリクエストが多すぎます。",
-      "busy": "Koel Cloud は混み合っています。",
-      "unavailable": "Koel Cloud は一時的に利用できません。",
-      "network": "Koel Cloud に接続できませんでした。ネットワーク接続を確認してください。"
+      "kind_not_available": "この機能は Koelony Cloud では利用できません。",
+      "too_large": "リクエストが Koelony Cloud の上限を超えています。録音を短くするか、テキストを減らしてください。",
+      "handler_failed": "Koelony Cloud がリクエストを処理できませんでした。",
+      "rate_limited": "Koelony Cloud へのリクエストが多すぎます。",
+      "busy": "Koelony Cloud は混み合っています。",
+      "unavailable": "Koelony Cloud は一時的に利用できません。",
+      "network": "Koelony Cloud に接続できませんでした。ネットワーク接続を確認してください。"
     }
   },
   "dictSync": {
@@ -94,12 +94,12 @@
     "notSetUpOn": "{{device}} で未設定",
     "checkingModels": "モデルを確認中…",
     "notDetected": "検出されませんでした",
-    "cloudSignInAgain": "Koel Cloud · 再ログイン",
+    "cloudSignInAgain": "Koelony Cloud · 再ログイン",
     "useSearch": "別のデバイスの検索を使う",
     "linkGoogle": "Google アカウントをリンク",
     "hostToggle": "このデバイスをホストにする",
     "hosted": "このホストを使っているデバイス",
-    "cloud": "Koel Cloud",
+    "cloud": "Koelony Cloud",
     "direct": "直接ペアリング済み",
     "noPairedDevices": "接続中のデバイスはありません。",
     "serving": "提供中の機能",
@@ -143,10 +143,10 @@
     "createTestMode": "テストアカウントを作成する",
     "signedInAs": "{{account}} でログイン中",
     "deviceKey": "デバイスキー",
-    "localPairings": "新しい Koel Cloud キーを作成しても、ローカルのペアリングは保持されます。",
-    "keyConfirm": "新しい Koel Cloud デバイスキーを作成しますか？",
+    "localPairings": "新しい Koelony Cloud キーを作成しても、ローカルのペアリングは保持されます。",
+    "keyConfirm": "新しい Koelony Cloud デバイスキーを作成しますか？",
     "creatingKey": "デバイスキーを作成中…",
-    "newKey": "新しい Koel Cloud デバイスキーを使う",
+    "newKey": "新しい Koelony Cloud デバイスキーを使う",
     "thisDevice": "このデバイス",
     "rename": "名前を変更",
     "verifyDevice": "このデバイスを確認",
@@ -173,7 +173,7 @@
     "signingOut": "ログアウト中…",
     "signOut": "ログアウト",
     "connected": "接続済み",
-    "cloudSignIn": "Koel Cloud · ログイン"
+    "cloudSignIn": "Koelony Cloud · ログイン"
   },
   "relayClient": {
     "checking": "接続を確認中…",
