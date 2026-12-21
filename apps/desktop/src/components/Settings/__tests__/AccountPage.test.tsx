@@ -94,7 +94,7 @@ it('keeps this device and inactive devices out of the active peer list', async (
 
 it('shows only Google sign-in by default', () => {
   render(<AccountPage />)
-  expect(screen.getByRole('heading', { name: 'Account · Koel Cloud' })).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'Account · Koelony Cloud' })).toBeVisible()
   expect(screen.getByText('Connect your devices from anywhere')).toBeVisible()
   expect(screen.getAllByRole('button')).toEqual([
     screen.getByRole('button', { name: 'Sign in with Google' }),

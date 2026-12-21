@@ -416,7 +416,7 @@ internal fun healthNotice(
         health.failure != null -> HealthNotice("Can't reach ${device.title}",
             when (health.failure) {
                 RelayFailure.ACCOUNT_SESSION -> "Sign in again in Account."
-                RelayFailure.ACCOUNT_OFFLINE -> "Try again when Koel Cloud is back."
+                RelayFailure.ACCOUNT_OFFLINE -> "Try again when Koelony Cloud is back."
                 RelayFailure.NOT_APPROVED -> "Allow this device on the host, then try again."
                 else -> "Make sure that device is on and hosting in Munia."
             }, error = false, retry = true)

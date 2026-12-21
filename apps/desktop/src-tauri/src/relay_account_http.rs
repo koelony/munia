@@ -23,7 +23,7 @@ impl std::error::Error for SessionExpired {}
 pub(crate) struct RateLimited;
 impl std::fmt::Display for RateLimited {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Koel Cloud is busy. Try again shortly.")
+        f.write_str("Koelony Cloud is busy. Try again shortly.")
     }
 }
 impl std::error::Error for RateLimited {}

@@ -1,23 +1,23 @@
 {
   "hosted": {
-    "name": "Koel Cloud",
-    "detail": "If you choose Koel Cloud, Munia sends recordings and text to Koel Cloud for speech recognition, polishing and translation.",
+    "name": "Koelony Cloud",
+    "detail": "If you choose Koelony Cloud, Munia sends recordings and text to Koelony Cloud for speech recognition, polishing and translation.",
     "chooseAgain": "Choose where Munia runs.",
-    "searchOff": "Ask Anything and web search are unavailable while Koel Cloud is selected.",
+    "searchOff": "Ask Anything and web search are unavailable while Koelony Cloud is selected.",
     "retryAfter": "Wait {{count}}s before trying again.",
     "quotaReset": "Weekly Cloud words used up. Resets {{day}} (Hong Kong time).",
     "errors": {
       "quota_exhausted": "Weekly Cloud words used up.",
-      "invalid_request": "Koel Cloud could not read this request.",
-      "unauthenticated": "Sign in to Koel Cloud again or choose where Munia runs.",
+      "invalid_request": "Koelony Cloud could not read this request.",
+      "unauthenticated": "Sign in to Koelony Cloud again or choose where Munia runs.",
       "plan_required": "Check your plan in Account or choose where Munia runs.",
-      "kind_not_available": "Koel Cloud does not offer this feature.",
-      "too_large": "This request is too large for Koel Cloud. Try a shorter recording or less text.",
-      "handler_failed": "Koel Cloud could not process the request.",
-      "rate_limited": "Koel Cloud has received too many requests.",
-      "busy": "Koel Cloud is busy.",
-      "unavailable": "Koel Cloud is temporarily unavailable.",
-      "network": "Could not connect to Koel Cloud. Check your connection."
+      "kind_not_available": "Koelony Cloud does not offer this feature.",
+      "too_large": "This request is too large for Koelony Cloud. Try a shorter recording or less text.",
+      "handler_failed": "Koelony Cloud could not process the request.",
+      "rate_limited": "Koelony Cloud has received too many requests.",
+      "busy": "Koelony Cloud is busy.",
+      "unavailable": "Koelony Cloud is temporarily unavailable.",
+      "network": "Could not connect to Koelony Cloud. Check your connection."
     }
   },
   "dictSync": {
@@ -94,12 +94,12 @@
     "notSetUpOn": "Not set up on {{device}}",
     "checkingModels": "Checking models…",
     "notDetected": "Not detected",
-    "cloudSignInAgain": "Koel Cloud · Sign in again",
+    "cloudSignInAgain": "Koelony Cloud · Sign in again",
     "useSearch": "Use search on another device",
     "linkGoogle": "Link Google account",
     "hostToggle": "Use this device as host",
     "hosted": "Devices using this host",
-    "cloud": "Koel Cloud",
+    "cloud": "Koelony Cloud",
     "direct": "Paired directly",
     "noPairedDevices": "No devices connected yet.",
     "serving": "Serving",
@@ -143,10 +143,10 @@
     "createTestMode": "Create a test account",
     "signedInAs": "Signed in as {{account}}",
     "deviceKey": "Device key",
-    "localPairings": "Local pairings stay available when you create a new Koel Cloud key.",
-    "keyConfirm": "Create a new Koel Cloud device key?",
+    "localPairings": "Local pairings stay available when you create a new Koelony Cloud key.",
+    "keyConfirm": "Create a new Koelony Cloud device key?",
     "creatingKey": "Creating device key…",
-    "newKey": "Use a new Koel Cloud device key",
+    "newKey": "Use a new Koelony Cloud device key",
     "thisDevice": "This device",
     "rename": "Rename",
     "verifyDevice": "Verify this device",
@@ -173,7 +173,7 @@
     "signingOut": "Signing out…",
     "signOut": "Sign out",
     "connected": "Connected",
-    "cloudSignIn": "Koel Cloud · Sign in"
+    "cloudSignIn": "Koelony Cloud · Sign in"
   },
   "relayClient": {
     "checking": "Checking connection…",

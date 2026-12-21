@@ -11,7 +11,7 @@
     <string name="pairing_expires">Request expires in %1$s</string>
     <string name="pairing_answer">Waiting for the other device to answer…</string>
     <string name="relay_finishing">Transcribing the last part on the paired device…</string>
-    <string name="hosted_finishing">Transcribing the last part with Koel Cloud…</string>
+    <string name="hosted_finishing">Transcribing the last part with Koelony Cloud…</string>
     <string name="relay_polishing">Polishing…</string>
     <string name="relay_polishing_section">Polishing the previous section…</string>
     <string name="relay_use_raw_text">Use raw text</string>
@@ -33,8 +33,8 @@
         <item quantity="other">Transcribing %1$d parts on the paired device…</item>
     </plurals>
     <plurals name="hosted_parts_pending">
-        <item quantity="one">Transcribing %1$d part with Koel Cloud…</item>
-        <item quantity="other">Transcribing %1$d parts with Koel Cloud…</item>
+        <item quantity="one">Transcribing %1$d part with Koelony Cloud…</item>
+        <item quantity="other">Transcribing %1$d parts with Koelony Cloud…</item>
     </plurals>
     <plurals name="relay_parts_done">
         <item quantity="one">%1$d part transcribed</item>

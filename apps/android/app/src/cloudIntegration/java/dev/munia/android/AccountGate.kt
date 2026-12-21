@@ -80,7 +80,7 @@ internal fun readAccountGate(
             }
             if (launchSecond && elapsed() < budgetMs) start(fresh = true)
         }
-        throw RelayException("account-offline: could not reach Koel Cloud")
+        throw RelayException("account-offline: could not reach Koelony Cloud")
     } finally {
         calls.forEach(Call::cancel)
     }

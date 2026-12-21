@@ -173,7 +173,7 @@ mod tests {
     #[tokio::test]
     async fn transcript_wait_stays_pending_until_capture_finishes() {
         let mut provider = RelaySttProvider::new(RelaySpeechConfig {
-            provider_name: "Koel Cloud".into(),
+            provider_name: crate::storage::CLOUD_SERVICE_NAME.into(),
             target: RelaySpeechTarget::Hosted,
         });
         let result = tokio::time::timeout(

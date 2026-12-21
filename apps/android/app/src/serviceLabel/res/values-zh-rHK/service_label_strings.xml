@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="service_label_staging">測試環境服務</string>
-    <string name="service_label_staging_detail">呢個測試版本用緊 Koel Cloud 測試環境。呢度嘅帳戶同詞典唔會帶去正式版。</string>
+    <string name="service_label_staging_detail">呢個測試版本用緊 Koelony Cloud 測試環境。呢度嘅帳戶同詞典唔會帶去正式版。</string>
     <string name="service_label_dev">開發環境服務</string>
-    <string name="service_label_dev_detail">呢個開發版本用緊 Koel Cloud 開發環境。</string>
+    <string name="service_label_dev_detail">呢個開發版本用緊 Koelony Cloud 開發環境。</string>
 </resources>

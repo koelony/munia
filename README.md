@@ -123,9 +123,9 @@ Munia is inspired by [Typeless](https://www.typeless.com/), a polished commercia
 |  | Typeless | Munia |
 |---|---|---|
 | Source | Closed | Open source (MIT) |
-| Price | Free tier and paid plans | Free. Koel Cloud is optional, with free and paid plans |
-| Account | Sign-in required | Optional, only for Koel Cloud |
-| Where speech and AI run | The Typeless cloud | Your computer, your own server, Koel Cloud, or another cloud service you pick |
+| Price | Free tier and paid plans | Free. Koelony Cloud is optional, with free and paid plans |
+| Account | Sign-in required | Optional, only for Koelony Cloud |
+| Where speech and AI run | The Typeless cloud | Your computer, your own server, Koelony Cloud, or another cloud service you pick |
 | Languages | Built in | Presets from a public library, plus a router |
 | Translate targets | Up to 3, switch from the pill | Up to 3, switch with a key or the pill while recording |
 
@@ -186,11 +186,11 @@ See [media generation](docs/media/README.md) for recording and Copy capsule stil
 
 ## Privacy
 
-- An account is optional, and only for Koel Cloud. The app has no analytics or telemetry.
+- An account is optional, and only for Koelony Cloud. The app has no analytics or telemetry.
 - No history of what you say. Insights keep only timings and a keystroke count (never which keys).
   You can turn typing measurement off, and **Settings → System → Clear insights data** deletes them.
 - Logs (`~/Library/Logs/Munia/munia.log`) hold timings and errors, never your text.
-- Audio goes only where you point it: the built-in models, your own server, a service you chose, or Koel Cloud
+- Audio goes only where you point it: the built-in models, your own server, a service you chose, or Koelony Cloud
   once you sign in and select it.
 
 ## Related projects

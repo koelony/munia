@@ -590,6 +590,7 @@ class MainActivity : Activity() {
             keyboardEnabled = muniaEnabled(),
             tailscale = onboarding.step == OnboardingStep.DIRECT && TailnetState.detect(this) == TailnetState.ACTIVE,
             cloudHost = cloud?.title?.takeIf { hostReady },
+            cloudHosted = hostReady && cloud?.isHosted == true,
             directlyPaired = cloud == null && setup.relay != null,
             hostReady = hostReady,
             signingIn = onboardingSigningIn,
@@ -1254,9 +1255,9 @@ class MainActivity : Activity() {
         val expired = accountPrefs.getBoolean("expired", false)
         if (!signedIn || expired) {
             val hero = card(null, CardArt.BRANCH)
-            hero.addView(displayLabel("Koel Cloud", 24f).apply { isAccessibilityHeading = true })
+            hero.addView(displayLabel("Koelony Cloud", 24f).apply { isAccessibilityHeading = true })
             hero.gap(5)
-            hero.addView(label("Sign in to use Koel Cloud or connect your devices.", 15f, brand.soft))
+            hero.addView(label("Sign in to use Koelony Cloud or connect your devices.", 15f, brand.soft))
             if (expired) {
                 hero.gap(8)
                 hero.addView(label("Session expired", 13f, brand.warning, strong = true))
@@ -1485,7 +1486,7 @@ class MainActivity : Activity() {
         product.addView(label("Android preview", 14f, brand.slate, strong = true))
         product.gap(7)
         if (BuildConfig.CLOUD_INTEGRATION) {
-            product.addView(label("Dictate and Translate use Koel Cloud or a paired device you choose in Settings.", 14f, brand.soft))
+            product.addView(label("Dictate and Translate use Koelony Cloud or a paired device you choose in Settings.", 14f, brand.soft))
         }
         serviceNotice(this)?.let { notice ->
             product.gap(10)
@@ -1708,7 +1709,7 @@ class MainActivity : Activity() {
     }
 
     private fun pairingNetworkHint(): TextView {
-        val services = if (BuildConfig.CLOUD_INTEGRATION) "Koel Cloud or Tailscale" else "Tailscale"
+        val services = if (BuildConfig.CLOUD_INTEGRATION) "Koelony Cloud or Tailscale" else "Tailscale"
         val copy = "Without $services, both devices need to be on the same network or Wi-Fi."
         val links = SpannableString(copy)
         fun link(title: String, open: () -> Unit) {
@@ -1717,7 +1718,7 @@ class MainActivity : Activity() {
                 override fun onClick(widget: View) = open()
             }, start, start + title.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        if (BuildConfig.CLOUD_INTEGRATION) link("Koel Cloud") { display(Screen.ACCOUNT) }
+        if (BuildConfig.CLOUD_INTEGRATION) link("Koelony Cloud") { display(Screen.ACCOUNT) }
         link("Tailscale", ::openTailscaleGuide)
         return label("", 14f, brand.soft).apply {
             text = links

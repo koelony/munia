@@ -5,8 +5,8 @@ Account tab in the bottom bar. Desktop Relay and Android Settings → Devices li
 
 ## Account
 
-The development build shows **Account · Koel Cloud**. The signed-out view offers **Sign in with
-Google**, which creates a Koel Cloud account on first use. On desktop, signed-in labels use the
+The development build shows **Account · Koelony Cloud**. The signed-out view offers **Sign in with
+Google**, which creates a Koelony Cloud account on first use. On desktop, signed-in labels use the
 verified Google display name and email when available. Older Google accounts receive those
 details the next time they sign in.
 
@@ -19,7 +19,7 @@ devices.
 
 ## Onboarding and Relay
 
-Koel Cloud appears between Languages and Speech in Desktop development onboarding. **Skip for
+Koelony Cloud appears between Languages and Speech in Desktop development onboarding. **Skip for
 now** continues local setup. Signed-in users can choose an online host that reports it is ready
 for speech, or choose **Continue model setup**. Pairing and a successful connection check are
 required before Munia selects the host and skips speech model setup. AI setup still follows.
@@ -43,7 +43,7 @@ For build flags, local tests, service status and deployment, see the
 
 ## Android
 
-Account is available from the main navigation. Desktop uses a sidebar entry. The Android debug build puts **Account** between **Home** and **Settings** in the bottom navigation. The **Koel Cloud** entry in **Settings → Devices** opens the **Account · Koel Cloud** page. You can also pair devices directly without an account.
+Account is available from the main navigation. Desktop uses a sidebar entry. The Android debug build puts **Account** between **Home** and **Settings** in the bottom navigation. The **Koelony Cloud** entry in **Settings → Devices** opens the **Account · Koelony Cloud** page. You can also pair devices directly without an account.
 
 ### Account
 
@@ -57,11 +57,11 @@ Recent heartbeats supply online status and path. When offline, show the last suc
 
 ### Relay
 
-On Android, the signed-out **Koel Cloud** card offers **Sign in** and opens Account.
+On Android, the signed-out **Koelony Cloud** card offers **Sign in** and opens Account.
 When signed in, it becomes a **Connected** row with the account name. After the session
 expires, **Sign in again** leads back to Account and its tab shows an attention dot.
 In **Settings → Devices**, use **Scan QR code** or expand **Pair manually** to paste
-the full pairing code. The network hint links to Koel Cloud and the Tailscale guide.
+the full pairing code. The network hint links to Koelony Cloud and the Tailscale guide.
 
 On desktop, the Relay page links to Account and shows a count for pending pairing
 requests. Approval is a host action. Android shows pending, denied, expired or approved

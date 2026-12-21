@@ -1,23 +1,23 @@
 {
   "hosted": {
-    "name": "Koel Cloud",
-    "detail": "Si vous choisissez Koel Cloud, Munia envoie vos enregistrements et votre texte à ce service pour la reconnaissance vocale, la reformulation et la traduction.",
+    "name": "Koelony Cloud",
+    "detail": "Si vous choisissez Koelony Cloud, Munia envoie vos enregistrements et votre texte à ce service pour la reconnaissance vocale, la reformulation et la traduction.",
     "chooseAgain": "Choisissez où exécuter Munia.",
-    "searchOff": "La fonction de questions et la recherche web sont indisponibles lorsque Koel Cloud est sélectionné.",
+    "searchOff": "La fonction de questions et la recherche web sont indisponibles lorsque Koelony Cloud est sélectionné.",
     "retryAfter": "Attendez {{count}} s avant de réessayer.",
     "quotaReset": "Votre quota hebdomadaire de mots dans le cloud est épuisé. Réinitialisation le {{day}} (heure de Hong Kong).",
     "errors": {
       "quota_exhausted": "Votre quota hebdomadaire de mots dans le cloud est épuisé.",
-      "invalid_request": "Koel Cloud n’a pas pu lire cette requête.",
-      "unauthenticated": "Reconnectez-vous à Koel Cloud ou choisissez où exécuter Munia.",
+      "invalid_request": "Koelony Cloud n’a pas pu lire cette requête.",
+      "unauthenticated": "Reconnectez-vous à Koelony Cloud ou choisissez où exécuter Munia.",
       "plan_required": "Vérifiez votre offre dans Compte ou choisissez où exécuter Munia.",
-      "kind_not_available": "Cette fonctionnalité est indisponible avec Koel Cloud.",
-      "too_large": "La requête dépasse la limite de Koel Cloud. Raccourcissez l’enregistrement ou le texte.",
-      "handler_failed": "Koel Cloud n’a pas pu traiter la requête.",
-      "rate_limited": "Koel Cloud a reçu trop de requêtes.",
-      "busy": "Koel Cloud est occupé.",
-      "unavailable": "Koel Cloud est temporairement indisponible.",
-      "network": "Impossible de se connecter à Koel Cloud. Vérifiez votre connexion."
+      "kind_not_available": "Cette fonctionnalité est indisponible avec Koelony Cloud.",
+      "too_large": "La requête dépasse la limite de Koelony Cloud. Raccourcissez l’enregistrement ou le texte.",
+      "handler_failed": "Koelony Cloud n’a pas pu traiter la requête.",
+      "rate_limited": "Koelony Cloud a reçu trop de requêtes.",
+      "busy": "Koelony Cloud est occupé.",
+      "unavailable": "Koelony Cloud est temporairement indisponible.",
+      "network": "Impossible de se connecter à Koelony Cloud. Vérifiez votre connexion."
     }
   },
   "dictSync": {
@@ -94,12 +94,12 @@
     "notSetUpOn": "Non configuré sur {{device}}",
     "checkingModels": "Vérification des modèles…",
     "notDetected": "Non détecté",
-    "cloudSignInAgain": "Koel Cloud · Se reconnecter",
+    "cloudSignInAgain": "Koelony Cloud · Se reconnecter",
     "useSearch": "Utilisez la recherche d’un autre appareil",
     "linkGoogle": "Associer le compte Google",
     "hostToggle": "Utiliser cet appareil comme hôte",
     "hosted": "Appareils utilisant cet hôte",
-    "cloud": "Koel Cloud",
+    "cloud": "Koelony Cloud",
     "direct": "Jumelés directement",
     "noPairedDevices": "Aucun appareil connecté pour le moment.",
     "serving": "Services fournis",
@@ -143,10 +143,10 @@
     "createTestMode": "Créer un compte de test",
     "signedInAs": "Connecté en tant que {{account}}",
     "deviceKey": "Clé de l’appareil",
-    "localPairings": "Les jumelages locaux restent disponibles après la création d’une clé Koel Cloud.",
-    "keyConfirm": "Créer une nouvelle clé d’appareil Koel Cloud ?",
+    "localPairings": "Les jumelages locaux restent disponibles après la création d’une clé Koelony Cloud.",
+    "keyConfirm": "Créer une nouvelle clé d’appareil Koelony Cloud ?",
     "creatingKey": "Création de la clé d’appareil…",
-    "newKey": "Utiliser une nouvelle clé d’appareil Koel Cloud",
+    "newKey": "Utiliser une nouvelle clé d’appareil Koelony Cloud",
     "thisDevice": "Cet appareil",
     "rename": "Renommer",
     "verifyDevice": "Vérifier cet appareil",
@@ -173,7 +173,7 @@
     "signingOut": "Déconnexion…",
     "signOut": "Se déconnecter",
     "connected": "Connecté",
-    "cloudSignIn": "Koel Cloud · Se connecter"
+    "cloudSignIn": "Koelony Cloud · Se connecter"
   },
   "relayClient": {
     "checking": "Vérification de la connexion…",

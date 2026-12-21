@@ -1,23 +1,23 @@
 {
   "hosted": {
-    "name": "Koel Cloud",
-    "detail": "揀咗 Koel Cloud，Munia 就會將錄音同文字傳送畀 Koel Cloud 做語音識別、潤色同翻譯。",
+    "name": "Koelony Cloud",
+    "detail": "揀咗 Koelony Cloud，Munia 就會將錄音同文字傳送畀 Koelony Cloud 做語音識別、潤色同翻譯。",
     "chooseAgain": "揀返喺邊度運行 Munia。",
-    "searchOff": "選用 Koel Cloud 期間，問答同網頁搜尋暫停使用。",
+    "searchOff": "選用 Koelony Cloud 期間，問答同網頁搜尋暫停使用。",
     "retryAfter": "請等 {{count}} 秒再試。",
     "quotaReset": "今個星期嘅雲端字數用晒。香港時間 {{day}} 重設。",
     "errors": {
       "quota_exhausted": "今個星期嘅雲端字數用晒。",
-      "invalid_request": "Koel Cloud 未能讀取呢個請求。",
-      "unauthenticated": "請重新登入 Koel Cloud，或者揀返喺邊度運行 Munia。",
+      "invalid_request": "Koelony Cloud 未能讀取呢個請求。",
+      "unauthenticated": "請重新登入 Koelony Cloud，或者揀返喺邊度運行 Munia。",
       "plan_required": "請喺帳戶睇吓你嘅方案，或者揀返喺邊度運行 Munia。",
-      "kind_not_available": "Koel Cloud 未有提供呢項功能。",
-      "too_large": "呢個請求超出 Koel Cloud 嘅大小上限。請縮短錄音或減少文字。",
-      "handler_failed": "Koel Cloud 未能處理呢個請求。",
-      "rate_limited": "Koel Cloud 收到太多請求。",
-      "busy": "Koel Cloud 暫時繁忙。",
-      "unavailable": "Koel Cloud 暫時未能提供服務。",
-      "network": "連接唔到 Koel Cloud，請檢查網絡連線。"
+      "kind_not_available": "Koelony Cloud 未有提供呢項功能。",
+      "too_large": "呢個請求超出 Koelony Cloud 嘅大小上限。請縮短錄音或減少文字。",
+      "handler_failed": "Koelony Cloud 未能處理呢個請求。",
+      "rate_limited": "Koelony Cloud 收到太多請求。",
+      "busy": "Koelony Cloud 暫時繁忙。",
+      "unavailable": "Koelony Cloud 暫時未能提供服務。",
+      "network": "連接唔到 Koelony Cloud，請檢查網絡連線。"
     }
   },
   "dictSync": {
@@ -94,12 +94,12 @@
     "notSetUpOn": "{{device}} 未設定",
     "checkingModels": "正在檢查模型…",
     "notDetected": "未偵測到",
-    "cloudSignInAgain": "Koel Cloud · 重新登入",
+    "cloudSignInAgain": "Koelony Cloud · 重新登入",
     "useSearch": "用另一部裝置嘅搜尋",
     "linkGoogle": "連結 Google 帳戶",
     "hostToggle": "用呢部裝置做主機",
     "hosted": "使用呢部主機嘅裝置",
-    "cloud": "Koel Cloud",
+    "cloud": "Koelony Cloud",
     "direct": "直接配對",
     "noPairedDevices": "暫時未有裝置連接。",
     "serving": "提供緊嘅服務",
@@ -143,10 +143,10 @@
     "createTestMode": "開設測試帳戶",
     "signedInAs": "已用 {{account}} 登入",
     "deviceKey": "裝置金鑰",
-    "localPairings": "建立新 Koel Cloud 金鑰之後，本機配對仍然可用。",
-    "keyConfirm": "建立新 Koel Cloud 裝置金鑰？",
+    "localPairings": "建立新 Koelony Cloud 金鑰之後，本機配對仍然可用。",
+    "keyConfirm": "建立新 Koelony Cloud 裝置金鑰？",
     "creatingKey": "正在建立裝置金鑰…",
-    "newKey": "使用新 Koel Cloud 裝置金鑰",
+    "newKey": "使用新 Koelony Cloud 裝置金鑰",
     "thisDevice": "呢部裝置",
     "rename": "改名",
     "verifyDevice": "驗證呢部裝置",
@@ -173,7 +173,7 @@
     "signingOut": "正在登出…",
     "signOut": "登出",
     "connected": "已連接",
-    "cloudSignIn": "Koel Cloud · 登入"
+    "cloudSignIn": "Koelony Cloud · 登入"
   },
   "relayClient": {
     "checking": "正在檢查連線…",

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="service_label_staging">Staging service</string>
-    <string name="service_label_staging_detail">This test build uses Koel Cloud staging. Accounts and dictionaries here don’t carry over to the public release.</string>
+    <string name="service_label_staging_detail">This test build uses Koelony Cloud staging. Accounts and dictionaries here don’t carry over to the public release.</string>
     <string name="service_label_dev">Dev service</string>
-    <string name="service_label_dev_detail">This development build uses Koel Cloud dev.</string>
+    <string name="service_label_dev_detail">This development build uses Koelony Cloud dev.</string>
 </resources>

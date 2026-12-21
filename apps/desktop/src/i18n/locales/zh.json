@@ -1,23 +1,23 @@
 {
   "hosted": {
-    "name": "Koel Cloud",
-    "detail": "选择 Koel Cloud 后，Munia 会将录音和文字发送到 Koel Cloud 进行语音识别、润色和翻译。",
+    "name": "Koelony Cloud",
+    "detail": "选择 Koelony Cloud 后，Munia 会将录音和文字发送到 Koelony Cloud 进行语音识别、润色和翻译。",
     "chooseAgain": "选择 Munia 的运行位置。",
-    "searchOff": "选择 Koel Cloud 后，暂时无法使用随意问和网页搜索。",
+    "searchOff": "选择 Koelony Cloud 后，暂时无法使用随意问和网页搜索。",
     "retryAfter": "请等待 {{count}} 秒后重试。",
     "quotaReset": "本周的云端字数已用完。香港时间 {{day}} 重置。",
     "errors": {
       "quota_exhausted": "本周的云端字数已用完。",
-      "invalid_request": "Koel Cloud 无法读取此请求。",
-      "unauthenticated": "请重新登录 Koel Cloud，或选择 Munia 的运行位置。",
+      "invalid_request": "Koelony Cloud 无法读取此请求。",
+      "unauthenticated": "请重新登录 Koelony Cloud，或选择 Munia 的运行位置。",
       "plan_required": "请在账户中查看方案，或选择 Munia 的运行位置。",
-      "kind_not_available": "Koel Cloud 未提供此功能。",
-      "too_large": "此请求超出 Koel Cloud 的大小上限。请缩短录音或减少文字。",
-      "handler_failed": "Koel Cloud 无法处理此请求。",
-      "rate_limited": "Koel Cloud 收到的请求过多。",
-      "busy": "Koel Cloud 正忙。",
-      "unavailable": "Koel Cloud 暂时不可用。",
-      "network": "无法连接到 Koel Cloud。请检查网络连接。"
+      "kind_not_available": "Koelony Cloud 未提供此功能。",
+      "too_large": "此请求超出 Koelony Cloud 的大小上限。请缩短录音或减少文字。",
+      "handler_failed": "Koelony Cloud 无法处理此请求。",
+      "rate_limited": "Koelony Cloud 收到的请求过多。",
+      "busy": "Koelony Cloud 正忙。",
+      "unavailable": "Koelony Cloud 暂时不可用。",
+      "network": "无法连接到 Koelony Cloud。请检查网络连接。"
     }
   },
   "dictSync": {
@@ -94,12 +94,12 @@
     "notSetUpOn": "{{device}} 上未设置",
     "checkingModels": "正在检查模型…",
     "notDetected": "未检测到",
-    "cloudSignInAgain": "Koel Cloud · 重新登录",
+    "cloudSignInAgain": "Koelony Cloud · 重新登录",
     "useSearch": "使用另一台设备的搜索",
     "linkGoogle": "关联 Google 账号",
     "hostToggle": "将此设备用作主机",
     "hosted": "使用此主机的设备",
-    "cloud": "Koel Cloud",
+    "cloud": "Koelony Cloud",
     "direct": "直接配对",
     "noPairedDevices": "暂无已连接的设备。",
     "serving": "提供的服务",
@@ -143,10 +143,10 @@
     "createTestMode": "创建一个测试账号",
     "signedInAs": "已登录为 {{account}}",
     "deviceKey": "设备密钥",
-    "localPairings": "创建新的 Koel Cloud 密钥后，本地配对仍可使用。",
-    "keyConfirm": "创建新的 Koel Cloud 设备密钥？",
+    "localPairings": "创建新的 Koelony Cloud 密钥后，本地配对仍可使用。",
+    "keyConfirm": "创建新的 Koelony Cloud 设备密钥？",
     "creatingKey": "正在创建设备密钥…",
-    "newKey": "使用新的 Koel Cloud 设备密钥",
+    "newKey": "使用新的 Koelony Cloud 设备密钥",
     "thisDevice": "此设备",
     "rename": "重命名",
     "verifyDevice": "验证此设备",
@@ -173,7 +173,7 @@
     "signingOut": "正在退出登录…",
     "signOut": "退出登录",
     "connected": "已连接",
-    "cloudSignIn": "Koel Cloud · 登录"
+    "cloudSignIn": "Koelony Cloud · 登录"
   },
   "relayClient": {
     "checking": "正在检查连接…",
