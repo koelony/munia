@@ -94,4 +94,47 @@ class OnboardingFlowTest {
         assertTrue(flow.back())
         assertEquals(INPUT, flow.step)
     }
+
+    @Test fun notNowOnAccessibilityKeepsTheKeyboardAndCanChooseTheBubbleAgain() {
+        val flow = OnboardingFlow(true, true, listOf(MICROPHONE, DIRECT, INPUT))
+        flow.chooseInputs(bubble = true, keyboard = true)
+        flow.continueInputs(hasAccess = false)
+        assertEquals(ACCESS, flow.step)
+        flow.declineAccessibility()
+        assertEquals(KEYBOARD, flow.step)
+        assertFalse(flow.bubble)
+        assertTrue(flow.keyboard)
+        assertFalse(ACCESS in flow.path)
+        // A restart from saved progress stays past the disclosure.
+        val resumed = OnboardingFlow(true, true, flow.path, flow.bubble, flow.keyboard)
+        assertEquals(KEYBOARD, resumed.step)
+        resumed.advance()
+        resumed.advance()
+        assertEquals(DONE, resumed.step)
+        assertTrue(resumed.back())
+        assertTrue(resumed.back())
+        assertTrue(resumed.back())
+        assertEquals(INPUT, resumed.step)
+        resumed.chooseInputs(bubble = true)
+        resumed.continueInputs(hasAccess = false)
+        assertEquals(ACCESS, resumed.step)
+    }
+
+    @Test fun notNowWithOnlyTheBubbleFinishesOnboarding() {
+        val flow = OnboardingFlow(true, true, listOf(MICROPHONE, DIRECT, INPUT))
+        flow.chooseInputs(bubble = true)
+        flow.continueInputs(hasAccess = false)
+        flow.declineAccessibility()
+        assertEquals(DONE, flow.step)
+        assertFalse(flow.bubble)
+        assertTrue(flow.back())
+        assertEquals(INPUT, flow.step)
+    }
+
+    @Test fun notNowOnlyAppliesToTheAccessibilityStep() {
+        val flow = OnboardingFlow(true, true, listOf(MICROPHONE, DIRECT, INPUT), bubble = true)
+        flow.declineAccessibility()
+        assertEquals(INPUT, flow.step)
+        assertTrue(flow.bubble)
+    }
 }

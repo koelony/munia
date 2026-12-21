@@ -637,7 +637,7 @@ class MainActivity : Activity() {
                 showOnboardingStep()
             }
             OnboardingAction.ACCESS_HELP -> {
-                Toast.makeText(this, "In App info, open the menu and choose Allow restricted settings.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, R.string.floating_access_restricted_help, Toast.LENGTH_LONG).show()
                 openAppInfo()
             }
             OnboardingAction.SECONDARY -> {
@@ -645,6 +645,10 @@ class MainActivity : Activity() {
                     OnboardingStep.CLOUD, OnboardingStep.HOST -> onboarding.advance()
                     OnboardingStep.DIRECT -> onboarding.connectedOrSkipped()
                     OnboardingStep.INPUT -> onboarding.skipInputs()
+                    OnboardingStep.ACCESS -> {
+                        preferences.floatingBubbleEnabled = false
+                        onboarding.declineAccessibility()
+                    }
                     else -> onboarding.skipGuide()
                 }
                 showOnboardingStep()
@@ -917,8 +921,8 @@ class MainActivity : Activity() {
     private fun explainFloatingBubbleAccess() {
         AlertDialog.Builder(this)
             .setTitle(R.string.floating_settings_access_title)
-            .setMessage(R.string.floating_settings_access_explanation)
-            .setNegativeButton(android.R.string.cancel, null)
+            .setMessage(accessibilityDisclosure(this))
+            .setNegativeButton(R.string.floating_access_not_now, null)
             .setPositiveButton(R.string.floating_settings_open_accessibility) { _, _ ->
                 val opened = runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }.isSuccess
                 if (opened) {

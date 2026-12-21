@@ -120,8 +120,8 @@ internal class OnboardingView(
         OnboardingStep.DIRECT -> "Pair directly" to "Use a QR code to connect without signing in."
         OnboardingStep.INPUT -> "How do you want to talk to Munia?" to if (state.bubbleAvailable)
             "Choose one or both. You can change this in Settings." else "Turn on Munia Keyboard to use voice in text fields."
-        OnboardingStep.ACCESS -> "Allow Accessibility access" to
-            "Lets the bubble appear in any app and put your words into the field you’re typing in."
+        OnboardingStep.ACCESS -> ui.getString(R.string.floating_settings_access_title) to
+            ui.getString(R.string.floating_access_onboarding_detail)
         OnboardingStep.TALK -> "Talk with the bubble" to "Use the bubble to dictate or translate in a text field."
         OnboardingStep.GESTURES -> "Swipe for more actions" to "Start with the bubble at the edge of the screen."
         OnboardingStep.MOVE -> "Move the bubble" to "Keep it where it’s easy to reach."
@@ -145,7 +145,7 @@ internal class OnboardingView(
         }
         OnboardingStep.HOST -> "Continue"
         OnboardingStep.DIRECT -> if (state.directlyPaired) "Continue" else "Scan QR code"
-        OnboardingStep.ACCESS -> "Open Accessibility settings"
+        OnboardingStep.ACCESS -> ui.getString(R.string.floating_settings_open_accessibility)
         OnboardingStep.TALK, OnboardingStep.GESTURES, OnboardingStep.MOVE, OnboardingStep.TROUBLE -> "Next"
         OnboardingStep.KEYBOARD -> if (state.keyboardEnabled) "Start guide" else "Enable Munia"
         OnboardingStep.KEYBOARD_GUIDE -> "Next"
@@ -157,6 +157,7 @@ internal class OnboardingView(
         OnboardingStep.CLOUD -> if (state.cloudHost != null || !state.directlyPaired) "Pair directly instead" else null
         OnboardingStep.HOST -> "Pair directly instead"
         OnboardingStep.DIRECT -> if (state.directlyPaired) null else "Skip for now"
+        OnboardingStep.ACCESS -> ui.getString(R.string.floating_access_not_now)
         OnboardingStep.TALK, OnboardingStep.GESTURES, OnboardingStep.MOVE, OnboardingStep.TROUBLE,
         OnboardingStep.KEYBOARD, OnboardingStep.KEYBOARD_GUIDE -> "Skip guide"
         else -> null
@@ -231,15 +232,22 @@ internal class OnboardingView(
                 }
             })
             OnboardingStep.ACCESS -> addView(ui.brandCard().apply {
-                addView(ui.label(ui.getString(R.string.floating_settings_access_explanation), 15f, colors.soft))
-                gap(8)
-                addView(ui.label("Munia never reads password fields.", 15f, colors.soft))
-                listOf("Open Accessibility settings", "Tap Munia Floating Bubble", "Turn it on").forEachIndexed { i, text ->
+                accessibilityDisclosureParagraphs.forEachIndexed { i, paragraph ->
+                    if (i > 0) gap(8)
+                    val local = paragraph == R.string.floating_access_stays_local
+                    addView(if (local) ui.label(ui.getString(paragraph), 15f, strong = true)
+                        else ui.label(ui.getString(paragraph), 15f, colors.soft))
+                }
+                listOf(
+                    ui.getString(R.string.floating_settings_open_accessibility),
+                    ui.getString(R.string.floating_access_step_select, ui.getString(R.string.floating_service_label)),
+                    ui.getString(R.string.floating_access_step_turn_on),
+                ).forEachIndexed { i, text ->
                     gap(12)
                     addView(ui.label("${i + 1}. $text", 15f, strong = true))
                 }
                 gap(8)
-                addView(link("If Android says the setting is restricted", OnboardingAction.ACCESS_HELP).startAligned(),
+                addView(link(ui.getString(R.string.floating_access_restricted), OnboardingAction.ACCESS_HELP).startAligned(),
                     LinearLayout.LayoutParams(-1, -2))
             })
             OnboardingStep.TALK, OnboardingStep.GESTURES, OnboardingStep.MOVE, OnboardingStep.TROUBLE -> guide(this)
