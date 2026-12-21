@@ -70,6 +70,7 @@ class CloudIntegrationTest {
             if (!BuildConfig.CLOUD_INTEGRATION) controller.start().resume()
             val decor = controller.get().window.decorView
             assertEquals(BuildConfig.CLOUD_INTEGRATION, views(decor).any { it.contentDescription == "Account" })
+            assertTrue(views(decor).any { it.contentDescription == "Dictionary" })
             assertEquals(!BuildConfig.CLOUD_INTEGRATION,
                 views(decor).filterIsInstance<TextView>().any { it.text == "Home" })
             val settings = views(decor).first { it.contentDescription == "Settings" }
@@ -79,7 +80,7 @@ class CloudIntegrationTest {
             assertEquals(BuildConfig.CLOUD_INTEGRATION, "Keyboard" in settingsLabels)
             assertEquals(BuildConfig.CLOUD_INTEGRATION,
                 views(decor).any { it is android.widget.Switch && it.contentDescription == "Munia Keyboard" })
-            assertTrue("Dictionary" in settingsLabels)
+            assertFalse("Dictionary" in settingsLabels)
             assertTrue("Appearance" in settingsLabels)
         }
     }

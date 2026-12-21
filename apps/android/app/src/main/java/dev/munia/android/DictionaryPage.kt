@@ -32,7 +32,7 @@ internal class DictionaryPage(
     private val page: LinearLayout,
     private val scroll: ScrollView,
     signIn: () -> Unit,
-    private val onBackTitleChanged: (String) -> Unit = {},
+    private val onSubpageChanged: (Boolean) -> Unit = {},
 ) : ContextWrapper(host) {
     private val store = (host.application as MuniaApp).dictionary
     private val header = column()
@@ -129,7 +129,7 @@ internal class DictionaryPage(
         error = null
         undo = emptyList()
         limits.clear()
-        onBackTitleChanged(if (next == null) "Settings" else "Dictionary")
+        onSubpageChanged(next != null)
         if (search.text.isNotEmpty()) search.text.clear() else render()
         scroll.post { scroll.scrollTo(0, 0) }
     }
@@ -234,7 +234,7 @@ internal class DictionaryPage(
             body.gap(14)
             body.addView(brandCard("Personal").apply {
                 addView(label("Always on", 14f, brand.soft))
-                addEntryRows("", personal, true)
+                addEntryRows("", personal)
             })
         }
         fun section(name: String) {
@@ -245,20 +245,11 @@ internal class DictionaryPage(
             .filter { (set, rows) -> set.text.contains(query, true) || rows.isNotEmpty() }
         if (query.isEmpty() || own.isNotEmpty()) {
             section("Your presets")
-            for ((preset, rows) in own) addPreset(preset, null, rows, query)
+            for ((preset, rows) in own) addPreset(preset, rows, query)
             body.gap(10)
             body.addView(button("New preset", Emphasis.SECONDARY) { editor(EntryType.PRESET) })
         }
-        val ready = store.ready.map { it to matches(it.entries) }
-            .filter { (set, rows) -> set.name.contains(query, true) || rows.isNotEmpty() }
-        if (ready.isNotEmpty()) {
-            section("Ready-made presets")
-            for ((set, rows) in ready) {
-                val option = book.setting(set.slug) ?: DictionaryEntry(EntryType.READY, set.slug, enabled = false)
-                addPreset(option, set, rows, query)
-            }
-        }
-        if (query.isNotEmpty() && personal.isEmpty() && own.isEmpty() && ready.isEmpty()) {
+        if (query.isNotEmpty() && personal.isEmpty() && own.isEmpty()) {
             body.gap(18)
             body.addView(label("No matching words, corrections or presets.", 15f, brand.soft))
             body.addView(button("Clear search", Emphasis.SEGMENT) { search.text.clear() })
@@ -383,13 +374,13 @@ internal class DictionaryPage(
         body.gap(14)
         body.addView(brandCard().apply {
             setPaddingRelative(paddingStart, dp(4), paddingEnd, dp(4))
-            addEntryRows(key, entries, true, leadingDivider = false)
+            addEntryRows(key, entries, leadingDivider = false)
         })
     }
 
-    private fun addPreset(preset: DictionaryEntry, ready: ReadyDictionary?, entries: List<DictionaryEntry>, query: String) {
-        val title = ready?.name ?: preset.text
-        val key = ready?.slug ?: preset.id
+    private fun addPreset(preset: DictionaryEntry, entries: List<DictionaryEntry>, query: String) {
+        val title = preset.text
+        val key = preset.id
         val open = expanded == key || query.isNotEmpty() && entries.isNotEmpty()
         body.gap(10)
         body.addView(brandCard().apply {
@@ -403,7 +394,7 @@ internal class DictionaryPage(
                     textSize = 16f
                     setPadding(0, dp(4), 0, dp(4))
                     stateDescription = if (open) "Expanded" else "Collapsed"
-                    contentDescription = "$title, ${if (ready == null) "your preset" else "ready-made preset"}"
+                    contentDescription = "$title, your preset"
                     setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0,
                         if (open) 0 else R.drawable.ic_settings_chevron, 0)
                     TextViewCompat.setCompoundDrawableTintList(this, ColorStateList.valueOf(brand.slate))
@@ -412,8 +403,7 @@ internal class DictionaryPage(
                     isChecked = preset.enabled
                     setOnCheckedChangeListener { _, on ->
                         change { book ->
-                            val current = if (ready == null) book.presets.firstOrNull { it.id == key }
-                                else book.setting(key) ?: preset
+                            val current = book.presets.firstOrNull { it.id == key }
                             requireNotNull(current) { "This preset changed. Try again." }
                             book.put(current.copy(enabled = on))
                         }
@@ -421,41 +411,33 @@ internal class DictionaryPage(
                 }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
             })
             if (open) {
-                if (ready != null) {
-                    addView(label("Read-only. Make a copy to edit these words.", 14f, brand.soft))
-                    gap(8)
-                    addView(button("Make a copy", Emphasis.SECONDARY) { editor(EntryType.PRESET, source = ready) })
-                } else {
-                    addView(button("Edit preset", Emphasis.SEGMENT) { editor(EntryType.PRESET, preset) }.apply {
-                        contentDescription = "Edit preset $title"
-                    })
-                }
-                addContents(key, entries, ready == null)
+                addView(button("Edit preset", Emphasis.SEGMENT) { editor(EntryType.PRESET, preset) }.apply {
+                    contentDescription = "Edit preset $title"
+                })
+                addContents(key, entries)
             }
         })
     }
 
-    private fun LinearLayout.addContents(key: String, entries: List<DictionaryEntry>, editable: Boolean) {
+    private fun LinearLayout.addContents(key: String, entries: List<DictionaryEntry>) {
         if (entries.isEmpty()) {
             gap(8)
             addView(label("Add a name or a phrase you often need to correct.", 14f, brand.soft))
         }
-        if (editable) {
-            gap(12)
-            addView(row().apply {
-                weighted(button("Add word", Emphasis.PRIMARY) { setSubpage(EntryType.WORD, key) })
-                addView(View(host), LinearLayout.LayoutParams(dp(8), 1))
-                weighted(button("Add correction", Emphasis.SECONDARY) { setSubpage(EntryType.CORRECTION, key) })
-            })
-        }
+        gap(12)
+        addView(row().apply {
+            weighted(button("Add word", Emphasis.PRIMARY) { setSubpage(EntryType.WORD, key) })
+            addView(View(host), LinearLayout.LayoutParams(dp(8), 1))
+            weighted(button("Add correction", Emphasis.SECONDARY) { setSubpage(EntryType.CORRECTION, key) })
+        })
         if (entries.isNotEmpty()) gap(12)
-        addEntryRows(key, entries, editable)
+        addEntryRows(key, entries)
     }
 
-    private fun TextView.showEntry(entry: DictionaryEntry, editable: Boolean) {
+    private fun TextView.showEntry(entry: DictionaryEntry) {
         if (entry.type != EntryType.CORRECTION) {
             text = if (entry.extra.isEmpty()) entry.text else "${entry.text}\n${entry.extra}"
-            if (editable) contentDescription = "Edit $text"
+            contentDescription = "Edit $text"
             return
         }
 
@@ -475,26 +457,20 @@ internal class DictionaryPage(
             setSpan(LeadingMarginSpan.Standard(0, indent), start, length, SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         val rule = "Replace “${entry.text}” with “${entry.extra}”"
-        contentDescription = if (editable) "Edit correction. $rule" else rule
+        contentDescription = "Edit correction. $rule"
     }
 
     private fun LinearLayout.addEntryRows(
         key: String,
         entries: List<DictionaryEntry>,
-        editable: Boolean,
         leadingDivider: Boolean = true,
     ) {
         val limit = limits[key] ?: 20
         for ((index, entry) in entries.take(limit).withIndex()) {
             if (leadingDivider || index > 0) deviceRowDivider()
-            if (!editable) {
-                addView(label("", 15f).apply {
-                    showEntry(entry, editable = false)
-                    setPadding(0, dp(10), 0, dp(10))
-                })
-            } else addView(row().apply {
+            addView(row().apply {
                 weighted(control("", Color.TRANSPARENT, brand.ink) { editor(entry.type, entry) }.apply {
-                    showEntry(entry, editable = true)
+                    showEntry(entry)
                     setPadding(0, dp(8), 0, dp(8))
                     gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 })
@@ -514,12 +490,12 @@ internal class DictionaryPage(
         }
     }
 
-    private fun editor(type: EntryType, original: DictionaryEntry? = null, source: ReadyDictionary? = null) {
+    private fun editor(type: EntryType, original: DictionaryEntry? = null) {
         val destination = editingOwner
         val title = when (type) {
             EntryType.WORD -> "Edit word"
             EntryType.CORRECTION -> "Edit correction"
-            else -> if (source != null) "Make a copy" else if (original == null) "New preset" else "Edit preset"
+            else -> if (original == null) "New preset" else "Edit preset"
         }
         val form = column().apply { setPadding(dp(22), dp(8), dp(22), dp(8)) }
         fun input(hint: String, value: String): EditText {
@@ -537,7 +513,7 @@ internal class DictionaryPage(
             EntryType.WORD -> "Word (up to 100 characters)"
             EntryType.CORRECTION -> "Replace"
             else -> "Preset name (up to 40 characters)"
-        }, original?.text ?: source?.let { "${it.name} copy" }.orEmpty())
+        }, original?.text.orEmpty())
         val second = when (type) {
             EntryType.WORD -> input("Pronunciation (optional, up to 100 characters)", original?.extra.orEmpty())
             EntryType.CORRECTION -> input("With", original?.extra.orEmpty())
@@ -573,7 +549,7 @@ internal class DictionaryPage(
                     book.copyToPersonal(entry)
                 } else {
                     if (original != null) require(original in book.items) { "This entry changed. Reopen it to edit." }
-                    if (source != null) book.duplicate(source, value) else book.put(entry)
+                    book.put(entry)
                 }
             }, if (copyToCloud) checkNotNull(cloud) else destination) { failure ->
                 if (detached || !window.isShowing) return@edit
@@ -588,9 +564,7 @@ internal class DictionaryPage(
                         Toast.makeText(host, "Copied to Cloud Personal", Toast.LENGTH_SHORT).show()
                         return@edit
                     }
-                    if (type == EntryType.PRESET) {
-                        expanded = if (source == null) entry.id else store.state?.forEditing(destination)?.presets?.lastOrNull()?.id
-                    }
+                    if (type == EntryType.PRESET) expanded = entry.id
                     search.text.clear()
                     error = null
                     render()

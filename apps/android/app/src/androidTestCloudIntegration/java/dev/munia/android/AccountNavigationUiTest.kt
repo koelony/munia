@@ -68,7 +68,7 @@ class AccountNavigationUiTest {
         onMain {
             val nav = views(first).filterIsInstance<BottomNavigation>().single()
             val tabs = descendants(nav).filter { it.isClickable && it.contentDescription != null }
-            assertEquals(listOf("Home", "Account", "Settings", "About"), tabs.map { it.contentDescription.toString() }.toList())
+            assertEquals(listOf("Home", "Dictionary", "Account", "Settings", "About"), tabs.map { it.contentDescription.toString() }.toList())
             for (tab in tabs) {
                 assertEquals(tab.contentDescription, tab.tooltipText)
                 assertTrue(tab.isFocusable)
@@ -145,8 +145,15 @@ class AccountNavigationUiTest {
             assertText(settings, title)
         }
         onMain {
-            for (removed in listOf("Open speech setup", "Model download", "Download model", "Open Account", "Get Tailscale")) {
-                assertNull(removed, find(settings, removed))
+            for (removed in listOf("Open speech setup", "Model download", "Download model", "Open Account", "Get Tailscale", "Dictionary")) {
+                val found = find(settings, removed)
+                if (removed == "Dictionary") {
+                    assertTrue(found == null || views(settings).filterIsInstance<BottomNavigation>().single().let { nav ->
+                        descendants(nav).any { it === found }
+                    })
+                } else {
+                    assertNull(removed, found)
+                }
             }
             val options = listOf("System", "Light", "Dark").map { requireNotNull(find(settings, it)) }
             assertTrue(options.all { it is ImageButton && it.parent === options.first().parent })

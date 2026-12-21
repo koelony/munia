@@ -9,7 +9,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -126,34 +125,29 @@ class DictionaryTest {
         assertEquals(placeholder.digest(), versions.getJSONArray(preset.id).getString(1))
     }
 
-    @Test fun localPrecedenceCoversWordsRulesAndReadyMadeSetsWithinOnePromptBudget() {
+    @Test fun localPrecedenceCoversWordsAndRulesAndIgnoresLegacyReadyMadeRecords() {
         val preset = DictionaryEntry(EntryType.PRESET, "Local")
-        val ready = listOf(ReadyDictionary("birds", "Birds", listOf(DictionaryEntry(EntryType.WORD, "Robin"))))
         val local = DictionaryBook().put(preset)
             .put(DictionaryEntry(EntryType.WORD, "Finch", parent = preset.id))
             .put(DictionaryEntry(EntryType.CORRECTION, "tea", "Local tea", preset.id))
             .put(DictionaryEntry(EntryType.CORRECTION, "pear", "Skipped", enabled = false))
-            .put(DictionaryEntry(EntryType.READY, "birds"))
+            .put(DictionaryEntry(EntryType.READY, "hk-places", enabled = true))
         val cloud = DictionaryBook().put(preset.copy(enabled = false))
             .put(DictionaryEntry(EntryType.WORD, "Invisible", parent = preset.id))
             .put(DictionaryEntry(EntryType.WORD, "ＦINCH"))
             .put(DictionaryEntry(EntryType.WORD, "Fern"))
             .put(DictionaryEntry(EntryType.CORRECTION, "Ｔea", "Other tea"))
             .put(DictionaryEntry(EntryType.CORRECTION, "pear", "Pair"))
-            .put(DictionaryEntry(EntryType.READY, "birds"))
-        val prompt = JSONObject(local.prompt(ready, cloud)!!)
-        assertEquals("""["Finch","Fern","Robin"]""", prompt.getJSONArray("words").toString())
+            .put(DictionaryEntry(EntryType.READY, "tech-terms", enabled = true))
+        val prompt = JSONObject(local.prompt(cloud)!!)
+        assertEquals("""["Finch","Fern"]""", prompt.getJSONArray("words").toString())
         val rules = prompt.getJSONArray("corrections")
         assertEquals(2, rules.length())
         assertEquals("Local tea", rules.getJSONObject(0).getString("to"))
         assertEquals("Pair", rules.getJSONObject(1).getString("to"))
         val full = DictionaryBook(List(200) { DictionaryEntry(EntryType.WORD, "Local$it") })
         val overflow = DictionaryBook().put(DictionaryEntry(EntryType.WORD, "Cloud"))
-        assertEquals(full.prompt(ready), full.prompt(ready, overflow))
-        val large = listOf(ReadyDictionary("birds", "Birds", full.items))
-        val combined = JSONObject(local.prompt(large, overflow)!!).getJSONArray("words")
-        assertEquals(200, combined.length())
-        assertEquals("Cloud", combined.getString(1))
+        assertEquals(full.prompt(), full.prompt(overflow))
     }
 
     @Test fun copyingASelectedWordOrCorrectionCreatesIndependentPersonalEntries() {
@@ -170,17 +164,16 @@ class DictionaryTest {
         assertThrows(IllegalArgumentException::class.java) { cloud.copyToPersonal(word) }
     }
 
-    @Test fun bundlesOfflineAndCopiesNeverEditTheOriginal() {
-        val ready = readReadyDictionaries(RuntimeEnvironment.getApplication())
-        assertEquals(listOf("hk-places", "hk-mtr", "tech-terms"), ready.map { it.slug })
-        assertNull(DictionaryBook().prompt(ready))
-        val source = ready.first()
-        val copy = DictionaryBook().duplicate(source, "Places")
-        assertEquals(source.entries.size, copy.contents(copy.presets.single().id).size)
-        assertNotEquals(source.entries.first().id, copy.items[1].id)
-        val enabled = DictionaryBook().put(DictionaryEntry(EntryType.READY, source.slug))
-        assertEquals(enabled.prompt(ready), copy.prompt(ready))
-        assertNull(enabled.put(enabled.items.single().copy(enabled = false)).prompt(ready))
+    @Test fun legacyReadyMadeRecordsRoundTripWithoutInjectingIntoPrompts() {
+        val enabled = DictionaryBook()
+            .put(DictionaryEntry(EntryType.READY, "hk-places", enabled = true))
+            .put(DictionaryEntry(EntryType.READY, "hk-mtr", enabled = true))
+            .put(DictionaryEntry(EntryType.READY, "tech-terms", enabled = false))
+        assertNull(enabled.prompt())
+        assertNull(DictionaryBook().prompt(enabled))
+        val file = DictionaryFile(temp.root)
+        file.write(DictionaryState(enabled))
+        assertEquals(enabled, file.read().book)
     }
 
     @Test fun requestBudgetsAndPersonalFirst() {
@@ -189,19 +182,19 @@ class DictionaryTest {
             DictionaryEntry(EntryType.WORD, "word$it", parent = group.id)
         } + List(101) { DictionaryEntry(EntryType.CORRECTION, "a$it", "b") } +
             DictionaryEntry(EntryType.WORD, "Personal"))
-        val json = JSONObject(book.prompt(emptyList())!!)
+        val json = JSONObject(book.prompt()!!)
         assertEquals(200, json.getJSONArray("words").length())
         assertEquals("Personal", json.getJSONArray("words").getString(0))
         assertEquals(100, json.getJSONArray("corrections").length())
         val full = DictionaryBook(List(200) { DictionaryEntry(EntryType.WORD, "字\\\"".repeat(30) + it) })
-        val payload = full.prompt(emptyList())!!
+        val payload = full.prompt()!!
         assertTrue(payload.toByteArray().size in 7800..8192)
         assertTrue(JSONObject(payload).getJSONArray("words").length() < 200)
     }
 
     @Test fun oldPeersGetTheOriginalRequestsAndCapabilityMustBeBoolean() {
         val target = TranslationLanguage.entries.first()
-        val prompt = DictionaryBook().put(DictionaryEntry(EntryType.CORRECTION, "a", "b")).prompt(emptyList())
+        val prompt = DictionaryBook().put(DictionaryEntry(EntryType.CORRECTION, "a", "b")).prompt()
         for (reply in listOf("", "{}", """{"dictionary":"true"}""", """{"dictionary":false}""")) {
             assertEquals(false, capabilitiesHealth(reply).dictionary)
         }
