@@ -1,3 +1,6 @@
+param(
+    [switch]$CloudProduction
+)
 $ErrorActionPreference = 'Stop'
 $desktop = Split-Path -Parent $PSScriptRoot
 $repo = Split-Path -Parent (Split-Path -Parent $desktop)
@@ -56,7 +59,14 @@ try {
 
     Push-Location $desktop
     try {
-        & npm.cmd run tauri -- build --no-bundle --target $target
+        if ($CloudProduction) {
+            if ([string]::IsNullOrWhiteSpace($env:KOEL_GOOGLE_DESKTOP_CLIENT_ID_PRODUCTION)) {
+                throw 'The KOEL_GOOGLE_DESKTOP_CLIENT_ID_PRODUCTION repository variable is missing (docs/releasing.md, Build configuration and signing inventory).'
+            }
+            & npm.cmd run tauri -- build --no-bundle --target $target --config src-tauri/tauri.windows-production.conf.json
+        } else {
+            & npm.cmd run tauri -- build --no-bundle --target $target
+        }
         if ($LASTEXITCODE -ne 0) { throw 'Native Tauri build failed.' }
     } finally {
         Pop-Location

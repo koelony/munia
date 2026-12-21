@@ -1247,6 +1247,9 @@
     "failed": "Could not start recording the shortcut: {{error}}"
   },
   "whatsNew": {
+    "koelonyCloud": "Koelony Cloud: sign in with Google to use hosted Cantonese speech recognition, polishing, and translation without running local models. View your weekly word allowance and manage your plan from Account.",
+    "koelRelayPairing": "KoelRelay companion pairing: pair Munia on Android with your Mac or Windows computer over your local network, Tailscale, or an encrypted relay so your phone can use your computer’s models.",
+    "cloudDictionary": "Dictionary presets and cloud sync: organize words, pronunciations, and corrections into presets, and keep a cloud dictionary synced across your signed-in devices.",
     "macPermissionMigration": "Updating on Mac? Munia starts fresh. To keep your settings, dictionary, presets and API keys, quit Munia and run the optional migration script. Grant Accessibility and Microphone access again once in System Settings.",
     "migrationGuide": "Migration instructions",
     "hkCantoneseModel": "Built-in speech for Cantonese is now Qwen3-ASR-1.7B-HK-Cantonese, the {{appName}} team's own fine-tune of Qwen3-ASR for Hong Kong Cantonese: it writes Hong Kong characters and keeps the English words you mix in. It is the suggested model for any language list with Cantonese. If you set up Qwen3-ASR before, Settings shows Update (1.8 GB); your files keep working until then.",

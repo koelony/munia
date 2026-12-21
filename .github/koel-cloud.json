@@ -1,6 +1,6 @@
 {
   "release": {
-    "desktop": false,
+    "desktop": true,
     "android": false
   }
 }

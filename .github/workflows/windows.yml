@@ -149,14 +149,23 @@ jobs:
 
       - name: Package portable x64 build
         if: inputs.release || github.event_name != 'push'
-        run: ./scripts/build-portable-windows.ps1
+        env:
+          CLOUD_PRODUCTION: ${{ inputs.release && 'true' || 'false' }}
+          KOEL_GOOGLE_DESKTOP_CLIENT_ID_PRODUCTION: ${{ inputs.release && vars.KOEL_GOOGLE_DESKTOP_CLIENT_ID_PRODUCTION || '' }}
+        run: |
+          if ($env:CLOUD_PRODUCTION -eq 'true') {
+            ./scripts/build-portable-windows.ps1 -CloudProduction
+          } else {
+            ./scripts/build-portable-windows.ps1
+          }
 
       - name: Bundle signed NSIS updater
         if: inputs.release
         env:
+          KOEL_GOOGLE_DESKTOP_CLIENT_ID_PRODUCTION: ${{ vars.KOEL_GOOGLE_DESKTOP_CLIENT_ID_PRODUCTION }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: ./scripts/build-installer-windows.ps1
+        run: ./scripts/build-installer-windows.ps1 -CloudProduction
 
       - if: inputs.release || github.event_name != 'push'
         uses: actions/upload-artifact@v7

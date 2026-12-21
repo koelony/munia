@@ -1247,6 +1247,9 @@
     "failed": "无法开始录制快捷键：{{error}}"
   },
   "whatsNew": {
+    "koelonyCloud": "Koelony Cloud：使用 Google 账号登录，无需运行本地模型即可使用云端粤语语音识别、润色和翻译。可在“账户”中查看每周云端字数额度并管理方案。",
+    "koelRelayPairing": "KoelRelay 设备配对：通过局域网、Tailscale 或加密中继将 Android 上的 Munia 与你的 Mac 或 Windows 电脑配对，让手机直接使用电脑上的模型。",
+    "cloudDictionary": "词典词库与云端同步：可将词语、发音和纠正规则按词库分类整理，并在已登录的多台设备间同步云端词典。",
     "macPermissionMigration": "在 Mac 上更新后，Munia 会使用全新的配置。要保留设置、词典、预设和 API 密钥，请退出 Munia，再运行可选的迁移脚本。请在「系统设置」中重新授权一次辅助功能和麦克风。",
     "migrationGuide": "迁移说明",
     "hkCantoneseModel": "粤语的内置语音识别改用 Qwen3-ASR-1.7B-HK-Cantonese，这是 {{appName}} 团队自己为香港粤语微调的 Qwen3-ASR：直接写出香港字，并保留你夹杂的英文。只要语言列表里有粤语，都会推荐它。如果你之前已设置 Qwen3-ASR，设置里会显示“更新”（1.8 GB）；更新前原有文件照常可用。",

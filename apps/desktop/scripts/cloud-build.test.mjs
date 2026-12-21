@@ -2,11 +2,13 @@ import { expect, it } from 'vitest'
 import { cloudBuild } from '../cloud-build'
 import staging from '../src-tauri/tauri.staging.conf.json'
 import production from '../src-tauri/tauri.production.conf.json'
+import windowsProduction from '../src-tauri/tauri.windows-production.conf.json'
 import relayDev from '../src-tauri/tauri.relay-dev.conf.json'
 
 it.each([
   [staging, 'cloud-staging', '-staging'],
   [production, 'cloud-production', ''],
+  [windowsProduction, 'cloud-production', ''],
 ])('pairs the hosted frontend and Cargo environments for %s', (overlay, feature, suffix) => {
   const mode = overlay.build.beforeBuildCommand.split('--mode ')[1]
   expect(overlay.build.features).toEqual([feature])
@@ -26,6 +28,10 @@ it.each([
       expect(() => cloudBuild(mode, { [name]: url })).toThrow(name)
     }
   }
+})
+
+it('keeps macOS externalBin out of the Windows production overlay', () => {
+  expect(windowsProduction).not.toHaveProperty('bundle.externalBin')
 })
 
 it('keeps local Worker overrides and password login exclusive to Relay Dev', () => {

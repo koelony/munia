@@ -11,6 +11,10 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    version: '1.4.0',
+    changeKeys: ['koelonyCloud', 'koelRelayPairing', 'cloudDictionary'],
+  },
+  {
     version: '1.3.1',
     changeKeys: [
       'windowsDesktop',

@@ -104,11 +104,13 @@ jobs:
           LLAMA_BUILD_DIR: ${{ runner.temp }}/llama.cpp
         run: npm run build:llama-server
 
-      # As `npm run build:app`, plus the signed update package (plan `auto-update`):
+      # As `npm run build:production-app`, plus the signed update package (plan `auto-update`):
+      # tauri.production.conf.json turns on Koelony Cloud production, and
       # tauri.release.conf.json turns on createUpdaterArtifacts, which writes
-      # The app archive and its .sig, signed with the updater key.
+      # the app archive and its .sig, signed with the updater key.
       - name: Build the app
         env:
+          KOEL_GOOGLE_DESKTOP_CLIENT_ID_PRODUCTION: ${{ vars.KOEL_GOOGLE_DESKTOP_CLIENT_ID_PRODUCTION }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
@@ -116,7 +118,11 @@ jobs:
             echo "::error::The TAURI_SIGNING_PRIVATE_KEY secret is missing (docs/releasing.md, Updates)."
             exit 1
           fi
-          npx tauri build --bundles app --config src-tauri/tauri.release.conf.json
+          if [[ -z "${KOEL_GOOGLE_DESKTOP_CLIENT_ID_PRODUCTION//[[:space:]]/}" ]]; then
+            echo "::error::The KOEL_GOOGLE_DESKTOP_CLIENT_ID_PRODUCTION repository variable is missing (docs/releasing.md, Build configuration and signing inventory)."
+            exit 1
+          fi
+          npx tauri build --bundles app --config src-tauri/tauri.production.conf.json --config src-tauri/tauri.release.conf.json
 
       # The installer DMG with the drag-to-Applications window. Tauri's own DMG step lays out
       # the window through Finder, which it skips on CI (and which times out without a
