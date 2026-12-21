@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="floating_settings_access_title">允許使用無障礙功能</string>
+    <string name="floating_settings_access_explanation">無障礙功能令 Munia 可以顯示浮動掣，並喺同一個欄位嘅游標位置插入文字。插入文字時，Munia 會檢查係咪密碼欄位，並讀取游標附近嘅文字。喺支援純文字、但未有鍵盤連線嘅欄位，Munia 會檢查欄位入面嘅文字同選取範圍，確保插入位置正確。</string>
+    <string name="floating_settings_open_accessibility">開啟無障礙功能設定</string>
+    <string name="floating_access_stays_local">呢啲文字只會留喺你部裝置。</string>
+    <string name="floating_access_passwords">Munia 永遠唔會讀取密碼欄位。</string>
+    <string name="floating_access_not_now">暫時唔使</string>
+    <string name="floating_access_onboarding_detail">等浮動掣可以喺任何 app 出現，並將你講嘅字放入你打緊字嗰個欄位。</string>
+    <string name="floating_access_step_select">撳「%1$s」</string>
+    <string name="floating_access_step_turn_on">開啟佢</string>
+    <string name="floating_access_restricted">如果 Android 話呢個設定受限制</string>
+    <string name="floating_access_restricted_help">喺「應用程式資料」打開選單，揀「允許受限制的設定」。</string>
+</resources>

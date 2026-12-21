@@ -65,6 +65,17 @@ internal class OnboardingFlow(
         if (step == OnboardingStep.ACCESS) go(OnboardingStep.TALK)
     }
 
+    /**
+     * "Not now" on the Accessibility disclosure: drops the bubble and goes on with the keyboard, if chosen,
+     * or to the end. Back returns to the input choice, where the bubble can be chosen again.
+     */
+    fun declineAccessibility() {
+        if (step != OnboardingStep.ACCESS) return
+        bubble = false
+        history.removeAt(history.lastIndex)
+        go(if (keyboard) OnboardingStep.KEYBOARD else OnboardingStep.DONE)
+    }
+
     fun advance() {
         go(when (step) {
             OnboardingStep.CLOUD, OnboardingStep.HOST -> OnboardingStep.DIRECT
