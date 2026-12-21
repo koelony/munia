@@ -242,7 +242,10 @@ or scan a Relay pairing code. Choose Munia Keyboard, the floating bubble on supp
 or both. The app remembers your place when you open Android settings. If you skip the connection,
 Home offers a link to connect later. **Try voice input** and **Language settings** are available
 once the microphone is allowed and a processing location is selected.
-**Open keyboard guide** leads to the replayable guide. It
+Below that, **Use in any app** pairs quick actions for **Open floating bubble**
+(on builds with the floating bubble enabled, showing its live state and opening
+the Accessibility disclosure before system settings if needed) and **Open keyboard guide**,
+which leads to the replayable guide. It
 can open the system keyboard settings and picker, and lets you practise
 recording in the app or in a text field with Munia Keyboard. The IME is
 voice-only. Tap **Dictate** or **Translate** to start capture, then stop or

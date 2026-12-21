@@ -142,6 +142,7 @@ class MainActivity : Activity() {
     private var keyboardToggle: Switch? = null
     private val keyboardComponent by lazy { ComponentName(this, MuniaKeyboard::class.java) }
     private var awaitingBubbleAccess = false
+    private var homeActions: HomeActions? = null
     private var floatingShowToggle: Switch? = null
     private var floatingOptions: LinearLayout? = null
     private var floatingSize: SeekBar? = null
@@ -149,6 +150,9 @@ class MainActivity : Activity() {
     private var floatingSideIds: Map<BubbleEdge, Int> = emptyMap()
     private val floatingPrefs by lazy { getSharedPreferences(FloatingBubbleContract.PREFS_NAME, MODE_PRIVATE) }
     private val floatingStyleObserver = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == FloatingBubbleContract.KEY_ENABLED || key == null) {
+            refreshFloatingBubble()
+        }
         if (key == FloatingBubbleContract.KEY_SIDE || key == FloatingBubbleContract.KEY_SIZE) {
             refreshFloatingBubbleStyle()
         }
@@ -373,6 +377,7 @@ class MainActivity : Activity() {
         guideArt = null
         practiceArrived = false
         keyboardToggle = null
+        homeActions = null
         floatingShowToggle = null
         floatingOptions = null
         floatingSize = null
@@ -544,25 +549,32 @@ class MainActivity : Activity() {
             page.gap(18)
             val prompt = page.brandPageHeading("Try voice input", "Record a phrase to try Dictate or Translate.")
             val tryCard = column().also(page::addView)
-            page.gap(18)
-            val guide = page.addKeyboardGuideLink()
+            val actions = addHomeActions()
             addVoicePractice(tryCard) { blocked ->
                 val visibility = if (blocked) View.GONE else View.VISIBLE
                 prompt?.visibility = visibility
-                guide.visibility = visibility
+                actions.view.visibility = visibility
             }
             return
         }
 
         page.brandPageHeading("Try voice input", "Record a phrase to try Dictate or Translate.")
         page.addView(homeSetupReminder(state.microphone, ::allowMicrophone) { display(Screen.SETTINGS) })
-        page.gap(18)
-        page.addKeyboardGuideLink()
+        addHomeActions()
     }
 
-    private fun LinearLayout.addKeyboardGuideLink() =
-        control("Open keyboard guide", Color.TRANSPARENT, brand.slate) { display(Screen.KEYBOARD_GUIDE) }
-            .also { addView(it, LinearLayout.LayoutParams(-2, -2)) }
+    private fun addHomeActions(): HomeActions {
+        val actions = HomeActions(
+            this,
+            floatingBubbleAvailable = BuildConfig.FLOATING_BUBBLE,
+            onFloatingBubbleClick = ::toggleFloatingBubbleFromHome,
+            onKeyboardGuideClick = { display(Screen.KEYBOARD_GUIDE) },
+        )
+        homeActions = actions
+        actions.updateFloatingBubble(floatingBubbleActive())
+        page.addView(actions.view, LinearLayout.LayoutParams(-1, -2))
+        return actions
+    }
 
     private fun allowMicrophone() {
         val previouslyDenied = navigation.getBoolean("microphone-denied", false)
@@ -917,11 +929,32 @@ class MainActivity : Activity() {
         Settings.Secure.getInt(contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1 &&
             MuniaFloatingService.isServiceEnabled(this)
 
+    private fun floatingBubbleActive(): Boolean =
+        BuildConfig.FLOATING_BUBBLE && preferences.floatingBubbleEnabled && floatingBubbleServiceEnabled()
+
+    private fun toggleFloatingBubbleFromHome() {
+        if (!BuildConfig.FLOATING_BUBBLE) return
+        if (floatingBubbleActive()) {
+            preferences.floatingBubbleEnabled = false
+            refreshFloatingBubble()
+            return
+        }
+        if (floatingBubbleServiceEnabled()) {
+            preferences.floatingBubbleEnabled = true
+            refreshFloatingBubble()
+            Toast.makeText(this, "Floating bubble is on. Tap any text field to use it.", Toast.LENGTH_SHORT).show()
+        } else {
+            explainFloatingBubbleAccess()
+        }
+    }
+
     private fun refreshFloatingBubble() {
+        val active = floatingBubbleActive()
+        homeActions?.updateFloatingBubble(active)
         val toggle = floatingShowToggle ?: return
         toggle.setOnCheckedChangeListener(null)
-        toggle.isChecked = preferences.floatingBubbleEnabled && floatingBubbleServiceEnabled()
-        floatingOptions?.visibility = if (toggle.isChecked) View.VISIBLE else View.GONE
+        toggle.isChecked = active
+        floatingOptions?.visibility = if (active) View.VISIBLE else View.GONE
         refreshFloatingBubbleStyle()
         toggle.setOnCheckedChangeListener { _, enabled ->
             if (!enabled || floatingBubbleServiceEnabled()) {
