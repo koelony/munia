@@ -17,7 +17,7 @@ const values = {
   KOEL_APP_URL: 'https://app.koelony.com',
 }
 
-function fixture(t) {
+function fixture(t, release = { desktop: false, android: false }) {
   const root = mkdtempSync(join(tmpdir(), 'release-check-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const write = (path, contents, mode = 0o644) => {
@@ -25,11 +25,16 @@ function fixture(t) {
     mkdirSync(dirname(dest), { recursive: true })
     writeFileSync(dest, contents, { mode })
   }
-  write('.github/koel-cloud.json', readFileSync(join(repo, '.github/koel-cloud.json')))
+  write('.github/koel-cloud.json', JSON.stringify({ release }))
   return { root, write }
 }
 
-test('main-like source does not require production endpoints', (t) => {
+test('repository release config enables desktop Cloud and keeps Android off', () => {
+  assert.equal(buildSettings(repo, 'desktop').releaseEnabled, true)
+  assert.equal(buildSettings(repo, 'android').releaseEnabled, false)
+})
+
+test('cloud-off fixture does not require production endpoints', (t) => {
   const { root } = fixture(t)
   assert.equal(buildSettings(root, 'desktop').releaseEnabled, false)
   assert.equal(buildSettings(root, 'android').releaseEnabled, false)
@@ -40,6 +45,7 @@ test('detects release paths on future branches', (t) => {
   const { root, write } = fixture(t)
   const cloud = JSON.stringify({ build: { features: ['cloud-production'] } })
   write('apps/desktop/src-tauri/tauri.production.conf.json', cloud)
+  write('apps/desktop/src-tauri/tauri.windows-production.conf.json', cloud)
   write('apps/desktop/src-tauri/tauri.staging.conf.json', cloud)
   assert.equal(buildSettings(root, 'desktop').releaseEnabled, false)
   write('apps/desktop/src-tauri/tauri.release.conf.json', cloud)
@@ -49,6 +55,12 @@ test('detects release paths on future branches', (t) => {
   assert.equal(buildSettings(root, 'desktop').releaseEnabled, true)
   write('.github/workflows/release.yml', '# npm run build:staging-app')
   assert.equal(buildSettings(root, 'desktop').releaseEnabled, false)
+  write(
+    'apps/desktop/scripts/build-portable-windows.ps1',
+    '& npm.cmd run tauri -- build --config src-tauri/tauri.windows-production.conf.json',
+  )
+  assert.equal(buildSettings(root, 'desktop').releaseEnabled, true)
+  write('apps/desktop/scripts/build-portable-windows.ps1', '')
   write('.github/workflows/release.yml', 'npm run build:production-app')
   assert.equal(buildSettings(root, 'desktop').releaseEnabled, true)
   write('apps/android/app/src/release/java/dev/munia/android/AccountService.kt', '')

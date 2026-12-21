@@ -1,4 +1,7 @@
 # Package the same checked runtime and notices as the portable distribution.
+param(
+    [switch]$CloudProduction
+)
 $ErrorActionPreference = 'Stop'
 $target = 'x86_64-pc-windows-msvc'
 $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
@@ -15,7 +18,14 @@ try {
     $resources["installer-stage/munia-nsis-install.txt"] = "munia-nsis-install.txt"
     $config = @{ bundle = @{ active = $true; createUpdaterArtifacts = $true; resources = $resources } }
     $config | ConvertTo-Json -Depth 4 | Set-Content "$stage/config.json"
-    & npm.cmd run tauri -- build --target $target --bundles nsis --config "$stage/config.json"
+    if ($CloudProduction) {
+        if ([string]::IsNullOrWhiteSpace($env:KOEL_GOOGLE_DESKTOP_CLIENT_ID_PRODUCTION)) {
+            throw 'The KOEL_GOOGLE_DESKTOP_CLIENT_ID_PRODUCTION repository variable is missing (docs/releasing.md, Build configuration and signing inventory).'
+        }
+        & npm.cmd run tauri -- build --target $target --bundles nsis --config src-tauri/tauri.windows-production.conf.json --config "$stage/config.json"
+    } else {
+        & npm.cmd run tauri -- build --target $target --bundles nsis --config "$stage/config.json"
+    }
     if ($LASTEXITCODE -ne 0) { throw 'NSIS build failed.' }
     $setup = Join-Path $env:CARGO_TARGET_DIR "$target/release/bundle/nsis/Munia_${version}_x64-setup.exe"
     Copy-Item -LiteralPath $setup, "$setup.sig" -Destination $out

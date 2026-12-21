@@ -30,7 +30,7 @@ export function buildSettings(root, platform) {
     return build?.features?.some(feature => cloudFeatures.has(feature))
   }) || releaseCommands.some(file => {
     const commands = read(file).replace(/^\s*#.*$/gm, '')
-    return /--config[= ]+[^\n]*tauri\.(?:production|staging)\.conf\.json/.test(commands) ||
+    return /--config[= ]+[^\n]*tauri\.(?:windows-)?(?:production|staging)\.conf\.json/.test(commands) ||
       /--features[= ]+[^\n]*cloud-(?:integration|production|staging)/.test(commands) ||
       /\brun build:(?:production|staging)-app\b/.test(commands)
   })

@@ -1247,6 +1247,9 @@
     "failed": "No se pudo empezar a grabar el atajo: {{error}}"
   },
   "whatsNew": {
+    "koelonyCloud": "Koelony Cloud: inicia sesión con Google para usar reconocimiento de voz en cantonés, pulido y traducción en la nube sin ejecutar modelos locales. Consulta tus palabras semanales restantes y gestiona tu plan desde Cuenta.",
+    "koelRelayPairing": "Vinculación con KoelRelay: vincula Munia en Android con tu Mac o equipo Windows a través de tu red local, Tailscale o un relé cifrado para que tu teléfono use los modelos de tu ordenador.",
+    "cloudDictionary": "Listas del diccionario y sincronización en la nube: organiza palabras, pronunciaciones y correcciones en listas, y mantén un diccionario en la nube sincronizado en tus dispositivos con sesión iniciada.",
     "macPermissionMigration": "Tras actualizar en Mac, Munia usa un perfil nuevo. Para conservar tus ajustes, diccionario, preajustes y claves de API, cierra Munia y ejecuta el script opcional de migración. Vuelve a conceder acceso a Accesibilidad y al Micrófono una vez en Ajustes del Sistema.",
     "migrationGuide": "Instrucciones de migración",
     "hkCantoneseModel": "El reconocimiento de voz integrado para el cantonés es ahora Qwen3-ASR-1.7B-HK-Cantonese, el ajuste fino propio del equipo de {{appName}} de Qwen3-ASR para el cantonés de Hong Kong: escribe caracteres de Hong Kong y conserva las palabras en inglés que mezclas. Es el modelo sugerido para cualquier lista de idiomas con cantonés. Si ya configuraste Qwen3-ASR, Ajustes muestra Actualizar (1,8 GB); hasta entonces tus archivos siguen funcionando.",

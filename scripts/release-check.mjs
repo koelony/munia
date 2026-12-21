@@ -176,6 +176,10 @@ async function main() {
     if (!signingSecrets.has(name)) errors.push(`Add ${name} to ${platform === 'android' ? 'the release environment' : 'repository secrets'}.`)
   }
   const repoVariables = names('variable')
+  if (platform === 'desktop' && settings.releaseEnabled &&
+      !repoVariables.has('KOEL_GOOGLE_DESKTOP_CLIENT_ID_PRODUCTION')) {
+    errors.push('Add KOEL_GOOGLE_DESKTOP_CLIENT_ID_PRODUCTION to repository variables.')
+  }
   const values = {}
   for (const name of originNames(platform)) {
     if (repoVariables.has(name)) {

@@ -1247,6 +1247,9 @@
     "failed": "無法開始錄製快捷鍵：{{error}}"
   },
   "whatsNew": {
+    "koelonyCloud": "Koelony Cloud：用 Google 帳戶登入，毋須喺本機運行模型就可以用到雲端廣東話語音識別、潤色同翻譯，仲可以喺「帳戶」睇到今個星期嘅雲端字數額度同管理方案。",
+    "koelRelayPairing": "KoelRelay 裝置配對：透過區域網絡、Tailscale 或加密中繼，將 Android 上嘅 Munia 同你嘅 Mac 或 Windows 電腦配對，畀手機直接用到電腦上嘅模型。",
+    "cloudDictionary": "詞典詞庫同雲端同步：可以將詞語、發音同更正按詞庫分類整理，並喺已登入嘅多部裝置之間同步雲端詞典。",
     "macPermissionMigration": "喺 Mac 更新後，Munia 會用全新設定啟動。想保留設定、詞典、預設同 API 金鑰，請先退出 Munia，再自行執行遷移指令碼。請喺「系統設定」重新授予一次「輔助使用」同「咪高峰」權限。",
     "migrationGuide": "遷移指引",
     "hkCantoneseModel": "廣東話的內建語音辨識改用 Qwen3-ASR-1.7B-HK-Cantonese，這是 {{appName}} 團隊自己為香港廣東話微調的 Qwen3-ASR：直接寫出香港字，並保留你夾雜的英文。凡是語言清單有廣東話，都會建議用它。如果你之前已設定 Qwen3-ASR，設定裡會顯示「更新」（1.8 GB）；更新前原有檔案照常可用。",

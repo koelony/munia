@@ -1247,6 +1247,9 @@
     "failed": "Die Aufnahme des Kurzbefehls konnte nicht gestartet werden: {{error}}"
   },
   "whatsNew": {
+    "koelonyCloud": "Koelony Cloud: Melde dich mit Google an, um gehostete kantonesische Spracherkennung, Überarbeitung und Übersetzung ohne lokale Modelle zu nutzen. Unter „Konto“ siehst du dein wöchentliches Wortkontingent und verwaltest deinen Tarif.",
+    "koelRelayPairing": "KoelRelay-Gerätekopplung: Kopple Munia auf Android über dein lokales Netzwerk, Tailscale oder ein verschlüsseltes Relay mit deinem Mac oder Windows-PC, damit dein Smartphone die Modelle deines Computers nutzen kann.",
+    "cloudDictionary": "Wörterbuchvorlagen und Cloud-Synchronisierung: Ordne Wörter, Aussprachen und Korrekturen in Vorlagen und halte ein Cloud-Wörterbuch über deine angemeldeten Geräte hinweg synchron.",
     "macPermissionMigration": "Nach dem Update auf dem Mac startet Munia mit einem neuen Profil. Um Einstellungen, Wörterbuch, Presets und API-Schlüssel zu übernehmen, beende Munia und führe das optionale Migrationsskript aus. Erteile den Zugriff auf Bedienungshilfen und Mikrofon einmal erneut in den Systemeinstellungen.",
     "migrationGuide": "Anleitung zur Migration",
     "hkCantoneseModel": "Die eingebaute Spracherkennung für Kantonesisch ist jetzt Qwen3-ASR-1.7B-HK-Cantonese, das eigene Fine-Tuning des {{appName}}-Teams von Qwen3-ASR für Hongkong-Kantonesisch: Es schreibt Hongkonger Schriftzeichen und behält die englischen Wörter, die du einmischst. Es ist das vorgeschlagene Modell für jede Sprachliste mit Kantonesisch. Wenn du Qwen3-ASR schon eingerichtet hast, zeigen die Einstellungen „Aktualisieren“ (1,8 GB); bis dahin funktionieren deine Dateien weiter.",
