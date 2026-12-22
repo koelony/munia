@@ -10,7 +10,28 @@
 //! - built-in whisper.cpp gets them as its initial prompt.
 //!
 //! The words go as a plain comma-separated list, capped so a long dictionary neither slows every
-//! run nor pushes Whisper's prompt past what it reads (224 tokens).
+//! run nor pushes Whisper's prompt past what it reads (224 tokens). Qwen3-ASR also gets how the
+//! user says a word, as "Claude (claw-ed)". Whisper copies its prompt's style, so it gets the
+//! words alone.
+
+use serde::{Deserialize, Serialize};
+
+/// A dictionary word, and how the user says it when they filled that in.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Term {
+    pub word: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pronunciation: Option<String>,
+}
+
+impl From<&str> for Term {
+    fn from(word: &str) -> Self {
+        Self {
+            word: word.into(),
+            pronunciation: None,
+        }
+    }
+}
 
 /// At most this many words are sent.
 pub const MAX_WORDS: usize = 40;
@@ -19,30 +40,80 @@ pub const MAX_CHARS: usize = 400;
 /// A dictionary entry longer than this is a phrase or a note, not a word to listen for.
 const MAX_WORD_CHARS: usize = 40;
 
-/// The words as the recognizer gets them, "Seabryn, Sennett, Tauri", or `None` when there is
-/// nothing to send. Blank and over-long entries are skipped, repeats (any case) are sent once,
-/// and the list stops at [`MAX_WORDS`] words or [`MAX_CHARS`] characters, in dictionary order.
-pub fn speech_prompt(words: &[String]) -> Option<String> {
-    let mut kept: Vec<String> = Vec::new();
+fn clean(text: &str) -> Option<String> {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!text.is_empty()
+        && text.chars().count() <= MAX_WORD_CHARS
+        && !text.chars().any(char::is_control))
+    .then_some(text)
+}
+
+/// The entries worth sending. Blank and over-long ones are skipped, repeats (any case) are sent
+/// once, and the list stops at [`MAX_WORDS`] words or [`MAX_CHARS`] characters, in dictionary
+/// order. Pronunciations have their own [`MAX_CHARS`], so a hint never pushes out a word.
+pub fn bounded(terms: &[Term]) -> Vec<Term> {
+    let mut kept: Vec<Term> = Vec::new();
     let mut chars = 0;
-    for word in words {
-        let word = word.split_whitespace().collect::<Vec<_>>().join(" ");
-        let length = word.chars().count();
-        if word.is_empty() || length > MAX_WORD_CHARS || word.chars().any(char::is_control) {
+    let mut hint_chars = 0;
+    for term in terms {
+        let Some(word) = clean(&term.word) else {
             continue;
-        }
+        };
         let lower = word.to_lowercase();
-        if kept.iter().any(|seen| seen.to_lowercase() == lower) {
+        if kept.iter().any(|seen| seen.word.to_lowercase() == lower) {
             continue;
         }
+        let length = word.chars().count();
         let added = if kept.is_empty() { length } else { length + 2 };
         if kept.len() == MAX_WORDS || chars + added > MAX_CHARS {
             break;
         }
         chars += added;
-        kept.push(word);
+        let pronunciation = term
+            .pronunciation
+            .as_deref()
+            .and_then(clean)
+            .filter(|hint| {
+                let added = hint.chars().count() + 3;
+                let fits = hint.to_lowercase() != lower && hint_chars + added <= MAX_CHARS;
+                hint_chars += if fits { added } else { 0 };
+                fits
+            });
+        kept.push(Term {
+            word,
+            pronunciation,
+        });
     }
-    (!kept.is_empty()).then(|| kept.join(", "))
+    kept
+}
+
+/// The words as the recognizer gets them, "Claude (claw-ed), Sennett", or `None` when there is
+/// nothing to send.
+pub fn speech_prompt(terms: &[Term]) -> Option<String> {
+    let items: Vec<String> = bounded(terms)
+        .into_iter()
+        .map(|term| match term.pronunciation {
+            Some(hint) => format!("{} ({hint})", term.word),
+            None => term.word,
+        })
+        .collect();
+    (!items.is_empty()).then(|| items.join(", "))
+}
+
+/// Every list item a recognizer could read back: each word, alone and with its pronunciation.
+fn known_items(terms: &[Term]) -> Vec<String> {
+    terms
+        .iter()
+        .flat_map(|term| {
+            let word = super::hallucination::normalise(&term.word);
+            let hint = term.pronunciation.as_deref().unwrap_or_default();
+            [
+                format!("{word}{}", super::hallucination::normalise(hint)),
+                word,
+            ]
+        })
+        .filter(|item| !item.is_empty())
+        .collect()
 }
 
 /// Minimum normalised characters for a punctuation-free contiguous prompt-prefix match.
@@ -51,12 +122,8 @@ const MIN_CONTIGUOUS_PREFIX_ECHO_CHARS: usize = 12;
 /// True when a transcript is the word list read back rather than speech: two or more items,
 /// split at commas, each one of the dictionary's words. Whisper can repeat its prompt when the
 /// audio has little to say; a person rarely dictates only a list of their dictionary words.
-pub fn is_prompt_echo(text: &str, words: &[String]) -> bool {
-    let known: Vec<String> = words
-        .iter()
-        .map(|w| super::hallucination::normalise(w))
-        .filter(|w| !w.is_empty())
-        .collect();
+pub fn is_prompt_echo(text: &str, words: &[Term]) -> bool {
+    let known = known_items(words);
     let items: Vec<String> = text
         .split([',', '，', '、'])
         .map(super::hallucination::normalise)
@@ -71,18 +138,14 @@ pub fn is_prompt_echo(text: &str, words: &[String]) -> bool {
 /// of a dictionary entry (or the entire transcript is a truncated prefix of the formatted prompt),
 /// so strict [`is_prompt_echo`] misses it. High specificity is preserved by keeping strict
 /// single-word/short-address guards intact so genuine Cantonese dictation is never dropped.
-pub fn is_prompt_echo_prefix_aware(text: &str, words: &[String]) -> bool {
+pub fn is_prompt_echo_prefix_aware(text: &str, words: &[Term]) -> bool {
     if is_prompt_echo(text, words) {
         return true;
     }
     let Some(prompt) = speech_prompt(words) else {
         return false;
     };
-    let known: Vec<String> = words
-        .iter()
-        .map(|w| super::hallucination::normalise(w))
-        .filter(|w| !w.is_empty())
-        .collect();
+    let known = known_items(words);
     let sent_words: Vec<String> = prompt
         .split([',', '，', '、'])
         .map(super::hallucination::normalise)
@@ -129,7 +192,7 @@ pub fn is_prompt_echo_prefix_aware(text: &str, words: &[String]) -> bool {
     false
 }
 
-pub(super) fn is_transcript_prompt_echo(text: &str, words: &[String], prefix_aware: bool) -> bool {
+pub(super) fn is_transcript_prompt_echo(text: &str, words: &[Term], prefix_aware: bool) -> bool {
     if prefix_aware {
         is_prompt_echo_prefix_aware(text, words)
     } else {
@@ -141,8 +204,50 @@ pub(super) fn is_transcript_prompt_echo(text: &str, words: &[String], prefix_awa
 mod tests {
     use super::*;
 
-    fn words(list: &[&str]) -> Vec<String> {
-        list.iter().map(|w| w.to_string()).collect()
+    fn words(list: &[&str]) -> Vec<Term> {
+        list.iter().map(|w| Term::from(*w)).collect()
+    }
+
+    fn said(word: &str, pronunciation: &str) -> Term {
+        Term {
+            word: word.into(),
+            pronunciation: Some(pronunciation.into()),
+        }
+    }
+
+    #[test]
+    fn adds_how_a_word_is_said() {
+        let terms = [
+            said("Claude", " claw-ed "),
+            said("claude", "other"),
+            said("Tauri", "tauri"),
+            said("鰂魚涌", &"x".repeat(MAX_WORD_CHARS + 1)),
+            said("Sennett", " "),
+        ];
+        assert_eq!(
+            speech_prompt(&terms).as_deref(),
+            Some("Claude (claw-ed), Tauri, 鰂魚涌, Sennett")
+        );
+        for echo in ["Claude (claw-ed), Tauri", "Claude, Sennett."] {
+            assert!(is_prompt_echo(echo, &terms), "{echo}");
+        }
+        assert!(is_prompt_echo_prefix_aware("Claude (claw-ed), Tau", &terms));
+        for speech in ["Claude", "claw-ed, claw-ed", "Ask Claude, Sennett"] {
+            assert!(!is_prompt_echo_prefix_aware(speech, &terms), "{speech}");
+        }
+    }
+
+    #[test]
+    fn a_pronunciation_never_pushes_out_a_word() {
+        let many: Vec<Term> = (0..100)
+            .map(|i| said(&format!("w{i}"), &"p".repeat(37)))
+            .collect();
+        let kept = bounded(&many);
+        assert_eq!(kept.len(), MAX_WORDS);
+        assert_eq!(
+            kept.iter().filter(|t| t.pronunciation.is_some()).count(),
+            10
+        );
     }
 
     #[test]
@@ -174,12 +279,14 @@ mod tests {
 
     #[test]
     fn stops_at_the_word_and_character_caps() {
-        let many: Vec<String> = (0..100).map(|i| format!("w{i}")).collect();
+        let many: Vec<Term> = (0..100).map(|i| format!("w{i}").as_str().into()).collect();
         let prompt = speech_prompt(&many).unwrap();
         assert_eq!(prompt.split(", ").count(), MAX_WORDS);
         assert!(prompt.starts_with("w0, w1, "));
 
-        let wide: Vec<String> = (0..30).map(|i| format!("{i:0>30}")).collect();
+        let wide: Vec<Term> = (0..30)
+            .map(|i| format!("{i:0>30}").as_str().into())
+            .collect();
         let prompt = speech_prompt(&wide).unwrap();
         assert!(prompt.chars().count() <= MAX_CHARS);
         assert_eq!(prompt.split(", ").count(), 12);

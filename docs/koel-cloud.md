@@ -37,7 +37,9 @@ Cloud turns off. To recover edits that had not synced, turn Cloud back on and ch
 
 Dictionary sync never uploads the Local list. Speech and text processing have separate
 settings. A selected provider or paired host can still receive relevant vocabulary
-and corrections as part of a request.
+and corrections as part of a request. Koelony Cloud speech recognition gets up to 40
+words with their pronunciations, in the same request body as the audio. Munia checks
+that the service takes them first and sends the recording alone if it does not.
 
 When upgrading with sync enabled, the previously shared dictionary stays with its
 account, including edits waiting to sync. New local entries start in a separate list.

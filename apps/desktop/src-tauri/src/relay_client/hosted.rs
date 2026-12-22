@@ -13,6 +13,7 @@ use super::{
 };
 use crate::relay_account_http as account;
 use crate::relay_models::{self, Reply};
+use crate::stt::vocabulary::Term;
 use serde_json::{json, Value};
 
 // Serialize the brief credential read and selection commit with sign-in and
@@ -110,7 +111,18 @@ struct HostedClient {
     origin: String,
     http: reqwest::Client,
     cooldown: Mutex<Option<Cooldown>>,
+    speech_dictionary: Mutex<Option<SpeechDictionary>>,
 }
+
+/// Whether the service takes dictionary words with the audio, as last answered to this session.
+#[derive(Clone, Copy)]
+struct SpeechDictionary {
+    session: [u8; 32],
+    checked: Instant,
+    supported: bool,
+}
+
+const SPEECH_DICTIONARY_FOR: Duration = Duration::from_secs(5 * 60);
 
 impl HostedClient {
     fn new(api: &str) -> anyhow::Result<Self> {
@@ -128,6 +140,7 @@ impl HostedClient {
             origin,
             http,
             cooldown: Mutex::new(None),
+            speech_dictionary: Mutex::new(None),
         })
     }
 }
@@ -143,6 +156,7 @@ pub(crate) struct HostedTransport<'a> {
     speech_receipts: Vec<String>,
     continuation: Option<String>,
     missing_receipt: bool,
+    vocabulary: Vec<Term>,
 }
 
 impl<'a> HostedTransport<'a> {
@@ -154,6 +168,7 @@ impl<'a> HostedTransport<'a> {
             speech_receipts: Vec::new(),
             continuation: None,
             missing_receipt: false,
+            vocabulary: Vec::new(),
         }
     }
 
@@ -186,14 +201,30 @@ impl HostedTransport<'static> {
         })?;
         Ok(Self::new(client, token))
     }
+
+    /// Gives the recognizer the words to expect. Support is checked while the user speaks, so
+    /// stopping does not wait for it.
+    pub(crate) fn set_vocabulary(&mut self, terms: &[Term]) {
+        self.vocabulary = crate::stt::vocabulary::bounded(terms);
+        if !self.vocabulary.is_empty() {
+            let mut check = Self::new(self.client, self.token.clone());
+            tokio::spawn(async move { check.takes_speech_dictionary().await });
+        }
+    }
 }
 
 #[async_trait::async_trait]
 impl HostTransport for HostedTransport<'_> {
     async fn send_wav(&mut self, payload: &[u8]) -> anyhow::Result<Vec<u8>> {
-        self.post(payload, Duration::from_secs(110))
-            .await
-            .map_err(Into::into)
+        let with_words = !self.vocabulary.is_empty() && self.takes_speech_dictionary().await;
+        let with_words = with_words
+            .then(|| crate::relay_wav::with_dictionary(payload.to_vec(), &self.vocabulary));
+        self.post(
+            with_words.as_deref().unwrap_or(payload),
+            Duration::from_secs(110),
+        )
+        .await
+        .map_err(Into::into)
     }
 }
 
@@ -214,6 +245,28 @@ impl HostedTransport<'_> {
         super::transcribe_pcm(self, pcm, probe)
             .await
             .map_err(HostedError::from_request)
+    }
+
+    /// A failed check sends the recording without the words instead of failing it.
+    async fn takes_speech_dictionary(&mut self) -> bool {
+        let client = self.client;
+        let session = account::fingerprint(&self.token);
+        // Held during the check, so a recording that ends early waits for its answer.
+        let mut last = client.speech_dictionary.lock().await;
+        if let Some(last) = *last {
+            if last.session == session && last.checked.elapsed() < SPEECH_DICTIONARY_FOR {
+                return last.supported;
+            }
+        }
+        let Ok(models) = self.models().await else {
+            return false;
+        };
+        *last = Some(SpeechDictionary {
+            session,
+            checked: Instant::now(),
+            supported: models.speech_dictionary,
+        });
+        models.speech_dictionary
     }
 
     pub(super) async fn models(&mut self) -> Result<Capabilities, HostedError> {
@@ -558,6 +611,57 @@ mod tests {
         assert_eq!(models.speech.as_deref(), Some("Speech"));
         assert_eq!(models.polish.as_deref(), Some("Polish"));
         assert!(models.search.is_none());
+    }
+
+    #[tokio::test]
+    async fn sends_words_with_the_audio_only_after_the_service_says_it_takes_them() {
+        // An answer is remembered. A failed check is asked again with the next piece.
+        for (status, reply, supported, checks) in [
+            (200, json!({}), false, 1),
+            (200, json!({"speech_dictionary":true}), true, 1),
+            (422, json!({"error":"handler_failed"}), false, 2),
+        ] {
+            let server = MockServer::start().await;
+            let client = HostedClient::new(&server.uri()).unwrap();
+            let mut transport = HostedTransport::new(&client, "fixture-words".into());
+            transport.vocabulary = vec![
+                Term {
+                    word: "Claude".into(),
+                    pronunciation: Some("claw-ed".into()),
+                },
+                "Sennett".into(),
+            ];
+            host_request("application/json", "fixture-words")
+                .respond_with(ResponseTemplate::new(status).set_body_json(reply))
+                .expect(checks)
+                .mount(&server)
+                .await;
+            host_request("audio/wav", "fixture-words")
+                .respond_with(ResponseTemplate::new(200).set_body_string("Claude"))
+                .expect(2)
+                .mount(&server)
+                .await;
+            let wav = WhisperCompatProvider::build_wav(&[0x12; 6], SAMPLE_RATE);
+            for _ in 0..2 {
+                assert_eq!(transport.send_wav(&wav).await.unwrap(), b"Claude");
+                let requests = server.received_requests().await.unwrap();
+                let body = &requests.last().unwrap().body;
+                if supported {
+                    let json = br#"{"words":[{"pronunciation":"claw-ed","word":"Claude"},{"word":"Sennett"}]}"#;
+                    assert_eq!(body[4..8], (body.len() as u32 - 8).to_le_bytes());
+                    assert_eq!(body[8..wav.len()], wav[8..]);
+                    assert_eq!(&body[wav.len()..wav.len() + 4], b"kdic");
+                    assert_eq!(
+                        body[wav.len() + 4..][..4],
+                        (json.len() as u32).to_le_bytes()
+                    );
+                    assert_eq!(&body[wav.len() + 8..][..json.len()], json);
+                    assert_eq!(body.len() % 2, 0);
+                } else {
+                    assert_eq!(body, &wav);
+                }
+            }
+        }
     }
 
     #[tokio::test]

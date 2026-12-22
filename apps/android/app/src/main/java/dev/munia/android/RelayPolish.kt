@@ -71,7 +71,7 @@ internal class DictationRoute(
     // Freeze both routes at capture. Hosted HTTPS checks its own session's capabilities before attaching it.
     private val snapshot = (app as? MuniaApp)?.dictionary?.snapshot()
     private val relaySupportsDictionary = !device.isHosted && RelayHealth.dictionarySupport(origin) == true
-    val dictionary get() = if (relaySupportsDictionary) snapshot?.invoke() else null
+    val dictionary get() = if (relaySupportsDictionary) snapshot?.invoke()?.text else null
     val hostedDictionary get() = if (device.isHosted) snapshot?.invoke() else null
     val receipts = device.newDictationReceipts()
     var quotaResetAt: java.time.Instant? = null

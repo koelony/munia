@@ -2000,7 +2000,7 @@ impl PipelineHandle {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .as_ref()
-                .map(|s| s.words.clone())
+                .map(|s| s.speech.clone())
                 .unwrap_or_default(),
             mvad_enabled: config_data.mvad_enabled,
             ..SttConfig::default()

@@ -1,5 +1,6 @@
-//! A v1 request carries spellings and active corrections only. No IDs, pronunciation,
-//! preset names or sync metadata leave the device through this protocol.
+//! A v1 text request carries spellings and active corrections only. No IDs, pronunciation,
+//! preset names or sync metadata leave the device through it. Koelony Cloud speech requests
+//! carry words and pronunciations ([`crate::relay_wav::with_dictionary`]).
 use crate::llm::{CorrectionRule, PolishRequest};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;

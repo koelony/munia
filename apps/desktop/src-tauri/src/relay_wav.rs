@@ -44,6 +44,22 @@ pub fn canonical_pcm(wav: &[u8]) -> Option<&[u8]> {
     .then_some(pcm)
 }
 
+/// Adds the words to expect after the audio, as one `kdic` RIFF chunk of UTF-8 JSON. They go in the
+/// body because request headers can end up in logs. Only for hosts that advertise
+/// `speech_dictionary`: others accept the canonical WAV alone.
+pub fn with_dictionary(mut wav: Vec<u8>, terms: &[crate::stt::vocabulary::Term]) -> Vec<u8> {
+    let terms = crate::stt::vocabulary::bounded(terms);
+    let json = serde_json::json!({ "words": terms }).to_string();
+    wav.extend_from_slice(b"kdic");
+    wav.extend_from_slice(&(json.len() as u32).to_le_bytes());
+    wav.extend_from_slice(json.as_bytes());
+    // RIFF pads an odd-sized chunk with one byte.
+    wav.resize(wav.len().next_multiple_of(2), 0);
+    let size = (wav.len() - 8) as u32;
+    wav[4..8].copy_from_slice(&size.to_le_bytes());
+    wav
+}
+
 /// A real speech burst padded to the requested chunk duration. A sine wave fails mVAD.
 #[cfg(test)]
 pub(crate) fn speech_fixture(seconds: u32) -> Vec<u8> {

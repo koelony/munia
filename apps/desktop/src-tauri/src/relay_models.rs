@@ -42,6 +42,9 @@ pub(crate) struct Capabilities {
     pub health: ModelHealth,
     #[serde(default)]
     pub dictionary: bool,
+    /// The host takes words and pronunciations with the audio ([`crate::relay_wav::with_dictionary`]).
+    #[serde(default, skip_serializing)]
+    pub speech_dictionary: bool,
 }
 
 pub(crate) fn display_name(name: &str, fallback: &str) -> String {
@@ -71,6 +74,7 @@ impl Capabilities {
             }),
             health: ModelHealth::default(),
             dictionary: true,
+            speech_dictionary: false,
         }
     }
 }

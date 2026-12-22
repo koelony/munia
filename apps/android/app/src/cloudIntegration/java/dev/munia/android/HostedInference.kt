@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.SystemClock
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.time.Instant
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -85,7 +87,9 @@ internal class HostedSession(private val now: () -> Long = SystemClock::elapsedR
     private val calls = mutableSetOf<Call>()
     @Volatile private var closed = false
     private var checkedAt = 0L
-    private var dictionary: Boolean? = null
+    private var dictionary = false
+    private var speechDictionary = false
+    private var checked = false
 
     fun checkActive() {
         if (closed) throw RelayException(RelayFailure.HOSTED_SIGN_IN.kind)
@@ -104,17 +108,33 @@ internal class HostedSession(private val now: () -> Long = SystemClock::elapsedR
         calls.clear()
     }
 
-    @Synchronized fun rememberCapabilities(reply: String): Boolean {
+    @Synchronized fun rememberCapabilities(reply: String) {
         checkActive()
-        if (runCatching { JSONObject(reply) }.isFailure) throw RelayException(RelayFailure.HOSTED_REPLY.kind)
+        val json = runCatching { JSONObject(reply) }.getOrNull() ?: throw RelayException(RelayFailure.HOSTED_REPLY.kind)
         checkedAt = now()
-        return (capabilitiesHealth(reply).dictionary == true).also { dictionary = it }
+        checked = true
+        dictionary = json.opt("dictionary") == true
+        speechDictionary = json.opt("speech_dictionary") == true
     }
 
-    @Synchronized fun dictionarySupport() = dictionary?.takeIf { now() - checkedAt < 5 * 60_000L }
+    /** Null when the service has not been asked in the last five minutes. */
+    @Synchronized fun dictionarySupport(speech: Boolean): Boolean? =
+        (if (speech) speechDictionary else dictionary).takeIf { checked && now() - checkedAt < 5 * 60_000L }
 }
 
 private const val HOSTED_JSON_BYTES = 64 * 1024 * 6 + 4096
+private const val SPEECH_WORDS_BYTES = 8 + 8192
+
+/**
+ * Adds the words to expect after the audio, as one "kdic" RIFF chunk of UTF-8 JSON. They go in the
+ * body because request headers can end up in logs.
+ */
+internal fun withSpeechWords(wave: ByteArray, words: String): ByteArray {
+    val json = words.toByteArray()
+    val size = wave.size + 8 + json.size + json.size % 2 // RIFF pads an odd-sized chunk with one byte.
+    return ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN).put(wave)
+        .put("kdic".toByteArray()).putInt(json.size).put(json).putInt(4, size - 8).array()
+}
 
 internal class HostedHostTransport(
     private val api: String,
@@ -123,27 +143,46 @@ internal class HostedHostTransport(
     private val onRejection: (HostedError) -> Unit = {},
     private val receipts: DictationReceipts? = null,
     private val continuation: String? = null,
-    private val dictionary: String? = null,
+    private val dictionary: DictionaryPrompt? = null,
     private val now: () -> Long = SystemClock::elapsedRealtime,
     private val wallTime: () -> Long = System::currentTimeMillis,
     private val record: (Int, String, Long) -> Unit = { status, code, elapsed ->
         MuniaLog.i("Hosted inference status=$status outcome=$code total_ms=$elapsed")
     },
 ) : HostTransport {
-    fun checkCapabilities(registerCancel: (() -> Unit) -> Unit = {}): Boolean {
+    fun checkCapabilities(registerCancel: (() -> Unit) -> Unit = {}) {
         val reply = post(CAPABILITIES_JSON.toByteArray(), "application/json", 10_000L, null, registerCancel)
-        return session.rememberCapabilities(reply)
+        session.rememberCapabilities(reply)
+    }
+
+    // A fresh process may have a saved choice but no capabilities. Ask before sending any words.
+    private fun supportsDictionary(speech: Boolean, registerCancel: (() -> Unit) -> Unit): Boolean {
+        session.dictionarySupport(speech)?.let { return it }
+        checkCapabilities(registerCancel)
+        return session.dictionarySupport(speech) == true
+    }
+
+    /** A failed check sends the recording without the words, unless the recording can't be sent either. */
+    private fun takesSpeechWords(registerCancel: (() -> Unit) -> Unit): Boolean = try {
+        supportsDictionary(speech = true, registerCancel)
+    } catch (error: RelayException) {
+        // A cancelled check reports the same failure as a lost network.
+        if (RelayFailure.of(error) in setOf(RelayFailure.HOSTED_NETWORK, RelayFailure.HOSTED_SIGN_IN)) throw error
+        false
     }
 
     override fun request(
         payload: ByteArray, contentType: String, timeoutMs: Long?, registerCancel: (() -> Unit) -> Unit,
     ): String {
-        if (contentType == "audio/wav") return post(payload, contentType, timeoutMs, null, registerCancel)
+        if (contentType == "audio/wav") {
+            val words = dictionary?.speech?.takeIf { takesSpeechWords(registerCancel) }
+            return post(if (words == null) payload else withSpeechWords(payload, words), contentType, timeoutMs, null, registerCancel)
+        }
         // An unverified continuation would be counted as a separate request. Keep the raw text instead.
         if (receipts != null && continuation == null) throw RelayException(RelayFailure.HOSTED_REPLY.kind)
-        // A fresh process may have a saved choice but no capabilities. Ask before sending any words.
-        val bytes = if (dictionary != null && (session.dictionarySupport() ?: checkCapabilities(registerCancel))) {
-            JSONObject(String(payload, Charsets.UTF_8)).withDictionary(dictionary).toString().toByteArray()
+        val prompt = dictionary?.text
+        val bytes = if (prompt != null && supportsDictionary(speech = false, registerCancel)) {
+            JSONObject(String(payload, Charsets.UTF_8)).withDictionary(prompt).toString().toByteArray()
         } else payload
         return post(bytes, contentType, timeoutMs, continuation, registerCancel)
     }
@@ -152,7 +191,7 @@ internal class HostedHostTransport(
         payload: ByteArray, contentType: String, timeoutMs: Long?, receipt: String?, registerCancel: (() -> Unit) -> Unit,
     ): String {
         session.checkActive()
-        val maximum = if (contentType == "audio/wav") RELAY_HOST_MAX_WAV_BYTES else HOSTED_JSON_BYTES
+        val maximum = if (contentType == "audio/wav") RELAY_HOST_MAX_WAV_BYTES + SPEECH_WORDS_BYTES else HOSTED_JSON_BYTES
         if (payload.size > maximum) throw RelayException(RelayFailure.HOSTED_TOO_LARGE.kind)
         session.backoff.current()?.let { throw RelayException(it.kind) }
         val started = now()
@@ -229,7 +268,7 @@ internal class HostedHostTransport(
 
 internal fun hostedTransport(
     context: Context, origin: HealthTarget, receipts: DictationReceipts? = null, continuation: String? = null,
-    dictionary: String? = null,
+    dictionary: DictionaryPrompt? = null,
 ): HostedHostTransport {
     val service = AccountService(context)
     val token = origin.accountSession ?: throw RelayException(RelayFailure.HOSTED_SIGN_IN.kind)
