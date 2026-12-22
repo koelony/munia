@@ -840,7 +840,7 @@ class MuniaFloatingService : AccessibilityService() {
         dictation = session
         activeCapture.start(
             RECORDING_LIMIT_SECONDS,
-            Chunker(),
+            dictationChunker(voicePrefs.liveDictation, relay, session),
             { piece -> if (token == job) session.chunk(piece) else piece.file.delete() },
             { started, limitSeconds ->
                 if (token == job) {

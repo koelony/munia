@@ -46,6 +46,51 @@ class ChunkingTest {
         assertFalse(chunker.feed(loud, frame))
     }
 
+    @Test fun liveCutsAtThePauseBetweenPhrases() {
+        val audio = speech(1.5) + pause(280) + speech(1.5) + pause(1000) + speech(3.0)
+        assertEquals(3_580L, run(Chunker(liveReady = { true }), audio))
+    }
+
+    @Test fun liveWaitsUntilTheChunkHasEnoughQuietForTheVoiceCheck() {
+        // 3 s of unbroken speech needs a 520 ms pause: a tenth of the chunk besides its ignored edges.
+        assertEquals(3_520L, run(Chunker(liveReady = { true }), speech(3.0) + pause(1000)))
+        assertEquals(-1L, run(Chunker(liveReady = { true }), speech(3.0) + pause(500) + speech(1.0)))
+    }
+
+    @Test fun liveIgnoresHesitationsAndPhrasesTooShortToRecogniseAlone() {
+        val hesitation = speech(3.0) + pause(280) + speech(2.0) + pause(1000)
+        assertEquals(5_740L, run(Chunker(liveReady = { true }), hesitation))
+        val shortPhrase = speech(0.8) + pause(3000) + speech(1.0) + pause(1000)
+        assertEquals(5_100L, run(Chunker(liveReady = { true }), shortPhrase))
+    }
+
+    @Test fun liveSilenceWaitsForTheNormalCut() {
+        assertEquals(20_000L, run(Chunker(liveReady = { true }), pause(40_000)))
+    }
+
+    @Test fun liveFallsBackToLongChunksWhileTheHostIsBehind() {
+        val audio = speech(10.0) + pause(500) + speech(11.5) + pause(1000)
+        assertEquals(22_300L, run(Chunker(liveReady = { false }), audio))
+        var ready = false
+        val chunker = Chunker(liveReady = { ready })
+        assertEquals(-1L, run(chunker, speech(3.0) + pause(1000)))
+        ready = true
+        assertEquals(6_300L, run(chunker, speech(2.0) + pause(1000)))
+    }
+
+    @Test fun onlyTheEndOfALivePauseIsRepeatedAndItCountsTowardsTheHostLimit() {
+        val live = Chunker(liveReady = { true })
+        run(live, speech(3.0) + pause(1000))
+        assertEquals(SAMPLE_RATE * 300 / 1000, live.reset())
+        // The repeated 300 ms is part of the 28 s that fit one request.
+        assertEquals(28_000L, run(live, speech(40.0)))
+        assertEquals("a cut inside speech repeats nothing", 0, live.reset())
+
+        val normal = Chunker()
+        run(normal, speech(21.0) + pause(1000))
+        assertEquals(0, normal.reset())
+    }
+
     @Test fun everyChunkFitsOneHostRequest() {
         val wave = WAVE_HEADER_BYTES + ChunkPolicy.HARD_SECONDS.toLong() * BYTES_PER_SECOND
         assertTrue(wave <= 960_044)

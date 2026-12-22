@@ -108,6 +108,9 @@
     <string name="floating_access_restricted">If Android says the setting is restricted</string>
     <string name="floating_access_restricted_help">In App info, open the menu and choose Allow restricted settings.</string>
     <string name="floating_settings_allow_mic">Allow microphone</string>
+    <string name="live_dictation_section">Experimental</string>
+    <string name="live_dictation_title">Live dictation</string>
+    <string name="live_dictation_summary">Send each phrase to your paired device while you speak, so text is ready sooner after you stop. Not used with Koelony Cloud.</string>
     <string name="keyboard_settings_summary">Dictate or translate in text fields.</string>
     <string name="keyboard_settings_enable_title">Enable Munia Keyboard?</string>
     <string name="keyboard_settings_explanation">Turn on Munia Keyboard in Android’s keyboard settings.</string>

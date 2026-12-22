@@ -41,6 +41,11 @@ internal class VoicePreferences(context: Context) {
             ?: TranslationLanguage.ENGLISH
         set(value) { prefs.edit().putString("target", value.tag).apply() }
 
+    /** Experimental: send each phrase to the paired device while recording (plan `live-dictation`). */
+    var liveDictation: Boolean
+        get() = prefs.getBoolean("live_dictation", false)
+        set(value) { prefs.edit().putBoolean("live_dictation", value).apply() }
+
     var floatingBubbleEnabled: Boolean
         get() = prefs.getBoolean(FloatingBubbleContract.KEY_ENABLED, FloatingBubbleContract.DEFAULT_ENABLED)
         set(value) { prefs.edit().putBoolean(FloatingBubbleContract.KEY_ENABLED, value).apply() }

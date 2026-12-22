@@ -166,6 +166,7 @@ internal class Capture(context: Context) {
         var count = 0
         var chunkSamples = 0
         var chunkIndex = 0
+        val recent = RecentSamples(take.chunker?.leadSamples ?: 0)
         var peak = 0
         var windowPeak = 0
         var windowSamples = 0
@@ -191,13 +192,16 @@ internal class Capture(context: Context) {
                 windowSamples += n
                 count += n
                 chunkSamples += n
+                recent.push(chunk, n)
                 val chunker = take.chunker
                 if (chunker != null && chunker.feed(chunk, n)) {
-                    chunker.reset()
+                    val repeated = recent.last(chunker.reset())
                     deliver(take, chunkIndex++, count - chunkSamples, chunkSamples)
                     chunkSamples = 0
                     if (!chunkStorageOk()) break
                     take.file.open()
+                    take.file.append(repeated, repeated.size)
+                    chunkSamples = repeated.size
                 }
                 if (windowSamples >= LEVEL_WINDOW_SAMPLES) {
                     val level = windowPeak

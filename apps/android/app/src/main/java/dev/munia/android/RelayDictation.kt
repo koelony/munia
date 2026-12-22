@@ -28,11 +28,16 @@ internal class RelayDictation(
 
     private val ledger = ChunkLedger()
     private var recordingFinished = false
+    private var endedAt = 0L
     private var committed = false
     private var cancelled = false
     private val waiting = ArrayDeque<CapturedChunk>()
     private var cancelUpload: (() -> Unit)? = null
     private var uploading = false
+
+    /** True when no chunk is queued or being transcribed. Read from the capture thread. */
+    @Volatile var idle = true
+        private set
 
     init {
         if (device.isHosted) MuniaLog.i("Voice transport: hosted HTTPS")
@@ -43,6 +48,7 @@ internal class RelayDictation(
         if (cancelled || recordingFinished) return deleteChunk(piece)
         ledger.add(ChunkSpan(piece.index, piece.startMs, piece.endMs))
         waiting.addLast(piece)
+        idle = false
         report()
         sendNext()
     }
@@ -50,6 +56,7 @@ internal class RelayDictation(
     /** Capture posts this after the last chunk, even if the deadline fell exactly on a cut. */
     fun recordingEnded() {
         recordingFinished = true
+        endedAt = SystemClock.elapsedRealtime()
         settle()
     }
 
@@ -113,6 +120,7 @@ internal class RelayDictation(
                 deleteChunk(next)
             }
         }
+        idle = waiting.isEmpty()
         report()
         settle()
         sendNext()
@@ -125,6 +133,7 @@ internal class RelayDictation(
     private fun settle() {
         if (cancelled || committed || !recordingFinished || !ledger.complete) return
         committed = true
+        MuniaLog.i("Speech ready ${SystemClock.elapsedRealtime() - endedAt} ms after recording ended, chunks=${ledger.count}")
         listener.commit(ledger.text(), ledger.gaps())
     }
 
