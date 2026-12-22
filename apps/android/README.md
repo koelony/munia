@@ -275,6 +275,13 @@ closes during capture, and on the next launch after a crash.
 Password and non-text fields offer the input-method control without recording.
 Dictate and Translate ask you where to run if no location is selected.
 
+**Settings → Experimental → Live dictation** (off by default, Cloud-enabled builds) sends each phrase
+to the paired device at the next pause, while you keep speaking. Text is still inserted once, after you
+stop. It is ready sooner, and may be slightly less accurate because each phrase is recognised with
+less context. Koelony Cloud always gets the normal chunks. The log line `Speech ready … ms after
+recording ended` lets you compare the two. See plan
+[live-dictation](../../docs/plans/2026-12-22-live-dictation/index.md).
+
 ## Dictionary
 
 Open **Dictionary** from the bottom navigation bar and choose **Words** or **Corrections** under
