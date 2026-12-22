@@ -34,8 +34,8 @@ class LiveDictationSettingsTest {
         }
         val session = RelayDictation(RuntimeEnvironment.getApplication(), device, listener, upload = { _, _ -> {} })
         val chunker = dictationChunker(live, device, session)
-        repeat(150) { assertFalse(chunker.feed(loud, 320)) }
-        return (0 until 50).any { chunker.feed(quiet, 320) }
+        repeat(450) { assertFalse(chunker.feed(loud, 320)) }
+        return (0 until 100).any { chunker.feed(quiet, 320) }
     }
 
     @Test fun onlyAPairedDeviceGetsLiveChunks() {

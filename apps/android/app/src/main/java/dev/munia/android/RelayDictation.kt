@@ -47,6 +47,8 @@ internal class RelayDictation(
     fun chunk(piece: CapturedChunk) {
         if (cancelled || recordingFinished) return deleteChunk(piece)
         ledger.add(ChunkSpan(piece.index, piece.startMs, piece.endMs))
+        // A joined ending holds the previous chunk too. Skip that one unless it is already on its way.
+        if (piece.joinsPrevious && waiting.size > 1) deleteChunk(waiting.removeLast())
         waiting.addLast(piece)
         idle = false
         report()
@@ -77,7 +79,7 @@ internal class RelayDictation(
     }
 
     private fun send(piece: CapturedChunk) {
-        val rejection = relayRejection((piece.endMs - piece.startMs).toInt(), 0)
+        val rejection = relayRejection((piece.endMs - piece.audioStartMs).toInt(), 0)
         if (rejection != null) {
             val failure = if (device.isHosted) RelayFailure.HOSTED_TOO_LARGE else rejection
             return resolve(piece, null, failure)
@@ -112,11 +114,12 @@ internal class RelayDictation(
         uploading = false
         listener.connectionPending(false)
         deleteChunk(piece)
-        if (text != null) ledger.done(piece.index, text) else ledger.failed(piece.index, failure ?: RelayFailure.OTHER)
+        if (text != null) ledger.done(piece.index, text, piece.joinsPrevious)
+        else ledger.failed(piece.index, failure ?: RelayFailure.OTHER, piece.joinsPrevious)
         if (expireQueue) {
             while (waiting.isNotEmpty()) {
                 val next = waiting.removeFirst()
-                ledger.failed(next.index, RelayFailure.TIMEOUT)
+                ledger.failed(next.index, RelayFailure.TIMEOUT, next.joinsPrevious)
                 deleteChunk(next)
             }
         }

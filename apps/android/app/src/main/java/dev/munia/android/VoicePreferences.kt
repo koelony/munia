@@ -41,7 +41,7 @@ internal class VoicePreferences(context: Context) {
             ?: TranslationLanguage.ENGLISH
         set(value) { prefs.edit().putString("target", value.tag).apply() }
 
-    /** Experimental: send each phrase to the paired device while recording (plan `live-dictation`). */
+    /** Experimental: send finished parts to the paired device while recording (plan `live-dictation`). */
     var liveDictation: Boolean
         get() = prefs.getBoolean("live_dictation", false)
         set(value) { prefs.edit().putBoolean("live_dictation", value).apply() }

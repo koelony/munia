@@ -98,37 +98,84 @@ class LiveDictationTest {
         return Triple(heard, host, session)
     }
 
-    private val twoPhrasesAndATail = tone(2500) + silence(700) + tone(2600) + silence(600) + tone(500)
+    /** Nine seconds with pauses, long enough for a live chunk to end at the next pause. */
+    private fun phrases() = tone(4000) + silence(500) + tone(4500)
+    private val twoSectionsAndAPhrase = phrases() + silence(700) + phrases() + silence(600) + tone(2500)
+    private fun loud(samples: ShortArray) = samples.count { it > 100 || it < -100 }
 
     @Test fun phrasesAreSentWhileRecordingAndCommittedOnceInOrder() {
-        val (heard, host) = record(twoPhrasesAndATail, live = true)
+        val (heard, host) = record(twoSectionsAndAPhrase, live = true)
         assertEquals(3, heard.size)
         assertEquals(listOf("0 1 2"), host.committed)
-        // Only the short tail is left to transcribe after the recording ends.
-        assertTrue(heard.last().piece.run { endMs - startMs } <= 1_100)
+        // Only the last phrase is left to transcribe after the recording ends.
+        assertTrue(heard.last().piece.run { endMs - audioStartMs } <= 3_100)
     }
 
     @Test fun noSpeechIsLostOrRepeatedAcrossLiveCuts() {
-        val (heard) = record(twoPhrasesAndATail, live = true)
-        fun loud(samples: ShortArray) = samples.count { it > 100 || it < -100 }
-        assertEquals(loud(twoPhrasesAndATail), heard.sumOf { loud(it.samples) })
-        // Without the repeated pause the 500 ms tail would measure as noise and be dropped.
-        heard.forEach { assertTrue("chunk ${it.piece.index}", it.voice.hasSpeech) }
+        val (heard) = record(twoSectionsAndAPhrase, live = true)
+        assertEquals(loud(twoSectionsAndAPhrase), heard.sumOf { loud(it.samples) })
+        // The host never judges a live chunk by the rules it has for very little voice.
+        heard.forEach { assertTrue("chunk ${it.piece.index}", it.voice.voicedMs >= 1500) }
         heard.zipWithNext { a, b -> assertEquals(300L, a.piece.endMs - b.piece.startMs) }
     }
 
+    @Test fun aShortEndingIsSentAgainWithThePhraseBeforeIt() {
+        val audio = phrases() + silence(700) + phrases() + silence(900) + tone(600) + silence(200)
+        val (heard, host) = record(audio, live = true)
+        assertEquals(3, heard.size)
+        val (_, before, ending) = heard
+        assertTrue(ending.piece.joinsPrevious)
+        assertEquals(before.piece.startMs, ending.piece.audioStartMs)
+        // One unbroken stretch of the recording: nothing repeated or missing where they join.
+        val from = (before.piece.startMs * SAMPLE_RATE / 1000).toInt()
+        assertTrue(audio.copyOfRange(from, audio.size).contentEquals(ending.samples))
+        assertEquals(listOf("0 2"), host.committed)
+    }
+
+    @Test fun silenceAfterTheLastPhraseIsNotSentAgain() {
+        val (heard) = record(phrases() + silence(2500), live = true)
+        assertEquals(2, heard.size)
+        assertFalse(heard.last().piece.joinsPrevious)
+        assertFalse(heard.last().voice.hasSpeech)
+    }
+
+    @Test fun aShortEndingStaysAloneWhenBothWouldNotFitOneRequest() {
+        // 27 s without a pause, then a word: together they exceed the 28 s limit.
+        val (heard) = record(tone(500) + silence(500) + tone(26_000) + silence(1200) + tone(600), live = true)
+        assertEquals(2, heard.size)
+        assertFalse(heard.last().piece.joinsPrevious)
+    }
+
     @Test fun offKeepsOneChunkWithTheRecordingUnchanged() {
-        val (heard, host) = record(twoPhrasesAndATail, live = false)
-        assertTrue(twoPhrasesAndATail.contentEquals(heard.single().samples))
+        val audio = phrases() + silence(900) + tone(600)
+        val (heard, host) = record(audio, live = false)
+        assertTrue(audio.contentEquals(heard.single().samples))
         assertEquals(listOf("0"), host.committed)
     }
 
     @Test fun aSlowHostNeverGetsAQueueOfShortChunks() {
-        val (heard, host, session) = record(twoPhrasesAndATail, live = true, answer = false)
-        assertEquals("only the first phrase is sent", 1, heard.size)
+        val (heard, host, session) = record(twoSectionsAndAPhrase, live = true, answer = false)
+        assertEquals("only the first section is sent", 1, heard.size)
         assertFalse(session.idle)
         assertTrue(host.committed.isEmpty())
         session.cancel()
+    }
+
+    @Test fun anUnsentChunkIsReplacedByTheJoinedEnding() {
+        val host = Host()
+        val sent = mutableListOf<Pair<CapturedChunk, (RelayEvent) -> Unit>>()
+        val session = RelayDictation(context, paired, host, upload = { piece, onEvent -> sent += piece to onEvent; {} })
+        fun piece(index: Int, start: Long, end: Long, from: Long = start) =
+            CapturedChunk(index, File.createTempFile("chunk", ".wav", context.cacheDir), start, end, from)
+        session.chunk(piece(0, 0, 22_000))
+        val unsent = piece(1, 22_000, 43_000)
+        session.chunk(unsent)
+        session.chunk(piece(2, 42_700, 44_000, from = 22_000))
+        session.recordingEnded()
+        sent.single().second(RelayEvent.Transcript("First", "fixture"))
+        assertEquals("the ending already holds chunk 1", listOf(0, 2), sent.map { it.first.index })
+        sent.last().second(RelayEvent.Transcript("second. Thanks.", "fixture"))
+        assertEquals(listOf("First second. Thanks."), host.committed)
     }
 
     @Test fun theSettingIsOffUntilTurnedOn() {
