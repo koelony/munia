@@ -71,11 +71,11 @@ impl SttProvider for RelaySttProvider {
                 .map_err(|error| AppError::Config(error.to_string()))?;
         }
         if self.config.target == RelaySpeechTarget::Hosted {
-            self.hosted = Some(
-                crate::relay_client::hosted::Take::signed_in()
-                    .await
-                    .map_err(AppError::HostedInference)?,
-            );
+            let mut take = crate::relay_client::hosted::Take::signed_in()
+                .await
+                .map_err(AppError::HostedInference)?;
+            take.set_vocabulary(&config.vocabulary);
+            self.hosted = Some(take);
         }
         self.stt_config = Some(config.clone());
         self.audio_buffer.clear();

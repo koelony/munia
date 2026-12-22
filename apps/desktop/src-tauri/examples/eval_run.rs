@@ -381,7 +381,7 @@ async fn run_speech(clips: &[Value], out: &mut std::fs::File) -> Result<(), BoxE
                 .map(|words| {
                     words
                         .iter()
-                        .filter_map(|w| w.as_str().map(str::to_string))
+                        .filter_map(|w| w.as_str().map(Into::into))
                         .collect()
                 })
                 .unwrap_or_default(),
