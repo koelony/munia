@@ -30,11 +30,17 @@ class LiveDictationTest {
     @Implements(StorageManager::class)
     class RoomyStorage : ShadowStorageManager() {
         @Implementation fun getUuidForPath(path: File): UUID = StorageManager.UUID_DEFAULT
-        @Implementation fun getAllocatableBytes(id: UUID): Long = 1L shl 30
+        @Implementation fun getAllocatableBytes(id: UUID): Long = (1L shl 30).also { onCheck() }
+
+        companion object {
+            var onCheck = {}
+        }
     }
 
     private val context get() = RuntimeEnvironment.getApplication()
     private val paired = RelayDevice("127.0.0.1:9000", "01".repeat(32), "Test")
+    /** How far into the recording each storage check ran, in milliseconds. */
+    private val storageChecks = mutableListOf<Long>()
 
     @After fun tearDown() = ShadowAudioRecord.clearSource()
 
@@ -70,6 +76,7 @@ class LiveDictationTest {
         })
         val capture = Capture(context)
         var played = 0
+        RoomyStorage.onCheck = { storageChecks += played * 1000L / SAMPLE_RATE }
         ShadowAudioRecord.setSourceProvider {
             object : ShadowAudioRecord.AudioRecordSource {
                 override fun readInShortArray(data: ShortArray, offset: Int, size: Int, blocking: Boolean): Int {
@@ -83,7 +90,7 @@ class LiveDictationTest {
             }
         }
         var result: Result<VoiceRecording>? = null
-        capture.start(60, dictationChunker(live, paired, session), session::chunk, { _, _ -> }, {},
+        capture.start(RECORDING_LIMIT_SECONDS, dictationChunker(live, paired, session), session::chunk, { _, _ -> }, {},
             preparedStorage = CompletableFuture.completedFuture(true)) {
             result = it
             session.recordingEnded()
@@ -132,6 +139,15 @@ class LiveDictationTest {
         assertEquals(listOf("0 2"), host.committed)
     }
 
+    @Test fun liveCutsCheckStorageAtMostEveryThirtySeconds() {
+        val (heard) = record(twoSectionsAndAPhrase, live = true)
+        assertTrue(heard.size > 1)
+        assertEquals("checked before the recording, so not again within 22 seconds", emptyList<Long>(), storageChecks)
+        // Without a pause, cuts come at the 28 s limit: 28, 56, 84 and 112 s.
+        record(tone(113_000), live = true)
+        assertEquals(listOf(56_000L, 112_000L), storageChecks)
+    }
+
     @Test fun silenceAfterTheLastPhraseIsNotSentAgain() {
         val (heard) = record(phrases() + silence(2500), live = true)
         assertEquals(2, heard.size)
@@ -151,6 +167,18 @@ class LiveDictationTest {
         val (heard, host) = record(audio, live = false)
         assertTrue(audio.contentEquals(heard.single().samples))
         assertEquals(listOf("0"), host.committed)
+    }
+
+    @Test fun offCutsAfterTwentySecondsWithoutOverlapAndNeverJoins() {
+        val audio = phrases() + phrases() + tone(2000) + silence(900) + tone(600) + silence(200)
+        val (heard, host) = record(audio, live = false)
+        assertEquals(2, heard.size)
+        val (first, ending) = heard
+        assertFalse(ending.piece.joinsPrevious)
+        assertEquals(first.piece.endMs, ending.piece.startMs)
+        assertTrue(audio.contentEquals(first.samples + ending.samples))
+        assertEquals(listOf("0 1"), host.committed)
+        assertEquals("storage is checked at every cut", listOf(first.piece.endMs), storageChecks)
     }
 
     @Test fun aSlowHostNeverGetsAQueueOfShortChunks() {

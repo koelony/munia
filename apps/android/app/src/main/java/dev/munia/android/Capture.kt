@@ -179,6 +179,8 @@ internal class Capture(context: Context) {
         // Live only (under 1 MiB): the pause to repeat, or the chunk before a short ending.
         val recent = RecentSamples(if (live == null) 0 else ChunkPolicy.HARD_SECONDS * SAMPLE_RATE)
         var previousStart = -1
+        // Storage was checked just before the recording, so live checks count from its start.
+        var storageCheckedAt = 0
         var peak = 0
         var windowPeak = 0
         var windowSamples = 0
@@ -211,7 +213,10 @@ internal class Capture(context: Context) {
                     previousStart = count - chunkSamples
                     deliver(take, chunkIndex++, count - chunkSamples, chunkSamples)
                     chunkSamples = 0
-                    if (!chunkStorageOk()) break
+                    if (live == null || count - storageCheckedAt >= LIVE_STORAGE_CHECK_SECONDS * SAMPLE_RATE) {
+                        if (!chunkStorageOk()) break
+                        storageCheckedAt = count
+                    }
                     take.file.open()
                     take.file.append(repeated, repeated.size)
                     chunkSamples = repeated.size
@@ -268,6 +273,8 @@ internal class Capture(context: Context) {
 
     private companion object {
         const val MIN_RECORDING_SECONDS = 5
+        /** Live cuts come more often than Android wants a recording app to check for free space. */
+        const val LIVE_STORAGE_CHECK_SECONDS = 30
         /** About 12 meter updates per second. */
         const val LEVEL_WINDOW_SAMPLES = SAMPLE_RATE / 12
     }
