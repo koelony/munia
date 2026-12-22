@@ -36,7 +36,7 @@ pub struct WhisperCompatConfig {
 
 /// Only opt in named Qwen3-ASR models. A Whisper-compatible endpoint
 /// alone says nothing about the model or the sampling options it accepts.
-fn qwen3_asr_model(model: &str) -> bool {
+pub(crate) fn qwen3_asr_model(model: &str) -> bool {
     let name = model
         .trim()
         .rsplit('/')

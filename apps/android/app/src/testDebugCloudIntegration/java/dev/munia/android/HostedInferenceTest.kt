@@ -190,11 +190,12 @@ class HostedInferenceTest {
 
     @Test fun sendsOnlyTheBoundedDictionaryAfterAnExplicitBooleanCapability() {
         val prompt = DictionaryBook((1..240).map {
-            DictionaryEntry(EntryType.WORD, "$it" + "詞".repeat(24))
+            DictionaryEntry(EntryType.WORD, "$it" + "詞".repeat(8), if (it == 1) "chi" else "")
         } + DictionaryEntry(EntryType.CORRECTION, "a", "b")).prompt()!!
         val polish = polishPayload("sample")!!.payload
         val translate = translationPayload("sample", TranslationLanguage.CANTONESE)
-        for (capabilities in listOf("{}", """{"dictionary":"true"}""", """{"dictionary":false}""", """{"dictionary":true}""")) {
+        for (capabilities in listOf("{}", """{"dictionary":"true"}""", """{"dictionary":false}""", """{"dictionary":true}""",
+            """{"dictionary":true,"pronunciations":true}""")) {
             val transport = HostedHostTransport(origin, { "Bearer fixture" }, HostedSession { elapsed },
                 continuation = "6:part", dictionary = DictionaryPrompt(text = prompt))
             replies.add(Reply(200, capabilities))
@@ -209,9 +210,10 @@ class HostedInferenceTest {
                 val task = requests.remove()
                 assertEquals("6:part", task.receipt)
                 val json = JSONObject(String(task.body))
-                if (capabilities == """{"dictionary":true}""") {
+                if ("\"dictionary\":true" in capabilities) {
                     val sent = json.getJSONObject("dictionary")
-                    assertEquals(prompt, sent.toString())
+                    assertEquals("pronunciations" in capabilities, sent.has("pronunciations"))
+                    assertEquals(if ("pronunciations" in capabilities) prompt else withoutPronunciations(prompt), sent.toString())
                     assertTrue(sent.toString().toByteArray().size <= 8192)
                     assertTrue(sent.getJSONArray("words").length() <= 200)
                     assertTrue(sent.getJSONArray("corrections").length() <= 100)

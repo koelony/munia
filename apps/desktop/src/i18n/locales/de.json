@@ -897,6 +897,8 @@
     "corrections": "Korrekturen",
     "wrongPhrase": "Falscher Ausdruck",
     "correctPhrase": "Richtiger Ausdruck",
+    "supportSpeech": "Spracherkennung: Wörter und Aussprachen mit {{models}}, nur Wörter mit Whisper. Andere Sprachdienste werden nicht unterstützt.",
+    "supportText": "Überarbeitung und Übersetzung: Wörter, Aussprachen und Korrekturen mit jedem KI-Modell.",
     "noEntries": "Noch keine Einträge. Füge Eigennamen hinzu, um die Erkennung zu verbessern.",
     "noCorrections": "Noch keine Korrekturen.",
     "removeCorrection": "Korrektur entfernen",

@@ -897,6 +897,8 @@
     "corrections": "Correcciones",
     "wrongPhrase": "Frase incorrecta",
     "correctPhrase": "Frase correcta",
+    "supportSpeech": "Reconocimiento de voz: palabras y pronunciaciones con {{models}}, solo palabras con Whisper. Los demás servicios de voz no son compatibles.",
+    "supportText": "Pulido y traducción: palabras, pronunciaciones y correcciones con cualquier modelo de IA.",
     "noEntries": "Aún no hay entradas. Añade nombres propios para mejorar la precisión del reconocimiento.",
     "noCorrections": "Aún no hay correcciones.",
     "removeCorrection": "Quitar corrección",

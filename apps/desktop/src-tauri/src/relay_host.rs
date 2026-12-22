@@ -27,12 +27,13 @@ use crate::{
     credentials::{resolve_stt_config_secret, SystemCredentialVault},
     relay_health::{self, Checks},
     relay_models::{self, Capabilities, Failure, ModelBudget, TextReply},
-    relay_wav::{canonical_pcm, read_identity, SAMPLE_RATE},
+    relay_wav::{read_identity, speech_request, SAMPLE_RATE},
     storage::{AppConfig, ConfigManager, SpeechPreset, SpeechProviderKind},
     stt::{
         builtin::{BuiltinConfig, BuiltinProvider},
         llama_asr::{self, LlamaAsrConfig, LlamaAsrProvider},
         silence::{log_decision, NoSpeechGuard, SpeechProfile},
+        vocabulary::Term,
         whisper_compat::{WhisperCompatConfig, WhisperCompatProvider},
         SttConfig, SttProvider,
     },
@@ -935,7 +936,7 @@ use relay_models::dictionary::Dictionary;
 enum Request<'a> {
     Keepalive,
     Locators,
-    Speech(&'a [u8]),
+    Speech(&'a [u8], Vec<Term>),
     Translate {
         text: String,
         target: String,
@@ -954,8 +955,8 @@ enum Request<'a> {
 
 fn parse_request(payload: &[u8]) -> Result<Request<'_>, HandlerError> {
     if payload.starts_with(b"RIFF") {
-        return canonical_pcm(payload)
-            .map(Request::Speech)
+        return speech_request(payload)
+            .map(|(pcm, words)| Request::Speech(pcm, words))
             .ok_or(HandlerError);
     }
     #[derive(serde::Deserialize)]
@@ -1115,6 +1116,21 @@ fn resolve_relay_speech_backend(preset: &SpeechPreset) -> Result<RelaySpeechBack
     }
 }
 
+/// Words and pronunciations with the audio are only for Qwen3-ASR hosts.
+fn qwen3_asr(backend: &RelaySpeechBackend) -> bool {
+    match backend {
+        RelaySpeechBackend::OpenaiCompatible(config) => {
+            crate::stt::whisper_compat::qwen3_asr_model(&config.model)
+        }
+        RelaySpeechBackend::BuiltinLlamaAsr(_) => true,
+        RelaySpeechBackend::BuiltinWhisper(_) => false,
+    }
+}
+
+pub(crate) fn takes_speech_dictionary(preset: &SpeechPreset) -> bool {
+    resolve_relay_speech_backend(preset).is_ok_and(|backend| qwen3_asr(&backend))
+}
+
 pub(crate) fn relay_speech_preset_ready(preset: &SpeechPreset) -> bool {
     let Ok(backend) = resolve_relay_speech_backend(preset) else {
         return false;
@@ -1272,7 +1288,7 @@ async fn bind_host(
                     Request::Capabilities => "capabilities",
                     Request::Locators => "locators",
                     Request::Keepalive => "keepalive",
-                    Request::Speech(_) => "speech",
+                    Request::Speech(..) => "speech",
                     Request::Translate { .. } => "translate",
                     Request::Polish(..) => "polish",
                     Request::InvalidDictionary => "invalid",
@@ -1319,7 +1335,7 @@ async fn bind_host(
             }
             let serve = async {
                 last_path.send_replace(Some(observed));
-                let pcm = match request {
+                let (pcm, words) = match request {
                     Request::Locators => {
                         if account_access
                             .as_ref()
@@ -1355,7 +1371,7 @@ async fn bind_host(
                     Request::InvalidDictionary => {
                         return relay_models::reply(Err::<(), _>(Failure::InvalidRequest))
                     }
-                    Request::Speech(pcm) => pcm,
+                    Request::Speech(pcm, words) => (pcm, words),
                     Request::Capabilities | Request::Keepalive => {
                         unreachable!("handled before inference")
                     }
@@ -1490,6 +1506,16 @@ async fn bind_host(
                             .await;
                         return relay_models::reply(result);
                     }
+                };
+                // Another speech model may have been chosen since the client asked.
+                let words = if qwen3_asr(&speech_backend) {
+                    words
+                } else {
+                    Vec::new()
+                };
+                let stt_config = SttConfig {
+                    vocabulary: words,
+                    ..(*stt_config).clone()
                 };
                 let activity = stt_config.voice_activity(pcm);
                 if !activity.has_speech_with_profile(stt_config.speech_profile) {
@@ -2085,10 +2111,24 @@ mod tests {
     }
 
     #[test]
+    fn only_qwen3_asr_hosts_take_words_with_the_audio() {
+        let mut preset = SpeechPreset::server("qa", "Speech", "http://127.0.0.1:1/v1", "");
+        preset.verified_at = Some(1);
+        for (model, takes) in [
+            ("Qwen/Qwen3-ASR-1.7B", true),
+            ("qwen3-asr", true),
+            ("whisper-large-v3", false),
+        ] {
+            preset.model = model.into();
+            assert_eq!(takes_speech_dictionary(&preset), takes, "{model}");
+        }
+    }
+
+    #[test]
     fn route_audio_and_translation() {
         assert!(matches!(
             parse_request(&synthetic_chunk(8)),
-            Ok(Request::Speech(_))
+            Ok(Request::Speech(..))
         ));
         let valid = br#"{"v":1,"kind":"translate","text":"hello","target":"yue-Hant-HK"}"#;
         assert!(
@@ -2687,7 +2727,10 @@ mod tests {
         assert!(body.windows(9).any(|bytes| bytes == b"test-only"));
         let pcm_size = u32::from_le_bytes(body[wav_start + 40..wav_start + 44].try_into().unwrap());
         let wav = &body[wav_start..wav_start + 44 + pcm_size as usize];
-        assert_eq!(canonical_pcm(wav).unwrap().len(), pcm_size as usize);
+        assert_eq!(
+            crate::relay_wav::canonical_pcm(wav).unwrap().len(),
+            pcm_size as usize
+        );
         assert_eq!(pcm_size % (SAMPLE_RATE * 2), 0);
         let seconds = pcm_size / (SAMPLE_RATE * 2);
         let answer =
