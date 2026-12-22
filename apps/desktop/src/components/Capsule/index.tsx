@@ -504,16 +504,16 @@ export function Capsule() {
             }}
           >
             {capsuleState === 'preparing' && <CapsulePreparing />}
-            {capsuleState === 'recording' && <CapsuleRecording />}
+            {capsuleState === 'recording' && <CapsuleRecording active={visible} />}
             {capsuleState === 'transcribing' && <CapsuleProcessing />}
             {capsuleState === 'polishing' && <CapsulePolishing />}
             {capsuleState === 'outputting' && <CapsulePasting />}
             {capsuleState === 'done' && <CapsuleDone replaced={replacedSelection} />}
             {capsuleState === 'ask_recording' &&
               (handsFreeTyping ? (
-                <CapsuleRecording handsFree />
+                <CapsuleRecording handsFree active={visible} />
               ) : (
-                <CapsuleAskRecording selectionPreview={askSelectionPreview} />
+                <CapsuleAskRecording selectionPreview={askSelectionPreview} active={visible} />
               ))}
             {capsuleState === 'ask_thinking' &&
               (handsFreeTyping ? (

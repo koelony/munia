@@ -49,7 +49,7 @@ export function CapsuleCopy({ offer, active }: CapsuleCopyProps) {
 
   // Draw the draining border. Reads the countdown each frame without re-rendering.
   useEffect(() => {
-    if (copied) return
+    if (copied || !active) return
     let raf = 0
     const frame = () => {
       ringRef.current?.setAttribute('stroke-dashoffset', String(100 - countdown.progress() * 100))
@@ -57,7 +57,7 @@ export function CapsuleCopy({ offer, active }: CapsuleCopyProps) {
     }
     raf = requestAnimationFrame(frame)
     return () => cancelAnimationFrame(raf)
-  }, [copied, countdown])
+  }, [copied, active, countdown])
 
   useLayoutEffect(() => {
     const element = buttonRef.current

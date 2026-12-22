@@ -47,8 +47,11 @@ function applyBar(bar: HTMLDivElement, level: number, previous: RenderedStyle) {
  * a sample into an 18-slot history every 33 ms, and scrolls that history from right (newest)
  * to left (oldest). Bars are animated with `transform: scaleY()` only, so React never
  * re-renders per frame and the browser does no layout.
+ *
+ * `active` is false once the pill hides. The pill keeps its last content, and WebView2 would run
+ * the loop in the hidden window until the next dictation.
  */
-export function Waveform() {
+export function Waveform({ active = true }: { active?: boolean }) {
   const barsRef = useRef<(HTMLDivElement | null)[]>([])
   const reduced = useReducedMotion()
 
@@ -63,6 +66,7 @@ export function Waveform() {
       })
       return
     }
+    if (!active) return
 
     const history = new LevelHistory(WAVEFORM_BARS)
     const renderedStyles = bars.map(() => ({ transform: '', opacity: '' }))
@@ -100,7 +104,7 @@ export function Waveform() {
 
     raf = requestAnimationFrame(frame)
     return () => cancelAnimationFrame(raf)
-  }, [reduced])
+  }, [reduced, active])
 
   return (
     <div

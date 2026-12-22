@@ -166,6 +166,13 @@
   }
 }
 
+/* Windows only (`useWindowShown`): nobody sees the flock while the window is minimized or in the
+   tray, so it waits there and flies on from the same place. */
+html[data-window-hidden] .home-flock-flight,
+html[data-window-hidden] .home-flock-flight * {
+  animation-play-state: paused;
+}
+
 @keyframes home-finch-arrive {
   from {
     opacity: 0;
