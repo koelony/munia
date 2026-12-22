@@ -113,7 +113,7 @@ internal class DictionaryFile(directory: File) {
     }
 }
 
-/** [text] goes with Polish and Translate, [speech] with recordings for Koelony Cloud. */
+/** [text] goes with Polish and Translate, [speech] with recordings for Koelony Cloud and Qwen3-ASR hosts. */
 internal data class DictionaryPrompt(val text: String? = null, val speech: String? = null) {
     constructor(book: DictionaryBook, cloud: DictionaryBook? = null) : this(book.prompt(cloud), book.speechWords(cloud))
 }

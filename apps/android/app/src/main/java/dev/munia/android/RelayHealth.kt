@@ -20,6 +20,9 @@ internal data class HostHealth(
     val speech: ServiceHealth = ServiceHealth.UNKNOWN,
     val polish: ServiceHealth = ServiceHealth.UNKNOWN,
     val dictionary: Boolean? = null,
+    val pronunciations: Boolean = false,
+    /** The host runs Qwen3-ASR and takes words with the audio. */
+    val speechDictionary: Boolean = false,
 )
 
 internal fun capabilitiesHealth(json: String): HostHealth {
@@ -31,6 +34,7 @@ internal fun capabilitiesHealth(json: String): HostHealth {
         else -> ServiceHealth.UNKNOWN
     }
     return HostHealth(speech = service("speech"), dictionary = reply.opt("dictionary") == true,
+        pronunciations = reply.opt("pronunciations") == true, speechDictionary = reply.opt("speech_dictionary") == true,
         polish = service("polish").takeUnless { reply.isNull("polish") } ?: ServiceHealth.UNKNOWN)
 }
 
@@ -73,8 +77,11 @@ internal class ConnectionChecks(
     private var cancelProbe: (() -> Unit)? = null
     private var cancelTimer: (() -> Unit)? = null
 
-    fun dictionarySupport(origin: HealthTarget): Boolean? =
-        if (origin == target && target.device != null && target.problem == null) result?.dictionary else null
+    /** What the host last said about itself. */
+    fun support(origin: HealthTarget): HostHealth? =
+        if (origin == target && target.device != null && target.problem == null) result else null
+
+    fun dictionarySupport(origin: HealthTarget): Boolean? = support(origin)?.dictionary
 
     fun notice() = healthNotice(target, result, nextOfflineCheck(target), now())
 
@@ -275,7 +282,9 @@ internal object RelayHealth {
     }
 
     fun dictionarySupport(origin: HealthTarget? = selection): Boolean? =
-        origin?.takeIf { isSelected(it) }?.let(checks::dictionarySupport)
+        origin?.let(::hostSupport)?.dictionary
+
+    fun hostSupport(origin: HealthTarget): HostHealth? = origin.takeIf { isSelected(it) }?.let(checks::support)
 
     fun isSelected(origin: HealthTarget): Boolean =
         selection?.let { it.device == origin.device && it.accountSession == origin.accountSession } == true

@@ -898,6 +898,8 @@
     "corrections": "纠错",
     "wrongPhrase": "错误写法",
     "correctPhrase": "正确写法",
+    "supportSpeech": "语音识别：{{models}} 支持词语和发音，Whisper 仅支持词语，其他语音服务不支持。",
+    "supportText": "润色和翻译：所有 AI 模型都支持词语、发音和纠错。",
     "noEntries": "暂无条目。添加专有名词以提高识别准确度。",
     "noCorrections": "暂无纠错规则。",
     "removeCorrection": "删除纠错",

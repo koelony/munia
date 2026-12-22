@@ -4,8 +4,6 @@ import android.content.Context
 import android.os.SystemClock
 import java.io.IOException
 import java.io.InterruptedIOException
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.time.Instant
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -88,6 +86,7 @@ internal class HostedSession(private val now: () -> Long = SystemClock::elapsedR
     @Volatile private var closed = false
     private var checkedAt = 0L
     private var dictionary = false
+    private var pronunciations = false
     private var speechDictionary = false
     private var checked = false
 
@@ -114,27 +113,20 @@ internal class HostedSession(private val now: () -> Long = SystemClock::elapsedR
         checkedAt = now()
         checked = true
         dictionary = json.opt("dictionary") == true
+        pronunciations = json.opt("pronunciations") == true
         speechDictionary = json.opt("speech_dictionary") == true
     }
 
     /** Null when the service has not been asked in the last five minutes. */
     @Synchronized fun dictionarySupport(speech: Boolean): Boolean? =
         (if (speech) speechDictionary else dictionary).takeIf { checked && now() - checkedAt < 5 * 60_000L }
+
+    /** Read after [dictionarySupport], from the same reply. */
+    @Synchronized fun takesPronunciations() = pronunciations
 }
 
 private const val HOSTED_JSON_BYTES = 64 * 1024 * 6 + 4096
 private const val SPEECH_WORDS_BYTES = 8 + 8192
-
-/**
- * Adds the words to expect after the audio, as one "kdic" RIFF chunk of UTF-8 JSON. They go in the
- * body because request headers can end up in logs.
- */
-internal fun withSpeechWords(wave: ByteArray, words: String): ByteArray {
-    val json = words.toByteArray()
-    val size = wave.size + 8 + json.size + json.size % 2 // RIFF pads an odd-sized chunk with one byte.
-    return ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN).put(wave)
-        .put("kdic".toByteArray()).putInt(json.size).put(json).putInt(4, size - 8).array()
-}
 
 internal class HostedHostTransport(
     private val api: String,
@@ -182,7 +174,8 @@ internal class HostedHostTransport(
         if (receipts != null && continuation == null) throw RelayException(RelayFailure.HOSTED_REPLY.kind)
         val prompt = dictionary?.text
         val bytes = if (prompt != null && supportsDictionary(speech = false, registerCancel)) {
-            JSONObject(String(payload, Charsets.UTF_8)).withDictionary(prompt).toString().toByteArray()
+            val sent = if (session.takesPronunciations()) prompt else withoutPronunciations(prompt)
+            JSONObject(String(payload, Charsets.UTF_8)).withDictionary(sent).toString().toByteArray()
         } else payload
         return post(bytes, contentType, timeoutMs, continuation, registerCancel)
     }

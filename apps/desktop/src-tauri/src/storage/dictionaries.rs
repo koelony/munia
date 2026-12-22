@@ -19,7 +19,7 @@ struct EnabledPreset {
 #[derive(Default, Clone)]
 pub struct Snapshot {
     pub words: Vec<String>,
-    /// The same words with their pronunciations, for the speech recognizer.
+    /// The same words with their pronunciations.
     pub speech: Vec<Term>,
     pub custom_count: usize,
     pub corrections: Vec<crate::llm::CorrectionRule>,
@@ -31,15 +31,15 @@ pub struct Snapshot {
 impl Snapshot {
     /// Prefer the user's own spellings. A large catalogue adds substantial prefill on a
     /// cache miss, so include its spellings only where there is evidence in the input.
-    pub fn for_polish(&self, text: &str) -> Vec<String> {
+    pub fn for_polish(&self, text: &str) -> Vec<Term> {
         let text = normalized_dictionary_identity(text);
-        self.words
+        self.speech
             .iter()
             .enumerate()
-            .filter(|(i, word)| {
-                *i < self.custom_count || text.contains(&normalized_dictionary_identity(word))
+            .filter(|(i, term)| {
+                *i < self.custom_count || text.contains(&normalized_dictionary_identity(&term.word))
             })
-            .map(|(_, word)| word.clone())
+            .map(|(_, term)| term.clone())
             .collect()
     }
 }
@@ -410,8 +410,8 @@ mod integration {
         let snapshot = store.snapshot().unwrap();
         assert_eq!(snapshot.words, ["First"]);
         assert_eq!(snapshot.custom_count, 1);
-        assert_eq!(snapshot.for_polish("我喺鰂魚涌用 github"), ["First"]);
-        assert_eq!(snapshot.for_polish("see you tomorrow"), ["First"]);
+        assert_eq!(snapshot.for_polish("我喺鰂魚涌用 github"), snapshot.speech);
+        assert_eq!(snapshot.for_polish("see you tomorrow"), snapshot.speech);
         let prompt = crate::stt::vocabulary::speech_prompt(&snapshot.speech).unwrap();
         assert_eq!(prompt, "First (fur-st)");
         assert!(store.add("\u{202e}bad", None).await.is_err());

@@ -45,6 +45,12 @@ Status: building - 2026-11-08
 - **Koelony Cloud gets the same list with the audio** (added 2026-12-22), as a `kdic` RIFF chunk
   after the WAV data, once the service advertises `speech_dictionary`. Reason: the body stays
   `audio/wav`, and request headers can end up in logs.
+- **A paired desktop takes the same list the same way** (added 2026-12-22), but only while it runs
+  Qwen3-ASR. Reason: the words belong to the person speaking, not to the host. Other speech
+  engines behind a host get no words, so their results do not change.
+- **Polish and Translate get the pronunciations too** (added 2026-12-22), with every AI model, as
+  `"Claude" (sounds like "claw-ed")`. Hosts advertise `pronunciations`; others get the words and
+  corrections as before. Pronunciations only use what is left of the 8 KiB dictionary limit.
 - **A transcript that is only dictionary words, two or more, separated by commas, is dropped**
   as no speech ("dictionary echo" in the log). Reason: Whisper can read its prompt back when the
   audio says little; a person rarely dictates only a list of their own dictionary words. Not seen
