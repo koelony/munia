@@ -33,9 +33,11 @@ class LiveDictationTest {
     @Implements(StorageManager::class)
     class RoomyStorage : ShadowStorageManager() {
         @Implementation fun getUuidForPath(path: File): UUID = StorageManager.UUID_DEFAULT
-        @Implementation fun getAllocatableBytes(id: UUID): Long = (1L shl 30).also { onCheck() }
+        @Implementation fun getAllocatableBytes(id: UUID): Long = freeBytes.also { onCheck() }
 
         companion object {
+            const val PLENTY = 1L shl 30
+            var freeBytes = PLENTY
             var onCheck = {}
         }
     }
@@ -45,15 +47,21 @@ class LiveDictationTest {
     /** How far into the recording each storage check ran, in milliseconds. */
     private val storageChecks = mutableListOf<Long>()
 
-    @After fun tearDown() = ShadowAudioRecord.clearSource()
+    @After fun tearDown() {
+        ShadowAudioRecord.clearSource()
+        RoomyStorage.freeBytes = RoomyStorage.PLENTY
+    }
 
     private class Heard(val piece: CapturedChunk, val samples: ShortArray, val voice: RelayVoice)
 
     private class Host : RelayDictation.Listener {
         val committed = mutableListOf<String>()
         val gaps = mutableListOf<Int>()
+        var chunks = 0
         override fun connectionPending(waiting: Boolean) {}
-        override fun progress(done: Int, pending: Int) {}
+        override fun progress(done: Int, pending: Int) {
+            chunks = done + pending
+        }
         override fun commit(text: String, gaps: List<Pair<ChunkSpan, RelayFailure>>) {
             committed += text
             this.gaps += gaps.map { it.first.index }
@@ -65,10 +73,11 @@ class LiveDictationTest {
 
     /**
      * Plays [audio] into the microphone and answers every chunk at once, or never when [answer] is false.
-     * [atEnd] runs after the last sample, just before the recording stops.
+     * [atEnd] runs after the last sample, just before the recording stops. [recorded] is how many samples
+     * the recording must have: all of them, unless it ends by itself.
      */
     private fun record(
-        audio: ShortArray, live: Boolean, answer: Boolean = true, atEnd: () -> Unit = {},
+        audio: ShortArray, live: Boolean, answer: Boolean = true, recorded: Int = audio.size, atEnd: () -> Unit = {},
     ): Triple<List<Heard>, Host, RelayDictation> {
         val heard = mutableListOf<Heard>()
         val host = Host()
@@ -113,7 +122,7 @@ class LiveDictationTest {
             Thread.sleep(1)
         }
         capture.close()
-        assertEquals(audio.size, checkNotNull(result).getOrThrow().sampleCount)
+        assertEquals(recorded, checkNotNull(result).getOrThrow().sampleCount)
         assertTrue(host.gaps.isEmpty())
         return Triple(heard, host, session)
     }
@@ -186,6 +195,15 @@ class LiveDictationTest {
         assertEquals(listOf(56_000L, 112_000L), storageChecks)
     }
 
+    @Test fun aFullDiskEndsTheRecordingAtTheNextCheckAndKeepsItsText() {
+        RoomyStorage.freeBytes = 0
+        // Cuts come at 28 and 56 s. Normal chunks check at the first one, live ones after 30 s.
+        val (_, normal) = record(tone(60_000), live = false, recorded = 28 * SAMPLE_RATE)
+        assertEquals(listOf("0"), normal.committed)
+        val (_, live) = record(tone(60_000), live = true, recorded = 56 * SAMPLE_RATE)
+        assertEquals(listOf("0 1"), live.committed)
+    }
+
     @Test fun silenceAfterTheLastPhraseIsNotSentAgain() {
         val (heard) = record(phrases() + silence(2500), live = true)
         assertEquals(2, heard.size)
@@ -222,6 +240,7 @@ class LiveDictationTest {
     @Test fun aSlowHostNeverGetsAQueueOfShortChunks() {
         val (heard, host, session) = record(twoSectionsAndAPhrase, live = true, answer = false)
         assertEquals("only the first section is sent", 1, heard.size)
+        assertEquals("the rest waits as one chunk", 2, host.chunks)
         assertFalse(session.idle)
         assertTrue(host.committed.isEmpty())
         session.cancel()
