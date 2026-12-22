@@ -5,6 +5,7 @@ import {
   type CopyOffer,
   type PipelineState,
   type VoiceMode,
+  type PipelineErrorAction,
 } from '../stores/appStore'
 import { NAME_MAX_WIDTH, useTranslatePill } from '../components/Capsule/translatePill'
 import { WAVEFORM_BARS } from '../lib/waveform'
@@ -93,6 +94,8 @@ export const QUIET_PILL_SIZE: CapsuleSize = { width: 104, height: PILL_HEIGHT }
 export const ERROR_PILL_SIZE: CapsuleSize = { width: 224, height: PILL_HEIGHT }
 /** A setup message ("Set up speech recognition first") with its "Set up" button. */
 export const SETUP_ERROR_SIZE: CapsuleSize = { width: 320, height: PILL_HEIGHT }
+/** The used-up Cloud words message: two larger lines and its "Upgrade" button. */
+export const QUOTA_ERROR_SIZE: CapsuleSize = { width: 440, height: 52 }
 /**
  * Plan `copy-when-no-field`: the Copy pill (language tag, one-line preview, Copy button) for a
  * short result.
@@ -157,7 +160,7 @@ const PILL_HIDE_MARGIN_MS = 40
 export function getPillSize(
   capsuleState: string,
   activeVoiceMode: VoiceMode | null,
-  errorHasAction: boolean,
+  errorAction: PipelineErrorAction | null,
   translate: TranslatePillMetrics,
   copyOffer: CopyOffer | null = null,
   askWithSelection = false,
@@ -168,7 +171,8 @@ export function getPillSize(
     case 'nudge':
       return NUDGE_PILL_SIZE
     case 'error':
-      return errorHasAction ? SETUP_ERROR_SIZE : ERROR_PILL_SIZE
+      if (errorAction === 'upgrade-cloud') return QUOTA_ERROR_SIZE
+      return errorAction ? SETUP_ERROR_SIZE : ERROR_PILL_SIZE
     case 'quiet':
       return QUIET_PILL_SIZE
     case 'recording':
@@ -478,7 +482,7 @@ export function getSizeForState(
   hasError: boolean,
   contextMenuOpen: boolean,
   activeVoiceMode: VoiceMode | null = null,
-  errorHasAction = false,
+  errorAction: PipelineErrorAction | null = null,
   translate: TranslatePillMetrics = NO_TRANSLATE_LANGUAGE,
   doneFlash = false,
   copyOffer: CopyOffer | null = null,
@@ -487,7 +491,7 @@ export function getSizeForState(
   quietFade = false,
 ): CapsuleSize {
   if (contextMenuOpen) return { width: 220, height: 220 }
-  if (hasError) return getPillSize('error', activeVoiceMode, errorHasAction, translate)
+  if (hasError) return getPillSize('error', activeVoiceMode, errorAction, translate)
   if (expanded) return { width: 220, height: 90 }
   const capsuleState = getCapsuleState(
     state,
@@ -501,7 +505,7 @@ export function getSizeForState(
   return getPillSize(
     capsuleState,
     activeVoiceMode,
-    errorHasAction,
+    errorAction,
     translate,
     copyOffer,
     askWithSelection,
@@ -536,7 +540,7 @@ export function useCapsuleResize(
   const pipelineState = useAppStore((s) => s.pipelineState)
   const capsuleExpanded = useAppStore((s) => s.capsuleExpanded)
   const pipelineError = useAppStore((s) => s.pipelineError)
-  const errorHasAction = useAppStore((s) => s.pipelineErrorAction !== null)
+  const errorAction = useAppStore((s) => s.pipelineErrorAction)
   const contextMenuOpen = useAppStore((s) => s.contextMenuOpen)
   const activeVoiceMode = useAppStore((s) => s.activeVoiceMode)
   const setContextMenuReady = useAppStore((s) => s.setContextMenuReady)
@@ -606,7 +610,7 @@ export function useCapsuleResize(
         hasError,
         contextMenuOpen,
         activeVoiceMode,
-        errorHasAction,
+        errorAction,
         { nameWidth: translateNameWidth, dots: translateDots },
         doneFlash,
         copyOffer,
@@ -766,7 +770,7 @@ export function useCapsuleResize(
     hasError,
     contextMenuOpen,
     activeVoiceMode,
-    errorHasAction,
+    errorAction,
     translateNameWidth,
     translateDots,
     doneFlash,

@@ -112,7 +112,7 @@ describe('getSizeForState', () => {
 
   it('sizes Translate recording for its language name and dots', () => {
     const translate = (nameWidth: number | null, dots: number) =>
-      getSizeForState('recording', false, false, false, 'translate', false, { nameWidth, dots })
+      getSizeForState('recording', false, false, false, 'translate', null, { nameWidth, dots })
     // Fixed parts 140 + slack 8, the name after an 8 pt gap, the dots (5 pt, 4 apart) likewise.
     expect(translate(48, 0)).toEqual(size(204))
     expect(translate(48, 2)).toEqual(size(226))
@@ -128,7 +128,7 @@ describe('getSizeForState', () => {
     expect(translateRecordingSize(NO_TRANSLATE_LANGUAGE)).toEqual(size(160))
     // Dictate ignores the Translate metrics.
     expect(
-      getSizeForState('recording', false, false, false, 'dictate', false, {
+      getSizeForState('recording', false, false, false, 'dictate', null, {
         nameWidth: 300,
         dots: 3,
       }),
@@ -146,7 +146,7 @@ describe('getSizeForState', () => {
       expect(getSizeForState(state, false, false, false, 'translate')).toEqual(size(140))
     }
     expect(
-      getSizeForState('idle', false, false, false, null, false, NO_TRANSLATE_LANGUAGE, true),
+      getSizeForState('idle', false, false, false, null, null, NO_TRANSLATE_LANGUAGE, true),
     ).toEqual(size(140))
     expect(getSizeForState('idle', false, false, false)).toEqual(size(32))
   })
@@ -192,7 +192,7 @@ describe('Copy pill (plan `copy-when-no-field`)', () => {
     expect(copyPillSize({ text: 'Thirty-two characters, near end.', targetLang: 'ja' }).width).toBe(
       368,
     )
-    expect(getPillSize('copy', null, false, NO_TRANSLATE_LANGUAGE, short)).toEqual({
+    expect(getPillSize('copy', null, null, NO_TRANSLATE_LANGUAGE, short)).toEqual({
       width: 308,
       height: 32,
     })
@@ -217,20 +217,20 @@ describe('Copy pill (plan `copy-when-no-field`)', () => {
       }),
     ).toBe(true)
     expect(
-      getSizeForState('idle', false, false, false, null, false, NO_TRANSLATE_LANGUAGE, false, long),
+      getSizeForState('idle', false, false, false, null, null, NO_TRANSLATE_LANGUAGE, false, long),
     ).toEqual({
       width: 368,
       height: 32,
     })
     // The context menu and an error still win.
     expect(
-      getSizeForState('idle', false, false, true, null, false, NO_TRANSLATE_LANGUAGE, false, long),
+      getSizeForState('idle', false, false, true, null, null, NO_TRANSLATE_LANGUAGE, false, long),
     ).toEqual({
       width: 220,
       height: 220,
     })
     expect(
-      getSizeForState('idle', false, true, false, null, false, NO_TRANSLATE_LANGUAGE, false, long),
+      getSizeForState('idle', false, true, false, null, null, NO_TRANSLATE_LANGUAGE, false, long),
     ).toEqual({
       width: 224,
       height: 32,
@@ -257,7 +257,7 @@ describe('typing nudge (plan `typing-speed-and-nudge`)', () => {
         typingNudge: true,
       }),
     ).toBe(true)
-    expect(getPillSize('nudge', null, false, NO_TRANSLATE_LANGUAGE)).toEqual(NUDGE_PILL_SIZE)
+    expect(getPillSize('nudge', null, null, NO_TRANSLATE_LANGUAGE)).toEqual(NUDGE_PILL_SIZE)
     expect(
       getSizeForState(
         'idle',
@@ -265,7 +265,7 @@ describe('typing nudge (plan `typing-speed-and-nudge`)', () => {
         false,
         false,
         null,
-        false,
+        null,
         NO_TRANSLATE_LANGUAGE,
         false,
         null,
@@ -284,7 +284,7 @@ describe('calm fade (plan `quiet-no-speech`)', () => {
       hasError,
       false,
       'dictate',
-      false,
+      null,
       NO_TRANSLATE_LANGUAGE,
       false,
       null,
@@ -322,7 +322,7 @@ describe('calm fade (plan `quiet-no-speech`)', () => {
 
   it('is 104 × 32 pt; an error or a live run keeps its own size', () => {
     expect(QUIET_PILL_SIZE).toEqual({ width: 104, height: PILL_HEIGHT })
-    expect(getPillSize('quiet', 'dictate', false, NO_TRANSLATE_LANGUAGE)).toEqual(QUIET_PILL_SIZE)
+    expect(getPillSize('quiet', 'dictate', null, NO_TRANSLATE_LANGUAGE)).toEqual(QUIET_PILL_SIZE)
     expect(quiet('idle')).toEqual(QUIET_PILL_SIZE)
     expect(quiet('idle', true)).toEqual(ERROR_PILL_SIZE)
     expect(quiet('recording')).toEqual(DICTATION_RECORDING_SIZE)
@@ -341,7 +341,7 @@ describe('calm fade (plan `quiet-no-speech`)', () => {
 describe('window resize order (plan `copy-when-no-field`)', () => {
   it('switching to a shorter language name shrinks the window only after the pill', () => {
     const windowFor = (nameWidth: number) => {
-      const pill = getSizeForState('recording', false, false, false, 'translate', false, {
+      const pill = getSizeForState('recording', false, false, false, 'translate', null, {
         nameWidth,
         dots: 2,
       })
@@ -532,10 +532,10 @@ describe('pill follows the cursor screen', () => {
 // Plan `ask-panel-above-pill`: the Ask pill widens for its highlight chip.
 describe('Ask pill with a highlight', () => {
   it('is wider while listening with a highlight, at the same height', () => {
-    expect(getPillSize('ask_recording', 'ask', false, NO_TRANSLATE_LANGUAGE)).toEqual(
+    expect(getPillSize('ask_recording', 'ask', null, NO_TRANSLATE_LANGUAGE)).toEqual(
       ASK_RECORDING_SIZE,
     )
-    expect(getPillSize('ask_recording', 'ask', false, NO_TRANSLATE_LANGUAGE, null, true)).toEqual(
+    expect(getPillSize('ask_recording', 'ask', null, NO_TRANSLATE_LANGUAGE, null, true)).toEqual(
       ASK_RECORDING_WITH_SELECTION_SIZE,
     )
     expect(ASK_RECORDING_WITH_SELECTION_SIZE.width).toBeGreaterThan(ASK_RECORDING_SIZE.width)
@@ -547,7 +547,7 @@ describe('Ask pill with a highlight', () => {
         false,
         false,
         'ask',
-        false,
+        null,
         NO_TRANSLATE_LANGUAGE,
         false,
         null,
@@ -557,16 +557,16 @@ describe('Ask pill with a highlight', () => {
   })
 
   it('widens the thinking pill while Ask searches the web (plan ask-web-search)', () => {
-    const thinking = getPillSize('ask_thinking', 'ask', false, NO_TRANSLATE_LANGUAGE)
-    const searching = getPillSize('ask_searching', 'ask', false, NO_TRANSLATE_LANGUAGE)
+    const thinking = getPillSize('ask_thinking', 'ask', null, NO_TRANSLATE_LANGUAGE)
+    const searching = getPillSize('ask_searching', 'ask', null, NO_TRANSLATE_LANGUAGE)
     expect(searching).toEqual(ASK_SEARCHING_PILL_SIZE)
     expect(searching.width).toBeGreaterThan(thinking.width)
     expect(searching.height).toBe(thinking.height)
   })
 
   it('does not change the thinking pill', () => {
-    expect(getPillSize('ask_thinking', 'ask', false, NO_TRANSLATE_LANGUAGE, null, true)).toEqual(
-      getPillSize('ask_thinking', 'ask', false, NO_TRANSLATE_LANGUAGE),
+    expect(getPillSize('ask_thinking', 'ask', null, NO_TRANSLATE_LANGUAGE, null, true)).toEqual(
+      getPillSize('ask_thinking', 'ask', null, NO_TRANSLATE_LANGUAGE),
     )
   })
 })

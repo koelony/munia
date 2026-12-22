@@ -5,6 +5,7 @@ import {
   useAppStore,
   type CopyOffer,
   type PipelineState,
+  type PipelineErrorAction,
 } from '../../stores/appStore'
 import { isMacPlatform } from '../../lib/accessibility'
 import { useRecording } from '../../hooks/useRecording'
@@ -89,7 +90,7 @@ interface ShownPill {
   state: string
   size: CapsuleSize
   error: string | null
-  errorHasAction: boolean
+  errorAction: PipelineErrorAction | null
   copyOffer: CopyOffer | null
   /** Plan `quiet-no-speech`: during the calm fade, the light shown just before it, which drains. */
   drainFrom: AuroraMode | null
@@ -205,7 +206,7 @@ export function Capsule() {
   const contextMenuReady = useAppStore((s) => s.contextMenuReady)
   const setContextMenuReady = useAppStore((s) => s.setContextMenuReady)
   const activeVoiceMode = useAppStore((s) => s.activeVoiceMode)
-  const errorHasAction = useAppStore((s) => s.pipelineErrorAction !== null)
+  const errorAction = useAppStore((s) => s.pipelineErrorAction)
   const translatePill = useTranslatePill()
   const capsuleExpanded = useAppStore((s) => s.capsuleExpanded)
   const copyOffer = useAppStore((s) => s.copyOffer)
@@ -263,7 +264,7 @@ export function Capsule() {
       : getPillSize(
           liveState === 'ask_thinking' && askSearching ? 'ask_searching' : liveState,
           activeVoiceMode,
-          errorHasAction,
+          errorAction,
           translatePill,
           copyOffer,
           askSelectionPreview !== null,
@@ -294,7 +295,7 @@ export function Capsule() {
     state: liveState,
     size: liveSize,
     error: pipelineError,
-    errorHasAction,
+    errorAction,
     copyOffer,
     drainFrom: null,
   })
@@ -304,7 +305,7 @@ export function Capsule() {
       state: liveState,
       size: liveSize,
       error: pipelineError,
-      errorHasAction,
+      errorAction,
       copyOffer,
       drainFrom:
         liveState !== 'quiet'
@@ -522,10 +523,7 @@ export function Capsule() {
                 <CapsuleAskThinking searching={askSearchingNow} />
               ))}
             {capsuleState === 'error' && (
-              <CapsuleError
-                message={shown.current.error}
-                hasAction={shown.current.errorHasAction}
-              />
+              <CapsuleError message={shown.current.error} lastAction={shown.current.errorAction} />
             )}
             {/* 'quiet' (plan `quiet-no-speech`) shows no content: no text and no icon. */}
             {capsuleState === 'nudge' && <CapsuleNudge active={visible} />}

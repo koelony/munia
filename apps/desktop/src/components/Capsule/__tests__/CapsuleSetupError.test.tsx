@@ -5,7 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CapsuleError } from '../CapsuleError'
 import * as tauri from '../../../lib/tauri'
 import { useAppStore } from '../../../stores/appStore'
-import { getSizeForState, SETUP_ERROR_SIZE, ERROR_PILL_SIZE } from '../../../hooks/useCapsuleResize'
+import {
+  getSizeForState,
+  SETUP_ERROR_SIZE,
+  ERROR_PILL_SIZE,
+  QUOTA_ERROR_SIZE,
+} from '../../../hooks/useCapsuleResize'
 
 vi.mock('../../../lib/tauri')
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn().mockResolvedValue(undefined) }))
@@ -91,7 +96,10 @@ describe('capsule setup messages', () => {
   })
 
   it('makes the pill wide enough for the message and the button', () => {
-    expect(getSizeForState('idle', false, true, false, null, true)).toEqual(SETUP_ERROR_SIZE)
-    expect(getSizeForState('idle', false, true, false, null, false)).toEqual(ERROR_PILL_SIZE)
+    expect(getSizeForState('idle', false, true, false, null, 'stt')).toEqual(SETUP_ERROR_SIZE)
+    expect(getSizeForState('idle', false, true, false, null, null)).toEqual(ERROR_PILL_SIZE)
+    expect(getSizeForState('idle', false, true, false, null, 'upgrade-cloud')).toEqual(
+      QUOTA_ERROR_SIZE,
+    )
   })
 })
