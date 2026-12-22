@@ -181,6 +181,32 @@ pub fn capture_selected_text() -> Option<String> {
     capture_with_copy(started)
 }
 
+/// Whether the front app still has `source` highlighted. Accessibility and ⌘C can disagree about
+/// the same highlight, and an app may only start to answer Accessibility after `source` was read
+/// through ⌘C, so ⌘C decides unless Accessibility already agrees.
+pub fn still_selected(source: &str) -> bool {
+    wait_for_modifier_release();
+    let started = std::time::Instant::now();
+    if let SelectedText::Text(now) = focus::focused_selected_text() {
+        if same_text(&now, source) {
+            return true;
+        }
+    }
+    capture_with_copy(started).is_some_and(|now| same_text(&now, source))
+}
+
+/// Equal apart from spacing, line breaks and the invisible characters that stand for embedded
+/// objects, which differ between ways of reading one highlight.
+fn same_text(first: &str, second: &str) -> bool {
+    let visible = |text: &str| -> String {
+        text.chars()
+            .filter(|c| !c.is_whitespace() && !matches!(c, '\u{fffc}' | '\u{200b}' | '\u{feff}'))
+            .collect()
+    };
+    let first = visible(first);
+    !first.is_empty() && first == visible(second)
+}
+
 /// ⌘C for an app that does not report its selection through Accessibility.
 fn capture_with_copy(started: std::time::Instant) -> Option<String> {
     let before = pasteboard::change_count()?;
@@ -247,6 +273,18 @@ mod tests {
             std::time::Duration::from_millis(20),
             std::time::Duration::from_millis(5),
         ));
+    }
+
+    #[test]
+    fn one_highlight_read_two_ways_is_the_same_text() {
+        assert!(same_text(
+            "Hello\nthere\u{a0}Sam",
+            "Hello\r\n\r\nthere Sam "
+        ));
+        assert!(same_text("聽日\u{fffc}開會", "聽日 開會"));
+        assert!(!same_text("Hello there", "Hello here"));
+        assert!(!same_text("Hello", "hello"));
+        assert!(!same_text(" ", "\n"));
     }
 
     #[test]
