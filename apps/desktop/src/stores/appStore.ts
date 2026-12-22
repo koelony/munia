@@ -502,7 +502,7 @@ export interface AppConfig {
   builtin_presets_version: number
   /** The three-shortcut tour (onboarding Dictate, Translate, Ask steps) was finished. */
   shortcut_tour_completed: boolean
-  /** The "try the three shortcuts now?" dialog was answered. */
+  /** The "try the shortcuts now?" dialog was answered. */
   shortcut_tour_prompt_dismissed: boolean
   /**
    * Plan `typing-speed-and-nudge`: count keystrokes and typing time for typing speed and the

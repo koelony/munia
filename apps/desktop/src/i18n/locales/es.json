@@ -1343,8 +1343,8 @@
     "off": "Desactivado"
   },
   "tour": {
-    "title": "La voz y la IA están listas. ¿Pruebas ahora los tres atajos?",
-    "body": "Un breve intento de Dictar, Traducir y Pregunta lo que sea.",
+    "title": "La voz y la IA están listas. ¿Pruebas ahora los atajos?",
+    "body": "Un breve intento con cada atajo.",
     "start": "Empezar",
     "later": "Más tarde"
   },
