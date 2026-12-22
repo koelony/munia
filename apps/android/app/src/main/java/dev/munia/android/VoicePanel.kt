@@ -92,6 +92,9 @@ internal class VoicePanel(
         if (resultCanRetry && copyText == null) idle()
         RelayHealth.retry(context)
     }.apply { visibility = View.GONE }
+    private val planAction = context.control(context.getString(R.string.hosted_quota_upgrade_action), Color.TRANSPARENT, colors.slate) {
+        openPlan(context)
+    }.apply { visibility = View.GONE }
     private val copyAction = context.control(context.getString(android.R.string.copy), Color.TRANSPARENT, colors.slate) {
         copyText?.let {
             context.getSystemService(ClipboardManager::class.java)
@@ -133,6 +136,7 @@ internal class VoicePanel(
             addStatusLines()
             addView(useRawText, LinearLayout.LayoutParams(-2, -2))
             addView(retryAction, LinearLayout.LayoutParams(-2, -2))
+            addView(planAction, LinearLayout.LayoutParams(-2, -2))
             addView(copyAction, LinearLayout.LayoutParams(-2, -2))
             addView(meterRow, block())
             addView(targetControls, LinearLayout.LayoutParams(if (openLanguages == null) -2 else -1, -2).apply {
@@ -161,6 +165,7 @@ internal class VoicePanel(
             addView(context.row().apply {
                 accessory?.let { addView(it, LinearLayout.LayoutParams(0, -2, 1f)) }
                 addView(retryAction, LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(4) })
+                addView(planAction, LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(4) })
             }, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL))
             addView(useRawText, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
             addView(copyAction, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
@@ -318,6 +323,7 @@ internal class VoicePanel(
         copyText = null
         copyAction.visibility = View.GONE
         retryAction.visibility = View.GONE
+        planAction.visibility = View.GONE
         mayShowConnection = false
         polishHandler.removeCallbacks(showConnectionAfterResult)
         RelayHealth.voiceActive(this, true)
@@ -459,7 +465,8 @@ internal class VoicePanel(
                             sending = false
                             val title = if (event.failure == RelayFailure.HOSTED_QUOTA) context.getString(R.string.hosted_quota_title)
                             else event.failure.title(device)
-                            translationFailed(source, title, event.advice(context, device.locator), event.failure.hostMayReturn)
+                            translationFailed(source, title, event.advice(context, device.locator), event.failure.hostMayReturn,
+                                quota = event.failure == RelayFailure.HOSTED_QUOTA)
                         }
                         else -> Unit
                     }
@@ -526,15 +533,16 @@ internal class VoicePanel(
             dictation = null
             sections = null
             val length = clock(((recordedMs + 500) / 1000).toInt())
+            val quota = gapsSoFar.any { it.second == RelayFailure.HOSTED_QUOTA }
             if (insert != null) {
                 when {
                     transcript.isNotEmpty() -> idle("Text wasn’t inserted · $length",
                         listOfNotNull(gapNote, stitch(transcript)).joinToString("\n"), error = true,
                         transcript = true, copy = stitch(transcript))
                     !insertedAny && gapsSoFar.isNotEmpty() -> gapsSoFar.first().second.let {
-                        idle(it.voiceTitle(), "${route.advice(it)} Nothing was inserted.", error = true, retry = it.hostMayReturn)
+                        idle(it.voiceTitle(), "${route.advice(it)} Nothing was inserted.", error = true, retry = it.hostMayReturn, quota = quota)
                     }
-                    gapNote != null -> idle("Inserted with a gap · $length", gapNote, error = true, copy = stitch(recovered))
+                    gapNote != null -> idle("Inserted with a gap · $length", gapNote, error = true, copy = stitch(recovered), quota = quota)
                     insertedAny && polishFailed ->
                         idle("Raw text inserted · $length", error = true, copy = stitch(recovered))
                     insertedAny -> idle("Inserted · $length")
@@ -544,9 +552,9 @@ internal class VoicePanel(
                 val all = stitch(transcript)
                 when {
                     all.isBlank() && gapsSoFar.isNotEmpty() -> gapsSoFar.first().second.let {
-                        idle(it.voiceTitle(), route.advice(it), error = true, retry = it.hostMayReturn)
+                        idle(it.voiceTitle(), route.advice(it), error = true, retry = it.hostMayReturn, quota = quota)
                     }
-                    gapNote != null -> idle("Transcribed with a gap · $length", "$gapNote\n$all", error = true, transcript = true)
+                    gapNote != null -> idle("Transcribed with a gap · $length", "$gapNote\n$all", error = true, transcript = true, quota = quota)
                     all.isNotBlank() -> idle("Transcribed · $length", all, transcript = true)
                     else -> idle("No speech recognised · $length", "Nothing was transcribed.")
                 }
@@ -601,9 +609,9 @@ internal class VoicePanel(
         else write(text, { token == job }, canInsert, done)
     }
 
-    private fun translationFailed(source: String, title: String, advice: String, retry: Boolean = false) {
+    private fun translationFailed(source: String, title: String, advice: String, retry: Boolean = false, quota: Boolean = false) {
         val text = source.takeIf(String::isNotBlank)
-        idle(title, if (text == null) advice else "$advice\n$text", error = true, transcript = text != null, copy = text, retry = retry)
+        idle(title, if (text == null) advice else "$advice\n$text", error = true, transcript = text != null, copy = text, retry = retry, quota = quota)
     }
 
     /** A Relay job is in flight: the actions stay visible but disabled. */
@@ -686,6 +694,7 @@ internal class VoicePanel(
     private fun refreshConnectionNotice() {
         if (!mayShowConnection || capture.active || sending || polishing || selectableResult) return
         val notice = connectionNotice
+        planAction.visibility = View.GONE
         retryAction.visibility = if (notice?.retry == true && copyText == null) View.VISIBLE else View.GONE
         showIdleActions(notice?.needsSetup == true)
         if (notice != null) polishNotice.visibility = View.GONE
@@ -698,13 +707,14 @@ internal class VoicePanel(
     }
 
     private fun idle(title: String = "", note: CharSequence = "", error: Boolean = false,
-        transcript: Boolean = false, needsSetup: Boolean = false, copy: String? = null, retry: Boolean = false) {
+        transcript: Boolean = false, needsSetup: Boolean = false, copy: String? = null, retry: Boolean = false, quota: Boolean = false) {
         endTimer()
         RelayHealth.voiceActive(this, false)
         polishHandler.removeCallbacks(showConnectionAfterResult)
         mayShowConnection = title.isEmpty()
         resultCanRetry = retry
         retryAction.visibility = if (retry) View.VISIBLE else View.GONE
+        planAction.visibility = if (quota && canOpenPlan) View.VISIBLE else View.GONE
         copyText = copy?.takeIf(String::isNotBlank)
         copyAction.visibility = if (copyText != null) View.VISIBLE else View.GONE
         selectableResult = transcript

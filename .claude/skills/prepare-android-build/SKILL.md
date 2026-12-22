@@ -28,7 +28,8 @@ and [Android testing on Google Play](../../../docs/releasing.md#android-testing-
      The one binary for every Play track. Promote it between tracks rather than rebuilding.
 
    Follow `apps/android/README.md` for the Gradle properties. A release build must name its
-   environment. It never falls back to dev origins.
+   environment. It never falls back to dev origins. Leave `KOEL_APP_URL` out of every Play bundle.
+   Only a directly downloaded APK takes it, to link to the plan page.
 4. **Check before uploading.** Run the Android release check and the unit suites with Cloud on and
    off. Confirm that the signing certificate is the registered upload certificate. Confirm that
    the target environment's Google OAuth Android client lists the Play app signing and upload

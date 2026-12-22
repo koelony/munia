@@ -880,6 +880,10 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                 panel.addView(label(it, 14f, if (it == quota || quotaRejected) brand.soft else brand.redText).apply {
                     accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
                 })
+                if (canOpenPlan && (it == quota || quotaRejected)) {
+                    panel.gap(4)
+                    panel.addView(button(getString(R.string.hosted_quota_upgrade_action), Emphasis.SECONDARY) { openPlan(this) })
+                }
             }
         }
         if (token != null) {

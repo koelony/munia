@@ -5,7 +5,7 @@
     "chooseAgain": "Wähle, wo Munia läuft.",
     "searchOff": "Bei ausgewähltem Koelony Cloud sind die Fragefunktion und die Websuche nicht verfügbar.",
     "retryAfter": "Warte {{count}} s und versuche es erneut.",
-    "quotaReset": "Dein wöchentliches Cloud-Wortkontingent ist aufgebraucht. Zurücksetzung am {{day}} (Hongkonger Zeit).",
+    "quotaReset": "Cloud-Wörter der Woche verbraucht. Neu ab {{day}} (Hongkonger Zeit).",
     "errors": {
       "quota_exhausted": "Dein wöchentliches Cloud-Wortkontingent ist aufgebraucht.",
       "invalid_request": "Koelony Cloud konnte diese Anfrage nicht lesen.",

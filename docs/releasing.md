@@ -190,9 +190,11 @@ npm exec -- tauri build --debug --bundles app --config src-tauri/tauri.relay-dev
 
 The local production build keeps the installed app's identifier, credentials and normal
 log. Its updater can install published releases. Only the signed Release workflow produces
-update packages. It still builds without Cloud. Before enabling Cloud in that workflow,
-select the production overlay alongside the packaging settings on both platforms and update
-the [release configuration](#build-configuration-and-signing-inventory) in the same change.
+update packages. It enables Koelony Cloud production on both macOS
+(`tauri.production.conf.json` with `tauri.release.conf.json`) and Windows
+(`tauri.windows-production.conf.json` via `-CloudProduction`), using
+`KOEL_GOOGLE_DESKTOP_CLIENT_ID_PRODUCTION` and the production origins in the
+[release configuration](#build-configuration-and-signing-inventory).
 Never use a staging artifact as a production update.
 
 ## Cut a release
@@ -380,7 +382,8 @@ approved private storage.
 | `TAURI_SIGNING_PRIVATE_KEY` | Repository secret | Existing desktop updater key. Follow [Updates](#updates) for creation and the matching public key. | Signed desktop updater packaging fails. |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Repository secret | Password for the desktop updater key, when the key uses one. | The signer cannot open a password-protected key. |
 | `KOEL_API_URL` | Repository variable | Account API origin issued by the service operator. Use only the public HTTPS production origin in a Koel Cloud release. | A release with Koel Cloud fails validation. Development builds can use app defaults. |
-| `KOEL_APP_URL` | Repository variable | HTTPS account site origin for the desktop Manage plan link. | Desktop Cloud release validation fails. |
+| `KOEL_APP_URL` | Repository variable | HTTPS account site origin for the desktop Manage plan link and the Upgrade button in the Android APK for direct download. The Play bundle is built without it. | Desktop Cloud release validation fails. The Android APK has no Upgrade button. |
+| `KOEL_GOOGLE_DESKTOP_CLIENT_ID_PRODUCTION` | Repository variable | Dedicated public Google desktop OAuth client ID for production Koelony Cloud sign-in. | Signed desktop Cloud release builds fail. |
 | `KOEL_RELAY_URL` | Repository variable | TLS relay origin issued by the relay operator. Use only the public HTTPS production origin in a Koel Cloud release. | A release with Koel Cloud fails validation. Development builds can use app defaults. |
 | `ANDROID_ALLOW_OPEN_RELEASE_CHECKLIST` | `release` environment variable | Optional maintainer-approved exception. Set to `true` for a tagged Android run with an open checklist. | An open checklist blocks the tagged release. |
 | `MUNIA_ANDROID_VERSION_CODE` | `release` environment variable | Set to the tested Munia production build’s code before tagging. | A tagged Android build fails without a valid code. |
