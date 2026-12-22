@@ -130,6 +130,38 @@ internal data class DictionaryBook(val items: List<DictionaryEntry> = emptyList(
         for (preset in presets) if (preset.enabled) yieldAll(byPreset[preset.id].orEmpty())
     }
 
+    /**
+     * The words a speech recognizer should expect, with how the user says them. Limits match
+     * desktop: 40 words of up to 40 characters, 400 characters, and 400 more for pronunciations.
+     */
+    fun speechWords(cloud: DictionaryBook? = null): String? {
+        fun clean(text: String) = text.trim().replace(Regex("\\s+"), " ")
+            .takeIf { it.isNotEmpty() && it.codePointCount(0, it.length) <= 40 }
+        val words = JSONArray()
+        val seen = mutableSetOf<String>()
+        var size = 0
+        var hintSize = 0
+        for (entry in activeEntries() + cloud?.activeEntries().orEmpty()) {
+            if (entry.type != EntryType.WORD) continue
+            val word = clean(entry.text) ?: continue
+            if (!seen.add(Normalizer.normalize(word, Normalizer.Form.NFKC).lowercase())) continue
+            val added = word.codePointCount(0, word.length) + if (words.length() == 0) 0 else 2
+            if (words.length() == 40 || size + added > 400) break
+            size += added
+            val item = JSONObject().put("word", word)
+            val hint = clean(entry.extra)?.takeUnless { it.equals(word, ignoreCase = true) }
+            if (hint != null) {
+                val hintAdded = hint.codePointCount(0, hint.length) + 3
+                if (hintSize + hintAdded <= 400) {
+                    hintSize += hintAdded
+                    item.put("pronunciation", hint)
+                }
+            }
+            words.put(item)
+        }
+        return if (words.length() == 0) null else JSONObject().put("words", words).toString()
+    }
+
     /** Each book resolves its own preset IDs. Apply one budget to the local-first result. */
     fun prompt(cloud: DictionaryBook? = null): String? {
         val words = JSONArray()

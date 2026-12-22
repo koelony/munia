@@ -113,7 +113,12 @@ internal class DictionaryFile(directory: File) {
     }
 }
 
-private data class DictionaryPrompts(val local: String?, val owner: String?, val combined: String?)
+/** [text] goes with Polish and Translate, [speech] with recordings for Koelony Cloud. */
+internal data class DictionaryPrompt(val text: String? = null, val speech: String? = null) {
+    constructor(book: DictionaryBook, cloud: DictionaryBook? = null) : this(book.prompt(cloud), book.speechWords(cloud))
+}
+
+private data class DictionaryPrompts(val local: DictionaryPrompt, val owner: String?, val combined: DictionaryPrompt)
 
 /** This queue is for disk operations only. The recording path just reads a prepared string. */
 internal class DictionaryStore(private val app: Context) {
@@ -123,11 +128,11 @@ internal class DictionaryStore(private val app: Context) {
     private val observers = mutableSetOf<() -> Unit>()
     @Volatile var state: DictionaryState? = null
         private set
-    @Volatile private var prompts = DictionaryPrompts(null, null, null)
+    @Volatile private var prompts = DictionaryPrompts(DictionaryPrompt(), null, DictionaryPrompt())
     @Volatile var activeOwner: () -> String? = { null }
     @Volatile private var session = Any()
     /** Freeze both lists at capture. A later logout or opt-out can still revoke the cloud part. */
-    fun snapshot(): () -> String? {
+    fun snapshot(): () -> DictionaryPrompt {
         val capturedSession = session
         val saved = prompts
         val owner = activeOwner()
@@ -157,9 +162,9 @@ internal class DictionaryStore(private val app: Context) {
 
     private fun publish(value: DictionaryState) {
         val owner = activeOwner()
-        val local = value.book.prompt()
+        val local = DictionaryPrompt(value.book)
         val cloud = owner?.let { value.clouds[it]?.book }
-        prompts = DictionaryPrompts(local, owner, if (cloud == null) local else value.book.prompt(cloud))
+        prompts = DictionaryPrompts(local, owner, if (cloud == null) local else DictionaryPrompt(value.book, cloud))
         state = value
         loadFailed = false
         notifyObservers()

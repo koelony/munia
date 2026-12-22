@@ -150,6 +150,26 @@ class DictionaryTest {
         assertEquals(full.prompt(), full.prompt(overflow))
     }
 
+    @Test fun speechGetsActiveWordsWithPronunciationsWithinTheRecognizerLimits() {
+        val off = DictionaryEntry(EntryType.PRESET, "Off", enabled = false)
+        val local = DictionaryBook().put(off)
+            .put(DictionaryEntry(EntryType.WORD, "Hidden", parent = off.id))
+            .put(DictionaryEntry(EntryType.WORD, "Claude", "claw-ed"))
+            .put(DictionaryEntry(EntryType.WORD, "Tauri", "tauri"))
+            .put(DictionaryEntry(EntryType.WORD, "w".repeat(41)))
+            .put(DictionaryEntry(EntryType.CORRECTION, "tea", "tee"))
+        val cloud = DictionaryBook().put(DictionaryEntry(EntryType.WORD, "CLAUDE", "other"))
+            .put(DictionaryEntry(EntryType.WORD, "鰂魚涌"))
+        assertEquals(
+            """{"words":[{"word":"Claude","pronunciation":"claw-ed"},{"word":"Tauri"},{"word":"鰂魚涌"}]}""",
+            local.speechWords(cloud))
+        assertNull(DictionaryBook().put(DictionaryEntry(EntryType.CORRECTION, "a", "b")).speechWords())
+        val many = DictionaryBook(List(100) { DictionaryEntry(EntryType.WORD, "w$it", "p".repeat(37)) })
+        val words = JSONObject(many.speechWords()!!).getJSONArray("words")
+        assertEquals(40, words.length())
+        assertEquals(10, (0 until 40).count { words.getJSONObject(it).has("pronunciation") })
+    }
+
     @Test fun copyingASelectedWordOrCorrectionCreatesIndependentPersonalEntries() {
         val group = DictionaryEntry(EntryType.PRESET, "Work")
         val word = DictionaryEntry(EntryType.WORD, "Jasmine", "jas-min", group.id)

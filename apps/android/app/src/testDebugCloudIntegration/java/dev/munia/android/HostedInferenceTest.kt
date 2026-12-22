@@ -1,6 +1,8 @@
 package dev.munia.android
 
 import java.net.InetAddress
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.time.Instant
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.LinkedBlockingQueue
@@ -106,7 +108,7 @@ class HostedInferenceTest {
     }
 
     @Test fun rejectsOversizedJsonAndAudioBeforeSending() {
-        for ((size, type) in listOf(397313 to "application/json", 960045 to "audio/wav")) {
+        for ((size, type) in listOf(397313 to "application/json", 960044 + 8201 to "audio/wav")) {
             val error = assertThrows(RelayException::class.java) { send(ByteArray(size), type) }
             assertEquals(RelayFailure.HOSTED_TOO_LARGE, RelayFailure.of(error))
         }
@@ -194,7 +196,7 @@ class HostedInferenceTest {
         val translate = translationPayload("sample", TranslationLanguage.CANTONESE)
         for (capabilities in listOf("{}", """{"dictionary":"true"}""", """{"dictionary":false}""", """{"dictionary":true}""")) {
             val transport = HostedHostTransport(origin, { "Bearer fixture" }, HostedSession { elapsed },
-                continuation = "6:part", dictionary = prompt)
+                continuation = "6:part", dictionary = DictionaryPrompt(text = prompt))
             replies.add(Reply(200, capabilities))
             for (body in listOf(polish, translate)) {
                 replies.add(Reply(200, "ok"))
@@ -222,6 +224,42 @@ class HostedInferenceTest {
             assertNull(requests.remove().receipt)
             assertArrayEquals(translate, requests.remove().body)
         }
+    }
+
+    @Test fun sendsWordsWithTheAudioOnlyAfterAnExplicitBooleanCapability() {
+        val words = """{"words":[{"word":"Claude","pronunciation":"claw-ed"}]}"""
+        val wave = ByteArray(48) { it.toByte() }
+        for (capabilities in listOf("{}", """{"dictionary":true}""", """{"speech_dictionary":"true"}""",
+            """{"speech_dictionary":true}""")) {
+            val transport = HostedHostTransport(origin, { "Bearer fixture" }, HostedSession { elapsed },
+                dictionary = DictionaryPrompt(speech = words))
+            replies.add(Reply(200, capabilities))
+            repeat(2) {
+                replies.add(Reply(200, "ok"))
+                transport.request(wave, "audio/wav", 3000) {}
+            }
+            assertEquals("""{"v":1,"kind":"capabilities"}""", String(requests.remove().body))
+            repeat(2) {
+                val sent = requests.remove()
+                assertEquals("audio/wav", sent.type)
+                if (capabilities == """{"speech_dictionary":true}""") {
+                    val body = ByteBuffer.wrap(sent.body).order(ByteOrder.LITTLE_ENDIAN)
+                    assertEquals(0, sent.body.size % 2)
+                    assertEquals(sent.body.size - 8, body.getInt(4))
+                    assertArrayEquals(wave.copyOfRange(8, 48), sent.body.copyOfRange(8, 48))
+                    assertEquals("kdic", String(sent.body, 48, 4))
+                    assertEquals(words, String(sent.body, 56, body.getInt(52)))
+                } else assertArrayEquals(wave, sent.body)
+            }
+            assertTrue(requests.isEmpty())
+        }
+        val transport = HostedHostTransport(origin, { "Bearer fixture" }, HostedSession { elapsed },
+            dictionary = DictionaryPrompt(speech = words))
+        replies.add(Reply(422, """{"error":"handler_failed"}"""))
+        replies.add(Reply(200, "ok"))
+        assertEquals("ok", transport.request(wave, "audio/wav", 3000) {})
+        requests.remove()
+        assertArrayEquals(wave, requests.remove().body)
     }
 
     @Test fun signOutDuringSpeechCancelsTheCallAndDoesNotActivateASavedPairing() {

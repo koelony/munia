@@ -262,7 +262,13 @@ impl WhisperCompatProvider {
 #[async_trait]
 impl SttProvider for WhisperCompatProvider {
     async fn connect(&mut self, config: &SttConfig) -> Result<(), AppError> {
-        self.stt_config = Some(config.clone());
+        let qwen = self.provider_config.builtin_llama_server
+            || qwen3_asr_model(&self.provider_config.model);
+        self.stt_config = Some(if qwen {
+            config.clone()
+        } else {
+            config.clone().words_only()
+        });
         self.audio_buffer.clear();
         tracing::info!("Whisper-compatible provider ready (buffering mode)");
         Ok(())
@@ -884,7 +890,7 @@ mod tests {
         });
         provider
             .connect(&SttConfig {
-                vocabulary: vocabulary.iter().map(|w| w.to_string()).collect(),
+                vocabulary: vocabulary.iter().map(|w| (*w).into()).collect(),
                 ..test_stt_config()
             })
             .await
@@ -912,6 +918,44 @@ mod tests {
 
         let (echo, _) = recording_server(r#"{"text":"Seabryn, Sennett."}"#).await;
         assert_eq!(transcribe_given(&echo, &["Seabryn", "Sennett"]).await, None);
+    }
+
+    /// Qwen3-ASR reads "Claude (claw-ed)". Other models get the word alone.
+    #[tokio::test]
+    async fn only_qwen3_asr_gets_pronunciations() {
+        for (model, builtin, prompt) in [
+            ("whisper-1", false, "Claude, Sennett"),
+            ("Qwen/Qwen3-ASR-1.7B", false, "Claude (claw-ed), Sennett"),
+            ("local", true, "Claude (claw-ed), Sennett"),
+        ] {
+            let (url, seen) =
+                recording_server(r#"{"text":"language English<asr_text>Hello there"}"#).await;
+            let mut provider = WhisperCompatProvider::new(WhisperCompatConfig {
+                provider_name: "test-speech".into(),
+                endpoint: url,
+                model: model.into(),
+                verbose_json: false,
+                builtin_llama_server: builtin,
+            });
+            let claude = super::super::vocabulary::Term {
+                word: "Claude".into(),
+                pronunciation: Some("claw-ed".into()),
+            };
+            provider
+                .connect(&SttConfig {
+                    vocabulary: vec![claude, "Sennett".into()],
+                    ..test_stt_config()
+                })
+                .await
+                .unwrap();
+            provider.send_audio(&test_audio_2s()).await.unwrap();
+            provider.disconnect().await.unwrap();
+            let request = String::from_utf8_lossy(&seen.lock().unwrap()).to_string();
+            assert!(
+                request.contains(&format!("name=\"prompt\"\r\n\r\n{prompt}\r\n")),
+                "{model}"
+            );
+        }
     }
 
     async fn transcribe_with(endpoint: &str, language: Option<&str>) -> WhisperCompatProvider {
@@ -1224,7 +1268,7 @@ mod tests {
         use wiremock::matchers::method;
         use wiremock::{Mock, MockServer};
 
-        let vocabulary: Vec<_> = vocabulary.iter().map(|word| word.to_string()).collect();
+        let vocabulary: Vec<_> = vocabulary.iter().map(|word| (*word).into()).collect();
         let prompt = super::super::vocabulary::speech_prompt(&vocabulary);
         let server = MockServer::builder().start().await;
         Mock::given(method("POST"))
