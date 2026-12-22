@@ -1,7 +1,7 @@
 # Live dictation to a paired device
 
-An Android recording sent to a paired device is transcribed phrase by phrase while the person is
-still speaking, so little is left to do when they stop.
+An Android recording sent to a paired device is transcribed in parts while the person is still
+speaking, so less is left to do when they stop.
 
 Status: building 2026-12-22
 
@@ -19,16 +19,17 @@ Status: building 2026-12-22
 |---|---|
 | Cut the recording at pauses, reusing the existing chunk upload | Any paired host can already transcribe chunks in order while recording continues. |
 | Insert text once, after the recording ends | Text typed into another app can't be taken back, and Polish needs the whole dictation. |
-| An experimental setting, off by default | Shorter chunks give speech recognition less context, which can cost some accuracy. |
+| An experimental setting, off by default | Shorter chunks give speech recognition less context, which can cost some accuracy and punctuation. |
 | Paired devices only | Koelony Cloud limits how often it accepts requests, and each chunk is one request. |
 | Cut early only while no chunk is waiting | A slow host gets longer chunks instead of a growing queue. |
-| Keep the simple loudness threshold | On real Cantonese recordings a threshold that follows the speaker cut barely more often. |
+| Decide cuts with the voice check itself | A second rule for loudness disagreed with it, and quiet phrases were dropped. |
+| Send a very short ending together with the chunk before it | Alone, a closing word or "Thank you." can be discarded as noise or invented text. |
 
 ## Parts
 
 | File | Scope |
 |---|---|
-| [Chunking](chunking.md) | When a live chunk ends and what the next one repeats |
+| [Chunking](chunking.md) | When a live chunk ends, what the next one repeats and how short endings are sent |
 
 ## Open questions
 
