@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="speed_title">字數同速度</string>
+    <string name="speed_empty_title">仲未有語音輸入</string>
+    <string name="speed_empty_help">喺其他 app 用語音輸入嘅字數會計喺呢度。喺 Munia 入面練習就唔計。</string>
+    <plurals name="speed_words_dictated">
+        <item quantity="other">語音輸入咗 %1$s 個字</item>
+    </plurals>
+    <string name="speed_speaking">講嘢</string>
+    <string name="speed_typing">打字</string>
+    <string name="speed_rate">每分鐘 %1$s 字</string>
+    <string name="speed_speaking_empty">講夠 %1$d 秒就有</string>
+    <string name="speed_typing_empty">仲未測試</string>
+    <string name="speed_times_faster">講嘢速度係打字嘅 %1$s 倍</string>
+    <string name="speed_languages_differ">語音輸入嘅文字同打字測試嘅語言唔同，所以冇比較。</string>
+    <string name="speed_measure">測試打字速度</string>
+    <string name="speed_measure_again">再測試打字速度</string>
+    <string name="speed_reset">重設</string>
+    <string name="speed_reset_title">重設字數同速度？</string>
+    <string name="speed_reset_message">呢部裝置上面嘅語音輸入字數、講嘢速度同打字速度都會清除。</string>
+
+    <string name="typing_test_title">打字速度</string>
+    <string name="typing_test_help">用你平時打字嘅鍵盤，照住句子打一次。唔好貼上，亦唔好用語音輸入。</string>
+    <string name="typing_test_munia">Munia 鍵盤只可以用嚟講嘢。請轉用你平時打字嘅鍵盤。</string>
+    <string name="typing_test_switch">轉鍵盤</string>
+    <string name="typing_test_field">喺呢度打返句子</string>
+    <string name="typing_test_timing">由你打第一個字開始計時，停低好耐嗰段唔計。</string>
+    <string name="typing_test_done">完成</string>
+    <string name="typing_test_restart">重新開始</string>
+    <string name="typing_test_different">仲未同句子一樣。睇下有冇漏字或者錯字。</string>
+    <string name="typing_test_not_typed">一口氣用手打嘅部分唔夠，所以計唔到速度。請重新開始，再打一次。</string>
+    <string name="typing_test_too_fast">冇人會喺輕觸式螢幕打得咁快，所以唔會顯示速度。請重新開始，每個字都用手打。</string>
+    <string name="typing_test_saved">已經儲存喺呢部裝置。再測試會取代呢個結果。</string>
+    <string name="typing_test_home">返去主頁</string>
+</resources>
