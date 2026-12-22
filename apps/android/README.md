@@ -100,13 +100,18 @@ The same happens on debug builds when `KOEL_API_URL` changes between installs.
 Release builds include Koel Cloud only for a named hosted environment. Without
 `-PkoelEnvironment`, a release build leaves Koel Cloud out even when `cloudIntegration` is set.
 
-Two switches describe a release build:
+Three switches describe a release build:
 
 - `-PkoelEnvironment` picks the **services**: `staging` or `production`.
 - `-PappIdentity` picks the **app**, meaning its release package and name: `staging` for Munia
   Staging (`dev.munia.android.staging`) or `munia` for Munia (`dev.munia.android`). It defaults
   to `staging` with the staging services and to `munia` otherwise, so existing commands build
   the same apps as before.
+- `-Pdistribution` picks **where people get it**: `ghos`, the default, for the open-source APK on
+  GitHub, or `google-play` for Google Play. Gradle builds an app bundle only for `google-play`.
+  In code, check `Distribution.current`. A `ghos` build links to the account site's plan page when
+  the free Cloud words run out. A `google-play` build only says that Lite has unlimited words,
+  because Google Play doesn't allow that link. `KOEL_APP_URL` overrides the account site address.
 
 Set `MUNIA_ANDROID_VERSION_NAME` to the release line's `X.Y.Z` and `MUNIA_ANDROID_VERSION_CODE`
 to a positive integer up to 2100000000. Use Gradle properties (`-P`) or environment variables
@@ -119,25 +124,22 @@ for each package. The commands below use example versions.
 # Munia Staging (dev.munia.android.staging): staging services, full diagnostics.
 KOEL_GOOGLE_WEB_CLIENT_ID="$STAGING_WEB_CLIENT_ID" ./gradlew :app:bundleRelease \
   -PcloudIntegration=true -PkoelEnvironment=staging -PdiagnosticsLog=true \
+  -Pdistribution=google-play \
   -PMUNIA_ANDROID_VERSION_NAME=0.1.0 -PMUNIA_ANDROID_VERSION_CODE=2
 
 # Munia (dev.munia.android): production services, no diagnostics. Every Play track.
 KOEL_GOOGLE_WEB_CLIENT_ID="$PRODUCTION_WEB_CLIENT_ID" ./gradlew :app:bundleRelease \
   -PcloudIntegration=true -PkoelEnvironment=production \
+  -Pdistribution=google-play \
   -PMUNIA_ANDROID_VERSION_NAME=0.1.0 -PMUNIA_ANDROID_VERSION_CODE=2
 
 # First Play launch only: Munia (dev.munia.android) on staging services, full diagnostics.
 # Its sign-in clients are in the production Google Cloud project, so it uses that web client.
 KOEL_GOOGLE_WEB_CLIENT_ID="$PRODUCTION_WEB_CLIENT_ID" ./gradlew :app:bundleRelease \
   -PcloudIntegration=true -PkoelEnvironment=staging -PappIdentity=munia -PdiagnosticsLog=true \
+  -Pdistribution=google-play \
   -PMUNIA_ANDROID_VERSION_NAME=0.1.0 -PMUNIA_ANDROID_VERSION_CODE=2
 ```
-
-When the free Cloud words run out, Munia says that upgrading to Lite gives unlimited words.
-An APK that people download directly can also open the plan page: pass the account site's
-address as `KOEL_APP_URL` (`-P` or environment) to `:app:assembleRelease`. Google Play doesn't
-allow that link, so leave `KOEL_APP_URL` out of every bundle. Gradle refuses to build a bundle
-with it.
 
 The last build is for Munia's first closed test on Google Play, which runs against staging
 until the production services are ready. See
