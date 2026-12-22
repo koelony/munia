@@ -104,6 +104,7 @@ class MuniaFloatingService : AccessibilityService() {
     private val inputSessions = BubbleInputSessions()
     private var inputMethodEditor: InputMethod? = null
     private var recordedInput: BubbleInputDestination<AccessibilityNodeInfo>? = null
+    private var recordedMs = 0L
     private var inputWorker: ExecutorService? = null
     private var preparingInputDelivery = false
     private val refreshInputFocus = Runnable { if (prefsRegistered) refreshFocusAndVisibility() }
@@ -838,10 +839,16 @@ class MuniaFloatingService : AccessibilityService() {
         sections = pipeline
         val session = RelayDictation(this, relay, dictationListener(token, relay, route, pipeline, translation), route)
         dictation = session
+        recordedMs = 0
         activeCapture.start(
             RECORDING_LIMIT_SECONDS,
             Chunker(),
-            { piece -> if (token == job) session.chunk(piece) else piece.file.delete() },
+            { piece ->
+                if (token == job) {
+                    recordedMs = piece.endMs
+                    session.chunk(piece)
+                } else piece.file.delete()
+            },
             { started, limitSeconds ->
                 if (token == job) {
                     startedAt = started
@@ -1202,7 +1209,12 @@ class MuniaFloatingService : AccessibilityService() {
         deliveries.removeFirst()
         val (device, section, outcome) = delivery
         result.deliver(outcome.text) { inserted }
-        if (inserted) insertedAny = true
+        if (inserted) {
+            insertedAny = true
+            SpeedStats(this).addDictation(
+                outcome.text, transcribedMs(recordedMs, section.gaps), recordedInput?.owner,
+            )
+        }
         if (outcome.text.isNotBlank()) recoveredText.add(outcome.text)
         if (outcome.rawReason != null) {
             rawReason = outcome.rawReason

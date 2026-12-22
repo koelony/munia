@@ -31,6 +31,8 @@ internal class VoicePanel(
     private val beforeStart: () -> Unit = {},
     /** Inserts a Relay transcript into the focused field and reports confirmation. */
     private val insert: ((String, () -> Boolean, () -> Boolean, (Boolean) -> Unit) -> Unit)? = null,
+    /** Called for each text [insert] confirmed, with the length of the speech behind it. */
+    private val onInserted: (text: String, speakingMs: Long) -> Unit = { _, _ -> },
     /** Opens the device pairing section in Settings. */
     private val openSetup: (() -> Unit)? = null,
     private val onSettingsActionChanged: (Boolean) -> Unit = {},
@@ -485,7 +487,7 @@ internal class VoicePanel(
             val (section, result) = deliveries.removeFirst()
             delivering = true
             if (transcript.isEmpty() && result.text.isNotBlank() && insert != null) {
-                tryInsert(result.text, token, ::sameRoute) { inserted ->
+                tryInsert(result.text, token, ::sameRoute, section.gaps) { inserted ->
                     if (token != job) return@tryInsert
                     finishDelivery(section, result, inserted)
                     delivering = false
@@ -595,10 +597,17 @@ internal class VoicePanel(
         if (device.isHosted) R.string.hosted_finishing else R.string.relay_finishing,
     )
 
-    private fun tryInsert(text: String, token: Int, canInsert: () -> Boolean, done: (Boolean) -> Unit) {
+    private fun tryInsert(
+        text: String, token: Int, canInsert: () -> Boolean, gaps: List<Pair<ChunkSpan, RelayFailure>> = emptyList(),
+        done: (Boolean) -> Unit,
+    ) {
         val write = insert
+        val speakingMs = transcribedMs(recordedMs, gaps)
         if (write == null || !canInsert()) done(false)
-        else write(text, { token == job }, canInsert, done)
+        else write(text, { token == job }, canInsert) { inserted ->
+            if (inserted) onInserted(text, speakingMs)
+            done(inserted)
+        }
     }
 
     private fun translationFailed(source: String, title: String, advice: String, retry: Boolean = false) {

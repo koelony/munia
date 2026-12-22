@@ -168,7 +168,8 @@ class MuniaKeyboard : InputMethodService() {
     private fun keyboard(context: Context): View {
         val colors = context.brand
         return context.column().apply {
-            val voice = if (voiceAllowed) VoicePanel(context, capture, targetInHeader = true, insert = ::commitTranscript, openSetup = ::openSpeechSetup,
+            val voice = if (voiceAllowed) VoicePanel(context, capture, targetInHeader = true, insert = ::commitTranscript,
+                onInserted = ::countDictation, openSetup = ::openSpeechSetup,
                 accessory = CursorPad(context) { left ->
                     sendDownUpKeyEvents(if (left) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
                 }) {
@@ -227,6 +228,9 @@ class MuniaKeyboard : InputMethodService() {
             .putExtra(MainActivity.EXTRA_OPEN, MainActivity.OPEN_SPEECH_SETUP)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
     }
+
+    private fun countDictation(text: String, speakingMs: Long) =
+        SpeedStats(this).addDictation(text, speakingMs, currentInputEditorInfo?.packageName)
 
     /** Commits a Relay transcript at the cursor, separated by a space from preceding text. */
     private fun commitTranscript(text: String, active: () -> Boolean, canInsert: () -> Boolean, done: (Boolean) -> Unit) {
