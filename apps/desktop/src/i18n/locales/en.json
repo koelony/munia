@@ -1343,8 +1343,8 @@
     "off": "Off"
   },
   "tour": {
-    "title": "Speech and AI are ready. Try the three shortcuts now?",
-    "body": "One short try each of Dictate, Translate and Ask anything.",
+    "title": "Speech and AI are ready. Try the shortcuts now?",
+    "body": "One short try of each shortcut.",
     "start": "Start",
     "later": "Later"
   },

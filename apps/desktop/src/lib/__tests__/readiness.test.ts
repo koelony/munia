@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAppStore } from '../../stores/appStore'
 import {
   applyVerificationEvent,
@@ -21,6 +21,8 @@ beforeEach(() => {
   useAppStore.setState(useAppStore.getInitialState())
   useAppStore.setState({ savedConfig: state().config })
 })
+
+afterEach(() => vi.unstubAllEnvs())
 
 describe('service readiness', () => {
   it('is not ready until the active preset passed a test', () => {
@@ -51,6 +53,19 @@ describe('service readiness', () => {
       active_speech_preset_id: 'mine',
     })
     expect(isSpeechReady(state().config)).toBe(false)
+  })
+
+  it('needs no AI preset while Koelony Cloud or a paired device runs the models', () => {
+    vi.stubEnv('MUNIA_CLOUD_INTEGRATION', 'true')
+    const config = {
+      ...state().config,
+      speech_presets: [{ ...speech()!, id: 'remote', kind: 'relay' as const, verified_at: 1 }],
+      active_speech_preset_id: 'remote',
+    }
+    expect(isAiReady(config)).toBe(true)
+
+    vi.stubEnv('MUNIA_CLOUD_INTEGRATION', 'false')
+    expect(isAiReady(config)).toBe(false)
   })
 
   it('records a pass in the saved config too, so Settings does not show it as unsaved', () => {

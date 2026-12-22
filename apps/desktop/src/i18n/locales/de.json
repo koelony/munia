@@ -1343,8 +1343,8 @@
     "off": "Aus"
   },
   "tour": {
-    "title": "Sprache und KI sind bereit. Jetzt die drei Kurzbefehle ausprobieren?",
-    "body": "Je ein kurzer Versuch mit Diktieren, Übersetzen und Frag alles.",
+    "title": "Sprache und KI sind bereit. Jetzt die Kurzbefehle ausprobieren?",
+    "body": "Ein kurzer Versuch pro Kurzbefehl.",
     "start": "Start",
     "later": "Später"
   },

@@ -1343,8 +1343,8 @@
     "off": "Désactivé"
   },
   "tour": {
-    "title": "La parole et l’IA sont prêtes. Essayer les trois raccourcis maintenant ?",
-    "body": "Un court essai de Dicter, Traduire et Demander n’importe quoi.",
+    "title": "La parole et l’IA sont prêtes. Essayer les raccourcis maintenant ?",
+    "body": "Un court essai de chaque raccourci.",
     "start": "Commencer",
     "later": "Plus tard"
   },

@@ -749,6 +749,48 @@ describe('Optional Koelony Cloud step', () => {
     expect(layout()).toHaveAttribute('data-total-steps', '16')
   })
 
+  it('choosing Koelony Cloud goes on to the Dictate and Translate pages, without Ask', async () => {
+    localStorage.setItem('account-user', 'fixture')
+    vi.mocked(invoke).mockImplementation(async (_command, args) => {
+      const action = (args as { action?: string } | undefined)?.action
+      return action === 'session' ? { username: 'fixture', plan: 'lite' } : { devices: [] }
+    })
+    const config = useAppStore.getState().config
+    vi.mocked(tauri.getConfig)
+      .mockResolvedValueOnce(config)
+      .mockResolvedValue({
+        ...config,
+        speech_presets: [
+          ...config.speech_presets,
+          {
+            ...config.speech_presets[0],
+            id: 'koel-cloud',
+            kind: 'relay',
+            base_url: 'koel-cloud',
+            model: 'koel-cloud',
+            verified_at: 1,
+          },
+        ],
+        active_speech_preset_id: 'koel-cloud',
+      })
+    render(<Onboarding />)
+    const cloud = await screen.findByRole('radio', { name: /Koelony Cloud/ })
+    fireEvent.click(cloud)
+    await waitFor(() => expect(cloud).toBeEnabled())
+    fireEvent.submit(cloud.closest('form')!)
+    fireEvent.click(await screen.findByRole('button', { name: 'Skip web search' }))
+    expect(await screen.findByText('Setup page dictation')).toBeVisible()
+    expect(invoke).toHaveBeenCalledWith('select_cloud_host', expect.anything())
+    expect(tauri.saveOnboardingCompleted).not.toHaveBeenCalled()
+    expect(layout()).toHaveAttribute('data-total-steps', '12')
+
+    goToStep(PAGE.selectionTranslate)
+    fireEvent.click(screen.getByRole('button', { name: 'Pass selectionTranslate' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    await waitFor(() => expect(useAppStore.getState().onboardingCompleted).toBe(true))
+    expect(tauri.setShortcutTourState).toHaveBeenCalledWith({ completed: true })
+  })
+
   it('lets a developer preview a choice of two hosts without contacting Relay', async () => {
     render(<Onboarding mockHosts={2} onPreviewClose={() => {}} />)
     expect(screen.getAllByRole('radio')).toHaveLength(2)
