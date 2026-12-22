@@ -33,6 +33,25 @@ For MinGW development builds, `MUNIA_WIN_VULKAN_SDK` can point to a Vulkan SDK w
 headers and a GNU `lib/libvulkan.dll.a` import library. CMake finds `glslc` on `PATH` or uses the
 compiler supplied through `MUNIA_WIN_GLSLC`. The portable package uses MSVC.
 
+### CPU baseline
+
+The package runs on x64 CPUs with AVX2, FMA, F16C and BMI2 (Intel Haswell, AMD Zen and later),
+which is whisper.cpp's own portable default. By default its build tunes the code for the CPU of the
+build machine, and a build made on a CPU with AVX-512 crashes on one without it. The packaging
+scripts and CI therefore set `GGML_NATIVE=OFF`, which `whisper-rs-sys` passes to CMake.
+
+Cargo does not rebuild whisper.cpp when only that variable changes. In a target directory you
+used before, run this once from `apps/desktop/src-tauri`:
+
+```powershell
+cargo clean --release --target x86_64-pc-windows-msvc -p whisper-rs-sys
+```
+
+`scripts/check-whisper-cpu-windows.ps1` runs after packaging and fails when the whisper.cpp
+libraries were built for the build machine or contain AVX-512 (`zmm`) instructions. It does not
+read `munia.exe`, because the ONNX Runtime library inside it has AVX-512 kernels that run only
+when the CPU supports them.
+
 ## Test
 
 From `apps/desktop`, run `npm run build` and `npm test`. Then run the Rust checks from
