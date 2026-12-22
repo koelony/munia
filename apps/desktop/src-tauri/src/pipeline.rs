@@ -1253,7 +1253,6 @@ pub struct PipelineHandle {
     preloaded_app_ctx: Arc<Mutex<Option<RecordingContext>>>,
     preloaded_dictionary: Arc<Mutex<Option<storage::dictionaries::Snapshot>>>,
     preloaded_selected_text: Arc<Mutex<Option<String>>>,
-    #[cfg(target_os = "macos")]
     // Accessibility could not read this highlight before recording. Read it on release.
     defer_selection_copy: Arc<AtomicBool>,
     preloaded_voice_mode: Arc<Mutex<Option<crate::voice_intent::VoiceMode>>>,
@@ -1605,7 +1604,6 @@ impl PipelineHandle {
             preloaded_app_ctx: Arc::new(Mutex::new(None)),
             preloaded_dictionary: Arc::new(Mutex::new(None)),
             preloaded_selected_text: Arc::new(Mutex::new(None)),
-            #[cfg(target_os = "macos")]
             defer_selection_copy: Default::default(),
             preloaded_voice_mode: Arc::new(Mutex::new(None)),
             text_before_cursor: Arc::new(Mutex::new(None)),
