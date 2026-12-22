@@ -277,7 +277,7 @@ Dictate and Translate ask you where to run if no location is selected.
 
 **Settings → Experimental → Live dictation** (off by default, Cloud-enabled builds) sends finished
 parts to the paired device at pauses, from about 8 seconds on, while you keep speaking. Text is still
-inserted once, after you stop. Longer dictations are ready sooner, and may be slightly less accurate or
+inserted once, after you stop. Longer dictations are usually ready sooner, and may be slightly less accurate or
 have less punctuation because each part is recognised with less context. Koelony Cloud always gets the
 normal chunks. The log line `Speech ready … ms after recording ended` lets you compare the two. See plan
 [live-dictation](../../docs/plans/2026-12-22-live-dictation/index.md).
