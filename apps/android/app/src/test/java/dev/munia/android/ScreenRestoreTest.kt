@@ -11,7 +11,7 @@ class ScreenRestoreTest {
     }
 
     @Test fun voiceScreensFallBackToHomeWhenIntegrationIsOff() {
-        for (name in listOf("ACCOUNT", "ACCOUNT_PAIRING", "PAIR", "LANGUAGES", "GUIDES", "ONBOARDING")) {
+        for (name in listOf("ACCOUNT", "ACCOUNT_PAIRING", "PAIR", "LANGUAGES", "GUIDES", "TYPING_TEST", "ONBOARDING")) {
             assertEquals(MainActivity.Screen.HOME, MainActivity.restoreScreen(name, cloudIntegration = false))
         }
     }
