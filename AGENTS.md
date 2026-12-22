@@ -210,5 +210,9 @@ MIT. Keep the required copyright and permission notices in `LICENSE` and
 - Only Command Line Tools are installed on this Mac. `xcodebuild` needs full Xcode.
 - The desktop app requires Rust 1.98 or newer. The repository selects stable. Use
   `cargo +1.98.0` when checking the minimum without changing the machine's default.
+- WebView2 keeps rendering the page of a hidden or minimized Tauri window (WebKit pauses it), so an
+  endless CSS animation or `requestAnimationFrame` loop left there uses CPU all day. The main page
+  gets `data-window-hidden` (`window_shown.rs`); the pill stops its loops when it hides. Don't use
+  WebView2's `IsVisible` for this: Tauri reverted it because windows flashed blank on return.
 - Windows auto-creates "block" firewall rules for a new listening exe the first time it runs.
   They override allow rules, so check for them.
