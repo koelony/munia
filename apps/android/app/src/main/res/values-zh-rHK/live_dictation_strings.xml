@@ -2,5 +2,5 @@
 <resources>
     <string name="live_dictation_section">實驗功能</string>
     <string name="live_dictation_title">即時聽寫</string>
-    <string name="live_dictation_summary">你說話時，已配對的裝置會同時開始轉寫，較長的聽寫通常可以更早完成。使用 Koelony Cloud 時不適用。</string>
+    <string name="live_dictation_summary">你講緊嘢嗰陣，配對咗嘅裝置會同時開始轉寫，所以長啲嘅聽寫通常會早啲完成。用 Koelony Cloud 時唔適用。</string>
 </resources>
