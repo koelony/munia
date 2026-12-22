@@ -5,7 +5,7 @@
     "chooseAgain": "Choisissez où exécuter Munia.",
     "searchOff": "La fonction de questions et la recherche web sont indisponibles lorsque Koelony Cloud est sélectionné.",
     "retryAfter": "Attendez {{count}} s avant de réessayer.",
-    "quotaReset": "Votre quota hebdomadaire de mots dans le cloud est épuisé. Réinitialisation le {{day}} (heure de Hong Kong).",
+    "quotaReset": "Mots cloud de la semaine épuisés. Retour le {{day}} (heure de Hong Kong).",
     "errors": {
       "quota_exhausted": "Votre quota hebdomadaire de mots dans le cloud est épuisé.",
       "invalid_request": "Koelony Cloud n’a pas pu lire cette requête.",

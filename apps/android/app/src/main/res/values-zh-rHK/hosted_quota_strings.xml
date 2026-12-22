@@ -2,4 +2,6 @@
     <string name="hosted_quota_title">今個星期嘅雲端字數用晒。</string>
     <string name="hosted_quota_reset">香港時間 %1$s 重設。</string>
     <string name="hosted_quota_pair">可以配對裝置，或者等每週字數重設再試。</string>
+    <string name="hosted_quota_upgrade">升級做 Lite 就可以無限字數。</string>
+    <string name="hosted_quota_upgrade_action">升級</string>
 </resources>
