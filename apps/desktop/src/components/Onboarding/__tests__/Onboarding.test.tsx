@@ -749,7 +749,7 @@ describe('Optional Koelony Cloud step', () => {
     expect(layout()).toHaveAttribute('data-total-steps', '16')
   })
 
-  it('choosing Koelony Cloud goes on to the Dictate and Translate pages, without Ask', async () => {
+  it('choosing Koelony Cloud goes on to the Dictate and Translate pages, without AI setup, web search or Ask', async () => {
     localStorage.setItem('account-user', 'fixture')
     vi.mocked(invoke).mockImplementation(async (_command, args) => {
       const action = (args as { action?: string } | undefined)?.action
@@ -778,12 +778,45 @@ describe('Optional Koelony Cloud step', () => {
     fireEvent.click(cloud)
     await waitFor(() => expect(cloud).toBeEnabled())
     fireEvent.submit(cloud.closest('form')!)
-    fireEvent.click(await screen.findByRole('button', { name: 'Skip web search' }))
     expect(await screen.findByText('Setup page dictation')).toBeVisible()
+    expect(screen.queryByText('Web search step')).not.toBeInTheDocument()
     expect(invoke).toHaveBeenCalledWith('select_cloud_host', expect.anything())
     expect(tauri.saveOnboardingCompleted).not.toHaveBeenCalled()
-    expect(layout()).toHaveAttribute('data-total-steps', '12')
+    expect(layout()).toHaveAttribute('data-total-steps', '10')
 
+    // Back returns to the choice, and choosing this device brings its setup steps back.
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    const local = await screen.findByRole('radio', { name: /This device/ })
+    fireEvent.click(local)
+    await waitFor(() => expect(local).toBeEnabled())
+    fireEvent.submit(local.closest('form')!)
+    await waitFor(() => expect(useAppStore.getState().onboardingStep).toBe(SPEECH))
+    expect(useAppStore.getState().config.active_speech_preset_id).toBe(
+      config.active_speech_preset_id,
+    )
+    expect(layout()).toHaveAttribute('data-total-steps', '16')
+  })
+
+  it('finishes the tour after Translate on Koelony Cloud', async () => {
+    const config = useAppStore.getState().config
+    act(() =>
+      useAppStore.getState().setConfig({
+        ...config,
+        speech_presets: [
+          {
+            ...config.speech_presets[0],
+            id: 'koel-cloud',
+            kind: 'relay',
+            base_url: 'koel-cloud',
+            model: 'koel-cloud',
+            verified_at: 1,
+          },
+        ],
+        active_speech_preset_id: 'koel-cloud',
+      }),
+    )
+    vi.mocked(tauri.getConfig).mockResolvedValue(useAppStore.getState().config)
+    render(<Onboarding />)
     goToStep(PAGE.selectionTranslate)
     fireEvent.click(screen.getByRole('button', { name: 'Pass selectionTranslate' }))
     fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
