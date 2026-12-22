@@ -76,6 +76,7 @@
     "recent": "mots cloud ces 7 derniers jours",
     "renews": "Lite se renouvelle le {{date}}",
     "ends": "Lite se termine le {{date}}",
+    "loading": "Chargement de votre utilisation du cloud…",
     "manage": "Gérer mon offre",
     "openFailed": "Impossible d’ouvrir le navigateur. Réessayez."
   },

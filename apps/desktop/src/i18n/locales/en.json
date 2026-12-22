@@ -76,6 +76,7 @@
     "recent": "Cloud words in the last 7 days",
     "renews": "Lite renews {{date}}",
     "ends": "Lite ends {{date}}",
+    "loading": "Loading your Cloud usage…",
     "manage": "Manage plan",
     "openFailed": "Couldn’t open your browser. Try again."
   },

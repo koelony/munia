@@ -76,6 +76,7 @@
     "recent": "字，过去 7 天云端用量",
     "renews": "Lite 将于 {{date}}续期",
     "ends": "Lite 将于 {{date}}结束",
+    "loading": "正在加载云端用量…",
     "manage": "管理方案",
     "openFailed": "无法打开浏览器，请重试。"
   },

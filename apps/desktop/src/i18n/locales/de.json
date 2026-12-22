@@ -76,6 +76,7 @@
     "recent": "Cloud-Wörter in 7 Tagen",
     "renews": "Lite verlängert sich am {{date}}",
     "ends": "Lite endet am {{date}}",
+    "loading": "Cloud-Nutzung wird geladen …",
     "manage": "Tarif verwalten",
     "openFailed": "Der Browser konnte nicht geöffnet werden. Versuche es erneut."
   },

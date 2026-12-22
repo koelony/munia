@@ -346,6 +346,59 @@ it.each([
   ).toHaveLength(1)
 })
 
+it.each(['answers', 'fails'])('holds the place of usage until the request %s', async (outcome) => {
+  vi.stubEnv('VITE_KOEL_APP_URL', 'https://account.example.test')
+  localStorage.setItem('account-user', 'demo')
+  useAppStore.setState({ accountProfile: { username: 'demo', plan: 'free' } })
+  let settle!: () => void
+  const usage = new Promise((resolve, reject) => {
+    settle = () =>
+      outcome === 'answers'
+        ? resolve({ plan: 'free', weekUsed: '45', limit: 120 })
+        : reject(new Error('offline'))
+  })
+  vi.mocked(invoke).mockImplementation(async (_command, args) =>
+    (args as { action?: string } | undefined)?.action === 'wordUsage' ? usage : { devices: [] },
+  )
+  const first = render(<AccountPage />)
+  const loading = () => screen.queryByRole('status', { name: 'Loading your Cloud usage…' })
+  expect(loading()).toBeVisible()
+  expect(screen.getByText('Free')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Manage plan' })).toBeEnabled()
+  await act(async () => settle())
+  expect(loading()).toBeNull()
+  expect(Boolean(screen.queryByText('75'))).toBe(outcome === 'answers')
+  if (outcome === 'answers') {
+    first.unmount()
+    render(<AccountPage />)
+    expect(loading()).toBeNull()
+    expect(screen.getByText('75')).toBeVisible()
+  }
+})
+
+it('stops holding the place when usage also fails after a visit to the website', async () => {
+  vi.stubEnv('VITE_KOEL_APP_URL', 'https://account.example.test')
+  localStorage.setItem('account-user', 'demo')
+  useAppStore.setState({ accountProfile: { username: 'demo', plan: 'free' } })
+  let requests = 0
+  vi.mocked(invoke).mockImplementation(async (_command, args) => {
+    if ((args as { action?: string } | undefined)?.action !== 'wordUsage') return { devices: [] }
+    requests += 1
+    return requests === 1 ? new Promise(() => {}) : Promise.reject(new Error('offline'))
+  })
+  render(<AccountPage />)
+  const loading = () => screen.queryByRole('status', { name: 'Loading your Cloud usage…' })
+  expect(loading()).toBeVisible()
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Manage plan' }))
+  })
+  await act(async () => {
+    window.dispatchEvent(new Event('focus'))
+  })
+  expect(requests).toBe(2)
+  expect(loading()).toBeNull()
+})
+
 it('asks for usage once a minute, and again after a visit to the website', async () => {
   vi.stubEnv('VITE_KOEL_APP_URL', 'https://account.example.test')
   localStorage.setItem('account-user', 'repeat')
