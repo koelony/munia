@@ -12,9 +12,11 @@ interface CapsuleRecordingProps {
    * an Ask run underneath, so ✕ cancels that, and it never shows a Translate language.
    */
   handsFree?: boolean
+  /** False while the pill hides; the waveform then stops. */
+  active?: boolean
 }
 
-export function CapsuleRecording({ handsFree = false }: CapsuleRecordingProps) {
+export function CapsuleRecording({ handsFree = false, active = true }: CapsuleRecordingProps) {
   const { t } = useTranslation()
   const translating = useAppStore((state) => !handsFree && state.activeVoiceMode === 'translate')
 
@@ -35,7 +37,7 @@ export function CapsuleRecording({ handsFree = false }: CapsuleRecordingProps) {
     <motion.div className="relative z-10 flex items-center gap-2 h-full pl-3.5 pr-3">
       {/* Recording dot — gentle opacity loop (CSS, see `.pill-dot-pulse`) */}
       <div className="pill-dot-pulse w-2 h-2 rounded-full bg-recording flex-shrink-0" />
-      <Waveform />
+      <Waveform active={active} />
       {translating && <TranslatePillLanguage />}
       <div className="flex-1" />
       <button
