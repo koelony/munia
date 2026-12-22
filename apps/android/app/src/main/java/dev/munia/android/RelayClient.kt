@@ -207,7 +207,8 @@ internal object RelayClient {
                         val sending = SystemClock.elapsedRealtime()
                         val reply = try {
                             val contentType = if (wave != null) "audio/wav" else "application/json"
-                            transport.request(bytes, contentType, requestTimeout, result::registerCancel)
+                            val words = if (wave != null && !hosted) route?.speechWords else null
+                            transport.request(if (words == null) bytes else withSpeechWords(bytes, words), contentType, requestTimeout, result::registerCancel)
                         } finally {
                             requestMillis = SystemClock.elapsedRealtime() - sending
                             if (!hosted) uploadMillis = RelayNative.uploadMillis(handle)

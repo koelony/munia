@@ -308,11 +308,15 @@ impl HostedTransport<'_> {
         } else {
             json!({"v":1,"kind":"polish","text":source})
         };
-        if (!req.dictionary.is_empty() || !req.correction_rules.is_empty())
-            && self.models().await?.dictionary
-        {
-            request["dictionary"] =
-                json!(relay_models::dictionary::Dictionary::bounded(req, sizes));
+        if !req.dictionary.is_empty() || !req.correction_rules.is_empty() {
+            let host = self.models().await?;
+            if host.dictionary {
+                let mut words = relay_models::dictionary::Dictionary::bounded(req, sizes);
+                if !host.pronunciations {
+                    words = words.without_pronunciations();
+                }
+                request["dictionary"] = json!(words);
+            }
         }
         let payload = serde_json::to_vec(&request).map_err(|_| Code::InvalidRequest)?;
         if payload.len() > relay_models::JSON_BYTES {
@@ -682,7 +686,7 @@ mod tests {
                 .await;
             let mut req = text_request("hello");
             req.dictionary = (0..300)
-                .map(|i| format!("{}-{i}", "詞".repeat(70)))
+                .map(|i| format!("{}-{i}", "詞".repeat(70)).as_str().into())
                 .collect();
             req.correction_rules.push(crate::llm::CorrectionRule {
                 id: 1,
@@ -722,7 +726,7 @@ mod tests {
                     .contains_key(DICTATION_HEADER));
                 if advertised == Some(true) {
                     let dict = &body["dictionary"];
-                    assert_eq!(dict["words"][0], req.dictionary[0]);
+                    assert_eq!(dict["words"][0], req.dictionary[0].word);
                     assert!(dict["words"].as_array().unwrap().len() <= 200);
                     assert_eq!(dict["corrections"], json!([{"from":"a","to":"b"}]));
                     assert!(serde_json::to_vec(dict).unwrap().len() <= 8192);

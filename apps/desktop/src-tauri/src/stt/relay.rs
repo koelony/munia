@@ -149,6 +149,9 @@ impl SttProvider for RelaySttProvider {
                     host_id,
                     relay_url,
                     &pcm,
+                    self.stt_config
+                        .as_ref()
+                        .map_or(&[], |config| &config.vocabulary),
                     self.upload_probe.as_ref(),
                 )
                 .await

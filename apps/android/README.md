@@ -197,7 +197,7 @@ remains available in Settings.
 The client checks capabilities at selection and sends WAV chunks and JSON tasks to
 `POST /inference/v1/host` on the configured account origin. It only includes the recording’s
 dictionary snapshot after an explicit capability reply: words and pronunciations with the audio,
-words and corrections with text tasks. The client keeps speech
+and corrections as well with text tasks. The client keeps speech
 receipts in memory for this recording so that Polish and Translate can continue the same
 dictation. If the receipt is missing or expired, Munia keeps the raw text. Requests are never
 replayed. Backoff applies to later work. Hosted diagnostics contain only states, outcomes and
@@ -290,9 +290,10 @@ format or unreadable file is left alone.
 
 A recording takes one snapshot. Only hosts that advertise dictionary support receive it. Munia uses local entries first, then cloud entries.
 Personal comes before editable presets in each dictionary. Polish and Translate
-requests are limited to 200 words, 100 corrections and 8 KiB of UTF-8 JSON, without
-pronunciations. Koelony Cloud speech requests carry up to 40 words with their pronunciations.
-Audio sent to a paired host is unchanged.
+requests are limited to 200 words, 100 corrections and 8 KiB of UTF-8 JSON. Pronunciations of
+those words use the space that is left, for hosts that advertise `pronunciations`. Speech requests
+carry up to 40 words with their pronunciations, for Koelony Cloud and for paired hosts that
+advertise `speech_dictionary`, which they do while they run Qwen3-ASR.
 
 ### Optional cloud dictionary
 

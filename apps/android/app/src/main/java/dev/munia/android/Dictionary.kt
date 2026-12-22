@@ -162,13 +162,17 @@ internal data class DictionaryBook(val items: List<DictionaryEntry> = emptyList(
         return if (words.length() == 0) null else JSONObject().put("words", words).toString()
     }
 
-    /** Each book resolves its own preset IDs. Apply one budget to the local-first result. */
+    /**
+     * Each book resolves its own preset IDs. Apply one budget to the local-first result.
+     * Pronunciations of the included words get what is left.
+     */
     fun prompt(cloud: DictionaryBook? = null): String? {
         val words = JSONArray()
         val corrections = JSONArray()
         val json = JSONObject().put("words", words).put("corrections", corrections)
         var bytes = json.toString().toByteArray().size
         val seen = mutableSetOf<Pair<EntryType, String>>()
+        val hints = mutableListOf<JSONObject>()
         // Legacy EntryType.READY records remain readable for sync compatibility but are never
         // injected into prompts because users can no longer manage them in the UI.
         val active = sequence {
@@ -188,7 +192,19 @@ internal data class DictionaryBook(val items: List<DictionaryEntry> = emptyList(
             if (bytes + cost > 8192) continue
             bytes += cost
             array.put(item)
+            if (word && entry.extra.isNotBlank()) {
+                hints += JSONObject().put("word", entry.text).put("pronunciation", entry.extra)
+            }
         }
+        bytes += ",\"pronunciations\":[]".length
+        val pronunciations = JSONArray()
+        for (hint in hints) {
+            val cost = hint.toString().toByteArray().size + 1
+            if (bytes + cost > 8192) break
+            bytes += cost
+            pronunciations.put(hint)
+        }
+        if (pronunciations.length() > 0) json.put("pronunciations", pronunciations)
         return if (words.length() + corrections.length() == 0) null else json.toString()
     }
 }

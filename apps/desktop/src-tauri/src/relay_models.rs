@@ -42,8 +42,11 @@ pub(crate) struct Capabilities {
     pub health: ModelHealth,
     #[serde(default)]
     pub dictionary: bool,
+    /// The dictionary of a text request may carry pronunciations.
+    #[serde(default)]
+    pub pronunciations: bool,
     /// The host takes words and pronunciations with the audio ([`crate::relay_wav::with_dictionary`]).
-    #[serde(default, skip_serializing)]
+    #[serde(default)]
     pub speech_dictionary: bool,
 }
 
@@ -74,7 +77,10 @@ impl Capabilities {
             }),
             health: ModelHealth::default(),
             dictionary: true,
-            speech_dictionary: false,
+            pronunciations: true,
+            speech_dictionary: crate::relay_host::takes_speech_dictionary(
+                config.active_speech_preset(),
+            ),
         }
     }
 }
@@ -401,6 +407,7 @@ mod tests {
             json!({
                 "speech": null, "polish": null, "search": null,
                 "health": {"speech": "unknown", "polish": "unknown"}, "dictionary": true,
+                "pronunciations": true, "speech_dictionary": false,
             })
         );
         let mut speech = crate::storage::SpeechPreset::server(
@@ -420,6 +427,7 @@ mod tests {
             json!({
                 "speech": "Speech fixture", "polish": null, "search": "SearXNG",
                 "health": {"speech": "unknown", "polish": "unknown"}, "dictionary": true,
+                "pronunciations": true, "speech_dictionary": false,
             })
         );
         let ai = cfg

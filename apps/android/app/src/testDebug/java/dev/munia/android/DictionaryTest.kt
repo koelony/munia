@@ -170,6 +170,19 @@ class DictionaryTest {
         assertEquals(10, (0 until 40).count { words.getJSONObject(it).has("pronunciation") })
     }
 
+    @Test fun textRequestsCarryPronunciationsOnlyAfterTheWordsFit() {
+        val book = DictionaryBook().put(DictionaryEntry(EntryType.WORD, "Claude", "claw-ed"))
+            .put(DictionaryEntry(EntryType.WORD, "Tauri"))
+        val prompt = book.prompt()!!
+        assertEquals("""[{"word":"Claude","pronunciation":"claw-ed"}]""",
+            JSONObject(prompt).getJSONArray("pronunciations").toString())
+        assertEquals("""{"words":["Claude","Tauri"],"corrections":[]}""", withoutPronunciations(prompt))
+        val many = DictionaryBook(List(200) { DictionaryEntry(EntryType.WORD, "w$it", "詞".repeat(20)) }).prompt()!!
+        assertTrue(many.toByteArray().size in 8000..8192)
+        assertEquals(200, JSONObject(many).getJSONArray("words").length())
+        assertTrue(JSONObject(many).getJSONArray("pronunciations").length() in 1..199)
+    }
+
     @Test fun copyingASelectedWordOrCorrectionCreatesIndependentPersonalEntries() {
         val group = DictionaryEntry(EntryType.PRESET, "Work")
         val word = DictionaryEntry(EntryType.WORD, "Jasmine", "jas-min", group.id)
@@ -218,7 +231,11 @@ class DictionaryTest {
         for (reply in listOf("", "{}", """{"dictionary":"true"}""", """{"dictionary":false}""")) {
             assertEquals(false, capabilitiesHealth(reply).dictionary)
         }
-        assertEquals(true, capabilitiesHealth("""{"dictionary":true,"future":1}""").dictionary)
+        val current = capabilitiesHealth("""{"dictionary":true,"future":1}""")
+        assertEquals(true, current.dictionary)
+        assertFalse(current.pronunciations || current.speechDictionary)
+        val qwen = capabilitiesHealth("""{"dictionary":true,"pronunciations":true,"speech_dictionary":true}""")
+        assertTrue(qwen.pronunciations && qwen.speechDictionary)
         assertFalse(JSONObject(polishPayload("text")!!.payload.decodeToString()).has("dictionary"))
         assertFalse(JSONObject(translationPayload("text", target).decodeToString()).has("dictionary"))
         for (bytes in listOf(polishPayload("text", prompt)!!.payload, translationPayload("text", target, prompt))) {
