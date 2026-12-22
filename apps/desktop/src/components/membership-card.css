@@ -204,3 +204,23 @@
   border-radius: 3px;
   background: var(--color-accent);
 }
+
+/* The bars sit on the text baseline, so each line keeps the height it has with text. */
+.skeleton {
+  display: inline-block;
+  height: 0.72em;
+  max-width: 100%;
+  border-radius: 4px;
+  background: var(--color-bg-tertiary);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton,
+  .skeleton-bar {
+    animation: skeleton-pulse 1.4s ease-in-out infinite;
+  }
+  @keyframes skeleton-pulse {
+    50% {
+      opacity: 0.45;
+    }
+  }
+}
