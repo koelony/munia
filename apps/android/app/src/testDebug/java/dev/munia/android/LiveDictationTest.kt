@@ -51,11 +51,12 @@ class LiveDictationTest {
 
     private class Host : RelayDictation.Listener {
         val committed = mutableListOf<String>()
+        val gaps = mutableListOf<Int>()
         override fun connectionPending(waiting: Boolean) {}
         override fun progress(done: Int, pending: Int) {}
         override fun commit(text: String, gaps: List<Pair<ChunkSpan, RelayFailure>>) {
-            assertTrue(gaps.isEmpty())
             committed += text
+            this.gaps += gaps.map { it.first.index }
         }
     }
 
@@ -113,6 +114,7 @@ class LiveDictationTest {
         }
         capture.close()
         assertEquals(audio.size, checkNotNull(result).getOrThrow().sampleCount)
+        assertTrue(host.gaps.isEmpty())
         return Triple(heard, host, session)
     }
 
@@ -225,7 +227,11 @@ class LiveDictationTest {
         session.cancel()
     }
 
-    @Test fun anUnsentChunkIsReplacedByTheJoinedEnding() {
+    /**
+     * The host has chunk 0 when the recording ends with chunk 2, which also holds the unsent chunk 1.
+     * Gives the host's [answers] in turn, and returns the chunks it was sent.
+     */
+    private fun joinedEnding(vararg answers: RelayEvent): Pair<Host, List<Int>> {
         val host = Host()
         val sent = mutableListOf<Pair<CapturedChunk, (RelayEvent) -> Unit>>()
         val session = RelayDictation(context, paired, host, upload = { piece, onEvent -> sent += piece to onEvent; {} })
@@ -236,10 +242,31 @@ class LiveDictationTest {
         session.chunk(unsent)
         session.chunk(piece(2, 42_700, 44_000, from = 22_000))
         session.recordingEnded()
-        sent.single().second(RelayEvent.Transcript("First", "fixture"))
-        assertEquals("the ending already holds chunk 1", listOf(0, 2), sent.map { it.first.index })
-        sent.last().second(RelayEvent.Transcript("second. Thanks.", "fixture"))
+        waitForDeletions()
+        assertFalse(unsent.file.exists())
+        for (answer in answers) sent.last().second(answer)
+        return host to sent.map { it.first.index }
+    }
+
+    @Test fun anUnsentChunkIsReplacedByTheJoinedEnding() {
+        val (host, sent) = joinedEnding(
+            RelayEvent.Transcript("First", "fixture"), RelayEvent.Transcript("second. Thanks.", "fixture"))
+        assertEquals("the ending already holds chunk 1", listOf(0, 2), sent)
         assertEquals(listOf("First second. Thanks."), host.committed)
+        assertTrue(host.gaps.isEmpty())
+    }
+
+    @Test fun aFailedJoinedEndingIsAGapForBothItsChunks() {
+        val (host) = joinedEnding(RelayEvent.Transcript("First", "fixture"), RelayEvent.Failed(RelayFailure.TIMEOUT))
+        assertEquals(listOf("First"), host.committed)
+        assertEquals(listOf(1, 2), host.gaps)
+    }
+
+    @Test fun anExpiredQueueIsAGapForTheReplacedChunkToo() {
+        val (host, sent) = joinedEnding(RelayEvent.Failed(RelayFailure.TIMEOUT, admissionExpired = true))
+        assertEquals(listOf(0), sent)
+        assertEquals(1, host.committed.size)
+        assertEquals(listOf(0, 1, 2), host.gaps)
     }
 
     @Test fun theSettingIsOffUntilTurnedOn() {
