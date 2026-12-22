@@ -13,13 +13,12 @@ afterEach(() => {
 })
 
 function preview(applied = false) {
-  const onError = vi.fn()
   const onToggleExpanded = vi.fn()
   render(
     <SelectionTranslation
       expanded={false}
       onMeasure={vi.fn()}
-      {...{ onError, onToggleExpanded }}
+      onToggleExpanded={onToggleExpanded}
       offer={{
         text: 'Replacement',
         sourceText: '  Selected\nphrase ',
@@ -29,7 +28,6 @@ function preview(applied = false) {
       }}
     />,
   )
-  return { onError }
 }
 
 it.each([true, false])(
@@ -38,7 +36,7 @@ it.each([true, false])(
     const user = userEvent.setup()
     const reply = deferred<void>()
     vi.mocked(invoke).mockReturnValue(reply.promise)
-    const { onError } = preview()
+    preview()
     expect(screen.getByTitle('Selected phrase')).toBeVisible()
     const button = (name: string) => screen.getByRole('button', { name })
     await user.click(button(apply ? 'translate.apply' : 'common.cancel'))
@@ -46,9 +44,13 @@ it.each([true, false])(
     expect(button('translate.apply')).toBeDisabled()
     await user.click(button('common.cancel'))
     expect(invoke).toHaveBeenCalledTimes(1)
-    reply.reject(new Error('selection changed'))
-    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith('translate.selectionChanged'))
-    expect(button('translate.apply')).toBeEnabled()
+    reply.reject('translation_selection_changed')
+    expect(await screen.findByRole('alert')).toHaveTextContent('translate.selectionChanged')
+    expect(screen.getByText('Replacement')).toBeVisible()
+    // Trying again clears the message.
+    vi.mocked(invoke).mockResolvedValue(undefined)
+    await user.click(button('translate.apply'))
+    expect(screen.queryByRole('alert')).toBeNull()
   },
 )
 

@@ -240,9 +240,6 @@ pub fn check_focus() -> FocusDecision {
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) use platform::SelectionAnchor;
-
-#[cfg(target_os = "macos")]
 mod platform {
     //! Raw calls into the macOS Accessibility API (ApplicationServices). An `AXUIElement` is
     //! a handle to a UI element in another app; reading an attribute sends that app a message.
@@ -319,7 +316,6 @@ mod platform {
             value_ptr: *mut c_void,
         ) -> Boolean;
         fn CFRelease(cf: CFTypeRef);
-        fn CFEqual(first: CFTypeRef, second: CFTypeRef) -> Boolean;
         fn CFStringCreateWithSubstring(
             allocator: *const c_void,
             string: CFStringRef,
@@ -351,42 +347,6 @@ mod platform {
     impl Drop for Owned {
         fn drop(&mut self) {
             unsafe { CFRelease(self.0) }
-        }
-    }
-
-    /// Owned AX objects remain valid across pipeline tasks. They are only compared
-    /// with CFEqual and released, never modified.
-    pub(crate) struct SelectionAnchor {
-        element: Owned,
-        range: Option<(isize, isize)>,
-    }
-    unsafe impl Send for SelectionAnchor {}
-
-    impl SelectionAnchor {
-        pub(crate) fn capture() -> Option<Self> {
-            let system = Owned::new(unsafe { AXUIElementCreateSystemWide() })?;
-            unsafe { AXUIElementSetMessagingTimeout(system.0, MESSAGING_TIMEOUT_SECONDS) };
-            let element = copy_attribute(system.0, "AXFocusedUIElement").or_else(|| {
-                let app = copy_attribute(system.0, "AXFocusedApplication")?;
-                copy_attribute(app.0, "AXFocusedWindow")
-            })?;
-            unsafe { AXUIElementSetMessagingTimeout(element.0, MESSAGING_TIMEOUT_SECONDS) };
-            let range = copy_attribute(element.0, "AXSelectedTextRange").and_then(|v| {
-                let mut range = CFRange {
-                    location: 0,
-                    length: 0,
-                };
-                let ok = unsafe {
-                    AXValueGetValue(v.0, AX_VALUE_CF_RANGE, (&mut range as *mut CFRange).cast())
-                };
-                (ok != 0).then_some((range.location, range.length))
-            });
-            Some(Self { element, range })
-        }
-        pub(crate) fn still_matches(&self) -> bool {
-            Self::capture().is_some_and(|now| {
-                self.range == now.range && unsafe { CFEqual(self.element.0, now.element.0) } != 0
-            })
         }
     }
 
