@@ -240,11 +240,14 @@ internal class Capture(context: Context) {
             if (chunkSamples == 0) {
                 take.file.delete()
             } else if (live?.tooShortAlone == true && previousStart >= 0 && count - previousStart <= recent.capacity) {
-                take.file.delete()
-                take.file = WaveFile(directory)
-                take.file.open()
-                take.file.append(recent.last(count - previousStart), count - previousStart)
-                deliver(take, chunkIndex, start, chunkSamples, audioStart = previousStart)
+                val joined = WaveFile(directory)
+                // If the joined file cannot be written, the ending still has its own and is sent alone.
+                val written = joined.writeChunk(recent.last(count - previousStart))
+                if (written) {
+                    take.file.delete()
+                    take.file = joined
+                }
+                deliver(take, chunkIndex, start, chunkSamples, audioStart = if (written) previousStart else start)
             } else {
                 deliver(take, chunkIndex, start, chunkSamples)
             }

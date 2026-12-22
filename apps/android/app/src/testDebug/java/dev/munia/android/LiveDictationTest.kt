@@ -5,12 +5,15 @@ import android.os.storage.StorageManager
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.math.PI
 import kotlin.math.sin
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -59,8 +62,13 @@ class LiveDictationTest {
     private fun tone(ms: Int) = ShortArray(SAMPLE_RATE / 1000 * ms) { (6000 * sin(2 * PI * 220 * it / SAMPLE_RATE)).toInt().toShort() }
     private fun silence(ms: Int) = ShortArray(SAMPLE_RATE / 1000 * ms) { if (it % 2 == 0) 20 else -20 }
 
-    /** Plays [audio] into the microphone and answers every chunk at once, or never when [answer] is false. */
-    private fun record(audio: ShortArray, live: Boolean, answer: Boolean = true): Triple<List<Heard>, Host, RelayDictation> {
+    /**
+     * Plays [audio] into the microphone and answers every chunk at once, or never when [answer] is false.
+     * [atEnd] runs after the last sample, just before the recording stops.
+     */
+    private fun record(
+        audio: ShortArray, live: Boolean, answer: Boolean = true, atEnd: () -> Unit = {},
+    ): Triple<List<Heard>, Host, RelayDictation> {
         val heard = mutableListOf<Heard>()
         val host = Host()
         val session = RelayDictation(context, paired, host, upload = { piece, onEvent ->
@@ -82,7 +90,10 @@ class LiveDictationTest {
                 override fun readInShortArray(data: ShortArray, offset: Int, size: Int, blocking: Boolean): Int {
                     // Deliver what was cut so far before more audio arrives, as a real-time recording does.
                     val count = minOf(size, audio.size - played)
-                    if (count == 0) capture.stop() else audio.copyInto(data, offset, played, played + count)
+                    if (count == 0) {
+                        atEnd()
+                        capture.stop()
+                    } else audio.copyInto(data, offset, played, played + count)
                     played += count
                     Thread.sleep(0, 200_000)
                     return count
@@ -105,9 +116,17 @@ class LiveDictationTest {
         return Triple(heard, host, session)
     }
 
+    /** Chunk files are deleted on another thread. */
+    private fun waitForDeletions() {
+        val done = CountDownLatch(1)
+        RelayHealth.onMetadata(done::countDown)
+        assertTrue(done.await(10, TimeUnit.SECONDS))
+    }
+
     /** Nine seconds with pauses, long enough for a live chunk to end at the next pause. */
     private fun phrases() = tone(4000) + silence(500) + tone(4500)
     private val twoSectionsAndAPhrase = phrases() + silence(700) + phrases() + silence(600) + tone(2500)
+    private val twoSectionsAndAWord = phrases() + silence(700) + phrases() + silence(900) + tone(600) + silence(200)
     private fun loud(samples: ShortArray) = samples.count { it > 100 || it < -100 }
 
     @Test fun phrasesAreSentWhileRecordingAndCommittedOnceInOrder() {
@@ -127,7 +146,7 @@ class LiveDictationTest {
     }
 
     @Test fun aShortEndingIsSentAgainWithThePhraseBeforeIt() {
-        val audio = phrases() + silence(700) + phrases() + silence(900) + tone(600) + silence(200)
+        val audio = twoSectionsAndAWord
         val (heard, host) = record(audio, live = true)
         assertEquals(3, heard.size)
         val (_, before, ending) = heard
@@ -137,6 +156,23 @@ class LiveDictationTest {
         val from = (before.piece.startMs * SAMPLE_RATE / 1000).toInt()
         assertTrue(audio.copyOfRange(from, audio.size).contentEquals(ending.samples))
         assertEquals(listOf("0 2"), host.committed)
+        waitForDeletions()
+        assertEquals("the ending's first file is deleted too", 0, WaveFile.directory(context).list()?.size)
+    }
+
+    @Test fun aShortEndingIsSentAloneWhenTheJoinedFileCannotBeWritten() {
+        val voice = WaveFile.directory(context)
+        try {
+            val (heard, host) = record(twoSectionsAndAWord, live = true, atEnd = {
+                voice.setWritable(false)
+                assumeFalse("root can still write here", voice.canWrite())
+            })
+            assertEquals(3, heard.size)
+            assertFalse(heard.last().piece.joinsPrevious)
+            assertEquals("no text is lost", listOf("0 1 2"), host.committed)
+        } finally {
+            voice.setWritable(true)
+        }
     }
 
     @Test fun liveCutsCheckStorageAtMostEveryThirtySeconds() {
