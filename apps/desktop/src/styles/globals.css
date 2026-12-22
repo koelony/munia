@@ -2505,6 +2505,11 @@ body,
     transform: scale(1);
   }
 }
+/* The hidden pill keeps its last content for the next show. WebView2 renders hidden windows, so
+   endless animations left in it stop here. */
+.pill-gone :is(.pill-dot-pulse, .pill-dot-breathe, .pill-lang-marquee-track) {
+  animation-play-state: paused;
+}
 /* Working states: a soft band of the aurora gradient sweeps left to right. */
 .aurora-sweep {
   position: absolute;
