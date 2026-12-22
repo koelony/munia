@@ -133,6 +133,12 @@ KOEL_GOOGLE_WEB_CLIENT_ID="$PRODUCTION_WEB_CLIENT_ID" ./gradlew :app:bundleRelea
   -PMUNIA_ANDROID_VERSION_NAME=0.1.0 -PMUNIA_ANDROID_VERSION_CODE=2
 ```
 
+When the free Cloud words run out, Munia says that upgrading to Lite gives unlimited words.
+An APK that people download directly can also open the plan page: pass the account site's
+address as `KOEL_APP_URL` (`-P` or environment) to `:app:assembleRelease`. Google Play doesn't
+allow that link, so leave `KOEL_APP_URL` out of every bundle. Gradle refuses to build a bundle
+with it.
+
 The last build is for Munia's first closed test on Google Play, which runs against staging
 until the production services are ready. See
 [First Play launch](../../docs/releasing.md#first-play-launch). It uses Munia's package, upload

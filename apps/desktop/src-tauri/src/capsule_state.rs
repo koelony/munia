@@ -114,20 +114,33 @@ pub(crate) fn publish_voice_mode(
     app.emit("pipeline:voice_mode", mode)
 }
 
-pub(crate) fn publish_error(app: &AppHandle, error: impl Serialize + Clone) -> tauri::Result<()> {
-    let value = serde_json::to_value(&error)?;
-    // Only the error code is used by the capsule for structured errors.
-    let value = match value.get("code") {
-        Some(code) => serde_json::json!({"code":code}),
-        None => value,
+/// What the capsule gets of an error, and how long it stays. An error with a button stays longer.
+fn capsule_error(error: Value) -> (Value, Duration) {
+    let Some(code) = error.get("code").and_then(Value::as_str) else {
+        return (error, Duration::from_millis(2500));
     };
+    // The capsule only needs the code, except from Koelony Cloud: its details say why, such as no
+    // words left, and hold no text from the user.
+    let details = error
+        .get("details")
+        .and_then(Value::as_str)
+        .filter(|_| code == "hosted_inference");
+    let button = matches!(code, "speech_not_ready" | "ai_not_ready")
+        || details.is_some_and(|details| details.contains("quota_exhausted"));
+    let value = match details {
+        Some(details) => serde_json::json!({ "code": code, "details": details }),
+        None => serde_json::json!({ "code": code }),
+    };
+    (
+        value,
+        Duration::from_millis(if button { 6000 } else { 2500 }),
+    )
+}
+
+pub(crate) fn publish_error(app: &AppHandle, error: impl Serialize + Clone) -> tauri::Result<()> {
+    let (value, shown_for) = capsule_error(serde_json::to_value(&error)?);
     update(app, |s| {
-        let setup = matches!(
-            value.get("code").and_then(Value::as_str),
-            Some("speech_not_ready" | "ai_not_ready")
-        );
-        s.error_until =
-            Some(Instant::now() + Duration::from_millis(if setup { 6000 } else { 2500 }));
+        s.error_until = Some(Instant::now() + shown_for);
         s.error = Some(value);
         s.error_revision = s.revision;
     });
@@ -229,6 +242,38 @@ pub fn report_capsule_show_failure(window: WebviewWindow) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_capsule_learns_why_koelony_cloud_refused_and_nothing_else() {
+        use serde_json::json;
+        let quota = r#"{"code":"quota_exhausted","resetsAtMs":1}"#;
+        for (error, shown, millis) in [
+            (
+                json!({"code":"hosted_inference","details":quota,"retry_count":0}),
+                json!({"code":"hosted_inference","details":quota}),
+                6000,
+            ),
+            (
+                json!({"code":"hosted_inference","details":"{\"code\":\"network\"}"}),
+                json!({"code":"hosted_inference","details":"{\"code\":\"network\"}"}),
+                2500,
+            ),
+            (
+                json!({"code":"ai_not_ready","details":"private"}),
+                json!({"code":"ai_not_ready"}),
+                6000,
+            ),
+            (
+                json!({"code":"other","details":quota}),
+                json!({"code":"other"}),
+                2500,
+            ),
+            (json!("plain"), json!("plain"), 2500),
+        ] {
+            assert_eq!(capsule_error(error), (shown, Duration::from_millis(millis)));
+        }
+    }
+
     #[test]
     fn reload_gets_current_run_and_expired_errors_advance_revision_once() {
         let now = Instant::now();

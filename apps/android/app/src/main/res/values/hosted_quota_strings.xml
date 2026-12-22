@@ -2,4 +2,6 @@
     <string name="hosted_quota_title">Weekly Cloud words used up.</string>
     <string name="hosted_quota_reset">Resets %1$s (Hong Kong time).</string>
     <string name="hosted_quota_pair">Pair a device or try again after the weekly reset.</string>
+    <string name="hosted_quota_upgrade">Upgrade to Lite for unlimited words.</string>
+    <string name="hosted_quota_upgrade_action">Upgrade</string>
 </resources>

@@ -5,7 +5,7 @@
     "chooseAgain": "Elige dónde se ejecuta Munia.",
     "searchOff": "Pregunta lo que quieras y la búsqueda web no están disponibles mientras esté seleccionado Koelony Cloud.",
     "retryAfter": "Espera {{count}} s antes de volver a intentarlo.",
-    "quotaReset": "Has agotado tus palabras semanales en la nube. Se restablecen el {{day}} (hora de Hong Kong).",
+    "quotaReset": "Palabras semanales en la nube agotadas. Vuelven el {{day}} (hora de Hong Kong).",
     "errors": {
       "quota_exhausted": "Has agotado tus palabras semanales en la nube.",
       "invalid_request": "Koelony Cloud no pudo leer la solicitud.",
