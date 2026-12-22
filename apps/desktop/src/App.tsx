@@ -3,6 +3,7 @@ import i18n from './i18n'
 import { setSiMode } from './i18n/siMode'
 import { useTauriEvents } from './hooks/useTauriEvents'
 import { useTheme } from './hooks/useTheme'
+import { useWindowShown } from './hooks/useWindowShown'
 import { useAppStore } from './stores/appStore'
 import { useRoute } from './lib/router'
 import {
@@ -112,6 +113,7 @@ function AskApp() {
 function MainApp() {
   useTauriEvents()
   useTheme()
+  useWindowShown()
 
   const onboardingCompleted = useAppStore((s) => s.onboardingCompleted)
   const setOnboardingCompleted = useAppStore((s) => s.setOnboardingCompleted)

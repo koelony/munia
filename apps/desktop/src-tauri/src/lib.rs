@@ -62,6 +62,7 @@ pub mod tray;
 pub mod updates;
 pub mod voice_intent;
 pub mod web_search;
+pub mod window_shown;
 pub mod windows_backdrop;
 
 pub use hotkey::{default_ask_shortcut, default_shortcut, parse_hotkey};
@@ -1825,7 +1826,10 @@ pub fn run() {
             // also sets up the pill and the Ask panel for full-screen Spaces.
             apply_dock_visibility(&app_handle, initial_config.show_in_dock);
             #[cfg(target_os = "windows")]
-            apply_overlay_windows(&app_handle);
+            {
+                apply_overlay_windows(&app_handle);
+                window_shown::watch_main_window(&app_handle);
+            }
             app.manage(config_manager);
             app.manage(dictionary_store);
             app.manage(app_mapping_store);
@@ -2284,6 +2288,7 @@ pub fn run() {
             commands::stt::test_speech_preset,
             commands::speech_setup::get_speech_setup_status,
             commands::speech_setup::get_builtin_backend_info,
+            window_shown::main_window_shown,
             windows_backdrop::sync_main_window_backdrop,
             commands::speech_setup::start_speech_setup,
             commands::speech_setup::cancel_speech_setup,
