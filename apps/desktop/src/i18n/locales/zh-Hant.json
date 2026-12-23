@@ -1251,6 +1251,12 @@
     "failed": "無法開始錄製快捷鍵：{{error}}"
   },
   "whatsNew": {
+    "windowsStartup": "Windows：修正部分電腦一開 Munia 就自動關閉嘅問題，本機語音識別亦可以喺冇 AVX-512 嘅處理器運行。",
+    "muteFollowsOutput": "錄音時靜音其他聲音，而家會跟住正在播放嘅輸出裝置，包括中途插入或轉用嘅耳機，完成後會準確還原改動過嘅設定。",
+    "quietInBackground": "Windows：Munia 隱藏或縮到最細時，處理器用量大幅減少。",
+    "dictionaryToCloudSpeech": "Koelony Cloud 語音識別而家會用到你詞典入面嘅詞語同發音，配對咗而又運行 Qwen3-ASR 嘅電腦都一樣。",
+    "highlightApply": "對住已選取嘅文字口述之後，「套用」可以正常使用。如果選取範圍改變咗，文字會保留，等你可以再試。",
+    "cloudSetupAndAllowance": "Koelony Cloud：設定時會略過唔需要嘅步驟，每週免費字數用完時亦會清楚話你知。",
     "koelonyCloud": "Koelony Cloud：用 Google 帳戶登入，毋須喺本機運行模型就可以用到雲端廣東話語音識別、潤色同翻譯，仲可以喺「帳戶」睇到今個星期嘅雲端字數額度同管理方案。",
     "koelRelayPairing": "KoelRelay 裝置配對：透過區域網絡、Tailscale 或加密中繼，將 Android 上嘅 Munia 同你嘅 Mac 或 Windows 電腦配對，畀手機直接用到電腦上嘅模型。",
     "cloudDictionary": "詞典詞庫同雲端同步：可以將詞語、發音同更正按詞庫分類整理，並喺已登入嘅多部裝置之間同步雲端詞典。",

@@ -1251,6 +1251,12 @@
     "failed": "Impossible de commencer l’enregistrement du raccourci : {{error}}"
   },
   "whatsNew": {
+    "windowsStartup": "Windows : Munia ne se ferme plus au lancement sur certains PC, et la reconnaissance vocale sur votre ordinateur fonctionne avec les processeurs sans AVX-512.",
+    "muteFollowsOutput": "La coupure des autres sons pendant l’enregistrement suit désormais la sortie en cours de lecture, y compris un casque branché ou choisi entre-temps, et rétablit exactement ce qui a été modifié.",
+    "quietInBackground": "Windows : Munia utilise beaucoup moins le processeur lorsqu’elle est masquée ou réduite.",
+    "dictionaryToCloudSpeech": "La reconnaissance vocale de Koelony Cloud utilise désormais les mots et prononciations de votre dictionnaire, tout comme un ordinateur associé qui exécute Qwen3-ASR.",
+    "highlightApply": "Appliquer fonctionne de nouveau après une dictée sur du texte sélectionné. Si la sélection a changé, votre texte reste ouvert pour réessayer.",
+    "cloudSetupAndAllowance": "Koelony Cloud : la configuration saute les étapes inutiles, et Munia vous prévient clairement lorsque vos mots gratuits de la semaine sont épuisés.",
     "koelonyCloud": "Koelony Cloud : connectez-vous avec Google pour utiliser la reconnaissance vocale en cantonais, la reformulation et la traduction dans le cloud sans exécuter de modèles locaux. Consultez votre quota hebdomadaire de mots et gérez votre offre depuis Compte.",
     "koelRelayPairing": "Appairage KoelRelay : associez Munia sur Android à votre Mac ou PC Windows sur votre réseau local, via Tailscale ou un relais chiffré afin que votre téléphone utilise les modèles de votre ordinateur.",
     "cloudDictionary": "Listes du dictionnaire et synchronisation cloud : organisez vos mots, prononciations et corrections en listes et gardez un dictionnaire cloud synchronisé sur vos appareils connectés.",
