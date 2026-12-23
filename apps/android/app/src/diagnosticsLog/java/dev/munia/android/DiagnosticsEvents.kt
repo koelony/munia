@@ -83,6 +83,7 @@ internal object DiagnosticsEvents {
         Dictation commit: (?:@n chars, )?gaps=@n, last=@b, inserted=@b
         (?:Dictation session|Floating dictation) rollover at @t
         Chunk @n (?:done: @n ms(?:, @n chars)?|failed: @f after @n ms)
+        Speech ready @n ms after recording ended, chunks=@n
         IME (?:service (?:created|destroyed)|input view created|window hidden|picker requested)
         keyboard toggle (?:on|off) component=[0-4] enabled=@b selected=@b
         IME cloud input active=@b

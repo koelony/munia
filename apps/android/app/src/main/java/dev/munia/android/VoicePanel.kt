@@ -359,7 +359,7 @@ internal class VoicePanel(
         val route = DictationRoute(context, origin) { token == job }
         val session = RelayDictation(context, relay, dictationListener(relay, token, dictating, translation, route), route)
         dictation = session
-        capture.start(RECORDING_LIMIT_SECONDS, Chunker(), { piece ->
+        capture.start(RECORDING_LIMIT_SECONDS, dictationChunker(preferences.liveDictation, relay, session), { piece ->
             recordedMs = piece.endMs
             session.chunk(piece)
         }, onStarted, meter::push) { result ->

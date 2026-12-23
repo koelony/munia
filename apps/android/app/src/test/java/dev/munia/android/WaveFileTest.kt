@@ -5,10 +5,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.file.Files
+import java.nio.file.LinkOption
 
 class WaveFileTest {
     @get:Rule val folder = TemporaryFolder()
@@ -68,6 +72,16 @@ class WaveFileTest {
         wave.append(ShortArray(10), 10)
         wave.delete()
         assertEquals(false, wave.file.exists())
+    }
+
+    @Test fun aChunkWrittenToAFullDiskLeavesNoFile() {
+        // Opens normally, then fails every write with "No space left on device".
+        val fullDisk = File("/dev/full")
+        assumeTrue(fullDisk.exists())
+        val wave = WaveFile(folder.root)
+        Files.createSymbolicLink(wave.file.toPath(), fullDisk.toPath())
+        assertFalse(wave.writeChunk(ShortArray(5 * SAMPLE_RATE)))
+        assertFalse(Files.exists(wave.file.toPath(), LinkOption.NOFOLLOW_LINKS))
     }
 
     @Test fun clearRemovesOnlyLeftoverTakes() {
