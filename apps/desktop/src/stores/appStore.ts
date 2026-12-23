@@ -527,7 +527,7 @@ export interface AppConfig {
 
 /** A Settings pane a setup message can open. */
 export type SetupPane = 'stt' | 'llm'
-type PipelineErrorAction = SetupPane | 'upgrade-cloud'
+export type PipelineErrorAction = SetupPane | 'upgrade-cloud'
 
 export type TestStatus = 'idle' | 'testing' | 'success' | 'error'
 
