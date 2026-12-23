@@ -76,6 +76,7 @@
     "recent": "palabras en la nube en los últimos 7 días",
     "renews": "Lite se renueva el {{date}}",
     "ends": "Lite termina el {{date}}",
+    "loading": "Cargando tu uso de la nube…",
     "manage": "Gestionar plan",
     "openFailed": "No se pudo abrir el navegador. Inténtalo de nuevo."
   },

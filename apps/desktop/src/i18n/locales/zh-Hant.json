@@ -76,6 +76,7 @@
     "recent": "字，過去 7 日嘅雲端用量",
     "renews": "Lite 會喺 {{date}} 續期",
     "ends": "Lite 會喺 {{date}} 到期",
+    "loading": "載入緊雲端用量…",
     "manage": "管理方案",
     "openFailed": "開唔到瀏覽器，請再試。"
   },

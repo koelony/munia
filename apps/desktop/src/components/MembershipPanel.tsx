@@ -9,7 +9,7 @@ import {
   type AccountUsage,
 } from '../lib/cloudAccount'
 import { useAppStore } from '../stores/appStore'
-import { MembershipCard } from './MembershipCard'
+import { MembershipCard, type Plan } from './MembershipCard'
 
 const FRESH_MS = 60_000
 
@@ -17,11 +17,17 @@ function count(value?: string) {
   return typeof value === 'string' && /^\d+$/.test(value) ? BigInt(value) : null
 }
 
+function freshUsage(user: string) {
+  const last = useAppStore.getState().accountUsage
+  return last?.user === user && Date.now() - last.at < FRESH_MS ? last.usage : null
+}
+
 function useMembership(user: string) {
   const saved = useAppStore((s) => s.accountProfile)
   const profile = saved?.username === user ? saved : null
   const [visits, setVisits] = useState(0)
-  const [usage, setUsage] = useState<AccountUsage | null>(null)
+  const [usage, setUsage] = useState<AccountUsage | null>(() => freshUsage(user))
+  const [loading, setLoading] = useState(!usage)
   useEffect(() => {
     let active = true
     const current = () =>
@@ -29,11 +35,7 @@ function useMembership(user: string) {
       localStorage.getItem('account-user') === user &&
       useAppStore.getState().accountWarning !== 'Sign in again'
     async function load(force: boolean) {
-      const last = useAppStore.getState().accountUsage
-      if (!force && last?.user === user && Date.now() - last.at < FRESH_MS) {
-        setUsage(last.usage)
-        return
-      }
+      if (!force && freshUsage(user)) return
       const result = await accountRpc<AccountUsage>('wordUsage')
       if (!current() || (result.plan !== 'free' && result.plan !== 'lite')) return
       useAppStore.setState({ accountUsage: { user, at: Date.now(), usage: result } })
@@ -50,20 +52,55 @@ function useMembership(user: string) {
         if (current() && next?.username === user) useAppStore.setState({ accountProfile: next })
       }
     }
-    const back = () => void load(true).catch(() => {})
+    const refresh = (force: boolean) =>
+      void load(force)
+        .catch(() => {})
+        .finally(() => active && setLoading(false))
+    const back = () => refresh(true)
     if (visits) window.addEventListener('focus', back, { once: true })
-    else void load(false).catch(() => {})
+    else refresh(false)
     return () => {
       active = false
       window.removeEventListener('focus', back)
     }
   }, [user, visits])
-  return { profile, usage, refreshOnReturn: () => setVisits((n) => n + 1) }
+  return {
+    profile,
+    usage,
+    loading: loading && !usage,
+    refreshOnReturn: () => setVisits((n) => n + 1),
+  }
+}
+
+/** Holds the place of the usage lines, at their size, until the first answer. */
+function UsageSkeleton({ plan }: { plan: Plan }) {
+  const { t } = useTranslation()
+  return (
+    <div role="status" aria-label={t('membership.loading')}>
+      <p className="word-count">
+        <strong>
+          <span className="skeleton w-[76px]" />
+        </strong>{' '}
+        <span className="skeleton w-[150px]" />
+      </p>
+      {plan === 'free' && (
+        <>
+          <div className="word-progress skeleton-bar" />
+          <p>
+            <span className="skeleton w-[116px]" />
+          </p>
+          <p className="mt-1">
+            <span className="skeleton w-[184px]" />
+          </p>
+        </>
+      )}
+    </div>
+  )
 }
 
 export function MembershipPanel({ user }: { user: string }) {
   const { t, i18n } = useTranslation()
-  const { profile, usage, refreshOnReturn } = useMembership(user)
+  const { profile, usage, loading, refreshOnReturn } = useMembership(user)
   const [openFailed, setOpenFailed] = useState(false)
   const plan = usage?.plan ?? profile?.plan
   if (plan !== 'free' && plan !== 'lite') return null
@@ -93,6 +130,7 @@ export function MembershipPanel({ user }: { user: string }) {
         joinedAt={profile?.joinedAt}
       />
       <div className="min-w-0">
+        {loading && <UsageSkeleton plan={plan} />}
         {plan === 'free' && limit > 0 && used !== null && (
           <>
             <p className="word-count">
