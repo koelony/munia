@@ -65,6 +65,21 @@ internal class WaveFile(directory: File) {
         return WaveFile(checkNotNull(file.parentFile))
     }
 
+    /** Writes and finishes a whole chunk. Returns false and leaves no file if that fails, as on a full disk. */
+    fun writeChunk(samples: ShortArray): Boolean {
+        val written = runCatching {
+            open()
+            append(samples, samples.size)
+            finishChunk(samples.size)
+        }.isSuccess
+        if (!written) {
+            // Closing writes what is still buffered, so it can fail in the same way.
+            runCatching { close() }
+            file.delete()
+        }
+        return written
+    }
+
     fun delete() {
         close()
         file.delete()

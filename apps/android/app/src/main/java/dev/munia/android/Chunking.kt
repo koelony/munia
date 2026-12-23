@@ -26,6 +26,8 @@ internal class Chunker(
     hardSeconds: Int = ChunkPolicy.HARD_SECONDS,
     silenceMs: Int = ChunkPolicy.SILENCE_MS,
     private val silenceRms: Double = ChunkPolicy.SILENCE_RMS,
+    /** Set for live dictation, which also ends chunks at earlier pauses. */
+    val live: LivePhrase? = null,
 ) {
     private val minSamples = minSeconds.toLong() * sampleRate
     private val hardSamples = hardSeconds.toLong() * sampleRate
@@ -43,12 +45,16 @@ internal class Chunker(
         val rms = if (count == 0) 0.0 else Math.sqrt(energy / count)
         silentRun = if (rms < silenceRms) silentRun + count else 0
         samples += count
-        return samples >= hardSamples || samples >= minSamples && silentRun >= silenceSamples
+        live?.push(buffer, count)
+        return samples >= hardSamples || samples >= minSamples && silentRun >= silenceSamples || live?.ended == true
     }
 
-    fun reset() {
-        samples = 0
-        silentRun = 0
+    /** Starts the next chunk and returns how many of the last samples it repeats: 0 unless live. */
+    fun reset(): Int {
+        val repeated = live?.next() ?: 0
+        samples = repeated.toLong()
+        silentRun = samples
+        return repeated
     }
 }
 
@@ -90,12 +96,26 @@ internal class ChunkLedger {
         spans[span.index] = span
     }
 
-    fun done(index: Int, text: String) {
-        texts[index] = text
+    /**
+     * With [joinsPrevious], [text] covers the chunk before [index] as well and replaces its result.
+     * An empty answer never erases words that were already recognised.
+     */
+    fun done(index: Int, text: String, joinsPrevious: Boolean = false) {
+        if (!joinsPrevious) {
+            texts[index] = text
+            return
+        }
+        if (text.isNotBlank() || index - 1 !in texts) {
+            texts[index - 1] = text
+            failures.remove(index - 1)
+        }
+        texts[index] = ""
     }
 
-    fun failed(index: Int, failure: RelayFailure) {
+    /** With [joinsPrevious], the chunk before [index] keeps its own text and fails only if it has none. */
+    fun failed(index: Int, failure: RelayFailure, joinsPrevious: Boolean = false) {
         failures[index] = failure
+        if (joinsPrevious && index - 1 !in texts) failures[index - 1] = failure
     }
 
     val count get() = spans.size

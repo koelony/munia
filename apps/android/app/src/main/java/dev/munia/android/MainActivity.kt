@@ -815,6 +815,23 @@ class MainActivity : Activity() {
         refreshKeyboard()
     }
 
+    private fun liveDictationSetup() {
+        val title = getString(R.string.live_dictation_title)
+        val liveCard = card(null).apply { setPadding(paddingLeft, paddingLeft, paddingLeft, paddingLeft) }
+        liveCard.addView(row().apply {
+            setBaselineAligned(false)
+            weighted(column().apply {
+                addView(label(title, 15f, strong = true))
+                gap(4)
+                addView(label(getString(R.string.live_dictation_summary), 14f, brand.soft))
+            })
+            addView(brandSwitch(title).apply {
+                isChecked = preferences.liveDictation
+                setOnCheckedChangeListener { _, enabled -> preferences.liveDictation = enabled }
+            }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(12) })
+        })
+    }
+
     private fun toggleKeyboard(toggle: Switch) {
         val turnOn = toggle.isChecked
         val restored = if (turnOn) restoreKeyboardComponent() else {
@@ -1275,6 +1292,9 @@ class MainActivity : Activity() {
             page.gap(25)
             settingsSection("Keyboard")
             keyboardSetup()
+            page.gap(25)
+            settingsSection(getString(R.string.live_dictation_section))
+            liveDictationSetup()
             page.gap(25)
         }
         if (BuildConfig.FLOATING_BUBBLE) {
