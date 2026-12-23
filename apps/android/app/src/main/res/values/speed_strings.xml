@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="speed_title">Words and speed</string>
+    <string name="speed_empty_title">Nothing dictated yet</string>
+    <string name="speed_empty_help">Words you dictate into other apps are counted here. Practice in Munia is not.</string>
+    <plurals name="speed_words_dictated">
+        <item quantity="one">%1$s word dictated</item>
+        <item quantity="other">%1$s words dictated</item>
+    </plurals>
+    <string name="speed_speaking">Speaking</string>
+    <string name="speed_typing">Typing</string>
+    <string name="speed_rate">%1$s words a minute</string>
+    <string name="speed_speaking_empty">After %1$d seconds of dictation</string>
+    <string name="speed_typing_empty">Not measured yet</string>
+    <string name="speed_times_faster">%1$s× faster than typing</string>
+    <string name="speed_languages_differ">Not compared, because your dictated text and your typing test are in different languages.</string>
+    <string name="speed_measure">Measure typing speed</string>
+    <string name="speed_measure_again">Measure typing speed again</string>
+    <string name="speed_reset">Reset</string>
+    <string name="speed_reset_title">Reset words and speed?</string>
+    <string name="speed_reset_message">This clears your dictated words, speaking speed and typing speed on this device.</string>
+
+    <string name="typing_test_title">Typing speed</string>
+    <string name="typing_test_help">Type the sentence with the keyboard you normally use. Do not paste or speak it.</string>
+    <string name="typing_test_munia">Munia Keyboard is for voice only. Switch to the keyboard you type with.</string>
+    <string name="typing_test_switch">Switch keyboard</string>
+    <string name="typing_test_field">Type the sentence here</string>
+    <string name="typing_test_timing">The time starts with your first character. Long breaks are left out.</string>
+    <string name="typing_test_done">Done</string>
+    <string name="typing_test_restart">Start again</string>
+    <string name="typing_test_different">This is not the sentence yet. Check for missing or wrong words.</string>
+    <string name="typing_test_not_typed">Not enough of this was typed by hand in one go, so there is no speed to show. Start again and type it.</string>
+    <string name="typing_test_too_fast">This is faster than people type on a touch screen, so there is no speed to show. Start again and type every word.</string>
+    <string name="typing_test_saved">Saved on this device. A new test replaces it.</string>
+    <string name="typing_test_home">Back to Home</string>
+</resources>
