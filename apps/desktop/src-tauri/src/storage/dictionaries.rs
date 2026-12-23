@@ -1,4 +1,5 @@
 use super::*;
+use crate::stt::vocabulary::Term;
 use rusqlite::params;
 use uuid::Uuid;
 
@@ -18,6 +19,8 @@ struct EnabledPreset {
 #[derive(Default, Clone)]
 pub struct Snapshot {
     pub words: Vec<String>,
+    /// The same words with their pronunciations.
+    pub speech: Vec<Term>,
     pub custom_count: usize,
     pub corrections: Vec<crate::llm::CorrectionRule>,
     /// Number of effective words and rules per editable preset, Personal first.
@@ -28,15 +31,15 @@ pub struct Snapshot {
 impl Snapshot {
     /// Prefer the user's own spellings. A large catalogue adds substantial prefill on a
     /// cache miss, so include its spellings only where there is evidence in the input.
-    pub fn for_polish(&self, text: &str) -> Vec<String> {
+    pub fn for_polish(&self, text: &str) -> Vec<Term> {
         let text = normalized_dictionary_identity(text);
-        self.words
+        self.speech
             .iter()
             .enumerate()
-            .filter(|(i, word)| {
-                *i < self.custom_count || text.contains(&normalized_dictionary_identity(word))
+            .filter(|(i, term)| {
+                *i < self.custom_count || text.contains(&normalized_dictionary_identity(&term.word))
             })
-            .map(|(_, word)| word.clone())
+            .map(|(_, term)| term.clone())
             .collect()
     }
 }
@@ -232,7 +235,11 @@ impl DictionaryStore {
             let before = (out.words.len(), out.corrections.len());
             for entry in set.entries {
                 if words.insert(normalized_dictionary_identity(&entry.word)) {
-                    out.words.push(entry.word);
+                    out.words.push(entry.word.clone());
+                    out.speech.push(Term {
+                        word: entry.word,
+                        pronunciation: entry.pronunciation,
+                    });
                 }
             }
             out.custom_count = out.words.len();
@@ -386,7 +393,7 @@ mod integration {
     #[tokio::test]
     async fn legacy_ready_made_rows_are_hidden_and_never_injected_into_prompts() {
         let store = DictionaryStore::new(":memory:".into()).unwrap();
-        store.add("First", None).await.unwrap();
+        store.add("First", Some("fur-st")).await.unwrap();
         store
             .with_transaction(|tx| {
                 for slug in ["hk-places", "hk-mtr", "tech-terms"] {
@@ -403,10 +410,10 @@ mod integration {
         let snapshot = store.snapshot().unwrap();
         assert_eq!(snapshot.words, ["First"]);
         assert_eq!(snapshot.custom_count, 1);
-        assert_eq!(snapshot.for_polish("我喺鰂魚涌用 github"), ["First"]);
-        assert_eq!(snapshot.for_polish("see you tomorrow"), ["First"]);
-        let prompt = crate::stt::vocabulary::speech_prompt(&snapshot.words).unwrap();
-        assert_eq!(prompt, "First");
+        assert_eq!(snapshot.for_polish("我喺鰂魚涌用 github"), snapshot.speech);
+        assert_eq!(snapshot.for_polish("see you tomorrow"), snapshot.speech);
+        let prompt = crate::stt::vocabulary::speech_prompt(&snapshot.speech).unwrap();
+        assert_eq!(prompt, "First (fur-st)");
         assert!(store.add("\u{202e}bad", None).await.is_err());
     }
 }

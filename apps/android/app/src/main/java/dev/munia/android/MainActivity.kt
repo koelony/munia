@@ -61,10 +61,14 @@ class MainActivity : Activity() {
         ACCOUNT("Account", R.drawable.ic_nav_account, R.drawable.ic_nav_account_filled),
         SETTINGS("Settings", R.drawable.ic_nav_settings, R.drawable.ic_nav_settings_filled),
         ABOUT("About", R.drawable.ic_nav_about, R.drawable.ic_nav_about_filled),
-        LANGUAGES, KEYBOARD_GUIDE, PAIR, ACCOUNT_PAIRING, ONBOARDING,
+        LANGUAGES, KEYBOARD_GUIDE, TYPING_TEST, PAIR, ACCOUNT_PAIRING, ONBOARDING,
     }
     private var pendingCloudNotificationStart = false
     private var screen = Screen.HOME
+    private val speedStats by lazy { SpeedStats(this) }
+    private var speedCard: SpeedCard? = null
+    private var typingTest: TypingTestPage? = null
+    private val speedObserver = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> speedCard?.refresh() }
     private val navigation by lazy { getSharedPreferences("main-navigation", MODE_PRIVATE) }
     private val onboardingPreferences by lazy { OnboardingPreferences(this) }
     private lateinit var onboarding: OnboardingFlow
@@ -171,6 +175,7 @@ class MainActivity : Activity() {
         override fun onChange(selfChange: Boolean) {
             refreshKeyboard()
             refreshHome()
+            typingTest?.refreshKeyboard()
         }
     }
     private val accessibilityObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
@@ -256,6 +261,8 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         if (!BuildConfig.CLOUD_INTEGRATION) return
+        speedStats.listen(speedObserver)
+        speedCard?.refresh()
         contentResolver.registerContentObserver(
             Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD), false, keyboardObserver,
         )
@@ -322,6 +329,7 @@ class MainActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        typingTest?.windowFocusChanged(hasFocus)
         if (BuildConfig.CLOUD_INTEGRATION && hasFocus && ::setup.isInitialized) {
             refreshKeyboard()
             refreshFloatingBubble()
@@ -331,6 +339,7 @@ class MainActivity : Activity() {
     override fun onStop() {
         super.onStop()
         if (!BuildConfig.CLOUD_INTEGRATION) return
+        speedStats.stopListening(speedObserver)
         voicePanel?.discard()
         contentResolver.unregisterContentObserver(keyboardObserver)
         if (BuildConfig.FLOATING_BUBBLE) {
@@ -378,6 +387,8 @@ class MainActivity : Activity() {
         practiceArrived = false
         keyboardToggle = null
         homeActions = null
+        speedCard = null
+        typingTest = null
         floatingShowToggle = null
         floatingOptions = null
         floatingSize = null
@@ -433,6 +444,17 @@ class MainActivity : Activity() {
             )
             Screen.LANGUAGES -> translationSettings()
             Screen.KEYBOARD_GUIDE -> keyboardGuide(onboardingInProgress && onboarding.step == OnboardingStep.KEYBOARD_GUIDE)
+            Screen.TYPING_TEST -> typingTest = TypingTestPage(
+                page,
+                speedStats,
+                muniaSelected = ::muniaSelected,
+                chooseKeyboard = { inputMethod.showInputMethodPicker() },
+                hideKeyboard = {
+                    root.requestFocus()
+                    hideEditorKeyboard("typing_test")
+                },
+                goHome = { display(Screen.HOME) },
+            )
             Screen.PAIR -> pairingScreen()
             Screen.ONBOARDING -> error("Onboarding has its own layout")
         }
@@ -501,7 +523,7 @@ class MainActivity : Activity() {
             Screen.PAIR -> if (parentScreen == Screen.ONBOARDING) "Pair directly" else "Settings"
             Screen.ACCOUNT_PAIRING -> "Settings"
             Screen.DICTIONARY -> if (dictionarySubpage) "Dictionary" else null
-            Screen.KEYBOARD_GUIDE, Screen.LANGUAGES -> "Home"
+            Screen.KEYBOARD_GUIDE, Screen.LANGUAGES, Screen.TYPING_TEST -> "Home"
             else -> null
         }
         if (parent != null) {
@@ -555,12 +577,20 @@ class MainActivity : Activity() {
                 prompt?.visibility = visibility
                 actions.view.visibility = visibility
             }
+            addSpeedCard()
             return
         }
 
         page.brandPageHeading("Try voice input", "Record a phrase to try Dictate or Translate.")
         page.addView(homeSetupReminder(state.microphone, ::allowMicrophone) { display(Screen.SETTINGS) })
         addHomeActions()
+        addSpeedCard()
+    }
+
+    private fun addSpeedCard() {
+        speedCard = SpeedCard(this, speedStats) { display(Screen.TYPING_TEST) }.also {
+            page.addView(it.view, LinearLayout.LayoutParams(-1, -2))
+        }
     }
 
     private fun addHomeActions(): HomeActions {
@@ -783,6 +813,23 @@ class MainActivity : Activity() {
             addView(toggle, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(12) })
         })
         refreshKeyboard()
+    }
+
+    private fun liveDictationSetup() {
+        val title = getString(R.string.live_dictation_title)
+        val liveCard = card(null).apply { setPadding(paddingLeft, paddingLeft, paddingLeft, paddingLeft) }
+        liveCard.addView(row().apply {
+            setBaselineAligned(false)
+            weighted(column().apply {
+                addView(label(title, 15f, strong = true))
+                gap(4)
+                addView(label(getString(R.string.live_dictation_summary), 14f, brand.soft))
+            })
+            addView(brandSwitch(title).apply {
+                isChecked = preferences.liveDictation
+                setOnCheckedChangeListener { _, enabled -> preferences.liveDictation = enabled }
+            }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(12) })
+        })
     }
 
     private fun toggleKeyboard(toggle: Switch) {
@@ -1245,6 +1292,9 @@ class MainActivity : Activity() {
             page.gap(25)
             settingsSection("Keyboard")
             keyboardSetup()
+            page.gap(25)
+            settingsSection(getString(R.string.live_dictation_section))
+            liveDictationSetup()
             page.gap(25)
         }
         if (BuildConfig.FLOATING_BUBBLE) {

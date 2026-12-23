@@ -46,9 +46,9 @@ class InferenceSourcePickerTest {
 
     @Test fun exhaustedQuotaUsesTheExactResetTimeInBothLanguages() {
         val reset = Instant.parse("2026-12-21T00:00:00Z")
-        assertEquals("Weekly Cloud words used up. Resets Mon 08:00 (Hong Kong time).",
+        assertEquals("Weekly Cloud words used up. Resets Mon 08:00 (Hong Kong time). Upgrade to Lite for unlimited words.",
             cloudQuotaMessage(context("en-US"), reset))
-        assertEquals("今個星期嘅雲端字數用晒。 香港時間 週一 08:00 重設。",
+        assertEquals("今個星期嘅雲端字數用晒。 香港時間 週一 08:00 重設。 升級做 Lite 就可以無限字數。",
             cloudQuotaMessage(context("zh-HK"), reset))
         assertTrue(cloudQuotaMessage(context("en-US"), null).contains("Pair a device"))
     }

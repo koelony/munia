@@ -67,6 +67,7 @@ class DiagnosticsStoreTest {
             "Bubble copy tapped copied=true",
             "Cloud session dropped; redialling",
             "Cloud retry wanted=true",
+            "Speech ready 640 ms after recording ended, chunks=3",
             "Dictation commit: 30 chars, gaps=0, last=true, inserted=true",
             "Pairing request ended after 8 ms: failed kind=invalid-pairing (cancelled)",
         )

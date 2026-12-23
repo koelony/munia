@@ -157,6 +157,25 @@ val defaultRelayOrigin = when (koelEnvironment) {
     else -> "https://relay-dev.koelony.com"
 }
 
+// Where people get the build: `ghos` is the open-source APK from GitHub (the default) and
+// `google-play` is the bundle for Google Play. The app reads it through Distribution.kt.
+val distribution = providers.gradleProperty("distribution").getOrElse("ghos").also {
+    require(it in setOf("ghos", "google-play")) { "distribution must be ghos or google-play." }
+}
+gradle.taskGraph.whenReady {
+    require(distribution == "google-play" || allTasks.none { it.name in setOf("bundleRelease", "bundleDebug") }) {
+        "App bundles are for Google Play. Add -Pdistribution=google-play."
+    }
+}
+// Google Play doesn't allow a link to a payment page outside Play, so its builds don't contain one.
+val planUrl = if (cloudIntegration && distribution == "ghos") {
+    koelOrigin("KOEL_APP_URL", when (koelEnvironment) {
+        "staging" -> "https://app-staging.koelony.com"
+        "production" -> "https://app.koelony.com"
+        else -> "https://app-dev.koelony.com"
+    }) + "/account"
+} else ""
+
 androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(bundleDictionaries, BundleDictionaries::destination)
@@ -259,10 +278,12 @@ android {
         minSdk = 33
         targetSdk = 36
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "0.1.1"
         buildConfigField("boolean", "CLOUD_INTEGRATION", "false")
         buildConfigField("boolean", "FLOATING_BUBBLE", "false")
         buildConfigField("boolean", "DIAGNOSTICS_LOG", "false")
+        buildConfigField("String", "DISTRIBUTION", "\"$distribution\"")
+        buildConfigField("String", "PLAN_URL", "\"$planUrl\"")
         // Munia Staging installs next to Munia, so testers can tell the two apart.
         manifestPlaceholders["appLabel"] = if (appIdentity == "staging") "Munia Staging" else "Munia"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

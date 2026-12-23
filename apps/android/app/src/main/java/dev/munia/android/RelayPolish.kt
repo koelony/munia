@@ -20,6 +20,10 @@ internal fun JSONObject.withDictionary(prompt: String?): JSONObject = apply {
     if (prompt != null) put("dictionary", JSONObject(prompt))
 }
 
+/** Hosts that don't advertise pronunciations reject the field. */
+internal fun withoutPronunciations(prompt: String): String =
+    JSONObject(prompt).apply { remove("pronunciations") }.toString()
+
 internal fun polishPayload(text: String, prompt: String? = null): PolishRequest? {
     val timeout = polishRequestTimeoutMillis(text.toByteArray(Charsets.UTF_8).size) ?: return null
     val payload = JSONObject().put("v", 1).put("kind", "polish").put("text", text)
@@ -70,8 +74,11 @@ internal class DictationRoute(
     private val device = checkNotNull(origin.device)
     // Freeze both routes at capture. Hosted HTTPS checks its own session's capabilities before attaching it.
     private val snapshot = (app as? MuniaApp)?.dictionary?.snapshot()
-    private val relaySupportsDictionary = !device.isHosted && RelayHealth.dictionarySupport(origin) == true
-    val dictionary get() = if (relaySupportsDictionary) snapshot?.invoke() else null
+    private val relaySupport = if (device.isHosted) null else RelayHealth.hostSupport(origin)
+    val dictionary get() = if (relaySupport?.dictionary != true) null else snapshot?.invoke()?.text
+        ?.let { if (relaySupport.pronunciations) it else withoutPronunciations(it) }
+    /** Words to send with a paired host's recordings. */
+    val speechWords get() = if (relaySupport?.speechDictionary == true) snapshot?.invoke()?.speech else null
     val hostedDictionary get() = if (device.isHosted) snapshot?.invoke() else null
     val receipts = device.newDictationReceipts()
     var quotaResetAt: java.time.Instant? = null

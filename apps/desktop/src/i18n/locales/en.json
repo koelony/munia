@@ -897,6 +897,8 @@
     "corrections": "Corrections",
     "wrongPhrase": "Wrong phrase",
     "correctPhrase": "Correct phrase",
+    "supportSpeech": "Speech recognition: words and pronunciations with {{models}}, words only with Whisper. Other speech services aren’t supported.",
+    "supportText": "Polish and translation: words, pronunciations and corrections with every AI model.",
     "noEntries": "No entries yet. Add proper nouns to improve recognition accuracy.",
     "noCorrections": "No corrections yet.",
     "removeCorrection": "Remove correction",

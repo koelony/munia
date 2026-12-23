@@ -4,6 +4,7 @@ use crate::voice_intent::{VoiceIntent, VoiceIntentKind};
 
 use super::context_policy::ContextPolicy;
 use super::{AppType, CorrectionRule};
+use crate::stt::vocabulary::Term;
 
 pub const CONTEXT_PROMPT_VERSION: &str = "context-v1";
 
@@ -169,7 +170,7 @@ const ACTIVE_SCENE_PROMPT_MAX_CHARS: usize = 4000;
 
 pub struct SystemPromptOptions<'a> {
     pub app_type: AppType,
-    pub dictionary: &'a [String],
+    pub dictionary: &'a [Term],
     pub correction_rules: &'a [CorrectionRule],
     pub polish_style: &'a str,
     pub active_scene_prompt: &'a str,
@@ -185,7 +186,7 @@ pub struct SystemPromptOptions<'a> {
 
 pub struct ContextPromptOptions<'a> {
     pub context: &'a ContextProfileSummary,
-    pub dictionary: &'a [String],
+    pub dictionary: &'a [Term],
     pub correction_rules: &'a [CorrectionRule],
     pub polish_style: &'a str,
     pub personal_style_prompt: &'a str,
@@ -219,7 +220,7 @@ pub struct LanguageNotes<'a> {
 
 pub fn build_system_prompt(
     app_type: AppType,
-    dictionary: &[String],
+    dictionary: &[Term],
     polish_custom_prompt: &str,
     polish_chinese_script: &str,
     translate_enabled: bool,
@@ -930,17 +931,27 @@ fn append_polish_style_prompt(prompt: &mut String, polish_style: &str) {
     prompt.push_str(addon);
 }
 
-fn append_dictionary_prompt(prompt: &mut String, dictionary: &[String]) {
+fn append_dictionary_prompt(prompt: &mut String, dictionary: &[Term]) {
     if dictionary.is_empty() {
         return;
     }
 
     prompt.push_str("\n\nIMPORTANT: The following are the user's custom terms. Always use these exact spellings:");
-    for word in dictionary {
-        let sanitized = sanitize_prompt_list_item(word);
-        if !sanitized.is_empty() {
-            prompt.push_str(&format!("\n- \"{}\"", sanitized));
+    let mut hints = false;
+    for term in dictionary {
+        let word = sanitize_prompt_list_item(&term.word);
+        if word.is_empty() {
+            continue;
         }
+        prompt.push_str(&format!("\n- \"{word}\""));
+        let hint = sanitize_prompt_list_item(term.pronunciation.as_deref().unwrap_or_default());
+        if !hint.is_empty() {
+            prompt.push_str(&format!(" (sounds like \"{hint}\")"));
+            hints = true;
+        }
+    }
+    if hints {
+        prompt.push_str("\nWhen the transcript has a word or name that sounds like one of these terms and the term fits the context, write the term.");
     }
 }
 
@@ -1502,15 +1513,32 @@ mod tests {
 
     #[test]
     fn test_build_prompt_with_dictionary() {
-        let dict = vec!["Seabryn".to_string(), "Tauri".to_string()];
+        let dict = vec![Term::from("Seabryn"), "Tauri".into()];
         let prompt = build_system_prompt(AppType::General, &dict, "", "preserve", false, "", false);
         assert!(prompt.contains("\"Seabryn\""));
         assert!(prompt.contains("\"Tauri\""));
     }
 
     #[test]
+    fn a_term_shows_how_the_user_says_it() {
+        let build = |hint: Option<&str>| {
+            let claude = Term {
+                pronunciation: hint.map(Into::into),
+                ..Term::from("Claude")
+            };
+            let dict = [claude, "Sennett".into()];
+            build_system_prompt(AppType::General, &dict, "", "preserve", false, "", false)
+        };
+        assert!(build(Some("claw-\"ed\n")).contains(
+            "\n- \"Claude\" (sounds like \"claw-ed\")\n- \"Sennett\"\nWhen the transcript has a word"
+        ));
+        assert!(!build(None).contains("sounds like"));
+        assert_eq!(build(Some(" \" ")), build(None));
+    }
+
+    #[test]
     fn test_build_prompt_with_dictionary_and_translation() {
-        let dict = vec!["API".to_string()];
+        let dict = vec![Term::from("API")];
         let prompt = build_system_prompt(AppType::Chat, &dict, "", "preserve", true, "zh", false);
         assert!(prompt.contains("casual and concise"));
         assert!(prompt.contains("\"API\""));
@@ -1603,7 +1631,7 @@ mod tests {
 
     #[test]
     fn test_dictionary_word_quote_sanitization() {
-        let dict = vec!["test\"word".to_string()];
+        let dict = vec![Term::from("test\"word")];
         let prompt = build_system_prompt(AppType::General, &dict, "", "preserve", false, "", false);
         // Quotes should be stripped from the word
         assert!(prompt.contains("testword"));
@@ -1612,7 +1640,7 @@ mod tests {
 
     #[test]
     fn test_dictionary_word_newline_sanitization() {
-        let dict = vec!["line1\nline2".to_string()];
+        let dict = vec![Term::from("line1\nline2")];
         let prompt = build_system_prompt(AppType::General, &dict, "", "preserve", false, "", false);
         // Newlines should be replaced with spaces
         assert!(prompt.contains("line1 line2"));

@@ -32,7 +32,7 @@ use crate::{
     relay_models::{self, Capabilities, Failure, Reply, SearchReply, TextReply},
     relay_wav::{canonical_pcm, read_identity, MAX_PCM_BYTES, SAMPLE_RATE, WAV_HEADER_BYTES},
     storage::{ConfigManager, SpeechPreset},
-    stt::whisper_compat::WhisperCompatProvider,
+    stt::{vocabulary::Term, whisper_compat::WhisperCompatProvider},
     timing::UploadProbe,
 };
 
@@ -828,6 +828,61 @@ pub fn join_transcript_chunks(chunks: &[String]) -> String {
 
 /// Sends canonical 16 kHz mono PCM16 WAV chunks over an admitted session and returns the
 /// combined UTF-8 transcript.
+/// A paired session whose recordings carry the dictionary.
+struct WithWords<'a> {
+    session: &'a mut Session,
+    words: &'a [Term],
+}
+
+#[async_trait::async_trait]
+impl HostTransport for WithWords<'_> {
+    async fn send_wav(&mut self, payload: &[u8]) -> Result<Vec<u8>> {
+        let request = crate::relay_wav::with_dictionary(payload.to_vec(), self.words);
+        self.session.send_wav(&request).await
+    }
+}
+
+/// Whether each paired host took dictionary words with the audio when it was last asked.
+static SPEECH_DICTIONARY: std::sync::Mutex<Vec<(EndpointId, Instant, bool)>> =
+    std::sync::Mutex::new(Vec::new());
+const SPEECH_DICTIONARY_FOR: Duration = Duration::from_secs(5 * 60);
+
+fn note_speech_dictionary(host: EndpointId, supported: bool) {
+    let mut hosts = SPEECH_DICTIONARY.lock().unwrap_or_else(|e| e.into_inner());
+    hosts.retain(|(known, checked, _)| *known != host && checked.elapsed() < SPEECH_DICTIONARY_FOR);
+    hosts.push((host, Instant::now(), supported));
+}
+
+/// A failed check sends the recording without the words instead of failing it.
+async fn takes_speech_dictionary(session: &mut Session, host: EndpointId) -> bool {
+    let known = SPEECH_DICTIONARY
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|(known, checked, _)| *known == host && checked.elapsed() < SPEECH_DICTIONARY_FOR)
+        .map(|(_, _, supported)| *supported);
+    if let Some(supported) = known {
+        return supported;
+    }
+    let supported = match session_capabilities(session).await {
+        Ok(models) => models.speech_dictionary,
+        Err(error) if error == UPDATE_HOST => false,
+        Err(_) => return false,
+    };
+    note_speech_dictionary(host, supported);
+    supported
+}
+
+async fn session_capabilities(session: &mut Session) -> Result<Capabilities, String> {
+    decode_model_reply(
+        tokio::time::timeout(
+            CAPABILITIES_TIMEOUT,
+            session.request(br#"{"v":1,"kind":"capabilities"}"#),
+        )
+        .await,
+    )
+}
+
 pub async fn transcribe_pcm_on_session(
     session: &mut Session,
     pcm: &[u8],
@@ -905,6 +960,7 @@ pub async fn transcribe_pcm_for_preset(
     host_id: EndpointId,
     relay_url: &str,
     pcm: &[u8],
+    words: &[Term],
     probe: Option<&UploadProbe>,
 ) -> Result<Option<String>> {
     let dir = match data_dir_override {
@@ -915,7 +971,12 @@ pub async fn transcribe_pcm_for_preset(
     let started = Instant::now();
     let mut lease = lease_route(&dir, host_id, relay_url, &settings, DialMode::Interactive).await?;
     let path = lease.route().2;
-    let result = transcribe_pcm_on_session(&mut lease.route().1, pcm, probe).await;
+    let session = &mut lease.route().1;
+    let result = if !words.is_empty() && takes_speech_dictionary(session, host_id).await {
+        transcribe_pcm(&mut WithWords { session, words }, pcm, probe).await
+    } else {
+        transcribe_pcm_on_session(session, pcm, probe).await
+    };
     lease.finish().await;
 
     let elapsed_ms = started.elapsed().as_millis();
@@ -1417,10 +1478,15 @@ fn plain_model_request(req: &crate::llm::PolishRequest) -> bool {
 fn paired_request(
     req: &crate::llm::PolishRequest,
     sizes: &[(usize, usize)],
-    supported: bool,
+    host: &Capabilities,
 ) -> Result<Value> {
-    let dictionary = supported.then(|| relay_models::dictionary::Dictionary::bounded(req, sizes));
-    if supported && plain_model_request(req) {
+    let mut dictionary = host
+        .dictionary
+        .then(|| relay_models::dictionary::Dictionary::bounded(req, sizes));
+    if host.dictionary && plain_model_request(req) {
+        if !host.pronunciations {
+            dictionary = dictionary.map(|words| words.without_pronunciations());
+        }
         let spoken = crate::llm::spoken_text(&req.raw_text);
         return Ok(if req.translate_enabled {
             json!({"v":1,"kind":"translate","text":spoken,"target":req.target_lang,"dictionary":dictionary})
@@ -1442,17 +1508,12 @@ pub(crate) async fn paired_polish_on_session(
 ) -> Result<String> {
     // Probe on the very same authenticated stream as the request. A previous host's
     // capabilities (or a stale UI cache) cannot grant permission to send spellings.
-    let probe = tokio::time::timeout(
-        CAPABILITIES_TIMEOUT,
-        session.request(br#"{"v":1,"kind":"capabilities"}"#),
-    )
-    .await;
-    let supported = match decode_model_reply::<Capabilities>(probe) {
-        Ok(models) => models.dictionary,
-        Err(e) if e == UPDATE_HOST => false,
+    let host = match session_capabilities(session).await {
+        Ok(models) => models,
+        Err(e) if e == UPDATE_HOST => Capabilities::default(),
         Err(e) => bail!(e),
     };
-    let request = paired_request(req, sizes, supported)?;
+    let request = paired_request(req, sizes, &host)?;
     let bytes = encode_model_request(&request)?;
     let timeout = if request["kind"] == "polish" {
         relay_models::polish_timeout(req.raw_text.len())
@@ -2538,16 +2599,21 @@ mod tests {
             dictionary,
         );
         req.dictionary
-            .extend((0..300).map(|i| format!("{}-{i}", "詞".repeat(80))));
+            .extend((0..300).map(|i| Term::from(format!("{}-{i}", "詞".repeat(80)).as_str())));
         let sizes = [(1, 1), (300, 0)];
-        let old = paired_request(&req, &sizes, false).unwrap();
+        let host = |dictionary, pronunciations| Capabilities {
+            dictionary,
+            pronunciations,
+            ..Capabilities::default()
+        };
+        let old = paired_request(&req, &sizes, &host(false, false)).unwrap();
         assert_eq!(old["kind"], "chat");
         assert!(!old.to_string().contains("PersonalWord"));
         assert!(old.get("dictionary").is_none());
         for kind in ["polish", "translate"] {
             req.translate_enabled = kind == "translate";
             req.target_lang = "fr".into();
-            let request = paired_request(&req, &sizes, true).unwrap();
+            let request = paired_request(&req, &sizes, &host(true, true)).unwrap();
             assert_eq!(request["kind"], kind);
             assert_eq!(request["text"], "My world at four");
             let dict = &request["dictionary"];
@@ -2556,8 +2622,20 @@ mod tests {
             assert!(dict.to_string().len() <= 8192);
             assert!(dict["words"].as_array().unwrap().len() < 40);
         }
+        req.translate_enabled = false;
+        req.dictionary.truncate(1);
+        req.dictionary[0].pronunciation = Some("purse-nal".into());
+        let request = paired_request(&req, &sizes, &host(true, true)).unwrap();
+        assert_eq!(
+            request["dictionary"]["pronunciations"],
+            json!([{"word":"PersonalWord","pronunciation":"purse-nal"}])
+        );
+        // An older host rejects a dictionary field it does not know.
+        let request = paired_request(&req, &sizes, &host(true, false)).unwrap();
+        assert_eq!(request["dictionary"]["words"], json!(["PersonalWord"]));
+        assert!(request["dictionary"].get("pronunciations").is_none());
         req.selected_text = Some("selected".into());
-        let edit = paired_request(&req, &sizes, true).unwrap();
+        let edit = paired_request(&req, &sizes, &host(true, true)).unwrap();
         assert_eq!(edit["kind"], "chat");
         assert!(edit.to_string().contains("PersonalCorrection"));
         assert!(edit.to_string().contains("selected"));
@@ -2633,9 +2711,12 @@ mod tests {
         let http = reqwest::Client::builder().no_proxy().build().unwrap();
         let stub_url = Arc::new(stub_url);
 
+        let sent_words = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let host_words = sent_words.clone();
         let host = host_node.serve(HashSet::from([client_id]), move |_peer, payload| {
             let http = http.clone();
             let stub_url = Arc::clone(&stub_url);
+            let words = host_words.clone();
             async move {
                 if payload == LOCATORS_REQUEST {
                     return serde_json::to_vec(&json!({
@@ -2648,7 +2729,9 @@ mod tests {
                     .map_err(|_| HandlerError);
                 }
                 if payload.starts_with(b"RIFF") {
-                    let pcm = canonical_pcm(&payload).ok_or(HandlerError)?;
+                    let (pcm, terms) =
+                        crate::relay_wav::speech_request(&payload).ok_or(HandlerError)?;
+                    words.lock().unwrap().push(terms);
                     let cfg = crate::stt::whisper_compat::WhisperCompatConfig {
                         provider_name: "Loopback Stub".into(),
                         endpoint: (*stub_url).clone(),
@@ -2666,6 +2749,9 @@ mod tests {
                     return Ok(text.unwrap_or_default().into_bytes());
                 }
                 let msg: Value = serde_json::from_slice(&payload).map_err(|_| HandlerError)?;
+                if msg["kind"] == "capabilities" {
+                    return Ok(br#"{"speech":"Speech","speech_dictionary":true}"#.to_vec());
+                }
                 if msg["kind"] == "translate" {
                     let text = msg["text"].as_str().ok_or(HandlerError)?;
                     let target = msg["target"].as_str().ok_or(HandlerError)?;
@@ -2743,10 +2829,24 @@ mod tests {
             dir.path().to_path_buf(),
         );
         stt.set_upload_probe(upload_probe.clone());
-        stt.connect(&SttConfig::default()).await.unwrap();
+        let claude = Term {
+            word: "Claude".into(),
+            pronunciation: Some("claw-ed".into()),
+        };
+        stt.connect(&SttConfig {
+            vocabulary: vec![claude.clone()],
+            ..SttConfig::default()
+        })
+        .await
+        .unwrap();
         stt.send_audio(&pcm).await.unwrap();
         let transcript = stt.disconnect().await.unwrap();
         assert_eq!(transcript.as_deref(), Some("First chunk second chunk."));
+        // Every piece of a long recording carries the words.
+        assert_eq!(
+            *sent_words.lock().unwrap(),
+            [vec![claude.clone()], vec![claude]]
+        );
 
         let (first_bytes, second_bytes) = stub_worker.join().unwrap();
         assert_eq!(first_bytes, MAX_PCM_BYTES);

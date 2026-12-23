@@ -270,7 +270,7 @@ async fn run_polish(cases: &[Value], out: &mut std::fs::File) -> Result<(), BoxE
         let (mut req, route) = dictation_request(&config, raw, case["detected"].as_str());
         req.dictionary = match mode.as_deref() {
             None => Vec::new(),
-            Some("all") => snapshot.words.clone(),
+            Some("all") => snapshot.speech.clone(),
             Some("matched") => snapshot.for_polish(raw),
             _ => return Err("expected all or matched for MUNIA_EVAL_DICTIONARY_PRESETS".into()),
         };
@@ -381,7 +381,7 @@ async fn run_speech(clips: &[Value], out: &mut std::fs::File) -> Result<(), BoxE
                 .map(|words| {
                     words
                         .iter()
-                        .filter_map(|w| w.as_str().map(str::to_string))
+                        .filter_map(|w| w.as_str().map(Into::into))
                         .collect()
                 })
                 .unwrap_or_default(),

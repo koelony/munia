@@ -100,36 +100,44 @@ The same happens on debug builds when `KOEL_API_URL` changes between installs.
 Release builds include Koel Cloud only for a named hosted environment. Without
 `-PkoelEnvironment`, a release build leaves Koel Cloud out even when `cloudIntegration` is set.
 
-Two switches describe a release build:
+Three switches describe a release build:
 
 - `-PkoelEnvironment` picks the **services**: `staging` or `production`.
 - `-PappIdentity` picks the **app**, meaning its release package and name: `staging` for Munia
   Staging (`dev.munia.android.staging`) or `munia` for Munia (`dev.munia.android`). It defaults
   to `staging` with the staging services and to `munia` otherwise, so existing commands build
   the same apps as before.
+- `-Pdistribution` picks **where people get it**: `ghos`, the default, for the open-source APK on
+  GitHub, or `google-play` for Google Play. Gradle builds an app bundle only for `google-play`.
+  In code, check `Distribution.current`. A `ghos` build links to the account site's plan page when
+  the free Cloud words run out. A `google-play` build only says that Lite has unlimited words,
+  because Google Play doesn't allow that link. `KOEL_APP_URL` overrides the account site address.
 
 Set `MUNIA_ANDROID_VERSION_NAME` to the release line's `X.Y.Z` and `MUNIA_ANDROID_VERSION_CODE`
 to a positive integer up to 2100000000. Use Gradle properties (`-P`) or environment variables
 with the same names. Properties take precedence. These settings affect release APKs and bundles
 only. Debug builds and local builds without overrides keep the source defaults (currently
-`0.1.0` and `1`). Allocate a [new code per upload](../../docs/releasing.md#android-apk-and-play-bundle-releases)
+`0.1.1` and `1`). Allocate a [new code per upload](../../docs/releasing.md#android-apk-and-play-bundle-releases)
 for each package. The commands below use example versions.
 
 ```sh
 # Munia Staging (dev.munia.android.staging): staging services, full diagnostics.
 KOEL_GOOGLE_WEB_CLIENT_ID="$STAGING_WEB_CLIENT_ID" ./gradlew :app:bundleRelease \
   -PcloudIntegration=true -PkoelEnvironment=staging -PdiagnosticsLog=true \
+  -Pdistribution=google-play \
   -PMUNIA_ANDROID_VERSION_NAME=0.1.0 -PMUNIA_ANDROID_VERSION_CODE=2
 
 # Munia (dev.munia.android): production services, no diagnostics. Every Play track.
 KOEL_GOOGLE_WEB_CLIENT_ID="$PRODUCTION_WEB_CLIENT_ID" ./gradlew :app:bundleRelease \
   -PcloudIntegration=true -PkoelEnvironment=production \
+  -Pdistribution=google-play \
   -PMUNIA_ANDROID_VERSION_NAME=0.1.0 -PMUNIA_ANDROID_VERSION_CODE=2
 
 # First Play launch only: Munia (dev.munia.android) on staging services, full diagnostics.
 # Its sign-in clients are in the production Google Cloud project, so it uses that web client.
 KOEL_GOOGLE_WEB_CLIENT_ID="$PRODUCTION_WEB_CLIENT_ID" ./gradlew :app:bundleRelease \
   -PcloudIntegration=true -PkoelEnvironment=staging -PappIdentity=munia -PdiagnosticsLog=true \
+  -Pdistribution=google-play \
   -PMUNIA_ANDROID_VERSION_NAME=0.1.0 -PMUNIA_ANDROID_VERSION_CODE=2
 ```
 
@@ -196,7 +204,8 @@ remains available in Settings.
 
 The client checks capabilities at selection and sends WAV chunks and JSON tasks to
 `POST /inference/v1/host` on the configured account origin. It only includes the recording’s
-dictionary snapshot in text tasks after an explicit capability reply. The client keeps speech
+dictionary snapshot after an explicit capability reply: words and pronunciations with the audio,
+and corrections as well with text tasks. The client keeps speech
 receipts in memory for this recording so that Polish and Translate can continue the same
 dictation. If the receipt is missing or expired, Munia keeps the raw text. Requests are never
 replayed. Backoff applies to later work. Hosted diagnostics contain only states, outcomes and
@@ -255,6 +264,14 @@ input. The keyboard keeps one height across idle, recording and result states.
 Tap the globe for Android's next input method, or hold for the system picker. If
 Android has no next choice, the globe opens the picker.
 
+**Words and speed** on Home counts the words you dictated into other apps with the keyboard and the
+floating bubble, and shows your speaking speed after 10 seconds of dictation. Each Chinese character is
+one word. **Measure typing speed** times you while you type one sentence in English or Chinese with your
+own keyboard. When both speeds are for the same kind of language and speaking is faster, Home also
+shows how many times faster. Munia keeps totals only, on the device: no text, no app names and no times
+of day. **Reset** clears them. The rules are in the plan
+[android-words-and-speed](../../docs/plans/2026-12-22-android-words-and-speed/index.md).
+
 **Settings** brings together Devices, Keyboard and Appearance. System, Light or Dark
 applies to both the app and the keyboard.
 **Translation languages** stores the default target and language bookmarks
@@ -275,6 +292,13 @@ closes during capture, and on the next launch after a crash.
 Password and non-text fields offer the input-method control without recording.
 Dictate and Translate ask you where to run if no location is selected.
 
+**Settings → Experimental → Live dictation** (off by default, Cloud-enabled builds) sends finished
+parts to the paired device at pauses, from about 8 seconds on, while you keep speaking. Text is still
+inserted once, after you stop. Longer dictations are usually ready sooner, and may be slightly less accurate or
+have less punctuation because each part is recognised with less context. Koelony Cloud always gets the
+normal chunks. The log line `Speech ready … ms after recording ended` lets you compare the two. See plan
+[live-dictation](../../docs/plans/2026-12-22-live-dictation/index.md).
+
 ## Dictionary
 
 Open **Dictionary** from the bottom navigation bar and choose **Words** or **Corrections** under
@@ -287,11 +311,12 @@ Editing works offline. Munia atomically replaces a versioned JSON file in
 Android’s private `noBackupFilesDir`, outside cloud backup and device transfer. An unknown
 format or unreadable file is left alone.
 
-A recording takes one snapshot. Only hosts that advertise dictionary support receive it,
-only for Polish and Translate. Munia uses local entries first, then cloud entries.
-Personal comes before editable presets in each dictionary. The combined
-request is limited to 200 words, 100 corrections and
-8 KiB of UTF-8 JSON. Pronunciations stay out of these requests. Audio requests are unchanged.
+A recording takes one snapshot. Only hosts that advertise dictionary support receive it. Munia uses local entries first, then cloud entries.
+Personal comes before editable presets in each dictionary. Polish and Translate
+requests are limited to 200 words, 100 corrections and 8 KiB of UTF-8 JSON. Pronunciations of
+those words use the space that is left, for hosts that advertise `pronunciations`. Speech requests
+carry up to 40 words with their pronunciations, for Koelony Cloud and for paired hosts that
+advertise `speech_dictionary`, which they do while they run Qwen3-ASR.
 
 ### Optional cloud dictionary
 

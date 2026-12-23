@@ -58,7 +58,7 @@ import kotlin.math.roundToInt
  * an active keyboard without switching input methods.
  */
 class MuniaFloatingService : AccessibilityService() {
-    private enum class NoticeAction { DISMISS, REQUEST_MIC, OPEN_SETTINGS, RETRY }
+    private enum class NoticeAction { DISMISS, REQUEST_MIC, OPEN_SETTINGS, OPEN_PLAN, RETRY }
 
     private val stateMachine = FloatingBubbleStateMachine(FloatingBubbleState.HIDDEN)
     private val main = Handler(Looper.getMainLooper())
@@ -104,6 +104,7 @@ class MuniaFloatingService : AccessibilityService() {
     private val inputSessions = BubbleInputSessions()
     private var inputMethodEditor: InputMethod? = null
     private var recordedInput: BubbleInputDestination<AccessibilityNodeInfo>? = null
+    private var recordedMs = 0L
     private var inputWorker: ExecutorService? = null
     private var preparingInputDelivery = false
     private val refreshInputFocus = Runnable { if (prefsRegistered) refreshFocusAndVisibility() }
@@ -838,10 +839,16 @@ class MuniaFloatingService : AccessibilityService() {
         sections = pipeline
         val session = RelayDictation(this, relay, dictationListener(token, relay, route, pipeline, translation), route)
         dictation = session
+        recordedMs = 0
         activeCapture.start(
             RECORDING_LIMIT_SECONDS,
-            Chunker(),
-            { piece -> if (token == job) session.chunk(piece) else piece.file.delete() },
+            dictationChunker(voicePrefs.liveDictation, relay, session),
+            { piece ->
+                if (token == job) {
+                    recordedMs = piece.endMs
+                    session.chunk(piece)
+                } else piece.file.delete()
+            },
             { started, limitSeconds ->
                 if (token == job) {
                     startedAt = started
@@ -989,9 +996,10 @@ class MuniaFloatingService : AccessibilityService() {
         dictation = null
         val failure = translation.failure
         if (failure != null || source.isBlank()) {
-            val message = if (failure == RelayFailure.HOSTED_QUOTA) cloudQuotaMessage(this, route.quotaResetAt)
+            val quota = failure == RelayFailure.HOSTED_QUOTA
+            val message = if (quota) cloudQuotaMessage(this, route.quotaResetAt)
                 else failure?.title(relay) ?: getString(R.string.floating_bubble_no_speech)
-            showTranslationFailure(source, message)
+            showTranslationFailure(source, message, quota)
             return
         }
         if (!route.isCurrent()) {
@@ -1020,19 +1028,19 @@ class MuniaFloatingService : AccessibilityService() {
                 }
                 is RelayEvent.Failed -> {
                     translating = false
-                    showTranslationFailure(source, if (event.failure == RelayFailure.HOSTED_QUOTA)
-                        cloudQuotaMessage(this, event.quotaResetAt)
+                    val quota = event.failure == RelayFailure.HOSTED_QUOTA
+                    showTranslationFailure(source, if (quota) cloudQuotaMessage(this, event.quotaResetAt)
                     else if (event.failure.isHostedFailure || route.isCurrent()) event.failure.title(relay)
-                        else getString(R.string.floating_bubble_route_changed))
+                        else getString(R.string.floating_bubble_route_changed), quota)
                 }
                 else -> Unit
             }
         }
     }
 
-    private fun showTranslationFailure(source: String, message: String) {
+    private fun showTranslationFailure(source: String, message: String, quota: Boolean = false) {
         if (source.isBlank()) {
-            showTransientError(message)
+            showTransientError(message, if (quota && canOpenPlan) NoticeAction.OPEN_PLAN else NoticeAction.DISMISS)
         } else {
             result.deliver(source) { false }
             noticeDetail = message
@@ -1202,7 +1210,12 @@ class MuniaFloatingService : AccessibilityService() {
         deliveries.removeFirst()
         val (device, section, outcome) = delivery
         result.deliver(outcome.text) { inserted }
-        if (inserted) insertedAny = true
+        if (inserted) {
+            insertedAny = true
+            SpeedStats(this).addDictation(
+                outcome.text, transcribedMs(recordedMs, section.gaps), recordedInput?.owner,
+            )
+        }
         if (outcome.text.isNotBlank()) recoveredText.add(outcome.text)
         if (outcome.rawReason != null) {
             rawReason = outcome.rawReason
@@ -1247,6 +1260,7 @@ class MuniaFloatingService : AccessibilityService() {
                 val title = if (failure == RelayFailure.HOSTED_QUOTA)
                     cloudQuotaMessage(this, quotaResetAt) else failure.title(device)
                 showTransientError(title, when {
+                    failure == RelayFailure.HOSTED_QUOTA && canOpenPlan -> NoticeAction.OPEN_PLAN
                     failure in setOf(RelayFailure.NOT_APPROVED, RelayFailure.HOSTED_PLAN, RelayFailure.HOSTED_QUOTA, RelayFailure.HOSTED_SIGN_IN) ->
                         NoticeAction.OPEN_SETTINGS
                     failure.hostMayReturn -> NoticeAction.RETRY
@@ -1476,6 +1490,7 @@ class MuniaFloatingService : AccessibilityService() {
         when (action) {
             NoticeAction.REQUEST_MIC -> openMicrophonePermission()
             NoticeAction.OPEN_SETTINGS -> openSpeechSettings()
+            NoticeAction.OPEN_PLAN -> openPlan(this)
             NoticeAction.RETRY -> RelayHealth.retry(this)
             NoticeAction.DISMISS -> Unit
         }
@@ -1839,6 +1854,7 @@ class MuniaFloatingService : AccessibilityService() {
             setText(when {
                 connection?.retry == true || noticeAction == NoticeAction.RETRY -> R.string.relay_retry
                 noticeAction == NoticeAction.REQUEST_MIC -> R.string.floating_settings_allow_mic
+                noticeAction == NoticeAction.OPEN_PLAN -> R.string.hosted_quota_upgrade_action
                 else -> R.string.voice_open_setup
             })
         }

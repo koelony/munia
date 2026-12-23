@@ -20,6 +20,13 @@ class RelayTest {
         assertEquals(RelayFailure.OTHER, RelayFailure.of(IllegalStateException("boom")))
     }
 
+    /** The native bridge constructs the exception by this name and with only a message. */
+    @Test fun theBridgeCanCreateItsException() {
+        val error = Class.forName("dev.munia.android.RelayException").getConstructor(String::class.java)
+            .newInstance("unreachable: transport failed") as Throwable
+        assertEquals(RelayFailure.UNREACHABLE, RelayFailure.of(error))
+    }
+
     @Test fun relayLimitMatchesTheHostAndFrameCap() {
         val chunk = WAVE_HEADER_BYTES + ChunkPolicy.HARD_SECONDS.toLong() * BYTES_PER_SECOND
         assertNull(relayRejection(ChunkPolicy.HARD_SECONDS * 1000, chunk))

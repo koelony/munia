@@ -925,7 +925,7 @@ fn should_use_byok(config: &storage::AppConfig) -> bool {
 fn build_ask_stt_config(
     config: &storage::AppConfig,
     api_key: String,
-    vocabulary: Vec<String>,
+    vocabulary: Vec<stt::vocabulary::Term>,
 ) -> SttConfig {
     SttConfig {
         api_key,
@@ -1583,7 +1583,7 @@ pub(crate) async fn start_reserved_ask_dictation(
         let operation_id = synthetic_operation_id();
         // Plan `dictionary-to-speech`: names in a spoken question come out as the user writes them.
         let vocabulary = match app.try_state::<storage::DictionaryStore>() {
-            Some(dictionary) => dictionary.words().await,
+            Some(dictionary) => dictionary.snapshot().unwrap_or_default().speech,
             None => Vec::new(),
         };
         let stt_config = build_ask_stt_config(&config, stt_api_key, vocabulary);
@@ -2867,7 +2867,7 @@ mod tests {
             build_ask_stt_config(&config, "sk-test".to_string(), vec!["Seabryn".into()]);
         assert_eq!(stt_config.api_key, "sk-test");
         assert_eq!(stt_config.language, None);
-        assert_eq!(stt_config.vocabulary, vec!["Seabryn".to_string()]);
+        assert_eq!(stt_config.vocabulary, vec!["Seabryn".into()]);
 
         config.speech_presets[0].language = "en".to_string();
         let stt_config = build_ask_stt_config(&config, String::new(), Vec::new());

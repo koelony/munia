@@ -149,7 +149,7 @@ async fn builtin_qwen3_asr_keeps_spoken_cantonese() {
         .connect(&SttConfig {
             language: Some(fixed.language),
             vocabulary: ["Sennett", "Joe", "Seabryn", "鰂魚涌", "GitHub"]
-                .map(str::to_string)
+                .map(Into::into)
                 .to_vec(),
             ..stt_config
         })
