@@ -1,6 +1,6 @@
 [package]
 name = "munia"
-version = "1.4.0"
+version = "1.4.1"
 description = "AI-powered speech-to-text and text polishing desktop app"
 authors = ["Sennett Lau"]
 license = "MIT"
