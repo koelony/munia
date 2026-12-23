@@ -38,7 +38,7 @@ internal fun RelayDevice.newDictationReceipts(): DictationReceipts? = null
 @Suppress("UNUSED_PARAMETER")
 internal fun hostedTransport(
     context: Context, origin: HealthTarget, receipts: DictationReceipts? = null, continuation: String? = null,
-    dictionary: String? = null,
+    dictionary: DictionaryPrompt? = null,
 ): HostTransport =
     error("Hosted inference is available in Koel Cloud development builds")
 

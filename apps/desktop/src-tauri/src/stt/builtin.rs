@@ -448,7 +448,7 @@ impl SttProvider for BuiltinProvider {
         let path = engine()
             .model_path(&self.config.model_file)
             .map_err(AppError::Config)?;
-        self.stt_config = Some(config.clone());
+        self.stt_config = Some(config.clone().words_only());
         self.audio_buffer.clear();
         // Load while the user speaks, so stop → text does not include the load.
         self.preload = Some(tokio::task::spawn_blocking(move || engine().preload(&path)));

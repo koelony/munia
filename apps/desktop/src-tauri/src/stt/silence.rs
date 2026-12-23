@@ -267,7 +267,7 @@ pub fn accept_transcript_given(
     provider: &str,
     activity: &VoiceActivity,
     text: Option<String>,
-    vocabulary: &[String],
+    vocabulary: &[super::vocabulary::Term],
 ) -> Option<String> {
     accept_transcript_given_with_prefix_echo(provider, activity, text, vocabulary, false)
 }
@@ -278,7 +278,7 @@ pub fn accept_transcript_given_with_prefix_echo(
     provider: &str,
     activity: &VoiceActivity,
     text: Option<String>,
-    vocabulary: &[String],
+    vocabulary: &[super::vocabulary::Term],
     prefix_aware_echo: bool,
 ) -> Option<String> {
     let text = text.filter(|t| !t.trim().is_empty());
@@ -508,11 +508,7 @@ mod tests {
             noise_floor_db: -55.0,
             voiced_ms: 1200,
         };
-        let vocabulary = vec![
-            "Munia".to_string(),
-            "Sennett".to_string(),
-            "鰂魚涌".to_string(),
-        ];
+        let vocabulary = ["Munia", "Sennett", "鰂魚涌"].map(Into::into);
         let truncated = "Munia, Sennett, 鰂魚";
 
         // Strict path (external Whisper servers) leaves truncated echo untouched.

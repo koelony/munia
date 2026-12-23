@@ -14,7 +14,7 @@ use crate::credentials::{
 use crate::llm::{self, PolishRequest};
 use crate::output;
 use crate::storage;
-use crate::stt::{self, SttConfig, TranscriptEvent};
+use crate::stt::{self, vocabulary::Term, SttConfig, TranscriptEvent};
 
 // ─── Timing constants ───
 
@@ -461,7 +461,7 @@ fn polish_request(
     config: &storage::AppConfig,
     context: app_detector::types::ContextProfileSummary,
     mapped_scene_prompt: String,
-    dictionary: Vec<String>,
+    dictionary: Vec<Term>,
     correction_rules: Vec<llm::CorrectionRule>,
     raw_text: &str,
     language: LanguageParts,
@@ -617,7 +617,7 @@ async fn take_text_around_cursor(
 pub(crate) fn warm_up_requests(
     config: &storage::AppConfig,
     store: Option<&llm::language_library::store::LibraryStore>,
-    dictionary: &[String],
+    dictionary: &[Term],
     correction_rules: &[llm::CorrectionRule],
 ) -> Vec<(Option<u32>, PolishRequest)> {
     let profiles: Vec<llm::language_router::LanguageProfile> =
@@ -1990,7 +1990,7 @@ impl PipelineHandle {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .as_ref()
-                .map(|s| s.words.clone())
+                .map(|s| s.speech.clone())
                 .unwrap_or_default(),
             mvad_enabled: config_data.mvad_enabled,
             ..SttConfig::default()
@@ -5052,7 +5052,7 @@ mod tests {
                     &config,
                     crate::app_detector::types::ContextProfile::general_native().summary(),
                     String::new(),
-                    vec!["Maya".to_string()],
+                    vec!["Maya".into()],
                     vec![],
                     speech,
                     language,
@@ -5391,7 +5391,7 @@ mod tests {
         let (mut config, store) = config_with_cantonese_preset();
         config.your_languages = Some(vec!["zh-Hant-HK".to_string(), "en".to_string()]);
         with_hint(&mut config, "en", "meeting");
-        let words = vec!["Seabryn".to_string()];
+        let words = vec![Term::from("Seabryn")];
         let requests = warm_up_requests(&config, Some(&store), &words, &[]);
         assert_eq!(requests.len(), 2);
         for (index, (slot, request)) in requests.iter().enumerate() {
