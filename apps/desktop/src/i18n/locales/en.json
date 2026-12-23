@@ -76,6 +76,7 @@
     "recent": "Cloud words in the last 7 days",
     "renews": "Lite renews {{date}}",
     "ends": "Lite ends {{date}}",
+    "loading": "Loading your Cloud usage…",
     "manage": "Manage plan",
     "openFailed": "Couldn’t open your browser. Try again."
   },
@@ -341,6 +342,7 @@
     "llm_quota_exceeded": "AI endpoint rejected the request (quota or rate limit). Try again later or check the endpoint.",
     "output_wayland_clipboard_copy_only": "Copied to clipboard. Paste manually on Wayland.",
     "mic_fallback_default": "Your selected microphone \"{{details}}\" is not connected, so the system default was used.",
+    "output_not_muted": "This sound output can't be muted, so other audio keeps playing while you record.",
     "stt_unreachable": "Could not reach the speech server ({{details}}). Check the address in Settings → Speech and that the server is running.",
     "output_held_no_accessibility": "Accessibility permission is missing, so {{appName}} cannot type. The result is in the Copy pill. Allow {{appName}} in System Settings → Privacy & Security → Accessibility."
   },
@@ -897,6 +899,8 @@
     "corrections": "Corrections",
     "wrongPhrase": "Wrong phrase",
     "correctPhrase": "Correct phrase",
+    "supportSpeech": "Speech recognition: words and pronunciations with {{models}}, words only with Whisper. Other speech services aren’t supported.",
+    "supportText": "Polish and translation: words, pronunciations and corrections with every AI model.",
     "noEntries": "No entries yet. Add proper nouns to improve recognition accuracy.",
     "noCorrections": "No corrections yet.",
     "removeCorrection": "Remove correction",
@@ -1247,6 +1251,12 @@
     "failed": "Could not start recording the shortcut: {{error}}"
   },
   "whatsNew": {
+    "windowsStartup": "Windows: Munia no longer closes at launch on some PCs, and speech recognition on your computer runs on processors without AVX-512.",
+    "muteFollowsOutput": "Muting other audio while recording now follows the output that is playing, including headphones you plug in or switch to, and puts back exactly what it changed.",
+    "quietInBackground": "Windows: Munia uses much less processor time while it is hidden or minimized.",
+    "dictionaryToCloudSpeech": "Koelony Cloud speech recognition now uses the words and pronunciations in your dictionary, and so does a paired computer running Qwen3-ASR.",
+    "highlightApply": "Apply works again after you dictate over highlighted text. If the highlight has changed, your text stays open so you can try again.",
+    "cloudSetupAndAllowance": "Koelony Cloud: setup skips the steps you don't need, and Munia tells you clearly when your free weekly words are used up.",
     "koelonyCloud": "Koelony Cloud: sign in with Google to use hosted Cantonese speech recognition, polishing, and translation without running local models. View your weekly word allowance and manage your plan from Account.",
     "koelRelayPairing": "KoelRelay companion pairing: pair Munia on Android with your Mac or Windows computer over your local network, Tailscale, or an encrypted relay so your phone can use your computer’s models.",
     "cloudDictionary": "Dictionary presets and cloud sync: organize words, pronunciations, and corrections into presets, and keep a cloud dictionary synced across your signed-in devices.",
@@ -1343,8 +1353,8 @@
     "off": "Off"
   },
   "tour": {
-    "title": "Speech and AI are ready. Try the three shortcuts now?",
-    "body": "One short try each of Dictate, Translate and Ask anything.",
+    "title": "Speech and AI are ready. Try the shortcuts now?",
+    "body": "One short try of each shortcut.",
     "start": "Start",
     "later": "Later"
   },

@@ -4,6 +4,7 @@ import {
   selectCloudHost,
   hostedError,
   hostedErrorMessage,
+  isCloudHost,
   type HostedError,
 } from '../../lib/hostedInference'
 import type { CloudSource } from '../../lib/cloudSourceChoice'
@@ -18,6 +19,7 @@ import {
   setShortcutTourState,
   updateConfig as saveConfig,
 } from '../../lib/tauri'
+import { activeSpeechPreset } from '../../lib/connectionStatus'
 import { isAiReady, isSpeechReady } from '../../lib/readiness'
 import { setRelayClientUseForSpeech } from '../../lib/relayClient'
 import { effectiveYourLanguages } from '../../lib/yourLanguages'
@@ -105,6 +107,7 @@ export function Onboarding({
   const tour = useAppStore((s) => s.onboardingTour) && !preview
   const speechReady = useAppStore((s) => isSpeechReady(s.config))
   const aiReady = useAppStore((s) => isAiReady(s.config))
+  const cloudHost = useAppStore((s) => isCloudHost(activeSpeechPreset(s.config)))
   const permissions = usePermissions(step === 0)
   const page = shortcutPageAt(step)
   const setupDone = useAppStore((s) =>
@@ -143,12 +146,17 @@ export function Onboarding({
       }
   }, [preview])
 
+  // Koelony Cloud runs the AI, so its step is not needed. Ask is not available there, so its
+  // pages could never be passed and web search, which only Ask uses, has nothing to set up.
   const visibleSteps = Array.from({ length: TOTAL_STEPS }, (_, index) => index).filter(
     (index) =>
-      (cloudAvailable || index !== KOEL_CLOUD_STEP) && (!speechSkipped || index !== SPEECH_STEP),
+      (cloudAvailable || index !== KOEL_CLOUD_STEP) &&
+      (!speechSkipped || index !== SPEECH_STEP) &&
+      (!cloudHost ||
+        (index !== AI_STEP && index !== WEB_SEARCH_STEP && shortcutPageAt(index)?.role !== 'ask')),
   )
   const progressStep = visibleSteps.indexOf(step)
-  const isLast = step === TOTAL_STEPS - 1
+  const isLast = step === visibleSteps[visibleSteps.length - 1]
   const cloudStep = step === KOEL_CLOUD_STEP
   const plan = relay.profile?.plan
   const planProfile =
@@ -301,13 +309,17 @@ export function Onboarding({
     setApplying(true)
     setCloudError('')
     setCloudQuota(undefined)
+    const { config } = useAppStore.getState()
+    const alreadyCloud = isCloudHost(activeSpeechPreset(config))
     try {
       await selectCloudHost()
+      // Going back and choosing this device restores the model used before Koelony Cloud.
+      if (!alreadyCloud) previousSpeech.current ??= config.active_speech_preset_id
       const { speech_presets, active_speech_preset_id } = await getConfig()
       applyPersistedConfigPatch({ speech_presets, active_speech_preset_id })
       setSpeechSkipped(true)
       relay.cancel()
-      setStep(WEB_SEARCH_STEP)
+      setStep(SHORTCUT_TOUR_FIRST_STEP)
     } catch (error) {
       const problem = hostedError(error)
       if (problem.code === 'unauthenticated')
@@ -379,7 +391,7 @@ export function Onboarding({
 
   /**
    * After the web search step (Next or Skip): the shortcut tutorials need both services, so they
-   * follow only when both passed a Test. Otherwise onboarding ends here and Home shows what is
+   * follow only when both are ready. Otherwise onboarding ends here and Home shows what is
    * left to set up; the tour is offered once both work.
    */
   const leaveSetupSteps = async () => {

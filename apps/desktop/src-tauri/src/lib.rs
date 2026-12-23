@@ -62,6 +62,7 @@ pub mod tray;
 pub mod updates;
 pub mod voice_intent;
 pub mod web_search;
+pub mod window_shown;
 pub mod windows_backdrop;
 
 pub use hotkey::{default_ask_shortcut, default_shortcut, parse_hotkey};
@@ -489,6 +490,20 @@ mod tests {
     fn text_mentions(text: &str, keywords: &[&str]) -> bool {
         let normalized = text.to_ascii_lowercase();
         keywords.iter().any(|keyword| normalized.contains(keyword))
+    }
+
+    /// The pill's page can call its commands while `setup` is still running, so building the app
+    /// alone must be enough for the state they read with the panicking `state()`.
+    #[test]
+    fn pill_page_state_exists_before_setup() {
+        let app = manage_overlay_page_state(tauri::test::mock_builder())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        assert!(app.try_state::<capsule_state::CapsuleState>().is_some());
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        assert!(app
+            .try_state::<overlay_window::CapsuleErrorVisibility>()
+            .is_some());
     }
 
     #[test]
@@ -1663,6 +1678,16 @@ fn bundle_log_file_path(
     default_path()
 }
 
+/// Registers the state the pill's page uses as soon as it loads. Tauri creates the windows in
+/// `tauri.conf.json` before it runs `setup`, so a page can call a command while `setup` is still
+/// working. `state()` panics for state that is not registered yet, and a panic inside a
+/// WebView2 callback ends the app.
+fn manage_overlay_page_state<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    let builder = builder.manage(overlay_window::CapsuleErrorVisibility::default());
+    builder.manage(capsule_state::CapsuleState::default())
+}
+
 pub fn run() {
     #[cfg(target_os = "linux")]
     let xinitthreads_status = linux_x11::init_xlib_threads();
@@ -1692,7 +1717,7 @@ pub fn run() {
     }
 
     capsule_diagnostics::start();
-    let builder = tauri::Builder::default();
+    let builder = manage_overlay_page_state(tauri::Builder::default());
     #[cfg(not(any(feature = "dev-build", feature = "cloud-staging")))]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(target_os = "macos")]
@@ -1727,7 +1752,6 @@ pub fn run() {
             }
             restore_main_window(app);
         }))
-        .manage(capsule_state::CapsuleState::default())
         .setup(|app| {
             #[cfg(feature = "cloud-integration")]
             if !relay_host::matches_bundle_id(&app.config().identifier) {
@@ -1767,8 +1791,11 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
             let db_path = data_dir.join("munia.db");
-            // Unmute the output if a previous run crashed while it held the mute.
-            audio::output_mute::init(&data_dir);
+            // Restores the sound if a previous run crashed while it held the mute.
+            let mute_app = app_handle.clone();
+            audio::output_mute::init(&data_dir, move || {
+                audio::output_not_muted_warning(&mute_app)
+            });
 
             // Initialize stores
             let config_manager = storage::ConfigManager::new(app_handle.clone());
@@ -1825,7 +1852,10 @@ pub fn run() {
             // also sets up the pill and the Ask panel for full-screen Spaces.
             apply_dock_visibility(&app_handle, initial_config.show_in_dock);
             #[cfg(target_os = "windows")]
-            apply_overlay_windows(&app_handle);
+            {
+                apply_overlay_windows(&app_handle);
+                window_shown::watch_main_window(&app_handle);
+            }
             app.manage(config_manager);
             app.manage(dictionary_store);
             app.manage(app_mapping_store);
@@ -1882,8 +1912,6 @@ pub fn run() {
             app.manage(hands_free::runtime::HandsFreeState::default());
             app.manage(commands::hands_free::HandsFreeSetupState::default());
             app.manage(ask_panel::AskPanelState::default());
-            #[cfg(any(target_os = "windows", target_os = "macos"))]
-            app.manage(overlay_window::CapsuleErrorVisibility::default());
             #[cfg(not(target_os = "windows"))]
             app.manage(copy_pill_hit_test::CopyPillHitTest::default());
             app.manage(commands::audio::MicMonitorState::default());
@@ -2284,6 +2312,7 @@ pub fn run() {
             commands::stt::test_speech_preset,
             commands::speech_setup::get_speech_setup_status,
             commands::speech_setup::get_builtin_backend_info,
+            window_shown::main_window_shown,
             windows_backdrop::sync_main_window_backdrop,
             commands::speech_setup::start_speech_setup,
             commands::speech_setup::cancel_speech_setup,
@@ -2346,6 +2375,8 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|_app, _event| {
             if let tauri::RunEvent::Exit = _event {
+                // First, so nothing below can leave the user without sound.
+                audio::output_mute::quit();
                 #[cfg(feature = "cloud-integration")]
                 relay_host::stop(_app);
                 // No more shortcut retries while the app quits.

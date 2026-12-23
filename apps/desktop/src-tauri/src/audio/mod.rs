@@ -57,6 +57,29 @@ pub(crate) fn mic_fallback_warning(
     })
 }
 
+/// Error code for the "other audio could not be muted" notice. The frontend shows
+/// `errors.output_not_muted` for it.
+const OUTPUT_NOT_MUTED_WARNING_CODE: &str = "output_not_muted";
+
+/// Tells the user once per run that their sound output cannot be muted. The notice appears in the
+/// main window, so while that is hidden or minimized it waits for a later recording.
+pub(crate) fn output_not_muted_warning(app: &tauri::AppHandle) {
+    static SHOWN: AtomicBool = AtomicBool::new(false);
+    let app_handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let visible = crate::window_shown::main_window_shown(app_handle.clone());
+        if !visible || SHOWN.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let warning = crate::error::UserError {
+            code: OUTPUT_NOT_MUTED_WARNING_CODE.to_string(),
+            details: None,
+            retry_count: 0,
+        };
+        let _ = tauri::Emitter::emit(&app_handle, "pipeline:warning", &warning);
+    });
+}
+
 /// Turn the saved `input_device` setting into the capture option (`""` = system default).
 pub(crate) fn input_device_from_config(input_device: &str) -> Option<String> {
     let trimmed = input_device.trim();

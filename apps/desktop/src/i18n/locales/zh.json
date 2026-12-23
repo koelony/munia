@@ -76,6 +76,7 @@
     "recent": "字，过去 7 天云端用量",
     "renews": "Lite 将于 {{date}}续期",
     "ends": "Lite 将于 {{date}}结束",
+    "loading": "正在加载云端用量…",
     "manage": "管理方案",
     "openFailed": "无法打开浏览器，请重试。"
   },
@@ -341,6 +342,7 @@
     "llm_quota_exceeded": "AI 服务拒绝了请求（额度或速率限制）。请稍后重试或检查服务端点。",
     "output_wayland_clipboard_copy_only": "已复制到剪贴板。Wayland 下需要手动粘贴。",
     "mic_fallback_default": "所选麦克风「{{details}}」未连接，已改用系统默认麦克风。",
+    "output_not_muted": "此声音输出无法静音，录音时其他声音会继续播放。",
     "stt_unreachable": "无法连接语音服务（{{details}}）。请检查「设置 → 语音」中的地址，并确认服务正在运行。",
     "output_held_no_accessibility": "缺少辅助功能权限，{{appName}} 无法输入文字。结果在“复制”胶囊里。请在“系统设置 → 隐私与安全性 → 辅助功能”中允许 {{appName}}。"
   },
@@ -897,6 +899,8 @@
     "corrections": "纠错",
     "wrongPhrase": "错误写法",
     "correctPhrase": "正确写法",
+    "supportSpeech": "语音识别：{{models}} 支持词语和发音，Whisper 仅支持词语，其他语音服务不支持。",
+    "supportText": "润色和翻译：所有 AI 模型都支持词语、发音和纠错。",
     "noEntries": "暂无条目。添加专有名词以提高识别准确度。",
     "noCorrections": "暂无纠错规则。",
     "removeCorrection": "删除纠错",
@@ -1247,6 +1251,12 @@
     "failed": "无法开始录制快捷键：{{error}}"
   },
   "whatsNew": {
+    "windowsStartup": "Windows：修复部分电脑启动 Munia 后立即关闭的问题，本机语音识别也可在不支持 AVX-512 的处理器上运行。",
+    "muteFollowsOutput": "录音时静音其他声音，现在会跟随正在播放的输出设备，包括中途插入或切换的耳机，结束后准确还原更改过的设置。",
+    "quietInBackground": "Windows：Munia 隐藏或最小化时，处理器占用大幅降低。",
+    "dictionaryToCloudSpeech": "Koelony Cloud 语音识别现在会使用你词典中的词语和发音，已配对且运行 Qwen3-ASR 的电脑也一样。",
+    "highlightApply": "对已选中的文字口述后，“应用”可以正常使用。如果选中内容已改变，文字会保留，方便你重试。",
+    "cloudSetupAndAllowance": "Koelony Cloud：设置时会跳过不需要的步骤，每周免费字数用完时也会清楚提示。",
     "koelonyCloud": "Koelony Cloud：使用 Google 账号登录，无需运行本地模型即可使用云端粤语语音识别、润色和翻译。可在“账户”中查看每周云端字数额度并管理方案。",
     "koelRelayPairing": "KoelRelay 设备配对：通过局域网、Tailscale 或加密中继将 Android 上的 Munia 与你的 Mac 或 Windows 电脑配对，让手机直接使用电脑上的模型。",
     "cloudDictionary": "词典词库与云端同步：可将词语、发音和纠正规则按词库分类整理，并在已登录的多台设备间同步云端词典。",
@@ -1343,8 +1353,8 @@
     "off": "关闭"
   },
   "tour": {
-    "title": "语音和 AI 已就绪。现在试试三个快捷键吗？",
-    "body": "听写、翻译和随便问各试一次。",
+    "title": "语音和 AI 已就绪。现在试试快捷键吗？",
+    "body": "每个快捷键各试一次。",
     "start": "开始",
     "later": "稍后"
   },

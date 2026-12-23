@@ -5,7 +5,7 @@
     "chooseAgain": "Wähle, wo Munia läuft.",
     "searchOff": "Bei ausgewähltem Koelony Cloud sind die Fragefunktion und die Websuche nicht verfügbar.",
     "retryAfter": "Warte {{count}} s und versuche es erneut.",
-    "quotaReset": "Dein wöchentliches Cloud-Wortkontingent ist aufgebraucht. Zurücksetzung am {{day}} (Hongkonger Zeit).",
+    "quotaReset": "Cloud-Wörter der Woche verbraucht. Neu ab {{day}} (Hongkonger Zeit).",
     "errors": {
       "quota_exhausted": "Dein wöchentliches Cloud-Wortkontingent ist aufgebraucht.",
       "invalid_request": "Koelony Cloud konnte diese Anfrage nicht lesen.",
@@ -76,6 +76,7 @@
     "recent": "Cloud-Wörter in 7 Tagen",
     "renews": "Lite verlängert sich am {{date}}",
     "ends": "Lite endet am {{date}}",
+    "loading": "Cloud-Nutzung wird geladen …",
     "manage": "Tarif verwalten",
     "openFailed": "Der Browser konnte nicht geöffnet werden. Versuche es erneut."
   },
@@ -341,6 +342,7 @@
     "llm_quota_exceeded": "Der KI-Endpunkt hat die Anfrage abgelehnt (Kontingent oder Ratenlimit). Versuche es später erneut oder prüfe den Endpunkt.",
     "output_wayland_clipboard_copy_only": "In die Zwischenablage kopiert. Unter Wayland bitte manuell einfügen.",
     "mic_fallback_default": "Dein ausgewähltes Mikrofon „{{details}}“ ist nicht verbunden, daher wurde der Systemstandard verwendet.",
+    "output_not_muted": "Diese Tonausgabe lässt sich nicht stummschalten, daher läuft anderer Ton während der Aufnahme weiter.",
     "stt_unreachable": "Der Sprachserver ist nicht erreichbar ({{details}}). Prüfe die Adresse unter Einstellungen → Sprache und ob der Server läuft.",
     "output_held_no_accessibility": "Die Bedienungshilfen-Berechtigung fehlt, daher kann {{appName}} nicht tippen. Das Ergebnis liegt in der Kopieren-Pille. Erlaube {{appName}} unter Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen."
   },
@@ -897,6 +899,8 @@
     "corrections": "Korrekturen",
     "wrongPhrase": "Falscher Ausdruck",
     "correctPhrase": "Richtiger Ausdruck",
+    "supportSpeech": "Spracherkennung: Wörter und Aussprachen mit {{models}}, nur Wörter mit Whisper. Andere Sprachdienste werden nicht unterstützt.",
+    "supportText": "Überarbeitung und Übersetzung: Wörter, Aussprachen und Korrekturen mit jedem KI-Modell.",
     "noEntries": "Noch keine Einträge. Füge Eigennamen hinzu, um die Erkennung zu verbessern.",
     "noCorrections": "Noch keine Korrekturen.",
     "removeCorrection": "Korrektur entfernen",
@@ -1247,6 +1251,12 @@
     "failed": "Die Aufnahme des Kurzbefehls konnte nicht gestartet werden: {{error}}"
   },
   "whatsNew": {
+    "windowsStartup": "Windows: Munia schließt sich auf manchen PCs nicht mehr direkt nach dem Start, und die Spracherkennung auf deinem Computer läuft auch auf Prozessoren ohne AVX-512.",
+    "muteFollowsOutput": "Das Stummschalten anderer Töne während der Aufnahme folgt jetzt der Ausgabe, die gerade spielt, auch bei Kopfhörern, die du anschließt oder auswählst, und stellt genau das wieder her, was geändert wurde.",
+    "quietInBackground": "Windows: Munia braucht deutlich weniger Prozessorzeit, solange es ausgeblendet oder minimiert ist.",
+    "dictionaryToCloudSpeech": "Die Spracherkennung von Koelony Cloud nutzt jetzt die Wörter und Aussprachen aus deinem Wörterbuch, ebenso ein gekoppelter Computer mit Qwen3-ASR.",
+    "highlightApply": "Anwenden funktioniert wieder, nachdem du über markierten Text diktiert hast. Hat sich die Markierung geändert, bleibt dein Text offen und du kannst es erneut versuchen.",
+    "cloudSetupAndAllowance": "Koelony Cloud: Die Einrichtung überspringt unnötige Schritte, und Munia sagt dir klar, wenn deine kostenlosen Wörter für die Woche aufgebraucht sind.",
     "koelonyCloud": "Koelony Cloud: Melde dich mit Google an, um gehostete kantonesische Spracherkennung, Überarbeitung und Übersetzung ohne lokale Modelle zu nutzen. Unter „Konto“ siehst du dein wöchentliches Wortkontingent und verwaltest deinen Tarif.",
     "koelRelayPairing": "KoelRelay-Gerätekopplung: Kopple Munia auf Android über dein lokales Netzwerk, Tailscale oder ein verschlüsseltes Relay mit deinem Mac oder Windows-PC, damit dein Smartphone die Modelle deines Computers nutzen kann.",
     "cloudDictionary": "Wörterbuchvorlagen und Cloud-Synchronisierung: Ordne Wörter, Aussprachen und Korrekturen in Vorlagen und halte ein Cloud-Wörterbuch über deine angemeldeten Geräte hinweg synchron.",
@@ -1343,8 +1353,8 @@
     "off": "Aus"
   },
   "tour": {
-    "title": "Sprache und KI sind bereit. Jetzt die drei Kurzbefehle ausprobieren?",
-    "body": "Je ein kurzer Versuch mit Diktieren, Übersetzen und Frag alles.",
+    "title": "Sprache und KI sind bereit. Jetzt die Kurzbefehle ausprobieren?",
+    "body": "Ein kurzer Versuch pro Kurzbefehl.",
     "start": "Start",
     "later": "Später"
   },

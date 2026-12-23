@@ -9,9 +9,14 @@ interface CapsuleAskRecordingProps {
    * "About …" chip; null without a highlight.
    */
   selectionPreview?: string | null
+  /** False while the pill hides; the waveform then stops. */
+  active?: boolean
 }
 
-export function CapsuleAskRecording({ selectionPreview = null }: CapsuleAskRecordingProps) {
+export function CapsuleAskRecording({
+  selectionPreview = null,
+  active = true,
+}: CapsuleAskRecordingProps) {
   const { t } = useTranslation()
 
   const handleCancel = async (event: React.MouseEvent) => {
@@ -31,7 +36,7 @@ export function CapsuleAskRecording({ selectionPreview = null }: CapsuleAskRecor
     <div className="relative z-10 flex h-full items-center gap-2 pl-3.5 pr-3">
       <MessageCircle size={12} className="shrink-0 text-white/90" aria-hidden="true" />
       <span className="sr-only">{t('ask.title')}</span>
-      <Waveform />
+      <Waveform active={active} />
       {selectionPreview && (
         <span
           className="max-w-[150px] shrink truncate rounded-full bg-white/15 px-2 py-0.5 text-[10.5px] leading-[14px] text-white/90"

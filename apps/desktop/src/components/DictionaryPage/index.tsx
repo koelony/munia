@@ -1,5 +1,6 @@
 import { useContext, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { cloudIntegrationEnabled } from '../../lib/cloudIntegration'
 import type { CloudDictionary } from '../../lib/tauri'
 import { PageFrame } from '../PageFrame'
 import { SegmentedControl } from '../Settings/shared/SegmentedControl'
@@ -13,6 +14,7 @@ export function DictionaryPage() {
   const cloud = useContext(CloudDictionaryContext)
   const [selected, select] = useState<CloudDictionary>()
   const editingCloud = !!cloud && selected === cloud
+  const models = cloudIntegrationEnabled() ? 'Koelony Cloud / Qwen3-ASR' : 'Qwen3-ASR'
   return (
     <PageFrame
       title={t('nav.dictionary')}
@@ -34,6 +36,10 @@ export function DictionaryPage() {
         )
       }
     >
+      <div className="mb-4 space-y-0.5 text-[12px] leading-[18px] text-text-secondary">
+        <p>{t('dictionary.supportSpeech', { models })}</p>
+        <p>{t('dictionary.supportText')}</p>
+      </div>
       <DictionarySync />
       <DictionaryPresets
         key={editingCloud ? 'cloud' : 'local'}

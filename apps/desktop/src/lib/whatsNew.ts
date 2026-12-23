@@ -11,6 +11,17 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    version: '1.4.1',
+    changeKeys: [
+      'windowsStartup',
+      'muteFollowsOutput',
+      'quietInBackground',
+      'dictionaryToCloudSpeech',
+      'highlightApply',
+      'cloudSetupAndAllowance',
+    ],
+  },
+  {
     version: '1.4.0',
     changeKeys: ['koelonyCloud', 'koelRelayPairing', 'cloudDictionary'],
   },

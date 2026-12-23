@@ -5,7 +5,7 @@
     "chooseAgain": "Choisissez où exécuter Munia.",
     "searchOff": "La fonction de questions et la recherche web sont indisponibles lorsque Koelony Cloud est sélectionné.",
     "retryAfter": "Attendez {{count}} s avant de réessayer.",
-    "quotaReset": "Votre quota hebdomadaire de mots dans le cloud est épuisé. Réinitialisation le {{day}} (heure de Hong Kong).",
+    "quotaReset": "Mots cloud de la semaine épuisés. Retour le {{day}} (heure de Hong Kong).",
     "errors": {
       "quota_exhausted": "Votre quota hebdomadaire de mots dans le cloud est épuisé.",
       "invalid_request": "Koelony Cloud n’a pas pu lire cette requête.",
@@ -76,6 +76,7 @@
     "recent": "mots cloud ces 7 derniers jours",
     "renews": "Lite se renouvelle le {{date}}",
     "ends": "Lite se termine le {{date}}",
+    "loading": "Chargement de votre utilisation du cloud…",
     "manage": "Gérer mon offre",
     "openFailed": "Impossible d’ouvrir le navigateur. Réessayez."
   },
@@ -341,6 +342,7 @@
     "llm_quota_exceeded": "Le service d’IA a refusé la requête (quota ou limite de débit). Réessayez plus tard ou vérifiez le service.",
     "output_wayland_clipboard_copy_only": "Copié dans le presse-papiers. Collez manuellement sous Wayland.",
     "mic_fallback_default": "Le micro sélectionné « {{details}} » n’est pas connecté ; le micro par défaut du système a été utilisé.",
+    "output_not_muted": "Cette sortie audio ne peut pas être coupée ; les autres sons continuent pendant l’enregistrement.",
     "stt_unreachable": "Impossible de joindre le serveur vocal ({{details}}). Vérifiez l’adresse dans Réglages → Parole et que le serveur fonctionne.",
     "output_held_no_accessibility": "L’autorisation Accessibilité manque, {{appName}} ne peut donc pas écrire. Le résultat est dans la pastille Copier. Autorisez {{appName}} dans Réglages Système → Confidentialité et sécurité → Accessibilité."
   },
@@ -897,6 +899,8 @@
     "corrections": "Corrections",
     "wrongPhrase": "Expression erronée",
     "correctPhrase": "Expression correcte",
+    "supportSpeech": "Reconnaissance vocale : mots et prononciations avec {{models}}, mots seulement avec Whisper. Les autres services vocaux ne sont pas pris en charge.",
+    "supportText": "Reformulation et traduction : mots, prononciations et corrections avec tous les modèles d’IA.",
     "noEntries": "Aucune entrée pour l’instant. Ajoutez des noms propres pour améliorer la reconnaissance.",
     "noCorrections": "Aucune correction pour l’instant.",
     "removeCorrection": "Retirer la correction",
@@ -1247,6 +1251,12 @@
     "failed": "Impossible de commencer l’enregistrement du raccourci : {{error}}"
   },
   "whatsNew": {
+    "windowsStartup": "Windows : Munia ne se ferme plus au lancement sur certains PC, et la reconnaissance vocale sur votre ordinateur fonctionne avec les processeurs sans AVX-512.",
+    "muteFollowsOutput": "La coupure des autres sons pendant l’enregistrement suit désormais la sortie en cours de lecture, y compris un casque branché ou choisi entre-temps, et rétablit exactement ce qui a été modifié.",
+    "quietInBackground": "Windows : Munia utilise beaucoup moins le processeur lorsqu’elle est masquée ou réduite.",
+    "dictionaryToCloudSpeech": "La reconnaissance vocale de Koelony Cloud utilise désormais les mots et prononciations de votre dictionnaire, tout comme un ordinateur associé qui exécute Qwen3-ASR.",
+    "highlightApply": "Appliquer fonctionne de nouveau après une dictée sur du texte sélectionné. Si la sélection a changé, votre texte reste ouvert pour réessayer.",
+    "cloudSetupAndAllowance": "Koelony Cloud : la configuration saute les étapes inutiles, et Munia vous prévient clairement lorsque vos mots gratuits de la semaine sont épuisés.",
     "koelonyCloud": "Koelony Cloud : connectez-vous avec Google pour utiliser la reconnaissance vocale en cantonais, la reformulation et la traduction dans le cloud sans exécuter de modèles locaux. Consultez votre quota hebdomadaire de mots et gérez votre offre depuis Compte.",
     "koelRelayPairing": "Appairage KoelRelay : associez Munia sur Android à votre Mac ou PC Windows sur votre réseau local, via Tailscale ou un relais chiffré afin que votre téléphone utilise les modèles de votre ordinateur.",
     "cloudDictionary": "Listes du dictionnaire et synchronisation cloud : organisez vos mots, prononciations et corrections en listes et gardez un dictionnaire cloud synchronisé sur vos appareils connectés.",
@@ -1343,8 +1353,8 @@
     "off": "Désactivé"
   },
   "tour": {
-    "title": "La parole et l’IA sont prêtes. Essayer les trois raccourcis maintenant ?",
-    "body": "Un court essai de Dicter, Traduire et Demander n’importe quoi.",
+    "title": "La parole et l’IA sont prêtes. Essayer les raccourcis maintenant ?",
+    "body": "Un court essai de chaque raccourci.",
     "start": "Commencer",
     "later": "Plus tard"
   },

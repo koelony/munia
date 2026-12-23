@@ -1842,6 +1842,18 @@ body,
     user-select: text;
   }
 
+  .pill-translation-problem {
+    display: -webkit-box;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: rgba(255, 255, 255, 0.85);
+    font-size: 11px;
+    line-height: 12px;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
   /* The Copy button; its border is the countdown ring. */
   .pill-copy-button {
     position: relative;
@@ -2504,6 +2516,11 @@ body,
     opacity: 1;
     transform: scale(1);
   }
+}
+/* The hidden pill keeps its last content for the next show. WebView2 renders hidden windows, so
+   endless animations left in it stop here. */
+.pill-gone :is(.pill-dot-pulse, .pill-dot-breathe, .pill-lang-marquee-track) {
+  animation-play-state: paused;
 }
 /* Working states: a soft band of the aurora gradient sweeps left to right. */
 .aurora-sweep {

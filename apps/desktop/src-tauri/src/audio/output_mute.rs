@@ -1,522 +1,165 @@
 //! "Mute other audio while recording" (Settings → General → Audio).
 //!
-//! When a recording starts and the setting is on, Munia mutes the default output device if
-//! it is not muted already, and remembers that it did so. When the recording ends, it unmutes
-//! only if Munia was the one that muted it, so sound the user muted stays muted.
+//! While a recording runs, Munia silences the default sound output, and every output that
+//! becomes the default meanwhile. Afterwards it puts back exactly what it changed, on exactly
+//! those outputs. Sound the user muted stays muted.
 //!
-//! Crash safety: while Munia holds the mute, a small flag file (`muted-by-munia`) sits in
-//! the app data folder. If the app dies mid-recording, the next start sees the flag, unmutes
-//! and deletes it (see [`init`]).
+//! The rules are in [`state`], behind a small trait so they are tested with fake outputs.
+//! [`macos`] and [`windows`] do the system calls. All of it runs on one thread of its own:
+//! starting a recording only sends that thread a message, and a slow device cannot hold up the
+//! microphone.
 //!
-//! The state handling is plain Rust behind two small traits so it can be unit-tested; the
-//! CoreAudio calls live in [`coreaudio_backend`] and only build on macOS.
+//! Crash safety: before an output is changed, its previous state is written to `muted-by-munia`
+//! in the app data folder. The file goes away once everything is restored, so the next start
+//! repairs what a crash left behind.
 
-use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
+use std::path::Path;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::OnceLock;
+use std::time::Duration;
 
-/// Reads and sets the mute state of the system's default output device.
-pub(crate) trait OutputMuteBackend {
-    /// `Some(true)` when muted, `None` when the device cannot report it.
-    fn is_muted(&self) -> Option<bool>;
-    /// Returns `true` when the change was applied.
-    fn set_muted(&self, muted: bool) -> bool;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+mod state;
+#[cfg(test)]
+mod tests;
+#[cfg(target_os = "windows")]
+mod windows;
+
+#[cfg(target_os = "macos")]
+use self::macos::SystemOutputs;
+#[cfg(target_os = "windows")]
+use self::windows::SystemOutputs;
+
+/// How long the end of a recording waits for the sound to come back. The microphone closes after
+/// that: closing it can switch a Bluetooth headset to another mode in the middle of the restore.
+const RESTORE_WAIT: Duration = Duration::from_secs(1);
+/// How long quitting waits for the same.
+const QUIT_WAIT: Duration = Duration::from_secs(2);
+
+enum Message {
+    RecordingStarted,
+    /// The sender is dropped once the outputs are restored.
+    RecordingEnded(Sender<()>),
+    /// The default output changed, or a device came or went.
+    OutputsChanged,
+    /// Restores everything and ends the thread, whatever is still recording.
+    Quit(Sender<()>),
 }
 
-/// Stores the "Munia muted the output" marker that survives a crash.
-pub(crate) trait MuteFlagStore {
-    fn exists(&self) -> bool;
-    fn write(&self);
-    fn remove(&self);
+static WORKER: OnceLock<Sender<Message>> = OnceLock::new();
+
+fn send(message: Message) {
+    if let Some(worker) = WORKER.get() {
+        let _ = worker.send(message);
+    }
 }
 
-/// Recording sessions that asked for muting, and whether Munia currently holds the mute.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub(crate) struct MuteState {
-    sessions: u32,
-    muted_by_us: bool,
+fn send_and_wait(message: impl FnOnce(Sender<()>) -> Message, limit: Duration) {
+    let (done, wait) = channel();
+    send(message(done));
+    // Returns as soon as the worker drops `done`, and at once when there is no worker.
+    let _ = wait.recv_timeout(limit);
 }
 
-impl MuteState {
-    /// A recording with the setting on has started.
-    pub(crate) fn begin(&mut self, backend: &impl OutputMuteBackend, flag: &impl MuteFlagStore) {
-        self.sessions += 1;
-        if self.sessions > 1 || self.muted_by_us {
+/// Call once at startup with the app data folder. Repairs what a crash left muted.
+/// `cannot_mute` is called when a recording uses an output Munia cannot silence.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub fn init(data_dir: &Path, cannot_mute: impl Fn() + Send + 'static) {
+    let (sender, messages) = channel();
+    if WORKER.set(sender.clone()).is_err() {
+        return;
+    }
+    let store = state::FileStore::new(data_dir);
+    let worker = std::thread::Builder::new().name("output-mute".into());
+    let started = worker.spawn(move || match SystemOutputs::new() {
+        Ok(outputs) => run(
+            state::OutputMute::new(outputs, store),
+            sender,
+            messages,
+            cannot_mute,
+        ),
+        Err(error) => tracing::warn!("Output mute: audio system unavailable ({error:?})"),
+    });
+    if let Err(error) = started {
+        tracing::warn!("Output mute: could not start its thread: {error}");
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub fn init(_data_dir: &Path, _cannot_mute: impl Fn() + Send + 'static) {}
+
+/// Call when the app quits: puts the sound back even if a recording is still running.
+pub fn quit() {
+    send_and_wait(Message::Quit, QUIT_WAIT);
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+fn run<O: state::Outputs, S: state::Store>(
+    mut state: state::OutputMute<O, S>,
+    sender: Sender<Message>,
+    messages: Receiver<Message>,
+    cannot_mute: impl Fn(),
+) {
+    state.load();
+    let mut watching = false;
+    let mut watch = |state: &mut state::OutputMute<O, S>| {
+        if watching {
             return;
         }
-        // Already muted (by the user or another app): leave it alone and do not claim it.
-        if backend.is_muted() != Some(false) {
-            return;
+        let sender = sender.clone();
+        match state.watch(Box::new(move || {
+            let _ = sender.send(Message::OutputsChanged);
+        })) {
+            Ok(()) => watching = true,
+            Err(error) => tracing::warn!("Output mute: cannot follow device changes ({error:?})"),
         }
-        // Write the flag first so a crash right after muting still gets repaired.
-        flag.write();
-        if backend.set_muted(true) {
-            self.muted_by_us = true;
-        } else {
-            flag.remove();
-        }
+    };
+    if state.has_changes() {
+        // A crashed run left these. Watch too: an output may be disconnected now.
+        watch(&mut state);
+        state.outputs_changed();
     }
-
-    /// That recording has ended, for any reason.
-    pub(crate) fn end(&mut self, backend: &impl OutputMuteBackend, flag: &impl MuteFlagStore) {
-        self.sessions = self.sessions.saturating_sub(1);
-        if self.sessions > 0 || !self.muted_by_us {
-            return;
+    for message in messages {
+        let silent = match message {
+            Message::RecordingStarted => {
+                // Watch first, so a change right after the default was read is not missed.
+                watch(&mut state);
+                state.recording_started()
+            }
+            Message::RecordingEnded(_done) => {
+                state.recording_ended();
+                true
+            }
+            Message::OutputsChanged => state.outputs_changed(),
+            Message::Quit(_done) => {
+                state.quit();
+                return;
+            }
+        };
+        if !silent {
+            cannot_mute();
         }
-        self.muted_by_us = false;
-        backend.set_muted(false);
-        flag.remove();
     }
 }
 
-/// On startup: if a previous run muted the output and never restored it, unmute now.
-pub(crate) fn restore_after_crash(backend: &impl OutputMuteBackend, flag: &impl MuteFlagStore) {
-    if flag.exists() {
-        if backend.is_muted() == Some(true) {
-            backend.set_muted(false);
-        }
-        flag.remove();
-        tracing::info!("Restored output audio muted by a previous Munia run");
-    }
-}
-
-struct FileFlag(PathBuf);
-
-impl MuteFlagStore for FileFlag {
-    fn exists(&self) -> bool {
-        self.0.exists()
-    }
-    fn write(&self) {
-        if let Err(error) = std::fs::write(&self.0, b"1") {
-            tracing::warn!("Failed to write output-mute flag: {error}");
-        }
-    }
-    fn remove(&self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
-
-const FLAG_FILE_NAME: &str = "muted-by-munia";
-
-static FLAG_PATH: OnceLock<PathBuf> = OnceLock::new();
-static STATE: Mutex<MuteState> = Mutex::new(MuteState {
-    sessions: 0,
-    muted_by_us: false,
-});
-
-/// Call once at startup with the app data folder. Repairs a mute left by a crash.
-pub fn init(data_dir: &std::path::Path) {
-    let path = data_dir.join(FLAG_FILE_NAME);
-    let _ = FLAG_PATH.set(path.clone());
-    #[cfg(target_os = "macos")]
-    restore_after_crash(&coreaudio_backend::DefaultOutput, &FileFlag(path));
-    #[cfg(target_os = "windows")]
-    restore_after_crash(&windows_audio_backend::DefaultOutput, &FileFlag(path));
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    restore_after_crash(&NoOutput, &FileFlag(path));
-}
-
-/// Held by the audio capture thread for as long as the microphone records. Muting happens
-/// when it is created and the unmute when it is dropped, so every way a recording can end
-/// (stop, cancel, error, pipeline reset) restores the sound.
+/// Held by the audio capture thread for as long as the microphone records. Creating it asks for
+/// silence without waiting; dropping it restores the sound, so every way a recording can end
+/// (stop, cancel, error, pipeline reset) does.
 pub struct RecordingMute {
     _private: (),
 }
 
 impl RecordingMute {
     pub fn begin() -> Self {
-        with_platform(|state, backend, flag| state.begin(backend, flag));
+        send(Message::RecordingStarted);
         Self { _private: () }
     }
 }
 
 impl Drop for RecordingMute {
     fn drop(&mut self) {
-        with_platform(|state, backend, flag| state.end(backend, flag));
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn with_platform(
-    action: impl FnOnce(&mut MuteState, &coreaudio_backend::DefaultOutput, &FileFlag),
-) {
-    let Some(path) = FLAG_PATH.get() else {
-        return;
-    };
-    let mut state = STATE.lock().unwrap_or_else(|error| error.into_inner());
-    action(
-        &mut state,
-        &coreaudio_backend::DefaultOutput,
-        &FileFlag(path.clone()),
-    );
-}
-
-#[cfg(target_os = "windows")]
-fn with_platform(
-    action: impl FnOnce(&mut MuteState, &windows_audio_backend::DefaultOutput, &FileFlag),
-) {
-    let Some(path) = FLAG_PATH.get() else {
-        return;
-    };
-    let mut state = STATE.lock().unwrap_or_else(|error| error.into_inner());
-    action(
-        &mut state,
-        &windows_audio_backend::DefaultOutput,
-        &FileFlag(path.clone()),
-    );
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn with_platform(_action: impl FnOnce(&mut MuteState, &NoOutput, &FileFlag)) {
-    let _ = (&STATE, FLAG_PATH.get());
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-struct NoOutput;
-
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-impl OutputMuteBackend for NoOutput {
-    fn is_muted(&self) -> Option<bool> {
-        None
-    }
-    fn set_muted(&self, _muted: bool) -> bool {
-        false
-    }
-}
-
-#[cfg(target_os = "windows")]
-mod windows_audio_backend {
-    use super::OutputMuteBackend;
-    use std::ptr;
-    use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
-    use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
-    use windows::Win32::Media::Audio::{
-        eMultimedia, eRender, IMMDeviceEnumerator, MMDeviceEnumerator,
-    };
-    use windows::Win32::System::Com::{
-        CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
-    };
-
-    pub(crate) struct DefaultOutput;
-
-    struct ComGuard {
-        uninit_on_drop: bool,
-    }
-
-    impl ComGuard {
-        fn init() -> Option<Self> {
-            let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-            if hr.is_ok() {
-                Some(Self {
-                    uninit_on_drop: true,
-                })
-            } else if hr == RPC_E_CHANGED_MODE {
-                Some(Self {
-                    uninit_on_drop: false,
-                })
-            } else {
-                tracing::warn!("Windows output mute: CoInitializeEx failed ({hr:?})");
-                None
-            }
-        }
-    }
-
-    impl Drop for ComGuard {
-        fn drop(&mut self) {
-            if self.uninit_on_drop {
-                unsafe { CoUninitialize() };
-            }
-        }
-    }
-
-    fn with_endpoint_volume<R>(
-        action: impl FnOnce(&IAudioEndpointVolume) -> Option<R>,
-    ) -> Option<R> {
-        let _com = ComGuard::init()?;
-        unsafe {
-            let enumerator: IMMDeviceEnumerator =
-                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
-            let device = enumerator
-                .GetDefaultAudioEndpoint(eRender, eMultimedia)
-                .ok()?;
-            let volume: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None).ok()?;
-            action(&volume)
-        }
-    }
-
-    impl OutputMuteBackend for DefaultOutput {
-        fn is_muted(&self) -> Option<bool> {
-            with_endpoint_volume(|vol| unsafe { vol.GetMute().ok() }.map(|b| b.as_bool()))
-        }
-
-        fn set_muted(&self, muted: bool) -> bool {
-            with_endpoint_volume(|vol| unsafe { vol.SetMute(muted, ptr::null()).ok() }).is_some()
-        }
-    }
-}
-
-/// CoreAudio access to the default output device.
-///
-/// CoreAudio models every device and the system itself as an "audio object" with
-/// properties. A property is addressed by a selector (what), a scope (input, output or
-/// global) and an element (channel; 0 means the main element):
-/// - `kAudioHardwarePropertyDefaultOutputDevice` on the system object
-///   (`kAudioObjectSystemObject`) gives the `AudioDeviceID` of the current default output.
-/// - `kAudioDevicePropertyMute` on that device's output scope is a `UInt32`, 1 = muted.
-///
-/// `AudioObjectGetPropertyData` / `AudioObjectSetPropertyData` read and write a property;
-/// they return an `OSStatus` where 0 means success. Some devices (for example HDMI outputs)
-/// have no settable mute; then Munia simply leaves the sound as it is.
-#[cfg(target_os = "macos")]
-mod coreaudio_backend {
-    use super::OutputMuteBackend;
-    use coreaudio_sys::{
-        kAudioDevicePropertyMute, kAudioDevicePropertyScopeOutput,
-        kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyElementMain,
-        kAudioObjectPropertyScopeGlobal, kAudioObjectSystemObject, AudioDeviceID,
-        AudioObjectGetPropertyData, AudioObjectIsPropertySettable, AudioObjectPropertyAddress,
-        AudioObjectSetPropertyData, Boolean,
-    };
-    use std::ffi::c_void;
-
-    pub(crate) struct DefaultOutput;
-
-    fn default_output_device() -> Option<AudioDeviceID> {
-        let address = AudioObjectPropertyAddress {
-            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain,
-        };
-        let mut device: AudioDeviceID = 0;
-        let mut size = std::mem::size_of::<AudioDeviceID>() as u32;
-        // SAFETY: `device` and `size` are valid for writes and `size` matches `device`.
-        let status = unsafe {
-            AudioObjectGetPropertyData(
-                kAudioObjectSystemObject,
-                &address,
-                0,
-                std::ptr::null(),
-                &mut size,
-                &mut device as *mut AudioDeviceID as *mut c_void,
-            )
-        };
-        (status == 0 && device != 0).then_some(device)
-    }
-
-    fn mute_address() -> AudioObjectPropertyAddress {
-        AudioObjectPropertyAddress {
-            mSelector: kAudioDevicePropertyMute,
-            mScope: kAudioDevicePropertyScopeOutput,
-            mElement: kAudioObjectPropertyElementMain,
-        }
-    }
-
-    impl OutputMuteBackend for DefaultOutput {
-        fn is_muted(&self) -> Option<bool> {
-            let device = default_output_device()?;
-            let address = mute_address();
-            let mut muted: u32 = 0;
-            let mut size = std::mem::size_of::<u32>() as u32;
-            // SAFETY: `muted` and `size` are valid for writes and `size` matches `muted`.
-            let status = unsafe {
-                AudioObjectGetPropertyData(
-                    device,
-                    &address,
-                    0,
-                    std::ptr::null(),
-                    &mut size,
-                    &mut muted as *mut u32 as *mut c_void,
-                )
-            };
-            (status == 0).then_some(muted != 0)
-        }
-
-        fn set_muted(&self, muted: bool) -> bool {
-            let Some(device) = default_output_device() else {
-                return false;
-            };
-            let address = mute_address();
-            let mut settable: Boolean = 0;
-            // SAFETY: `settable` is valid for writes.
-            let status = unsafe { AudioObjectIsPropertySettable(device, &address, &mut settable) };
-            if status != 0 || settable == 0 {
-                return false;
-            }
-            let value: u32 = u32::from(muted);
-            // SAFETY: `value` lives for the call and the size matches its type.
-            let status = unsafe {
-                AudioObjectSetPropertyData(
-                    device,
-                    &address,
-                    0,
-                    std::ptr::null(),
-                    std::mem::size_of::<u32>() as u32,
-                    &value as *const u32 as *const c_void,
-                )
-            };
-            status == 0
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::cell::Cell;
-
-    struct FakeOutput {
-        muted: Cell<Option<bool>>,
-        settable: bool,
-    }
-
-    impl FakeOutput {
-        fn new(muted: bool) -> Self {
-            Self {
-                muted: Cell::new(Some(muted)),
-                settable: true,
-            }
-        }
-    }
-
-    impl OutputMuteBackend for FakeOutput {
-        fn is_muted(&self) -> Option<bool> {
-            self.muted.get()
-        }
-        fn set_muted(&self, muted: bool) -> bool {
-            if !self.settable {
-                return false;
-            }
-            self.muted.set(Some(muted));
-            true
-        }
-    }
-
-    #[derive(Default)]
-    struct FakeFlag(Cell<bool>);
-
-    impl MuteFlagStore for FakeFlag {
-        fn exists(&self) -> bool {
-            self.0.get()
-        }
-        fn write(&self) {
-            self.0.set(true);
-        }
-        fn remove(&self) {
-            self.0.set(false);
-        }
-    }
-
-    #[test]
-    fn mutes_unmuted_output_and_restores_it_when_the_recording_ends() {
-        let output = FakeOutput::new(false);
-        let flag = FakeFlag::default();
-        let mut state = MuteState::default();
-
-        state.begin(&output, &flag);
-        assert_eq!(output.is_muted(), Some(true));
-        assert!(flag.exists());
-
-        state.end(&output, &flag);
-        assert_eq!(output.is_muted(), Some(false));
-        assert!(!flag.exists());
-    }
-
-    #[test]
-    fn leaves_output_the_user_already_muted_alone() {
-        let output = FakeOutput::new(true);
-        let flag = FakeFlag::default();
-        let mut state = MuteState::default();
-
-        state.begin(&output, &flag);
-        assert!(!flag.exists());
-        state.end(&output, &flag);
-
-        assert_eq!(
-            output.is_muted(),
-            Some(true),
-            "never unmute the user's own mute"
-        );
-    }
-
-    #[test]
-    fn overlapping_recordings_unmute_only_after_the_last_one_ends() {
-        let output = FakeOutput::new(false);
-        let flag = FakeFlag::default();
-        let mut state = MuteState::default();
-
-        state.begin(&output, &flag);
-        state.begin(&output, &flag);
-        state.end(&output, &flag);
-        assert_eq!(output.is_muted(), Some(true));
-        state.end(&output, &flag);
-        assert_eq!(output.is_muted(), Some(false));
-    }
-
-    #[test]
-    fn device_without_settable_mute_is_left_unchanged_and_not_flagged() {
-        let output = FakeOutput {
-            muted: Cell::new(Some(false)),
-            settable: false,
-        };
-        let flag = FakeFlag::default();
-        let mut state = MuteState::default();
-
-        state.begin(&output, &flag);
-        assert!(!flag.exists());
-        state.end(&output, &flag);
-        assert_eq!(output.is_muted(), Some(false));
-    }
-
-    #[test]
-    fn unknown_mute_state_is_not_touched() {
-        let output = FakeOutput {
-            muted: Cell::new(None),
-            settable: true,
-        };
-        let flag = FakeFlag::default();
-        let mut state = MuteState::default();
-
-        state.begin(&output, &flag);
-        state.end(&output, &flag);
-        assert_eq!(output.is_muted(), None);
-        assert!(!flag.exists());
-    }
-
-    #[test]
-    fn crash_flag_unmutes_and_is_deleted_on_startup() {
-        let output = FakeOutput::new(true);
-        let flag = FakeFlag::default();
-        flag.write();
-
-        restore_after_crash(&output, &flag);
-
-        assert_eq!(output.is_muted(), Some(false));
-        assert!(!flag.exists());
-    }
-
-    #[test]
-    fn no_crash_flag_means_startup_leaves_a_muted_output_alone() {
-        let output = FakeOutput::new(true);
-        let flag = FakeFlag::default();
-
-        restore_after_crash(&output, &flag);
-
-        assert_eq!(output.is_muted(), Some(true));
-    }
-
-    #[test]
-    fn file_flag_round_trips_on_disk() {
-        let path = std::env::temp_dir().join(format!(
-            "munia-mute-flag-{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let flag = FileFlag(path);
-        assert!(!flag.exists());
-        flag.write();
-        assert!(flag.exists());
-        flag.remove();
-        assert!(!flag.exists());
+        send_and_wait(Message::RecordingEnded, RESTORE_WAIT);
     }
 }

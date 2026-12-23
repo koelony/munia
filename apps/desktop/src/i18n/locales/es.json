@@ -5,7 +5,7 @@
     "chooseAgain": "Elige dónde se ejecuta Munia.",
     "searchOff": "Pregunta lo que quieras y la búsqueda web no están disponibles mientras esté seleccionado Koelony Cloud.",
     "retryAfter": "Espera {{count}} s antes de volver a intentarlo.",
-    "quotaReset": "Has agotado tus palabras semanales en la nube. Se restablecen el {{day}} (hora de Hong Kong).",
+    "quotaReset": "Palabras semanales en la nube agotadas. Vuelven el {{day}} (hora de Hong Kong).",
     "errors": {
       "quota_exhausted": "Has agotado tus palabras semanales en la nube.",
       "invalid_request": "Koelony Cloud no pudo leer la solicitud.",
@@ -76,6 +76,7 @@
     "recent": "palabras en la nube en los últimos 7 días",
     "renews": "Lite se renueva el {{date}}",
     "ends": "Lite termina el {{date}}",
+    "loading": "Cargando tu uso de la nube…",
     "manage": "Gestionar plan",
     "openFailed": "No se pudo abrir el navegador. Inténtalo de nuevo."
   },
@@ -341,6 +342,7 @@
     "llm_quota_exceeded": "El servicio de IA rechazó la solicitud (cuota o límite de uso). Inténtalo más tarde o revisa el servicio.",
     "output_wayland_clipboard_copy_only": "Copiado al portapapeles. Pégalo a mano en Wayland.",
     "mic_fallback_default": "El micrófono que elegiste, \"{{details}}\", no está conectado, así que se usó el predeterminado del sistema.",
+    "output_not_muted": "Esta salida de sonido no se puede silenciar, así que los otros sonidos seguirán oyéndose mientras grabas.",
     "stt_unreachable": "No se pudo conectar con el servidor de voz ({{details}}). Revisa la dirección en Ajustes → Voz y que el servidor esté en marcha.",
     "output_held_no_accessibility": "Falta el permiso de Accesibilidad, así que {{appName}} no puede escribir. El resultado está en la cápsula Copiar. Permite {{appName}} en Ajustes del Sistema → Privacidad y seguridad → Accesibilidad."
   },
@@ -897,6 +899,8 @@
     "corrections": "Correcciones",
     "wrongPhrase": "Frase incorrecta",
     "correctPhrase": "Frase correcta",
+    "supportSpeech": "Reconocimiento de voz: palabras y pronunciaciones con {{models}}, solo palabras con Whisper. Los demás servicios de voz no son compatibles.",
+    "supportText": "Pulido y traducción: palabras, pronunciaciones y correcciones con cualquier modelo de IA.",
     "noEntries": "Aún no hay entradas. Añade nombres propios para mejorar la precisión del reconocimiento.",
     "noCorrections": "Aún no hay correcciones.",
     "removeCorrection": "Quitar corrección",
@@ -1247,6 +1251,12 @@
     "failed": "No se pudo empezar a grabar el atajo: {{error}}"
   },
   "whatsNew": {
+    "windowsStartup": "Windows: Munia ya no se cierra al iniciarse en algunos equipos, y el reconocimiento de voz en tu ordenador funciona en procesadores sin AVX-512.",
+    "muteFollowsOutput": "Silenciar otros sonidos durante la grabación ahora sigue la salida que está sonando, incluidos los auriculares que conectes o elijas, y restaura exactamente lo que cambió.",
+    "quietInBackground": "Windows: Munia usa mucho menos procesador mientras está oculta o minimizada.",
+    "dictionaryToCloudSpeech": "El reconocimiento de voz de Koelony Cloud ahora usa las palabras y pronunciaciones de tu diccionario, igual que un ordenador vinculado con Qwen3-ASR.",
+    "highlightApply": "Aplicar vuelve a funcionar tras dictar sobre texto resaltado. Si el resaltado ha cambiado, tu texto sigue abierto para que lo intentes de nuevo.",
+    "cloudSetupAndAllowance": "Koelony Cloud: la configuración omite los pasos que no necesitas y Munia te avisa con claridad cuando se agotan tus palabras gratuitas de la semana.",
     "koelonyCloud": "Koelony Cloud: inicia sesión con Google para usar reconocimiento de voz en cantonés, pulido y traducción en la nube sin ejecutar modelos locales. Consulta tus palabras semanales restantes y gestiona tu plan desde Cuenta.",
     "koelRelayPairing": "Vinculación con KoelRelay: vincula Munia en Android con tu Mac o equipo Windows a través de tu red local, Tailscale o un relé cifrado para que tu teléfono use los modelos de tu ordenador.",
     "cloudDictionary": "Listas del diccionario y sincronización en la nube: organiza palabras, pronunciaciones y correcciones en listas, y mantén un diccionario en la nube sincronizado en tus dispositivos con sesión iniciada.",
@@ -1343,8 +1353,8 @@
     "off": "Desactivado"
   },
   "tour": {
-    "title": "La voz y la IA están listas. ¿Pruebas ahora los tres atajos?",
-    "body": "Un breve intento de Dictar, Traducir y Pregunta lo que sea.",
+    "title": "La voz y la IA están listas. ¿Pruebas ahora los atajos?",
+    "body": "Un breve intento con cada atajo.",
     "start": "Empezar",
     "later": "Más tarde"
   },

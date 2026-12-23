@@ -76,6 +76,7 @@
     "recent": "字，過去 7 日嘅雲端用量",
     "renews": "Lite 會喺 {{date}} 續期",
     "ends": "Lite 會喺 {{date}} 到期",
+    "loading": "載入緊雲端用量…",
     "manage": "管理方案",
     "openFailed": "開唔到瀏覽器，請再試。"
   },
@@ -341,6 +342,7 @@
     "llm_quota_exceeded": "AI 服務拒絕了請求（額度或速率限制）。請稍後重試或檢查服務端點。",
     "output_wayland_clipboard_copy_only": "已複製到剪貼簿。Wayland 下需要手動貼上。",
     "mic_fallback_default": "所選麥克風「{{details}}」未連線，已改用系統預設麥克風。",
+    "output_not_muted": "此聲音輸出無法靜音，錄音時其他聲音會繼續播放。",
     "stt_unreachable": "無法連線語音服務（{{details}}）。請檢查「設定 → 語音」中的地址，並確認服務正在執行。",
     "output_held_no_accessibility": "缺少輔助使用權限，{{appName}} 無法輸入文字。結果在「拷貝」膠囊裡。請在「系統設定 → 隱私權與安全性 → 輔助使用」中允許 {{appName}}。"
   },
@@ -897,6 +899,8 @@
     "corrections": "糾錯",
     "wrongPhrase": "錯誤寫法",
     "correctPhrase": "正確寫法",
+    "supportSpeech": "語音識別：{{models}} 支援詞語同發音，Whisper 只支援詞語，其他語音服務唔支援。",
+    "supportText": "潤飾同翻譯：所有 AI 模型都支援詞語、發音同糾錯。",
     "noEntries": "暫無條目。新增專有名詞以提高識別準確度。",
     "noCorrections": "暫無糾錯規則。",
     "removeCorrection": "刪除糾錯",
@@ -1247,6 +1251,12 @@
     "failed": "無法開始錄製快捷鍵：{{error}}"
   },
   "whatsNew": {
+    "windowsStartup": "Windows：修正部分電腦一開 Munia 就自動關閉嘅問題，本機語音識別亦可以喺冇 AVX-512 嘅處理器運行。",
+    "muteFollowsOutput": "錄音時靜音其他聲音，而家會跟住正在播放嘅輸出裝置，包括中途插入或轉用嘅耳機，完成後會準確還原改動過嘅設定。",
+    "quietInBackground": "Windows：Munia 隱藏或縮到最細時，處理器用量大幅減少。",
+    "dictionaryToCloudSpeech": "Koelony Cloud 語音識別而家會用到你詞典入面嘅詞語同發音，配對咗而又運行 Qwen3-ASR 嘅電腦都一樣。",
+    "highlightApply": "對住已選取嘅文字口述之後，「套用」可以正常使用。如果選取範圍改變咗，文字會保留，等你可以再試。",
+    "cloudSetupAndAllowance": "Koelony Cloud：設定時會略過唔需要嘅步驟，每週免費字數用完時亦會清楚話你知。",
     "koelonyCloud": "Koelony Cloud：用 Google 帳戶登入，毋須喺本機運行模型就可以用到雲端廣東話語音識別、潤色同翻譯，仲可以喺「帳戶」睇到今個星期嘅雲端字數額度同管理方案。",
     "koelRelayPairing": "KoelRelay 裝置配對：透過區域網絡、Tailscale 或加密中繼，將 Android 上嘅 Munia 同你嘅 Mac 或 Windows 電腦配對，畀手機直接用到電腦上嘅模型。",
     "cloudDictionary": "詞典詞庫同雲端同步：可以將詞語、發音同更正按詞庫分類整理，並喺已登入嘅多部裝置之間同步雲端詞典。",
@@ -1343,8 +1353,8 @@
     "off": "關閉"
   },
   "tour": {
-    "title": "語音和 AI 已就緒。現在試試三個快捷鍵嗎？",
-    "body": "聽寫、翻譯和隨便問各試一次。",
+    "title": "語音和 AI 已就緒。現在試試快捷鍵嗎？",
+    "body": "每個快捷鍵各試一次。",
     "start": "開始",
     "later": "稍後"
   },

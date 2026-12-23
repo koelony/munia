@@ -3730,7 +3730,7 @@ dependencies = [
 
 [[package]]
 name = "munia"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "anyhow",
  "arboard",
@@ -3784,6 +3784,7 @@ dependencies = [
  "uuid",
  "whisper-rs",
  "windows 0.61.3",
+ "windows-core 0.61.2",
  "windows-sys 0.59.0",
  "wiremock",
  "yaocc",

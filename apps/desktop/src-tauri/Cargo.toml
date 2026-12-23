@@ -1,6 +1,6 @@
 [package]
 name = "munia"
-version = "1.4.0"
+version = "1.4.1"
 description = "AI-powered speech-to-text and text polishing desktop app"
 authors = ["Sennett Lau"]
 license = "MIT"
@@ -112,6 +112,8 @@ windows = { version = "0.61", features = [
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Variant",
 ] }
+# Already in the tree; the `implement` macro of `windows` needs it by name (output device events).
+windows-core = "0.61"
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",

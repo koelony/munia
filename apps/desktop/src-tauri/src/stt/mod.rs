@@ -37,7 +37,7 @@ pub struct SttConfig {
     /// Plan `dictionary-to-speech`: the personal dictionary's words, which the recognizer is
     /// told to expect (see [`vocabulary::speech_prompt`]). Empty sends nothing.
     #[serde(default)]
-    pub vocabulary: Vec<String>,
+    pub vocabulary: Vec<vocabulary::Term>,
     /// FireRedAed mVAD pre-ASR filter (music, singing, and non-speech rejection). On by default.
     #[serde(default = "default_mvad_enabled")]
     pub mvad_enabled: bool,
@@ -57,6 +57,16 @@ impl Default for SttConfig {
             vocabulary: Vec::new(),
             mvad_enabled: true,
         }
+    }
+}
+
+impl SttConfig {
+    /// For recognizers that take the dictionary's words but not how they are said.
+    fn words_only(mut self) -> Self {
+        for term in &mut self.vocabulary {
+            term.pronunciation = None;
+        }
+        self
     }
 }
 

@@ -133,6 +133,12 @@ KOEL_GOOGLE_WEB_CLIENT_ID="$PRODUCTION_WEB_CLIENT_ID" ./gradlew :app:bundleRelea
   -PMUNIA_ANDROID_VERSION_NAME=0.1.0 -PMUNIA_ANDROID_VERSION_CODE=2
 ```
 
+When the free Cloud words run out, Munia says that upgrading to Lite gives unlimited words.
+An APK that people download directly can also open the plan page: pass the account site's
+address as `KOEL_APP_URL` (`-P` or environment) to `:app:assembleRelease`. Google Play doesn't
+allow that link, so leave `KOEL_APP_URL` out of every bundle. Gradle refuses to build a bundle
+with it.
+
 The last build is for Munia's first closed test on Google Play, which runs against staging
 until the production services are ready. See
 [First Play launch](../../docs/releasing.md#first-play-launch). It uses Munia's package, upload
@@ -196,7 +202,8 @@ remains available in Settings.
 
 The client checks capabilities at selection and sends WAV chunks and JSON tasks to
 `POST /inference/v1/host` on the configured account origin. It only includes the recording’s
-dictionary snapshot in text tasks after an explicit capability reply. The client keeps speech
+dictionary snapshot after an explicit capability reply: words and pronunciations with the audio,
+and corrections as well with text tasks. The client keeps speech
 receipts in memory for this recording so that Polish and Translate can continue the same
 dictation. If the receipt is missing or expired, Munia keeps the raw text. Requests are never
 replayed. Backoff applies to later work. Hosted diagnostics contain only states, outcomes and
@@ -287,11 +294,12 @@ Editing works offline. Munia atomically replaces a versioned JSON file in
 Android’s private `noBackupFilesDir`, outside cloud backup and device transfer. An unknown
 format or unreadable file is left alone.
 
-A recording takes one snapshot. Only hosts that advertise dictionary support receive it,
-only for Polish and Translate. Munia uses local entries first, then cloud entries.
-Personal comes before editable presets in each dictionary. The combined
-request is limited to 200 words, 100 corrections and
-8 KiB of UTF-8 JSON. Pronunciations stay out of these requests. Audio requests are unchanged.
+A recording takes one snapshot. Only hosts that advertise dictionary support receive it. Munia uses local entries first, then cloud entries.
+Personal comes before editable presets in each dictionary. Polish and Translate
+requests are limited to 200 words, 100 corrections and 8 KiB of UTF-8 JSON. Pronunciations of
+those words use the space that is left, for hosts that advertise `pronunciations`. Speech requests
+carry up to 40 words with their pronunciations, for Koelony Cloud and for paired hosts that
+advertise `speech_dictionary`, which they do while they run Qwen3-ASR.
 
 ### Optional cloud dictionary
 

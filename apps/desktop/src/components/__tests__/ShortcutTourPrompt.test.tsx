@@ -11,7 +11,7 @@ vi.mock('react-i18next', async () => {
   return { useTranslation: () => ({ t: translate }) }
 })
 
-const QUESTION = 'Speech and AI are ready. Try the three shortcuts now?'
+const QUESTION = 'Speech and AI are ready. Try the shortcuts now?'
 
 function setReady(speech: boolean, ai: boolean) {
   const config = useAppStore.getState().config

@@ -205,10 +205,19 @@ fn set_hotkey_registration_error(hotkey_error: &HotkeyRegistrationError, message
     *hotkey_error.0.lock().unwrap_or_else(|e| e.into_inner()) = message;
 }
 
+/// The pages ask for the config as soon as they load, which can be while `setup` is still
+/// preparing it. A page asks only once, so wait for it: an error would leave the pill on the
+/// default settings.
 #[tauri::command]
-pub async fn get_config(
-    state: tauri::State<'_, storage::ConfigManager>,
+pub async fn get_config<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
 ) -> Result<storage::AppConfig, String> {
+    let state = loop {
+        if let Some(state) = app.try_state::<storage::ConfigManager<R>>() {
+            break state;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    };
     state.load().await.map_err(|e| e.to_string())
 }
 
@@ -492,6 +501,21 @@ pub async fn set_shortcut_tour_state(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn get_config_waits_until_setup_has_prepared_it() {
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+        let app = mock_builder()
+            .plugin(tauri_plugin_store::Builder::default().build())
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let early = tokio::spawn(get_config(app.handle().clone()));
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        assert!(!early.is_finished());
+
+        app.manage(storage::ConfigManager::new(app.handle().clone()));
+        assert!(early.await.unwrap().is_ok());
+    }
 
     #[test]
     fn config_patch_includes_show_in_dock_change() {

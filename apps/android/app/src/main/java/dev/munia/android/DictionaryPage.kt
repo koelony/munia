@@ -177,7 +177,15 @@ internal class DictionaryPage(
                 search.contentDescription = "Search corrections"
             }
             else -> {
-                header.brandPageHeading("Dictionary", "Choose spellings and corrections for Polish and Translate.")
+                header.brandPageHeading("Dictionary", "Names, terms and fixes Munia should get right.")
+                val speech = if (BuildConfig.CLOUD_INTEGRATION) "Koelony Cloud, or a computer that runs Qwen3-ASR"
+                    else "a computer that runs Qwen3-ASR"
+                header.addView(label("Speech recognition: words and pronunciations with $speech. " +
+                    "Other speech models aren’t supported.", 13f, brand.soft))
+                header.gap(4)
+                header.addView(label("Polish and Translate: words, pronunciations and corrections with every AI model.",
+                    13f, brand.soft))
+                header.gap(12)
                 search.hint = "Search dictionary"
                 search.contentDescription = "Search words, corrections and presets"
             }

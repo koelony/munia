@@ -402,3 +402,12 @@ it('leaves a local word in place and offers another copy attempt after a failure
   expect(screen.getByText('device word')).toBeVisible()
   expect(calls('remove_dictionary_entry')).toHaveLength(0)
 })
+
+it.each([true, false])('says what uses the dictionary (Cloud %s)', async (integration) => {
+  setup({ integration, signedIn: false })
+  const note = await screen.findByText(/Speech recognition: words and pronunciations with/)
+  expect(note).toHaveTextContent(
+    integration ? 'with Koelony Cloud / Qwen3-ASR,' : 'with Qwen3-ASR,',
+  )
+  expect(screen.getByText(/with every AI model/)).toBeVisible()
+})

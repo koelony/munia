@@ -157,6 +157,16 @@ val defaultRelayOrigin = when (koelEnvironment) {
     else -> "https://relay-dev.koelony.com"
 }
 
+// Google Play doesn't allow a link to a payment page outside Play. Only builds for direct download
+// set KOEL_APP_URL. Without it the app says that an upgrade exists and links nowhere.
+val planUrl = koelSetting("KOEL_APP_URL").orNull?.takeIf { cloudIntegration && it.isNotBlank() }
+    ?.let { koelOrigin("KOEL_APP_URL", it) + "/account" }.orEmpty()
+gradle.taskGraph.whenReady {
+    require(planUrl.isEmpty() || allTasks.none { it.name in setOf("bundleRelease", "bundleDebug") }) {
+        "A Google Play bundle can't link to the plan page. Build it without KOEL_APP_URL."
+    }
+}
+
 androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(bundleDictionaries, BundleDictionaries::destination)
@@ -263,6 +273,7 @@ android {
         buildConfigField("boolean", "CLOUD_INTEGRATION", "false")
         buildConfigField("boolean", "FLOATING_BUBBLE", "false")
         buildConfigField("boolean", "DIAGNOSTICS_LOG", "false")
+        buildConfigField("String", "PLAN_URL", "\"$planUrl\"")
         // Munia Staging installs next to Munia, so testers can tell the two apart.
         manifestPlaceholders["appLabel"] = if (appIdentity == "staging") "Munia Staging" else "Munia"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
