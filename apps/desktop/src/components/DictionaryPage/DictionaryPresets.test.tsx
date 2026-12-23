@@ -17,8 +17,9 @@ it('manages Personal and user presets without showing ready-made presets', async
   vi.mocked(invoke).mockImplementation(async (cmd, args) => {
     if (cmd === 'dictionary_presets') return [...sets]
     if (cmd === 'edit_dictionary_preset') {
-      const edit = (args as { edit: { kind: string; id?: string; name?: string; enabled?: boolean } })
-        .edit
+      const edit = (
+        args as { edit: { kind: string; id?: string; name?: string; enabled?: boolean } }
+      ).edit
       if (edit.kind === 'create') {
         sets.push({ id: 'project', name: edit.name!, ready: false, enabled: true })
         return 'project'
