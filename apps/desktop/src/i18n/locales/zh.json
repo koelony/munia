@@ -1251,6 +1251,12 @@
     "failed": "无法开始录制快捷键：{{error}}"
   },
   "whatsNew": {
+    "windowsStartup": "Windows：修复部分电脑启动 Munia 后立即关闭的问题，本机语音识别也可在不支持 AVX-512 的处理器上运行。",
+    "muteFollowsOutput": "录音时静音其他声音，现在会跟随正在播放的输出设备，包括中途插入或切换的耳机，结束后准确还原更改过的设置。",
+    "quietInBackground": "Windows：Munia 隐藏或最小化时，处理器占用大幅降低。",
+    "dictionaryToCloudSpeech": "Koelony Cloud 语音识别现在会使用你词典中的词语和发音，已配对且运行 Qwen3-ASR 的电脑也一样。",
+    "highlightApply": "对已选中的文字口述后，“应用”可以正常使用。如果选中内容已改变，文字会保留，方便你重试。",
+    "cloudSetupAndAllowance": "Koelony Cloud：设置时会跳过不需要的步骤，每周免费字数用完时也会清楚提示。",
     "koelonyCloud": "Koelony Cloud：使用 Google 账号登录，无需运行本地模型即可使用云端粤语语音识别、润色和翻译。可在“账户”中查看每周云端字数额度并管理方案。",
     "koelRelayPairing": "KoelRelay 设备配对：通过局域网、Tailscale 或加密中继将 Android 上的 Munia 与你的 Mac 或 Windows 电脑配对，让手机直接使用电脑上的模型。",
     "cloudDictionary": "词典词库与云端同步：可将词语、发音和纠正规则按词库分类整理，并在已登录的多台设备间同步云端词典。",

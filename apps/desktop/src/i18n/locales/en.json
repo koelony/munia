@@ -1251,6 +1251,12 @@
     "failed": "Could not start recording the shortcut: {{error}}"
   },
   "whatsNew": {
+    "windowsStartup": "Windows: Munia no longer closes at launch on some PCs, and speech recognition on your computer runs on processors without AVX-512.",
+    "muteFollowsOutput": "Muting other audio while recording now follows the output that is playing, including headphones you plug in or switch to, and puts back exactly what it changed.",
+    "quietInBackground": "Windows: Munia uses much less processor time while it is hidden or minimized.",
+    "dictionaryToCloudSpeech": "Koelony Cloud speech recognition now uses the words and pronunciations in your dictionary, and so does a paired computer running Qwen3-ASR.",
+    "highlightApply": "Apply works again after you dictate over highlighted text. If the highlight has changed, your text stays open so you can try again.",
+    "cloudSetupAndAllowance": "Koelony Cloud: setup skips the steps you don't need, and Munia tells you clearly when your free weekly words are used up.",
     "koelonyCloud": "Koelony Cloud: sign in with Google to use hosted Cantonese speech recognition, polishing, and translation without running local models. View your weekly word allowance and manage your plan from Account.",
     "koelRelayPairing": "KoelRelay companion pairing: pair Munia on Android with your Mac or Windows computer over your local network, Tailscale, or an encrypted relay so your phone can use your computer’s models.",
     "cloudDictionary": "Dictionary presets and cloud sync: organize words, pronunciations, and corrections into presets, and keep a cloud dictionary synced across your signed-in devices.",
