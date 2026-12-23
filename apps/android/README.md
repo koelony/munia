@@ -117,7 +117,7 @@ Set `MUNIA_ANDROID_VERSION_NAME` to the release line's `X.Y.Z` and `MUNIA_ANDROI
 to a positive integer up to 2100000000. Use Gradle properties (`-P`) or environment variables
 with the same names. Properties take precedence. These settings affect release APKs and bundles
 only. Debug builds and local builds without overrides keep the source defaults (currently
-`0.1.0` and `1`). Allocate a [new code per upload](../../docs/releasing.md#android-apk-and-play-bundle-releases)
+`0.1.1` and `1`). Allocate a [new code per upload](../../docs/releasing.md#android-apk-and-play-bundle-releases)
 for each package. The commands below use example versions.
 
 ```sh
