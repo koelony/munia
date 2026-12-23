@@ -50,8 +50,13 @@ internal object RelayNative {
     @JvmStatic external fun pairClose(handle: Long)
 }
 
-/** Thrown by the bridge as `kind: detail`; [kind] is one of the values in [RelayFailure]. */
-internal class RelayException(message: String, val quotaResetAt: java.time.Instant? = null) : IOException(message) {
+/**
+ * Thrown by the bridge as `kind: detail`; [kind] is one of the values in [RelayFailure]. JNI looks up the
+ * constructor that takes only a message. Without it, a failed call throws NoSuchMethodError instead.
+ */
+internal class RelayException @JvmOverloads constructor(
+    message: String, val quotaResetAt: java.time.Instant? = null,
+) : IOException(message) {
     val kind: String get() = message.orEmpty().substringBefore(':')
 }
 
