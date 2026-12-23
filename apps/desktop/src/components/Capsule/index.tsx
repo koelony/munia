@@ -536,7 +536,6 @@ export function Capsule() {
                   expanded={review.expanded}
                   onToggleExpanded={toggleReview}
                   onMeasure={measureReview}
-                  onError={(message) => useAppStore.getState().setPipelineError(message)}
                 />
               ) : (
                 <CapsuleCopy

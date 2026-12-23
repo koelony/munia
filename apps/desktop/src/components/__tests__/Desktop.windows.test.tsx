@@ -201,7 +201,6 @@ it('keeps the practice selection focused through a target change and applies onl
       expanded={false}
       onToggleExpanded={vi.fn()}
       onMeasure={vi.fn()}
-      onError={vi.fn()}
     />,
   )
   expect(screen.getByText(translated)).toBeVisible()

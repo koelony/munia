@@ -12,16 +12,15 @@ export function SelectionTranslation({
   expanded,
   onToggleExpanded,
   onMeasure,
-  onError,
 }: {
   offer: CopyOffer
   expanded: boolean
   onToggleExpanded: () => void
   onMeasure: (height: number) => void
-  onError: (message: string) => void
 }) {
   const { t } = useTranslation()
   const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
   const [canExpand, setCanExpand] = useState(false)
   const textRef = useRef<HTMLParagraphElement>(null)
   useLayoutEffect(() => {
@@ -42,13 +41,21 @@ export function SelectionTranslation({
   async function resolve(apply: boolean) {
     if (busy || (apply && offer.selectionApplied)) return
     setBusy(true)
+    setProblem(null)
     try {
       await invoke('resolve_translation_preview', {
         id: offer.selectionSession,
         apply,
       })
-    } catch {
-      onError(t('translate.selectionChanged'))
+    } catch (error) {
+      // The review stays open with its text, so Apply can be pressed again.
+      setProblem(
+        t(
+          error === 'translation_selection_changed'
+            ? 'translate.selectionChanged'
+            : 'capsule.errors.output_failed',
+        ),
+      )
     } finally {
       setBusy(false)
     }
@@ -99,9 +106,15 @@ export function SelectionTranslation({
         </p>
       </div>
       <footer className="pill-translation-footer">
-        <span className="ask-glass-hint">
-          <KeyCap name="Escape" className="" /> {t('askPanel.escToClose')}
-        </span>
+        {problem ? (
+          <span className="pill-translation-problem" role="alert">
+            {problem}
+          </span>
+        ) : (
+          <span className="ask-glass-hint">
+            <KeyCap name="Escape" className="" /> {t('askPanel.escToClose')}
+          </span>
+        )}
         {(canExpand || expanded) && (
           <button
             className="ask-glass-close"

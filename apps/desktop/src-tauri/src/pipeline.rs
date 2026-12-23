@@ -1253,9 +1253,6 @@ pub struct PipelineHandle {
     preloaded_app_ctx: Arc<Mutex<Option<RecordingContext>>>,
     preloaded_dictionary: Arc<Mutex<Option<storage::dictionaries::Snapshot>>>,
     preloaded_selected_text: Arc<Mutex<Option<String>>>,
-    #[cfg(target_os = "macos")]
-    selection_anchor: Arc<Mutex<Option<output::focus::SelectionAnchor>>>,
-
     // Accessibility could not read this highlight before recording. Read it on release.
     defer_selection_copy: Arc<AtomicBool>,
     preloaded_voice_mode: Arc<Mutex<Option<crate::voice_intent::VoiceMode>>>,
@@ -1607,8 +1604,6 @@ impl PipelineHandle {
             preloaded_app_ctx: Arc::new(Mutex::new(None)),
             preloaded_dictionary: Arc::new(Mutex::new(None)),
             preloaded_selected_text: Arc::new(Mutex::new(None)),
-            #[cfg(target_os = "macos")]
-            selection_anchor: Default::default(),
             defer_selection_copy: Default::default(),
             preloaded_voice_mode: Arc::new(Mutex::new(None)),
             text_before_cursor: Arc::new(Mutex::new(None)),
@@ -1901,11 +1896,6 @@ impl PipelineHandle {
         let highlight = {
             #[cfg(target_os = "macos")]
             {
-                *self
-                    .selection_anchor
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner()) =
-                    tokio::task::block_in_place(output::focus::SelectionAnchor::capture);
                 match tokio::task::block_in_place(output::focus::focused_selected_text) {
                     output::focus::SelectedText::Text(text) => Some(text),
                     output::focus::SelectedText::Nothing => None,
@@ -2478,14 +2468,6 @@ impl PipelineHandle {
                             .context_detector
                             .target_still_matches_now(&ctx.target_guard)
                 });
-            #[cfg(target_os = "macos")]
-            let app_matches = app_matches
-                && self
-                    .selection_anchor
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .as_ref()
-                    .is_none_or(|a| a.still_matches());
             if !app_matches {
                 self.abort();
                 anyhow::bail!("The selection target changed during recording");
@@ -3414,8 +3396,9 @@ impl PipelineHandle {
                     selected_text_for_execution
                         .as_deref()
                         .is_some_and(|original| {
-                            tokio::task::block_in_place(crate::selection::capture_selected_text)
-                                .is_some_and(|current| current.trim() == original.trim())
+                            tokio::task::block_in_place(|| {
+                                crate::selection::still_selected(original)
+                            })
                         })
                 } else {
                     selected_text_has_content(selected_text_for_execution.as_deref())
@@ -3635,14 +3618,6 @@ impl PipelineHandle {
 
     /// Reserve the ID and target range when Ask starts, before the user can move the selection.
     pub(crate) fn begin_ask_selection_review(&self, tutorial: bool) -> AskSelectionReview {
-        #[cfg(target_os = "macos")]
-        {
-            *self
-                .selection_anchor
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) =
-                tokio::task::block_in_place(output::focus::SelectionAnchor::capture);
-        }
         AskSelectionReview {
             id: self.active_stt_session_id.fetch_add(1, Ordering::SeqCst) + 1,
             tutorial,
@@ -4147,6 +4122,13 @@ impl PipelineHandle {
                 SelectionReviewStatus::Applied
             };
             self.stage_applied_review(preview);
+        } else if apply && !preview.tutorial && crate::capsule_state::has_review(&self.app_handle) {
+            // Keep the result on screen, so the user can highlight the text again and retry.
+            // Escape or a new run during the attempt already closed the review.
+            self.selection_preview
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get_or_insert(preview);
         } else {
             let _ = crate::capsule_state::publish_review(&self.app_handle, None);
             if preview.tutorial && preview.status != SelectionReviewStatus::Applied {
@@ -4236,35 +4218,30 @@ impl PipelineHandle {
                 return Err("translation_preview_expired".into());
             }
             // A click can transfer focus to our capsule. Restore only from an app-owned
-            // overlay or missing foreground, then recheck the original control and range.
+            // overlay or missing foreground.
             tokio::task::block_in_place(
                 output::windows_focus::ensure_recording_target_foreground_before_paste,
             );
             if !output::windows_focus::recording_window_matches() {
-                tracing::info!(
-                    "Translation Apply declined: recording window or focused control changed"
-                );
+                tracing::info!("Translation Apply declined: recording window changed");
                 return Err("translation_selection_changed".into());
             }
         }
         #[cfg(target_os = "macos")]
-        if !self
-            .selection_anchor
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .is_some_and(|a| a.still_matches())
-        {
-            return Err("translation_selection_changed".into());
-        }
+        tokio::task::block_in_place(|| {
+            self.context_detector
+                .restore_target_application(&preview.guard)
+        });
         if !valid() {
             tracing::info!("Translation Apply declined: session or foreground application changed");
             return Err("translation_selection_changed".into());
         }
-        if tokio::task::block_in_place(crate::selection::capture_selected_text).as_deref()
-            != Some(preview.source.as_str())
+        // Compare what is highlighted, not the field: web apps rebuild their fields while the
+        // user speaks, and Chromium reports a different one once its accessibility is on.
+        if !tokio::task::block_in_place(|| crate::selection::still_selected(&preview.source))
             || !valid()
         {
+            tracing::info!("Translation Apply declined: the highlighted text is not the same");
             return Err("translation_selection_changed".into());
         }
         let result = self
