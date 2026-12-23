@@ -492,6 +492,20 @@ mod tests {
         keywords.iter().any(|keyword| normalized.contains(keyword))
     }
 
+    /// The pill's page can call its commands while `setup` is still running, so building the app
+    /// alone must be enough for the state they read with the panicking `state()`.
+    #[test]
+    fn pill_page_state_exists_before_setup() {
+        let app = manage_overlay_page_state(tauri::test::mock_builder())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        assert!(app.try_state::<capsule_state::CapsuleState>().is_some());
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        assert!(app
+            .try_state::<overlay_window::CapsuleErrorVisibility>()
+            .is_some());
+    }
+
     #[test]
     fn dock_reopen_restores_main_window_when_no_windows_are_visible() {
         assert!(should_restore_main_window_on_reopen(false));
@@ -1664,6 +1678,16 @@ fn bundle_log_file_path(
     default_path()
 }
 
+/// Registers the state the pill's page uses as soon as it loads. Tauri creates the windows in
+/// `tauri.conf.json` before it runs `setup`, so a page can call a command while `setup` is still
+/// working. `state()` panics for state that is not registered yet, and a panic inside a
+/// WebView2 callback ends the app.
+fn manage_overlay_page_state<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    let builder = builder.manage(overlay_window::CapsuleErrorVisibility::default());
+    builder.manage(capsule_state::CapsuleState::default())
+}
+
 pub fn run() {
     #[cfg(target_os = "linux")]
     let xinitthreads_status = linux_x11::init_xlib_threads();
@@ -1693,7 +1717,7 @@ pub fn run() {
     }
 
     capsule_diagnostics::start();
-    let builder = tauri::Builder::default();
+    let builder = manage_overlay_page_state(tauri::Builder::default());
     #[cfg(not(any(feature = "dev-build", feature = "cloud-staging")))]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(target_os = "macos")]
@@ -1728,7 +1752,6 @@ pub fn run() {
             }
             restore_main_window(app);
         }))
-        .manage(capsule_state::CapsuleState::default())
         .setup(|app| {
             #[cfg(feature = "cloud-integration")]
             if !relay_host::matches_bundle_id(&app.config().identifier) {
@@ -1886,8 +1909,6 @@ pub fn run() {
             app.manage(hands_free::runtime::HandsFreeState::default());
             app.manage(commands::hands_free::HandsFreeSetupState::default());
             app.manage(ask_panel::AskPanelState::default());
-            #[cfg(any(target_os = "windows", target_os = "macos"))]
-            app.manage(overlay_window::CapsuleErrorVisibility::default());
             #[cfg(not(target_os = "windows"))]
             app.manage(copy_pill_hit_test::CopyPillHitTest::default());
             app.manage(commands::audio::MicMonitorState::default());

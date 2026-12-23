@@ -5,6 +5,9 @@ $ErrorActionPreference = 'Stop'
 $desktop = Split-Path -Parent $PSScriptRoot
 $repo = Split-Path -Parent (Split-Path -Parent $desktop)
 $target = 'x86_64-pc-windows-msvc'
+# whisper-rs-sys passes GGML_* variables to CMake. Without this, whisper.cpp is built for the
+# CPU of the build machine and crashes on PCs that lack its instructions (AVX-512).
+$env:GGML_NATIVE = 'OFF'
 $version = (Get-Content -Raw (Join-Path $desktop 'package.json') | ConvertFrom-Json).version
 function Resolve-GitBash {
     $candidates = [System.Collections.Generic.List[string]]::new()
@@ -71,6 +74,7 @@ try {
     } finally {
         Pop-Location
     }
+    & (Join-Path $PSScriptRoot 'check-whisper-cpu-windows.ps1') -TargetDir $targetDir -Target $target
 
     Copy-Item -LiteralPath (Join-Path $targetDir "$target\release\munia.exe") -Destination $stage
     Copy-Item -LiteralPath (Join-Path $repo 'LICENSE'), (Join-Path $repo 'THIRD_PARTY_NOTICES.md') -Destination $stage
