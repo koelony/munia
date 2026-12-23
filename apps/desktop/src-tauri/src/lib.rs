@@ -1791,8 +1791,11 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
             let db_path = data_dir.join("munia.db");
-            // Unmute the output if a previous run crashed while it held the mute.
-            audio::output_mute::init(&data_dir);
+            // Restores the sound if a previous run crashed while it held the mute.
+            let mute_app = app_handle.clone();
+            audio::output_mute::init(&data_dir, move || {
+                audio::output_not_muted_warning(&mute_app)
+            });
 
             // Initialize stores
             let config_manager = storage::ConfigManager::new(app_handle.clone());
@@ -2372,6 +2375,8 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|_app, _event| {
             if let tauri::RunEvent::Exit = _event {
+                // First, so nothing below can leave the user without sound.
+                audio::output_mute::quit();
                 #[cfg(feature = "cloud-integration")]
                 relay_host::stop(_app);
                 // No more shortcut retries while the app quits.

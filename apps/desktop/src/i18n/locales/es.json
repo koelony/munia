@@ -342,6 +342,7 @@
     "llm_quota_exceeded": "El servicio de IA rechazó la solicitud (cuota o límite de uso). Inténtalo más tarde o revisa el servicio.",
     "output_wayland_clipboard_copy_only": "Copiado al portapapeles. Pégalo a mano en Wayland.",
     "mic_fallback_default": "El micrófono que elegiste, \"{{details}}\", no está conectado, así que se usó el predeterminado del sistema.",
+    "output_not_muted": "Esta salida de sonido no se puede silenciar, así que los otros sonidos seguirán oyéndose mientras grabas.",
     "stt_unreachable": "No se pudo conectar con el servidor de voz ({{details}}). Revisa la dirección en Ajustes → Voz y que el servidor esté en marcha.",
     "output_held_no_accessibility": "Falta el permiso de Accesibilidad, así que {{appName}} no puede escribir. El resultado está en la cápsula Copiar. Permite {{appName}} en Ajustes del Sistema → Privacidad y seguridad → Accesibilidad."
   },

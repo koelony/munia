@@ -342,6 +342,7 @@
     "llm_quota_exceeded": "Der KI-Endpunkt hat die Anfrage abgelehnt (Kontingent oder Ratenlimit). Versuche es später erneut oder prüfe den Endpunkt.",
     "output_wayland_clipboard_copy_only": "In die Zwischenablage kopiert. Unter Wayland bitte manuell einfügen.",
     "mic_fallback_default": "Dein ausgewähltes Mikrofon „{{details}}“ ist nicht verbunden, daher wurde der Systemstandard verwendet.",
+    "output_not_muted": "Diese Tonausgabe lässt sich nicht stummschalten, daher läuft anderer Ton während der Aufnahme weiter.",
     "stt_unreachable": "Der Sprachserver ist nicht erreichbar ({{details}}). Prüfe die Adresse unter Einstellungen → Sprache und ob der Server läuft.",
     "output_held_no_accessibility": "Die Bedienungshilfen-Berechtigung fehlt, daher kann {{appName}} nicht tippen. Das Ergebnis liegt in der Kopieren-Pille. Erlaube {{appName}} unter Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen."
   },
