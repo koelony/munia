@@ -498,7 +498,7 @@ fn run_capture(
         target_channels
     );
 
-    // The stream is running: mute other audio if asked. The guard unmutes when this
+    // The stream is running: mute other audio if asked. The guard restores the sound when this
     // function returns, whatever ended the recording.
     let output_mute = config
         .mute_output_while_recording
@@ -506,7 +506,6 @@ fn run_capture(
 
     // Block until stop signal (sender dropped)
     let _ = stop_rx.recv();
-    drop(output_mute);
 
     // Flush the last partial chunk, then close the channel so the speech task sends the audio.
     {
@@ -524,6 +523,9 @@ fn run_capture(
     }
     tracing::debug!("Audio chunk channel closed");
 
+    // Restoring can take a moment, so the audio is handed over first. The stream closes last: a
+    // Bluetooth headset may change mode when its microphone closes.
+    drop(output_mute);
     drop(stream);
     *state.lock().unwrap_or_else(|e| e.into_inner()) = CaptureState::Idle;
     tracing::info!("Audio capture stopped");
