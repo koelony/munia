@@ -1,4 +1,5 @@
 import {
+  isRelaySpeech,
   sameAiConnection,
   sameSpeechConnection,
   useAppStore,
@@ -6,6 +7,7 @@ import {
   type AppConfig,
   type SpeechPreset,
 } from '../stores/appStore'
+import { cloudIntegrationEnabled } from './cloudIntegration'
 import { activeAiPreset, activeSpeechPreset } from './connectionStatus'
 
 /**
@@ -21,8 +23,12 @@ export function isSpeechReady(config: AppConfig): boolean {
   return Boolean(activeSpeechPreset(config).verified_at)
 }
 
+/** Koelony Cloud or a paired device also runs AI, so then no AI preset is needed here. */
 export function isAiReady(config: AppConfig): boolean {
-  return Boolean(activeAiPreset(config).verified_at)
+  return (
+    (cloudIntegrationEnabled() && isRelaySpeech(activeSpeechPreset(config))) ||
+    Boolean(activeAiPreset(config).verified_at)
+  )
 }
 
 /** True when a base URL still holds a template placeholder such as `<computer-ip>`. */
