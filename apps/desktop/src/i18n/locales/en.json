@@ -341,6 +341,7 @@
     "llm_quota_exceeded": "AI endpoint rejected the request (quota or rate limit). Try again later or check the endpoint.",
     "output_wayland_clipboard_copy_only": "Copied to clipboard. Paste manually on Wayland.",
     "mic_fallback_default": "Your selected microphone \"{{details}}\" is not connected, so the system default was used.",
+    "output_not_muted": "This sound output can't be muted, so other audio keeps playing while you record.",
     "stt_unreachable": "Could not reach the speech server ({{details}}). Check the address in Settings → Speech and that the server is running.",
     "output_held_no_accessibility": "Accessibility permission is missing, so {{appName}} cannot type. The result is in the Copy pill. Allow {{appName}} in System Settings → Privacy & Security → Accessibility."
   },
