@@ -32,6 +32,7 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: 0
       CARGO_INCREMENTAL: 0
       CARGO_TARGET_DIR: C:\b
+      GGML_NATIVE: 'OFF' # whisper.cpp for any AVX2 CPU instead of the runner's own
       LIBCLANG_PATH: C:\Program Files\LLVM\bin
     defaults:
       run:

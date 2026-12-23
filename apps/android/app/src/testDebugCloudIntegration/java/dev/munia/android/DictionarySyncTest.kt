@@ -187,11 +187,11 @@ class DictionarySyncTest {
         val before = store.snapshot()
         edit(item, first)
         val capture = store.snapshot()
-        assertEquals("""["Device","Bamboo"]""", JSONObject(capture()!!).getJSONArray("words").toString())
-        assertEquals(DictionaryBook().put(local).prompt(), before())
+        assertEquals("""["Device","Bamboo"]""", JSONObject(capture().text!!).getJSONArray("words").toString())
+        assertEquals(DictionaryPrompt(DictionaryBook().put(local)), before())
         sync.stop()
         assertEquals(before(), capture())
-        assertEquals(DictionaryBook().put(local).prompt(), store.snapshot().invoke())
+        assertEquals(DictionaryPrompt(DictionaryBook().put(local)), store.snapshot().invoke())
         sync.refresh()
         clock.idleFor(Duration.ofSeconds(3))
         assertTrue(sent.isEmpty())
@@ -202,7 +202,7 @@ class DictionarySyncTest {
         settle { sync.phase == SyncPhase.IDLE }
         val second = checkNotNull(store.activeOwner())
         assertNotEquals(first, second)
-        assertEquals(DictionaryBook().put(local).prompt(), store.snapshot().invoke())
+        assertEquals(DictionaryPrompt(DictionaryBook().put(local)), store.snapshot().invoke())
         assertTrue(store.state!!.cloud(second).book.items.isEmpty())
         val secondWord = DictionaryEntry(EntryType.WORD, "Grove")
         edit(secondWord, second)
@@ -210,7 +210,7 @@ class DictionarySyncTest {
         store.edit({ error("Must not run") }, first) { rejected = it != null }
         assertTrue(rejected)
         prefs.edit().clear().commit()
-        assertEquals(DictionaryBook().put(local).prompt(), store.snapshot().invoke())
+        assertEquals(DictionaryPrompt(DictionaryBook().put(local)), store.snapshot().invoke())
         prefs.edit().putString("username", "first").putString("token", "new").commit()
         clock.idle()
         assertFalse(sync.enabled)
@@ -226,7 +226,7 @@ class DictionarySyncTest {
         settle { sync.phase == SyncPhase.DELETED }
         assertFalse(store.state!!.clouds.containsKey(first))
         assertEquals(saved.cloud(second), store.state!!.cloud(second))
-        assertEquals(saved.book.prompt(), store.snapshot().invoke())
+        assertEquals(DictionaryPrompt(saved.book), store.snapshot().invoke())
     }
 
     @Test fun firstOfflineCloudEditsSurviveReenableAndAReadOnlyInitialPull() {
@@ -260,7 +260,8 @@ class DictionarySyncTest {
         assertEquals(listOf(item.id), sent)
         assertEquals(listOf(remote, item), store.state!!.cloud(owner).book.items)
         assertEquals(listOf(local), store.state!!.book.items)
-        assertEquals("""["Local","Robin","Bamboo"]""", JSONObject(store.snapshot().invoke()!!).getJSONArray("words").toString())
+        assertEquals("""["Local","Robin","Bamboo"]""", JSONObject(store.snapshot().invoke().text!!).getJSONArray("words").toString())
+        assertEquals("""{"words":[{"word":"Local"},{"word":"Robin"},{"word":"Bamboo"}]}""", store.snapshot().invoke().speech)
     }
 
     @Test fun disablingDuringARefreshDropsTheReplyAndRetainsConcurrentEdits() {
@@ -335,7 +336,7 @@ class DictionarySyncTest {
         sync.refresh()
         settle { calls.size == 5 && sync.phase == SyncPhase.IDLE }
         assertTrue(store.state!!.cloud(owner).book.items.isEmpty())
-        assertNull(store.snapshot().invoke())
+        assertEquals(DictionaryPrompt(), store.snapshot().invoke())
     }
 
     @Test fun remoteResetQuarantinesPendingChangesUntilTheOwnerExplicitlyRestoresThem() {
@@ -375,7 +376,7 @@ class DictionarySyncTest {
         sync.enable()
         settle { sync.phase == SyncPhase.IDLE }
         assertTrue(sync.canRestore)
-        assertNull(store.snapshot().invoke())
+        assertEquals(DictionaryPrompt(), store.snapshot().invoke())
         assertEquals(5, calls.size)
         sync.restore()
         settle { sync.phase == SyncPhase.IDLE && !sync.canRestore }

@@ -24,6 +24,8 @@ now** continues local setup. Signed-in users can choose an online host that repo
 for speech, or choose **Continue model setup**. Pairing and a successful connection check are
 required before Munia selects the host and skips speech model setup. AI setup still follows.
 The Speech step also offers **Your devices through Relay** when an eligible host is available.
+Choosing Koelony Cloud goes straight to the shortcut pages, without the speech, AI and web search
+steps or the Ask pages.
 
 The desktop Relay card opens Account when sign-in or registration needs attention. Signed-in
 devices on the same account can select a ready host without a manual approval prompt. Direct

@@ -76,6 +76,7 @@
     "recent": "字，過去 7 日嘅雲端用量",
     "renews": "Lite 會喺 {{date}} 續期",
     "ends": "Lite 會喺 {{date}} 到期",
+    "loading": "載入緊雲端用量…",
     "manage": "管理方案",
     "openFailed": "開唔到瀏覽器，請再試。"
   },
@@ -897,6 +898,8 @@
     "corrections": "糾錯",
     "wrongPhrase": "錯誤寫法",
     "correctPhrase": "正確寫法",
+    "supportSpeech": "語音識別：{{models}} 支援詞語同發音，Whisper 只支援詞語，其他語音服務唔支援。",
+    "supportText": "潤飾同翻譯：所有 AI 模型都支援詞語、發音同糾錯。",
     "noEntries": "暫無條目。新增專有名詞以提高識別準確度。",
     "noCorrections": "暫無糾錯規則。",
     "removeCorrection": "刪除糾錯",
@@ -1343,8 +1346,8 @@
     "off": "關閉"
   },
   "tour": {
-    "title": "語音和 AI 已就緒。現在試試三個快捷鍵嗎？",
-    "body": "聽寫、翻譯和隨便問各試一次。",
+    "title": "語音和 AI 已就緒。現在試試快捷鍵嗎？",
+    "body": "每個快捷鍵各試一次。",
     "start": "開始",
     "later": "稍後"
   },

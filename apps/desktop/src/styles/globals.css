@@ -1842,6 +1842,18 @@ body,
     user-select: text;
   }
 
+  .pill-translation-problem {
+    display: -webkit-box;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: rgba(255, 255, 255, 0.85);
+    font-size: 11px;
+    line-height: 12px;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
   /* The Copy button; its border is the countdown ring. */
   .pill-copy-button {
     position: relative;

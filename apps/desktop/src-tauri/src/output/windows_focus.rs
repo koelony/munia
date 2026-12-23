@@ -19,60 +19,6 @@ static LAST_NON_OVERLAY_FOREGROUND: Mutex<Option<ForegroundWindowInfo>> = Mutex:
 #[cfg(target_os = "windows")]
 static ACTIVE_RECORDING_TARGET: Mutex<Option<ForegroundWindowInfo>> = Mutex::new(None);
 
-#[cfg(target_os = "windows")]
-static RECORDING_FOCUS: Mutex<Option<FocusedControl>> = Mutex::new(None);
-
-#[cfg(target_os = "windows")]
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct FocusedControl {
-    hwnd: isize,
-    edit_range: Option<usize>,
-}
-
-#[cfg(target_os = "windows")]
-fn focused_control(thread: u32) -> Option<FocusedControl> {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetGUIThreadInfo, GUITHREADINFO};
-    let mut info: GUITHREADINFO = unsafe { std::mem::zeroed() };
-    info.cbSize = std::mem::size_of_val(&info) as u32;
-    if unsafe { GetGUIThreadInfo(thread, &mut info) } == 0 || info.hwndFocus.is_null() {
-        return None;
-    }
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        RealGetWindowClassW, SendMessageTimeoutW, SMTO_ABORTIFHUNG,
-    };
-    let mut class = [0u16; 64];
-    let count =
-        unsafe { RealGetWindowClassW(info.hwndFocus, class.as_mut_ptr(), class.len() as u32) };
-    let class = String::from_utf16_lossy(&class[..count as usize]).to_ascii_lowercase();
-    // EM_GETSEL's packed return is valid for selections within 64K; larger edits still
-    // use the window, control and exact text checks.
-    // Windows Forms prefixes superclass names (e.g. WindowsForms10.EDIT.app.*).
-    let edit_class = class
-        .split('.')
-        .any(|part| part == "edit" || part.starts_with("richedit"));
-    let edit_range = if edit_class {
-        let mut range = 0;
-        let ok = unsafe {
-            SendMessageTimeoutW(
-                info.hwndFocus,
-                0x00b0,
-                0,
-                0,
-                SMTO_ABORTIFHUNG,
-                100,
-                &mut range,
-            )
-        };
-        (ok != 0 && range as u32 != u32::MAX).then_some(range)
-    } else {
-        None
-    };
-    Some(FocusedControl {
-        hwnd: info.hwndFocus as isize,
-        edit_range,
-    })
-}
-
 /// Pure decision helper for unit testing: returns `true` when we have a valid recorded
 /// target window and the foreground is missing or belongs to one of our overlays.
 #[cfg(any(target_os = "windows", test))]
@@ -135,8 +81,6 @@ pub fn capture_recording_start_foreground() -> Option<ForegroundWindowInfo> {
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = Some(info.clone());
     }
-    *RECORDING_FOCUS.lock().unwrap_or_else(|e| e.into_inner()) =
-        fg.as_ref().and_then(|fg| focused_control(fg.thread_id));
     *ACTIVE_RECORDING_TARGET
         .lock()
         .unwrap_or_else(|e| e.into_inner()) = fg.clone();
@@ -157,13 +101,7 @@ pub fn recording_window_matches() -> bool {
     let target = ACTIVE_RECORDING_TARGET
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    target.as_ref().is_some_and(|target| {
-        unsafe { win::current_foreground_info() }.as_ref() == Some(target)
-            && RECORDING_FOCUS
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .is_none_or(|focus| focused_control(target.thread_id) == Some(focus))
-    })
+    target.is_some() && unsafe { win::current_foreground_info() } == *target
 }
 
 /// Logs the current foreground window right before output/paste, and restores focus back

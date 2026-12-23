@@ -5,7 +5,7 @@
     "chooseAgain": "Elige dónde se ejecuta Munia.",
     "searchOff": "Pregunta lo que quieras y la búsqueda web no están disponibles mientras esté seleccionado Koelony Cloud.",
     "retryAfter": "Espera {{count}} s antes de volver a intentarlo.",
-    "quotaReset": "Has agotado tus palabras semanales en la nube. Se restablecen el {{day}} (hora de Hong Kong).",
+    "quotaReset": "Palabras semanales en la nube agotadas. Vuelven el {{day}} (hora de Hong Kong).",
     "errors": {
       "quota_exhausted": "Has agotado tus palabras semanales en la nube.",
       "invalid_request": "Koelony Cloud no pudo leer la solicitud.",
@@ -76,6 +76,7 @@
     "recent": "palabras en la nube en los últimos 7 días",
     "renews": "Lite se renueva el {{date}}",
     "ends": "Lite termina el {{date}}",
+    "loading": "Cargando tu uso de la nube…",
     "manage": "Gestionar plan",
     "openFailed": "No se pudo abrir el navegador. Inténtalo de nuevo."
   },
@@ -897,6 +898,8 @@
     "corrections": "Correcciones",
     "wrongPhrase": "Frase incorrecta",
     "correctPhrase": "Frase correcta",
+    "supportSpeech": "Reconocimiento de voz: palabras y pronunciaciones con {{models}}, solo palabras con Whisper. Los demás servicios de voz no son compatibles.",
+    "supportText": "Pulido y traducción: palabras, pronunciaciones y correcciones con cualquier modelo de IA.",
     "noEntries": "Aún no hay entradas. Añade nombres propios para mejorar la precisión del reconocimiento.",
     "noCorrections": "Aún no hay correcciones.",
     "removeCorrection": "Quitar corrección",
@@ -1343,8 +1346,8 @@
     "off": "Desactivado"
   },
   "tour": {
-    "title": "La voz y la IA están listas. ¿Pruebas ahora los tres atajos?",
-    "body": "Un breve intento de Dictar, Traducir y Pregunta lo que sea.",
+    "title": "La voz y la IA están listas. ¿Pruebas ahora los atajos?",
+    "body": "Un breve intento con cada atajo.",
     "start": "Empezar",
     "later": "Más tarde"
   },

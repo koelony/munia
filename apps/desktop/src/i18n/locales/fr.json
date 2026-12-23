@@ -5,7 +5,7 @@
     "chooseAgain": "Choisissez où exécuter Munia.",
     "searchOff": "La fonction de questions et la recherche web sont indisponibles lorsque Koelony Cloud est sélectionné.",
     "retryAfter": "Attendez {{count}} s avant de réessayer.",
-    "quotaReset": "Votre quota hebdomadaire de mots dans le cloud est épuisé. Réinitialisation le {{day}} (heure de Hong Kong).",
+    "quotaReset": "Mots cloud de la semaine épuisés. Retour le {{day}} (heure de Hong Kong).",
     "errors": {
       "quota_exhausted": "Votre quota hebdomadaire de mots dans le cloud est épuisé.",
       "invalid_request": "Koelony Cloud n’a pas pu lire cette requête.",
@@ -76,6 +76,7 @@
     "recent": "mots cloud ces 7 derniers jours",
     "renews": "Lite se renouvelle le {{date}}",
     "ends": "Lite se termine le {{date}}",
+    "loading": "Chargement de votre utilisation du cloud…",
     "manage": "Gérer mon offre",
     "openFailed": "Impossible d’ouvrir le navigateur. Réessayez."
   },
@@ -897,6 +898,8 @@
     "corrections": "Corrections",
     "wrongPhrase": "Expression erronée",
     "correctPhrase": "Expression correcte",
+    "supportSpeech": "Reconnaissance vocale : mots et prononciations avec {{models}}, mots seulement avec Whisper. Les autres services vocaux ne sont pas pris en charge.",
+    "supportText": "Reformulation et traduction : mots, prononciations et corrections avec tous les modèles d’IA.",
     "noEntries": "Aucune entrée pour l’instant. Ajoutez des noms propres pour améliorer la reconnaissance.",
     "noCorrections": "Aucune correction pour l’instant.",
     "removeCorrection": "Retirer la correction",
@@ -1343,8 +1346,8 @@
     "off": "Désactivé"
   },
   "tour": {
-    "title": "La parole et l’IA sont prêtes. Essayer les trois raccourcis maintenant ?",
-    "body": "Un court essai de Dicter, Traduire et Demander n’importe quoi.",
+    "title": "La parole et l’IA sont prêtes. Essayer les raccourcis maintenant ?",
+    "body": "Un court essai de chaque raccourci.",
     "start": "Commencer",
     "later": "Plus tard"
   },

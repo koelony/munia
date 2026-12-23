@@ -76,6 +76,7 @@
     "recent": "字，过去 7 天云端用量",
     "renews": "Lite 将于 {{date}}续期",
     "ends": "Lite 将于 {{date}}结束",
+    "loading": "正在加载云端用量…",
     "manage": "管理方案",
     "openFailed": "无法打开浏览器，请重试。"
   },
@@ -897,6 +898,8 @@
     "corrections": "纠错",
     "wrongPhrase": "错误写法",
     "correctPhrase": "正确写法",
+    "supportSpeech": "语音识别：{{models}} 支持词语和发音，Whisper 仅支持词语，其他语音服务不支持。",
+    "supportText": "润色和翻译：所有 AI 模型都支持词语、发音和纠错。",
     "noEntries": "暂无条目。添加专有名词以提高识别准确度。",
     "noCorrections": "暂无纠错规则。",
     "removeCorrection": "删除纠错",
@@ -1343,8 +1346,8 @@
     "off": "关闭"
   },
   "tour": {
-    "title": "语音和 AI 已就绪。现在试试三个快捷键吗？",
-    "body": "听写、翻译和随便问各试一次。",
+    "title": "语音和 AI 已就绪。现在试试快捷键吗？",
+    "body": "每个快捷键各试一次。",
     "start": "开始",
     "later": "稍后"
   },

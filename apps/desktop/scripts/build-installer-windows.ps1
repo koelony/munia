@@ -4,6 +4,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $target = 'x86_64-pc-windows-msvc'
+$env:GGML_NATIVE = 'OFF' # portable CPU code, as in build-portable-windows.ps1
 $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
 $out = Join-Path $env:CARGO_TARGET_DIR 'portable'
 $stage = 'src-tauri/installer-stage'
@@ -27,6 +28,7 @@ try {
         & npm.cmd run tauri -- build --target $target --bundles nsis --config "$stage/config.json"
     }
     if ($LASTEXITCODE -ne 0) { throw 'NSIS build failed.' }
+    & (Join-Path $PSScriptRoot 'check-whisper-cpu-windows.ps1') -TargetDir $env:CARGO_TARGET_DIR -Target $target
     $setup = Join-Path $env:CARGO_TARGET_DIR "$target/release/bundle/nsis/Munia_${version}_x64-setup.exe"
     Copy-Item -LiteralPath $setup, "$setup.sig" -Destination $out
 } finally {

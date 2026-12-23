@@ -92,13 +92,15 @@ jobs:
       - name: Verify release APK contents and build the Play bundle
         working-directory: apps/android
         env:
+          KOEL_APP_URL: ${{ vars.KOEL_APP_URL }}
           MUNIA_ANDROID_VERSION_NAME: ${{ steps.version.outputs.version }}
           MUNIA_ANDROID_VERSION_CODE: ${{ github.event_name == 'push' && vars.MUNIA_ANDROID_VERSION_CODE || inputs.version_code }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && -z "$MUNIA_ANDROID_VERSION_CODE" ]]; then
             unset MUNIA_ANDROID_VERSION_CODE
           fi
-          bash ./gradlew --no-daemon :app:verifyReleaseDiagnosticsPackaging :app:bundleRelease
+          bash ./gradlew --no-daemon :app:verifyReleaseDiagnosticsPackaging -Pdistribution=ghos
+          bash ./gradlew --no-daemon :app:bundleRelease -Pdistribution=google-play
       - name: Sign and verify the APK and Play bundle
         env:
           VERSION: ${{ steps.version.outputs.version }}

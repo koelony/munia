@@ -5,7 +5,7 @@
     "chooseAgain": "Wähle, wo Munia läuft.",
     "searchOff": "Bei ausgewähltem Koelony Cloud sind die Fragefunktion und die Websuche nicht verfügbar.",
     "retryAfter": "Warte {{count}} s und versuche es erneut.",
-    "quotaReset": "Dein wöchentliches Cloud-Wortkontingent ist aufgebraucht. Zurücksetzung am {{day}} (Hongkonger Zeit).",
+    "quotaReset": "Cloud-Wörter der Woche verbraucht. Neu ab {{day}} (Hongkonger Zeit).",
     "errors": {
       "quota_exhausted": "Dein wöchentliches Cloud-Wortkontingent ist aufgebraucht.",
       "invalid_request": "Koelony Cloud konnte diese Anfrage nicht lesen.",
@@ -76,6 +76,7 @@
     "recent": "Cloud-Wörter in 7 Tagen",
     "renews": "Lite verlängert sich am {{date}}",
     "ends": "Lite endet am {{date}}",
+    "loading": "Cloud-Nutzung wird geladen …",
     "manage": "Tarif verwalten",
     "openFailed": "Der Browser konnte nicht geöffnet werden. Versuche es erneut."
   },
@@ -897,6 +898,8 @@
     "corrections": "Korrekturen",
     "wrongPhrase": "Falscher Ausdruck",
     "correctPhrase": "Richtiger Ausdruck",
+    "supportSpeech": "Spracherkennung: Wörter und Aussprachen mit {{models}}, nur Wörter mit Whisper. Andere Sprachdienste werden nicht unterstützt.",
+    "supportText": "Überarbeitung und Übersetzung: Wörter, Aussprachen und Korrekturen mit jedem KI-Modell.",
     "noEntries": "Noch keine Einträge. Füge Eigennamen hinzu, um die Erkennung zu verbessern.",
     "noCorrections": "Noch keine Korrekturen.",
     "removeCorrection": "Korrektur entfernen",
@@ -1343,8 +1346,8 @@
     "off": "Aus"
   },
   "tour": {
-    "title": "Sprache und KI sind bereit. Jetzt die drei Kurzbefehle ausprobieren?",
-    "body": "Je ein kurzer Versuch mit Diktieren, Übersetzen und Frag alles.",
+    "title": "Sprache und KI sind bereit. Jetzt die Kurzbefehle ausprobieren?",
+    "body": "Ein kurzer Versuch pro Kurzbefehl.",
     "start": "Start",
     "later": "Später"
   },
