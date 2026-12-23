@@ -7,8 +7,8 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/** False in Google Play builds, which may not link to a payment page. */
-internal val canOpenPlan = BuildConfig.PLAN_URL.isNotEmpty()
+/** Google Play builds say that an upgrade exists and link nowhere. */
+internal val canOpenPlan = BuildConfig.PLAN_URL.isNotEmpty() && Distribution.current == Distribution.GHOS
 
 internal fun openPlan(context: Context) {
     runCatching {

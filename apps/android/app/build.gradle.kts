@@ -157,15 +157,24 @@ val defaultRelayOrigin = when (koelEnvironment) {
     else -> "https://relay-dev.koelony.com"
 }
 
-// Google Play doesn't allow a link to a payment page outside Play. Only builds for direct download
-// set KOEL_APP_URL. Without it the app says that an upgrade exists and links nowhere.
-val planUrl = koelSetting("KOEL_APP_URL").orNull?.takeIf { cloudIntegration && it.isNotBlank() }
-    ?.let { koelOrigin("KOEL_APP_URL", it) + "/account" }.orEmpty()
+// Where people get the build: `ghos` is the open-source APK from GitHub (the default) and
+// `google-play` is the bundle for Google Play. The app reads it through Distribution.kt.
+val distribution = providers.gradleProperty("distribution").getOrElse("ghos").also {
+    require(it in setOf("ghos", "google-play")) { "distribution must be ghos or google-play." }
+}
 gradle.taskGraph.whenReady {
-    require(planUrl.isEmpty() || allTasks.none { it.name in setOf("bundleRelease", "bundleDebug") }) {
-        "A Google Play bundle can't link to the plan page. Build it without KOEL_APP_URL."
+    require(distribution == "google-play" || allTasks.none { it.name in setOf("bundleRelease", "bundleDebug") }) {
+        "App bundles are for Google Play. Add -Pdistribution=google-play."
     }
 }
+// Google Play doesn't allow a link to a payment page outside Play, so its builds don't contain one.
+val planUrl = if (cloudIntegration && distribution == "ghos") {
+    koelOrigin("KOEL_APP_URL", when (koelEnvironment) {
+        "staging" -> "https://app-staging.koelony.com"
+        "production" -> "https://app.koelony.com"
+        else -> "https://app-dev.koelony.com"
+    }) + "/account"
+} else ""
 
 androidComponents {
     onVariants { variant ->
@@ -273,6 +282,7 @@ android {
         buildConfigField("boolean", "CLOUD_INTEGRATION", "false")
         buildConfigField("boolean", "FLOATING_BUBBLE", "false")
         buildConfigField("boolean", "DIAGNOSTICS_LOG", "false")
+        buildConfigField("String", "DISTRIBUTION", "\"$distribution\"")
         buildConfigField("String", "PLAN_URL", "\"$planUrl\"")
         // Munia Staging installs next to Munia, so testers can tell the two apart.
         manifestPlaceholders["appLabel"] = if (appIdentity == "staging") "Munia Staging" else "Munia"
