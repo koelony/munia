@@ -1,5 +1,6 @@
 //! The name and state of Munia's start-at-login entry.
 
+#[cfg(any(target_os = "windows", test))]
 use std::path::Path;
 
 use crate::data_location;
