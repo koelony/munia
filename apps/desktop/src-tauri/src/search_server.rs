@@ -86,6 +86,19 @@ impl SearchPaths {
     pub fn log(&self) -> PathBuf {
         self.root.join("searxng.log")
     }
+    fn portable_root(&self) -> Option<PathBuf> {
+        crate::data_location::is_portable().then(|| self.root.clone())
+    }
+    /// uv and SearXNG write to the system's temporary folder. A portable copy gives them its own.
+    fn keep_temporary_files<'a>(&self, command: &'a mut Command) -> &'a mut Command {
+        if crate::data_location::is_portable() {
+            let folder = self.root.join("tmp");
+            if std::fs::create_dir_all(&folder).is_ok() {
+                command.env("TEMP", &folder).env("TMP", &folder);
+            }
+        }
+        command
+    }
     /// The running server's process id, so a Munia that crashed can stop it next time.
     pub fn pid(&self) -> PathBuf {
         self.root.join("searxng.pid")
@@ -107,6 +120,10 @@ pub struct Installed {
     pub installed_at: u64,
     /// The random `secret_key` in settings.yml, kept across updates.
     pub secret_key: String,
+    /// The search folder of a portable copy. Python environments hold full paths, so this
+    /// setup stops working when the folder moves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub portable_root: Option<PathBuf>,
 }
 
 /// What Settings shows about the installed version (no secret key).
@@ -356,10 +373,11 @@ fn now_secs() -> u64 {
 pub fn read_installed(paths: &SearchPaths) -> Option<Installed> {
     let text = std::fs::read_to_string(paths.installed_file()).ok()?;
     let installed: Installed = serde_json::from_str(&text).ok()?;
-    paths
-        .venv_python(&installed.commit)
-        .exists()
-        .then_some(installed)
+    let moved = installed
+        .portable_root
+        .as_ref()
+        .is_some_and(|root| *root != paths.root);
+    (!moved && paths.venv_python(&installed.commit).exists()).then_some(installed)
 }
 
 fn write_installed(paths: &SearchPaths, installed: &Installed) -> Result<(), String> {
@@ -520,7 +538,8 @@ pub(crate) fn unpack_searxng_tar_gz(archive_bytes: &[u8], dest: &Path) -> Result
 
 fn uv_command(paths: &SearchPaths) -> Command {
     let mut command = Command::new(paths.uv());
-    command
+    paths
+        .keep_temporary_files(&mut command)
         .env("UV_PYTHON_INSTALL_DIR", paths.python_dir())
         .env("UV_CACHE_DIR", paths.cache_dir())
         .env("UV_NO_CONFIG", "1")
@@ -764,6 +783,7 @@ impl SearchServer {
             .map_err(|e| format!("open searxng.log: {e}"))?;
         let mut command = Command::new(paths.venv_python(&installed.commit));
         crate::platform::configure_background_command(&mut command);
+        paths.keep_temporary_files(&mut command);
         #[cfg(target_os = "windows")]
         command
             .env("PYTHONUTF8", "1")
@@ -858,6 +878,7 @@ impl SearchServer {
             commit_date,
             installed_at: now_secs(),
             secret_key,
+            portable_root: paths.portable_root(),
         };
         install_searxng(client, &paths, &installed, progress).await?;
         progress(step(SetupStep::Starting));
@@ -913,6 +934,7 @@ impl SearchServer {
             commit_date,
             installed_at: now_secs(),
             secret_key: old.secret_key.clone(),
+            portable_root: paths.portable_root(),
         };
         install_searxng(client, &paths, &new, progress).await?;
         progress(step(SetupStep::Starting));
@@ -1254,7 +1276,7 @@ fn emitter(app: &tauri::AppHandle) -> impl Fn(SetupProgress) + Send + Sync {
 
 /// Called at startup: the search folder, and a start in the background when Built-in is chosen.
 pub fn init(app: &tauri::AppHandle, config: &crate::storage::AppConfig) {
-    if let Ok(data_dir) = app.path().app_data_dir() {
+    if let Ok(data_dir) = crate::data_location::app_data_dir(app) {
         server().set_root(data_dir.join("search"));
     }
     if config.web_search.provider == crate::web_search::SearchProviderKind::Builtin
@@ -1541,13 +1563,28 @@ mod tests {
             commit_date: "2026-09-28T10:00:00Z".into(),
             installed_at: 1,
             secret_key: "s".into(),
+            portable_root: None,
         };
         write_installed(&paths, &installed).unwrap();
         assert_eq!(read_installed(&paths), None, "no Python yet: not set up");
         let python = paths.venv_python(&installed.commit);
         std::fs::create_dir_all(python.parent().unwrap()).unwrap();
         std::fs::write(&python, "").unwrap();
-        assert_eq!(read_installed(&paths), Some(installed));
+        assert_eq!(read_installed(&paths), Some(installed.clone()));
+
+        // A portable copy's Python environment stops working when its folder moves.
+        let here = Installed {
+            portable_root: Some(root.clone()),
+            ..installed
+        };
+        write_installed(&paths, &here).unwrap();
+        assert_eq!(read_installed(&paths), Some(here.clone()));
+        let moved = Installed {
+            portable_root: Some(root.join("before")),
+            ..here
+        };
+        write_installed(&paths, &moved).unwrap();
+        assert_eq!(read_installed(&paths), None, "moved: set up again");
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -89,8 +89,7 @@ impl HandsFreeState {
 /// The wake model's path when it is downloaded.
 pub fn installed_model_path(app: &tauri::AppHandle) -> Option<PathBuf> {
     let dir = crate::stt::builtin::engine().models_dir().or_else(|| {
-        app.path()
-            .app_data_dir()
+        crate::data_location::app_data_dir(app)
             .ok()
             .map(|d| crate::stt::models::models_dir_in(&d))
     })?;

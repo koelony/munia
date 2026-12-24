@@ -55,9 +55,7 @@ pub fn self_updatable() -> bool {
     }
     #[cfg(target_os = "windows")]
     {
-        std::env::current_exe()
-            .ok()
-            .is_some_and(|exe| exe.with_file_name("munia-nsis-install.txt").is_file())
+        crate::data_location::is_installed()
     }
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     {
@@ -123,7 +121,7 @@ pub enum UpdateStatus {
     Failed {
         message: String,
     },
-    /// The development build, which never updates itself.
+    /// A development build or a portable copy, which never updates itself.
     Disabled,
 }
 

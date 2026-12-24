@@ -31,8 +31,7 @@ fn http_client() -> &'static reqwest::Client {
 }
 
 pub(crate) fn library_store(app: &tauri::AppHandle) -> Result<LibraryStore, String> {
-    app.path()
-        .app_data_dir()
+    crate::data_location::app_data_dir(app)
         .map(|dir| LibraryStore::in_app_data(&dir))
         .map_err(|error| error.to_string())
 }
