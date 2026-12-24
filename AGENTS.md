@@ -214,5 +214,8 @@ MIT. Keep the required copyright and permission notices in `LICENSE` and
   endless CSS animation or `requestAnimationFrame` loop left there uses CPU all day. The main page
   gets `data-window-hidden` (`window_shown.rs`); the pill stops its loops when it hides. Don't use
   WebView2's `IsVisible` for this: Tauri reverted it because windows flashed blank on return.
+- The portable Windows ZIP keeps all data in `userdata` next to `munia.exe`. Get folders and store
+  paths from `data_location.rs`: Tauri's `app_data_dir()` and `store("name.json")` always use
+  AppData. A window created in Rust needs `with_portable_profile`, or WebView2 does too.
 - Windows auto-creates "block" firewall rules for a new listening exe the first time it runs.
   They override allow rules, so check for them.

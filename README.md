@@ -44,7 +44,7 @@ text you have highlighted.
 
 **Windows 10 or 11 (x64)**
 
-From the [release downloads](https://github.com/koelony/munia/releases), choose the x64 setup EXE to install Munia, or extract the portable ZIP and run `munia.exe` from the extracted folder. Installed copies support automatic updates. To update a portable copy, extract the new ZIP.
+From the [release downloads](https://github.com/koelony/munia/releases), choose the x64 setup EXE to install Munia, or extract the portable ZIP and run `munia.exe` from the extracted folder. Installed copies support automatic updates. A portable copy keeps its settings, models and logs in the `userdata` folder next to `munia.exe`. To update it, quit Munia and extract the new ZIP to the same place, replacing the files. See [Portable Munia on Windows](docs/guides/portable-windows.md) for what can't move with the folder.
 
 The Windows build is unsigned. If SmartScreen warns when you open the official download, select **More info → Run anyway**. Open Munia and follow the microphone and model setup prompts.
 
@@ -177,6 +177,7 @@ See [media generation](docs/media/README.md) for recording and Copy capsule stil
 | [AI polish](docs/guides/ai-polish/README.md) | Connections, services and turning off thinking |
 | [Choosing models](docs/guides/models/README.md) | Speech and polish models by hardware |
 | [Languages](docs/guides/languages/README.md) | Guides per language, translation languages, presets and recognition |
+| [Portable Munia on Windows](docs/guides/portable-windows.md) | Where the portable copy keeps its files, updating and moving it |
 | [Sharing presets](docs/guides/sharing-presets.md) | Export and import your speech and AI presets |
 | [Benchmarks](docs/guides/benchmarks/README.md) | Polish and speech speed on real setups, and how to measure yours |
 | [Code performance](docs/benchmarks/README.md) | Application baseline, runtime evaluations, recorded decisions and performance PR workflow |

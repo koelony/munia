@@ -24,6 +24,27 @@ Visual C++ runtime, and the Vulkan loader supplied by a compatible graphics driv
 CPU in Settings changes where inference runs.
 On a fresh Windows profile, launch at login is opt-in.
 
+### Where the app keeps its files
+
+The ZIP and the installer hold the same `munia.exe`. The files next to it decide where it keeps
+its data (`src-tauri/src/data_location.rs`):
+
+| Next to `munia.exe` | Data |
+| --- | --- |
+| `munia-nsis-install.txt`, from the installer | `%APPDATA%` and `%LOCALAPPDATA%`, even when a ZIP was unpacked over it |
+| `munia-portable.txt`, from the ZIP, or a `userdata` folder | `userdata` |
+| Neither (a development build) | `%APPDATA%` and `%LOCALAPPDATA%` |
+
+Test a ZIP on a device or Windows account where Munia has no data:
+
+```powershell
+./scripts/check-portable-windows.ps1 -Archive <path to the ZIP>
+```
+
+It checks the contents, a first start, copying earlier data, an update and a read-only folder.
+The Windows workflow runs it on every ZIP it builds.
+[Portable Munia on Windows](guides/portable-windows.md) describes this for users.
+
 Use a short absolute `CARGO_TARGET_DIR` if MSBuild hits the Windows path length limit. With Ninja
 available in the x64 developer shell, setting `CMAKE_GENERATOR=Ninja` avoids the nested MSBuild
 project paths. Set `LIBCLANG_PATH` to the folder containing `libclang.dll` if bindgen cannot find

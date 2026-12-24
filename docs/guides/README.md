@@ -31,6 +31,7 @@ text.
 | [Choosing models](models/README.md) | Which speech and polish models to use, by hardware. |
 | [Languages](languages/README.md) | Language guides (which models for your language, such as Cantonese), your languages, translation languages, per-language instructions, recognition, language presets. |
 | [Web search for Ask](web-search.md) | Let Ask anything answer live questions (news, scores, schedules) with your own SearXNG server. |
+| [Portable Munia on Windows](portable-windows.md) | Where the portable copy keeps its files, how to update or move it, and what stays on the device. |
 | [Sharing presets](sharing-presets.md) | Export and import your speech and AI presets. |
 | [Benchmarks](benchmarks/README.md) | How fast AI polish and speech recognition are on real setups, with the data and script to measure yours. |
 
