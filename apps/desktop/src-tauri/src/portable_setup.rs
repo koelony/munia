@@ -18,10 +18,50 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use crate::data_location::{self, EarlierData, ImportError};
 use crate::login_item::{self, Startup};
+use crate::portable_text::{interface_language, portable_text, saved_language, PortableText};
 use crate::APP_NAME;
 
+/// The words to use: the language saved in `data`, or else the one Windows is shown in.
+fn text_for(data: &std::path::Path) -> PortableText {
+    match saved_language(data) {
+        Some(language) => portable_text(&language),
+        None => portable_text(interface_language(&windows_language().unwrap_or_default())),
+    }
+}
+
+/// The first of the display languages chosen in Windows, such as `zh-HK`.
+fn windows_language() -> Option<String> {
+    use windows_sys::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
+
+    let (mut count, mut length) = (0, 0);
+    // SAFETY: without a buffer, the call only reports the length it needs.
+    let sized = unsafe {
+        GetUserPreferredUILanguages(
+            MUI_LANGUAGE_NAME,
+            &mut count,
+            std::ptr::null_mut(),
+            &mut length,
+        )
+    };
+    if sized == 0 {
+        return None;
+    }
+    let mut names = vec![0u16; length as usize];
+    // SAFETY: `names` holds `length` characters.
+    let filled = unsafe {
+        GetUserPreferredUILanguages(
+            MUI_LANGUAGE_NAME,
+            &mut count,
+            names.as_mut_ptr(),
+            &mut length,
+        )
+    };
+    let first = names.split(|unit| *unit == 0).next()?;
+    (filled != 0 && !first.is_empty()).then(|| String::from_utf16_lossy(first))
+}
+
 fn message_box(text: &str, style: u32) -> i32 {
-    let text = HSTRING::from(text);
+    let text = HSTRING::from(text.replace("{app}", APP_NAME));
     let title = HSTRING::from(APP_NAME);
     // SAFETY: both strings end with a NUL and outlive the call; no owner window is needed.
     unsafe {
@@ -43,10 +83,8 @@ pub fn require_writable_user_data() {
     if let Err(error) = data_location::ensure_writable(root) {
         message_box(
             &format!(
-                "{APP_NAME} can't save files in its folder.\n\n\
-                 This portable copy keeps everything in the \"userdata\" folder next to \
-                 munia.exe. Move the whole folder to a place where you can save files, such as \
-                 Documents, then start it again.\n\n{error}"
+                "{}\n\n{error}",
+                text_for(&data_location::data_folder(root)).not_writable
             ),
             MB_OK | MB_ICONERROR,
         );
@@ -62,9 +100,10 @@ pub fn first_run_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .setup(|app, _| {
             if let Some(root) = data_location::portable_root() {
                 if data_location::needs_first_run(root) {
-                    if let Err(error) = first_run(app, root) {
+                    let text = text_for(&app.path().app_data_dir()?);
+                    if let Err(error) = first_run(app, root, &text) {
                         message_box(
-                            &format!("{APP_NAME} couldn't set up its folder.\n\n{error}"),
+                            &format!("{}\n\n{error}", text.setup_failed),
                             MB_OK | MB_ICONERROR,
                         );
                         app.cleanup_before_exit();
@@ -77,7 +116,11 @@ pub fn first_run_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .build()
 }
 
-fn first_run(app: &tauri::AppHandle, root: &std::path::Path) -> tauri::Result<()> {
+fn first_run(
+    app: &tauri::AppHandle,
+    root: &std::path::Path,
+    text: &PortableText,
+) -> tauri::Result<()> {
     let earlier = EarlierData {
         data: app.path().app_data_dir()?,
         webview: app.path().app_local_data_dir()?,
@@ -85,12 +128,7 @@ fn first_run(app: &tauri::AppHandle, root: &std::path::Path) -> tauri::Result<()
     let mut copy = earlier.exists();
     while copy {
         let size = earlier.size().map(size_label).unwrap_or_default();
-        let question = format!(
-            "Copy your existing {APP_NAME} settings and models into this folder?{size}\n\n\
-             This portable copy now keeps everything in the \"userdata\" folder next to \
-             munia.exe. The originals stay where they are.\n\n\
-             Yes: copy them\nNo: start with new settings\nCancel: close {APP_NAME}"
-        );
+        let question = format!("{}{size}\n\n{}", text.copy_question, text.copy_details);
         match message_box(&question, MB_YESNOCANCEL | MB_ICONQUESTION) {
             IDYES => {}
             IDNO => {
@@ -102,7 +140,7 @@ fn first_run(app: &tauri::AppHandle, root: &std::path::Path) -> tauri::Result<()
                 std::process::exit(0);
             }
         }
-        let progress = Progress::start();
+        let progress = Progress::start(text.copying);
         let result = data_location::import(
             root,
             &earlier,
@@ -116,19 +154,15 @@ fn first_run(app: &tauri::AppHandle, root: &std::path::Path) -> tauri::Result<()
                 return Ok(());
             }
             Err(ImportError::Cancelled) => continue,
-            Err(ImportError::NoSpace { needed, available }) => format!(
-                "There isn't enough free space: {} needed, {} free.",
-                gigabytes(needed),
-                gigabytes(available)
-            ),
+            Err(ImportError::NoSpace { needed, available }) => text
+                .no_space
+                .replace("{needed}", &gigabytes(needed))
+                .replace("{free}", &gigabytes(available)),
             Err(ImportError::Io(error)) => error.to_string(),
         };
         tracing::warn!("Portable data: copying failed: {problem}");
         message_box(
-            &format!(
-                "{APP_NAME} couldn't copy your settings and models. The originals haven't \
-                 changed.\n\n{problem}"
-            ),
+            &format!("{}\n\n{problem}", text.copy_failed),
             MB_OK | MB_ICONERROR,
         );
     }
@@ -150,7 +184,7 @@ fn gigabytes(bytes: u64) -> String {
 struct Progress(Option<IProgressDialog>);
 
 impl Progress {
-    fn start() -> Self {
+    fn start(line: &str) -> Self {
         // SAFETY: called on the main thread, where Tauri uses the same apartment type; asking
         // for it again only adds a reference.
         let dialog = unsafe {
@@ -165,12 +199,7 @@ impl Progress {
             // SAFETY: the strings outlive the calls, which copy them.
             unsafe {
                 dialog.SetTitle(&HSTRING::from(APP_NAME))?;
-                dialog.SetLine(
-                    1,
-                    &HSTRING::from("Copying settings and models"),
-                    false,
-                    None,
-                )?;
+                dialog.SetLine(1, &HSTRING::from(line), false, None)?;
                 dialog.StartProgressDialog(
                     None,
                     None::<&windows::core::IUnknown>,

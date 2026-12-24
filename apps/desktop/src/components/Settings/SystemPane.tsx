@@ -118,6 +118,7 @@ function UpdateCheckRow() {
   if (status.state === 'ready') line = t('updates.readyTitle', { version: status.version })
   if (status.state === 'failed') line = t('updates.failed', { message: status.message })
   if (status.state === 'disabled') line = t('updates.disabled')
+  if (status.state === 'portable') line = t('updates.portable')
 
   return (
     <Row
@@ -146,7 +147,7 @@ function UpdateCheckRow() {
           type="button"
           className="btn-secondary"
           onClick={() => run(checkForUpdate)}
-          disabled={busy || status.state === 'disabled'}
+          disabled={busy || status.state === 'disabled' || status.state === 'portable'}
         >
           {t('updates.check')}
         </button>

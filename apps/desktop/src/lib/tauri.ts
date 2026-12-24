@@ -1238,6 +1238,7 @@ export type UpdateStatus =
   | { state: 'ready'; version: string; notes: string }
   | { state: 'failed'; message: string }
   | { state: 'disabled' }
+  | { state: 'portable' }
 
 export async function updateStatus(): Promise<UpdateStatus> {
   return invoke('update_status')

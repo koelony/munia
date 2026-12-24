@@ -41,6 +41,8 @@ pub mod pipeline;
 pub mod platform;
 #[cfg(target_os = "windows")]
 mod portable_setup;
+#[cfg(any(target_os = "windows", test))]
+mod portable_text;
 pub mod readiness;
 pub mod recording_deadline;
 #[cfg(feature = "cloud-integration")]

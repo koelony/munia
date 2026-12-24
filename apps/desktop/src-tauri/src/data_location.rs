@@ -73,7 +73,7 @@ pub fn is_portable() -> bool {
 /// Settings, dictionary, models, language presets and run timings.
 pub fn app_data_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<PathBuf> {
     match portable_root() {
-        Some(root) => Ok(root.join(DATA)),
+        Some(root) => Ok(data_folder(root)),
         None => app.path().app_data_dir(),
     }
 }
@@ -115,6 +115,11 @@ pub fn ensure_writable(root: &Path) -> io::Result<()> {
 /// Until `data` exists, a portable copy has not chosen between earlier data and a fresh start.
 pub fn needs_first_run(root: &Path) -> bool {
     !root.join(DATA).exists()
+}
+
+/// The data folder of the portable copy in `root`.
+pub fn data_folder(root: &Path) -> PathBuf {
+    root.join(DATA)
 }
 
 /// Starts with new settings.

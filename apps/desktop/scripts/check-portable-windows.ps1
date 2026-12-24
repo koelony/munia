@@ -19,6 +19,8 @@ Add-Type -Namespace Native -Name User32 -MemberDefinition @'
 public static extern IntPtr FindWindowW(string className, string title);
 [DllImport("user32.dll")]
 public static extern bool PostMessageW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+public static extern uint GetDlgItemTextW(IntPtr dialog, int item, System.Text.StringBuilder text, int length);
 '@
 
 function Assert($Condition, [string]$Message) {
@@ -34,6 +36,11 @@ function Wait-Until([scriptblock]$Condition, [string]$Message, [int]$Seconds = 4
     Write-Host "ok: $Message"
 }
 function Find-Dialog { [Native.User32]::FindWindowW('#32770', 'Munia') }
+function Get-DialogText {
+    $text = [Text.StringBuilder]::new(2048)
+    $null = [Native.User32]::GetDlgItemTextW((Find-Dialog), 0xFFFF, $text, $text.Capacity) # the message
+    $text.ToString()
+}
 function Start-Munia {
     $process = Start-Process -FilePath (Join-Path $app 'munia.exe') -PassThru
     $null = $process.Handle # keeps the exit code readable
@@ -84,11 +91,12 @@ try {
     Write-Host '== Data from an earlier version'
     Remove-Item -LiteralPath $userdata -Recurse -Force
     $null = New-Item -ItemType Directory (Join-Path $roaming 'models')
-    Set-Content -LiteralPath (Join-Path $roaming 'settings.json') '{"onboarding_completed":true,"check":"earlier"}'
+    Set-Content -LiteralPath (Join-Path $roaming 'settings.json') '{"onboarding_completed":true,"check":"earlier","app_config":{"ui_language":"de"}}'
     [IO.File]::WriteAllBytes((Join-Path $roaming 'models\check.bin'), [byte[]]::new(20MB))
     $before = Get-Hashes $roaming
     $process = Start-Munia
     Wait-Until { (Find-Dialog) -ne [IntPtr]::Zero } 'asks before copying'
+    Assert ((Get-DialogText) -match 'Einstellungen und Modelle') 'asks in the language of the earlier settings'
     Assert (!(Test-Path (Join-Path $userdata 'data'))) 'copies nothing before the answer'
     $yes = 6
     $null = [Native.User32]::PostMessageW((Find-Dialog), 0x111, [IntPtr]$yes, [IntPtr]::Zero) # WM_COMMAND
@@ -107,6 +115,7 @@ try {
     if ($LASTEXITCODE) { throw 'Could not make the folder read-only.' }
     $process = Start-Munia
     Wait-Until { (Find-Dialog) -ne [IntPtr]::Zero } 'shows an error'
+    Assert ((Get-DialogText) -match 'userdata') 'the error names the folder'
     $null = [Native.User32]::PostMessageW((Find-Dialog), 0x10, [IntPtr]::Zero, [IntPtr]::Zero) # WM_CLOSE
     Wait-Until { $process.HasExited } 'closes after the error'
     Assert ($process.ExitCode -eq 1) 'reports a failure'

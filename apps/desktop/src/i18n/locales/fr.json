@@ -1618,7 +1618,8 @@
     "readyBody": "Redémarrez pour commencer à l’utiliser. Si un raccourci ne fonctionne plus après la mise à jour, désactivez puis réactivez {{appName}} dans Confidentialité et sécurité → Accessibilité.",
     "restart": "Redémarrer pour mettre à jour",
     "failed": "La mise à jour n’a pas fonctionné : {{message}}",
-    "disabled": "La version de développement ne se met pas à jour elle-même."
+    "disabled": "La version de développement ne se met pas à jour elle-même.",
+    "portable": "Cette copie portable ne se met pas à jour elle-même. Quittez {{appName}}, puis extrayez le nouveau ZIP au même endroit et remplacez les fichiers."
   },
   "languageSetup": {
     "yourLanguages": "Vos langues",
