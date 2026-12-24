@@ -160,6 +160,11 @@ jobs:
             ./scripts/build-portable-windows.ps1
           }
 
+      - name: Check where the portable app keeps its files
+        if: inputs.release || github.event_name != 'push'
+        timeout-minutes: 5
+        run: ./scripts/check-portable-windows.ps1 -Archive (Get-Item C:\b\portable\*.zip).FullName
+
       - name: Bundle signed NSIS updater
         if: inputs.release
         env:

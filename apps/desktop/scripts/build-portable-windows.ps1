@@ -79,6 +79,12 @@ try {
     Copy-Item -LiteralPath (Join-Path $targetDir "$target\release\munia.exe") -Destination $stage
     Copy-Item -LiteralPath (Join-Path $repo 'LICENSE'), (Join-Path $repo 'THIRD_PARTY_NOTICES.md') -Destination $stage
     Copy-Item -LiteralPath (Join-Path $desktop 'src\brand\fonts\OFL.txt') -Destination (Join-Path $stage 'LICENSE-Chiron-GoRound.txt')
+    # Tells munia.exe to keep its files in userdata (src-tauri/src/data_location.rs). The ZIP has no
+    # userdata folder, so unpacking a new version never touches someone's data.
+    Set-Content -LiteralPath (Join-Path $stage 'munia-portable.txt') @(
+        'This is a portable copy of Munia. It keeps its settings, models and logs in the userdata'
+        'folder next to munia.exe. Keep this file here.'
+    )
     Compress-Archive -LiteralPath $stage -DestinationPath $archive -Force
     Write-Output "Portable archive: $archive"
 } finally {
