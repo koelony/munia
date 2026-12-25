@@ -24,7 +24,8 @@ Updating from an older Mac build? Munia starts fresh. Use the [optional profile 
   <img src="docs/media/hero.gif" width="800" alt="Munia's pill listening at the bottom of the screen, then clean text is pasted into a chat: fillers and a self-correction are removed">
 </p>
 
-Munia is a voice keyboard for macOS and Windows. Hold or tap a shortcut and speak. Munia turns your
+Munia is a free, open-source voice typing app for macOS, Windows and Android, and an alternative to
+Typeless that can run on your own computer. Hold or tap a shortcut and speak. Munia turns your
 speech into text, removes fillers, applies your self-corrections, adds punctuation and pastes the
 result where you are typing. It can also translate what you say, or answer a question about the
 text you have highlighted.
@@ -116,9 +117,10 @@ speech or chat server (whisper.cpp server, Speaches, Ollama, LM Studio, OpenAI, 
 and more) and with the Qwen Cloud and ElevenLabs speech APIs. Cloud services are opt-in and use your own key. See
 the [Guides](docs/guides/README.md).
 
-## How it compares with Typeless
+## Munia as a Typeless alternative
 
-Munia is inspired by [Typeless](https://www.typeless.com/), a polished commercial product.
+Munia is inspired by [Typeless](https://www.typeless.com/), a polished commercial product. The
+[full comparison](https://koelony.com/munia/typeless-alternative/) also covers platforms, offline use and how to switch.
 
 |  | Typeless | Munia |
 |---|---|---|
@@ -128,6 +130,11 @@ Munia is inspired by [Typeless](https://www.typeless.com/), a polished commercia
 | Where speech and AI run | The Typeless cloud | Your computer, your own server, Koelony Cloud, or another cloud service you pick |
 | Languages | Built in | Presets from a public library, plus a router |
 | Translate targets | Up to 3, switch from the pill | Up to 3, switch with a key or the pill while recording |
+
+## 廣東話語音輸入
+
+Munia 係免費開源嘅語音輸入工具，Mac、Windows 同 Android 都用到。講廣東話或者中英夾雜，佢會用繁體字寫返口語。
+睇[中文網站](https://koelony.com/munia/zh-hk/)同[廣東話設定指南](docs/guides/languages/cantonese.md)。
 
 ## Features
 
