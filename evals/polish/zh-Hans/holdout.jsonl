@@ -15,3 +15,8 @@
 {"id":"zh-h15","input":"周末我们打算带孩子去公园放风筝","expected":"周末我们打算带孩子去公园放风筝","must_contain":["风筝"],"tags":["over-punctuation"],"split":"holdout","notes":"One flowing thought: no comma or sentence break that the reference does not have, also when the transcript has pause commas."}
 {"id": "zh-h16", "before_cursor": "明天的会议改到", "input": "下午三点在三楼会议室", "expected": "下午三点在三楼会议室。", "accept": ["下午3点在3楼会议室。", "下午三点，在三楼会议室。"], "tags": ["cursor-context", "numbers"], "split": "holdout", "notes": "Plan cursor-context: "}
 {"id": "zh-h17", "input": "明天上午开会，说错了，明天下午开会。", "expected": "明天下午开会", "must_contain": ["下午"], "must_not_contain": ["上午", "说错"], "tags": ["self-correction"], "notes": "Added 2026-12-18: a self-correction; only the corrected words remain.", "split": "holdout"}
+{"id": "zh-h18", "input": "这间会议室能坐二十五个人", "expected": "这间会议室能坐25个人", "tags": ["numbers"], "split": "holdout"}
+{"id": "zh-h19", "input": "上个月销量下降了百分之七", "expected": "上个月销量下降了7%", "tags": ["numbers", "symbols"], "split": "holdout"}
+{"id": "zh-h20", "input": "环境变量叫api下划线key", "expected": "环境变量叫api_key", "tags": ["symbols", "mixed-language"], "split": "holdout"}
+{"id": "zh-h21", "input": "一会儿我再给你打电话", "expected": "一会儿我再给你打电话", "tags": ["numbers", "keep-meaning"], "split": "holdout"}
+{"id": "zh-h22", "input": "五十减十二等于三十八", "expected": "50-12=38", "accept": ["50-12等于38", "50 - 12 = 38", "50 - 12等于38", "50 - 12 等于 38"], "tags": ["numbers", "symbols"], "split": "holdout"}

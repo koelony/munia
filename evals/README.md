@@ -88,7 +88,7 @@ One JSON object per line:
 | `expected` | yes | The ideal polished text. |
 | `accept` | no | Other answers that are equally right. |
 | `must_contain` / `must_not_contain` | no | Words that must survive / must be gone (ASCII words match whole words, case-insensitive). |
-| `tags` | yes | From: `filler`, `self-correction`, `numbers`, `punctuation`, `newline`, `list`, `dash`, `keep-meaning`, `script`, `dialect`, `mixed-language`, `no-answer` (a dictated question or request that must be written down, not answered or carried out), `spelled` (a word the speaker spells letter by letter, which must be written once as spelled), `unfinished` (a sentence the user stopped mid-way, which must not be completed), `over-punctuation` (one flowing thought: no more commas or sentence breaks than the reference, also when the transcript has pause commas), `cursor-context` (a case with `before_cursor` or `after_cursor`). |
+| `tags` | yes | From: `filler`, `self-correction`, `numbers`, `symbols` (a spoken `-`, `_` or `%`, or a word such as “minus” that must stay a word), `punctuation`, `newline`, `list`, `dash`, `keep-meaning`, `script`, `dialect`, `mixed-language`, `no-answer` (a dictated question or request that must be written down, not answered or carried out), `spelled` (a word the speaker spells letter by letter, which must be written once as spelled), `unfinished` (a sentence the user stopped mid-way, which must not be completed), `over-punctuation` (one flowing thought: no more commas or sentence breaks than the reference, also when the transcript has pause commas), `cursor-context` (a case with `before_cursor` or `after_cursor`). |
 | `split` | yes | `dev` or `holdout`; must match the file. |
 | `max_error` | no | Allowed error rate for this case (default 0.3 words, 0.25 characters). |
 | `before_cursor` | no | The field's text before the cursor, given to polish as context (plan [`cursor-context`](../docs/plans/2026-11-08-cursor-context/index.md)); needs the `cursor-context` tag. |
@@ -103,6 +103,8 @@ A sample **passes** when, for at least one of `expected` and `accept`, all check
 - **filler**: none of the language's fillers (`languages.json`) unless the reference has it;
 - **dash**: no em or en dash unless the reference has one;
 - **numbers**: the same digit numbers as the reference (list numbering ignored);
+- **symbols** (cases tagged `symbols` only): the same `-`, `_` and `%` signs in the same order as
+  the reference;
 - **list** and **layout**: the same number of list lines, lines and paragraphs as the reference;
 - **punctuation** (cases tagged `punctuation` only): the same number of sentence breaks;
 - **over-punctuation** (cases tagged `over-punctuation` only): no more sentence breaks and no more

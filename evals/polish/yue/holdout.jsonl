@@ -21,3 +21,15 @@
 {"id":"yue-h21","input":"佢話，佢今晚，會遲少少，返嚟。","expected":"佢話佢今晚會遲少少返嚟","must_contain":["遲少少"],"tags":["over-punctuation"],"split":"holdout","notes":"One flowing thought: no comma or sentence break that the reference does not have, also when the transcript has pause commas."}
 {"id": "yue-h22", "before_cursor": "我哋有三個選擇：", "input": "第一個係延期第二個係減功能第三個係加人", "expected": "第一個係延期，第二個係減功能，第三個係加人。", "accept": ["第一個係延期；第二個係減功能；第三個係加人。"], "tags": ["cursor-context", "dialect"], "split": "holdout", "notes": "Plan cursor-context: "}
 {"id": "yue-h23", "input": "下個禮拜二交，講錯，下個禮拜三交份報告。", "expected": "下個禮拜三交份報告", "must_contain": ["禮拜三"], "must_not_contain": ["禮拜二", "講錯"], "tags": ["self-correction", "dialect"], "notes": "Added 2026-12-18: a self-correction; only the corrected words remain.", "split": "holdout"}
+{"id": "yue-h24", "input": "我阿爸六十八歲仲日日行五公里", "expected": "我阿爸68歲，仲日日行5公里", "tags": ["numbers"], "split": "holdout"}
+{"id": "yue-h25", "input": "個會改咗去下晝四點十五分", "expected": "個會改咗去下晝4點15分", "accept": ["個會改咗去下晝4:15"], "tags": ["numbers"], "split": "holdout"}
+{"id": "yue-h26", "input": "呢個月要交一千六百五十蚊電費", "expected": "呢個月要交1650蚊電費", "accept": ["呢個月要交$1650電費", "呢個月要交1,650蚊電費"], "tags": ["numbers"], "split": "holdout"}
+{"id": "yue-h27", "input": "佢三番四次都係咁講我一定唔會信", "expected": "佢三番四次都係咁講，我一定唔會信", "tags": ["numbers", "keep-meaning"], "split": "holdout"}
+{"id": "yue-h28", "input": "有百分之六十五嘅人揀咗第二個方案", "expected": "有65%嘅人揀咗第二個方案", "accept": ["有65%嘅人揀咗第2個方案"], "tags": ["numbers", "symbols"], "split": "holdout"}
+{"id": "yue-h29", "input": "個資料夾叫invoice underscore二零二六", "expected": "個資料夾叫invoice_2026", "tags": ["numbers", "symbols", "mixed-language"], "split": "holdout"}
+{"id": "yue-h30", "input": "中間嗰個係減號定係橫線呀", "expected": "中間嗰個係減號定係橫線呀？", "tags": ["symbols", "keep-meaning"], "split": "holdout"}
+{"id": "yue-h31", "input": "七十五減二十五係五十", "expected": "75-25係50", "accept": ["75 - 25係50", "75-25=50", "75 - 25 = 50", "75 - 25 係 50"], "tags": ["numbers", "symbols"], "split": "holdout"}
+{"id": "yue-h32", "input": "行docker compose up dash d", "expected": "行docker compose up -d", "must_contain": ["-d"], "tags": ["symbols", "mixed-language"], "split": "holdout"}
+{"id": "yue-h33", "input": "react hyphen router", "before_cursor": "npm install ", "expected": "react-router", "tags": ["symbols", "cursor-context"], "split": "holdout"}
+{"id": "yue-h34", "input": "呢個月開支減少咗三成", "expected": "呢個月開支減少咗3成", "accept": ["呢個月開支減少咗三成"], "must_contain": ["減少"], "tags": ["numbers", "symbols"], "split": "holdout"}
+{"id": "yue-h35", "input": "雪房而家係負十八度", "expected": "雪房而家係-18度", "tags": ["numbers", "symbols"], "split": "holdout"}

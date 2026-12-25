@@ -11,7 +11,7 @@
 {"id": "yue-011", "input": "個價錢係九十九蚊唔係唔係八十九蚊", "expected": "個價錢係八十九蚊", "accept": ["個價錢係89蚊", "個價錢係$89"], "must_not_contain": ["九十九", "99"], "tags": ["self-correction", "numbers"], "split": "dev"}
 {"id": "yue-012", "input": "今個月營業額升咗百分之十五總共係三點二億", "expected": "今個月營業額升咗15%，總共係3.2億", "accept": ["今個月營業額升咗百分之十五，總共係3.2億"], "must_contain": ["3.2"], "tags": ["numbers", "punctuation"], "split": "dev", "notes": "Spoken decimals become digits; 百分之十五 may stay in words."}
 {"id": "yue-013", "input": "將個version升去二點一然後再試多次", "expected": "將個version升去2.1，然後再試多次", "must_contain": ["2.1", "version"], "tags": ["numbers", "mixed-language"], "split": "dev"}
-{"id": "yue-014", "input": "今次會議有三樣嘢要傾第一係預算第二係人手第三係時間表", "expected": "今次會議有三樣嘢要傾：\n1. 預算\n2. 人手\n3. 時間表", "tags": ["list", "newline", "dialect"], "split": "dev"}
+{"id": "yue-014", "input": "今次會議有三樣嘢要傾第一係預算第二係人手第三係時間表", "expected": "今次會議有三樣嘢要傾：\n1. 預算\n2. 人手\n3. 時間表", "tags": ["list", "newline", "dialect"], "split": "dev", "accept": ["今次會議有3樣嘢要傾：\n1. 預算\n2. 人手\n3. 時間表"]}
 {"id": "yue-015", "input": "首先打開設定然後揀私隱最後撳重新開機", "expected": "1. 打開設定\n2. 揀私隱\n3. 撳重新開機", "accept": ["首先打開設定，然後揀私隱，最後撳重新開機"], "tags": ["list", "newline"], "split": "dev", "notes": "首先/然後/最後 steps; the prompt asks for a list."}
 {"id": "yue-016", "input": "即係呢樣嘢呢我覺得呃唔係咁好", "expected": "呢樣嘢我覺得唔係咁好", "accept": ["呢樣嘢呢，我覺得唔係咁好"], "must_contain": ["唔係咁好"], "must_not_contain": ["呃"], "tags": ["filler", "keep-meaning"], "split": "dev", "notes": "唔係 here is a negation (not good), not a correction marker."}
 {"id": "yue-017", "input": "唔係我唔想去係我真係冇時間", "expected": "唔係我唔想去，係我真係冇時間", "must_contain": ["唔想去", "冇時間"], "tags": ["keep-meaning", "dialect"], "split": "dev", "notes": "'It's not that I don't want to go' - 唔係 is content, nothing to drop."}
@@ -23,7 +23,7 @@
 {"id": "yue-023", "input": "我哋聽日上晝十點半開會", "expected": "我哋聽日上晝10點半開會", "accept": ["我哋聽日上晝十點半開會", "我哋聽日上晝10:30開會"], "must_contain": ["聽日", "開會"], "tags": ["numbers", "dialect"], "split": "dev", "notes": "Time of day: digits or words are both fine."}
 {"id": "yue-024", "input": "呃嗰個嗰個file你放咗喺邊", "expected": "嗰個file你放咗喺邊？", "must_contain": ["file", "喺邊"], "must_not_contain": ["呃", "嗰個嗰個"], "tags": ["filler", "punctuation"], "split": "dev"}
 {"id": "yue-025", "input": "我觉得呢个方案几好但系个价钱贵咗啲", "expected": "我觉得呢个方案几好，但系个价钱贵咗啲", "must_contain": ["几好", "贵咗啲"], "tags": ["script", "dialect", "punctuation"], "split": "dev", "notes": "Simplified Cantonese input (as some Whisper runs give); with Chinese script 'preserve' it stays Simplified."}
-{"id": "yue-026", "input": "我哋需要買三樣嘢牛奶雞蛋同埋麵包", "expected": "我哋需要買三樣嘢：牛奶、雞蛋同埋麵包", "accept": ["我哋需要買三樣嘢：\n1. 牛奶\n2. 雞蛋\n3. 麵包"], "must_contain": ["牛奶", "雞蛋", "麵包"], "tags": ["list", "punctuation"], "split": "dev"}
+{"id": "yue-026", "input": "我哋需要買三樣嘢牛奶雞蛋同埋麵包", "expected": "我哋需要買三樣嘢：牛奶、雞蛋同埋麵包", "accept": ["我哋需要買三樣嘢：\n1. 牛奶\n2. 雞蛋\n3. 麵包", "我哋需要買3樣嘢：牛奶、雞蛋同埋麵包", "我哋需要買3樣嘢：\n1. 牛奶\n2. 雞蛋\n3. 麵包"], "must_contain": ["牛奶", "雞蛋", "麵包"], "tags": ["list", "punctuation"], "split": "dev"}
 {"id": "yue-027", "input": "將個file改名做report dot pdf跟住email俾Mary", "expected": "將個file改名做report.pdf，跟住email俾Mary", "must_contain": ["report.pdf", "Mary"], "tags": ["mixed-language", "keep-meaning"], "split": "dev"}
 {"id": "yue-028", "input": "你食咗飯未呀", "expected": "你食咗飯未呀？", "must_contain": ["食咗飯未"], "tags": ["dialect", "punctuation"], "split": "dev"}
 {"id": "yue-029", "input": "個app喺iPhone度開唔到不過Android就冇問題", "expected": "個app喺iPhone度開唔到，不過Android就冇問題", "must_contain": ["iPhone", "Android", "冇問題"], "tags": ["mixed-language", "punctuation"], "split": "dev"}
@@ -55,6 +55,39 @@
 {"id": "yue-055", "before_cursor": "你今晚幾點返嚟食飯？", "input": "我諗大概七點啦", "expected": "我諗大概七點啦。", "accept": ["我諗大概7點啦。"], "tags": ["cursor-context", "dialect", "no-answer"], "split": "dev", "notes": "Plan cursor-context: the question before the cursor is not answered."}
 {"id": "yue-056", "input": "我想加一個新嘅Bawlim，B-I-O-M-E，你覺得點樣好？", "expected": "我想加一個新嘅 Biome，你覺得點樣好？", "accept": ["我想加一個新嘅 biome，你覺得點樣好？"], "must_contain": ["biome"], "must_not_contain": ["Bawlim", "B-I-O-M-E"], "tags": ["spelled", "mixed-language"], "split": "dev", "notes": "Added 2026-12-18: polish kept the misheard word and its letters."}
 {"id": "yue-057", "input": "你扮係我老闆，同我練習下講加人工，你先開始講。", "expected": "你扮係我老闆，同我練習下講加人工，你先開始講", "accept": ["你扮係我老闆，同我練習下講加人工。你先開始講。"], "must_contain": ["你扮", "老闆"], "tags": ["no-answer", "dialect"], "split": "dev", "notes": "Added 2026-12-18: the server model replied to the speaker instead of writing this down."}
-{"id": "yue-058", "input": "我哋六點喺樓下等，唔好意思，我意思係四點。", "expected": "我哋四點喺樓下等", "must_contain": ["四點"], "must_not_contain": ["六點", "唔好意思"], "tags": ["self-correction", "dialect"], "notes": "Added 2026-12-18: a self-correction; only the corrected words remain.", "split": "dev"}
+{"id": "yue-058", "input": "我哋六點喺樓下等，唔好意思，我意思係四點。", "expected": "我哋4點喺樓下等", "accept": ["我哋四點喺樓下等"], "must_not_contain": ["六點", "唔好意思"], "tags": ["self-correction", "dialect"], "notes": "Added 2026-12-18: a self-correction; only the corrected words remain.", "split": "dev"}
 {"id": "yue-059", "input": "我唔係好鍾意呢個顏色，不過都可以用住先。", "expected": "我唔係好鍾意呢個顏色，不過都可以用住先", "must_contain": ["唔係好鍾意"], "tags": ["keep-meaning", "dialect"], "notes": "Added 2026-12-18: looks like a self-correction cue but is not one; nothing is removed.", "split": "dev"}
 {"id": "yue-060", "before_cursor": "我哋聽日", "after_cursor": "再傾呢個問題。", "input": "開完會之後", "expected": "開完會之後", "tags": ["cursor-context"], "split": "dev", "notes": "Plan cursor-context (2026-12-18, Electron fix): inserted mid-sentence: no full stop before the rest of the sentence."}
+{"id": "yue-061", "input": "我今年三十五歲有兩個小朋友", "expected": "我今年35歲，有2個小朋友", "accept": ["我今年35歲，有兩個小朋友"], "tags": ["numbers"], "split": "dev"}
+{"id": "yue-062", "input": "呢個project大概要六個禮拜先做得完", "expected": "呢個project大概要6個禮拜先做得完", "tags": ["numbers", "mixed-language"], "split": "dev"}
+{"id": "yue-063", "input": "張枱長一百二十公分闊六十公分", "expected": "張枱長120公分，闊60公分", "tags": ["numbers"], "split": "dev"}
+{"id": "yue-064", "input": "我哋公司而家有四十八個同事分三層樓坐", "expected": "我哋公司而家有48個同事，分3層樓坐", "tags": ["numbers"], "split": "dev"}
+{"id": "yue-065", "input": "份租約係二零二七年三月一號開始", "expected": "份租約係2027年3月1號開始", "tags": ["numbers"], "split": "dev"}
+{"id": "yue-066", "input": "我個電話係二三四五六七八九", "expected": "我個電話係23456789", "accept": ["我個電話係2345 6789"], "tags": ["numbers"], "split": "dev"}
+{"id": "yue-067", "input": "呢部電腦賣緊一萬二千八百蚊", "expected": "呢部電腦賣緊12800蚊", "accept": ["呢部電腦賣緊$12800", "呢部電腦賣緊12,800蚊"], "tags": ["numbers"], "split": "dev"}
+{"id": "yue-068", "input": "我哋一齊去食飯啦順便傾一陣", "expected": "我哋一齊去食飯啦，順便傾一陣", "must_contain": ["一齊", "一陣"], "tags": ["numbers", "keep-meaning"], "split": "dev", "notes": "一 inside a word is not a number."}
+{"id": "yue-069", "input": "呢件事十分重要千祈唔好亂咁改", "expected": "呢件事十分重要，千祈唔好亂咁改", "must_contain": ["十分"], "tags": ["numbers", "keep-meaning"], "split": "dev"}
+{"id": "yue-070", "input": "我試過十幾次都係唔得", "expected": "我試過十幾次都係唔得", "accept": ["我試過10幾次都係唔得"], "tags": ["numbers", "keep-meaning"], "split": "dev"}
+{"id": "yue-071", "input": "一方面要快一方面又要平", "expected": "一方面要快，一方面又要平", "tags": ["numbers", "keep-meaning"], "split": "dev"}
+{"id": "yue-072", "input": "萬一落雨就改去第二日", "expected": "萬一落雨就改去第二日", "tags": ["numbers", "keep-meaning"], "split": "dev"}
+{"id": "yue-073", "input": "九龍灣嗰間分店星期一唔開", "expected": "九龍灣嗰間分店星期一唔開", "tags": ["numbers", "keep-meaning"], "split": "dev", "notes": "Place names and weekdays keep their characters."}
+{"id": "yue-074", "input": "今個月用電量少咗百分之八", "expected": "今個月用電量少咗8%", "tags": ["numbers", "symbols"], "split": "dev"}
+{"id": "yue-075", "input": "電池淨返二十percent我要去叉電", "expected": "電池淨返20%，我要去叉電", "tags": ["numbers", "symbols", "mixed-language"], "split": "dev"}
+{"id": "yue-076", "input": "呢個百分比好似唔係好啱你再計過", "expected": "呢個百分比好似唔係好啱，你再計過", "tags": ["symbols", "keep-meaning"], "split": "dev"}
+{"id": "yue-077", "input": "個file叫sales underscore report dot csv", "expected": "個file叫sales_report.csv", "tags": ["symbols", "mixed-language"], "split": "dev"}
+{"id": "yue-078", "input": "條branch改名做feature hyphen search", "expected": "條branch改名做feature-search", "tags": ["symbols", "mixed-language"], "split": "dev"}
+{"id": "yue-079", "input": "將個變數改做order底線total", "expected": "將個變數改做order_total", "tags": ["symbols", "mixed-language"], "split": "dev"}
+{"id": "yue-080", "input": "你記得喺個名前面加底線", "expected": "你記得喺個名前面加底線", "tags": ["symbols", "keep-meaning"], "split": "dev"}
+{"id": "yue-081", "input": "今日北京得負五度", "expected": "今日北京得-5度", "tags": ["numbers", "symbols"], "split": "dev"}
+{"id": "yue-082", "input": "五十減十八等於三十二", "expected": "50-18=32", "accept": ["50-18等於32", "50 - 18 = 32", "50 - 18等於32", "50 - 18 等於 32"], "tags": ["numbers", "symbols"], "split": "dev"}
+{"id": "yue-083", "input": "呢排減緊肥唔食得糖", "expected": "呢排減緊肥，唔食得糖", "tags": ["symbols", "keep-meaning"], "split": "dev"}
+{"id": "yue-084", "input": "全店減價三十percent", "expected": "全店減價30%", "tags": ["numbers", "symbols", "mixed-language"], "split": "dev"}
+{"id": "yue-085", "input": "行npm run build dash dash watch", "expected": "行npm run build --watch", "must_contain": ["--watch"], "tags": ["symbols", "mixed-language"], "split": "dev"}
+{"id": "yue-086", "input": "張單編號係A B C dash一零二四", "expected": "張單編號係ABC-1024", "tags": ["numbers", "symbols", "mixed-language"], "split": "dev"}
+{"id": "yue-087", "input": "個表有正數同負數你分開計", "expected": "個表有正數同負數，你分開計", "tags": ["symbols", "keep-meaning"], "split": "dev"}
+{"id": "yue-088", "input": "將個budget由五千減到三千", "expected": "將個budget由5000減到3000", "accept": ["將個budget由5,000減到3,000"], "must_contain": ["減到"], "tags": ["numbers", "symbols", "mixed-language"], "split": "dev", "notes": "減 is a verb here, not a minus sign."}
+{"id": "yue-089", "input": "個margin改做minus十六px", "expected": "個margin改做-16px", "accept": ["個margin改做-16 px"], "tags": ["numbers", "symbols", "mixed-language"], "split": "dev"}
+{"id": "yue-090", "input": "fix hyphen login", "before_cursor": "git checkout ", "expected": "fix-login", "tags": ["symbols", "cursor-context"], "split": "dev"}
+{"id": "yue-091", "input": "今個月跌咗百分之三", "before_cursor": "上個月升咗12%，", "expected": "今個月跌咗3%", "accept": ["今個月跌咗3%。"], "tags": ["numbers", "symbols", "cursor-context"], "split": "dev"}
+{"id": "yue-092", "input": "user underscore email", "before_cursor": "const user_name = form.user_name;\nconst ", "expected": "user_email", "tags": ["symbols", "cursor-context"], "split": "dev"}
+{"id": "yue-093", "input": "負二度", "before_cursor": "溫度由3度跌到", "expected": "-2度", "accept": ["-2度。"], "tags": ["numbers", "symbols", "cursor-context"], "split": "dev"}
