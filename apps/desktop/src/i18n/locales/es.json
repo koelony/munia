@@ -1618,7 +1618,8 @@
     "readyBody": "Reinicia para empezar a usarlo. Si un atajo deja de funcionar tras la actualización, desactiva y vuelve a activar {{appName}} en Privacidad y seguridad → Accesibilidad.",
     "restart": "Reiniciar para actualizar",
     "failed": "La actualización no funcionó: {{message}}",
-    "disabled": "La versión de desarrollo no se actualiza sola."
+    "disabled": "La versión de desarrollo no se actualiza sola.",
+    "portable": "Esta copia portátil no se actualiza sola. Cierra {{appName}}, extrae el nuevo ZIP en el mismo lugar y reemplaza los archivos."
   },
   "languageSetup": {
     "yourLanguages": "Tus idiomas",

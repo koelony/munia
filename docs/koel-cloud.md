@@ -126,6 +126,9 @@ addresses, tokens, device IDs and network addresses out of logs.
 | Munia Dev Relay | `~/Library/Logs/Munia Dev Relay/munia.log` | `%LOCALAPPDATA%\Munia Dev\Logs\munia.log` |
 | Munia (normal log only) | `~/Library/Logs/Munia/munia.log` | `%LOCALAPPDATA%\Munia\Logs\munia.log` |
 
+A [portable Windows copy](guides/portable-windows.md) logs to `userdata\Logs\munia.log` next to
+`munia.exe` instead.
+
 Only Relay Dev accepts isolated preview identifiers. For a preview, look for the same
 filename one level deeper in the bundle-ID subdirectory. For a field preview that needs the existing Relay Dev account and provider credentials, launch
 with `--reuse-relay-credentials`. UI previews use temporary credentials by default.

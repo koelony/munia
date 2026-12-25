@@ -122,4 +122,12 @@ describe('SystemPane: updates (plan auto-update)', () => {
     const row = screen.getByTestId('update-check-row')
     expect(await within(row).findByRole('button', { name: 'Update' })).toBeInTheDocument()
   })
+
+  it('tells a portable copy how to update', async () => {
+    vi.mocked(tauri.updateStatus).mockResolvedValue({ state: 'portable' })
+    render(<SystemPane />)
+    const row = screen.getByTestId('update-check-row')
+    expect(await within(row).findByText(/extract the new ZIP/)).toBeInTheDocument()
+    expect(within(row).getByRole('button', { name: 'Check for updates' })).toBeDisabled()
+  })
 })

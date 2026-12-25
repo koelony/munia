@@ -38,8 +38,7 @@ fn emit(app: &tauri::AppHandle, status: &SpeechSetupStatus) {
 }
 
 pub(crate) fn models_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
-    app.path()
-        .app_data_dir()
+    crate::data_location::app_data_dir(app)
         .map(|dir| models::models_dir_in(&dir))
         .map_err(|error| error.to_string())
 }

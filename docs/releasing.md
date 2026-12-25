@@ -123,7 +123,7 @@ list the commands.
 | `Munia_X.Y.Z_aarch64.dmg` | Disk image with the app, for Macs with Apple Silicon |
 | `Munia_X.Y.Z_aarch64.zip` | The same app bundle, zipped with `ditto` |
 | `Munia_X.Y.Z_aarch64.app.tar.gz` and `.sig` | macOS updater archive and detached signature |
-| `Munia-X.Y.Z-windows-x64.zip` | Portable Windows x64 app with llama-server, DLLs and notices. Extract the whole folder and replace it manually to update. |
+| `Munia-X.Y.Z-windows-x64.zip` | Portable Windows x64 app with llama-server, DLLs and notices. It keeps its data in `userdata` next to `munia.exe`. To update, extract the new ZIP over the folder. |
 | `Munia_X.Y.Z_x64-setup.exe` and `.sig` | NSIS installer with the same runtime and a Tauri updater signature |
 | `latest.json` | Package URLs and signatures for Apple Silicon and Windows x64 |
 | `SHA256SUMS.txt` | SHA-256 of every other release asset |

@@ -18,6 +18,7 @@ pub mod copy_pill;
 mod copy_pill_hit_test;
 pub mod credentials;
 pub mod cursor_context;
+pub mod data_location;
 #[cfg(any(feature = "dev-build", feature = "cloud-staging", test))]
 mod dev_log;
 pub mod dictionary_io;
@@ -28,6 +29,7 @@ mod http_client;
 #[cfg(target_os = "linux")]
 mod linux_x11;
 pub mod llm;
+mod login_item;
 /// Native listener types exposed at their original crate path.
 pub mod native_hotkey {
     pub use crate::hotkey::listener::*;
@@ -37,6 +39,10 @@ pub mod output;
 pub mod overlay_window;
 pub mod pipeline;
 pub mod platform;
+#[cfg(target_os = "windows")]
+mod portable_setup;
+#[cfg(any(target_os = "windows", test))]
+mod portable_text;
 pub mod readiness;
 pub mod recording_deadline;
 #[cfg(feature = "cloud-integration")]
@@ -330,6 +336,11 @@ fn sync_auto_start_preference(
 ) {
     use tauri_plugin_autostart::ManagerExt;
 
+    #[cfg(target_os = "windows")]
+    if data_location::is_portable() {
+        return portable_setup::sync_auto_start(app, config_manager, config);
+    }
+
     let autolaunch = app.autolaunch();
     let current_enabled = autolaunch.is_enabled().map_err(|e| e.to_string());
     let needs_refresh = config.auto_start
@@ -395,6 +406,29 @@ fn attach_ask_window_close_handler(handle: &tauri::AppHandle, ask_window: &tauri
     });
 }
 
+type WindowBuilder<'a> = tauri::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle>;
+
+/// Keeps the browser profile of a portable copy's window in `userdata`. Every window needs this,
+/// or WebView2 puts its profile in the system's app data folder.
+fn with_portable_profile(builder: WindowBuilder<'_>) -> WindowBuilder<'_> {
+    match data_location::portable_webview_dir() {
+        Some(profile) => builder.data_directory(profile),
+        None => builder,
+    }
+}
+
+/// Creates the windows of `tauri.conf.json` for a portable copy, at the moment Tauri creates
+/// them for the others.
+fn create_portable_windows(handle: &tauri::AppHandle) -> tauri::Result<()> {
+    if data_location::is_portable() {
+        for config in &handle.config().app.windows {
+            with_portable_profile(tauri::WebviewWindowBuilder::from_config(handle, config)?)
+                .build()?;
+        }
+    }
+    Ok(())
+}
+
 fn build_ask_window(handle: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWindow> {
     if let Some(config) = handle
         .config()
@@ -403,14 +437,15 @@ fn build_ask_window(handle: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWi
         .iter()
         .find(|config| config.label == "ask")
     {
-        return tauri::WebviewWindowBuilder::from_config(handle, config)?.build();
+        return with_portable_profile(tauri::WebviewWindowBuilder::from_config(handle, config)?)
+            .build();
     }
 
-    tauri::WebviewWindowBuilder::new(
+    with_portable_profile(tauri::WebviewWindowBuilder::new(
         handle,
         "ask",
         tauri::WebviewUrl::App("index.html#ask".into()),
-    )
+    ))
     .title(format!("{APP_NAME} Ask"))
     .inner_size(452.0, 192.0)
     .resizable(false)
@@ -1530,8 +1565,11 @@ fn macos_log_file_path(home: &std::path::Path) -> std::path::PathBuf {
 
 /// Where the log file lives: `~/Library/Logs/Munia/munia.log` on macOS and
 /// `%LOCALAPPDATA%\Munia\Logs\munia.log` on Windows. The log holds timings, sizes and
-/// errors only, never dictated text.
+/// errors only, never dictated text. A portable copy keeps it in `userdata`.
 fn log_file_path() -> Option<std::path::PathBuf> {
+    if let Some(path) = data_location::portable_log_file() {
+        return Some(path);
+    }
     #[cfg(target_os = "macos")]
     {
         let home = std::env::var_os("HOME")?;
@@ -1641,6 +1679,12 @@ fn desktop_context() -> tauri::Context<tauri::Wry> {
             ask.create = false;
         }
     }
+    if data_location::is_portable() {
+        // `create_portable_windows` creates them: a config can't name a full profile path.
+        for window in &mut context.config_mut().app.windows {
+            window.create = false;
+        }
+    }
     context
 }
 
@@ -1694,6 +1738,10 @@ pub fn run() {
 
     apply_linux_workarounds();
 
+    // First, because the log file is in the same folder.
+    #[cfg(target_os = "windows")]
+    portable_setup::require_writable_user_data();
+
     let context = desktop_context();
     init_logging(bundle_log_file_path(
         &context.config().identifier,
@@ -1723,13 +1771,13 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     let builder =
         builder.on_web_content_process_terminate(capsule_diagnostics::webcontent_terminated);
-    builder
+    let builder = builder
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_clipboard_manager::init())
         // Register the login item under the current app name.
         .plugin(
             tauri_plugin_autostart::Builder::new()
-                .app_name(APP_NAME)
+                .app_name(login_item::name())
                 .build(),
         )
         .plugin(tauri_plugin_process::init())
@@ -1751,8 +1799,13 @@ pub fn run() {
                 return;
             }
             restore_main_window(app);
-        }))
+        }));
+    // After the single-instance check, before anything opens a store or a window.
+    #[cfg(target_os = "windows")]
+    let builder = builder.plugin(portable_setup::first_run_plugin());
+    builder
         .setup(|app| {
+            create_portable_windows(app.handle())?;
             #[cfg(feature = "cloud-integration")]
             if !relay_host::matches_bundle_id(&app.config().identifier) {
                 return Err(anyhow::anyhow!("Cloud configuration does not match this app").into());
@@ -1788,7 +1841,7 @@ pub fn run() {
             }
 
             // Initialize data directory and database
-            let data_dir = app.path().app_data_dir()?;
+            let data_dir = data_location::app_data_dir(app.handle())?;
             std::fs::create_dir_all(&data_dir)?;
             let db_path = data_dir.join("munia.db");
             // Restores the sound if a previous run crashed while it held the mute.
@@ -2109,7 +2162,9 @@ pub fn run() {
                                             width: size.width,
                                             height: size.height,
                                         };
-                                        if let Ok(store) = handle.store("settings.json") {
+                                        if let Ok(store) = handle.store(data_location::store_path(
+                                            storage::SETTINGS_FILE,
+                                        )) {
                                             if let Ok(val) = serde_json::to_value(&ws) {
                                                 store.set("window_state", val);
                                                 let _ = store.save();
@@ -2130,7 +2185,10 @@ pub fn run() {
             }
 
             // Restore window state from previous session
-            if let Ok(store) = app.handle().store("settings.json") {
+            if let Ok(store) = app
+                .handle()
+                .store(data_location::store_path(storage::SETTINGS_FILE))
+            {
                 if let Some(val) = store.get("window_state") {
                     if let Ok(ws) = serde_json::from_value::<WindowState>(val.clone()) {
                         // Validate: skip if coordinates are off-screen (e.g. -32000 from minimized
@@ -2186,6 +2244,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            data_location::settings_store_path,
             #[cfg(feature = "cloud-integration")]
             relay_host::refresh_relay_network,
             #[cfg(feature = "cloud-integration")]

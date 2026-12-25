@@ -1618,7 +1618,8 @@
     "readyBody": "Starte neu, um es zu verwenden. Wenn ein Kurzbefehl nach dem Update nicht mehr funktioniert, schalte {{appName}} unter Datenschutz & Sicherheit → Bedienungshilfen aus und wieder ein.",
     "restart": "Neu starten zum Aktualisieren",
     "failed": "Das Update hat nicht funktioniert: {{message}}",
-    "disabled": "Der Entwicklungs-Build aktualisiert sich nicht selbst."
+    "disabled": "Der Entwicklungs-Build aktualisiert sich nicht selbst.",
+    "portable": "Diese portable Kopie aktualisiert sich nicht selbst. Beende {{appName}}, entpacke dann das neue ZIP am selben Ort und ersetze die Dateien."
   },
   "languageSetup": {
     "yourLanguages": "Deine Sprachen",

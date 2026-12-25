@@ -8,9 +8,11 @@ import {
   exportDictionaryJson,
   getAiHardware,
   getCorrectionRules,
+  loadOnboardingCompleted,
   openSettingsPane,
   previewDictionaryImport,
   removeCorrectionRule,
+  saveOnboardingCompleted,
   setCorrectionRuleEnabled,
   setShortcutTourState,
   startAiSetup,
@@ -21,9 +23,29 @@ import {
   waitForAccessibilityPermission,
 } from '../tauri'
 
+const loadStore = vi.hoisted(() => vi.fn())
+
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(),
 }))
+vi.mock('@tauri-apps/plugin-store', () => ({ load: loadStore }))
+
+describe('onboarding state', () => {
+  it('uses the settings store the app names, which a portable copy keeps in its own folder', async () => {
+    const path = 'E:\\Munia\\userdata\\data\\settings.json'
+    const store = { get: vi.fn().mockResolvedValue(true), set: vi.fn() }
+    vi.mocked(invoke).mockResolvedValue(path)
+    loadStore.mockResolvedValue(store)
+
+    await expect(loadOnboardingCompleted()).resolves.toBe(true)
+    await saveOnboardingCompleted()
+
+    expect(vi.mocked(invoke).mock.calls).toEqual([['settings_store_path'], ['settings_store_path']])
+    expect(loadStore.mock.calls).toEqual([[path], [path]])
+    expect(store.set).toHaveBeenCalledWith('onboarding_completed', true)
+    vi.mocked(invoke).mockReset()
+  })
+})
 
 describe('waitForAccessibilityPermission', () => {
   beforeEach(() => {

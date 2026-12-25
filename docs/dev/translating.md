@@ -37,6 +37,9 @@ a key that `en.json` has, has an extra key, has an empty value, or changes a pla
    the label.
 3. Add the tray menu labels for the code in `get_tray_labels` in `apps/desktop/src-tauri/src/tray.rs` (seven
    short strings). Without them the tray menu stays in English.
+4. Add the first-start messages of the portable Windows copy in `portable_text` in
+   `apps/desktop/src-tauri/src/portable_text.rs`, and the Windows display languages that should
+   use them in `interface_language` below it.
 
 ## Adding or changing English text
 

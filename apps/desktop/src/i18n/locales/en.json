@@ -1618,7 +1618,8 @@
     "readyBody": "Restart to start using it. If a shortcut stops working after the update, turn {{appName}} off and on again in Privacy & Security → Accessibility.",
     "restart": "Restart to update",
     "failed": "The update did not work: {{message}}",
-    "disabled": "The development build does not update itself."
+    "disabled": "The development build does not update itself.",
+    "portable": "This portable copy does not update itself. Quit {{appName}}, then extract the new ZIP to the same place and replace the files."
   },
   "languageSetup": {
     "yourLanguages": "Your languages",

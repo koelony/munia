@@ -1162,7 +1162,7 @@ export async function openSettingsPane(
 export async function loadOnboardingCompleted(): Promise<boolean> {
   try {
     const { load } = await import('@tauri-apps/plugin-store')
-    const store = await load('settings.json')
+    const store = await load(await invoke<string>('settings_store_path'))
     const val = await store.get<boolean>('onboarding_completed')
     return val === true
   } catch {
@@ -1173,7 +1173,7 @@ export async function loadOnboardingCompleted(): Promise<boolean> {
 export async function saveOnboardingCompleted(): Promise<void> {
   try {
     const { load } = await import('@tauri-apps/plugin-store')
-    const store = await load('settings.json')
+    const store = await load(await invoke<string>('settings_store_path'))
     await store.set('onboarding_completed', true)
   } catch (e) {
     console.error('Failed to persist onboarding state:', e)
@@ -1238,6 +1238,7 @@ export type UpdateStatus =
   | { state: 'ready'; version: string; notes: string }
   | { state: 'failed'; message: string }
   | { state: 'disabled' }
+  | { state: 'portable' }
 
 export async function updateStatus(): Promise<UpdateStatus> {
   return invoke('update_status')

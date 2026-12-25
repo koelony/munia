@@ -12,7 +12,7 @@ New-Item -ItemType Directory $stage -ErrorAction Stop | Out-Null
 try {
     Expand-Archive (Join-Path $out "Munia-$version-windows-x64.zip") $stage
     $resources = @{}
-    foreach ($file in Get-ChildItem "$stage/Munia/*" -File -Exclude munia.exe) {
+    foreach ($file in Get-ChildItem "$stage/Munia/*" -File -Exclude munia.exe, munia-portable.txt) {
         $resources["installer-stage/Munia/$($file.Name)"] = $file.Name
     }
     Set-Content "$stage/munia-nsis-install.txt" "Munia NSIS installation"

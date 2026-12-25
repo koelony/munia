@@ -12,6 +12,9 @@ pub mod dictionaries;
 pub(crate) mod dictionary_books;
 pub mod preset_share;
 
+/// Settings and window state. Open it through `data_location::store_path`.
+pub const SETTINGS_FILE: &str = "settings.json";
+
 const CUSTOM_SCENES_MAX_COUNT: usize = 100;
 const SCENE_ID_MAX_CHARS: usize = 120;
 const SCENE_SOURCE_MAX_CHARS: usize = 24;
@@ -2855,7 +2858,7 @@ impl<R: tauri::Runtime> ConfigManager<R> {
     pub fn new(app_handle: tauri::AppHandle<R>) -> Self {
         Self {
             app_handle,
-            settings_path: "settings.json".into(),
+            settings_path: crate::data_location::store_path(SETTINGS_FILE),
             cache: Mutex::new(None),
             #[cfg(feature = "cloud-integration")]
             host_models_locked: std::sync::atomic::AtomicBool::new(false),

@@ -55,9 +55,7 @@ pub fn self_updatable() -> bool {
     }
     #[cfg(target_os = "windows")]
     {
-        std::env::current_exe()
-            .ok()
-            .is_some_and(|exe| exe.with_file_name("munia-nsis-install.txt").is_file())
+        crate::data_location::is_installed()
     }
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     {
@@ -123,8 +121,19 @@ pub enum UpdateStatus {
     Failed {
         message: String,
     },
-    /// The development build, which never updates itself.
+    /// A development build, which never updates itself.
     Disabled,
+    /// A portable copy, which is updated by extracting a new ZIP.
+    Portable,
+}
+
+/// The status of a copy that is not `self_updatable`.
+fn off_status(portable: bool) -> UpdateStatus {
+    if portable && !cfg!(any(feature = "dev-build", feature = "cloud-staging")) {
+        UpdateStatus::Portable
+    } else {
+        UpdateStatus::Disabled
+    }
 }
 
 #[derive(Default)]
@@ -141,7 +150,7 @@ pub struct UpdateState {
 impl UpdateState {
     pub fn status(&self) -> UpdateStatus {
         if !self_updatable() {
-            return UpdateStatus::Disabled;
+            return off_status(crate::data_location::is_portable());
         }
         self.status
             .lock()
@@ -364,7 +373,7 @@ pub async fn check_for_update(
     #[cfg(not(any(feature = "dev-build", feature = "cloud-staging")))]
     {
         if !self_updatable() {
-            return Ok(UpdateStatus::Disabled);
+            return Ok(off_status(crate::data_location::is_portable()));
         }
         let install = config.load().await.map(|c| c.auto_update).unwrap_or(true);
         Ok(imp::check(&app, install).await)
@@ -382,7 +391,7 @@ pub async fn install_update(app: tauri::AppHandle) -> Result<UpdateStatus, Strin
     #[cfg(not(any(feature = "dev-build", feature = "cloud-staging")))]
     {
         if !self_updatable() {
-            return Ok(UpdateStatus::Disabled);
+            return Ok(off_status(crate::data_location::is_portable()));
         }
         Ok(imp::install(&app).await)
     }
@@ -403,6 +412,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_portable_copy_says_so_except_in_development_builds() {
+        assert_eq!(off_status(false), UpdateStatus::Disabled);
+        let development = cfg!(any(feature = "dev-build", feature = "cloud-staging"));
+        assert_eq!(off_status(true) == UpdateStatus::Portable, !development);
+    }
+
+    #[test]
     fn statuses_serialize_for_the_ui() {
         let value = serde_json::to_value(UpdateStatus::Downloading {
             version: "1.1.0".into(),
@@ -419,6 +435,10 @@ mod tests {
         })
         .unwrap();
         assert_eq!(ready["state"], "ready");
+        assert_eq!(
+            serde_json::to_value(UpdateStatus::Portable).unwrap()["state"],
+            "portable"
+        );
         let up_to_date = serde_json::to_value(UpdateStatus::UpToDate { checked_at: 5 }).unwrap();
         assert_eq!(up_to_date["state"], "upToDate");
         assert_eq!(up_to_date["checkedAt"], 5);

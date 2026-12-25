@@ -97,9 +97,11 @@ fn get_tray_labels(lang: &str) -> TrayLabels {
 }
 
 fn app_config_value(app: &tauri::AppHandle) -> Option<serde_json::Value> {
-    app.store("settings.json")
-        .ok()
-        .and_then(|store| store.get("app_config"))
+    app.store(crate::data_location::store_path(
+        crate::storage::SETTINGS_FILE,
+    ))
+    .ok()
+    .and_then(|store| store.get("app_config"))
 }
 
 /// Plan `hands-free-mode`: whether Hands-free mode is on, for the tray's check mark.

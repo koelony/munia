@@ -1618,7 +1618,8 @@
     "readyBody": "重新启动即可使用。如果更新后某个快捷键失效，请在“隐私与安全性”→“辅助功能”中把 {{appName}} 关闭后再打开。",
     "restart": "重新启动以更新",
     "failed": "更新没有完成：{{message}}",
-    "disabled": "开发版本不会自行更新。"
+    "disabled": "开发版本不会自行更新。",
+    "portable": "这个便携版不会自行更新。请退出 {{appName}}，然后将新的 ZIP 解压到相同位置并替换文件。"
   },
   "languageSetup": {
     "yourLanguages": "你的语言",
