@@ -200,6 +200,15 @@ export function numbers(text) {
   return found.map((n) => n.replace(/,(?=\d{3}(?:\D|$))/g, '')).sort()
 }
 
+/** The `-`, `_` and `%` signs in `text`, in order (list markers ignored). */
+export function symbols(text) {
+  return (
+    withoutListMarkers(normalise(text).replace(/\u2212/g, '-'))
+      .match(/[-_%]/g)
+      ?.join('') ?? ''
+  )
+}
+
 const isAsciiWord = (needle) => /^[\x20-\x7e]+$/.test(needle)
 
 /** Whether `needle` occurs in `text`, case-insensitive; ASCII needles match whole words. */
@@ -253,6 +262,11 @@ function referenceChecks(reference, output, caseTags, lang) {
       'layout',
       `want ${refLines} lines/${refParas} paragraphs, got ${outLines}/${outParas}`,
     ])
+  }
+  if (caseTags.includes('symbols')) {
+    const want = symbols(reference)
+    const got = symbols(output)
+    if (want !== got) failed.push(['symbols', `want [${want}] got [${got}]`])
   }
   if (caseTags.includes('punctuation')) {
     const want = sentenceBreaks(reference)

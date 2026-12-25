@@ -13,6 +13,7 @@ export const POLISH_TAGS = [
   'filler',
   'self-correction',
   'numbers',
+  'symbols',
   'punctuation',
   'newline',
   'list',

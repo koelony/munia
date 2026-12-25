@@ -116,28 +116,107 @@ fn formalized_cantonese(spoken: &str, written: &str) -> bool {
     })
 }
 
+/// Spoken numbers and signs, which polish writes as digits, `.`, `-`, `_` and `%`.
+const NUMBER_AND_SIGN_WORDS: &[&str] = &[
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
+    "twenty",
+    "thirty",
+    "forty",
+    "fifty",
+    "sixty",
+    "seventy",
+    "eighty",
+    "ninety",
+    "hundred",
+    "thousand",
+    "million",
+    "point",
+    "dot",
+    "percent",
+    "minus",
+    "dash",
+    "hyphen",
+    "underscore",
+];
+
+/// The same in Chinese, longest first.
+const HAN_NUMBERS_AND_SIGNS: &[&str] = &[
+    "百分之",
+    "下劃線",
+    "下划线",
+    "底線",
+    "底线",
+    "橫槓",
+    "横杠",
+    "減號",
+    "减号",
+    "負",
+    "负",
+    "減",
+    "减",
+    "點",
+    "点",
+    "零",
+    "〇",
+    "一",
+    "二",
+    "兩",
+    "两",
+    "三",
+    "四",
+    "五",
+    "六",
+    "七",
+    "八",
+    "九",
+    "十",
+    "廿",
+    "卅",
+    "百",
+    "千",
+    "萬",
+    "万",
+    "億",
+    "亿",
+];
+
+/// True when the Chinese in `text` is only spoken numbers and signs, so that an answer without
+/// any Chinese ("version 三點二" -> "version 3.2") is still in the same language.
+fn han_only_counts(text: &str) -> bool {
+    let mut rest = text.to_string();
+    for word in HAN_NUMBERS_AND_SIGNS {
+        rest = rest.replace(word, " ");
+    }
+    !rest.chars().any(is_cjk)
+}
+
 /// Latin words can touch other scripts on either side. Ignore fillers and
-/// spoken digits which may legitimately disappear during cleanup.
+/// spoken numbers and signs which may legitimately disappear during cleanup.
 fn latin_words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c| !super::scripts::latin(c)).filter(|word| {
         word.chars().nth(1).is_some()
             && !super::hesitations::is_latin_sound(word)
-            && !matches!(
-                *word,
-                "err"
-                    | "zero"
-                    | "one"
-                    | "two"
-                    | "three"
-                    | "four"
-                    | "five"
-                    | "six"
-                    | "seven"
-                    | "eight"
-                    | "nine"
-                    | "ten"
-                    | "point"
-            )
+            && *word != "err"
+            && !NUMBER_AND_SIGN_WORDS.contains(word)
     })
 }
 
@@ -192,6 +271,15 @@ fn changed_mixed_language(spoken: &str, written: &str) -> bool {
 pub fn changed_language(transcript: &str, output: &str) -> bool {
     let cjk_in = transcript.chars().any(is_cjk);
     let cjk_out = output.chars().any(is_cjk);
+    if cjk_in && !cjk_out && han_only_counts(transcript) {
+        // Compare the Latin words around the numbers, if there are any.
+        let words: Vec<&str> = latin_words(transcript).collect();
+        let written = output.to_lowercase();
+        return output.chars().any(char::is_alphabetic)
+            && !words
+                .iter()
+                .any(|word| written.contains(&word.to_lowercase()));
+    }
     if cjk_in != cjk_out {
         return output.chars().any(char::is_alphabetic);
     }
@@ -206,11 +294,16 @@ pub fn changed_language(transcript: &str, output: &str) -> bool {
             return false;
         }
     }
-    let spoken = words(transcript);
+    let mut spoken = words(transcript);
+    let written = words(output);
+    // Number words that became digits aren't missing: "we sold two thousand units" -> "We sold
+    // 2,000 units".
+    if output.chars().any(|c| c.is_ascii_digit()) {
+        spoken.retain(|word| !NUMBER_AND_SIGN_WORDS.contains(&word.as_str()));
+    }
     if spoken.len() < MIN_WORDS_TO_COMPARE {
         return false;
     }
-    let written = words(output);
     // Only digits and symbols left ("two point five" -> "2.5"): nothing in another language.
     if written.is_empty() {
         return false;
@@ -877,6 +970,10 @@ mod tests {
             ),
             ("呢個bug點樣先可以fix到", "呢個 bug 點樣先可以 fix 到？"),
             ("two point five", "2.5"),
+            (
+                "we sold two thousand four hundred units in twenty twenty six",
+                "We sold 2,400 units in 2026",
+            ),
             ("ok", "OK, sounds good"),
             (
                 "今天开会讨论了三个事情一是项目进度二是预算问题三是人员安排",
@@ -957,6 +1054,8 @@ mod tests {
             ("我知道你不想說話", "我知道你唔想說話"),
             ("他没有去过", "佢冇去过"),
             ("no 我哋仲未收到", "我哋仲未收到"),
+            ("二十五", "Twenty five"),
+            ("聽日 check 三份", "Review 3 tomorrow"),
             ("今日は何時に会いますか", "今天几点见面"),
             ("これは test です", "これはテストです"),
             ("please 明日も check して", "明日も check して"),
@@ -1014,6 +1113,12 @@ mod tests {
             ("聽日唔係後日先到", "後日先到"),
             ("um 我哋聽日去", "我哋聽日去"),
             ("要 five point two 個鐘", "要 5.2 個鐘"),
+            ("部機淨返四十percent電", "部機淨返40%電"),
+            ("加dash dash quiet就得", "加--quiet就得"),
+            ("百分之二十 off", "20% off"),
+            ("version 三點二", "Version 3.2"),
+            ("node 底線 modules", "node_modules"),
+            ("二十五", "25"),
             ("去 cafe 唔係去茶樓", "去茶樓"),
             ("err 我哋走喇", "我哋走喇"),
             ("我哋唔係去 cafe", "我哋唔係去 cafe"),

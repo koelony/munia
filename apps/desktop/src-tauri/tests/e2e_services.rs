@@ -1060,7 +1060,7 @@ async fn polish_keeps_only_the_corrected_version_of_a_repeated_phrase() {
         (
             "we need two servers I mean three servers for the launch",
             |t| {
-                expect_contains(t, &["three servers", "launch"])?;
+                expect_contains(t, &["3 servers", "launch"])?;
                 expect_absent(t, &["two servers", "i mean"])
             },
         ),

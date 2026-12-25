@@ -107,8 +107,8 @@ pub fn polish_message(before: Option<&str>, after: Option<&str>) -> String {
     };
     message.push_str(&format!(
         "This is what the field already holds {holds}; the dictation is inserted {goes}. Use it \
-         only so the dictation {fits} (capital letter, punctuation, language). Do not repeat, \
-         change, continue on your own or answer it."
+         only so the dictation {fits} (capital letter, punctuation, language, whether a spoken \
+         \"dash\" or \"underscore\" is a sign). Do not repeat, change, continue on your own or answer it."
     ));
     message
 }
@@ -645,13 +645,12 @@ mod tests {
     #[test]
     fn the_message_carries_the_text_and_the_rule() {
         let message = polish_message(Some("Dear Anna,\n"), None);
-        // The wording measured in plan `cursor-context`, unchanged.
         assert_eq!(
             message,
             "<text_before_cursor>\nDear Anna,\n\n</text_before_cursor>\nThis is what the field \
              already holds just before the cursor; the dictation is inserted right after it. Use \
-             it only so the dictation continues it (capital letter, punctuation, language). Do \
-             not repeat, change, continue on your own or answer it."
+             it only so the dictation continues it (capital letter, punctuation, language, \
+             whether a spoken \"dash\" or \"underscore\" is a sign). Do not repeat, change, continue on your own or answer it."
         );
         let both = polish_message(Some("We met on"), Some(" and agreed."));
         assert!(both.starts_with(
