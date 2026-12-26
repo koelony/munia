@@ -130,7 +130,10 @@ list the commands.
 
 Windows uses the Windows desktop workflow's Visual Studio x64 shell, Ninja and pinned Vulkan SDK.
 The installer and portable build lack Authenticode signatures. Microsoft Defender SmartScreen may
-show an unknown-publisher warning. The updater signature authenticates the installer to Munia.
+show an unknown-publisher warning, which the user can pass. Smart App Control on Windows 11 can block
+them outright, with no exception for a single app. The updater signature authenticates the installer to
+Munia and means nothing to Windows. The `sign-windows` job adds Authenticode signatures once SignPath is
+set up, and is skipped until then: see [Windows code signing](windows-code-signing.md).
 An installed copy offers the update and waits for the user to start setup, which closes the running app.
 The final job waits for both builds, combines their updater metadata and creates a single draft on a tag.
 
@@ -381,6 +384,9 @@ approved private storage.
 | `APPLE_CERTIFICATE_PASSWORD` | Repository secret | Password for that PKCS#12 export. | The certificate cannot be imported if it is password-protected. |
 | `TAURI_SIGNING_PRIVATE_KEY` | Repository secret | Existing desktop updater key. Follow [Updates](#updates) for creation and the matching public key. | Signed desktop updater packaging fails. |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Repository secret | Password for the desktop updater key, when the key uses one. | The signer cannot open a password-protected key. |
+| `SIGNPATH_SIGNING_POLICY_SLUG` | Repository variable | Turns on Windows signing and selects the SignPath policy. Follow [Windows code signing](windows-code-signing.md#turn-it-on). | Windows files stay unsigned. |
+| `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG` | Repository variables | The SignPath organization and project. | With signing on, the release fails. |
+| `SIGNPATH_API_TOKEN` | `signpath` environment secret | Token of a SignPath user that may submit signing requests. | With signing on, the release fails. |
 | `KOEL_API_URL` | Repository variable | Account API origin issued by the service operator. Use only the public HTTPS production origin in a Koel Cloud release. | A release with Koel Cloud fails validation. Development builds can use app defaults. |
 | `KOEL_APP_URL` | Repository variable | HTTPS account site origin for the desktop Manage plan link and the Upgrade button in the Android `ghos` build. The `google-play` build leaves it out. | Desktop Cloud release validation fails. The Android `ghos` build uses its environment's default. |
 | `KOEL_GOOGLE_DESKTOP_CLIENT_ID_PRODUCTION` | Repository variable | Dedicated public Google desktop OAuth client ID for production Koelony Cloud sign-in. | Signed desktop Cloud release builds fail. |

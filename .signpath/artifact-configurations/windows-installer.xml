@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Second signing request of a Windows release: the installer, packed from the signed files.
+     See docs/windows-code-signing.md. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="Munia_${version}_x64-setup.exe" product-name="Munia" product-version="${version}">
+      <authenticode-sign description="Munia" description-url="https://koelony.com/munia/" />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

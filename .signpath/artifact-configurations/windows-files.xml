@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- First signing request of a Windows release: the files inside the ZIP and the installer.
+     Only files built from this repository. Upstream binaries (llama.cpp, the LLVM OpenMP runtime
+     and the NSIS plugins) are not in the artifact. See docs/windows-code-signing.md. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file-set product-name="Munia" product-version="${version}">
+      <include path="portable/munia.exe" />
+      <include path="installer/munia.exe" />
+      <include path="installer/uninstall.exe" />
+      <for-each>
+        <authenticode-sign description="Munia" description-url="https://koelony.com/munia/" />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>

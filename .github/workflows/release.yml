@@ -162,8 +162,109 @@ jobs:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
+  # Authenticode signing through SignPath, off until the repository variables exist
+  # (docs/windows-code-signing.md). It replaces the unsigned Windows files. When it fails, no
+  # draft is made: a release never falls back to unsigned files.
+  sign-windows:
+    needs: windows
+    if: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG != '' }}
+    runs-on: windows-latest
+    timeout-minutes: 180 # a maintainer approves both requests in SignPath
+    environment: signpath
+    env:
+      CARGO_TARGET_DIR: C:\b
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: munia-windows-x64
+          path: C:\b\portable
+      - name: Version
+        id: version
+        run: |
+          "version=$((Get-Content -Raw package.json | ConvertFrom-Json).version)" >> $env:GITHUB_OUTPUT
+
+      # The artifact names below must not start with "munia-", which the collect job publishes.
+      - name: Collect the files to sign
+        run: ./scripts/sign-windows.ps1 -Step Prepare
+      - uses: actions/upload-artifact@v7
+        id: files
+        with:
+          name: signpath-windows-files
+          path: C:\b\signing\unsigned
+          if-no-files-found: error
+          retention-days: 7
+      - name: Sign munia.exe and the uninstaller
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: windows-files
+          github-artifact-id: ${{ steps.files.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: C:\b\signing\signed
+          parameters: |
+            version: ${{ toJSON(steps.version.outputs.version) }}
+
+      # Only a manual run may use SignPath's untrusted test certificate.
+      - name: Pack the signed files
+        run: ./scripts/sign-windows.ps1 -Step Package -AllowTestCertificate:($env:GITHUB_REF_TYPE -ne 'tag')
+      - uses: actions/upload-artifact@v7
+        id: installer
+        with:
+          name: signpath-windows-installer
+          path: C:\b\signing\setup-unsigned
+          if-no-files-found: error
+          retention-days: 7
+      - name: Sign the installer
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: windows-installer
+          github-artifact-id: ${{ steps.installer.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: C:\b\signing\setup-signed
+          parameters: |
+            version: ${{ toJSON(steps.version.outputs.version) }}
+      - name: Make the updater signature
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: ./scripts/sign-windows.ps1 -Step Finish -AllowTestCertificate:($env:GITHUB_REF_TYPE -ne 'tag')
+
+      - name: Check the signed portable app
+        timeout-minutes: 5
+        run: ./scripts/check-portable-windows.ps1 -Archive (Get-Item C:\b\portable\*.zip).FullName
+      - uses: actions/upload-artifact@v7
+        with:
+          name: munia-windows-x64
+          path: C:\b\portable\*
+          if-no-files-found: error
+          overwrite: true
+
   collect:
-    needs: [macos, windows]
+    needs: [macos, windows, sign-windows]
+    # sign-windows is skipped while signing is off, and a skipped job would skip this one too.
+    if: >-
+      ${{ !cancelled() && needs.macos.result == 'success' && needs.windows.result == 'success' &&
+      (needs.sign-windows.result == 'success' || needs.sign-windows.result == 'skipped') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
