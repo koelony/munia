@@ -44,6 +44,11 @@ SOFTWARE.
 `llama-server` includes cpp-httplib (Copyright (c) 2017 yhirose) and JSON for Modern C++
 (Copyright (c) 2013-2025 Niels Lohmann), both under the MIT License above.
 
+## ONNX Runtime
+
+Munia includes [ONNX Runtime](https://github.com/microsoft/onnxruntime) (Copyright (c) Microsoft
+Corporation) through the `ort` crate, for the speech check. It is under the MIT License above.
+
 ## Speech models
 
 Whisper model files downloaded by Quick setup and by Hands-free mode (the base model used for

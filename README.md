@@ -46,7 +46,12 @@ text you have highlighted.
 
 From the [release downloads](https://github.com/koelony/munia/releases), choose the x64 setup EXE to install Munia, or extract the portable ZIP and run `munia.exe` from the extracted folder. Installed copies support automatic updates. A portable copy keeps its settings, models and logs in the `userdata` folder next to `munia.exe`. To update it, quit Munia and extract the new ZIP to the same place, replacing the files. See [Portable Munia on Windows](docs/guides/portable-windows.md) for what can't move with the folder.
 
-The Windows build is unsigned. If SmartScreen warns when you open the official download, select **More info → Run anyway**. Open Munia and follow the microphone and model setup prompts.
+The Windows builds aren't signed yet, so Windows may warn about them or block them:
+
+- **SmartScreen** ("Windows protected your PC"): for a download from the official release page, select **More info → Run anyway**.
+- **Smart App Control** (Windows 11) can block Munia with no way to continue. It has no exception for a single app. The only way to run an unsigned Munia is to turn Smart App Control off in **Windows Security → App & browser control**, which lowers protection for every app on the device. We don't recommend that just for Munia. Recent Windows versions can turn it back on without a reinstall. See [Microsoft's FAQ](https://support.microsoft.com/en-us/topic/smart-app-control-frequently-asked-questions-285ea03d-fa88-4d56-882e-6698afdb7003).
+
+We are working on signed builds: see the [code signing policy](#code-signing-policy). Once Munia opens, follow the microphone and model setup prompts.
 
 ### Build from source on macOS
 
@@ -184,6 +189,7 @@ See [media generation](docs/media/README.md) for recording and Copy capsule stil
 | [Preset catalogue](presets/languages/README.md) | Every language preset in the library |
 | [Plans](docs/plans/README.md) | How features are designed before they are built |
 | [Releasing](docs/releasing.md) | How maintainers cut a release |
+| [Code signing policy](docs/code-signing-policy.md) | Who approves signed Windows releases, what is signed, and privacy |
 
 ## Privacy
 
@@ -193,6 +199,13 @@ See [media generation](docs/media/README.md) for recording and Copy capsule stil
 - Logs (`~/Library/Logs/Munia/munia.log`) hold timings and errors, never your text.
 - Audio goes only where you point it: the built-in models, your own server, a service you chose, or Koelony Cloud
   once you sign in and select it.
+
+## Code signing policy
+
+Windows releases are not signed yet. Munia is applying to SignPath Foundation. Signed releases will come
+with free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org). The [code signing policy](docs/code-signing-policy.md) lists
+the team roles, what gets signed and what Munia sends over the network.
 
 ## Related projects
 

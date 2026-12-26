@@ -1,6 +1,12 @@
 # Building the Windows desktop app
 
-The Windows draft packages Munia as an unsigned portable ZIP for Windows 10/11 x64.
+This builds an unsigned portable ZIP of Munia for Windows 10/11 x64.
+
+**Smart App Control** on Windows 11 can block unsigned programs, including your own build, and has no
+exception for a single app. Build and test on a device where it is off. Turning it off lowers protection
+for every app on the device. Recent Windows versions can
+[turn it back on without a reinstall](https://support.microsoft.com/en-us/topic/smart-app-control-frequently-asked-questions-285ea03d-fa88-4d56-882e-6698afdb7003).
+[Windows code signing](windows-code-signing.md) covers how releases will be signed.
 
 ## Build on Windows
 
