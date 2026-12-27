@@ -402,6 +402,7 @@ internal class BubbleTouchTracker(
     private var startWindowX = 0
     private var startWindowY = 0
     private var downAt = 0L
+    private var liftedAt = 0L
     private var canDrag = false
     private var active = false
     private var moved = false
@@ -416,6 +417,7 @@ internal class BubbleTouchTracker(
         startWindowX = windowX
         startWindowY = windowY
         downAt = time
+        liftedAt = 0
         this.canDrag = canDrag
         dragging = false
         moved = false
@@ -445,6 +447,7 @@ internal class BubbleTouchTracker(
 
     fun onMove(rawX: Float, rawY: Float, time: Long, bounds: BubbleBounds): Pair<Int, Int>? {
         if (!active) return null
+        if (!dragging) liftedAt = time
         val (dx, dy) = offset(rawX, rawY)
         trackMovement(dx, dy)
         if (pullFarEnough(dx, dy, time)) dragging = true
@@ -473,6 +476,8 @@ internal class BubbleTouchTracker(
 
     fun onUp(rawX: Float, rawY: Float, time: Long): BubbleGestureOutcome {
         val (dx, dy) = offset(rawX, rawY)
+        // On a busy main thread the lift runs by the clock before a release that came first. The release decides.
+        if (time < liftedAt) dragging = false
         val outcome = when {
             !active -> BubbleGestureOutcome.NONE
             dragging || (time - downAt > BUBBLE_FLICK_MS && pullFarEnough(dx, dy, time)) ->

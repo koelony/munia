@@ -274,6 +274,20 @@ class FloatingBubbleTest {
         assertEquals("", result.text)
     }
 
+    @Test fun aLateLiftDoesNotTurnAnEarlierReleaseIntoADrag() {
+        val bounds = BubbleBounds(1080, 2400, 120, 120, 0, 0, 0, 0)
+        fun release(dy: Float, liftedAt: Long, releasedAt: Long) = BubbleTouchTracker(10f, 40f, 20f, 100f).run {
+            onDown(500f, 500f, 440, 440, 0, canDrag = true)
+            onMove(500f, 500f + dy, 90, bounds)
+            assertNotNull("the lift ran by the clock", onMove(500f, 500f + dy, liftedAt, bounds))
+            onUp(500f, 500f + dy, releasedAt)
+        }
+        assertEquals(BubbleGestureOutcome.UP, release(-200f, liftedAt = 251, releasedAt = 200))
+        assertEquals(BubbleGestureOutcome.TAP, release(0f, liftedAt = 300, releasedAt = 180))
+        assertEquals(BubbleGestureOutcome.DRAG, release(-200f, liftedAt = 251, releasedAt = 260))
+        assertEquals(BubbleGestureOutcome.DRAG, release(0f, liftedAt = 300, releasedAt = 310))
+    }
+
     @Test fun aSecondCopyOfInsertedTextGoesWithTheNextTake() {
         val result = BubbleResult()
         result.offerCopy("In the field.")
