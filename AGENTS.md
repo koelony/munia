@@ -140,6 +140,9 @@ MIT. Keep the required copyright and permission notices in `LICENSE` and
 
 - CoreAudio can keep an input stream's callback alive after the stream is dropped. Never rely on
   that drop to close a channel; close it explicitly (see `audio/capture.rs`).
+- One CoreAudio thread runs the callbacks of all of the app's streams on a device. A callback that
+  waits forever for a lock therefore also blocks every later recording until the app restarts.
+  Take one lock in it at most, and hold that lock only briefly elsewhere.
 - Whisper invents text ("Thank you.") for audio without speech, and "loudest moment above a
   threshold" is not a speech test: the shortcut key's click or a mic bump passes it. Every
   speech provider runs the voice check in `stt/silence.rs` before recognition: ignore the first
