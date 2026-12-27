@@ -58,7 +58,13 @@ install keeps running.
 - Command: `<install>/.venv/bin/python -m searx.webapp`, with `SEARXNG_SETTINGS_PATH` pointing at
   `settings.yml`, the working directory in the install folder.
 - `settings.yml`: `use_default_settings: true`, `bind_address: 127.0.0.1`, the chosen port, a
-  random `secret_key` made at setup, `limiter: false`, `formats: [html, json]`.
+  random `secret_key` made at setup, `limiter: false`, `formats: [html, json]`, and Munia's public
+  repository as `general.contact_url`. Munia writes the file at every start, so an existing install
+  gets a changed setting without a new setup.
+- The contact: Wikimedia's User-Agent policy asks who runs a client, and SearXNG does not load its
+  Wikipedia engine without `contact_url`. SearXNG sends it to Wikipedia in the User-Agent
+  (`SearXNG/<version> https://github.com/koelony/munia`), the same for every install. It names the
+  project, never the user or the device. The other engines in Munia's list do not get it.
 - The port: 13721 when free (8888 is the usual SearXNG port, so a hand-run SearXNG does not clash), else a free port picked at start; written into `settings.yml`.
 - Started lazily by the first web search (a search waits up to 10 s for it to answer) and at
   launch when Built-in is the chosen provider. Stopped on `RunEvent::Exit`. A crashed server is
