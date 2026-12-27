@@ -57,7 +57,8 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
-cpal = "0.15"
+# 0.15 never closes a microphone chosen by name on macOS (see `tests/microphone_release`).
+cpal = "0.16"
 enigo = "0.2"
 tokio = { version = "1", features = ["rt", "macros", "sync", "time", "test-util"] }
 reqwest = { version = "0.12", features = ["json", "stream", "multipart"] }
@@ -137,7 +138,7 @@ keyring = { version = "3.6.3", default-features = false, features = ["apple-nati
 # by Tauri, so these add no new crates.
 objc2 = "0.6"
 block2 = "0.6"
-# Already in the tree through cpal; used directly to mute the output device while recording.
+# CoreAudio's C functions, used directly to mute the output device while recording.
 coreaudio-sys = { version = "0.2", default-features = false, features = ["core_audio"] }
 # GPU (Metal) for the built-in speech provider.
 whisper-rs = { version = "0.16", features = ["tracing_backend", "metal"] }

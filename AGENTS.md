@@ -140,6 +140,10 @@ MIT. Keep the required copyright and permission notices in `LICENSE` and
 
 - CoreAudio can keep an input stream's callback alive after the stream is dropped. Never rely on
   that drop to close a channel; close it explicitly (see `audio/capture.rs`).
+- `cpal` 0.15 never closed a stream on a macOS device chosen by name, only on the system default:
+  the stream and its unplug listener held each other. The microphone stayed on until Munia quit
+  and every recording leaked a stream. 0.16 fixes it; `tests/microphone_release` checks it on a
+  fake CoreAudio, so run it after a `cpal` update.
 - One CoreAudio thread runs the callbacks of all of the app's streams on a device. A callback that
   waits forever for a lock therefore also blocks every later recording until the app restarts.
   Take one lock in it at most, and hold that lock only briefly elsewhere.
