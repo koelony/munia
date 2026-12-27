@@ -31,6 +31,21 @@ Each step reports progress (`search:setup_progress` with the step and, for downl
 A failure stops the setup, leaves any older working install in place and reports the step and
 the reason. The steps are the same on a second run, reusing what is already there (uv, Python).
 
+## Windows
+
+SearXNG does not support Windows, and its maintainers have declined changes for it. Munia adds two
+modules to the install, before SearXNG's libraries are installed and again at every start, so an
+install made without them is repaired:
+
+- `.venv/Lib/site-packages/pwd.py` stands in for a Unix-only Python module that SearXNG imports at
+  startup and uses only in a message about Valkey, which Munia does not set up.
+- `searx/version_frozen.py` is SearXNG's own way to state its version outside a git checkout.
+  Without it SearXNG runs `git`, and neither installs nor starts on a PC that has none.
+
+Python finds both by name, so SearXNG's own files stay as downloaded and a change in them cannot
+break a patch. The first start of a new install gets 60 s instead of 15 s, because Python compiles
+SearXNG's files then. If SearXNG ends while starting, Munia reports it at once.
+
 ## Update
 
 Check for updates compares the latest `master` commit with `installed.json`. Update runs the

@@ -12,7 +12,7 @@ Windows integrations for the [Windows port](index.md). Source paths below are re
 | Main window | Sidebar material and native titlebar | `windows_backdrop.rs` selects Mica or an opaque fallback. The frontend styles dark selects for the Windows backdrop. |
 | Microphone and mute | AVFoundation permissions, Core Audio | `commands/permissions.rs` reads microphone ConsentStore values. `audio/output_mute/windows.rs` uses `IMMDeviceEnumerator` and `IAudioEndpointVolume` to mute the default outputs and follows their changes; a crash record names what to restore. |
 | Local STT and AI | Metal for Whisper and llama-server | `stt/hardware.rs` detects hardware with DXGI and filters software and virtual adapters. `stt/builtin.rs` and `llm/builtin.rs` support Vulkan and CPU choices. Qwen3-ASR uses the shared duration-scaled limits and timeouts. |
-| Built-in web search | macOS uv archive and Python venv | `search_server.rs` extracts the Windows uv ZIP and SearXNG tarball, checks paths and link entries and uses the Windows Python venv layout. |
+| Built-in web search | macOS uv archive and Python venv | `search_server.rs` extracts the Windows uv ZIP and SearXNG tarball, checks paths and link entries, uses the Windows Python venv layout and adds the modules SearXNG lacks on Windows (plan `searxng-setup`). |
 | Credentials and paths | Keychain, Application Support and Library Logs | Windows Credential Manager service `Munia`, `%APPDATA%\dev.koelony.munia` for configuration, `munia.db` and models, and `%LOCALAPPDATA%\Munia\Logs\munia.log`. |
 | Packaging | Signed macOS release and updater | `scripts/build-portable-windows.ps1` stages the verified llama-server executable and DLLs next to `munia.exe`. The Windows draft has no self-update path. |
 

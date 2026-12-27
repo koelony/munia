@@ -30,6 +30,14 @@ pub const SETUP_EVENT: &str = "search:setup_progress";
 pub const PREFERRED_PORT: u16 = 13721;
 /// How long a search waits for a server that is starting.
 pub const START_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long setup and updates wait for a new install's first start. On Windows, Python compiles
+/// SearXNG's files then while the virus scanner reads them. Trying again starts from new files,
+/// so a slow PC needs the time in one go.
+const FIRST_START_TIMEOUT: Duration = if cfg!(target_os = "windows") {
+    Duration::from_secs(60)
+} else {
+    START_TIMEOUT
+};
 /// The Python version uv installs for SearXNG (it needs 3.11 or newer).
 pub const PYTHON_VERSION: &str = "3.12";
 const SEARXNG_REPO: &str = "searxng/searxng";
@@ -76,6 +84,13 @@ impl SearchPaths {
         {
             self.install_dir(commit).join(".venv/bin/python")
         }
+    }
+    /// Where a Windows Python environment looks for installed modules.
+    fn windows_site_packages(&self, commit: &str) -> PathBuf {
+        self.install_dir(commit)
+            .join(".venv")
+            .join("Lib")
+            .join("site-packages")
     }
     pub fn settings(&self) -> PathBuf {
         self.root.join("settings.yml")
@@ -215,6 +230,71 @@ pub fn settings_yaml(port: u16, secret_key: &str) -> String {
          search:\n  formats: [html, json]\n\
          engines:\n{enabled}"
     )
+}
+
+/// Python's `pwd` module exists only on Unix, and SearXNG imports it at startup. It calls it only
+/// to name the user when a Valkey database fails, which Munia does not set up. A user id is never
+/// found, as on Unix for an unknown one; other names stay missing, so libraries that look for
+/// them still see that this is not Unix.
+const WINDOWS_PWD_MODULE: &str = r#""""Written by Munia: stands in for Unix's pwd module, which SearXNG imports at startup."""
+
+
+def getpwuid(uid):
+    raise KeyError(f"getpwuid(): uid not found: {uid}")
+"#;
+
+/// SearXNG's `searx/version_frozen.py`, its own way to know its version outside a git checkout.
+fn frozen_version(installed: &Installed) -> String {
+    let commit = short_commit(&installed.commit);
+    let day: Vec<u32> = installed
+        .commit_date
+        .split('T')
+        .next()
+        .unwrap_or_default()
+        .split('-')
+        .filter_map(|part| part.parse().ok())
+        .collect();
+    let day = match day[..] {
+        [year, month, day] => format!("{year}.{month}.{day}"),
+        _ => "1.0.0".to_string(),
+    };
+    // A JSON string is also a Python string.
+    let quoted = |text: String| serde_json::Value::String(text).to_string();
+    format!(
+        "# Written by Munia.\n\
+         VERSION_STRING = {version}\n\
+         VERSION_TAG = {version}\n\
+         DOCKER_TAG = {docker}\n\
+         GIT_URL = {url}\n\
+         GIT_BRANCH = \"master\"\n",
+        version = quoted(format!("{day}+{commit}")),
+        docker = quoted(format!("{day}-{commit}")),
+        url = quoted(format!("https://github.com/{SEARXNG_REPO}")),
+    )
+}
+
+/// Adds the two modules SearXNG needs on Windows, which it does not support: `pwd`, and its
+/// version, because it otherwise asks `git` and stops when the PC has none. Python finds both by
+/// name, so SearXNG's own files stay as downloaded. Safe to repeat.
+fn add_windows_modules(paths: &SearchPaths, installed: &Installed) -> Result<(), String> {
+    let pwd = paths
+        .windows_site_packages(&installed.commit)
+        .join("pwd.py");
+    let version = paths
+        .install_dir(&installed.commit)
+        .join("searx")
+        .join("version_frozen.py");
+    for (file, text) in [
+        (pwd, WINDOWS_PWD_MODULE.to_string()),
+        (version, frozen_version(installed)),
+    ] {
+        if std::fs::read_to_string(&file).is_ok_and(|current| current == text) {
+            continue;
+        }
+        std::fs::write(&file, text)
+            .map_err(|e| format!("prepare SearXNG for Windows: {}: {e}", file.display()))?;
+    }
+    Ok(())
 }
 
 /// The uv release file for this host platform.
@@ -746,7 +826,7 @@ impl SearchServer {
                 self.start(&paths, &installed)?
             }
         };
-        wait_until_ready(client, port, START_TIMEOUT).await?;
+        wait_until_ready(client, port, START_TIMEOUT, || self.stopped_early()).await?;
         self.mark_ready();
         Ok(base_url(port))
     }
@@ -757,6 +837,18 @@ impl SearchServer {
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
             .is_some_and(|server| server.ready)
+    }
+
+    /// The starting server ended by itself, so waiting for it is pointless. Checked on Windows
+    /// only, where a crash would otherwise take all of `FIRST_START_TIMEOUT` to show.
+    fn stopped_early(&self) -> bool {
+        cfg!(target_os = "windows")
+            && self
+                .running
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_mut()
+                .is_none_or(|server| !matches!(server.child.try_wait(), Ok(None)))
     }
 
     fn mark_ready(&self) {
@@ -773,6 +865,10 @@ impl SearchServer {
     /// Starts `installed` on a free port (writing settings.yml). Returns the port.
     fn start(&self, paths: &SearchPaths, installed: &Installed) -> Result<u16, String> {
         self.stop();
+        if cfg!(target_os = "windows") {
+            // Also repairs an install made before Munia added these.
+            add_windows_modules(paths, installed)?;
+        }
         let port = free_port(PREFERRED_PORT);
         std::fs::write(paths.settings(), settings_yaml(port, &installed.secret_key))
             .map_err(|e| format!("write settings.yml: {e}"))?;
@@ -884,7 +980,9 @@ impl SearchServer {
         progress(step(SetupStep::Starting));
         let old = read_installed(&paths);
         let port = self.start(&paths, &installed)?;
-        if let Err(error) = wait_until_ready(client, port, START_TIMEOUT).await {
+        if let Err(error) =
+            wait_until_ready(client, port, FIRST_START_TIMEOUT, || self.stopped_early()).await
+        {
             self.stop();
             return Err(error);
         }
@@ -940,7 +1038,9 @@ impl SearchServer {
         progress(step(SetupStep::Starting));
         let was_running = self.status().running;
         let port = self.start(&paths, &new)?;
-        if let Err(error) = wait_until_ready(client, port, START_TIMEOUT).await {
+        if let Err(error) =
+            wait_until_ready(client, port, FIRST_START_TIMEOUT, || self.stopped_early()).await
+        {
             // The new one does not work: keep the old one.
             self.stop();
             let _ = std::fs::remove_dir_all(paths.install_dir(&new.commit));
@@ -993,16 +1093,20 @@ pub fn base_url(port: u16) -> String {
     format!("http://127.0.0.1:{port}")
 }
 
-/// Waits until SearXNG answers `/healthz`.
+/// Waits until SearXNG answers `/healthz`, or until `stopped` says it never will.
 async fn wait_until_ready(
     client: &reqwest::Client,
     port: u16,
     timeout: Duration,
+    stopped: impl Fn() -> bool,
 ) -> Result<(), String> {
     let url = format!("{}/healthz", base_url(port));
     let client = crate::http_client::for_url(client, &url);
     let deadline = Instant::now() + timeout;
     while Instant::now() < deadline {
+        if stopped() {
+            return Err("SearXNG stopped while starting (see searxng.log)".to_string());
+        }
         if let Ok(response) = client
             .get(&url)
             .timeout(Duration::from_secs(2))
@@ -1179,9 +1283,10 @@ async fn install_searxng(
     .await?;
     progress(step(SetupStep::InstallingLibraries));
     let paths = paths.clone();
-    let commit = installed.commit.clone();
+    let target = installed.clone();
     blocking(move || {
-        let dir = paths.install_dir(&commit);
+        let commit = &target.commit;
+        let dir = paths.install_dir(commit);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         #[cfg(target_os = "windows")]
@@ -1214,11 +1319,19 @@ async fn install_searxng(
                 )
             })
             .and_then(|()| {
+                // Installing SearXNG already asks for its version.
+                if cfg!(target_os = "windows") {
+                    add_windows_modules(&paths, &target)
+                } else {
+                    Ok(())
+                }
+            })
+            .and_then(|()| {
                 // SearXNG's own install steps: its build tools first, then SearXNG itself.
                 run(
                     uv_command(&paths)
                         .args(["pip", "install", "--python"])
-                        .arg(paths.venv_python(&commit))
+                        .arg(paths.venv_python(commit))
                         .args([
                             "pip",
                             "setuptools",
@@ -1234,7 +1347,7 @@ async fn install_searxng(
                 run(
                     uv_command(&paths)
                         .args(["pip", "install", "--no-build-isolation", "--python"])
-                        .arg(paths.venv_python(&commit))
+                        .arg(paths.venv_python(commit))
                         .arg("-e")
                         .arg(&dir),
                     "install SearXNG",
@@ -1612,19 +1725,157 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    /// A real setup: downloads uv, Python and SearXNG (about 200 MB), starts it, searches once,
-    /// updates (a no-op when nothing changed), then removes everything. Needs the internet.
-    #[tokio::test(flavor = "multi_thread")]
-    #[ignore = "downloads SearXNG; run by hand"]
-    async fn real_setup_search_update_and_remove() {
-        let root = std::env::temp_dir().join(format!("munia-search-{}", uuid::Uuid::new_v4()));
-        let server = SearchServer {
-            paths: Mutex::new(Some(SearchPaths::new(root.clone()))),
+    fn test_server(root: &Path) -> SearchServer {
+        SearchServer {
+            paths: Mutex::new(Some(SearchPaths::new(root.to_path_buf()))),
             running: Mutex::new(None),
             busy: AtomicBool::new(false),
             last_progress: Mutex::new(None),
             start_lock: tokio::sync::Mutex::new(()),
+        }
+    }
+
+    fn test_install() -> Installed {
+        Installed {
+            commit: "0123456789abcdef0123456789abcdef01234567".into(),
+            commit_date: "2026-01-05T10:00:00Z".into(),
+            installed_at: 1,
+            secret_key: "s".into(),
+            portable_root: None,
+        }
+    }
+
+    /// An unpacked SearXNG without the modules it needs on Windows, as Munia 1.4.1 left it.
+    fn unpacked_without_windows_modules(installed: &Installed) -> SearchPaths {
+        let root = std::env::temp_dir().join(format!("munia 搜尋 {}", uuid::Uuid::new_v4()));
+        let paths = SearchPaths::new(root);
+        std::fs::create_dir_all(paths.windows_site_packages(&installed.commit)).unwrap();
+        std::fs::create_dir_all(paths.install_dir(&installed.commit).join("searx")).unwrap();
+        paths
+    }
+
+    #[test]
+    fn windows_modules_give_searxng_pwd_and_its_version() {
+        let installed = test_install();
+        let paths = unpacked_without_windows_modules(&installed);
+        let pwd = paths
+            .windows_site_packages(&installed.commit)
+            .join("pwd.py");
+        let version = paths
+            .install_dir(&installed.commit)
+            .join("searx")
+            .join("version_frozen.py");
+
+        add_windows_modules(&paths, &installed).unwrap();
+        let text = std::fs::read_to_string(&pwd).unwrap();
+        assert!(text.contains("def getpwuid(uid):"), "{text}");
+        assert_eq!(
+            std::fs::read_to_string(&version).unwrap(),
+            "# Written by Munia.\n\
+             VERSION_STRING = \"2026.1.5+0123456789ab\"\n\
+             VERSION_TAG = \"2026.1.5+0123456789ab\"\n\
+             DOCKER_TAG = \"2026.1.5-0123456789ab\"\n\
+             GIT_URL = \"https://github.com/searxng/searxng\"\n\
+             GIT_BRANCH = \"master\"\n"
+        );
+
+        // A write that stopped half way is repaired the next time.
+        std::fs::write(&pwd, "def getpw").unwrap();
+        add_windows_modules(&paths, &installed).unwrap();
+        assert_eq!(std::fs::read_to_string(&pwd).unwrap(), text);
+        std::fs::remove_dir_all(&paths.root).unwrap();
+    }
+
+    #[test]
+    fn a_commit_without_a_date_still_has_a_valid_version() {
+        let installed = Installed {
+            commit_date: String::new(),
+            ..test_install()
         };
+        assert!(frozen_version(&installed).contains("VERSION_TAG = \"1.0.0+0123456789ab\"\n"));
+    }
+
+    #[test]
+    fn starting_repairs_an_unpacked_install_on_windows_and_leaves_others_alone() {
+        let installed = test_install();
+        let paths = unpacked_without_windows_modules(&installed);
+        // There is no Python to run, so the start fails after preparing the install.
+        test_server(&paths.root)
+            .start(&paths, &installed)
+            .unwrap_err();
+        let windows = cfg!(target_os = "windows");
+        let packages = paths.windows_site_packages(&installed.commit);
+        assert_eq!(packages.join("pwd.py").exists(), windows);
+        let source = paths.install_dir(&installed.commit).join("searx");
+        assert_eq!(source.join("version_frozen.py").exists(), windows);
+        std::fs::remove_dir_all(&paths.root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn waiting_ends_as_soon_as_the_server_has_stopped() {
+        let client = reqwest::Client::new();
+        let started = Instant::now();
+        let error = wait_until_ready(&client, free_port(0), Duration::from_secs(60), || true)
+            .await
+            .unwrap_err();
+        assert!(error.contains("stopped while starting"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(10));
+
+        let error = wait_until_ready(&client, free_port(0), Duration::from_millis(1), || false)
+            .await
+            .unwrap_err();
+        assert!(error.contains("did not start within"), "{error}");
+    }
+
+    #[test]
+    fn a_crashed_server_ends_the_wait_on_windows_only() {
+        let server = test_server(Path::new("unused"));
+        let run = |script: &str| {
+            let mut command = if cfg!(target_os = "windows") {
+                let mut command = Command::new("cmd");
+                command.arg("/C");
+                command
+            } else {
+                let mut command = Command::new("sh");
+                command.arg("-c");
+                command
+            };
+            let child = command
+                .arg(script)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap();
+            *server.running.lock().unwrap() = Some(Running {
+                child,
+                port: 1,
+                commit: test_install().commit,
+                ready: false,
+            });
+        };
+        // `sort` waits for its input, which stays open.
+        run("sort");
+        assert!(!server.stopped_early(), "still running");
+        let mut running = server.running.lock().unwrap().take().unwrap();
+        running.child.kill().unwrap();
+        running.child.wait().unwrap();
+
+        run("exit 1");
+        let mut running = server.running.lock().unwrap().take().unwrap();
+        running.child.wait().unwrap();
+        *server.running.lock().unwrap() = Some(running);
+        assert_eq!(server.stopped_early(), cfg!(target_os = "windows"));
+    }
+
+    /// A real setup: downloads uv, Python and SearXNG (about 200 MB), starts it, searches once,
+    /// updates (a no-op when nothing changed), then removes everything. Needs the internet.
+    /// It starts from the broken folder a failed setup leaves, at a path with a space and
+    /// non-ASCII letters.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "downloads SearXNG; run by hand"]
+    async fn real_setup_search_update_and_remove() {
+        let root = std::env::temp_dir().join(format!("munia 搜尋 {}", uuid::Uuid::new_v4()));
+        let server = test_server(&root);
         let client = reqwest::Client::new();
         let steps = Mutex::new(Vec::new());
         let progress = |p: SetupProgress| {
@@ -1634,15 +1885,14 @@ mod tests {
                 steps.push(p.step);
             }
         };
+        let (commit, _) = latest_commit(&client).await.unwrap();
+        let broken = server.paths().unwrap().install_dir(&commit);
+        std::fs::create_dir_all(broken.join(".venv").join("Lib")).unwrap();
+        std::fs::create_dir_all(broken.join("searx")).unwrap();
+        std::fs::write(broken.join("searx").join("valkeydb.py"), "import pwd\n").unwrap();
         let started = Instant::now();
         let installed = server.install(&client, &progress).await.expect("setup");
         println!("set up {} in {:.0?}", installed.commit, started.elapsed());
-        let du = std::process::Command::new("du")
-            .args(["-sm"])
-            .arg(&root)
-            .output()
-            .unwrap();
-        println!("on disk: {}", String::from_utf8_lossy(&du.stdout).trim());
         assert!(server.status().running);
         let base = server.ensure_running(&client).await.unwrap();
         let config = crate::web_search::WebSearchConfig {
