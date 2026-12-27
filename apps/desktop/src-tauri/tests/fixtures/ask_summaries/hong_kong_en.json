@@ -1,0 +1,83 @@
+{
+  "query": "Hong Kong",
+  "results": [
+    {
+      "title": "Hong Kong - Wikipedia",
+      "url": "https://en.wikipedia.org/wiki/Hong_Kong",
+      "content": "Hong Kong is a highly developed territory and has a Human Development Index (HDI) of 0.970, ranking fourth in the world; it is currently the only place in Asia to be in the top ten. Hong Kong is categorized as an Alpha+ city by the Globalization and World Cities Research Network.",
+      "publishedDate": null,
+      "engines": [
+        "yahoo"
+      ]
+    },
+    {
+      "title": "Home | Hong Kong Tourism Board",
+      "url": "https://www.discoverhongkong.com/eng/index.html",
+      "content": "Discover the best experiences, events, shopping, dining, tours, offers and travel planning information with Hong Kong's official tourism guide. Visit Hong Kong to explore the unique living culture and immerse yourself in this top travel destination.",
+      "publishedDate": null,
+      "engines": [
+        "yahoo"
+      ]
+    },
+    {
+      "title": "Hong Kong | History, China, Location, Map, & Facts | Britannica",
+      "url": "https://www.britannica.com/place/Hong-Kong",
+      "content": "3 days ago · Hong Kong is a special administrative region of China, located to the east of the Pearl River estuary on the south coast of China. Hong Kong was a British territory for decades until it rejoined China in 1997. It is a vibrant cultural and financial center.",
+      "publishedDate": null,
+      "engines": [
+        "yahoo"
+      ]
+    },
+    {
+      "title": "Hong Kong - Wikipedia",
+      "url": "https://gpe.wikipedia.org/wiki/Hong_Kong",
+      "content": "Dem establish Hong Kong as a colony of de British Empire after de Qing dynasty lef Hong Kong Island for 1841–1842 as a consequence of losing de First Opium War.",
+      "publishedDate": null,
+      "engines": [
+        "yahoo"
+      ]
+    },
+    {
+      "title": "香港 - 维基百科，自由的百科全书",
+      "url": "https://zh.wikipedia.org/wiki/%E9%A6%99%E6%B8%AF",
+      "content": "香港特別行政區[17] （英語： Hong Kong Special Administrative Region[18]，縮寫 HKSAR[19]），簡稱 香港 （Hong Kong）或 港，是 中華人民共和國 的 特别行政区 [20]。 香港是中國享有 高度自治 權的地方行政區域，保持 資本主義 社會制度 、 經濟制度 和 生活方式 [21]: 131 。",
+      "publishedDate": null,
+      "engines": [
+        "yahoo"
+      ]
+    }
+  ],
+  "answers": [],
+  "infoboxes": [
+    {
+      "infobox": "Hong Kong",
+      "id": "https://en.wikipedia.org/wiki/Hong_Kong",
+      "content": "Hong Kong is a special administrative region of China. Situated on China's southern coast just south of Shenzhen, it consists of Hong Kong Island, Kowloon, and the New Territories. With 7.5 million residents in a 1,114-square-kilometre (430 sq mi) territory, Hong Kong is the fourth-most densely populated region in the world.",
+      "img_src": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5b/Flag_of_Hong_Kong.svg/330px-Flag_of_Hong_Kong.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "urls": [
+        {
+          "title": "Wikipedia",
+          "url": "https://en.wikipedia.org/wiki/Hong_Kong"
+        }
+      ],
+      "engine": "wikipedia",
+      "url": null,
+      "template": "default.html",
+      "parsed_url": null,
+      "title": "",
+      "thumbnail": "",
+      "priority": "",
+      "engines": [
+        "wikipedia"
+      ],
+      "positions": "",
+      "score": 0,
+      "category": "",
+      "publishedDate": null,
+      "iframe_src": null,
+      "attributes": []
+    }
+  ],
+  "suggestions": [],
+  "unresponsive_engines": []
+}

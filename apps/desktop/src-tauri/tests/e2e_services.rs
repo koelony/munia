@@ -1315,6 +1315,97 @@ async fn ask_answers_a_live_question_from_searxng_results() {
     );
 }
 
+/// Plan `ask-web-search`: a question answered by the opening paragraph of a Wikipedia article,
+/// which SearXNG returns in `infoboxes`. Needs a SearXNG with its Wikipedia engine loaded
+/// (`general.contact_url` set).
+#[tokio::test]
+#[ignore = "needs a running SearXNG and AI server; see scripts/e2e.sh"]
+async fn ask_answers_from_a_wikipedia_summary() {
+    use munia_lib::web_search::{self, pages, SearchProviderKind, WebSearchConfig};
+
+    let Ok(base_url) = std::env::var("MUNIA_E2E_SEARXNG_URL") else {
+        println!("MUNIA_E2E_SEARXNG_URL is not set; skipping");
+        return;
+    };
+    let search_config = WebSearchConfig {
+        provider: SearchProviderKind::Searxng,
+        base_url,
+    };
+    let config = ai_config();
+    let client = reqwest::Client::new();
+    let today = chrono::Local::now().date_naive();
+    for (question, query, language) in [
+        ("How many people live in Hong Kong?", "Hong Kong", "en"),
+        ("香港行政長官由哪個機構選出？", "香港行政長官", "zh-Hant"),
+    ] {
+        let outcome = web_search::search(
+            &client,
+            &search_config,
+            "",
+            query,
+            web_search::SearchFocus::General,
+            Some(language),
+        )
+        .await
+        .expect("SearXNG search");
+        for (index, result) in outcome.results.iter().enumerate() {
+            println!("  [{}] {} | {}", index + 1, result.title, result.url);
+        }
+        assert!(outcome.results.len() <= web_search::MAX_RESULTS);
+        let article = outcome
+            .results
+            .iter()
+            .find(|result| result.url.contains(".wikipedia.org/"))
+            .expect("a Wikipedia article among the results");
+
+        let read = pages::fetch_pages(&client, &outcome.results).await;
+        let passages =
+            pages::select_passages(&read, &outcome.results, question, query, today, false);
+        let messages = web_search::answer_messages_with_pages(
+            question,
+            &outcome.results,
+            &passages,
+            &today.format("%A %-d %B %Y").to_string(),
+            Some(language),
+        );
+        assert!(messages[1]["content"]
+            .as_str()
+            .unwrap()
+            .contains(&article.snippet));
+        let body = llm::protocol::build_chat_body(
+            &config.model,
+            messages,
+            220,
+            0.2,
+            false,
+            &config.extra_request_fields,
+        );
+        let request = client
+            .post(llm::protocol::chat_endpoint(&config.base_url).unwrap())
+            .json(&body)
+            .timeout(Duration::from_secs(60));
+        let response: serde_json::Value =
+            llm::protocol::apply_auth_headers(request, &config.api_key)
+                .send()
+                .await
+                .expect("AI request")
+                .json()
+                .await
+                .expect("AI JSON");
+        let answer = llm::protocol::response_text(&response);
+        println!("{question}: {answer}");
+        let sources = web_search::answer_sources(&answer, &outcome.results);
+        for source in &sources {
+            println!("  source [{}] {}", source.number, source.url);
+            assert!(web_search::is_openable_link(&source.url));
+        }
+        assert!(
+            !web_search::cited_numbers(&answer, outcome.results.len()).is_empty(),
+            "the answer should cite a result"
+        );
+    }
+}
+
 async fn schedule_answer(
     config: &LlmConfig,
     question: &str,

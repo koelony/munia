@@ -1,0 +1,37 @@
+{
+  "query": "2026 FIFA World Cup",
+  "results": [],
+  "answers": [],
+  "infoboxes": [
+    {
+      "infobox": "2026 FIFA World Cup",
+      "id": "https://en.wikipedia.org/wiki/2026_FIFA_World_Cup",
+      "content": "The 2026 FIFA World Cup was the 23rd FIFA World Cup, the quadrennial international men's soccer championship contested by the national teams of the member associations of FIFA. The tournament began on June 11, 2026, and concluded on July 19 with Spain winning the championship for the second time. It was jointly hosted by 16 cities—11 in the United States, 3 in Mexico, and 2 in Canada. The tournament was the first FIFA World Cup to be hosted by three countries and the first to include 48 teams, an expansion from the previous 32-team format.",
+      "img_src": "https://thumb.wikimedia.org/wikipedia/en/thumb/1/17/2026_FIFA_World_Cup_emblem.svg/330px-2026_FIFA_World_Cup_emblem.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "urls": [
+        {
+          "title": "Wikipedia",
+          "url": "https://en.wikipedia.org/wiki/2026_FIFA_World_Cup"
+        }
+      ],
+      "engine": "wikipedia",
+      "url": null,
+      "template": "default.html",
+      "parsed_url": null,
+      "title": "",
+      "thumbnail": "",
+      "priority": "",
+      "engines": [
+        "wikipedia"
+      ],
+      "positions": "",
+      "score": 0,
+      "category": "",
+      "publishedDate": null,
+      "iframe_src": null,
+      "attributes": []
+    }
+  ],
+  "suggestions": [],
+  "unresponsive_engines": []
+}
