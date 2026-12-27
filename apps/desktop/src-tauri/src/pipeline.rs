@@ -8,6 +8,7 @@ use tokio::sync::{mpsc, Notify};
 use crate::app_detector;
 use crate::app_detector::types::{RecordingContext, TargetAppGuard};
 use crate::audio::{AudioCaptureHandle, AudioConfig};
+use crate::copy_pill::ApplyProblem;
 use crate::credentials::{
     resolve_llm_preset_secret, resolve_stt_config_secret, SystemCredentialVault,
 };
@@ -272,6 +273,19 @@ fn strategy_uses_automated_input(strategy: output::InsertionStrategy) -> bool {
             | output::InsertionStrategy::Keyboard
             | output::InsertionStrategy::ClipboardPaste
             | output::InsertionStrategy::WindowsSendInput
+    )
+}
+
+/// What already rules out typing over a highlight: the user's setting, the permission, or no known
+/// app to return to.
+fn known_apply_problem(
+    config: &storage::AppConfig,
+    target: &TargetAppGuard,
+) -> Option<ApplyProblem> {
+    crate::copy_pill::known_apply_problem(
+        output::InsertionStrategy::from_config_value(&config.insertion_strategy),
+        !target.is_empty(),
+        is_accessibility_trusted(),
     )
 }
 
@@ -1288,6 +1302,8 @@ struct SelectionPreview {
     tutorial: bool,
     ask_edit: bool,
     status: SelectionReviewStatus,
+    /// What already rules Apply out; the card then offers Copy from the start.
+    apply_problem: Option<ApplyProblem>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1313,6 +1329,7 @@ impl SelectionPreview {
             selection_session: Some(self.id),
             source_text: Some(self.source.clone()),
             selection_applied: (self.status == SelectionReviewStatus::Applied).then_some(true),
+            apply_problem: self.apply_problem,
         }
     }
 }
@@ -2881,6 +2898,8 @@ impl PipelineHandle {
         );
         let stage_review = |text: &str, target: Option<String>| {
             if let Some((id, source)) = reviewed_source {
+                let tutorial = tutorial_translation_id == Some(id)
+                    || ask_review.is_some_and(|review| review.tutorial);
                 self.stage_selection_preview(SelectionPreview {
                     id,
                     source: source.to_string(),
@@ -2888,10 +2907,13 @@ impl PipelineHandle {
                     target,
                     guard: app_ctx.target_guard.clone(),
                     app: app_ctx.profile.app_label.clone(),
-                    tutorial: tutorial_translation_id == Some(id)
-                        || ask_review.is_some_and(|review| review.tutorial),
+                    tutorial,
                     ask_edit: ask_review.is_some(),
                     status: SelectionReviewStatus::Pending,
+                    // The practice field takes the text directly, without typing.
+                    apply_problem: (!tutorial)
+                        .then(|| known_apply_problem(config, &app_ctx.target_guard))
+                        .flatten(),
                 });
             }
         };
@@ -3820,6 +3842,7 @@ impl PipelineHandle {
                 &config.paste_shortcut,
             ),
             auto_paste: false,
+            copy_on_failure: true,
         };
 
         match output::output_with_strategy(
@@ -3944,18 +3967,41 @@ impl PipelineHandle {
             strategy
         };
 
+        self.insert_into_app(
+            text,
+            app_name,
+            config,
+            effective_strategy,
+            true,
+            target_warning.or(accessibility_warning),
+        )
+        .await
+    }
+
+    /// Types or pastes `text` and reports the result. `copy_on_failure`: text that does not go in
+    /// is left on the clipboard. A caller that offers Copy itself turns it off.
+    async fn insert_into_app(
+        &self,
+        text: &str,
+        app_name: &str,
+        config: &storage::AppConfig,
+        strategy: output::InsertionStrategy,
+        copy_on_failure: bool,
+        warning: Option<crate::error::UserError>,
+    ) -> Result<output::InsertResult> {
         let clipboard_options = output::clipboard::ClipboardOutputOptions {
             restore_after_paste: config.restore_clipboard_after_paste,
             paste_shortcut: output::clipboard::PasteShortcut::from_config_value(
                 &config.paste_shortcut,
             ),
             auto_paste: true,
+            copy_on_failure,
         };
 
         let mut output_outcome = match output::output_with_strategy(
             &self.app_handle,
             text,
-            effective_strategy,
+            strategy,
             clipboard_options,
             output::windows_sendinput::WindowsSendInputOptions {
                 newline_mode:
@@ -3970,7 +4016,11 @@ impl PipelineHandle {
             Err(e) => anyhow::bail!("{}", e),
         };
 
-        if let Some(user_error) = target_warning.or(accessibility_warning) {
+        if output_outcome.insert_result.status == output::InsertStatus::HeldForCopy {
+            // The warnings say the text was copied, and here it was not.
+            output_outcome.warning = None;
+        }
+        if let Some(user_error) = warning {
             output_outcome.insert_result = output_outcome.insert_result.with_warning(&user_error);
             output_outcome.warning.get_or_insert(user_error);
         }
@@ -4016,6 +4066,7 @@ impl PipelineHandle {
                 selection_session: None,
                 source_text: None,
                 selection_applied: None,
+                apply_problem: None,
             }),
         );
     }
@@ -4100,7 +4151,7 @@ impl PipelineHandle {
         &self,
         id: u64,
         apply: bool,
-    ) -> std::result::Result<(), String> {
+    ) -> std::result::Result<(), ApplyProblem> {
         let _lock = self.pipeline_lock.lock().await;
         let mut preview = {
             let mut slot = self
@@ -4108,13 +4159,16 @@ impl PipelineHandle {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             slot.take_if(|p| p.id == id && (!apply || p.status == SelectionReviewStatus::Pending))
-                .ok_or("translation_preview_expired")?
+                .ok_or(ApplyProblem::Expired)?
         };
         let result = if apply {
             self.apply_selection_preview(&preview).await
         } else {
             Ok(())
         };
+        if let Err(problem) = result {
+            tracing::info!("Selection Apply declined: {problem:?}");
+        }
         if apply && result.is_ok() {
             preview.status = if preview.tutorial {
                 SelectionReviewStatus::AwaitingTutorial
@@ -4123,8 +4177,8 @@ impl PipelineHandle {
             };
             self.stage_applied_review(preview);
         } else if apply && !preview.tutorial && crate::capsule_state::has_review(&self.app_handle) {
-            // Keep the result on screen, so the user can highlight the text again and retry.
-            // Escape or a new run during the attempt already closed the review.
+            // Keep the result on screen, so the user can copy it, or highlight the text again and
+            // retry. Escape or a new run during the attempt already closed the review.
             self.selection_preview
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -4177,11 +4231,12 @@ impl PipelineHandle {
     async fn apply_selection_preview(
         &self,
         preview: &SelectionPreview,
-    ) -> std::result::Result<(), String> {
+    ) -> std::result::Result<(), ApplyProblem> {
         let id = preview.id;
+        let live = || should_finalize_stt_task(&self.abort_flag, &self.active_stt_session_id, id);
         if preview.tutorial {
-            if !should_finalize_stt_task(&self.abort_flag, &self.active_stt_session_id, id) {
-                return Err("translation_preview_expired".into());
+            if !live() {
+                return Err(ApplyProblem::Expired);
             }
             // The practice field belongs to our own webview. It checks the recorded
             // selection and applies the text directly, even if the capsule has focus.
@@ -4202,20 +4257,30 @@ impl PipelineHandle {
                         "kind": if preview.ask_edit { "ask_edit" } else { "translate_selection" }
                     }),
                 )
-                .map_err(|error| error.to_string());
+                .map_err(|_| ApplyProblem::Failed);
         }
         let config = self.load_config().await;
-        let valid = || {
-            should_finalize_stt_task(&self.abort_flag, &self.active_stt_session_id, id)
-                && !preview.guard.is_empty()
-                && self
-                    .context_detector
-                    .target_still_matches_now(&preview.guard)
+        if let Some(problem) = known_apply_problem(&config, &preview.guard) {
+            return Err(problem);
+        }
+        let check_target = || {
+            if !live() {
+                Err(ApplyProblem::Expired)
+            } else if self
+                .context_detector
+                .target_still_matches_now(&preview.guard)
+            {
+                Ok(())
+            } else if self.context_detector.target_is_closed(&preview.guard) {
+                Err(ApplyProblem::TargetClosed)
+            } else {
+                Err(ApplyProblem::OtherWindow)
+            }
         };
         #[cfg(target_os = "windows")]
         if !output::windows_focus::recording_window_matches() {
-            if !should_finalize_stt_task(&self.abort_flag, &self.active_stt_session_id, id) {
-                return Err("translation_preview_expired".into());
+            if !live() {
+                return Err(ApplyProblem::Expired);
             }
             // A click can transfer focus to our capsule. Restore only from an app-owned
             // overlay or missing foreground.
@@ -4223,8 +4288,11 @@ impl PipelineHandle {
                 output::windows_focus::ensure_recording_target_foreground_before_paste,
             );
             if !output::windows_focus::recording_window_matches() {
-                tracing::info!("Translation Apply declined: recording window changed");
-                return Err("translation_selection_changed".into());
+                return Err(if self.context_detector.target_is_closed(&preview.guard) {
+                    ApplyProblem::TargetClosed
+                } else {
+                    ApplyProblem::OtherWindow
+                });
             }
         }
         #[cfg(target_os = "macos")]
@@ -4232,47 +4300,65 @@ impl PipelineHandle {
             self.context_detector
                 .restore_target_application(&preview.guard)
         });
-        if !valid() {
-            tracing::info!("Translation Apply declined: session or foreground application changed");
-            return Err("translation_selection_changed".into());
-        }
+        check_target()?;
         // Compare what is highlighted, not the field: web apps rebuild their fields while the
         // user speaks, and Chromium reports a different one once its accessibility is on.
-        if !tokio::task::block_in_place(|| crate::selection::still_selected(&preview.source))
-            || !valid()
-        {
-            tracing::info!("Translation Apply declined: the highlighted text is not the same");
-            return Err("translation_selection_changed".into());
+        if !tokio::task::block_in_place(|| crate::selection::still_selected(&preview.source)) {
+            return Err(ApplyProblem::SelectionChanged);
         }
+        if tokio::task::block_in_place(output::focus::check_focus)
+            == output::focus::FocusDecision::NotEditable
+        {
+            return Err(ApplyProblem::NotEditable);
+        }
+        check_target()?;
+        self.set_state(PipelineState::Outputting);
+        // The card still shows the text and offers Copy, so a failure leaves the clipboard alone.
         let result = self
-            .output_text(&preview.text, &preview.app, &preview.guard, &config, None)
+            .insert_into_app(
+                &preview.text,
+                &preview.app,
+                &config,
+                output::InsertionStrategy::from_config_value(&config.insertion_strategy),
+                false,
+                None,
+            )
             .await;
+        let result = match result {
+            Ok(result)
+                if result.status == output::InsertStatus::Inserted
+                    && result.chars_inserted == preview.text.chars().count() =>
+            {
+                let replaced = crate::selection::same_text(&preview.text, &preview.source)
+                    || tokio::task::block_in_place(|| {
+                        crate::selection::was_replaced(&preview.source)
+                    });
+                replaced.then_some(()).ok_or(ApplyProblem::NotEditable)
+            }
+            Ok(_) => Err(ApplyProblem::Failed),
+            Err(error) => {
+                tracing::warn!("Selection Apply output failed: {error}");
+                Err(ApplyProblem::Failed)
+            }
+        };
         self.set_state(PipelineState::Idle);
-        let result = result.map_err(|e| e.to_string())?;
-        if result.status != output::InsertStatus::Inserted
-            || result.chars_inserted != preview.text.chars().count()
-        {
-            return Err("translation_apply_failed".into());
-        }
-        Ok(())
+        result
     }
 
     /// The Copy button: puts the held result on the clipboard and leaves it there (the user
-    /// asked for it, so the old clipboard is not restored). The pill shows "Copied" and closes
-    /// itself.
+    /// asked for it, so the old clipboard is not restored). The Copy pill shows "Copied" and
+    /// closes itself; a selection review keeps its text until the user closes it.
     pub async fn copy_offer_to_clipboard(&self) -> std::result::Result<(), String> {
-        let text = self
-            .copy_offer
-            .take()
+        let reviewed = self
+            .selection_preview
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|preview| preview.text.clone());
+        let text = reviewed
+            .or_else(|| self.copy_offer.take())
             .ok_or_else(|| "Nothing to copy".to_string())?;
-        let copy_only = output::clipboard::ClipboardOutput::with_options(
-            output::clipboard::ClipboardOutputOptions {
-                restore_after_paste: false,
-                auto_paste: false,
-                ..output::clipboard::ClipboardOutputOptions::default()
-            },
-        );
-        output::TextOutput::type_text(&copy_only, &text)
+        output::clipboard::copy_text(&text)
             .await
             .map_err(|error| error.to_string())?;
         tracing::info!(

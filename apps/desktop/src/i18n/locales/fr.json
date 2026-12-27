@@ -1092,6 +1092,16 @@
     "original": "Original",
     "replacement": "Remplacement",
     "selectionChanged": "Sélectionnez de nouveau le texte et réessayez.",
+    "applyProblem": {
+      "selectionChanged": "Le texte d’origine n’est plus sélectionné. Copiez le résultat ou resélectionnez-le et réessayez.",
+      "otherWindow": "Une autre fenêtre est au premier plan. Copiez le résultat ou revenez à la première et réessayez.",
+      "targetClosed": "La fenêtre d’origine est fermée. Utilisez Copier à la place.",
+      "notEditable": "Impossible de remplacer le texte d’origine ici. Utilisez Copier à la place.",
+      "noPermission": "{{appName}} a besoin de l’accès Accessibilité pour remplacer du texte. Utilisez Copier à la place.",
+      "copyOnly": "{{appName}} est réglé pour copier le texte au lieu de le saisir.",
+      "failed": "Impossible de remplacer le texte. Copiez le résultat ou réessayez."
+    },
+    "copyFailed": "Impossible de copier. Réessayez.",
     "targetsLabel": "Langues de traduction",
     "remove": "Retirer",
     "pillLanguage": "Traduire en {{language}}",

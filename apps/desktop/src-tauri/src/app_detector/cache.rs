@@ -337,6 +337,10 @@ impl ContextDetectorHandle {
         target_in_front(self.source.as_ref(), expected)
     }
 
+    pub fn target_is_closed(&self, expected: &TargetAppGuard) -> bool {
+        super::platform::target_is_closed(expected)
+    }
+
     pub fn restore_target_application(&self, expected: &TargetAppGuard) -> bool {
         if expected.is_empty() {
             return false;

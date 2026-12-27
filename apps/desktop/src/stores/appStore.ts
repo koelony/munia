@@ -302,6 +302,17 @@ export interface InsertResult {
   message: string | null
 }
 
+/** Why a reviewed replacement cannot go over the highlighted text (`ApplyProblem` in Rust). */
+export type ApplyProblem =
+  | 'expired'
+  | 'selectionChanged'
+  | 'otherWindow'
+  | 'targetClosed'
+  | 'notEditable'
+  | 'noPermission'
+  | 'copyOnly'
+  | 'failed'
+
 /**
  * Plan `copy-when-no-field`: a result that was not pasted because no text field had focus. The pill
  * shows it
@@ -310,6 +321,8 @@ export interface InsertResult {
 export interface CopyOffer {
   selectionSession?: number
   selectionApplied?: boolean
+  /** What rules Apply out before it is pressed; the review then offers Copy from the start. */
+  applyProblem?: ApplyProblem
   sourceText?: string
   text: string
   targetLang: string | null

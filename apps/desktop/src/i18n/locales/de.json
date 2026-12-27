@@ -1092,6 +1092,16 @@
     "original": "Original",
     "replacement": "Ersatz",
     "selectionChanged": "Bitte den Text erneut auswählen und nochmals versuchen.",
+    "applyProblem": {
+      "selectionChanged": "Der Originaltext ist nicht mehr ausgewählt. Kopiere das Ergebnis oder wähle ihn neu aus.",
+      "otherWindow": "Ein anderes Fenster ist vorne. Kopiere das Ergebnis oder gehe zum Original zurück.",
+      "targetClosed": "Das ursprüngliche Fenster ist geschlossen. Nutze stattdessen Kopieren.",
+      "notEditable": "Der Originaltext lässt sich hier nicht ersetzen. Nutze stattdessen Kopieren.",
+      "noPermission": "{{appName}} braucht zum Ersetzen die Bedienungshilfen. Nutze stattdessen Kopieren.",
+      "copyOnly": "{{appName}} ist so eingestellt, dass Text nur kopiert wird.",
+      "failed": "Der Text konnte nicht ersetzt werden. Kopiere das Ergebnis oder versuche es erneut."
+    },
+    "copyFailed": "Kopieren fehlgeschlagen. Versuche es erneut.",
     "targetsLabel": "Übersetzungssprachen",
     "remove": "Entfernen",
     "pillLanguage": "Übersetzen in {{language}}",

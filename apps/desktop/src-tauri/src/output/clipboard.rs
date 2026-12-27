@@ -42,6 +42,9 @@ pub struct ClipboardOutputOptions {
     pub restore_after_paste: bool,
     pub paste_shortcut: PasteShortcut,
     pub auto_paste: bool,
+    /// Leave the text on the clipboard when it could not be typed or pasted. Off when the caller
+    /// still shows the text and offers Copy; the user's clipboard then comes back instead.
+    pub copy_on_failure: bool,
 }
 
 impl Default for ClipboardOutputOptions {
@@ -50,8 +53,20 @@ impl Default for ClipboardOutputOptions {
             restore_after_paste: true,
             paste_shortcut: PasteShortcut::CtrlV,
             auto_paste: true,
+            copy_on_failure: true,
         }
     }
+}
+
+/// The Copy buttons: puts `text` on the clipboard and leaves it there. The user asked for it, so
+/// the old clipboard does not come back.
+pub async fn copy_text(text: &str) -> Result<(), AppError> {
+    let copy_only = ClipboardOutput::with_options(ClipboardOutputOptions {
+        restore_after_paste: false,
+        auto_paste: false,
+        ..ClipboardOutputOptions::default()
+    });
+    copy_only.type_text(text).await.map(|_| ())
 }
 
 pub struct ClipboardOutput {
@@ -142,37 +157,41 @@ fn remember_pending_clipboard_restore(previous: Option<Snapshot>) -> (u64, Optio
     (restore_id, original)
 }
 
-fn is_latest_clipboard_restore(restore_id: u64) -> bool {
-    matches!(
-        PENDING_CLIPBOARD_RESTORE
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref(),
-        Some(batch) if batch.latest_restore_id == restore_id
-    )
-}
-
-fn clear_pending_clipboard_restore(restore_id: u64) {
+/// Runs `restore` if `restore_id` is still the one waiting. The lock is held until it is done, so
+/// a Copy pressed at that moment is written after it, never under it.
+fn run_pending_clipboard_restore(restore_id: u64, restore: impl FnOnce()) {
     let mut pending = PENDING_CLIPBOARD_RESTORE
         .lock()
         .unwrap_or_else(|e| e.into_inner());
     if matches!(pending.as_ref(), Some(batch) if batch.latest_restore_id == restore_id) {
+        restore();
         pending.take();
     }
 }
 
-fn restore_clipboard_if_safe(original: Option<Snapshot>, written: i64, restore_id: u64) {
-    if !is_latest_clipboard_restore(restore_id) {
-        return;
+/// Writes text the user asked to copy, and drops a restore still waiting after a paste: it would
+/// put the older clipboard back over the copy.
+fn write_to_keep(write: impl FnOnce() -> bool) -> bool {
+    let mut pending = PENDING_CLIPBOARD_RESTORE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let written = write();
+    if written {
+        pending.take();
     }
-    restore_owned_snapshot(
-        original.as_ref(),
-        written,
-        pasteboard::change_count(),
-        pasteboard::clipboard_sequence_number(),
-        pasteboard::restore,
-    );
-    clear_pending_clipboard_restore(restore_id);
+    written
+}
+
+fn restore_clipboard_if_safe(original: Option<Snapshot>, written: i64, restore_id: u64) {
+    run_pending_clipboard_restore(restore_id, || {
+        restore_owned_snapshot(
+            original.as_ref(),
+            written,
+            pasteboard::change_count(),
+            pasteboard::clipboard_sequence_number(),
+            pasteboard::restore,
+        );
+    });
 }
 
 fn restore_owned_snapshot(
@@ -325,17 +344,25 @@ fn simulate_paste(shortcut: PasteShortcut) -> Result<(), AppError> {
 
 fn finish_paste(
     text: &str,
-    restore_enabled: bool,
+    options: ClipboardOutputOptions,
     paste: Result<(), AppError>,
     keep_text: impl FnOnce(),
     schedule_restore: impl FnOnce(),
 ) -> InsertResult {
     if let Err(error) = paste {
+        if !options.copy_on_failure {
+            tracing::warn!("Clipboard paste failed; giving the old clipboard back: {error}");
+            schedule_restore();
+            return InsertResult::held_for_copy(
+                InsertionStrategy::ClipboardPaste,
+                text.chars().count(),
+            );
+        }
         tracing::warn!("Clipboard paste failed; leaving output text on clipboard: {error}");
         keep_text();
         return clipboard_insert_result(false, text);
     }
-    if restore_enabled {
+    if options.restore_after_paste {
         schedule_restore();
     }
     clipboard_insert_result(true, text)
@@ -349,7 +376,7 @@ impl TextOutput for ClipboardOutput {
         tokio::task::spawn_blocking(move || -> Result<InsertResult, AppError> {
             if !options.auto_paste {
                 // The user asked for the text (Copy): a normal copy that stays.
-                pasteboard::write_text(&text)
+                write_to_keep(|| pasteboard::write_text(&text))
                     .then_some(())
                     .ok_or_else(|| AppError::Output("Failed to set clipboard".to_string()))?;
                 return Ok(InsertResult::copied_fallback(
@@ -361,8 +388,7 @@ impl TextOutput for ClipboardOutput {
             // Plan `clipboard-safety`: keep everything that was there (images, files, formatted
             // text), and mark the pasted text as transient so clipboard managers skip it. With
             // restoring off the text is meant to stay, so it is a normal copy.
-            let previous = options
-                .restore_after_paste
+            let previous = (options.restore_after_paste || !options.copy_on_failure)
                 .then(pasteboard::snapshot)
                 .flatten();
             let seq_before = pasteboard::clipboard_sequence_number();
@@ -399,7 +425,7 @@ impl TextOutput for ClipboardOutput {
                 ));
             }
 
-            Ok(finish_paste(&text, options.restore_after_paste,
+            Ok(finish_paste(&text, options,
                 simulate_paste(options.paste_shortcut),
                 || {pasteboard::write_text(&text);},
                 || schedule_clipboard_restore(previous, written),
@@ -433,7 +459,10 @@ mod tests {
                 };
                 let result = finish_paste(
                     "樹🌲",
-                    restore,
+                    ClipboardOutputOptions {
+                        restore_after_paste: restore,
+                        ..ClipboardOutputOptions::default()
+                    },
                     paste,
                     || kept.set(true),
                     || scheduled.set(true),
@@ -454,6 +483,28 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn a_denied_paste_gives_the_old_clipboard_back_when_the_caller_offers_copy() {
+        for restore_after_paste in [true, false] {
+            let mut restored = false;
+            let result = finish_paste(
+                "樹🌲",
+                ClipboardOutputOptions {
+                    restore_after_paste,
+                    copy_on_failure: false,
+                    ..ClipboardOutputOptions::default()
+                },
+                Err(AppError::Output("denied".into())),
+                || panic!("the text must not stay on the clipboard"),
+                || restored = true,
+            );
+            assert!(restored);
+            assert_eq!(result.status, InsertStatus::HeldForCopy);
+            assert_eq!(result.chars_inserted, 0);
+        }
+    }
+
     #[test]
     fn wayland_clipboard_output_is_copy_only() {
         assert!(!should_auto_paste_after_clipboard("wayland"));
@@ -487,8 +538,29 @@ mod tests {
         );
     }
 
+    /// The waiting restore is one static, so tests that use it take turns.
+    static RESTORE_TESTS: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn a_copy_the_user_asked_for_outlives_the_restore_after_a_paste() {
+        let _turn = RESTORE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let paste = || remember_pending_clipboard_restore(Some(pasteboard::text_snapshot("old"))).0;
+
+        let copied_first = paste();
+        assert!(write_to_keep(|| true));
+        run_pending_clipboard_restore(copied_first, || panic!("the copy would be lost"));
+
+        // A copy that could not be written leaves the old clipboard to come back.
+        let copy_failed = paste();
+        assert!(!write_to_keep(|| false));
+        let mut restored = false;
+        run_pending_clipboard_restore(copy_failed, || restored = true);
+        assert!(restored);
+    }
+
     #[test]
     fn quick_pastes_restore_the_clipboard_from_before_the_first() {
+        let _turn = RESTORE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         let before = pasteboard::text_snapshot("what the user copied");
         let (first_id, first) = remember_pending_clipboard_restore(Some(before.clone()));
         assert_eq!(first.as_ref(), Some(&before));
@@ -496,10 +568,11 @@ mod tests {
         let (second_id, second) =
             remember_pending_clipboard_restore(Some(pasteboard::text_snapshot("first dictation")));
         assert_eq!(second.as_ref(), Some(&before));
-        assert!(!is_latest_clipboard_restore(first_id));
-        assert!(is_latest_clipboard_restore(second_id));
-        clear_pending_clipboard_restore(second_id);
-        assert!(!is_latest_clipboard_restore(second_id));
+        run_pending_clipboard_restore(first_id, || panic!("only the last paste restores"));
+        let mut restored = 0;
+        run_pending_clipboard_restore(second_id, || restored += 1);
+        run_pending_clipboard_restore(second_id, || restored += 1);
+        assert_eq!(restored, 1);
     }
 
     #[test]

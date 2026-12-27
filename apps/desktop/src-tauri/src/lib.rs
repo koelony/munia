@@ -1184,7 +1184,7 @@ async fn resolve_translation_preview(
     state: tauri::State<'_, pipeline::PipelineHandle>,
     id: u64,
     apply: bool,
-) -> Result<(), String> {
+) -> Result<(), copy_pill::ApplyProblem> {
     state.resolve_translation_preview(id, apply).await
 }
 
