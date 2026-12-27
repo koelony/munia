@@ -24,7 +24,10 @@ use tauri::Manager;
 use super::matcher::Sensitivity;
 use super::segment::{AutoStop, StopReason, WakeSegmenter};
 use super::wake::{WakeCheckOptions, WakeChecker, WAKE_MODEL};
-use crate::audio::{AudioCaptureHandle, AudioConfig};
+use crate::audio::{
+    microphone_not_responding_error, AudioCaptureHandle, AudioConfig,
+    MICROPHONE_NOT_RESPONDING_CODE, STARTUP_TIMEOUT,
+};
 
 /// What the listener needs to run; a change restarts it.
 #[derive(Debug, Clone, PartialEq)]
@@ -47,6 +50,8 @@ struct Running {
 #[derive(Default)]
 pub struct HandsFreeState {
     running: Mutex<Option<Running>>,
+    /// The last start failed because the microphone did not respond.
+    microphone_stuck: AtomicBool,
 }
 
 /// Why the listener is not running, for Settings.
@@ -59,11 +64,22 @@ pub enum ListenerStatus {
     Listening,
     /// On, but the microphone could not be opened.
     MicError,
+    /// On, but the microphone did not start in time; only a restart of Munia helps.
+    MicNotResponding,
 }
 
 impl HandsFreeState {
     pub fn is_running(&self) -> bool {
         self.lock().is_some()
+    }
+
+    /// Why nothing is listening although Hands-free mode is on and has its model.
+    pub fn microphone_problem(&self) -> ListenerStatus {
+        if self.microphone_stuck.load(Ordering::SeqCst) {
+            ListenerStatus::MicNotResponding
+        } else {
+            ListenerStatus::MicError
+        }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Option<Running>> {
@@ -126,14 +142,20 @@ pub fn apply(app: &tauri::AppHandle, config: &crate::storage::AppConfig) -> List
         return ListenerStatus::Listening;
     }
     state.stop();
-    match start(app, settings) {
+    let started = start(app, settings);
+    let stuck = matches!(&started, Err(error) if error == MICROPHONE_NOT_RESPONDING_CODE);
+    state.microphone_stuck.store(stuck, Ordering::SeqCst);
+    match started {
         Ok(running) => {
             *state.lock() = Some(running);
             ListenerStatus::Listening
         }
         Err(error) => {
             tracing::warn!("Hands-free: could not start listening: {error}");
-            ListenerStatus::MicError
+            if stuck {
+                let _ = crate::capsule_state::publish_error(app, microphone_not_responding_error());
+            }
+            state.microphone_problem()
         }
     }
 }
@@ -144,7 +166,7 @@ fn start(app: &tauri::AppHandle, settings: ListenerSettings) -> Result<Running, 
         ..AudioConfig::default()
     })
     .map_err(|error| error.to_string())?;
-    tauri::async_runtime::block_on(capture.wait_until_ready()).map_err(|e| e.to_string())?;
+    tauri::async_runtime::block_on(capture.wait_until_ready_within(STARTUP_TIMEOUT))?;
     let stop = Arc::new(AtomicBool::new(false));
     let thread_stop = stop.clone();
     let thread_app = app.clone();

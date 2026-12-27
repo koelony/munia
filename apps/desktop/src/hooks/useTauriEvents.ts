@@ -22,7 +22,7 @@ import type {
 import { toast } from '../components/toast-service'
 import {
   capsuleErrorKeyFromPayload,
-  setupPaneForError,
+  actionForError,
   type PipelineErrorPayload,
 } from '../lib/capsuleError'
 import { applyVerificationEvent, type PresetVerificationEvent } from '../lib/readiness'
@@ -249,7 +249,7 @@ export function useTauriEvents(windowLabel: 'main' | 'capsule' = 'main') {
         // fade (no text, no red) instead of the error pill; nothing is pasted either way.
         setQuietFade(true)
       } else {
-        setPipelineError(t(`capsule.errors.${capsuleErrorKey}`), setupPaneForError(capsuleErrorKey))
+        setPipelineError(t(`capsule.errors.${capsuleErrorKey}`), actionForError(capsuleErrorKey))
       }
       const endpoint = endpointForError(capsuleErrorKey)
       if (endpoint === 'speech') recordSpeechResult(false)

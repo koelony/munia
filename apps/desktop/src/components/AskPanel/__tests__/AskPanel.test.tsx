@@ -329,6 +329,16 @@ describe('AskPanel', () => {
     expect(screen.queryByText('Error')).toBeNull()
   })
 
+  it('asks for a restart when the microphone does not respond', async () => {
+    render(<AskPanel />)
+
+    await emitWhenListening('ask:error', 'microphone_not_responding')
+
+    expect(
+      await screen.findByText("The microphone isn't responding. Restart Munia."),
+    ).toBeInTheDocument()
+  })
+
   it('does not abort global Ask when an idle panel unmounts', async () => {
     const { unmount } = render(<AskPanel />)
     await flushAsyncEffects()

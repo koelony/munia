@@ -92,7 +92,10 @@ export const ASK_SEARCHING_PILL_SIZE: CapsuleSize = { width: 176, height: PILL_H
 export const QUIET_PILL_SIZE: CapsuleSize = { width: 104, height: PILL_HEIGHT }
 /** An error message (icon and one line). */
 export const ERROR_PILL_SIZE: CapsuleSize = { width: 224, height: PILL_HEIGHT }
-/** A setup message ("Set up speech recognition first") with its "Set up" button. */
+/**
+ * A message that tells the user what to do: a setup message ("Set up speech recognition first")
+ * with its "Set up" button, or the longer "The microphone isn't responding. Restart Munia.".
+ */
 export const SETUP_ERROR_SIZE: CapsuleSize = { width: 320, height: PILL_HEIGHT }
 /** The used-up Cloud words message: two larger lines and its "Upgrade" button. */
 export const QUOTA_ERROR_SIZE: CapsuleSize = { width: 440, height: 52 }

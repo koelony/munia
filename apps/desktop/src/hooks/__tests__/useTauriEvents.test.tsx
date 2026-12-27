@@ -197,6 +197,23 @@ describe('useTauriEvents', () => {
     expect(useAppStore.getState().speechHealth).toBeNull()
   })
 
+  it('does not blame the speech server for a microphone that does not respond', async () => {
+    useAppStore.setState({ speechHealth: null })
+    render(<HookHarness />)
+    await waitFor(() => expect(eventListeners.has('pipeline:error')).toBe(true))
+
+    act(() => {
+      eventListeners.get('pipeline:error')?.({
+        payload: { code: 'microphone_not_responding', details: null, retry_count: 0 },
+      })
+    })
+
+    const state = useAppStore.getState()
+    expect(state.pipelineError).toBe('capsule.errors.microphone_not_responding')
+    expect(state.pipelineErrorAction).toBe('restart')
+    expect(state.speechHealth).toBeNull()
+  })
+
   // Plan `quiet-no-speech`: no speech is not an error; the pill ends with the calm fade.
   it('ends a run that heard no speech with the calm fade instead of an error', async () => {
     useAppStore.setState({

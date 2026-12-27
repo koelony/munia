@@ -16,6 +16,7 @@ import {
   setAskPanelHitRect,
 } from '../../lib/tauri'
 import type { AskDictationResult, AskDictationStartResult, AskPanelLimits } from '../../lib/tauri'
+import { askErrorText } from '../../lib/capsuleError'
 import { NeedsLiveInfo } from './NeedsLiveInfo'
 import { AskAnswerPanel, type AskPanelContent } from './AskAnswerPanel'
 import { FALLBACK_LIMITS } from './liveSearch'
@@ -335,7 +336,8 @@ export function AskPanel({ embedded = false, showHeader = true, title = 'Ask' }:
         : t('ask.ready')
   const capsuleActive = dictationState === 'recording' || dictationState === 'processing'
   const displayTitle = title === 'Ask' ? t('ask.title') : title
-  const resultText = error || answer
+  const errorText = askErrorText(error, t)
+  const resultText = errorText || answer
   const hasContent = Boolean(resultText) || needsLiveInfo
   const canCopyAnswer = Boolean(answer && !error && result?.output !== 'openedSearch')
   const recordingContextLabel = recordingContext?.usedSelectedText
@@ -407,7 +409,7 @@ export function AskPanel({ embedded = false, showHeader = true, title = 'Ask' }:
   )
   // Plan `ask-panel-above-pill`: the floating panel above the pill.
   const panelContent: AskPanelContent | null = error
-    ? { kind: 'error', message: error }
+    ? { kind: 'error', message: errorText }
     : result
       ? { kind: 'result', result }
       : null

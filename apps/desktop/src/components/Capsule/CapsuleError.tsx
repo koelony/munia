@@ -7,11 +7,11 @@ import { useAppStore, type PipelineErrorAction } from '../../stores/appStore'
 import { openSettingsPane } from '../../lib/tauri'
 
 /**
- * How long a plain error stays; a setup message with a button stays longer to be clicked. A run
+ * How long a plain error stays; a message that tells the user what to do stays longer. A run
  * that heard no speech is not an error: it ends with the calm fade (plan `quiet-no-speech`).
  */
 const ERROR_MS = 2500
-const SETUP_ERROR_MS = 6000
+const ACTION_ERROR_MS = 6000
 
 interface CapsuleErrorProps {
   /**
@@ -45,14 +45,14 @@ export function CapsuleError({ message, lastAction }: CapsuleErrorProps = {}) {
           resetRecording()
         }
       },
-      action ? SETUP_ERROR_MS : ERROR_MS,
+      action ? ACTION_ERROR_MS : ERROR_MS,
     )
     return () => clearTimeout(timer)
   }, [setPipelineError, resetRecording, pipelineError, action])
 
   const handleSetUp = (event: React.MouseEvent) => {
     event.stopPropagation()
-    if (!action) return
+    if (!action || action === 'restart') return
     if (action === 'upgrade-cloud') {
       const url = accountPlanUrl()
       if (url) void openUrl(url).catch((error) => console.error('Failed to open plan page:', error))
@@ -78,7 +78,7 @@ export function CapsuleError({ message, lastAction }: CapsuleErrorProps = {}) {
       >
         {shownMessage || t('capsule.errors.unknown')}
       </p>
-      {shownAction && (
+      {shownAction && shownAction !== 'restart' && (
         <button
           type="button"
           onPointerUp={(event) => event.stopPropagation()}

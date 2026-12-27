@@ -439,7 +439,7 @@ export async function cancelSpeechSetup(): Promise<boolean> {
 }
 
 /** Plan `hands-free-mode`: the listener's state, as `hands_free::runtime::ListenerStatus`. */
-export type HandsFreeListener = 'off' | 'needsModel' | 'listening' | 'micError'
+export type HandsFreeListener = 'off' | 'needsModel' | 'listening' | 'micError' | 'micNotResponding'
 
 /** Result of `get_hands_free_status`. */
 export interface HandsFreeStatus {

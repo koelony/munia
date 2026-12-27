@@ -623,6 +623,7 @@
       "stt_not_configured": "STT を設定",
       "stt_connection_failed": "STT オフライン",
       "audio_failed": "マイクに失敗",
+      "microphone_not_responding": "マイクが応答しません。Munia を再起動してください。",
       "output_failed": "出力に失敗",
       "unknown": "エラー",
       "output_wayland_clipboard_copy_only": "コピーしました",

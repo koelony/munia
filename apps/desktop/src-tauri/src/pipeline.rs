@@ -2052,21 +2052,25 @@ impl PipelineHandle {
                 capture_ready.ready_at
             }
             Err(error) => {
-                let message = match error {
-                    crate::audio::RecordingStartupError::Audio(error) => {
-                        format!("Audio capture failed: {error}")
+                use crate::audio::RecordingStartupError;
+                let shown_error = match error {
+                    RecordingStartupError::Audio(error) => {
+                        serde_json::json!(format!("Audio capture failed: {error}"))
                     }
-                    crate::audio::RecordingStartupError::Stt(error) => {
-                        format!("STT connection failed: {error}")
+                    RecordingStartupError::Stt(error) => {
+                        serde_json::json!(format!("STT connection failed: {error}"))
                     }
-                    crate::audio::RecordingStartupError::Timeout => {
+                    RecordingStartupError::MicrophoneTimeout => {
+                        tracing::error!("The microphone did not start in time");
+                        serde_json::json!(crate::audio::microphone_not_responding_error())
+                    }
+                    RecordingStartupError::SttTimeout => serde_json::json!(
                         "Recording startup timed out after 30 seconds. Please try again."
-                            .to_string()
-                    }
+                    ),
                 };
                 tracing::error!("Recording startup failed");
                 handle.stop();
-                let _ = crate::capsule_state::publish_error(&self.app_handle, message);
+                let _ = crate::capsule_state::publish_error(&self.app_handle, shown_error);
                 *self
                     .preloaded_config
                     .lock()

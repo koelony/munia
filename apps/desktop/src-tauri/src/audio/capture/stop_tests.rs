@@ -132,13 +132,15 @@ impl FakeDevice {
         }));
 
         let (stop_tx, stop_rx) = channel::<()>();
+        let thread_chunks = chunks.clone();
         let capture_thread = thread::spawn(move || {
             let _ = stop_rx.recv();
-            chunks.close();
+            thread_chunks.close();
         });
         FakeRecording {
             handle: AudioCaptureHandle {
                 stop_tx: Some(stop_tx),
+                chunks,
                 startup_waiter: None,
                 volume,
                 state: Arc::new(Mutex::new(CaptureState::Recording)),
@@ -194,4 +196,46 @@ fn a_busy_microphone_never_blocks_the_end_of_a_recording_or_the_next_start() {
             capture_thread.join().unwrap();
         }
     });
+}
+
+/// A recording whose capture thread hangs inside the audio system: it never reports that the
+/// microphone runs, and never notices the stop.
+fn stuck_recording() -> (AudioCaptureHandle, mpsc::Receiver<Vec<u8>>, impl Sized) {
+    let (sender, audio) = mpsc::channel(8);
+    let (stop_tx, stop_rx) = channel::<()>();
+    let (startup_notifier, startup_waiter) = capture_startup_channel();
+    let handle = AudioCaptureHandle {
+        stop_tx: Some(stop_tx),
+        chunks: CaptureChunks::new(sender, SAMPLES_PER_CHUNK),
+        startup_waiter: Some(startup_waiter),
+        volume: Arc::new(Mutex::new(0.0)),
+        state: Arc::new(Mutex::new(CaptureState::Starting)),
+    };
+    let thread_chunks = handle.chunks.clone();
+    (handle, audio, (thread_chunks, stop_rx, startup_notifier))
+}
+
+#[test]
+fn a_microphone_that_never_closes_does_not_hold_back_the_recorded_audio() {
+    let (mut handle, audio, _capture_thread) = stuck_recording();
+    handle.chunks.push(levels(0..10));
+    let received = must_finish(move || {
+        handle.stop();
+        read_all_in_order(audio)
+    });
+    assert_eq!(received, 10);
+}
+
+#[tokio::test]
+async fn a_microphone_that_never_starts_is_reported_at_the_limit() {
+    let (mut handle, _audio, _capture_thread) = stuck_recording();
+    let limit = Duration::from_millis(20);
+    let ready = tokio::time::timeout(
+        Duration::from_secs(10),
+        handle.wait_until_ready_within(limit),
+    );
+    assert_eq!(
+        ready.await.expect("no limit"),
+        Err("microphone_not_responding".to_string())
+    );
 }

@@ -16,6 +16,12 @@ Munia found no speech: the recording held less than 200 ms of voice, or the reco
 returned only a phrase it invents for silence. Speak a little longer or closer to the microphone,
 and check the microphone chosen in Settings. The log line `speech check: …` gives the numbers.
 
+## "The microphone isn't responding"
+
+The microphone did not start within 30 seconds, or 10 seconds for the level meter in Settings.
+Quit and reopen Munia. If the message comes back, reconnect the microphone or choose another one in
+Settings.
+
 ## It is slow
 
 The Test button and the **Insights** panel on the Home page measure the whole round trip: upload,

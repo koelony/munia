@@ -80,6 +80,18 @@ pub(crate) fn output_not_muted_warning(app: &tauri::AppHandle) {
     });
 }
 
+/// Error code for a microphone that does not start in time. Only a restart of Munia frees a stuck
+/// one. The frontend shows `capsule.errors.microphone_not_responding` for it.
+pub(crate) const MICROPHONE_NOT_RESPONDING_CODE: &str = "microphone_not_responding";
+
+pub(crate) fn microphone_not_responding_error() -> crate::error::UserError {
+    crate::error::UserError {
+        code: MICROPHONE_NOT_RESPONDING_CODE.to_string(),
+        details: None,
+        retry_count: 0,
+    }
+}
+
 /// Turn the saved `input_device` setting into the capture option (`""` = system default).
 pub(crate) fn input_device_from_config(input_device: &str) -> Option<String> {
     let trimmed = input_device.trim();
@@ -92,7 +104,10 @@ pub(crate) const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 pub(crate) enum RecordingStartupError<AudioError, SttError> {
     Audio(AudioError),
     Stt(SttError),
-    Timeout,
+    /// The microphone did not start in time, whether or not the speech server connected.
+    MicrophoneTimeout,
+    /// The microphone started, but the speech server did not connect in time.
+    SttTimeout,
 }
 
 pub(crate) async fn await_recording_startup<
@@ -127,15 +142,26 @@ where
     AudioFuture: Future<Output = Result<AudioReady, AudioError>>,
     SttFuture: Future<Output = Result<(), SttError>>,
 {
+    let microphone_started = AtomicBool::new(false);
     tokio::time::timeout(timeout, async {
         let (audio_ready, ()) = tokio::try_join!(
-            async { audio_ready.await.map_err(RecordingStartupError::Audio) },
+            async {
+                let ready = audio_ready.await.map_err(RecordingStartupError::Audio)?;
+                microphone_started.store(true, Ordering::Relaxed);
+                Ok(ready)
+            },
             async { stt_ready.await.map_err(RecordingStartupError::Stt) }
         )?;
         Ok(audio_ready)
     })
     .await
-    .unwrap_or(Err(RecordingStartupError::Timeout))
+    .unwrap_or_else(|_| {
+        Err(if microphone_started.load(Ordering::Relaxed) {
+            RecordingStartupError::SttTimeout
+        } else {
+            RecordingStartupError::MicrophoneTimeout
+        })
+    })
 }
 
 #[cfg(test)]
@@ -200,15 +226,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn recording_startup_times_out_once() {
-        let result = await_recording_startup_with_timeout(
-            std::future::pending::<Result<u32, &'static str>>(),
-            std::future::pending::<Result<(), &'static str>>(),
-            Duration::from_millis(20),
+    async fn a_startup_timeout_names_what_did_not_start() {
+        type Startup = Result<u32, RecordingStartupError<&'static str, &'static str>>;
+        let limit = Duration::from_millis(20);
+        let microphone_stuck: Startup =
+            await_recording_startup_with_timeout(std::future::pending(), async { Ok(()) }, limit)
+                .await;
+        assert_eq!(
+            microphone_stuck,
+            Err(RecordingStartupError::MicrophoneTimeout)
+        );
+        let server_stuck: Startup =
+            await_recording_startup_with_timeout(async { Ok(1) }, std::future::pending(), limit)
+                .await;
+        assert_eq!(server_stuck, Err(RecordingStartupError::SttTimeout));
+        let both_stuck: Startup = await_recording_startup_with_timeout(
+            std::future::pending(),
+            std::future::pending(),
+            limit,
         )
         .await;
-
-        assert_eq!(result, Err(RecordingStartupError::Timeout));
+        assert_eq!(both_stuck, Err(RecordingStartupError::MicrophoneTimeout));
     }
 
     #[tokio::test]

@@ -4,7 +4,7 @@ import { listen } from '@tauri-apps/api/event'
 import { useTranslation } from 'react-i18next'
 import type { InsertResult, PipelineState, VoiceMode } from '../../stores/appStore'
 import type { AskDictationResult } from '../../lib/tauri'
-import { capsuleErrorKeyFromPayload } from '../../lib/capsuleError'
+import { askErrorText, capsuleErrorKeyFromPayload } from '../../lib/capsuleError'
 import type { PipelineErrorPayload } from '../../lib/capsuleError'
 import type { RunStage } from './exerciseFlow'
 import type {
@@ -256,7 +256,9 @@ export function useExerciseRun(
           ...(result.question?.trim() ? { said: result.question.trim() } : {}),
         })
       })
-      add<string>(EXERCISE_EVENTS.askError, (message) => update({ stage: 'idle', error: message }))
+      add<string>(EXERCISE_EVENTS.askError, (message) =>
+        update({ stage: 'idle', error: askErrorText(message, latest.current.t) }),
+      )
     } else {
       if (mode !== 'translate') {
         add<VoiceMode | null>(EXERCISE_EVENTS.voiceMode, (value) => {

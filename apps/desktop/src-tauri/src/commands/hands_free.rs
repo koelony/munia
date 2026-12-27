@@ -64,7 +64,7 @@ pub async fn get_hands_free_status(app: tauri::AppHandle) -> Result<HandsFreeSta
     } else if runtime::installed_model_path(&app).is_none() {
         ListenerStatus::NeedsModel
     } else {
-        ListenerStatus::MicError
+        app.state::<HandsFreeState>().microphone_problem()
     };
     Ok(status(&app, listener))
 }

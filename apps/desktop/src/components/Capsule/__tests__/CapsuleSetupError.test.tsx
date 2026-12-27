@@ -81,6 +81,20 @@ describe('capsule setup messages', () => {
     expect(useAppStore.getState().pipelineError).toBeNull()
   })
 
+  it('keeps the advice to restart Munia as long, without a button', () => {
+    vi.useFakeTimers()
+    const message = "The microphone isn't responding. Restart Munia."
+    useAppStore.getState().setPipelineError(message, 'restart')
+    render(<CapsuleError />)
+
+    expect(screen.getByText(message)).toBeInTheDocument()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    act(() => vi.advanceTimersByTime(5900))
+    expect(useAppStore.getState().pipelineError).not.toBeNull()
+    act(() => vi.advanceTimersByTime(200))
+    expect(useAppStore.getState().pipelineError).toBeNull()
+  })
+
   // A run that heard no speech no longer comes here: it ends with the calm fade (plan
   // `quiet-no-speech`, CapsuleQuietFade.test.tsx).
   it('hides an ordinary error after 2.5 s', () => {
@@ -96,6 +110,7 @@ describe('capsule setup messages', () => {
   })
 
   it('makes the pill wide enough for the message and the button', () => {
+    expect(getSizeForState('idle', false, true, false, null, 'restart')).toEqual(SETUP_ERROR_SIZE)
     expect(getSizeForState('idle', false, true, false, null, 'stt')).toEqual(SETUP_ERROR_SIZE)
     expect(getSizeForState('idle', false, true, false, null, null)).toEqual(ERROR_PILL_SIZE)
     expect(getSizeForState('idle', false, true, false, null, 'upgrade-cloud')).toEqual(

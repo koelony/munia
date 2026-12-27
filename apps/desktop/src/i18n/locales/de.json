@@ -623,6 +623,7 @@
       "stt_not_configured": "STT einrichten",
       "stt_connection_failed": "STT offline",
       "audio_failed": "Mikrofon-Fehler",
+      "microphone_not_responding": "Das Mikrofon reagiert nicht. Starte Munia neu.",
       "output_failed": "Ausgabe fehlgeschlagen",
       "unknown": "Fehler",
       "output_wayland_clipboard_copy_only": "Kopiert",
