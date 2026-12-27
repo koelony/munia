@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="floating_bubble_earlier_text_ready">Earlier text wasn’t inserted</string>
+    <plurals name="floating_bubble_texts_ready">
+        <item quantity="one">%d text wasn’t inserted</item>
+        <item quantity="other">%d texts weren’t inserted</item>
+    </plurals>
+    <string name="floating_bubble_text_kept">Your earlier text is kept.</string>
+</resources>

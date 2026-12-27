@@ -1,10 +1,37 @@
 package dev.munia.android
 
-/** Keep undelivered chunks together until the user copies or dismisses this take. */
+/** Dictated text that is in no field, kept in memory until the user copies or dismisses it. */
 internal class BubbleResult {
+    private val earlier = mutableListOf<String>()
     private val parts = mutableListOf<String>()
+    /** The text of this take is in the field too. Its popup only offers another copy. */
+    private var inserted = false
+    /** The current take has undelivered chunks. */
     val pending get() = parts.isNotEmpty()
-    val text get() = stitch(parts)
+    /** There is text to copy, from the current take or from earlier ones. */
+    val waiting get() = pending || earlier.isNotEmpty()
+    /** One text per take, oldest first. */
+    val texts get() = if (pending) earlier + stitch(parts) else earlier.toList()
+    val text get() = texts.joinToString("\n")
+
+    /** A new take begins. Text the last one left behind waits next to it. */
+    fun startTake() {
+        if (pending && !inserted) earlier += stitch(parts)
+        dropTake()
+    }
+
+    /** Forgets the current take only. */
+    fun dropTake() {
+        parts.clear()
+        inserted = false
+    }
+
+    /** Offers a copy of text that did go in. It gives way to text that did not, and goes with the next take. */
+    fun offerCopy(text: String) {
+        if (waiting || text.isBlank()) return
+        parts.add(text)
+        inserted = true
+    }
 
     fun deliver(chunk: String, insert: (String) -> Boolean): Boolean {
         if (chunk.isBlank()) return false
@@ -13,7 +40,10 @@ internal class BubbleResult {
         return false
     }
 
-    fun clear() = parts.clear()
+    fun clear() {
+        earlier.clear()
+        dropTake()
+    }
 }
 
 /** Android node equality compares the source node ID and window ID. */

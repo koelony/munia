@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="floating_bubble_earlier_text_ready">之前嘅文字未輸入到</string>
+    <plurals name="floating_bubble_texts_ready">
+        <item quantity="other">有 %d 段文字未輸入到</item>
+    </plurals>
+    <string name="floating_bubble_text_kept">之前嘅文字仲喺度。</string>
+</resources>

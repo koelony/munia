@@ -280,7 +280,7 @@ class DictationCountTest {
 }
 
 /** Speech as 600 ms of sound and 400 ms of silence, over and over. It arrives faster than real time. */
-private class FakeMicrophone : ShadowAudioRecord.AudioRecordSource {
+internal class FakeMicrophone : ShadowAudioRecord.AudioRecordSource {
     @Volatile private var samples = 0
     @Volatile private var position = 0
     val finished get() = position == samples

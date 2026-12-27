@@ -60,7 +60,11 @@ import kotlin.math.roundToInt
 class MuniaFloatingService : AccessibilityService() {
     private enum class NoticeAction { DISMISS, REQUEST_MIC, OPEN_SETTINGS, OPEN_PLAN, RETRY }
 
-    private val stateMachine = FloatingBubbleStateMachine(FloatingBubbleState.HIDDEN)
+    /** The service refused a take for a reason the next one, or the next one in [mode], would meet too. Its popup says why. */
+    private data class Refusal(val origin: HealthTarget, val until: java.time.Instant?, val mode: VoiceMode?)
+
+    private val result = BubbleResult()
+    private val stateMachine = FloatingBubbleStateMachine(textWaiting = result::waiting)
     private val main = Handler(Looper.getMainLooper())
 
     private lateinit var windowManager: WindowManager
@@ -79,7 +83,6 @@ class MuniaFloatingService : AccessibilityService() {
     private var startedAt = 0L
     private var stopAt = 0L
     private var insertedAny = false
-    private val result = BubbleResult()
     private data class Delivery(
         val device: RelayDevice, val section: DictationSection, val outcome: DictationResult, val origin: HealthTarget,
     )
@@ -158,6 +161,9 @@ class MuniaFloatingService : AccessibilityService() {
 
     private var noticeAction = NoticeAction.DISMISS
     private var noticeDetail = ""
+    private var refusal: Refusal? = null
+    /** The swipe hints are showing where the popup is. */
+    private var cardFaded = false
 
     private var prefsRegistered = false
     private var copyButton: TextView? = null
@@ -238,8 +244,11 @@ class MuniaFloatingService : AccessibilityService() {
 
     private var eventFocusedInput: AccessibilityNodeInfo? = null
 
-    private val noticeDismissRunnable = Runnable {
-        if (stateMachine.dismissNotice()) {
+    private val noticeDismissRunnable: Runnable = Runnable {
+        // Text waits for the user, however long that takes. Other popups stay while a finger is down.
+        if (stateMachine.state == FloatingBubbleState.RESULT_PENDING) return@Runnable
+        if (touching) scheduleNoticeDismiss(TOUCHED_NOTICE_MS)
+        else if (stateMachine.dismissNotice()) {
             noticeAction = NoticeAction.DISMISS
             if (!isBubbleEnabled() || focusedIsPassword || !editableFocused) {
                 hideOverlay(force = false)
@@ -689,6 +698,9 @@ class MuniaFloatingService : AccessibilityService() {
                 cancelPendingTap()
                 destination = null
                 editorAnchor = null
+                if (stateMachine.state != FloatingBubbleState.RESULT_PENDING) dismissNotice()
+                // The plan or account may change there, so let the next take find out.
+                refusal = null
                 openSpeechSettings()
             }
             BubbleAction.FINISH -> stopRecording()
@@ -710,7 +722,6 @@ class MuniaFloatingService : AccessibilityService() {
 
     private fun startVoice(mode: VoiceMode) {
         if (ownKeyboard || screenOff || focusedIsPassword || pendingTap != null || stateMachine.isBusy) return
-        main.removeCallbacks(noticeDismissRunnable)
         val field = pinInputDestination()
         if (field == null && !inputSessions.active) {
             recordedInput = null
@@ -733,7 +744,8 @@ class MuniaFloatingService : AccessibilityService() {
             }
             val relay = origin.device
             when {
-                relay == null -> showTransientError("Choose a service host", NoticeAction.OPEN_SETTINGS)
+                relay == null -> showTransientError(origin.problem ?: "Choose a service host", NoticeAction.OPEN_SETTINGS)
+                refusalStands(mode) -> repeatNotice()
                 !relay.isHosted && !RelayNative.available -> showTransientError(RelayFailure.UNAVAILABLE.title(), NoticeAction.OPEN_SETTINGS)
                 !canRecord() -> {
                     showTransientError(getString(R.string.floating_bubble_mic_required), NoticeAction.REQUEST_MIC)
@@ -742,6 +754,23 @@ class MuniaFloatingService : AccessibilityService() {
                 else -> startRecordingWithForegroundService(relay, mode, origin)
             }
         }
+    }
+
+    private fun refusalStands(mode: VoiceMode): Boolean = stateMachine.state.hasPopup && refusal?.let {
+        (it.mode == null || it.mode == mode) && RelayHealth.isSelected(it.origin) &&
+            it.until?.isAfter(java.time.Instant.now()) != false
+    } == true
+
+    /** Another take would end the same way, so point at the popup that says why. */
+    private fun repeatNotice() {
+        MuniaLog.i("Bubble take not started, popup says why")
+        recordedInput = null
+        destination = null
+        editorAnchor = null
+        compactBubble?.performHapticFeedback(HapticFeedbackConstants.REJECT)
+        if (noticeAction == NoticeAction.DISMISS) scheduleNoticeDismiss(ERROR_NOTICE_MS)
+        renderOverlay()
+        expandedPill?.let(::popIn)
     }
 
     private fun canStartInRecordedEditor(): Boolean {
@@ -786,8 +815,13 @@ class MuniaFloatingService : AccessibilityService() {
         startingFgs = true
         if (!stateMachine.isVisible) stateMachine.show()
         ensureOverlayViews()
+        main.removeCallbacks(noticeDismissRunnable)
+        MuniaLog.i("Bubble take started popup=${stateMachine.state.name.lowercase()} text_waiting=${result.waiting}")
+        result.startTake()
         stateMachine.startRecording()
         noticeAction = NoticeAction.DISMISS
+        noticeDetail = ""
+        refusal = null
         levelMeter?.reset()
         artwork?.setInputLevel(0f)
         timerLabel?.contentDescription = null
@@ -829,10 +863,9 @@ class MuniaFloatingService : AccessibilityService() {
         rawReason = null
         hostedPolishFailure = null
         quotaResetAt = null
-        recordingNote = null
+        recordingNote = getString(R.string.floating_bubble_text_kept).takeIf { result.waiting }
         gapCount = 0
         firstGapFailure = null
-        result.clear()
         val pipeline = if (translation != null) null else DictationSections(this, route, route::isCurrent, ::renderOverlay, {}) { section, outcome ->
             if (token == job) deliverSection(route.origin, section, outcome)
         }
@@ -947,7 +980,9 @@ class MuniaFloatingService : AccessibilityService() {
             renderOverlay()
             return
         }
-        clearPendingResult()
+        // Cancelling drops what this take said. Text from earlier takes stays until it is copied or dismissed.
+        if (!resetToIdle) result.clear() else if (stateMachine.isBusy) result.dropTake()
+        clearNotice()
         if (resetToIdle) {
             stateMachine.cancel()
             noticeAction = NoticeAction.DISMISS
@@ -999,7 +1034,7 @@ class MuniaFloatingService : AccessibilityService() {
             val quota = failure == RelayFailure.HOSTED_QUOTA
             val message = if (quota) cloudQuotaMessage(this, route.quotaResetAt)
                 else failure?.title(relay) ?: getString(R.string.floating_bubble_no_speech)
-            showTranslationFailure(source, message, quota)
+            showTranslationFailure(source, message, quota, refusalFor(failure, route.origin, route.quotaResetAt))
             return
         }
         if (!route.isCurrent()) {
@@ -1031,19 +1066,31 @@ class MuniaFloatingService : AccessibilityService() {
                     val quota = event.failure == RelayFailure.HOSTED_QUOTA
                     showTranslationFailure(source, if (quota) cloudQuotaMessage(this, event.quotaResetAt)
                     else if (event.failure.isHostedFailure || route.isCurrent()) event.failure.title(relay)
-                        else getString(R.string.floating_bubble_route_changed), quota)
+                        else getString(R.string.floating_bubble_route_changed), quota,
+                        // A plan without translation can still include dictation.
+                        refusalFor(event.failure, route.origin, event.quotaResetAt,
+                            VoiceMode.TRANSLATE.takeIf { event.failure == RelayFailure.HOSTED_PLAN }))
                 }
                 else -> Unit
             }
         }
     }
 
-    private fun showTranslationFailure(source: String, message: String, quota: Boolean = false) {
+    private fun refusalFor(
+        failure: RelayFailure?, origin: HealthTarget, until: java.time.Instant?, mode: VoiceMode? = null,
+    ): Refusal? = when (failure) {
+        RelayFailure.HOSTED_QUOTA, RelayFailure.HOSTED_PLAN, RelayFailure.HOSTED_SIGN_IN -> Refusal(origin, until, mode)
+        else -> null
+    }
+
+    private fun showTranslationFailure(source: String, message: String, quota: Boolean = false, refused: Refusal? = null) {
         if (source.isBlank()) {
-            showTransientError(message, if (quota && canOpenPlan) NoticeAction.OPEN_PLAN else NoticeAction.DISMISS)
+            showTransientError(message, if (quota && canOpenPlan) NoticeAction.OPEN_PLAN else NoticeAction.DISMISS,
+                refused = refused)
         } else {
             result.deliver(source) { false }
             noticeDetail = message
+            refusal = refused
             RelayHealth.voiceActive(this, false)
             stateMachine.finishPending()
             renderOverlay()
@@ -1244,8 +1291,12 @@ class MuniaFloatingService : AccessibilityService() {
         }
         noticeDetail = listOfNotNull(gapNotice, hostedGap, rawNotice).joinToString("\n")
         if (!result.pending && (gapCount > 0 || rawReason?.meansFailure == true)) {
-            result.deliver(stitch(recoveredText)) { false }
+            result.offerCopy(stitch(recoveredText))
         }
+        refusal = refusalFor(firstGapFailure, delivery.origin, quotaResetAt)
+            // A plan without polishing still dictates.
+            ?: hostedPolishFailure?.takeIf { it.failure != RelayFailure.HOSTED_PLAN }
+                ?.let { refusalFor(it.failure, delivery.origin, it.quotaResetAt) }
         // Why a take ends with a Copy card or a note even when its text went in. No text is logged.
         MuniaLog.i("Bubble take finished inserted_any=$insertedAny copy_offered=${result.pending} " +
             "gaps=$gapCount raw_reason=${rawReason?.name?.lowercase() ?: "none"} note=${noticeDetail.isNotBlank()}")
@@ -1265,7 +1316,7 @@ class MuniaFloatingService : AccessibilityService() {
                         NoticeAction.OPEN_SETTINGS
                     failure.hostMayReturn -> NoticeAction.RETRY
                     else -> NoticeAction.DISMISS
-                })
+                }, refused = refusal)
             }
             insertedAny -> {
                 stateMachine.finishInserted()
@@ -1413,15 +1464,15 @@ class MuniaFloatingService : AccessibilityService() {
         finishDelivery(deliveries.first(), inserted)
     }
 
-    private fun clearPendingResult() {
-        result.clear()
+    private fun clearNotice() {
         noticeDetail = ""
+        refusal = null
         copyPreviewLabel?.text = null
         statusLabel?.text = ""
     }
 
     private fun copyPendingResult() {
-        if (stateMachine.state != FloatingBubbleState.RESULT_PENDING || !result.pending) return
+        if (stateMachine.state != FloatingBubbleState.RESULT_PENDING || !result.waiting) return
         val clipboard = getSystemService(ClipboardManager::class.java) ?: return
         val clip = ClipData.newPlainText("Munia", result.text)
         clip.description.extras = android.os.PersistableBundle().apply {
@@ -1439,17 +1490,23 @@ class MuniaFloatingService : AccessibilityService() {
         }
     }
 
-    private fun showTransientError(message: String, action: NoticeAction = NoticeAction.DISMISS, advice: String = "") {
+    private fun showTransientError(
+        message: String, action: NoticeAction = NoticeAction.DISMISS, advice: String = "", refused: Refusal? = null,
+    ) {
         recordedInput = null
         editorAnchor = null
         destination = null
         RelayHealth.voiceActive(this, false)
         main.removeCallbacks(noticeDismissRunnable)
         if (!stateMachine.isVisible) stateMachine.show()
+        val answersTap = stateMachine.state.hasPopup
         stateMachine.fail(message)
         noticeAction = action
         noticeDetail = advice
+        refusal = refused
         renderOverlay()
+        // The same popup again would look as if the bubble had ignored the tap.
+        if (answersTap) expandedPill?.let(::popIn)
         if (action == NoticeAction.DISMISS) scheduleNoticeDismiss(ERROR_NOTICE_MS)
     }
 
@@ -1460,7 +1517,8 @@ class MuniaFloatingService : AccessibilityService() {
 
     private fun dismissNotice() {
         if (!stateMachine.dismissNotice()) return
-        clearPendingResult()
+        result.clear()
+        clearNotice()
         main.removeCallbacks(noticeDismissRunnable)
         noticeAction = NoticeAction.DISMISS
         if (isBubbleEnabled() && !focusedIsPassword && editableFocused) renderOverlay()
@@ -1486,7 +1544,13 @@ class MuniaFloatingService : AccessibilityService() {
             return
         }
         val action = noticeAction
-        dismissNotice()
+        if (stateMachine.state == FloatingBubbleState.RESULT_PENDING) {
+            // Only Copy and Dismiss may end the wait for this text.
+            noticeAction = NoticeAction.DISMISS
+            clearNotice()
+            stateMachine.finishPending()
+            renderOverlay()
+        } else dismissNotice()
         when (action) {
             NoticeAction.REQUEST_MIC -> openMicrophonePermission()
             NoticeAction.OPEN_SETTINGS -> openSpeechSettings()
@@ -1714,7 +1778,7 @@ class MuniaFloatingService : AccessibilityService() {
         val copy = state == FloatingBubbleState.RESULT_PENDING
         val error = state == FloatingBubbleState.ERROR
         val card = error || copy || state == FloatingBubbleState.RESULT_NOTICE || connection != null
-        val settings = error && noticeAction != NoticeAction.DISMISS || connection?.retry == true
+        val settings = (error || copy) && noticeAction != NoticeAction.DISMISS || connection?.retry == true
         val polishing = sections?.polishing == true
         val raw = working && polishing
         val showDetail = when {
@@ -1760,7 +1824,7 @@ class MuniaFloatingService : AccessibilityService() {
         val widthLimit = if (card) minOf(maxWidth, dp(216)) else maxWidth
         val padding = if (card) 0 else ui.dp(12)
 
-        renderFeedbackCard(card, copy, error, settings, connection)
+        renderFeedbackCard(card, copy, error, settings, connection, widthLimit)
         layoutFeedbackActions(connection?.retry == true, widthLimit)
         rawButton?.visibility = if (raw) View.VISIBLE else View.GONE
         val wrapPolish = raw && !polishFitsInline(widthLimit - padding * 2)
@@ -1784,26 +1848,55 @@ class MuniaFloatingService : AccessibilityService() {
             View.MeasureSpec.makeMeasureSpec(bounds.screenHeight, View.MeasureSpec.AT_MOST),
         )
         val entering = !windows.contains(pill)
-        placePill(bounds, cx, cy, pill, touchable = stateMachine.isExpanded || settings, reason)
-        if (entering && ValueAnimator.areAnimatorsEnabled()) {
-            pill.pivotX = if (dockedEdge == BubbleEdge.RIGHT) pill.measuredWidth.toFloat() else 0f
-            pill.pivotY = pill.measuredHeight / 2f
-            pill.alpha = 0f
-            pill.scaleX = .86f
-            pill.scaleY = .86f
-            pill.translationX = dockedEdge.outward * dp(16).toFloat()
-            pill.animate().alpha(1f).scaleX(1f).scaleY(1f).translationX(0f).setDuration(200).start()
+        // While the bubble is dragged, the popup's place comes from the finger.
+        if (entering || dragCenterY == null) {
+            placePill(bounds, cx, cy, pill, touchable = stateMachine.isExpanded || settings, reason)
         }
+        if (entering) {
+            cardFaded = false
+            pill.alpha = 1f
+            popIn(pill)
+        } else if (!touching) fadeCard(false)
     }
 
-    private fun placePill(bounds: BubbleBounds, cx: Float, cy: Float, pill: View, touchable: Boolean, reason: String) {
+    private fun popIn(pill: View) {
+        if (!ValueAnimator.areAnimatorsEnabled()) return
+        pill.pivotX = if (dockedEdge == BubbleEdge.RIGHT) pill.measuredWidth.toFloat() else 0f
+        pill.pivotY = pill.measuredHeight / 2f
+        pill.alpha = 0f
+        pill.scaleX = .86f
+        pill.scaleY = .86f
+        pill.translationX = dockedEdge.outward * dp(16).toFloat()
+        pill.animate().alpha(1f).scaleX(1f).scaleY(1f).translationX(0f).setDuration(200).start()
+    }
+
+    /** Makes room for the swipe hints, which show where the popup is. */
+    private fun fadeCard(faded: Boolean) {
+        if (cardFaded == faded) return
+        cardFaded = faded
+        expandedPill?.animate()?.alpha(if (faded) 0f else 1f)?.setDuration(100)?.start()
+    }
+
+    /** The popup goes along with a dragged bubble, on the side that faces the middle of the screen. */
+    private fun dragCard(bounds: BubbleBounds, cx: Float, cy: Float) {
+        val pill = expandedPill?.takeIf(windows::contains) ?: return
+        fadeCard(false)
+        // It keeps taking touches: the finger may have lifted the bubble by holding the popup.
+        placePill(bounds, cx, cy, pill, touchable = true, "drag",
+            if (cx < bounds.screenWidth / 2f) BubbleEdge.LEFT else BubbleEdge.RIGHT, allowOffscreen = true)
+    }
+
+    private fun placePill(
+        bounds: BubbleBounds, cx: Float, cy: Float, pill: View, touchable: Boolean, reason: String,
+        edge: BubbleEdge = dockedEdge, allowOffscreen: Boolean = false,
+    ) {
         val gap = dp(11) + bubbleDiameter() / 2f
-        val x = if (dockedEdge == BubbleEdge.RIGHT) cx - gap - pill.measuredWidth else cx + gap
+        val x = if (edge == BubbleEdge.RIGHT) cx - gap - pill.measuredWidth else cx + gap
         val bottom = keyboardAvoidance.bottomLimit?.let { minOf(bounds.usableBottom, it + dp(BUBBLE_KEYBOARD_MARGIN_DP)) }
             ?: bounds.usableBottom
         val y = (cy - pill.measuredHeight / 2).roundToInt()
             .coerceIn(bounds.safeTop, (bottom - pill.measuredHeight).coerceAtLeast(bounds.safeTop))
-        windows.place(pill, x.roundToInt(), y, pill.measuredWidth, pill.measuredHeight, "card", reason, touchable)
+        windows.place(pill, x.roundToInt(), y, pill.measuredWidth, pill.measuredHeight, "card", reason, touchable, allowOffscreen)
     }
 
     private fun placeBubble(
@@ -1829,14 +1922,26 @@ class MuniaFloatingService : AccessibilityService() {
         return status.measuredWidth + raw.measuredWidth <= availableWidth
     }
 
-    private fun renderFeedbackCard(card: Boolean, copy: Boolean, error: Boolean, settings: Boolean, connection: HealthNotice?) {
+    private fun renderFeedbackCard(
+        card: Boolean, copy: Boolean, error: Boolean, settings: Boolean, connection: HealthNotice?, width: Int,
+    ) {
         feedbackCard?.visibility = if (card) View.VISIBLE else View.GONE
+        val texts = if (copy) result.texts else emptyList()
         feedbackTitle?.apply {
-            text = if (copy) getString(R.string.floating_bubble_copy_ready) else connection?.title ?: stateMachine.statusMessage.orEmpty()
+            text = when {
+                texts.size > 1 -> resources.getQuantityString(R.plurals.floating_bubble_texts_ready, texts.size, texts.size)
+                copy && !result.pending -> getString(R.string.floating_bubble_earlier_text_ready)
+                copy -> getString(R.string.floating_bubble_copy_ready)
+                else -> connection?.title ?: stateMachine.statusMessage.orEmpty()
+            }
             setTextColor(if (error) context.brand.redText else context.brand.ink)
         }
         feedbackAdvice?.apply {
-            val advice = noticeDetail.takeIf { error || copy } ?: connection?.advice.orEmpty()
+            val advice = when {
+                copy -> listOfNotNull(stateMachine.statusMessage, noticeDetail).filter(String::isNotBlank).distinct().joinToString("\n")
+                error -> noticeDetail
+                else -> connection?.advice.orEmpty()
+            }
             text = advice
             visibility = if (advice.isBlank()) View.GONE else View.VISIBLE
         }
@@ -1845,7 +1950,12 @@ class MuniaFloatingService : AccessibilityService() {
             val focused = if (copy) findFocusedInputNode() else null
             val show = copy && !focusedIsPassword && !inputSessions.password &&
                 focused?.let(::isNodePassword) != true && (inputSessions.active || focused?.fieldIdentity() != null)
-            text = if (show) result.text else null
+            maxLines = if (texts.size > 1) 2 * PREVIEWED_TEXTS else 3
+            // Several texts get about two lines each, so that the latest one shows as well.
+            val room = (width - checkNotNull(feedbackCard).run { paddingLeft + paddingRight }) * 1.8f
+            text = if (!show) null else texts.singleOrNull() ?: texts.takeLast(PREVIEWED_TEXTS).joinToString("\n") {
+                TextUtils.ellipsize(it.replace('\n', ' '), paint, room, TextUtils.TruncateAt.END)
+            }
             visibility = if (show) View.VISIBLE else View.GONE
         }
         copyButton?.visibility = if (copy) View.VISIBLE else View.GONE
@@ -1911,6 +2021,7 @@ class MuniaFloatingService : AccessibilityService() {
         completion = false
         touching = false
         dragCenterY = null
+        cardFaded = false
         if (::touchTracker.isInitialized) touchTracker.cancel()
         copyPreviewLabel?.text = null
         copyPreviewLabel?.visibility = View.GONE
@@ -2031,6 +2142,8 @@ class MuniaFloatingService : AccessibilityService() {
 
     private fun bubbleTouchListener(): View.OnTouchListener {
         var initialState = FloatingBubbleState.HIDDEN
+        // On a popup only its buttons act, so a near miss does not start a recording. Holding it still moves the bubble.
+        var onPopup = false
         var openingOnDown = false
         var previousPick = BubbleGestureOutcome.NONE
         var lastX = 0f
@@ -2049,9 +2162,10 @@ class MuniaFloatingService : AccessibilityService() {
                 placeArtwork(scene, bounds, cy, "drag")
                 scene.dragTo(cx, cy)
             }
+            dragCard(bounds, cx, cy)
         }
         fun checkLift() {
-            if (!touching || stateMachine.state != initialState || touchTracker.dragging) return
+            if (!touching || !stateMachine.state.sameControls(initialState) || touchTracker.dragging) return
             val bounds = dragBounds ?: return
             // A long pull can cross the distance before the flick window expires and then pause.
             touchTracker.onMove(lastX, lastY, SystemClock.uptimeMillis(), bounds)?.let {
@@ -2066,6 +2180,7 @@ class MuniaFloatingService : AccessibilityService() {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     initialState = stateMachine.state
+                    onPopup = view !== compactBubble && initialState.isReady
                     openingOnDown = pendingTap != null || startingFgs
                     previousPick = BubbleGestureOutcome.NONE
                     val bounds = dockDisplay?.bounds ?: return@OnTouchListener false
@@ -2073,7 +2188,7 @@ class MuniaFloatingService : AccessibilityService() {
                     val dock = checkNotNull(dockPosition)
                     touching = true
                     main.removeCallbacks(tuckRunnable)
-                    val canDrag = initialState == FloatingBubbleState.IDLE && !openingOnDown
+                    val canDrag = initialState.isReady && !openingOnDown
                     lastX = event.rawX
                     lastY = event.rawY
                     touchTracker.onDown(lastX, lastY, bubbleHitX(dock, tuckOffset(bounds)), dock.y,
@@ -2086,9 +2201,7 @@ class MuniaFloatingService : AccessibilityService() {
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (stateMachine.state == initialState &&
-                        (initialState == FloatingBubbleState.IDLE || stateMachine.isBusy)
-                    ) {
+                    if (stateMachine.state.sameControls(initialState)) {
                         val bounds = checkNotNull(dragBounds)
                         lastX = event.rawX
                         lastY = event.rawY
@@ -2097,7 +2210,7 @@ class MuniaFloatingService : AccessibilityService() {
                         if (moving != null) {
                             if (!wasDragging) lift()
                             follow(moving, bounds)
-                        } else if (touchTracker.revealHints(event.rawX, event.rawY)) {
+                        } else if (!onPopup && touchTracker.revealHints(event.rawX, event.rawY)) {
                             val direction = touchTracker.selection(event.rawX, event.rawY)
                             val selected = stateMachine.action(direction, voicePrefs.floatingBubbleTapMode, dockedEdge)
                             val pick = direction.takeIf { selected != null } ?: BubbleGestureOutcome.NONE
@@ -2107,7 +2220,8 @@ class MuniaFloatingService : AccessibilityService() {
                             }
                             previousPick = pick
                             val (dx, dy) = touchTracker.offset(event.rawX, event.rawY)
-                            val idle = initialState == FloatingBubbleState.IDLE
+                            val idle = initialState.isReady
+                            if (idle) fadeCard(true)
                             artwork?.gesture(bubbleResistedOffset(dx, dy, resources.displayMetrics.density, dockedEdge, idle),
                                 showHints = true, idle, selected, direction)
                         }
@@ -2130,15 +2244,15 @@ class MuniaFloatingService : AccessibilityService() {
                         if (pendingTap != null || stateMachine.state == FloatingBubbleState.RECORDING) {
                             cancelActiveSession(resetToIdle = true)
                         }
-                    } else if (stateMachine.state == initialState) when (gesture) {
-                        BubbleGestureOutcome.TAP -> view.performClick()
+                    } else if (stateMachine.state.sameControls(initialState)) when (gesture) {
+                        BubbleGestureOutcome.TAP -> if (!onPopup) view.performClick()
                         BubbleGestureOutcome.DRAG -> {
                             if (!wasDragging) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                             tucked = false
                             val (x, y) = releasePosition
                             saveDock(BubbleGeometry.snapToNearestEdge(x, y, display.bounds).edge, y, display)
                         }
-                        else -> dispatchGesture(gesture)
+                        else -> if (!onPopup) dispatchGesture(gesture)
                     }
                     if (overlayAttached) renderOverlay()
                     true
@@ -2161,6 +2275,7 @@ class MuniaFloatingService : AccessibilityService() {
     private val bubbleAccessibility = object : View.AccessibilityDelegate() {
         override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
             super.onInitializeAccessibilityNodeInfo(host, info)
+            if (host !== compactBubble && !stateMachine.isBusy) return // A popup has its own buttons.
             if (stateMachine.state == FloatingBubbleState.PROCESSING) {
                 info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
             }
@@ -2191,6 +2306,10 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     companion object {
+        /** How much longer a popup stays when its time runs out under a finger. */
+        private const val TOUCHED_NOTICE_MS = 1_000L
+        /** With more texts waiting, the popup shows the latest ones. Copy takes them all. */
+        private const val PREVIEWED_TEXTS = 3
         private const val HIDE_DEBOUNCE_MS = 350L
         private const val VISIBLE_FOCUS_RECHECK_MS = 1_000L
         private const val DOCK_RECHECK_MS = 100L

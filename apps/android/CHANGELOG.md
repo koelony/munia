@@ -1,5 +1,10 @@
 # Munia for Android
 
+## Unreleased
+
+- The floating bubble works while a popup shows beside it: tap, swipe, hold or drag it right away.
+  Text that wasn't inserted is kept while you dictate again, and comes back with its Copy button.
+
 ## 0.1.1
 
 - See how many words you have dictated and how fast you speak on Home, and take a typing test to

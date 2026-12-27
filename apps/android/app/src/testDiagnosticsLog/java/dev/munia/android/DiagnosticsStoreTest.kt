@@ -61,6 +61,8 @@ class DiagnosticsStoreTest {
             "Floating bubble delivery: input_connection silent_using_field",
             "Floating bubble delivery: input_connection committed_confirmed_field",
             "Bubble input connection probe surrounding=none",
+            "Bubble take started popup=result_pending text_waiting=true",
+            "Bubble take not started, popup says why",
             "Bubble take finished inserted_any=true copy_offered=false gaps=0 raw_reason=none note=false",
             "Bubble field fallback unavailable reason=no_focused_field",
             "Bubble field fallback using the take's editor",

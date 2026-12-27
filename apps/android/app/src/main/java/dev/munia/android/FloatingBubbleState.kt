@@ -16,7 +16,16 @@ internal enum class FloatingBubbleState {
     PROCESSING,
     RESULT_PENDING,
     RESULT_NOTICE,
-    ERROR,
+    ERROR;
+
+    /** Something shows beside a bubble that is otherwise idle. */
+    val hasPopup: Boolean get() = this == RESULT_PENDING || this == RESULT_NOTICE || this == ERROR
+
+    /** Neither recording nor working. All idle controls work here, popup or not. */
+    val isReady: Boolean get() = this == IDLE || hasPopup
+
+    /** Whether a touch that began in [other] still means the same, for example after a popup timed out. */
+    fun sameControls(other: FloatingBubbleState): Boolean = this == other || (isReady && other.isReady)
 }
 
 /**
@@ -194,6 +203,8 @@ internal object FloatingBubbleContract {
  */
 internal class FloatingBubbleStateMachine(
     initial: FloatingBubbleState = FloatingBubbleState.HIDDEN,
+    /** Dictated text is waiting to be copied. Its popup stays up in place of plain idle and of any other popup. */
+    private val textWaiting: () -> Boolean = { false },
 ) {
     var state: FloatingBubbleState = initial
         private set
@@ -201,18 +212,20 @@ internal class FloatingBubbleStateMachine(
     var statusMessage: String? = null
         private set
 
+    private val rest get() = popup(FloatingBubbleState.IDLE)
+    private fun popup(other: FloatingBubbleState) = if (textWaiting()) FloatingBubbleState.RESULT_PENDING else other
+
     val isVisible: Boolean get() = state != FloatingBubbleState.HIDDEN
     val isBusy: Boolean get() = state == FloatingBubbleState.RECORDING || state == FloatingBubbleState.PROCESSING
     val isExpanded: Boolean
         get() = state == FloatingBubbleState.RECORDING ||
             state == FloatingBubbleState.PROCESSING ||
-            state == FloatingBubbleState.RESULT_PENDING ||
-            state == FloatingBubbleState.RESULT_NOTICE ||
-            state == FloatingBubbleState.ERROR
+            state.hasPopup
 
     fun action(gesture: BubbleGestureOutcome, tapMode: VoiceMode, edge: BubbleEdge): BubbleAction? =
         when (state) {
-            FloatingBubbleState.IDLE -> when (gesture) {
+            FloatingBubbleState.IDLE, FloatingBubbleState.RESULT_PENDING, FloatingBubbleState.RESULT_NOTICE,
+            FloatingBubbleState.ERROR -> when (gesture) {
                 BubbleGestureOutcome.TAP -> if (tapMode == VoiceMode.DICTATE) BubbleAction.DICTATE else BubbleAction.TRANSLATE
                 BubbleGestureOutcome.DOWN -> BubbleAction.DICTATE
                 BubbleGestureOutcome.UP -> BubbleAction.TRANSLATE
@@ -229,21 +242,22 @@ internal class FloatingBubbleStateMachine(
                 BubbleGestureOutcome.UP, BubbleGestureOutcome.DOWN -> BubbleAction.CANCEL
                 else -> null
             }
-            else -> null
+            FloatingBubbleState.HIDDEN -> null
         }
 
     fun availableActions(polishing: Boolean): List<BubbleAction> = when (state) {
-        FloatingBubbleState.IDLE -> listOf(BubbleAction.DICTATE, BubbleAction.TRANSLATE, BubbleAction.SETTINGS,
+        FloatingBubbleState.IDLE, FloatingBubbleState.RESULT_PENDING, FloatingBubbleState.RESULT_NOTICE,
+        FloatingBubbleState.ERROR -> listOf(BubbleAction.DICTATE, BubbleAction.TRANSLATE, BubbleAction.SETTINGS,
             BubbleAction.MOVE_LEFT, BubbleAction.MOVE_RIGHT, BubbleAction.MOVE_UP, BubbleAction.MOVE_DOWN)
         FloatingBubbleState.RECORDING -> listOf(BubbleAction.FINISH, BubbleAction.CANCEL)
         FloatingBubbleState.PROCESSING -> listOf(BubbleAction.CANCEL)
-        else -> emptyList()
+        FloatingBubbleState.HIDDEN -> emptyList()
     } + listOfNotNull(BubbleAction.USE_RAW.takeIf { state == FloatingBubbleState.PROCESSING && polishing })
 
     /** Shows the bubble when currently hidden; never interrupts an active session. */
     fun show(): Boolean {
         if (state != FloatingBubbleState.HIDDEN) return false
-        state = FloatingBubbleState.IDLE
+        state = rest
         statusMessage = null
         return true
     }
@@ -260,12 +274,9 @@ internal class FloatingBubbleStateMachine(
         return true
     }
 
-    /** Enters [FloatingBubbleState.RECORDING] from an idle or transient-notice state. */
+    /** Enters [FloatingBubbleState.RECORDING] from idle, closing any popup. */
     fun startRecording(): Boolean {
-        if (state != FloatingBubbleState.IDLE &&
-            state != FloatingBubbleState.RESULT_PENDING &&
-            state != FloatingBubbleState.ERROR
-        ) return false
+        if (!state.isReady) return false
         state = FloatingBubbleState.RECORDING
         statusMessage = null
         return true
@@ -281,7 +292,7 @@ internal class FloatingBubbleStateMachine(
     /** Cancels an active take or clears a visible notice back to [FloatingBubbleState.IDLE]. */
     fun cancel(): Boolean {
         if (state == FloatingBubbleState.HIDDEN || state == FloatingBubbleState.IDLE) return false
-        state = FloatingBubbleState.IDLE
+        state = rest
         statusMessage = null
         return true
     }
@@ -289,36 +300,35 @@ internal class FloatingBubbleStateMachine(
     /** Completes an in-flight dictation whose text was inserted directly into the field. */
     fun finishInserted(): Boolean {
         if (!isBusy) return false
-        state = FloatingBubbleState.IDLE
+        state = rest
         statusMessage = null
         return true
     }
 
     /** Completes an in-flight dictation whose text is waiting for a user copy or dismiss action. */
     fun finishPending(): Boolean {
-        if (!isBusy) return false
+        if (!isBusy && state != FloatingBubbleState.RESULT_PENDING) return false
         state = FloatingBubbleState.RESULT_PENDING
         statusMessage = null
         return true
     }
 
-    /** Reports a user-visible error while the bubble is shown. */
+    /** Reports a user-visible error while the bubble is shown. Waiting text shows it below the text. */
     fun fail(message: String): Boolean {
         if (state == FloatingBubbleState.HIDDEN) return false
-        state = FloatingBubbleState.ERROR
+        state = popup(FloatingBubbleState.ERROR)
         statusMessage = message
         return true
     }
 
     fun note(message: String) {
-        state = FloatingBubbleState.RESULT_NOTICE
+        state = popup(FloatingBubbleState.RESULT_NOTICE)
         statusMessage = message
     }
 
-    /** Returns from transient [FloatingBubbleState.RESULT_PENDING] or [FloatingBubbleState.ERROR] to IDLE. */
+    /** Closes any popup. The caller forgets the text of [FloatingBubbleState.RESULT_PENDING]. */
     fun dismissNotice(): Boolean {
-        if (state != FloatingBubbleState.RESULT_PENDING && state != FloatingBubbleState.RESULT_NOTICE &&
-            state != FloatingBubbleState.ERROR) return false
+        if (!state.hasPopup) return false
         state = FloatingBubbleState.IDLE
         statusMessage = null
         return true

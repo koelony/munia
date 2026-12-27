@@ -107,6 +107,8 @@ internal object DiagnosticsEvents {
         Bubble focus changed eligible=@b node_focused=@b input_session=@b overlay=@b
         Bubble editor action (?:set_text|set_selection) accepted=@b
         Bubble input connection probe surrounding=(?:ok|none)
+        Bubble take started popup=(?:idle|error|result_notice|result_pending) text_waiting=@b
+        Bubble take not started, popup says why
         Bubble take finished inserted_any=@b copy_offered=@b gaps=@n raw_reason=[a-z_]{1,40} note=@b
         Bubble field fallback unavailable reason=[a-z_]{1,40}
         Bubble field fallback using the take's editor

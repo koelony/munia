@@ -251,6 +251,42 @@ class FloatingBubbleTest {
         assertEquals("", result.text)
     }
 
+    @Test fun textOfEarlierTakesWaitsUntilItIsCleared() {
+        val result = BubbleResult()
+        assertFalse(result.waiting)
+        result.deliver("First,") { false }
+        result.deliver("still first.") { false }
+        result.startTake()
+        assertTrue(result.waiting)
+        assertFalse("the new take has no text yet", result.pending)
+        assertEquals("First, still first.", result.text)
+
+        assertTrue("earlier text does not hold up the new take", result.deliver("Inserted.") { true })
+        result.deliver("Second.") { false }
+        assertEquals(listOf("First, still first.", "Second."), result.texts)
+        assertEquals("First, still first.\nSecond.", result.text)
+        result.dropTake()
+        assertEquals("First, still first.", result.text)
+        result.startTake()
+        assertEquals("First, still first.", result.text)
+        result.clear()
+        assertFalse(result.waiting)
+        assertEquals("", result.text)
+    }
+
+    @Test fun aSecondCopyOfInsertedTextGoesWithTheNextTake() {
+        val result = BubbleResult()
+        result.offerCopy("In the field.")
+        assertEquals("In the field.", result.text)
+        result.startTake()
+        assertFalse(result.waiting)
+
+        result.deliver("Not inserted.") { false }
+        result.startTake()
+        result.offerCopy("In the field.")
+        assertEquals(listOf("Not inserted."), result.texts)
+    }
+
     @Test fun focusLossPermanentlyInvalidatesTheOriginalDestination() {
         val start = BubbleField(1, "editor", 12)
         for (other in listOf(start.copy(window = 2), start.copy(owner = "other"), start.copy(node = 13))) {
@@ -633,6 +669,60 @@ class FloatingBubbleTest {
         assertNull(action(BubbleGestureOutcome.LEFT, edge = BubbleEdge.LEFT))
         assertNull(action(BubbleGestureOutcome.NONE))
         assertEquals(7, machine.availableActions(polishing = false).size)
+    }
+
+    @Test fun everyPopupLeavesTheIdleControlsWorking() {
+        val popups = mapOf<FloatingBubbleState, FloatingBubbleStateMachine.() -> Unit>(
+            FloatingBubbleState.ERROR to { fail("No speech recognised.") },
+            FloatingBubbleState.RESULT_NOTICE to { note("Raw text inserted.") },
+            FloatingBubbleState.RESULT_PENDING to { startRecording(); finishPending() },
+        )
+        val idle = FloatingBubbleStateMachine(FloatingBubbleState.IDLE)
+        for ((state, show) in popups) {
+            val machine = FloatingBubbleStateMachine(FloatingBubbleState.IDLE).apply(show)
+            assertEquals(state, machine.state)
+            assertTrue(machine.state.hasPopup && machine.state.isReady && machine.isExpanded)
+            for (gesture in BubbleGestureOutcome.entries) for (edge in BubbleEdge.entries) for (mode in VoiceMode.entries) {
+                assertEquals("$state $gesture", idle.action(gesture, mode, edge), machine.action(gesture, mode, edge))
+            }
+            assertEquals(idle.availableActions(polishing = false), machine.availableActions(polishing = false))
+            assertTrue("$state", machine.startRecording())
+            assertNull(machine.statusMessage)
+        }
+    }
+
+    @Test fun aTouchKeepsItsMeaningWhenAPopupClosesButNotWhenATakeEnds() {
+        val ready = FloatingBubbleState.entries.filter { it.isReady }
+        assertEquals(4, ready.size)
+        for (before in ready) for (after in ready) assertTrue(after.sameControls(before))
+        val others = FloatingBubbleState.entries - ready.toSet()
+        for (other in others) {
+            assertTrue(other.sameControls(other))
+            for (state in ready) assertFalse(other.sameControls(state) || state.sameControls(other))
+        }
+        assertFalse(FloatingBubbleState.RECORDING.sameControls(FloatingBubbleState.PROCESSING))
+    }
+
+    @Test fun waitingTextComesBackHoweverTheNextTakeEnds() {
+        var waiting = true
+        val machine = FloatingBubbleStateMachine(textWaiting = { waiting })
+        fun take(end: FloatingBubbleStateMachine.() -> Unit): Pair<FloatingBubbleState, String?> {
+            assertTrue(machine.startRecording())
+            machine.end()
+            return machine.state to machine.statusMessage
+        }
+        assertTrue(machine.show())
+        assertEquals("shown again after the bubble was hidden", FloatingBubbleState.RESULT_PENDING, machine.state)
+        assertEquals(FloatingBubbleState.RESULT_PENDING to null, take { finishInserted() })
+        assertEquals(FloatingBubbleState.RESULT_PENDING to "Note", take { finishInserted(); note("Note") })
+        assertEquals(FloatingBubbleState.RESULT_PENDING to null, take { cancel() })
+        assertEquals(FloatingBubbleState.RESULT_PENDING to "No speech", take { stopRecording(); fail("No speech") })
+        assertEquals(FloatingBubbleState.RESULT_PENDING to null, take { finishPending() })
+        assertTrue(machine.dismissNotice())
+        assertEquals(FloatingBubbleState.IDLE, machine.state)
+        waiting = false
+        assertEquals(FloatingBubbleState.IDLE to null, take { finishInserted() })
+        assertEquals(FloatingBubbleState.ERROR to "No speech", take { fail("No speech") })
     }
 
     @Test fun recordingAndWorkingGesturesNeverStartADifferentMode() {

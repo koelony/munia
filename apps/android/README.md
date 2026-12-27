@@ -292,6 +292,15 @@ closes during capture, and on the next launch after a crash.
 Password and non-text fields offer the input-method control without recording.
 Dictate and Translate ask you where to run if no location is selected.
 
+A popup beside the floating bubble never blocks it. While an error, a note or the Copy popup shows, the
+bubble keeps its idle controls: tap, swipes, hold, drag and the accessibility actions. Starting a take
+closes the popup, and dragging the bubble takes the popup along. Text that was not inserted waits in
+memory until it is copied or dismissed. If you dictate again first, it comes back after that take,
+however the take ends, and several texts share one popup and one Copy. Turning the bubble or its service
+off forgets the text. When the service refused the last take because the Cloud words are used up, the
+plan does not include it or the session ended, a tap points at the popup with the reason instead of
+recording.
+
 **Settings → Experimental → Live dictation** (off by default, Cloud-enabled builds) sends finished
 parts to the paired device at pauses, from about 8 seconds on, while you keep speaking. Text is still
 inserted once, after you stop. Longer dictations are usually ready sooner, and may be slightly less accurate or
