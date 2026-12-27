@@ -140,6 +140,7 @@ fn audio_channel_capacity(config: &AudioConfig) -> usize {
 /// This is Send + Sync safe because it only holds channels and atomic state.
 pub struct AudioCaptureHandle {
     stop_tx: Option<std::sync::mpsc::Sender<()>>,
+    chunks: CaptureChunks,
     startup_waiter: Option<CaptureStartupWaiter>,
     volume: Arc<Mutex<f32>>,
     state: Arc<Mutex<CaptureState>>,
@@ -149,11 +150,14 @@ impl AudioCaptureHandle {
     /// Start audio capture on a dedicated thread. Returns a handle and a receiver for audio chunks.
     pub fn start(config: AudioConfig) -> Result<(Self, mpsc::Receiver<Vec<u8>>)> {
         let (audio_tx, audio_rx) = mpsc::channel::<Vec<u8>>(audio_channel_capacity(&config));
+        let samples_per_chunk = (config.sample_rate * config.chunk_duration_ms / 1000) as usize;
+        let chunks = CaptureChunks::new(audio_tx, samples_per_chunk);
         let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
         let volume = Arc::new(Mutex::new(0.0f32));
         let state = Arc::new(Mutex::new(initial_capture_state()));
         let (mut startup_notifier, startup_waiter) = capture_startup_channel();
 
+        let thread_chunks = chunks.clone();
         let vol_clone = volume.clone();
         let state_clone = state.clone();
         let failed_state = state.clone();
@@ -162,12 +166,13 @@ impl AudioCaptureHandle {
         std::thread::spawn(move || {
             if let Err(e) = run_capture(
                 config,
-                audio_tx,
+                &thread_chunks,
                 stop_rx,
                 vol_clone,
                 state_clone,
                 &mut startup_notifier,
             ) {
+                thread_chunks.close();
                 *failed_state
                     .lock()
                     .unwrap_or_else(|error| error.into_inner()) = CaptureState::Idle;
@@ -182,6 +187,7 @@ impl AudioCaptureHandle {
         Ok((
             Self {
                 stop_tx: Some(stop_tx),
+                chunks,
                 startup_waiter: Some(startup_waiter),
                 volume,
                 state,
@@ -201,7 +207,22 @@ impl AudioCaptureHandle {
         waiter.wait().await.map_err(anyhow::Error::msg)
     }
 
+    /// Like [`Self::wait_until_ready`], but a microphone that takes longer than `limit` is an
+    /// error: [`super::MICROPHONE_NOT_RESPONDING_CODE`].
+    pub(crate) async fn wait_until_ready_within(
+        &mut self,
+        limit: std::time::Duration,
+    ) -> std::result::Result<CaptureReady, String> {
+        match tokio::time::timeout(limit, self.wait_until_ready()).await {
+            Ok(ready) => ready.map_err(|error| error.to_string()),
+            Err(_) => Err(super::MICROPHONE_NOT_RESPONDING_CODE.to_string()),
+        }
+    }
+
+    /// Ends the recording. Its audio is complete at once, so a microphone that is stuck and never
+    /// closes cannot hold back the transcript.
     pub fn stop(&mut self) {
+        self.chunks.close();
         // Signal the capture thread to stop
         self.stop_tx = None;
         *self.volume.lock().unwrap_or_else(|e| e.into_inner()) = 0.0;
@@ -441,7 +462,7 @@ impl OpenChunks {
 
 fn run_capture(
     config: AudioConfig,
-    sender: mpsc::Sender<Vec<u8>>,
+    chunks: &CaptureChunks,
     stop_rx: std::sync::mpsc::Receiver<()>,
     volume: Arc<Mutex<f32>>,
     state: Arc<Mutex<CaptureState>>,
@@ -476,8 +497,6 @@ fn run_capture(
 
     let target_rate = config.sample_rate;
     let target_channels = config.channels;
-    let samples_per_chunk = (target_rate * config.chunk_duration_ms / 1000) as usize;
-    let chunks = CaptureChunks::new(sender, samples_per_chunk);
     let callback_chunks = chunks.clone();
 
     let stream = device.build_input_stream(

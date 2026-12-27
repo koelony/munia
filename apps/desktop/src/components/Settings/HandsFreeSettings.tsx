@@ -42,12 +42,14 @@ export function HandsFreeSettings() {
       .catch((err) => console.error('Failed to load hands-free status:', err))
   }, [])
 
-  // The backend applies a saved change a moment later; ask again then.
+  // The backend applies a saved change a moment later; ask again then, and when it reports that
+  // the microphone did not start.
+  const pipelineError = useAppStore((s) => s.pipelineError)
   useEffect(() => {
     refresh()
     const timer = window.setTimeout(refresh, 800)
     return () => window.clearTimeout(timer)
-  }, [refresh, handsFree.enabled, handsFree.wake_name, handsFree.sensitivity])
+  }, [refresh, handsFree.enabled, handsFree.wake_name, handsFree.sensitivity, pipelineError])
 
   useEffect(() => {
     let disposed = false
@@ -94,6 +96,8 @@ export function HandsFreeSettings() {
       note = { text: t('settings.handsFree.listening', { name }), tone: 'muted' }
     } else if (status?.listener === 'micError') {
       note = { text: t('settings.handsFree.micError'), tone: 'error' }
+    } else if (status?.listener === 'micNotResponding') {
+      note = { text: t('capsule.errors.microphone_not_responding'), tone: 'error' }
     }
   }
 

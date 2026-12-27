@@ -3,7 +3,7 @@
  * wake model download.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, cleanup } from '@testing-library/react'
+import { act, render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { useAppStore } from '../../../stores/appStore'
 
 vi.mock('react-i18next', () => ({
@@ -75,6 +75,19 @@ describe('HandsFreeSettings', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'settings.handsFree.high' }))
     expect(handsFree().sensitivity).toBe('high')
+  })
+
+  it('asks for a restart when the microphone does not respond', async () => {
+    const status = { modelInstalled: true, modelSizeBytes: 1, setup: idleSetup as never }
+    vi.mocked(getHandsFreeStatus).mockResolvedValue({ listener: 'micError', ...status })
+    render(<HandsFreeSettings />)
+    fireEvent.click(screen.getByRole('switch', { name: 'settings.handsFree.enable' }))
+    expect(await screen.findByText('settings.handsFree.micError')).toBeInTheDocument()
+
+    // Much later the backend gives up on the microphone and reports it.
+    vi.mocked(getHandsFreeStatus).mockResolvedValue({ listener: 'micNotResponding', ...status })
+    act(() => useAppStore.getState().setPipelineError('not responding', 'restart'))
+    expect(await screen.findByText('capsule.errors.microphone_not_responding')).toBeInTheDocument()
   })
 
   it('types by default and can be set to ask', () => {

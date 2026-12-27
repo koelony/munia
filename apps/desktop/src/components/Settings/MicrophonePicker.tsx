@@ -10,6 +10,7 @@ import {
   stopMicLevelMonitor,
 } from '../../lib/tauri'
 import type { InputDeviceInfo, MicMonitorInfo } from '../../lib/tauri'
+import { isMicrophoneStuck } from '../../lib/capsuleError'
 import { rmsToLevel } from '../../lib/waveform'
 import { Row } from '../ui/Group'
 
@@ -46,9 +47,10 @@ export function MicrophonePicker({
   const [loading, setLoading] = useState(false)
   const [level, setLevel] = useState(0)
   const [monitorInfo, setMonitorInfo] = useState<MicMonitorInfo | null>(null)
-  const [monitorFailed, setMonitorFailed] = useState(false)
+  const [monitorError, setMonitorError] = useState<'failed' | 'stuck' | null>(null)
   const [privacySettingsFailed, setPrivacySettingsFailed] = useState(false)
-  const showWindowsPrivacyHelp = isWindowsPlatform() && (showPrivacyHelp || monitorFailed)
+  const showWindowsPrivacyHelp =
+    isWindowsPlatform() && (showPrivacyHelp || monitorError === 'failed')
   const [pageVisible, setPageVisible] = useState(
     () => typeof document === 'undefined' || document.visibilityState !== 'hidden',
   )
@@ -103,7 +105,7 @@ export function MicrophonePicker({
       return
     }
     let cancelled = false
-    setMonitorFailed(false)
+    setMonitorError(null)
     monitorQueueRef.current = monitorQueueRef.current
       .catch(() => {})
       .then(() => startMicLevelMonitor(value))
@@ -114,7 +116,7 @@ export function MicrophonePicker({
         (err) => {
           if (cancelled || err === 'recording_active') return
           console.error('Failed to start mic level monitor:', err)
-          setMonitorFailed(true)
+          setMonitorError(isMicrophoneStuck(err) ? 'stuck' : 'failed')
         },
       )
     return () => {
@@ -191,14 +193,17 @@ export function MicrophonePicker({
         </div>
       </Row>
 
-      {(savedDeviceMissing || listFailed || monitorFailed || showWindowsPrivacyHelp) && (
+      {(savedDeviceMissing || listFailed || monitorError || showWindowsPrivacyHelp) && (
         <Row>
           <div className="space-y-1 text-[12px] leading-relaxed">
             {savedDeviceMissing && (
               <p className="text-warning">{t('mic.missing', { name: value })}</p>
             )}
             {listFailed && <p className="text-error">{t('mic.listFailed')}</p>}
-            {monitorFailed && (
+            {monitorError === 'stuck' && (
+              <p className="text-error">{t('capsule.errors.microphone_not_responding')}</p>
+            )}
+            {monitorError === 'failed' && (
               <p className="text-error">
                 {t(isWindowsPlatform() ? 'mic.monitorFailedWindows' : 'mic.monitorFailed')}
               </p>

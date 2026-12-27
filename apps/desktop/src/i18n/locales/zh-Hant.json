@@ -623,6 +623,7 @@
       "stt_not_configured": "配置 STT",
       "stt_connection_failed": "STT 連線失敗",
       "audio_failed": "麥克風失敗",
+      "microphone_not_responding": "麥克風冇回應。請重新啟動 Munia。",
       "output_failed": "輸出失敗",
       "unknown": "出錯了",
       "output_wayland_clipboard_copy_only": "已複製",

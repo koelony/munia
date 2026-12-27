@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { capsuleErrorKeyFromPayload, setupPaneForError } from '../capsuleError'
+import { actionForError, askErrorText, capsuleErrorKeyFromPayload } from '../capsuleError'
 
 describe('capsuleErrorKeyFromPayload', () => {
   it('keeps structured STT quota errors short', () => {
@@ -16,7 +16,7 @@ describe('capsuleErrorKeyFromPayload', () => {
     'shows a specific capsule message for %s',
     (code) => {
       expect(capsuleErrorKeyFromPayload({ code })).toBe(code)
-      expect(setupPaneForError(code)).toBeNull()
+      expect(actionForError(code)).toBeNull()
     },
   )
 
@@ -86,14 +86,33 @@ describe('capsuleErrorKeyFromPayload', () => {
   })
 })
 
+describe('a microphone that does not start in time', () => {
+  it('has its own message, and the speech server keeps its own', () => {
+    const key = capsuleErrorKeyFromPayload({ code: 'microphone_not_responding' })
+    expect(key).toBe('microphone_not_responding')
+    expect(actionForError(key)).toBe('restart')
+    expect(
+      capsuleErrorKeyFromPayload('Recording startup timed out after 30 seconds. Please try again.'),
+    ).toBe('stt_timeout')
+  })
+
+  it('is translated for Ask, which shows its other errors as they are', () => {
+    const t = (key: string) => `translated ${key}`
+    expect(askErrorText('microphone_not_responding', t)).toBe(
+      'translated capsule.errors.microphone_not_responding',
+    )
+    expect(askErrorText('AI endpoint quota exceeded.', t)).toBe('AI endpoint quota exceeded.')
+  })
+})
+
 describe('setup messages', () => {
   it('maps the backend readiness codes to their Settings panes', () => {
     const speech = capsuleErrorKeyFromPayload({ code: 'speech_not_ready', details: 'stt' })
     const ai = capsuleErrorKeyFromPayload({ code: 'ai_not_ready', details: 'llm' })
     expect(speech).toBe('speech_not_ready')
     expect(ai).toBe('ai_not_ready')
-    expect(setupPaneForError(speech)).toBe('stt')
-    expect(setupPaneForError(ai)).toBe('llm')
-    expect(setupPaneForError('stt_failed')).toBeNull()
+    expect(actionForError(speech)).toBe('stt')
+    expect(actionForError(ai)).toBe('llm')
+    expect(actionForError('stt_failed')).toBeNull()
   })
 })

@@ -1614,14 +1614,20 @@ pub(crate) async fn start_reserved_ask_dictation(
             }
             Err(error) => {
                 handle.stop();
+                use crate::audio::RecordingStartupError;
                 return Err(match error {
-                crate::audio::RecordingStartupError::Audio(error) => {
-                    map_audio_capture_error(&error.to_string())
-                }
-                crate::audio::RecordingStartupError::Stt(error) => error.to_string(),
-                crate::audio::RecordingStartupError::Timeout => {
-                    "Recording startup timed out after 30 seconds. Please try again.".to_string()
-                }
+                    RecordingStartupError::Audio(error) => {
+                        map_audio_capture_error(&error.to_string())
+                    }
+                    RecordingStartupError::Stt(error) => error.to_string(),
+                    RecordingStartupError::MicrophoneTimeout => {
+                        tracing::error!("Ask: the microphone did not start in time");
+                        crate::audio::MICROPHONE_NOT_RESPONDING_CODE.to_string()
+                    }
+                    RecordingStartupError::SttTimeout => {
+                        "Recording startup timed out after 30 seconds. Please try again."
+                            .to_string()
+                    }
                 });
             }
         };

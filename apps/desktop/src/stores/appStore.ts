@@ -527,7 +527,8 @@ export interface AppConfig {
 
 /** A Settings pane a setup message can open. */
 export type SetupPane = 'stt' | 'llm'
-export type PipelineErrorAction = SetupPane | 'upgrade-cloud'
+/** What an error asks the user to do. `restart` has no button; the message says it. */
+export type PipelineErrorAction = SetupPane | 'upgrade-cloud' | 'restart'
 
 export type TestStatus = 'idle' | 'testing' | 'success' | 'error'
 

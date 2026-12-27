@@ -196,4 +196,14 @@ describe('MicrophonePicker', () => {
     expect(await screen.findByText('Could not open the microphone.')).toBeInTheDocument()
     consoleError.mockRestore()
   })
+
+  it('asks for a restart when the microphone does not respond', async () => {
+    vi.mocked(tauri.startMicLevelMonitor).mockRejectedValue('microphone_not_responding')
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    render(<MicrophonePicker value="" onChange={() => {}} />)
+
+    expect(await screen.findByText('capsule.errors.microphone_not_responding')).toBeInTheDocument()
+    expect(screen.queryByText('Could not open the microphone.')).not.toBeInTheDocument()
+    consoleError.mockRestore()
+  })
 })

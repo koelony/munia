@@ -623,6 +623,7 @@
       "stt_not_configured": "Configura la voz",
       "stt_connection_failed": "Voz sin conexión",
       "audio_failed": "Falló el micro",
+      "microphone_not_responding": "El micrófono no responde. Reinicia Munia.",
       "output_failed": "Falló la salida",
       "unknown": "Error",
       "output_wayland_clipboard_copy_only": "Copiado",

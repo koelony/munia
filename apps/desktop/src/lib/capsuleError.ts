@@ -24,6 +24,7 @@ export type CapsuleErrorKey =
   | 'stt_not_configured'
   | 'stt_connection_failed'
   | 'audio_failed'
+  | 'microphone_not_responding'
   | 'output_failed'
   | 'speech_not_ready'
   | 'ai_not_ready'
@@ -47,19 +48,32 @@ const structuredCapsuleErrorKeys = new Set<CapsuleErrorKey>([
   'stt_not_configured',
   'stt_connection_failed',
   'audio_failed',
+  'microphone_not_responding',
   'output_failed',
   'speech_not_ready',
   'ai_not_ready',
 ])
 
 /**
- * Setup messages (plan `setup-without-dead-ends`): the service a feature needs is not ready. The
- * capsule shows them with a "Set up" button that opens this Settings pane.
+ * What the user has to do about an error. Setup messages (plan `setup-without-dead-ends`) mean
+ * that a service is not ready; the capsule shows them with a "Set up" button that opens this
+ * Settings pane. A microphone that is stuck needs a restart of Munia.
  */
-export function setupPaneForError(key: CapsuleErrorKey): 'stt' | 'llm' | null {
+export function actionForError(key: CapsuleErrorKey): 'stt' | 'llm' | 'restart' | null {
   if (key === 'speech_not_ready') return 'stt'
   if (key === 'ai_not_ready') return 'llm'
+  if (key === 'microphone_not_responding') return 'restart'
   return null
+}
+
+/** Whether the app reports that the microphone did not start in time. */
+export function isMicrophoneStuck(error: unknown): boolean {
+  return error === 'microphone_not_responding'
+}
+
+/** The text for an Ask error, which the app sends as a message or as the microphone's code. */
+export function askErrorText(error: string, t: (key: string) => string): string {
+  return isMicrophoneStuck(error) ? t('capsule.errors.microphone_not_responding') : error
 }
 
 function isStructuredCapsuleErrorKey(code: string): code is CapsuleErrorKey {

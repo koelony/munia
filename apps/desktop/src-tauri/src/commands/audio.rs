@@ -129,18 +129,10 @@ pub async fn start_mic_level_monitor(
     // The meter only needs the level, not the audio itself.
     drop(audio_rx);
 
-    let ready =
-        match tokio::time::timeout(MIC_MONITOR_START_TIMEOUT, handle.wait_until_ready()).await {
-            Ok(Ok(ready)) => ready,
-            Ok(Err(error)) => {
-                handle.stop();
-                return Err(error.to_string());
-            }
-            Err(_) => {
-                handle.stop();
-                return Err("Microphone did not start in time".to_string());
-            }
-        };
+    // On an error the handle is dropped, which closes the microphone.
+    let ready = handle
+        .wait_until_ready_within(MIC_MONITOR_START_TIMEOUT)
+        .await?;
 
     let id = state.next_id.fetch_add(1, Ordering::SeqCst);
     {
