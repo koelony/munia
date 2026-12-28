@@ -10,11 +10,13 @@
 //!
 //! Only counts and timings are logged, never the question or the results.
 
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+mod links;
 pub mod pages;
 pub mod schedule;
 pub mod summaries;
@@ -238,33 +240,21 @@ fn cap_chars(text: &str, max: usize) -> String {
     capped
 }
 
-/// A link from a search answer that may be shown as a source: http(s), without a login in it.
-fn web_link(link: &str) -> Option<url::Url> {
-    url::Url::parse(link).ok().filter(|url| {
-        matches!(url.scheme(), "http" | "https")
-            && url.username().is_empty()
-            && url.password().is_none()
-    })
-}
-
-/// Reads SearXNG's JSON answer into clean results: http(s) links only, no duplicates, HTML
-/// removed, titles and snippets capped. `summaries::parse_summaries` reads its infoboxes.
+/// Reads SearXNG's JSON answer into clean results: only links that lead to a page (see `links`),
+/// each page once, HTML removed, titles and snippets capped. `summaries::parse_summaries` reads
+/// its infoboxes.
 pub fn parse_searxng(body: &Value) -> Result<Vec<SearchResult>, SearchError> {
     let items = body
         .get("results")
         .and_then(Value::as_array)
         .ok_or(SearchError::NotJson)?;
     let mut results: Vec<SearchResult> = Vec::new();
+    let mut seen = HashSet::new();
     for item in items {
-        let Some(url) = item.get("url").and_then(Value::as_str) else {
+        let link = item.get("url").and_then(Value::as_str);
+        let Some(url) = link.and_then(links::source_link) else {
             continue;
         };
-        let Some(parsed) = web_link(url) else {
-            continue;
-        };
-        if results.iter().any(|result| result.url == url) {
-            continue;
-        }
         let title = cap_chars(
             &strip_html(item.get("title").and_then(Value::as_str).unwrap_or("")),
             MAX_TITLE_CHARS,
@@ -273,7 +263,8 @@ pub fn parse_searxng(body: &Value) -> Result<Vec<SearchResult>, SearchError> {
             &strip_html(item.get("content").and_then(Value::as_str).unwrap_or("")),
             MAX_SNIPPET_CHARS,
         );
-        if title.is_empty() && snippet.is_empty() {
+        let empty = title.is_empty() && snippet.is_empty();
+        if empty || !seen.insert(summaries::page_key(&url)) {
             continue;
         }
         let published_date = item
@@ -285,11 +276,13 @@ pub fn parse_searxng(body: &Value) -> Result<Vec<SearchResult>, SearchError> {
             .map(|date| date.chars().take(10).collect());
         results.push(SearchResult {
             title: if title.is_empty() {
-                parsed.host_str().unwrap_or_default().to_string()
+                let site = links::web_link(&url);
+                site.and_then(|site| site.host_str().map(str::to_string))
+                    .unwrap_or_default()
             } else {
                 title
             },
-            url: url.to_string(),
+            url,
             snippet,
             published_date,
         });
@@ -313,12 +306,13 @@ pub fn merge_results(
     };
     let mut news = news.into_iter();
     let first: Vec<_> = news.by_ref().take(split).collect();
-    let mut merged: Vec<SearchResult> = Vec::new();
-    for result in first.into_iter().chain(general).chain(news) {
-        if !merged.iter().any(|kept| kept.url == result.url) {
-            merged.push(result);
-        }
-    }
+    let mut seen = HashSet::new();
+    let mut merged: Vec<SearchResult> = first
+        .into_iter()
+        .chain(general)
+        .chain(news)
+        .filter(|result| seen.insert(summaries::page_key(&result.url)))
+        .collect();
     summaries::add_summaries(&mut merged, article_summaries);
     if let SearchFocus::Upcoming(today) = focus {
         // Search often ranks an undated calendar landing page above the event's actual
@@ -718,11 +712,9 @@ pub fn answer_sources(answer: &str, results: &[SearchResult]) -> Vec<AnswerSourc
         .collect()
 }
 
-/// True for a link the Ask panel may open in the browser: http(s) only.
+/// True for a link the Ask panel may open in the browser: http(s) only, with a host.
 pub fn is_openable_link(link: &str) -> bool {
-    url::Url::parse(link)
-        .map(|url| matches!(url.scheme(), "http" | "https") && url.host_str().is_some())
-        .unwrap_or(false)
+    links::openable_link(link).is_some()
 }
 
 #[cfg(test)]
@@ -1135,6 +1127,8 @@ mod tests {
         assert!(!is_openable_link("javascript:alert(1)"));
         assert!(!is_openable_link("x-apple.systempreferences:foo"));
         assert!(!is_openable_link("not a url"));
+        // Browsers open this as the site "url".
+        assert!(!is_openable_link("http:///url?q=CAESmadeUpToken"));
     }
 
     #[test]
@@ -1210,6 +1204,65 @@ mod tests {
         assert_eq!(outcome.results[0].snippet, "An example.");
         // Settings → Test counts what Ask can use.
         assert_eq!(test_provider(&client, &config, "").await.unwrap().0, 1);
+    }
+
+    /// What SearXNG returns since Google hides the pages of its results: every other result has no
+    /// page. Those take no place among the five, nor among the pages read and the sources.
+    #[tokio::test]
+    async fn results_without_a_page_make_room_for_the_next_ones() {
+        const GENERAL: &str = r#"{"query":"q","results":[
+            {"title":"Hidden 1","url":"http:///url?opi=1&q=CAESmadeUpToken1&sa=U","content":"no page"},
+            {"title":"A","url":"https://a.example/1","content":"a"},
+            {"title":"Hidden 2","url":"http:///url?opi=1&q=CAESmadeUpToken2&sa=U","content":"no page"},
+            {"title":"B, from Google","url":"http:///url?q=https%3A%2F%2Fb.example%2F2%23part&sa=U","content":"b"},
+            {"title":"Hidden 3","url":"https://www.google.com/url?q=CAESmadeUpToken3","content":"no page"},
+            {"title":"B again","url":"http://b.example/2","content":"b"},
+            {"title":"C","url":"https://c.example/3","content":"c"},
+            {"title":"D","url":"https://d.example/4","content":"d"}
+        ]}"#;
+        const NEWS: &str = r#"{"query":"q","results":[
+            {"title":"Hidden news","url":"http:///url?opi=1&q=CAESmadeUpToken4&sa=U","content":"no page"},
+            {"title":"B in the news","url":"https://b.example/2","content":"b"},
+            {"title":"E","url":"https://e.example/5","content":"e"},
+            {"title":"F","url":"https://f.example/6","content":"f"}
+        ]}"#;
+        let (base, _) = fake_searxng((200, GENERAL), (200, NEWS)).await;
+        let client = reqwest::Client::new();
+        let config = searxng(&base);
+        for (focus, expected) in [
+            (SearchFocus::General, ["A", "B, from Google", "C", "D", "E"]),
+            (SearchFocus::News, ["B in the news", "E", "A", "C", "D"]),
+        ] {
+            let results = search(&client, &config, "", "q", focus, None)
+                .await
+                .unwrap()
+                .results;
+            let titles: Vec<&str> = results.iter().map(|r| r.title.as_str()).collect();
+            assert_eq!(titles, expected);
+            let prompt = answer_messages("q", &results, "Sunday", None)[1]["content"].to_string();
+            assert!(
+                !prompt.contains("CAES") && !prompt.contains("/url?"),
+                "{prompt}"
+            );
+            let sources = answer_sources("Uncited.", &results);
+            assert!(sources.iter().all(|source| is_openable_link(&source.url)));
+        }
+        // Settings → Test counts what Ask can use: A, B, C and D.
+        assert_eq!(test_provider(&client, &config, "").await.unwrap().0, 4);
+    }
+
+    /// A result that lost its page is no result: Ask then says that it found nothing.
+    #[test]
+    fn only_results_without_a_page_are_no_results() {
+        let body = json!({"results": [
+            {"title": "Hidden", "url": "http:///url?opi=1&q=CAESmadeUpToken&sa=U", "content": "x"},
+        ]});
+        assert_eq!(parse_searxng(&body), Ok(Vec::new()));
+        // A page without a title is named by its site, not by the redirect's.
+        let body = json!({"results": [
+            {"url": "http:///url?q=https%3A%2F%2Fb.example%2F2", "content": "x"},
+        ]});
+        assert_eq!(parse_searxng(&body).unwrap()[0].title, "b.example");
     }
 
     #[tokio::test]

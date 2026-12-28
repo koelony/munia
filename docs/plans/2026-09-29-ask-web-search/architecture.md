@@ -7,6 +7,7 @@ Modules, the prompt, commands, storage and tests. Back to [index](index.md).
 | Where | What |
 |---|---|
 | `src-tauri/src/web_search.rs` | `WebSearchConfig`, the SearXNG client (URL building, two parallel category requests, merge, parse, HTML strip, caps), errors with user messages, the answer prompt, citation parsing, link check. |
+| `src-tauri/src/web_search/links.rs` | Which links lead to a page: http(s) with a host. Google's redirect (`/url`, with or without Google's host) gives way to the page in its `url` or `q`, which must be on a public, named site; without one the result is dropped. Opening a source and reading a page use the same host check. |
 | `src-tauri/src/web_search/summaries.rs` | Article summaries from SearXNG's `infoboxes` (Wikipedia, Wikidata, DuckDuckGo Definitions): title, text and article link, cleaned and capped like a result, then joined with the result for the same page or placed fourth. |
 | `src-tauri/src/llm/question_language.rs` | Validated classifier language, script fallback, explicit answer-language instruction and SearXNG Chinese locale mapping. |
 | `src-tauri/src/commands/ask.rs` | After the live check: `answer_from_web` (search, then one chat request to the active AI preset), `LiveSearchState` for the panel, `sources` on the result, `open_ask_source`. |
@@ -63,8 +64,11 @@ http(s).
 - Unit tests with a local stand-in HTTP server: both categories merged, the Bearer key sent or
   not, one category failing, 403 as "JSON off", HTML answers, a closed port, a timeout, Test
   using a fixed word in one category.
-- Parsing: HTML and entities removed, caps, non-web links dropped, duplicates dropped, dates cut
-  to the day.
+- Parsing: HTML and entities removed, caps, non-web links dropped, duplicates dropped (also when
+  only `http`/`https` or a `#section` differs), dates cut to the day.
+- Redirect links, with made-up addresses: unwrapped when they hold a public page (also encoded or
+  in another redirect); dropped with a token, a broken address, another scheme, a login,
+  `localhost` or a local or private address; the next results fill the five places.
 - Article summaries, from captured SearXNG answers in English and Traditional Chinese: a fact only
   the summary holds reaches the prompt and its source link; no duplicates, odd infoboxes skipped.
 - Prompt: results marked untrusted, a result cannot close the block, today's date, preset extras.
@@ -72,5 +76,5 @@ http(s).
   links open. Off by default.
 - Frontend: the form (empty, Test ok and failed, Save with key, keep key, Remove key, Turn off),
   the panel (Set up web search, failed state, source chips).
-- Live: `ask_answers_a_live_question_from_searxng_results` in `tests/e2e_services.rs`, run when
-  `MUNIA_E2E_SEARXNG_URL` is set.
+- Live: `ask_answers_a_live_question_from_searxng_results` and `search_results_lead_to_pages`
+  (needs no AI server) in `tests/e2e_services.rs`, run when `MUNIA_E2E_SEARXNG_URL` is set.
