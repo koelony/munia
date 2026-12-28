@@ -215,8 +215,13 @@ pub const ENGINES: &[&str] = &[
     "google news",
 ];
 
-/// SearXNG's settings: this Mac only, JSON on, no limiter (it is not a public server), and
-/// only `ENGINES` (`keep_only` drops the rest; the list below turns them on).
+/// Who runs this SearXNG, for the services that ask. Wikimedia's User-Agent policy wants a
+/// contact, so since November 2026 SearXNG does not load its Wikipedia engine without one and
+/// adds it to the User-Agent it sends there. It names the project: never the user or device.
+const CONTACT_URL: &str = "https://github.com/koelony/munia";
+
+/// SearXNG's settings: this Mac only, JSON on, no limiter (it is not a public server), a
+/// contact, and only `ENGINES` (`keep_only` drops the rest; the list below turns them on).
 pub fn settings_yaml(port: u16, secret_key: &str) -> String {
     let keep_only = ENGINES.join(", ");
     let enabled: String = ENGINES
@@ -226,6 +231,7 @@ pub fn settings_yaml(port: u16, secret_key: &str) -> String {
     format!(
         "# Written by Munia (plan `searxng-setup`). Changes are replaced on the next setup.\n\
          use_default_settings:\n  engines:\n    keep_only: [{keep_only}]\n\
+         general:\n  contact_url: \"{CONTACT_URL}\"\n\
          server:\n  bind_address: \"127.0.0.1\"\n  port: {port}\n  secret_key: \"{secret_key}\"\n  limiter: false\n  image_proxy: false\n\
          search:\n  formats: [html, json]\n\
          engines:\n{enabled}"
@@ -1494,6 +1500,15 @@ mod tests {
     }
 
     #[test]
+    fn settings_name_the_project_as_the_contact_so_wikipedia_loads() {
+        let contact = "\ngeneral:\n  contact_url: \"https://github.com/koelony/munia\"\n";
+        let yaml = settings_yaml(8890, "abc123");
+        assert!(yaml.contains(contact), "{yaml}");
+        // The same for everyone: it is sent to Wikimedia with each question.
+        assert!(settings_yaml(8891, "another install").contains(contact));
+    }
+
+    #[test]
     fn checksum_files_are_read_in_both_forms() {
         let hash = "a".repeat(64);
         assert_eq!(
@@ -1867,8 +1882,55 @@ mod tests {
         assert_eq!(server.stopped_early(), cfg!(target_os = "windows"));
     }
 
+    /// An install made before Munia wrote a contact gets it when the server next starts.
+    #[cfg(unix)]
+    #[test]
+    fn starting_an_existing_install_replaces_its_old_settings() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = std::env::temp_dir().join(format!("munia-search-{}", uuid::Uuid::new_v4()));
+        let paths = SearchPaths::new(root.clone());
+        let installed = test_install();
+        let python = paths.venv_python(&installed.commit);
+        std::fs::create_dir_all(python.parent().unwrap()).unwrap();
+        std::fs::write(&python, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_installed(&paths, &installed).unwrap();
+        std::fs::write(paths.settings(), "use_default_settings: true\n").unwrap();
+
+        let server = test_server(&root);
+        let port = server.start(&paths, &installed).unwrap();
+        server.stop();
+
+        let settings = std::fs::read_to_string(paths.settings()).unwrap();
+        assert_eq!(settings, settings_yaml(port, &installed.secret_key));
+        assert!(settings.contains(CONTACT_URL));
+        assert_eq!(read_installed(&paths), Some(installed), "no new setup");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The engines a running SearXNG loaded. One that fails to load is only missing here and
+    /// named in searxng.log; searches work without it.
+    async fn loaded_engines(client: &reqwest::Client, base: &str) -> Vec<String> {
+        let config: serde_json::Value = client
+            .get(format!("{base}/config"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        config["engines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|engine| engine["name"].as_str().unwrap().to_string())
+            .collect()
+    }
+
     /// A real setup: downloads uv, Python and SearXNG (about 200 MB), starts it, searches once,
-    /// updates (a no-op when nothing changed), then removes everything. Needs the internet.
+    /// starts it again over old settings, updates (a no-op when nothing changed), then removes
+    /// everything. Needs the internet.
     /// It starts from the broken folder a failed setup leaves, at a path with a space and
     /// non-ASCII letters.
     #[tokio::test(flavor = "multi_thread")]
@@ -1903,6 +1965,18 @@ mod tests {
             .await
             .expect("a search through the built-in server");
         println!("{base}: {count} results in {took:.0?}");
+        let loaded = loaded_engines(&client, &base).await;
+        println!("engines loaded: {loaded:?} of {ENGINES:?}");
+        assert!(loaded.iter().any(|engine| engine == "wikipedia"));
+
+        // Settings from before Munia wrote a contact: the next start loads Wikipedia again.
+        server.stop();
+        let settings = server.paths().unwrap().settings();
+        std::fs::write(&settings, "use_default_settings: true\n").unwrap();
+        let base = server.ensure_running(&client).await.unwrap();
+        let loaded = loaded_engines(&client, &base).await;
+        assert!(loaded.iter().any(|engine| engine == "wikipedia"));
+
         let check = server.check_update(&client).await.unwrap();
         assert!(!check.update_available, "{check:?}");
         server.update(&client, &progress).await.expect("update");
