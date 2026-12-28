@@ -40,6 +40,9 @@ Save this as `~/searxng/settings.yml`:
 
 ```yaml
 use_default_settings: true
+general:
+  # Your own web page or mailto: address, so Wikipedia can reach whoever runs this server.
+  contact_url: "https://example.com/about-me"
 server:
   # Any long random string; make one with: openssl rand -hex 32
   secret_key: "change-me-to-a-long-random-string"
@@ -48,6 +51,12 @@ search:
   # Munia needs json; the default is html only.
   formats: [html, json]
 ```
+
+Replace the `contact_url` with your own. Wikipedia
+[asks who runs a client](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy),
+so SearXNG does not load its Wikipedia engine without a contact. SearXNG sends the contact to
+Wikipedia, and to a few other engines, with each search: use an address you are happy to share.
+Without one, web search still works, but Ask gets no Wikipedia summaries.
 
 ### 2. Start it with Docker
 
@@ -97,6 +106,8 @@ deletes it, and **Turn off web search** removes the address and the key.
 - It searches SearXNG's general and news categories at the same time and keeps five results
   (news first only for news questions), waiting at most 4 seconds. For upcoming events, it
   looks for future dates across the returned results before choosing the five snippets.
+- When the search is the name of a Wikipedia article, SearXNG also returns the article's opening
+  paragraph. It is one of the five results, with the article as its source link.
 - The results go to your AI polish service with the instruction to answer only from them and to
   cite them as `[1]`, `[2]`. **N sources** under the answer opens a column beside it with a card
   per page (site, title and a short snippet). Hover a card for **Open**, which opens the page in
@@ -120,4 +131,5 @@ deletes it, and **Turn off web search** removes the address and the key.
 | Test: "Could not reach the server" | SearXNG is not running, or the address or port is wrong. | Check `docker ps` and the address. |
 | Answers get worse, or SearXNG's log shows `CAPTCHA` or `suspended` | A search engine is blocking SearXNG for a while. | Nothing to do: SearXNG keeps using the other engines. If it lasts, turn that engine off in SearXNG's preferences. |
 | Ask: "not enough information to answer" | The search returned no results, or the snippets could not support an answer. | Ask again with more detail, or press **Answer anyway**. |
+| Answers never use a Wikipedia summary, and SearXNG's log says `wikipedia engine requires general.contact_url` | SearXNG has no contact address. | Add your own `contact_url` under `general` in `settings.yml` and run `docker restart searxng`. |
 | An answer mixes up details | Small AI models make mistakes with search results too. | Open the source links to check, or use a larger AI polish model. |

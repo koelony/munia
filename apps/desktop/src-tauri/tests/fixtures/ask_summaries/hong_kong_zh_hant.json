@@ -1,0 +1,74 @@
+{
+  "query": "香港",
+  "results": [
+    {
+      "title": "香港- 維基百科，自由的百科全書",
+      "url": "https://zh.wikipedia.org/zh-tw/%E9%A6%99%E6%B8%AF",
+      "content": "二戰前港英時期 ... 1816年，阿美士德使團訪華，曾停留香港，返回英國後使團中一史家稱：「從船舶進出的便利和陸地環繞的地形看，這個港口是世界上無與倫比的良港。」 ... 1841 ...",
+      "publishedDate": null,
+      "engines": [
+        "google cse"
+      ]
+    },
+    {
+      "title": "香港- 维基百科，自由的百科全书",
+      "url": "https://zh.wikipedia.org/zh-cn/%E9%A6%99%E6%B8%AF",
+      "content": "官方象征 ... 1960年代，洋紫荆（Bauhinia blakeana）获市政局采纳为标志，1965年获定为香港市花。后来在《基本法》草议过程中获选为香港区旗和香港区徽的设计蓝本，唯在 ...",
+      "publishedDate": null,
+      "engines": [
+        "google cse"
+      ]
+    },
+    {
+      "title": "Discover Hong Kong (@discoverhongkong) - Instagram",
+      "url": "https://www.instagram.com/discoverhongkong/",
+      "content": "遊走香港大街小巷，總有不期而遇嘅動人時刻，成為往後回味嘅精采故事。 探索更多「只在香港」嘅獨特魅力： https://discoverhongkong.link/only-in-hong-kong 到YouTube 睇 ...",
+      "publishedDate": null,
+      "engines": [
+        "google cse"
+      ]
+    },
+    {
+      "title": "首頁| 香港旅遊發展局",
+      "url": "https://www.discoverhongkong.com/tc/index.html",
+      "content": "全年精彩盛事 · 投入香港全年不斷的精彩節目，從世界級盛事到節日慶典，應有盡有！ · 探索必到景點 · 立即來探索城中地標，發掘隱藏瑰寶，讓香港之旅更加完美。 · 探索必到 ...",
+      "publishedDate": null,
+      "engines": [
+        "google cse"
+      ]
+    }
+  ],
+  "answers": [],
+  "infoboxes": [
+    {
+      "infobox": "香港",
+      "id": "https://zh.wikipedia.org/wiki/%E9%A6%99%E6%B8%AF",
+      "content": "香港特別行政區，簡稱香港 或港，是中華人民共和國的特別行政區。香港是中國享有高度自治權的地方行政區域，保持資本主義社會制度、經濟制度和生活方式。地域包括香港島、九龍和「新界」，位處廣東省珠江口東側。香港是粵港澳大灣區四大中心城市之一，為區域發展的核心引擎，同時也是全球城市之一。",
+      "img_src": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5b/Flag_of_Hong_Kong.svg/langzh-tw-330px-Flag_of_Hong_Kong.svg.png?utm_source=zh.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "urls": [
+        {
+          "title": "Wikipedia",
+          "url": "https://zh.wikipedia.org/wiki/%E9%A6%99%E6%B8%AF"
+        }
+      ],
+      "engine": "wikipedia",
+      "url": null,
+      "template": "default.html",
+      "parsed_url": null,
+      "title": "",
+      "thumbnail": "",
+      "priority": "",
+      "engines": [
+        "wikipedia"
+      ],
+      "positions": "",
+      "score": 0,
+      "category": "",
+      "publishedDate": null,
+      "iframe_src": null,
+      "attributes": []
+    }
+  ],
+  "suggestions": [],
+  "unresponsive_engines": []
+}

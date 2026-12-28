@@ -7,6 +7,7 @@ Modules, the prompt, commands, storage and tests. Back to [index](index.md).
 | Where | What |
 |---|---|
 | `src-tauri/src/web_search.rs` | `WebSearchConfig`, the SearXNG client (URL building, two parallel category requests, merge, parse, HTML strip, caps), errors with user messages, the answer prompt, citation parsing, link check. |
+| `src-tauri/src/web_search/summaries.rs` | Article summaries from SearXNG's `infoboxes` (Wikipedia, Wikidata, DuckDuckGo Definitions): title, text and article link, cleaned and capped like a result, then joined with the result for the same page or placed fourth. |
 | `src-tauri/src/llm/question_language.rs` | Validated classifier language, script fallback, explicit answer-language instruction and SearXNG Chinese locale mapping. |
 | `src-tauri/src/commands/ask.rs` | After the live check: `answer_from_web` (search, then one chat request to the active AI preset), `LiveSearchState` for the panel, `sources` on the result, `open_ask_source`. |
 | `src-tauri/src/commands/web_search.rs` | `get_web_search_status`, `save_web_search`, `remove_web_search`, `test_web_search`, main window only. |
@@ -64,6 +65,8 @@ http(s).
   using a fixed word in one category.
 - Parsing: HTML and entities removed, caps, non-web links dropped, duplicates dropped, dates cut
   to the day.
+- Article summaries, from captured SearXNG answers in English and Traditional Chinese: a fact only
+  the summary holds reaches the prompt and its source link; no duplicates, odd infoboxes skipped.
 - Prompt: results marked untrusted, a result cannot close the block, today's date, preset extras.
 - Ask results: the three live states and a web answer serialise as the panel expects; only known
   links open. Off by default.

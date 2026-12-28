@@ -1,0 +1,97 @@
+{
+  "query": "Eiffel Tower",
+  "results": [
+    {
+      "title": "The OFFICIAL Eiffel Tower website: tickets, news, info...",
+      "url": "https://www.toureiffel.paris/en",
+      "content": "You can choose to visit the Eiffel tower during the day or at night. We advise you to choose both options because they are very different experiences but each ...",
+      "publishedDate": null,
+      "engines": [
+        "google cse",
+        "duckduckgo"
+      ]
+    },
+    {
+      "title": "Eiffel Tower | History, Height, & Facts | Britannica",
+      "url": "https://www.britannica.com/topic/Eiffel-Tower-Paris-France",
+      "content": "Eiffel Tower, wrought-iron structure in Paris that is one of the most famous landmarks in the world. It is also a technological masterpiece in building-construction history. It was designed and built (1887-89) by Gustave Eiffel and named in his honor.",
+      "publishedDate": null,
+      "engines": [
+        "google cse",
+        "duckduckgo"
+      ]
+    },
+    {
+      "title": "Eiffel Tower | National Geographic Kids",
+      "url": "https://kids.nationalgeographic.com/history/article/eiffel-tower",
+      "content": "The Eiffel Tower in Paris, France, has serious celeb status. Completed in March 1889, it's one of the most recognizable monuments in the world. And the site, which is also known as the Iron Lady, receives nearly seven millions tourists a year. But despite its fame, the tower has some monumental ...",
+      "publishedDate": null,
+      "engines": [
+        "google cse",
+        "duckduckgo"
+      ]
+    },
+    {
+      "title": "Eiffel Tower - Height, Timeline & Facts | HISTORY",
+      "url": "https://www.history.com/articles/eiffel-tower",
+      "content": "When Gustave Eiffel's company built Paris' most recognizable monument for the 1889 World's Fair, many regarded the massive iron structure with skepticism. Today, the Eiffel Tower, which ...",
+      "publishedDate": null,
+      "engines": [
+        "google cse",
+        "duckduckgo"
+      ]
+    },
+    {
+      "title": "Ticket rates and opening times - OFFICIAL Eiffel Tower website",
+      "url": "https://www.toureiffel.paris/en/rates-opening-times",
+      "content": "Eiffel tower ticket prices. To visit the Eiffel Tower, tickets to the Summit are available online and on-site at the official rates. Combo packages are ...",
+      "publishedDate": null,
+      "engines": [
+        "google cse"
+      ]
+    },
+    {
+      "title": "Eiffel Tower - Wikipedia",
+      "url": "https://en.wikipedia.org/wiki/Eiffel_Tower",
+      "content": "The Eiffel Tower (/ ˈaɪfəl / ⓘ EYE-fəl; French: Tour Eiffel [tuʁ ɛfɛl] ⓘ) is a lattice tower on the Champ de Mars in Paris, France. It is named after the engineer Gustave Eiffel, whose company designed and built the tower from 1887 to 1889.",
+      "publishedDate": null,
+      "engines": [
+        "google cse",
+        "duckduckgo"
+      ]
+    }
+  ],
+  "answers": [],
+  "infoboxes": [
+    {
+      "infobox": "Eiffel Tower",
+      "id": "https://en.wikipedia.org/wiki/Eiffel_Tower",
+      "content": "The Eiffel Tower is a lattice tower on the Champ de Mars in Paris, France. It is named after the engineer Gustave Eiffel, whose company designed and built the tower from 1887 to 1889.",
+      "img_src": "https://thumb.wikimedia.org/wikipedia/en/thumb/b/ba/Eiffel_Tower_logo.svg/330px-Eiffel_Tower_logo.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "urls": [
+        {
+          "title": "Wikipedia",
+          "url": "https://en.wikipedia.org/wiki/Eiffel_Tower"
+        }
+      ],
+      "engine": "wikipedia",
+      "url": null,
+      "template": "default.html",
+      "parsed_url": null,
+      "title": "",
+      "thumbnail": "",
+      "priority": "",
+      "engines": [
+        "wikipedia"
+      ],
+      "positions": "",
+      "score": 0,
+      "category": "",
+      "publishedDate": null,
+      "iframe_src": null,
+      "attributes": []
+    }
+  ],
+  "suggestions": [],
+  "unresponsive_engines": []
+}
