@@ -8,7 +8,7 @@
 use serde_json::Value;
 
 use super::{
-    cap_chars, pages, strip_html, web_link, SearchResult, MAX_SNIPPET_CHARS, MAX_TITLE_CHARS,
+    cap_chars, links::web_link, pages, strip_html, SearchResult, MAX_SNIPPET_CHARS, MAX_TITLE_CHARS,
 };
 
 /// Reads `infoboxes`: those with a text and a web link, in SearXNG's order. Anything else in the
@@ -96,7 +96,7 @@ fn join_texts(summary: &str, snippet: &str) -> String {
 /// What two links to one page have in common: not `http` or `https`, nor a `#section`. Wikipedia
 /// also has a mobile host, and shows a Chinese article under a path per script (`/wiki/香港`,
 /// `/zh-tw/香港`).
-fn page_key(link: &str) -> Option<(String, String, Option<String>)> {
+pub fn page_key(link: &str) -> Option<(String, String, Option<String>)> {
     let url = url::Url::parse(link).ok()?;
     let host = url
         .host_str()?

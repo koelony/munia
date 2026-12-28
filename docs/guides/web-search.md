@@ -106,6 +106,9 @@ deletes it, and **Turn off web search** removes the address and the key.
 - It searches SearXNG's general and news categories at the same time and keeps five results
   (news first only for news questions), waiting at most 4 seconds. For upcoming events, it
   looks for future dates across the returned results before choosing the five snippets.
+- A result counts only when its link leads to a page. Since December 2026 Google often hides the
+  address of its results in a code that only Google can read. Ask leaves those results out and
+  fills their places with the next ones.
 - When the search is the name of a Wikipedia article, SearXNG also returns the article's opening
   paragraph. It is one of the five results, with the article as its source link.
 - The results go to your AI polish service with the instruction to answer only from them and to
@@ -130,6 +133,7 @@ deletes it, and **Turn off web search** removes the address and the key.
 | Test: "The server refused JSON" (HTTP 403) | JSON output is off in SearXNG. | Add `json` to `search.formats` in `settings.yml` and run `docker restart searxng`. |
 | Test: "Could not reach the server" | SearXNG is not running, or the address or port is wrong. | Check `docker ps` and the address. |
 | Answers get worse, or SearXNG's log shows `CAPTCHA` or `suspended` | A search engine is blocking SearXNG for a while. | Nothing to do: SearXNG keeps using the other engines. If it lasts, turn that engine off in SearXNG's preferences. |
+| Google's results are missing from the sources, or Test counts fewer results than SearXNG's own page shows | Google hid the addresses of its results (SearXNG lists them as `http:///url?…`), so Ask leaves them out. | Nothing to do: Ask uses the other engines' results. SearXNG [is working on it](https://github.com/searxng/searxng/issues/7086). |
 | Ask: "not enough information to answer" | The search returned no results, or the snippets could not support an answer. | Ask again with more detail, or press **Answer anyway**. |
 | Answers never use a Wikipedia summary, and SearXNG's log says `wikipedia engine requires general.contact_url` | SearXNG has no contact address. | Add your own `contact_url` under `general` in `settings.yml` and run `docker restart searxng`. |
 | An answer mixes up details | Small AI models make mistakes with search results too. | Open the source links to check, or use a larger AI polish model. |

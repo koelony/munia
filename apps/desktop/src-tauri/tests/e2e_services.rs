@@ -1315,6 +1315,51 @@ async fn ask_answers_a_live_question_from_searxng_results() {
     );
 }
 
+/// Plan `ask-web-search`: every source of a real search leads to a page. Google's results come
+/// without one (`http:///url?q=<token>`) when its links hide it. Needs only a SearXNG, and asks
+/// it twice.
+#[tokio::test]
+#[ignore = "needs a running SearXNG"]
+async fn search_results_lead_to_pages() {
+    use munia_lib::web_search::{self, pages, SearchProviderKind, WebSearchConfig};
+
+    let Ok(base_url) = std::env::var("MUNIA_E2E_SEARXNG_URL") else {
+        println!("MUNIA_E2E_SEARXNG_URL is not set; skipping");
+        return;
+    };
+    let config = WebSearchConfig {
+        provider: SearchProviderKind::Searxng,
+        base_url,
+    };
+    let client = reqwest::Client::new();
+    for (query, language) in [
+        ("Eiffel Tower opening hours", "en"),
+        ("港鐵 票價", "zh-Hant"),
+    ] {
+        let focus = web_search::SearchFocus::General;
+        let results = web_search::search(&client, &config, "", query, focus, Some(language))
+            .await
+            .expect("SearXNG search")
+            .results;
+        let read = pages::fetch_pages(&client, &results).await;
+        println!("{query}:");
+        for (result, blocks) in results.iter().zip(&read) {
+            println!("  {} | {} blocks", result.url, blocks.len());
+        }
+        assert!(!results.is_empty(), "SearXNG gave no results");
+        for result in &results {
+            let (_, address) = result.url.split_once("://").expect("a web link");
+            let host = address.split(['/', '?', '#']).next().unwrap();
+            assert!(host.contains('.'), "no site in {}", result.url);
+            assert!(!address.contains("google.com/url?"), "{}", result.url);
+        }
+        assert!(
+            read.iter().any(|blocks| !blocks.is_empty()),
+            "none of the pages could be read"
+        );
+    }
+}
+
 /// Plan `ask-web-search`: a question answered by the opening paragraph of a Wikipedia article,
 /// which SearXNG returns in `infoboxes`. Needs a SearXNG with its Wikipedia engine loaded
 /// (`general.contact_url` set).
