@@ -9,6 +9,8 @@ internal data class DictationSection(
     val text: String,
     val gaps: List<Pair<ChunkSpan, RelayFailure>>,
     val last: Boolean,
+    /** False when these words are the end result. */
+    val polish: Boolean = true,
 )
 
 /** Main-thread queue shared by both dictation surfaces. Translate never enters this queue. */
@@ -30,8 +32,8 @@ internal class DictationSections(
     private var cancelDeadline: (() -> Unit)? = null
     val polishing get() = attempt != null
 
-    fun add(text: String, gaps: List<Pair<ChunkSpan, RelayFailure>>, last: Boolean) {
-        pending.addLast(DictationSection(text, gaps, last))
+    fun add(text: String, gaps: List<Pair<ChunkSpan, RelayFailure>>, last: Boolean, polish: Boolean = true) {
+        pending.addLast(DictationSection(text, gaps, last, polish))
         drain()
     }
 
@@ -63,10 +65,10 @@ internal class DictationSections(
             val reason = when {
                 text.isBlank() -> null
                 section.gaps.isNotEmpty() -> RawDictationReason.TRANSCRIPTION_GAP
-                !sameRoute() -> RawDictationReason.HOST_CHANGED
+                section.polish && !sameRoute() -> RawDictationReason.HOST_CHANGED
                 else -> null
             }
-            if (text.isBlank() || reason != null) {
+            if (text.isBlank() || reason != null || !section.polish) {
                 deliver(section, DictationResult(text, reason))
                 continue
             }
