@@ -25,10 +25,10 @@ import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowAudioRecord
 import org.robolectric.shadows.ShadowStorageManager
 
-/** Live dictation (plan `live-dictation`) from microphone samples to the committed text. */
+/** Chunks that end at pauses (plan `hold-to-talk`), from microphone samples to the committed text. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], manifest = Config.NONE, shadows = [LiveDictationTest.RoomyStorage::class])
-class LiveDictationTest {
+@Config(sdk = [35], manifest = Config.NONE, shadows = [LiveChunksTest.RoomyStorage::class])
+class LiveChunksTest {
     /** Robolectric reports no free space, which would end the recording at the first cut. */
     @Implements(StorageManager::class)
     class RoomyStorage : ShadowStorageManager() {
@@ -111,7 +111,7 @@ class LiveDictationTest {
             }
         }
         var result: Result<VoiceRecording>? = null
-        capture.start(RECORDING_LIMIT_SECONDS, dictationChunker(live, paired, session), session::chunk, { _, _ -> }, {},
+        capture.start(RECORDING_LIMIT_SECONDS, if (live) Chunker(live = LivePhrase { session.idle }) else Chunker(), session::chunk, { _, _ -> }, {},
             preparedStorage = CompletableFuture.completedFuture(true)) {
             result = it
             session.recordingEnded()
@@ -286,11 +286,5 @@ class LiveDictationTest {
         assertEquals(listOf(0), sent)
         assertEquals(1, host.committed.size)
         assertEquals(listOf(0, 1, 2), host.gaps)
-    }
-
-    @Test fun theSettingIsOffUntilTurnedOn() {
-        assertFalse(VoicePreferences(context).liveDictation)
-        VoicePreferences(context).liveDictation = true
-        assertTrue(VoicePreferences(context).liveDictation)
     }
 }

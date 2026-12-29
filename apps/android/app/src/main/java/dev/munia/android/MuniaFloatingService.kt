@@ -842,7 +842,7 @@ class MuniaFloatingService : AccessibilityService() {
         recordedMs = 0
         activeCapture.start(
             RECORDING_LIMIT_SECONDS,
-            dictationChunker(voicePrefs.liveDictation, relay, session),
+            Chunker(),
             { piece ->
                 if (token == job) {
                     recordedMs = piece.endMs

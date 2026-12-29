@@ -91,10 +91,6 @@ internal class LivePhrase(private val ready: () -> Boolean) {
     }
 }
 
-/** Live chunks go to a paired device only. Koelony Cloud keeps the longer chunks its limits expect. */
-internal fun dictationChunker(live: Boolean, device: RelayDevice, session: RelayDictation): Chunker =
-    if (live && !device.isHosted) Chunker(live = LivePhrase(session::idle)) else Chunker()
-
 /** The most recent [capacity] samples of a recording. */
 internal class RecentSamples(val capacity: Int) {
     private val ring = ShortArray(capacity)
