@@ -83,11 +83,13 @@ internal class HostedBackoff(private val now: () -> Long) {
 internal class HostedSession(private val now: () -> Long = SystemClock::elapsedRealtime) {
     val backoff = HostedBackoff(now)
     private val calls = mutableSetOf<Call>()
+    private val links = mutableSetOf<LiveLink>()
     @Volatile private var closed = false
     private var checkedAt = 0L
     private var dictionary = false
     private var pronunciations = false
     private var speechDictionary = false
+    private var live = false
     private var checked = false
 
     fun checkActive() {
@@ -101,10 +103,17 @@ internal class HostedSession(private val now: () -> Long = SystemClock::elapsedR
 
     @Synchronized fun remove(call: Call) { calls.remove(call) }
 
+    @Synchronized fun register(link: LiveLink) {
+        if (closed) link.close() else links.add(link)
+    }
+
+    @Synchronized fun remove(link: LiveLink) { links.remove(link) }
+
     @Synchronized fun close() {
         closed = true
         calls.forEach { it.cancel() }
         calls.clear()
+        links.toList().forEach { it.close() }
     }
 
     @Synchronized fun rememberCapabilities(reply: String) {
@@ -115,11 +124,17 @@ internal class HostedSession(private val now: () -> Long = SystemClock::elapsedR
         dictionary = json.opt("dictionary") == true
         pronunciations = json.opt("pronunciations") == true
         speechDictionary = json.opt("speech_dictionary") == true
+        live = json.optJSONArray("live")?.let { ways -> (0 until ways.length()).any { ways.opt(it) == LIVE_SOCKET } } == true
     }
 
     /** Null when the service has not been asked in the last five minutes. */
     @Synchronized fun dictionarySupport(speech: Boolean): Boolean? =
-        (if (speech) speechDictionary else dictionary).takeIf { checked && now() - checkedAt < 5 * 60_000L }
+        (if (speech) speechDictionary else dictionary).takeIf { fresh() }
+
+    /** Whether the service takes a hold's audio as it is spoken. Null like [dictionarySupport]. */
+    @Synchronized fun liveSupport(): Boolean? = live.takeIf { fresh() }
+
+    private fun fresh() = checked && now() - checkedAt < 5 * 60_000L
 
     /** Read after [dictionarySupport], from the same reply. */
     @Synchronized fun takesPronunciations() = pronunciations
@@ -136,6 +151,7 @@ internal class HostedHostTransport(
     private val receipts: DictationReceipts? = null,
     private val continuation: String? = null,
     private val dictionary: DictionaryPrompt? = null,
+    private val chunk: String? = null,
     private val now: () -> Long = SystemClock::elapsedRealtime,
     private val wallTime: () -> Long = System::currentTimeMillis,
     private val record: (Int, String, Long) -> Unit = { status, code, elapsed ->
@@ -201,8 +217,9 @@ internal class HostedHostTransport(
             val request = Request.Builder().url("$api/inference/v1/host")
                 .header("Authorization", authorization()).post(body).apply {
                     receipt?.let { header(DICTATION_HEADER, it) }
+                    if (chunk != null && contentType == "audio/wav") header(HOLD_HEADER, chunk)
                 }.build()
-            val call = client.newCall(request)
+            val call = hostedClient.newCall(request)
             call.timeout().timeout(timeoutMs ?: 240_000L, TimeUnit.MILLISECONDS)
             session.register(call)
             active = call
@@ -247,26 +264,24 @@ internal class HostedHostTransport(
             record(status, outcome, now() - started)
         }
     }
-
-    companion object {
-        private val client = OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(0, TimeUnit.SECONDS) // The per-call budget covers the whole inference.
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .retryOnConnectionFailure(false)
-            .build()
-    }
 }
+
+internal val hostedClient = OkHttpClient.Builder()
+    .connectTimeout(10, TimeUnit.SECONDS)
+    .readTimeout(0, TimeUnit.SECONDS) // The per-call budget covers the whole inference.
+    .followRedirects(false)
+    .followSslRedirects(false)
+    .retryOnConnectionFailure(false)
+    .build()
 
 internal fun hostedTransport(
     context: Context, origin: HealthTarget, receipts: DictationReceipts? = null, continuation: String? = null,
-    dictionary: DictionaryPrompt? = null,
+    dictionary: DictionaryPrompt? = null, chunk: String? = null,
 ): HostedHostTransport {
     val service = AccountService(context)
     val token = origin.accountSession ?: throw RelayException(RelayFailure.HOSTED_SIGN_IN.kind)
     return HostedHostTransport(service.api, { service.hostedAuthorization(token) },
-        service.hostedState(token), { service.hostedRejected(token, it) }, receipts, continuation, dictionary)
+        service.hostedState(token), { service.hostedRejected(token, it) }, receipts, continuation, dictionary, chunk)
 }
 
 internal fun checkHostedHost(context: Context, session: String) {

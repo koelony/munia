@@ -79,11 +79,12 @@ internal object RelayClient {
      * Sends [wave] as one request. Jobs run one at a time in submission order, so chunks reach the
      * Mac in recording order. The file is deleted once read unless [keepFile] is set, in which case
      * the caller deletes it (for example after a retry); a file deleted before its turn fails the
-     * job without sending anything.
+     * job without sending anything. [chunk] names its place in a hold, so that Koelony Cloud counts it once
+     * even if it heard the same audio another way.
      */
     fun transcribe(context: Context, device: RelayDevice, wave: File, keepFile: Boolean = false,
-        route: DictationRoute? = null, onEvent: (RelayEvent) -> Unit) =
-        run(context, device, wave, keepFile, route = route, onEvent = onEvent)
+        route: DictationRoute? = null, chunk: String? = null, onEvent: (RelayEvent) -> Unit) =
+        run(context, device, wave, keepFile, route = route, chunk = chunk, onEvent = onEvent)
 
     /**
      * Quick text (plan `hold-to-talk`): sends a copy of the open chunk, which will be sent again when it is
@@ -114,7 +115,7 @@ internal object RelayClient {
 
     private fun run(context: Context, device: RelayDevice, wave: File?, keepFile: Boolean = false, payload: ByteArray? = null, retry: Boolean = true,
         polish: PolishAttempt? = null, route: DictationRoute? = null,
-        continuation: String? = null, quick: ByteArray? = null,
+        continuation: String? = null, quick: ByteArray? = null, chunk: String? = null,
         onEvent: (RelayEvent) -> Unit): () -> Unit {
         val app = context.applicationContext
         val hosted = device.isHosted
@@ -192,7 +193,7 @@ internal object RelayClient {
                     val event = try {
                         ensureCurrentRoute()
                         val transport = if (hosted) {
-                            hostedTransport(app, origin, route?.receipts, continuation, route?.hostedDictionary)
+                            hostedTransport(app, origin, route?.receipts, continuation, route?.hostedDictionary, chunk)
                         } else {
                             handle = if (cloud) {
                                 CloudInput.connect(app, origin, retry,
