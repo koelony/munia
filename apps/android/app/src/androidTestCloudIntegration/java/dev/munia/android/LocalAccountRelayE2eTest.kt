@@ -73,7 +73,7 @@ class LocalAccountRelayE2eTest {
                 "path=${(reply as? RelayEvent.Transcript)?.path} error=${(reply as? RelayEvent.Failed)?.failure}")
             if (arguments.getString("expectAiDown") == "true") {
                 assertEquals(RelayEvent.Failed(RelayFailure.TRANSLATION_FAILED), reply)
-                assertEquals("Translation unavailable", RelayFailure.TRANSLATION_FAILED.title())
+                assertEquals("Translation unavailable", RelayFailure.TRANSLATION_FAILED.title(context))
                 return
             }
             val translated = reply as? RelayEvent.Transcript ?: error("Translation reply: $reply")
@@ -155,7 +155,7 @@ class LocalAccountRelayE2eTest {
             val elapsed = milliseconds {
                 val reply = awaitResult { RelayClient.check(context, device, retry = false, onEvent = it) }
                 assertEquals(RelayEvent.Failed(RelayFailure.ACCOUNT_OFFLINE), reply)
-                assertEquals("Koelony Cloud is offline", RelayFailure.ACCOUNT_OFFLINE.title())
+                assertEquals("Koelony Cloud is offline", RelayFailure.ACCOUNT_OFFLINE.title(context))
             }
             assertTrue("Account outage took ${elapsed}ms", elapsed < 5600)
             android.util.Log.i("MuniaCloudMatrix", "account outage in ${elapsed}ms")

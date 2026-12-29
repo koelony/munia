@@ -52,12 +52,12 @@ internal const val QR_TEXT = "dev.munia.android.relayQrText"
 internal const val QR_ERROR = "dev.munia.android.relayQrError"
 
 class MainActivity : Activity() {
-    internal enum class Screen(val tabTitle: String? = null, val tabIcon: Int = 0, val filledTabIcon: Int = 0) {
-        HOME("Home", R.drawable.ic_nav_home, R.drawable.ic_nav_home_filled),
-        DICTIONARY("Dictionary", R.drawable.ic_nav_dictionary, R.drawable.ic_nav_dictionary_filled),
-        ACCOUNT("Account", R.drawable.ic_nav_account, R.drawable.ic_nav_account_filled),
-        SETTINGS("Settings", R.drawable.ic_nav_settings, R.drawable.ic_nav_settings_filled),
-        ABOUT("About", R.drawable.ic_nav_about, R.drawable.ic_nav_about_filled),
+    internal enum class Screen(val tabTitle: Int? = null, val tabIcon: Int = 0, val filledTabIcon: Int = 0) {
+        HOME(R.string.tab_home, R.drawable.ic_nav_home, R.drawable.ic_nav_home_filled),
+        DICTIONARY(R.string.tab_dictionary, R.drawable.ic_nav_dictionary, R.drawable.ic_nav_dictionary_filled),
+        ACCOUNT(R.string.tab_account, R.drawable.ic_nav_account, R.drawable.ic_nav_account_filled),
+        SETTINGS(R.string.tab_settings, R.drawable.ic_nav_settings, R.drawable.ic_nav_settings_filled),
+        ABOUT(R.string.tab_about, R.drawable.ic_nav_about, R.drawable.ic_nav_about_filled),
         LANGUAGES, TYPING_TEST, PAIR, ACCOUNT_PAIRING, ONBOARDING,
     }
     private var pendingCloudNotificationStart = false
@@ -470,10 +470,10 @@ class MainActivity : Activity() {
     private fun toolbar() = column().apply {
         setPadding(dp(20), dp(4), dp(20), dp(10))
         val parent = when (screen) {
-            Screen.PAIR -> if (parentScreen == Screen.ONBOARDING) "Pair directly" else "Settings"
-            Screen.ACCOUNT_PAIRING -> "Settings"
-            Screen.DICTIONARY -> if (dictionarySubpage) "Dictionary" else null
-            Screen.LANGUAGES, Screen.TYPING_TEST -> "Home"
+            Screen.PAIR -> if (parentScreen == Screen.ONBOARDING) getString(R.string.pair_direct) else getString(R.string.tab_settings)
+            Screen.ACCOUNT_PAIRING -> getString(R.string.tab_settings)
+            Screen.DICTIONARY -> if (dictionarySubpage) getString(R.string.tab_dictionary) else null
+            Screen.LANGUAGES, Screen.TYPING_TEST -> getString(R.string.tab_home)
             else -> null
         }
         if (parent != null) {
@@ -492,7 +492,7 @@ class MainActivity : Activity() {
                 inaccessibleDecoration()
             }
             addView(icon, LinearLayout.LayoutParams(dp(34), dp(34)))
-            addView(displayLabel("Munia", 23f), LinearLayout.LayoutParams(0, -2, 1f).apply {
+            addView(displayLabel(getString(R.string.app_name), 23f), LinearLayout.LayoutParams(0, -2, 1f).apply {
                 marginStart = dp(9)
             })
         })
@@ -512,14 +512,14 @@ class MainActivity : Activity() {
 
     private fun home() {
         if (!BuildConfig.CLOUD_INTEGRATION) {
-            page.brandPageHeading("Home", null)
+            page.brandPageHeading(getString(R.string.tab_home), null)
             return
         }
         val state = currentHomeState()
         homeState = state
         if (state.ready) {
             page.gap(18)
-            val prompt = page.brandPageHeading("Try voice input", "Record a phrase to try Dictate or Translate.")
+            val prompt = page.brandPageHeading(getString(R.string.try_voice), getString(R.string.try_voice_help))
             val tryCard = column().also(page::addView)
             val actions = addHomeActions()
             addVoicePractice(tryCard) { blocked ->
@@ -531,7 +531,7 @@ class MainActivity : Activity() {
             return
         }
 
-        page.brandPageHeading("Try voice input", "Record a phrase to try Dictate or Translate.")
+        page.brandPageHeading(getString(R.string.try_voice), getString(R.string.try_voice_help))
         page.addView(homeSetupReminder(state.microphone, ::allowMicrophone) { display(Screen.SETTINGS) })
         addHomeActions()
         addSpeedCard()
@@ -723,11 +723,11 @@ class MainActivity : Activity() {
     }
 
     private fun openTailscaleGuide() {
-        val locale = resources.configuration.locales[0]
+        val locale = interfaceLocale
         val url = if (locale.language == "zh" && locale.country == "HK") "https://koelony.com/munia/zh-hk/tailscale/"
             else MUNIA_TAILSCALE_GUIDE
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-            .onFailure { showRelayError("Could not open the Tailscale guide.") }
+            .onFailure { showRelayError(getString(R.string.tailscale_guide_failed)) }
     }
 
     private fun switchRow(name: Int, summary: Int, checked: Boolean, changed: (Boolean) -> Unit): LinearLayout {
@@ -825,7 +825,7 @@ class MainActivity : Activity() {
         for (mode in VoiceMode.entries) {
             val choice = RadioButton(this).apply {
                 id = View.generateViewId()
-                text = mode.title
+                setText(mode.title)
                 styleBubbleOption()
             }
             modes.addView(choice, RadioGroup.LayoutParams(0, -2, 1f).apply {
@@ -860,7 +860,7 @@ class MainActivity : Activity() {
         if (floatingBubbleServiceEnabled()) {
             preferences.floatingBubbleEnabled = true
             refreshFloatingBubble()
-            Toast.makeText(this, "Floating bubble is on. Tap any text field to use it.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.bubble_enabled), Toast.LENGTH_SHORT).show()
         } else {
             explainFloatingBubbleAccess()
         }
@@ -965,7 +965,7 @@ class MainActivity : Activity() {
         }
         accountPage.renderAccountDevices(panel, ::update, done)
         setup.localRelay?.let { relay ->
-            panel.addView(brandCard("Paired directly").apply {
+            panel.addView(brandCard(getString(R.string.paired_direct)).apply {
                 localPairingControls(this, relay, setup.relay == relay)
             })
             panel.gap(12)
@@ -987,9 +987,9 @@ class MainActivity : Activity() {
                 return
             }
         }
-        page.brandPageHeading("Settings", null)
+        page.brandPageHeading(getString(R.string.tab_settings), null)
         if (BuildConfig.CLOUD_INTEGRATION) {
-            settingsSection("Devices")
+            settingsSection(getString(R.string.devices))
             showRelay()
             page.gap(25)
         }
@@ -999,7 +999,7 @@ class MainActivity : Activity() {
             page.gap(25)
         }
         page.addView(row().apply {
-            weighted(displayLabel("Appearance", 21f).apply { isAccessibilityHeading = true })
+            weighted(displayLabel(getString(R.string.appearance), 21f).apply { isAccessibilityHeading = true })
             addView(row().apply {
                 background = rounded(brand.surface2, 26)
                 Appearance.entries.forEach { appearance ->
@@ -1018,8 +1018,8 @@ class MainActivity : Activity() {
                             rounded(brand.surface2, 24),
                         )
                         scaleType = ImageView.ScaleType.CENTER
-                        contentDescription = appearance.title
-                        tooltipText = appearance.title
+                        contentDescription = getString(appearance.title)
+                        tooltipText = getString(appearance.title)
                         isSelected = selected
                         setOnClickListener {
                             if (!selected) {
@@ -1031,6 +1031,9 @@ class MainActivity : Activity() {
                 }
             }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
         })
+        page.gap(25)
+        settingsSection(getString(R.string.app_language))
+        page.addView(appLanguagePicker())
         if (BuildConfig.DIAGNOSTICS_LOG) addDevSettings(this, page) {
             onboarding = OnboardingFlow(
                 cloudAvailable = BuildConfig.CLOUD_INTEGRATION,
@@ -1051,15 +1054,15 @@ class MainActivity : Activity() {
         val expired = accountPrefs.getBoolean("expired", false)
         if (!signedIn || expired) {
             val hero = card(null, CardArt.BRANCH)
-            hero.addView(displayLabel("Koelony Cloud", 24f).apply { isAccessibilityHeading = true })
+            hero.addView(displayLabel(getString(R.string.cloud_name), 24f).apply { isAccessibilityHeading = true })
             hero.gap(5)
-            hero.addView(label("Sign in to use Koelony Cloud or connect your devices.", 15f, brand.soft))
+            hero.addView(label(getString(R.string.cloud_sign_in_help), 15f, brand.soft))
             if (expired) {
                 hero.gap(8)
-                hero.addView(label("Session expired", 13f, brand.warning, strong = true))
+                hero.addView(label(getString(R.string.session_expired), 13f, brand.warning, strong = true))
             }
             hero.gap(12)
-            hero.addView(button(if (expired) "Sign in again" else "Sign in", Emphasis.PRIMARY) {
+            hero.addView(button(if (expired) getString(R.string.sign_in_again) else getString(R.string.sign_in), Emphasis.PRIMARY) {
                 display(Screen.ACCOUNT)
             })
             page.gap(13)
@@ -1067,9 +1070,9 @@ class MainActivity : Activity() {
         }
 
         fun accountStatus(): String {
-            if (accountPrefs.getBoolean("expired", false)) return "Sign in again"
+            if (accountPrefs.getBoolean("expired", false)) return getString(R.string.sign_in_again)
             val account = accountLabel(accountPrefs)
-            return if (account.isBlank()) "Connected" else account
+            return if (account.isBlank()) getString(R.string.connected) else account
         }
         val statusLabel = label(accountStatus(), 13f, brand.success).apply {
             isSingleLine = true
@@ -1083,7 +1086,7 @@ class MainActivity : Activity() {
                 accountPrefs.getBoolean("expired", false) -> brand.warning
                 else -> brand.success
             })
-            entry.contentDescription = "Account, $status"
+            entry.contentDescription = getString(R.string.account_status, status)
         }
         val accountRow = row().apply {
             val accountEntry = this
@@ -1118,7 +1121,7 @@ class MainActivity : Activity() {
                 inaccessibleDecoration()
             }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(12) })
             weighted(column().apply {
-                addView(label("Account", 15f, strong = true).apply { inaccessibleDecoration() })
+                addView(label(getString(R.string.tab_account), 15f, strong = true).apply { inaccessibleDecoration() })
                 gap(3)
                 addView(statusLabel)
             })
@@ -1140,7 +1143,7 @@ class MainActivity : Activity() {
             scroll.post { scroll.scrollTo(0, offset) }
         }, onPair = { showSettingsPairing(true) })
         if (!accountPrefs.getBoolean("registered", false)) {
-            panel.addView(button("Register this device", Emphasis.PRIMARY) { display(Screen.ACCOUNT) })
+            panel.addView(button(getString(R.string.register_device), Emphasis.PRIMARY) { display(Screen.ACCOUNT) })
         }
         if (selectedAccountRelay(this) != null) {
             panel.deviceRowDivider()
@@ -1191,18 +1194,18 @@ class MainActivity : Activity() {
     }
 
     private fun translationSettings() {
-        heading("Translation languages", "Choose your default target and bookmark languages for quick access.")
-        val active = card("Default target")
-        val currentTarget = label(preferences.target.title, 18f, brand.slate, strong = true)
+        heading(getString(R.string.translation_languages), getString(R.string.translation_help))
+        val active = card(getString(R.string.default_target))
+        val currentTarget = label(getString(preferences.target.title), 18f, brand.slate, strong = true)
         active.addView(currentTarget)
         active.gap(9)
         val languages = preferences.orderedLanguages()
-        active.addView(button("Choose default target", Emphasis.PRIMARY) {
-            chooseTarget { currentTarget.text = preferences.target.title }
+        active.addView(button(getString(R.string.choose_target), Emphasis.PRIMARY) {
+            chooseTarget { currentTarget.text = getString(preferences.target.title) }
         })
         page.gap(13)
-        val list = card("Languages")
-        val search = entry("Search languages", false).apply {
+        val list = card(getString(R.string.languages))
+        val search = entry(getString(R.string.search_languages), false).apply {
             setSingleLine()
             inputType = InputType.TYPE_CLASS_TEXT
             val icon = getDrawable(android.R.drawable.ic_menu_search)?.mutate()?.apply {
@@ -1213,7 +1216,7 @@ class MainActivity : Activity() {
             compoundDrawablePadding = dp(8)
         }
         val clear = control("×", Color.TRANSPARENT, brand.slate) { search.text.clear() }.apply {
-            contentDescription = "Clear language search"
+            contentDescription = getString(R.string.clear_language_search)
             visibility = View.GONE
         }
         list.addView(row().apply {
@@ -1227,12 +1230,12 @@ class MainActivity : Activity() {
         list.addView(status)
         val rows = languages.associateWith { language ->
             row().apply {
-                addView(label(language.title, 15f), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(label(getString(language.title), 15f), LinearLayout.LayoutParams(0, -2, 1f))
                 lateinit var star: Button
                 fun describeBookmark() {
                     val bookmarked = language.tag in preferences.favorites
                     star.text = if (bookmarked) "★" else "☆"
-                    star.contentDescription = if (bookmarked) "Remove ${language.title} bookmark" else "Bookmark ${language.title}"
+                    star.contentDescription = if (bookmarked) getString(R.string.remove_bookmark, getString(language.title)) else getString(R.string.bookmark_language, getString(language.title))
                 }
                 star = control("", Color.TRANSPARENT, brand.slate) {
                     preferences.toggleFavorite(language)
@@ -1247,9 +1250,8 @@ class MainActivity : Activity() {
             rows.forEach { (language, row) -> row.visibility = if (language in matches) View.VISIBLE else View.GONE }
             clear.visibility = if (query.isEmpty()) View.GONE else View.VISIBLE
             status.text = when (matches.size) {
-                0 -> "No languages match"
-                1 -> "1 language"
-                else -> "${matches.size} languages"
+                0 -> getString(R.string.no_languages)
+                else -> resources.getQuantityString(R.plurals.language_count, matches.size, matches.size)
             }
         }
         search.addTextChangedListener(object : TextWatcher {
@@ -1263,26 +1265,26 @@ class MainActivity : Activity() {
     private fun chooseTarget(onChosen: () -> Unit) {
         val languages = preferences.orderedLanguages()
         val choices = languages.map { lang ->
-            if (lang.tag in preferences.favorites) "★  ${lang.title}" else lang.title
+            if (lang.tag in preferences.favorites) "★  ${getString(lang.title)}" else getString(lang.title)
         }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("Translate to")
+            .setTitle(getString(R.string.translate_to))
             .setSingleChoiceItems(choices, languages.indexOf(preferences.target)) { dialog, position ->
                 preferences.target = languages[position]
                 dialog.dismiss()
                 onChosen()
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(getString(R.string.floating_bubble_cancel), null)
             .show()
     }
 
     private fun about() {
-        heading("About Munia", "Voice input for the places you write.")
-        val product = card("Munia")
-        product.addView(label("Android preview", 14f, brand.slate, strong = true))
+        heading(getString(R.string.about_munia), getString(R.string.about_summary))
+        val product = card(getString(R.string.app_name))
+        product.addView(label(getString(R.string.android_preview), 14f, brand.slate, strong = true))
         product.gap(7)
         if (BuildConfig.CLOUD_INTEGRATION) {
-            product.addView(label("Dictate and Translate use Koelony Cloud or a paired device you choose in Settings.", 14f, brand.soft))
+            product.addView(label(getString(R.string.about_processing), 14f, brand.soft))
         }
         serviceNotice(this)?.let { notice ->
             product.gap(10)
@@ -1295,14 +1297,14 @@ class MainActivity : Activity() {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         page.gap(13)
-        val links = card("Links")
+        val links = card(getString(R.string.links))
         listOf(
-            "Munia product site" to "https://koelony.com/munia/",
-            "Source on GitHub" to "https://github.com/koelony/munia",
-            "Koelony" to "https://koelony.com/",
-            "Models on Hugging Face" to "https://huggingface.co/koelony",
-            "Koelony speech demo" to "https://demo.koelony.com/en/",
-            "Koelony blog · Cantonese speech recognition" to
+            getString(R.string.product_site) to "https://koelony.com/munia/",
+            getString(R.string.source_code) to "https://github.com/koelony/munia",
+            getString(R.string.koelony_name) to "https://koelony.com/",
+            getString(R.string.models) to "https://huggingface.co/koelony",
+            getString(R.string.speech_demo) to "https://demo.koelony.com/en/",
+            getString(R.string.blog_cantonese) to
                 "https://koelony.com/blog/building-hk-cantonese-asr-v1/",
         ).forEachIndexed { index, (title, url) ->
             if (index > 0) links.addView(View(this).apply { setBackgroundColor(brand.line) },
@@ -1311,7 +1313,7 @@ class MainActivity : Activity() {
                 try {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                 } catch (_: ActivityNotFoundException) {
-                    error.text = "No browser is available to open this link."
+                    error.text = getString(R.string.browser_missing)
                     error.visibility = View.VISIBLE
                 }
             })
@@ -1324,7 +1326,7 @@ class MainActivity : Activity() {
         minimumHeight = dp(52)
         isClickable = true
         isFocusable = true
-        contentDescription = "$title, opens in browser"
+        contentDescription = getString(R.string.open_browser, title)
         background = RippleDrawable(ColorStateList.valueOf((brand.slate and 0x00ffffff) or 0x22000000), null,
             rounded(Color.WHITE, 8))
         setOnClickListener { onClick() }
@@ -1358,7 +1360,7 @@ class MainActivity : Activity() {
             localPairingControls(localControls, saved, active)
         }
         if (localControls != null) {
-            card("Paired directly").addView(localControls)
+            card(getString(R.string.paired_direct)).addView(localControls)
             refreshLocalControls()
             page.gap(13)
         }
@@ -1369,7 +1371,7 @@ class MainActivity : Activity() {
 
     private fun localPairingControls(panel: LinearLayout, saved: RelayDevice, active: Boolean) {
         if (!active) {
-            panel.addView(deviceRow(saved.title, "Desktop · Use local pairing") {
+            panel.addView(deviceRow(saved.title, getString(R.string.desktop_local)) {
                 setup.relay = saved
                 display(Screen.SETTINGS)
             })
@@ -1382,14 +1384,14 @@ class MainActivity : Activity() {
         relayStatus = status
         showCheck(status, saved, setup.relayCheck)
         lateinit var test: Button
-        test = control("Test connection", Color.TRANSPARENT, brand.slate) {
+        test = control(getString(R.string.test_connection), Color.TRANSPARENT, brand.slate) {
             test.isEnabled = false
             testRelay(saved, status) { test.isEnabled = true }
         }.apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setPaddingRelative(0, paddingTop, paddingEnd, paddingBottom)
         }
-        val remove = control("Remove pairing", Color.TRANSPARENT, brand.ink) {
+        val remove = control(getString(R.string.remove_pairing), Color.TRANSPARENT, brand.ink) {
             setup.relay = null
             display(Screen.SETTINGS)
         }.apply { setPaddingRelative(paddingStart, paddingTop, 0, paddingBottom) }
@@ -1400,24 +1402,24 @@ class MainActivity : Activity() {
     }
 
     private fun pairingArea() {
-        val panel = card("Pair a device", CardArt.LEAVES).apply {
+        val panel = card(getString(R.string.pair_device), CardArt.LEAVES).apply {
             setPaddingRelative(paddingStart, paddingTop, paddingEnd, dp(6))
         }
         if (setup.relay == null && !RelayNative.available) {
-            panel.addView(label("Relay connections need a 64-bit ARM device.", 14f, brand.redText))
+            panel.addView(label(getString(R.string.relay_arm), 14f, brand.redText))
             panel.gap(8)
         }
-        panel.addView(label("Scan the QR code shown on the other device.", 14f, brand.soft))
+        panel.addView(label(getString(R.string.scan_other), 14f, brand.soft))
         panel.gap(9)
-        panel.addView(button("Scan QR code", Emphasis.SECONDARY, ::scanRelayQr))
+        panel.addView(button(getString(R.string.scan_qr), Emphasis.SECONDARY, ::scanRelayQr))
         panel.gap(7)
         val manual = column().apply { visibility = View.GONE }
         lateinit var toggle: Button
-        toggle = control("Pair manually  ▾", Color.TRANSPARENT, brand.ink) {
+        toggle = control(getString(R.string.manual_closed), Color.TRANSPARENT, brand.ink) {
             val expanded = manual.visibility != View.VISIBLE
             manual.visibility = if (expanded) View.VISIBLE else View.GONE
-            toggle.stateDescription = if (expanded) "Expanded" else "Collapsed"
-            toggle.text = if (expanded) "Pair manually  ▴" else "Pair manually  ▾"
+            toggle.stateDescription = if (expanded) getString(R.string.expanded) else getString(R.string.collapsed)
+            toggle.text = if (expanded) getString(R.string.manual_open) else getString(R.string.manual_closed)
             if (!expanded) {
                 hideEditorKeyboard("manual_pairing_collapsed")
                 toggle.requestFocus()
@@ -1425,7 +1427,7 @@ class MainActivity : Activity() {
         }.apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setPaddingRelative(0, 0, dp(8), 0)
-            stateDescription = "Collapsed"
+            stateDescription = getString(R.string.collapsed)
         }
         panel.addView(toggle, LinearLayout.LayoutParams(-2, -2))
         panel.addView(manual)
@@ -1505,8 +1507,8 @@ class MainActivity : Activity() {
     }
 
     private fun pairingNetworkHint(): TextView {
-        val services = if (BuildConfig.CLOUD_INTEGRATION) "Koelony Cloud or Tailscale" else "Tailscale"
-        val copy = "Without $services, both devices need to be on the same network or Wi-Fi."
+        val services = if (BuildConfig.CLOUD_INTEGRATION) getString(R.string.network_services) else getString(R.string.tailscale_name)
+        val copy = getString(R.string.network_help, services)
         val links = SpannableString(copy)
         fun link(title: String, open: () -> Unit) {
             val start = copy.indexOf(title)
@@ -1514,8 +1516,8 @@ class MainActivity : Activity() {
                 override fun onClick(widget: View) = open()
             }, start, start + title.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        if (BuildConfig.CLOUD_INTEGRATION) link("Koelony Cloud") { display(Screen.ACCOUNT) }
-        link("Tailscale", ::openTailscaleGuide)
+        if (BuildConfig.CLOUD_INTEGRATION) link(getString(R.string.cloud_name)) { display(Screen.ACCOUNT) }
+        link(getString(R.string.tailscale_name), ::openTailscaleGuide)
         return label("", 14f, brand.soft).apply {
             text = links
             setLinkTextColor(brand.slate)
@@ -1526,12 +1528,12 @@ class MainActivity : Activity() {
     private fun showCheck(status: TextView, device: RelayDevice, check: RelayCheck?) {
         val failure = check?.failure
         status.text = when {
-            check == null -> "Saved · not tested yet"
-            failure == null && check.path == "relay" -> "Connected via Koelony relay"
-            failure == null && check.path == "tailscale" -> "Connected via Tailscale"
-            failure == null && check.path == "direct" -> "Connected · Same network"
-            failure == null -> "Connected"
-            else -> "${failure.title(device)}\n${failure.advice(this, device)}"
+            check == null -> getString(R.string.saved_untested)
+            failure == null && check.path == "relay" -> getString(R.string.connected_relay)
+            failure == null && check.path == "tailscale" -> getString(R.string.connected_tailscale)
+            failure == null && check.path == "direct" -> getString(R.string.connected_direct)
+            failure == null -> getString(R.string.connected)
+            else -> "${failure.title(this@MainActivity, device)}\n${failure.advice(this, device)}"
         }
         status.setTextColor(if (failure == null) brand.soft else brand.redText)
     }
@@ -1540,7 +1542,7 @@ class MainActivity : Activity() {
         RelayClient.check(this, device) { event ->
             when (event) {
                 RelayEvent.NoSpeech -> Unit
-                RelayEvent.Reconnecting -> status.text = "Reconnecting…"
+                RelayEvent.Reconnecting -> status.text = getString(R.string.reconnecting)
                 RelayEvent.CheckCancelled -> {
                     if (status.isAttachedToWindow) showCheck(status, device, setup.relayCheck)
                     done()
@@ -1591,7 +1593,7 @@ class MainActivity : Activity() {
         val payload = try {
             RelayPairingPayload.parse(text, preferredLocator)
         } catch (error: IllegalArgumentException) {
-            showRelayError(error.message ?: "Invalid device pairing details.")
+            showRelayError(getString((error as? InputProblem)?.text ?: R.string.pairing_invalid))
             return
         }
         val device = payload.device
@@ -1618,7 +1620,7 @@ class MainActivity : Activity() {
             PhoneIdentity.publicId(this)
         } catch (error: IllegalStateException) {
             payload.forget()
-            return showRelayError(error.message ?: "Could not create this device’s identity.")
+            return showRelayError(error.message ?: getString(R.string.identity_failed))
         }
         val name = pairingDeviceName(Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME), Build.MODEL)
         pairing = PairingSession(payload, transport, preview,
@@ -1690,25 +1692,25 @@ class MainActivity : Activity() {
         val locator = session.payload.device.locator
         when (val state = session.flow.state) {
             PairingState.Confirm -> {
-                heading("Connect to $host?", "Approve this device on $host to finish pairing.")
-                val details = card("Details")
-                detailRow(details, "Other device", host)
-                detailRow(details, "Address", locator)
-                detailRow(details, "This device", session.deviceName)
+                heading(getString(R.string.connect_title, host), getString(R.string.approve_device, host))
+                val details = card(getString(R.string.details))
+                detailRow(details, getString(R.string.other_device), host)
+                detailRow(details, getString(R.string.address), locator)
+                detailRow(details, getString(R.string.this_device), session.deviceName)
                 page.gap(16)
-                page.addView(button("Request connection", Emphasis.PRIMARY, ::requestPairing))
+                page.addView(button(getString(R.string.request_connection), Emphasis.PRIMARY, ::requestPairing))
                 page.gap(8)
-                page.addView(button("Cancel", Emphasis.SECONDARY) { display(parentScreen) })
+                page.addView(button(getString(R.string.floating_bubble_cancel), Emphasis.SECONDARY) { display(parentScreen) })
             }
             PairingState.Sending, PairingState.Waiting -> {
                 val waiting = state == PairingState.Waiting
-                heading(if (waiting) "Waiting for approval…" else "Sending request to $host…",
-                    "Check that $host shows the same code, then approve the request there.")
-                val codeCard = card("Confirmation code")
+                heading(if (waiting) getString(R.string.waiting_approval) else getString(R.string.sending_request, host),
+                    getString(R.string.compare_code, host))
+                val codeCard = card(getString(R.string.confirmation_code))
                 codeCard.addView(displayLabel(groupedCode(session.code), 44f, brand.ink).apply {
                     setFontFeatureSettings("tnum")
                     letterSpacing = 0.06f
-                    contentDescription = "Confirmation code ${session.code.toCharArray().joinToString(" ")}"
+                    contentDescription = getString(R.string.confirmation_spoken, session.code.toCharArray().joinToString(" "))
                 })
                 codeCard.gap(12)
                 val status = label("", 14f, brand.soft).apply { setFontFeatureSettings("tnum") }
@@ -1721,37 +1723,37 @@ class MainActivity : Activity() {
                 })
                 if (waiting) countdown(status, session) else status.text = getString(R.string.pairing_connecting, locator)
                 page.gap(16)
-                page.addView(button("Cancel request", Emphasis.SECONDARY, ::cancelPairingRequest))
+                page.addView(button(getString(R.string.cancel_request), Emphasis.SECONDARY, ::cancelPairingRequest))
             }
             PairingState.Approved -> {
-                heading("Connected to $host", if (session.preview) "Preview only. Nothing was saved."
-                    else "Dictate now transcribes on the paired device over Relay.")
-                val done = card("Paired")
-                done.addView(label("This device is approved on $host.", 15f, brand.success, strong = true))
+                heading(getString(R.string.connected_to, host), if (session.preview) getString(R.string.preview_only)
+                    else getString(R.string.relay_paired))
+                val done = card(getString(R.string.paired))
+                done.addView(label(getString(R.string.device_approved, host), 15f, brand.success, strong = true))
             }
             is PairingState.Retryable -> {
                 val failure = session.flow.failure
                 val (title, advice) = when (state.reason) {
-                    PairingState.Reason.DENIED -> "Pairing request declined" to
-                        "$host declined the request. To pair, try again and approve the request there."
-                    PairingState.Reason.BUSY -> "Another device is waiting" to
-                        "Another device is waiting for approval on $host. Try again shortly."
-                    PairingState.Reason.NO_ANSWER -> "No answer from the other device" to
-                        "The request expired. Try again and approve it on $host."
-                    PairingState.Reason.ERROR -> (failure?.title() ?: "Pairing didn't finish") to
-                        (failure?.advice(this, session.payload.device) ?: "The connection to $host closed before it answered. Try again.")
+                    PairingState.Reason.DENIED -> getString(R.string.pairing_declined) to
+                        getString(R.string.declined_help, host)
+                    PairingState.Reason.BUSY -> getString(R.string.another_waiting) to
+                        getString(R.string.waiting_help, host)
+                    PairingState.Reason.NO_ANSWER -> getString(R.string.no_answer) to
+                        getString(R.string.expired_help, host)
+                    PairingState.Reason.ERROR -> (failure?.title(this@MainActivity) ?: getString(R.string.pairing_incomplete)) to
+                        (failure?.advice(this, session.payload.device) ?: getString(R.string.disconnected_help, host))
                 }
                 heading(title, advice)
-                page.addView(button("Try again", Emphasis.PRIMARY, ::requestPairing))
+                page.addView(button(getString(R.string.try_again), Emphasis.PRIMARY, ::requestPairing))
                 page.gap(8)
-                page.addView(button("Cancel", Emphasis.SECONDARY) { display(parentScreen) })
+                page.addView(button(getString(R.string.floating_bubble_cancel), Emphasis.SECONDARY) { display(parentScreen) })
             }
             PairingState.Rescan -> {
-                heading("Get a new pairing code",
-                    "This code expired or was replaced. Open Relay on $host for its current code.")
-                page.addView(button("Scan again", Emphasis.PRIMARY, ::scanRelayQr))
+                heading(getString(R.string.get_new_code),
+                    getString(R.string.new_code_help, host))
+                page.addView(button(getString(R.string.scan_again), Emphasis.PRIMARY, ::scanRelayQr))
                 page.gap(8)
-                page.addView(button("Enter a new code", Emphasis.SECONDARY) { display(parentScreen) })
+                page.addView(button(getString(R.string.enter_new_code), Emphasis.SECONDARY) { display(parentScreen) })
             }
         }
     }

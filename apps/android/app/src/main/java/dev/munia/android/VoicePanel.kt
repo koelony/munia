@@ -15,8 +15,8 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 
-internal enum class VoiceMode(val title: String) {
-    DICTATE("Dictate"), TRANSLATE("Translate"),
+internal enum class VoiceMode(val title: Int) {
+    DICTATE(R.string.floating_bubble_dictate), TRANSLATE(R.string.floating_bubble_translate),
 }
 
 /**
@@ -85,7 +85,7 @@ internal class VoicePanel(
     private val planAction = context.control(context.getString(R.string.hosted_quota_upgrade_action), Color.TRANSPARENT, colors.slate) {
         openPlan(context)
     }.apply { visibility = View.GONE }
-    private val copyAction = context.control(context.getString(android.R.string.copy), Color.TRANSPARENT, colors.slate) {
+    private val copyAction = context.control(context.getString(R.string.copy_text), Color.TRANSPARENT, colors.slate) {
         copyText?.let {
             context.getSystemService(ClipboardManager::class.java)
                 .setPrimaryClip(ClipData.newPlainText("Munia", it))
@@ -102,7 +102,7 @@ internal class VoicePanel(
     private val narrow = context.resources.configuration.run { screenWidthDp / fontScale < 285 }
     private val ready = if (narrow) context.column() else context.row()
     private val recording = if (narrow) context.column() else context.row()
-    private val stop: Button = context.button("Stop", Emphasis.PRIMARY, ::finishRecording)
+    private val stop: Button = context.button(context.getString(R.string.floating_bubble_stop), Emphasis.PRIMARY, ::finishRecording)
 
     private val translationTarget = TranslationTarget(context, preferences)
     val target = translationTarget.button
@@ -169,7 +169,7 @@ internal class VoicePanel(
         // Primary on the right, under the thumb: Translate, then Dictate.
         for (choice in listOf(VoiceMode.TRANSLATE, VoiceMode.DICTATE)) {
             val primary = choice == VoiceMode.DICTATE
-            val action = context.button(choice.title, if (primary) Emphasis.PRIMARY else Emphasis.SECONDARY) {
+            val action = context.button(context.getString(choice.title), if (primary) Emphasis.PRIMARY else Emphasis.SECONDARY) {
                 startRecording(choice)
             }
             action.setCompoundDrawablesRelativeWithIntrinsicBounds(
@@ -179,7 +179,7 @@ internal class VoicePanel(
         }
         stop.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_stop, 0, 0, 0)
         stop.compoundDrawableTintList = ColorStateList.valueOf(stop.currentTextColor)
-        addAction(recording, context.button("Cancel", Emphasis.SECONDARY) { discard() })
+        addAction(recording, context.button(context.getString(R.string.floating_bubble_cancel), Emphasis.SECONDARY) { discard() })
         addAction(recording, stop)
         refreshTarget()
         idle()
@@ -211,7 +211,7 @@ internal class VoicePanel(
         val choice = pending ?: return
         pending = null
         if (granted) startRecording(choice)
-        else idle("Microphone access is off", "Allow it in Android settings to record.", error = true)
+        else idle(context.getString(R.string.voice_mic_off), context.getString(R.string.voice_mic_allow), error = true)
     }
 
     private fun startRecording(choice: VoiceMode) {
@@ -238,7 +238,7 @@ internal class VoicePanel(
     private fun startCapture(choice: VoiceMode, token: Int, relay: RelayDevice, origin: HealthTarget) {
         beforeStart()
         val selected = preferences.target
-        val language = selected.title
+        val language = context.getString(selected.title)
         val backend = if (relay.isHosted) "HOSTED" else "RELAY"
         MuniaLog.i("$choice start: surface=app backend=$backend chunked")
         waitingForConnection = false
@@ -295,7 +295,7 @@ internal class VoicePanel(
                     session.cancel()
                     discardPolish()
                     dictation = null
-                    idle("Recording stopped", it.message ?: "Recording failed. Try again.", error = true)
+                    idle(context.getString(R.string.voice_stopped), context.recordingError(it), error = true)
                 },
             )
         }
@@ -353,31 +353,31 @@ internal class VoicePanel(
                 val failure = translation.failure
                 if (failure != null || source.isBlank()) {
                     sending = false
-                    translationFailed(source, failure?.title(device) ?: noSpeechTitle(unheard),
-                        failure?.let(route::advice) ?: noSpeechAdvice(unheard, "Nothing was transcribed."), failure?.hostMayReturn == true)
+                    translationFailed(source, failure?.title(context, device) ?: noSpeechTitle(unheard),
+                        failure?.let(route::advice) ?: noSpeechAdvice(unheard, context.getString(R.string.voice_empty)), failure?.hostMayReturn == true)
                     return
                 }
-                busy("Translating to ${translation.target.title}…")
+                busy(context.getString(R.string.floating_bubble_translating, context.getString(translation.target.title)))
                 cancelTranslation = RelayClient.translate(context, device, source, translation.target, route) { event ->
                     if (token != job) return@translate
                     if (event is RelayEvent.Transcript || event is RelayEvent.Failed) cancelTranslation = null
                     when (event) {
                         RelayEvent.Reconnecting, RelayEvent.WaitingForConnection ->
                             busy(context.getString(R.string.relay_waiting_for_connection))
-                        RelayEvent.Sending -> busy("Translating to ${translation.target.title}…")
+                        RelayEvent.Sending -> busy(context.getString(R.string.floating_bubble_translating, context.getString(translation.target.title)))
                         is RelayEvent.Transcript -> {
                             if (event.text.isBlank()) {
                                 sending = false
-                                translationFailed(source, "Translation failed", if (device.isHosted) "Koelony Cloud returned no text." else "The paired device returned no text.")
+                                translationFailed(source, context.getString(R.string.voice_translation_failed), if (device.isHosted) context.getString(R.string.voice_cloud_empty) else context.getString(R.string.voice_device_empty))
                             } else {
                                 sending = false
-                                idle("Translated", event.text, transcript = true)
+                                idle(context.getString(R.string.voice_translated), event.text, transcript = true)
                             }
                         }
                         is RelayEvent.Failed -> {
                             sending = false
                             val title = if (event.failure == RelayFailure.HOSTED_QUOTA) context.getString(R.string.hosted_quota_title)
-                            else event.failure.title(device)
+                            else event.failure.title(context, device)
                             translationFailed(source, title, event.advice(context, device.locator), event.failure.hostMayReturn,
                                 quota = event.failure == RelayFailure.HOSTED_QUOTA)
                         }
@@ -404,7 +404,7 @@ internal class VoicePanel(
             MuniaLog.i("Dictation commit: ${count}gaps=${gaps.size}, last=$last")
             val gapNote = (if (last) gapsSoFar else gaps).takeIf { it.isNotEmpty() }?.let { list ->
                 val failure = list.first().second
-                val gap = "Couldn't transcribe ${list.joinToString { it.first.label() }}: ${failure.title()}."
+                val gap = context.getString(R.string.voice_gap, list.joinToString { it.first.label() }, failure.title(context))
                 if (failure == RelayFailure.HOSTED_QUOTA) cloudQuotaMessage(context, route.quotaResetAt) else gap
             }
             if (!last) {
@@ -425,22 +425,22 @@ internal class VoicePanel(
                 all.isBlank() && gapsSoFar.isNotEmpty() -> gapsSoFar.first().second.let {
                     idle(it.voiceTitle(), route.advice(it), error = true, retry = it.hostMayReturn, quota = quota)
                 }
-                gapNote != null -> idle("Transcribed with a gap · $length", "$gapNote\n$all", error = true, transcript = true, quota = quota)
-                all.isNotBlank() -> idle("Transcribed · $length", all, transcript = true)
-                else -> idle("${noSpeechTitle(unheard)} · $length", noSpeechAdvice(unheard, "Nothing was transcribed."))
+                gapNote != null -> idle(context.getString(R.string.voice_gap_result, length), "$gapNote\n$all", error = true, transcript = true, quota = quota)
+                all.isNotBlank() -> idle(context.getString(R.string.voice_result, length), all, transcript = true)
+                else -> idle("${noSpeechTitle(unheard)} · $length", noSpeechAdvice(unheard, context.getString(R.string.voice_empty)))
             }
         }
     }
 
     /** [unheard]: the device heard no speech and sent nothing. Otherwise the service answered without words. */
     private fun noSpeechTitle(unheard: Boolean) =
-        if (unheard) context.getString(R.string.speech_not_heard) else "No speech recognised"
+        if (unheard) context.getString(R.string.speech_not_heard) else context.getString(R.string.voice_no_speech)
 
     private fun noSpeechAdvice(unheard: Boolean, otherwise: String) =
         if (unheard) context.getString(R.string.speech_not_heard_advice) else otherwise
 
     private fun RelayFailure.voiceTitle(): String = if (this == RelayFailure.HOSTED_QUOTA)
-        context.getString(R.string.hosted_quota_title) else title()
+        context.getString(R.string.hosted_quota_title) else title(context)
 
     private fun showPolishing() {
         if (capture.active) {
@@ -541,14 +541,14 @@ internal class VoicePanel(
         }
         if (!capture.active) return
         capture.discard()
-        idle("Recording cancelled")
+        idle(context.getString(R.string.voice_cancelled))
     }
 
     /** Why Dictate can't produce text right now, as a title and what to do, or null when it can. */
     private fun setupProblem(device: RelayDevice?): Pair<String, String>? {
-        if (device == null) return "Choose where Munia runs" to "Open Settings to choose Koelony Cloud or a paired device."
+        if (device == null) return context.getString(R.string.voice_choose_host) to context.getString(R.string.voice_choose_help)
         if (!device.isHosted && !RelayNative.available)
-            return RelayFailure.UNAVAILABLE.title() to RelayFailure.UNAVAILABLE.advice(context, device)
+            return RelayFailure.UNAVAILABLE.title(context) to RelayFailure.UNAVAILABLE.advice(context, device)
         return null
     }
 

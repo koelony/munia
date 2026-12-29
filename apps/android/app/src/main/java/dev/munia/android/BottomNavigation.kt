@@ -32,7 +32,7 @@ internal class BottomNavigation(
                 val active = tab == selected
                 val ink = if (active) colors.ink else colors.soft
                 weighted(context.column().apply {
-                    val title = requireNotNull(tab.tabTitle)
+                    val title = context.getString(requireNotNull(tab.tabTitle))
                     contentDescription = title
                     tooltipText = title
                     isSelected = active
@@ -79,7 +79,7 @@ internal class BottomNavigation(
 
     fun showAccountAttention(needsSignIn: Boolean) {
         accountDot?.visibility = if (needsSignIn) VISIBLE else GONE
-        accountTab?.stateDescription = if (needsSignIn) "Sign in again" else null
+        accountTab?.stateDescription = if (needsSignIn) context.getString(R.string.sign_in_again) else null
     }
 
     private fun divider(context: Context) = View(context).apply {

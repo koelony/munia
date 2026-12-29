@@ -3,19 +3,19 @@ package dev.munia.android
 import java.util.Locale
 
 /** The sentence to type. It has to be in the language of the keyboard, not of the app. */
-internal enum class TypingSentence(val title: String, val text: String, val cjk: Boolean) {
+internal enum class TypingSentence(val title: Int, val text: String, val cjk: Boolean) {
     ENGLISH(
-        "English",
+        R.string.language_english,
         "We can meet at the station around six, then walk to the new restaurant by the river and share some hot soup.",
         cjk = false,
     ),
     TRADITIONAL_CHINESE(
-        "繁體中文",
+        R.string.language_traditional,
         "我們今晚六點在車站等，然後一起去河邊吃飯，記得帶雨傘，因為天氣可能會變冷。",
         cjk = true,
     ),
     SIMPLIFIED_CHINESE(
-        "简体中文",
+        R.string.language_simplified,
         "我们今晚六点在车站等，然后一起去河边吃饭，记得带雨伞，因为天气可能会变冷。",
         cjk = true,
     ),

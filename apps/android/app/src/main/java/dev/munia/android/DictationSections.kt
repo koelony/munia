@@ -152,7 +152,7 @@ internal fun rawDictationNotice(
     val disposition = context.getString(if (inserted) R.string.relay_raw_inserted else R.string.relay_raw_kept)
     if (hostedFailure?.failure == RelayFailure.HOSTED_QUOTA)
         return "${cloudQuotaMessage(context, hostedFailure.quotaResetAt)} $disposition"
-    if (hostedFailure != null) return "${hostedFailure.failure.title()}. $disposition"
+    if (hostedFailure != null) return "${hostedFailure.failure.title(context)}. $disposition"
     val message = when (reason) {
         RawDictationReason.POLISH_FAILED -> R.string.relay_raw_failed
         RawDictationReason.TIMED_OUT -> R.string.relay_raw_timeout

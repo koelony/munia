@@ -50,8 +50,8 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
     private var offline = false
     private var notice = ""
     private var cloudUsage: Pair<String, JSONObject>? = null
-    private val inputs = mutableMapOf<String, EditText>()
-    private val drafts = mutableMapOf<String, String>()
+    private val inputs = mutableMapOf<Int, EditText>()
+    private val drafts = mutableMapOf<Int, String>()
 
     private fun data(vararg pairs: Pair<String, String>) =
         JSONObject().apply { pairs.forEach { put(it.first, it.second) } }
@@ -62,13 +62,13 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         this.pairing = pairing
         render()
         if (!pairing && prefs.contains("token") && !busy) {
-            task("Refreshing…") { refresh() }
+            task(getString(R.string.account_refreshing)) { refresh() }
             refreshWordUsage()
         }
     }
 
     fun detach() {
-        inputs["Password"]?.text?.clear()
+        inputs[R.string.account_password]?.text?.clear()
         inputs.clear()
         drafts.clear()
         creating = false
@@ -80,15 +80,8 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
     }
 
     private fun relative(millis: Long) =
-        if (System.currentTimeMillis() - millis < DateUtils.MINUTE_IN_MILLIS) "just now"
-        else
-            DateUtils.getRelativeTimeSpanString(
-                    millis,
-                    System.currentTimeMillis(),
-                    DateUtils.MINUTE_IN_MILLIS,
-                    DateUtils.FORMAT_ABBREV_RELATIVE,
-                )
-                .toString()
+        if (System.currentTimeMillis() - millis < DateUtils.MINUTE_IN_MILLIS) getString(R.string.account_now)
+        else relativeTime(millis, System.currentTimeMillis(), DateUtils.FORMAT_ABBREV_RELATIVE).toString()
 
     private fun section(title: String? = null, gap: Int = 13): LinearLayout {
         body.gap(gap)
@@ -102,12 +95,12 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
 
     private fun caption(copy: String) = page.addView(label(copy, 14f, brand.soft))
 
-    private fun field(title: String, initial: String = ""): EditText {
+    private fun field(title: Int, initial: String = ""): EditText {
         val value = drafts[title] ?: initial
         page.gap(7)
-        return brandEntry(title, initial = value).apply {
+        return brandEntry(getString(title), initial = value).apply {
             isSingleLine = true
-            if (title == "Password") {
+            if (title == R.string.account_password) {
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                 typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             }
@@ -146,16 +139,18 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                     notice =
                         when {
                             offline && prefs.contains("devices-refreshed") ->
-                                "Koelony Cloud is offline. Devices last refreshed " +
-                                    relative(prefs.getLong("devices-refreshed", 0)) +
-                                    "."
-                            offline -> "Koelony Cloud is unavailable. Try again."
-                            error?.message?.startsWith("Your session ended.") == true -> ""
-                            else -> error?.message.orEmpty()
+                                getString(R.string.account_last_refresh, relative(prefs.getLong("devices-refreshed", 0)))
+                            offline -> getString(R.string.account_unavailable)
+                            error == null || error is AccountSessionEnded -> ""
+                            error is DeviceRevoked -> getString(R.string.account_device_revoked)
+                            error is DeviceOwnedByAnotherAccount -> getString(R.string.account_device_owned)
+                            error is AccountRateLimited -> getString(R.string.account_busy)
+                            error is InputProblem -> getString(error.text)
+                            else -> getString(R.string.account_failed)
                         }
                     if (error == null) onSuccess()
                     onFinished?.invoke(notice.takeIf { error != null }.let {
-                        if (error != null && it.isNullOrBlank()) "Couldn’t sign in. Try again." else it
+                        if (error != null && it.isNullOrBlank()) getString(R.string.account_sign_in_failed) else it
                     })
                     render()
                 }
@@ -172,33 +167,33 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         val signedIn = prefs.contains("token")
         val expired = prefs.getBoolean("expired", false)
         body.brandPageHeading(
-            "Account",
-            if (signedIn) "Signed in as " + accountLabel(prefs, includeEmail = true) else null,
-            titleSuffix = "Koelony Cloud",
+            getString(R.string.tab_account),
+            if (signedIn) getString(R.string.account_signed_in, accountLabel(prefs, includeEmail = true)) else null,
+            titleSuffix = getString(R.string.cloud_name),
         )
         val message =
             notice.ifEmpty {
-                if (expired) "Your session ended. Sign in again to check this device’s registration."
+                if (expired) getString(R.string.account_ended)
                 else ""
             }
         if (message.isNotEmpty()) {
             section()
             page.addView(
-                label(message, 14f, if (message == "Saved") brand.success else if (busy) brand.soft else brand.warning, true).apply {
+                label(message, 14f, if (message == getString(R.string.account_saved)) brand.success else if (busy) brand.soft else brand.warning, true).apply {
                     accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
                 }
             )
         }
         if (signedIn) {
             if (pairing) renderHostPicker(body, onSelected = ::render) else signedIn()
-            drafts.remove("Password")
+            drafts.remove(R.string.account_password)
         } else {
             body.addView(column().apply {
                 gravity = Gravity.CENTER
                 addView(brandCard(art = CardArt.SPRIG).apply {
                     gravity = Gravity.CENTER_HORIZONTAL
                     addView(label(
-                        "Use Koelony Cloud or connect your devices",
+                        getString(R.string.account_connect),
                         16f,
                         brand.soft,
                     ).apply {
@@ -225,13 +220,13 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                 )
             }
             if (BuildConfig.AGENT_TEST_LOGIN) {
-                body.addView(control("Link Google account", Color.TRANSPARENT, brand.slate) { google(true) })
+                body.addView(control(getString(R.string.account_link), Color.TRANSPARENT, brand.slate) { google(true) })
             }
             body.addView(
-                control("Sign out", Color.TRANSPARENT, brand.ink) {
+                control(getString(R.string.account_logout), Color.TRANSPARENT, brand.ink) {
                     if (busy) return@control
                     (host.application as MuniaApp).dictionaryAccount.signedOut()
-                    task("Signing out…", work = service.beginSignOut())
+                    task(getString(R.string.account_logging_out), work = service.beginSignOut())
                 }.apply { setPaddingRelative(0, paddingTop, paddingEnd, paddingBottom) },
                 LinearLayout.LayoutParams(-2, -2),
             )
@@ -241,7 +236,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
 
     /** Google's pre-approved light Android button from its Sign in with Google brand assets. */
     private fun googleButton() = ImageButton(this).apply {
-        contentDescription = "Sign in with Google"
+        contentDescription = getString(R.string.account_google)
         setImageResource(R.drawable.google_sign_in_light)
         scaleType = ImageView.ScaleType.CENTER_INSIDE
         minimumHeight = dp(MIN_TOUCH_DP)
@@ -257,13 +252,13 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
     }
 
     private fun testLoginForm() {
-        section("Test login (agents)")
-        val username = field("Username").apply {
+        section(getString(R.string.account_test_login))
+        val username = field(R.string.account_username).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         }
-        val password = field("Password")
+        val password = field(R.string.account_password)
 
-        val submit = if (creating) "Create test account" else "Sign in with password"
+        val submit = if (creating) getString(R.string.account_create_test) else getString(R.string.account_login_password)
         action(submit, primary = true) {
             val user = username.text.toString()
             val secret = password.text.toString()
@@ -271,12 +266,12 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             if (register) {
                 val error = validateAccountRegistration(user, secret)
                 if (error != null) {
-                    notice = error
+                    notice = getString(error)
                     render()
                     return@action
                 }
             }
-            task(if (!register) "Signing in…" else "Creating account…") {
+            task(if (!register) getString(R.string.account_logging_in) else getString(R.string.account_creating)) {
                 if (register) {
                     service.rpc(
                         "AuthService/Register",
@@ -291,13 +286,13 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         page.gap(7)
         page.addView(
             control(
-                if (creating) "Back to test sign-in" else "Create a test account",
+                if (creating) getString(R.string.account_back_test) else getString(R.string.account_new_test),
                 Color.TRANSPARENT,
                 brand.slate,
             ) {
                 creating = !creating
-                inputs.remove("Password")
-                drafts.remove("Password")
+                inputs.remove(R.string.account_password)
+                drafts.remove(R.string.account_password)
                 notice = ""
                 render()
             }.apply { isEnabled = !busy }
@@ -306,13 +301,13 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
 
     fun onboardingSignIn(done: (String?) -> Unit) = google(false, done)
 
-    private fun google(link: Boolean, done: ((String?) -> Unit)? = null) = task("Waiting for Google…", onFinished = done) {
+    private fun google(link: Boolean, done: ((String?) -> Unit)? = null) = task(getString(R.string.account_waiting), onFinished = done) {
         val result = service.rpc("AuthService/SignInWithGoogle", googleProof(), auth = link)
         finishSignIn(result.getString("username"), result)
     }
 
     private fun googleProof(deletionSession: String? = null): JSONObject {
-        check(service.api.startsWith("https://")) { "Google sign-in requires the Koelony Cloud API." }
+        requireInput(service.api.startsWith("https://"), R.string.account_google_api)
         val nonce = service.rpc(
             "AuthService/BeginGoogleSignIn",
             JSONObject().put("forDeletion", deletionSession != null),
@@ -325,7 +320,8 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         val credential = runBlocking {
             CredentialManager.create(host).getCredential(host, request).credential
         }
-        check(credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) { "Unexpected Google credential." }
+        if (credential !is CustomCredential || credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL)
+            throw InputProblem(R.string.account_credential)
         val token = GoogleIdTokenCredential.createFrom(credential.data).idToken
         return data("nonce" to nonce, "idToken" to token)
     }
@@ -334,7 +330,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         AlertDialog.Builder(host)
             .setTitle(R.string.account_delete)
             .setMessage(R.string.account_delete_confirmation)
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(R.string.floating_bubble_cancel, null)
             .setPositiveButton(R.string.account_delete_verify) { _, _ -> deleteAccount() }
             .show()
     }
@@ -442,21 +438,21 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         val seen = device.optLong("seen") * 1000
         return listOfNotNull(
                 when (device.optString("platform").trim().lowercase()) {
-                    "android", "ios" -> "Mobile"
-                    "macos", "windows", "linux" -> "Desktop"
-                    else -> "Device"
+                    "android", "ios" -> getString(R.string.account_mobile)
+                    "macos", "windows", "linux" -> getString(R.string.account_desktop)
+                    else -> getString(R.string.account_device)
                 },
-                if (own && !device.optBoolean("revoked")) "Registered" else null,
+                if (own && !device.optBoolean("revoked")) getString(R.string.account_registered) else null,
                 when {
-                    device.optBoolean("revoked") -> "Revoked"
+                    device.optBoolean("revoked") -> getString(R.string.account_revoked)
                     seen == 0L -> null
-                    !offline && System.currentTimeMillis() - seen < 60_000 -> "Online"
-                    else -> "Last seen " + relative(seen)
+                    !offline && System.currentTimeMillis() - seen < 60_000 -> getString(R.string.account_online)
+                    else -> getString(R.string.account_seen, relative(seen))
                 },
                 when (device.optString("path")) {
-                    "relay" -> "Koelony relay"
-                    "tailscale" -> "Tailscale"
-                    "lan" -> "Same Wi-Fi"
+                    "relay" -> getString(R.string.relay_name)
+                    "tailscale" -> getString(R.string.tailscale_name)
+                    "lan" -> getString(R.string.account_wifi)
                     else -> null
                 },
             )
@@ -483,7 +479,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
     }
 
     private fun day(value: Instant, pattern: String = "yMMMd", zone: ZoneId = ZoneId.systemDefault()): String {
-        val locale = resources.configuration.locales[0]
+        val locale = interfaceLocale
         return DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, pattern), locale)
             .format(value.atZone(zone))
     }
@@ -553,16 +549,16 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         val own = rows.find { it.optString("endpoint") == id }
         val revoked = own?.optBoolean("revoked") == true
         body.gap(13)
-        body.addView(deviceSectionHeading("This device"))
+        body.addView(deviceSectionHeading(getString(R.string.this_device)))
         if (own == null || revoked) section(gap = 7) else deviceSection()
         if (own != null) {
             val name = own.getString("name")
-            val rename = if (revoked || renaming) null else control("Rename", Color.TRANSPARENT, brand.slate) {
-                drafts.remove("Device name")
+            val rename = if (revoked || renaming) null else control(getString(R.string.account_rename), Color.TRANSPARENT, brand.slate) {
+                drafts.remove(R.string.account_device_name)
                 renaming = true
                 render()
             }.apply {
-                contentDescription = "Rename $name"
+                contentDescription = getString(R.string.account_rename_device, name)
                 isEnabled = !offline && !busy
                 if (!isEnabled) alpha = 0.5f
             }
@@ -570,14 +566,14 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         }
         if (revoked) {
             page.gap(7)
-            caption("Create a new account key to register this device again.")
-            action("Create new account key", primary = true, enabled = !offline) {
+            caption(getString(R.string.account_new_key_help))
+            action(getString(R.string.account_new_key), primary = true, enabled = !offline) {
                 AlertDialog.Builder(host)
                     .setMessage(
-                        "Create a new identity for account pairing? Your Wi-Fi and Tailscale pairings are kept."
+                        getString(R.string.account_new_identity)
                     )
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Create") { _, _ ->
+                    .setNegativeButton(getString(R.string.floating_bubble_cancel), null)
+                    .setPositiveButton(getString(R.string.account_create)) { _, _ ->
                         PhoneIdentity.replaceAccountKey(this)
                         prefs
                             .edit()
@@ -595,46 +591,46 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                     .show()
             }
         } else if (own == null) {
-            caption("This device is unregistered")
-            val name = field("Device name", prefs.getString("name", "This device")!!)
-            action("Register this device", primary = true, enabled = !offline) {
+            caption(getString(R.string.account_unregistered))
+            val name = field(R.string.account_device_name, prefs.getString("name", getString(R.string.default_registered_device_name))!!)
+            action(getString(R.string.register_device), primary = true, enabled = !offline) {
                 val value = name.text.toString().trim()
-                task("Registering…") {
+                task(getString(R.string.account_registering)) {
                     register(value)
                     refresh()
                 }
             }
         } else if (!prefs.getBoolean("registered", false)) {
-            action("Verify this device", primary = true, enabled = !offline) {
-                task("Verifying…") {
+            action(getString(R.string.account_verify), primary = true, enabled = !offline) {
+                task(getString(R.string.account_verifying)) {
                     register(own.getString("name"))
                     refresh()
                 }
             }
         }
         if (own != null && !revoked && renaming) {
-            val name = field("Device name", own.getString("name"))
+            val name = field(R.string.account_device_name, own.getString("name"))
             page.addView(row().apply {
-                addView(control("Save", Color.TRANSPARENT, brand.slate) {
+                addView(control(getString(R.string.dictionary_save), Color.TRANSPARENT, brand.slate) {
                     val value = name.text.toString().trim()
-                    task("Renaming…", onSuccess = ::closeRename) {
+                    task(getString(R.string.account_renaming), onSuccess = ::closeRename) {
                         service.rpc("DeviceService/Rename", data("endpoint" to id, "name" to value))
                         prefs.edit().putString("name", value).apply()
                         refresh()
                     }
                 }.apply { isEnabled = !busy && !offline })
-                addView(control("Cancel", Color.TRANSPARENT, brand.ink) {
+                addView(control(getString(R.string.floating_bubble_cancel), Color.TRANSPARENT, brand.ink) {
                     closeRename()
                     render()
                 }.apply { isEnabled = !busy })
             })
         }
         if (registrationConflict) {
-            action("Use a new Koelony Cloud device key") {
+            action(getString(R.string.account_use_new_key)) {
                 AlertDialog.Builder(host)
-                    .setMessage("Create a new Koelony Cloud key? Local pairings are kept.")
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Create") { _, _ ->
+                    .setMessage(getString(R.string.account_new_cloud_key))
+                    .setNegativeButton(getString(R.string.floating_bubble_cancel), null)
+                    .setPositiveButton(getString(R.string.account_create)) { _, _ ->
                         PhoneIdentity.replaceAccountKey(this)
                         prefs.edit().remove("registered").remove("selected-host").remove("approved-host").apply()
                         registrationConflict = false
@@ -646,12 +642,12 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         body.gap(13)
         body.addView(
             row().apply {
-                weighted(deviceSectionHeading("Other devices"))
+                weighted(deviceSectionHeading(getString(R.string.account_others)))
                 addView(
-                    control("Refresh", Color.TRANSPARENT, brand.slate) {
-                            task("Refreshing…") { refresh() }
+                    control(getString(R.string.cloud_dictionary_refresh), Color.TRANSPARENT, brand.slate) {
+                            task(getString(R.string.account_refreshing)) { refresh() }
                         }
-                        .apply { contentDescription = "Refresh devices" }
+                        .apply { contentDescription = getString(R.string.account_refresh_devices) }
                 )
             }
         )
@@ -662,7 +658,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                     it.optBoolean("revoked") ||
                         System.currentTimeMillis() / 1000 - it.optLong("seen") >= 30 * 86_400
                 }
-        if (active.isEmpty()) body.addView(label("No other active devices", 14f, brand.soft))
+        if (active.isEmpty()) body.addView(label(getString(R.string.account_no_active), 14f, brand.soft))
         fun addDeviceList(devices: List<JSONObject>) {
             val list = deviceSection()
             devices.forEachIndexed { index, device ->
@@ -670,21 +666,21 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                 val endpoint = device.getString("endpoint")
                 val name = device.getString("name")
                 val revoked = device.optBoolean("revoked")
-                val action = if (revoked) "Remove" else "Revoke"
+                val action = if (revoked) getString(R.string.account_remove) else getString(R.string.account_revoke)
                 val manage = control(action, Color.TRANSPARENT, brand.ink) {
                     AlertDialog.Builder(host)
-                        .setMessage("$action $name?")
-                        .setNegativeButton("Cancel", null)
+                        .setMessage(getString(R.string.account_confirm_action, action, name))
+                        .setNegativeButton(getString(R.string.floating_bubble_cancel), null)
                         .setPositiveButton(action) { _, _ ->
-                            task(if (revoked) "Removing…" else "Revoking…") {
+                            task(if (revoked) getString(R.string.account_removing) else getString(R.string.account_revoking)) {
                                 val token = checkNotNull(prefs.getString("token", null))
-                                service.rpc("DeviceService/$action", data("endpoint" to endpoint), expectedToken = token)
+                                service.rpc(if (revoked) "DeviceService/Remove" else "DeviceService/Revoke", data("endpoint" to endpoint), expectedToken = token)
                                 service.clearRevokedRoute(token, endpoint, phoneRevoked = false)
                                 refresh()
                             }
                         }.show()
                 }.apply {
-                    contentDescription = "$action $name"
+                    contentDescription = getString(R.string.account_device_action, action, name)
                     isEnabled = !offline && !busy
                     if (!isEnabled) alpha = 0.5f
                 }
@@ -695,10 +691,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         if (hidden.isNotEmpty()) {
             body.addView(
                 control(
-                        "Inactive or revoked (" +
-                            hidden.size +
-                            ") " +
-                            if (showInactive) "▴" else "▾",
+                        getString(R.string.account_inactive, hidden.size, if (showInactive) "▴" else "▾"),
                         Color.TRANSPARENT,
                         brand.slate,
                     ) {
@@ -708,7 +701,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                     .apply {
                         gravity = Gravity.START or Gravity.CENTER_VERTICAL
                         setPadding(0, 0, 0, 0)
-                        stateDescription = if (showInactive) "Expanded" else "Collapsed"
+                        stateDescription = if (showInactive) getString(R.string.expanded) else getString(R.string.collapsed)
                     }
             )
             if (showInactive) addDeviceList(hidden)
@@ -717,12 +710,12 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
 
     private fun closeRename() {
         renaming = false
-        inputs.remove("Device name")
-        drafts.remove("Device name")
+        inputs.remove(R.string.account_device_name)
+        drafts.remove(R.string.account_device_name)
     }
 
     private fun register(deviceName: String) {
-        require(deviceName.isNotBlank()) { "Enter a device name." }
+        requireInput(deviceName.isNotBlank(), R.string.account_enter_name)
         val endpoint = PhoneIdentity.accountId(this)
         val challenge =
             service
@@ -802,7 +795,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                             ?: RelayFailure.HOSTED_UNAVAILABLE
                         quotaRejected = failure == RelayFailure.HOSTED_QUOTA
                         if (quotaRejected) cloudQuotaMessage(this, (error as? RelayException)?.quotaResetAt)
-                        else "${failure.title()}. ${failure.advice(hostedHost.locator)}"
+                        else "${failure.title(this@AccountPage)}. ${failure.advice(this@AccountPage, hostedHost.locator)}"
                     }
                     if (result.isSuccess && service.selectHostedHost(token)) onCloud() else draw()
                 }
@@ -1019,9 +1012,9 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                         if (result.isFailure || device == null || device.hostEndpointId != endpoint) {
                             connectingEndpoint = null
                             when {
-                                prefs.getBoolean("expired", false) -> problem = "Sign in again"
-                                result.exceptionOrNull() is java.io.IOException -> problem = "Koelony Cloud is offline"
-                                result.exceptionOrNull() is AccountRateLimited -> problem = "Koelony Cloud is busy"
+                                prefs.getBoolean("expired", false) -> problem = getString(R.string.sign_in_again)
+                                result.exceptionOrNull() is java.io.IOException -> problem = getString(R.string.failure_cloud_offline)
+                                result.exceptionOrNull() is AccountRateLimited -> problem = getString(R.string.failure_cloud_busy)
                                 else -> failedEndpoint = endpoint
                             }
                             showRows(latestRows)
@@ -1044,7 +1037,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                                 is RelayEvent.Failed -> {
                                     val failure = event.failure
                                     if (failure in setOf(RelayFailure.ACCOUNT_SESSION, RelayFailure.ACCOUNT_OFFLINE, RelayFailure.ACCOUNT_BUSY)) {
-                                        problem = failure.title()
+                                        problem = failure.title(this@AccountPage)
                                     } else {
                                         failedEndpoint = endpoint
                                     }
@@ -1116,9 +1109,9 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                     }.onFailure {
                         directoryAvailable = false
                         problem = when {
-                            prefs.getBoolean("expired", false) -> "Sign in again"
-                            it is AccountRateLimited -> "Koelony Cloud is busy"
-                            else -> "Koelony Cloud is offline"
+                            prefs.getBoolean("expired", false) -> getString(R.string.sign_in_again)
+                            it is AccountRateLimited -> getString(R.string.failure_cloud_busy)
+                            else -> getString(R.string.failure_cloud_offline)
                         }
                         showRows(emptyList())
                     }

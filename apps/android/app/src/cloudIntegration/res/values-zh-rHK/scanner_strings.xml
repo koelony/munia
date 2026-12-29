@@ -1,0 +1,6 @@
+<resources>
+    <string name="no_camera">冇相機可以用。請貼上配對資料。</string>
+    <string name="qr_title">掃描電腦二維碼</string>
+    <string name="camera_failed">開唔到相機。請再試或者貼上配對資料。</string>
+    <string name="camera_denied">冇相機權限。請貼上配對資料。</string>
+</resources>

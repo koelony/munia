@@ -75,77 +75,77 @@ internal enum class RelayFailure(val kind: String) {
 
     val isHostedFailure get() = kind.startsWith("hosted-")
 
-    fun title(device: RelayDevice? = null): String = when (this) {
-        NOT_APPROVED -> if (device?.locator?.startsWith("https://") == true) "Offline" else "This device isn't approved yet"
-        UNREACHABLE -> "Can't reach the other device"
-        TIMEOUT -> "The other device didn't answer in time"
-        BUSY -> "The other device is busy"
-        TOO_LARGE -> "Recording too large for Relay"
-        TRANSLATION_FAILED -> "Translation unavailable"
-        HOST_FAILED -> "The other device couldn't transcribe this"
-        INVALID_PAIRING -> "Pairing details are invalid"
-        BAD_RESPONSE -> "Unreadable reply from the other device"
-        NETWORK -> "The connection dropped"
-        UNAVAILABLE -> "Relay isn't available on this device"
-        OTHER -> "Relay failed"
-        HOST_OFFLINE -> "Selected host is offline"
-        ACCOUNT_ACCESS -> "Could not connect to the selected host"
-        ACCOUNT_SESSION -> "Sign in again"
-        ACCOUNT_OFFLINE -> "Koelony Cloud is offline"
-        ACCOUNT_BUSY -> "Koelony Cloud is busy"
-        HOSTED_INVALID -> "Koelony Cloud couldn’t read this request"
-        HOSTED_SIGN_IN -> "Sign in again to use Koelony Cloud"
-        HOSTED_PLAN -> "Koelony Cloud isn’t available on this plan"
-        HOSTED_QUOTA -> "Weekly Cloud words used up"
-        HOSTED_KIND -> "This feature is unavailable on Koelony Cloud"
-        HOSTED_TOO_LARGE -> "Request too large for Koelony Cloud"
-        HOSTED_FAILED -> "Koelony Cloud couldn’t process this request"
-        HOSTED_LIMIT -> "Too many Koelony Cloud requests"
-        HOSTED_BUSY -> "Koelony Cloud is busy"
-        HOSTED_UNAVAILABLE -> "Koelony Cloud is unavailable"
-        HOSTED_TIMEOUT -> "Koelony Cloud didn’t answer in time"
-        HOSTED_NETWORK -> "Can’t connect to Koelony Cloud"
-        HOSTED_REPLY -> "Unreadable reply from Koelony Cloud"
+    fun title(context: android.content.Context, device: RelayDevice? = null): String = when (this) {
+        NOT_APPROVED -> if (device?.locator?.startsWith("https://") == true) context.getString(R.string.failure_offline) else context.getString(R.string.failure_unapproved)
+        UNREACHABLE -> context.getString(R.string.failure_unreachable)
+        TIMEOUT -> context.getString(R.string.failure_timeout)
+        BUSY -> context.getString(R.string.failure_busy)
+        TOO_LARGE -> context.getString(R.string.failure_large)
+        TRANSLATION_FAILED -> context.getString(R.string.failure_translation)
+        HOST_FAILED -> context.getString(R.string.failure_host_failed)
+        INVALID_PAIRING -> context.getString(R.string.failure_invalid)
+        BAD_RESPONSE -> context.getString(R.string.failure_reply)
+        NETWORK -> context.getString(R.string.failure_dropped)
+        UNAVAILABLE -> context.getString(R.string.failure_unavailable)
+        OTHER -> context.getString(R.string.failure_failed)
+        HOST_OFFLINE -> context.getString(R.string.failure_host_offline)
+        ACCOUNT_ACCESS -> context.getString(R.string.failure_access)
+        ACCOUNT_SESSION -> context.getString(R.string.sign_in_again)
+        ACCOUNT_OFFLINE -> context.getString(R.string.failure_cloud_offline)
+        ACCOUNT_BUSY -> context.getString(R.string.failure_cloud_busy)
+        HOSTED_INVALID -> context.getString(R.string.failure_cloud_invalid)
+        HOSTED_SIGN_IN -> context.getString(R.string.failure_cloud_login)
+        HOSTED_PLAN -> context.getString(R.string.failure_cloud_plan)
+        HOSTED_QUOTA -> context.getString(R.string.failure_quota)
+        HOSTED_KIND -> context.getString(R.string.failure_unsupported)
+        HOSTED_TOO_LARGE -> context.getString(R.string.failure_cloud_large)
+        HOSTED_FAILED -> context.getString(R.string.failure_cloud_failed)
+        HOSTED_LIMIT -> context.getString(R.string.failure_rate)
+        HOSTED_BUSY -> context.getString(R.string.failure_cloud_busy)
+        HOSTED_UNAVAILABLE -> context.getString(R.string.failure_cloud_unavailable)
+        HOSTED_TIMEOUT -> context.getString(R.string.failure_cloud_timeout)
+        HOSTED_NETWORK -> context.getString(R.string.failure_cloud_network)
+        HOSTED_REPLY -> context.getString(R.string.failure_cloud_reply)
     }
 
     fun advice(context: android.content.Context, device: RelayDevice): String {
-        if (isHostedFailure || this == TRANSLATION_FAILED || this == ACCOUNT_ACCESS || this == HOST_OFFLINE || this == ACCOUNT_SESSION || this == ACCOUNT_OFFLINE || this == ACCOUNT_BUSY) return advice(device.locator)
+        if (isHostedFailure || this == TRANSLATION_FAILED || this == ACCOUNT_ACCESS || this == HOST_OFFLINE || this == ACCOUNT_SESSION || this == ACCOUNT_OFFLINE || this == ACCOUNT_BUSY) return advice(context, device.locator)
         if (BuildConfig.CLOUD_INTEGRATION && device.locator.startsWith("https://")) {
-            return if (hostMayReturn) "Check that the other device is running. Open Account to check this device’s registration."
-            else "Open Account to check this device’s registration."
+            return if (hostMayReturn) context.getString(R.string.failure_check_device)
+            else context.getString(R.string.failure_check_account)
         }
-        if (this != UNREACHABLE && this != TIMEOUT && this != NETWORK) return advice(device.locator)
+        if (this != UNREACHABLE && this != TIMEOUT && this != NETWORK) return advice(context, device.locator)
         val state = TailnetState.detect(context)
-        return listOfNotNull(state.hint, RESCAN_TAILNET.takeUnless { device.hasTailnet },
-            "Check that Munia Relay is running on the other device.").joinToString(" ")
+        return listOfNotNull(context.getString(state.hint), context.getString(R.string.rescan_tailnet).takeUnless { device.hasTailnet },
+            context.getString(R.string.failure_check_relay)).joinToString(" ")
     }
 
-    fun advice(locator: String): String = when (this) {
-        NOT_APPROVED -> "Scan the other device’s QR code or enter its current pairing details. Then allow the request on the other device."
-        UNREACHABLE -> "Check that both devices are on the same Wi-Fi or both on Tailscale, and that Munia Relay is running at $locator."
-        TIMEOUT -> "Check that both devices are on the same Wi-Fi or both on Tailscale, and that Munia Relay is running at $locator, then try again."
-        BUSY -> "Relay is busy. Try again shortly."
-        TOO_LARGE -> "Nothing was sent. Record a shorter take."
-        TRANSLATION_FAILED -> "Check the AI service and translation settings on the host, then try again."
-        HOST_FAILED -> "Nothing was inserted. Try again."
-        INVALID_PAIRING -> "Use the current pairing code from the other device’s Relay page."
-        BAD_RESPONSE -> "Nothing was inserted."
-        NETWORK -> "Try again."
-        UNAVAILABLE -> "This build supports 64-bit ARM devices."
-        OTHER -> "Try again."
-        HOST_OFFLINE -> "Choose an available host in Settings or turn the selected host on."
-        ACCOUNT_ACCESS -> "Choose an available host in Settings."
-        ACCOUNT_SESSION -> "Open Account to check this device’s registration."
-        ACCOUNT_OFFLINE -> "The connection will return when Koelony Cloud is available."
-        ACCOUNT_BUSY -> "Try again shortly."
-        HOSTED_SIGN_IN -> "Open Account to sign in."
-        HOSTED_PLAN -> "Choose another host in Settings."
-        HOSTED_QUOTA -> "Pair a device in Settings or try again after the weekly reset."
-        HOSTED_KIND -> "Choose another host to use this feature."
-        HOSTED_TOO_LARGE -> "Try a shorter recording or less text."
-        HOSTED_LIMIT, HOSTED_BUSY, HOSTED_UNAVAILABLE -> "Try again shortly."
-        HOSTED_NETWORK -> "Check your internet connection and try again."
-        HOSTED_INVALID, HOSTED_FAILED, HOSTED_TIMEOUT, HOSTED_REPLY -> "Try again."
+    fun advice(context: android.content.Context, locator: String): String = when (this) {
+        NOT_APPROVED -> context.getString(R.string.failure_approve)
+        UNREACHABLE -> context.getString(R.string.failure_check_network, locator)
+        TIMEOUT -> context.getString(R.string.failure_retry_network, locator)
+        BUSY -> context.getString(R.string.failure_busy_help)
+        TOO_LARGE -> context.getString(R.string.failure_shorten)
+        TRANSLATION_FAILED -> context.getString(R.string.failure_check_ai)
+        HOST_FAILED -> context.getString(R.string.failure_retry_insert)
+        INVALID_PAIRING -> context.getString(R.string.failure_current_code)
+        BAD_RESPONSE -> context.getString(R.string.failure_no_insert)
+        NETWORK -> context.getString(R.string.failure_retry_help)
+        UNAVAILABLE -> context.getString(R.string.failure_arm)
+        OTHER -> context.getString(R.string.failure_retry_help)
+        HOST_OFFLINE -> context.getString(R.string.failure_turn_on)
+        ACCOUNT_ACCESS -> context.getString(R.string.failure_pick_host)
+        ACCOUNT_SESSION -> context.getString(R.string.failure_check_account)
+        ACCOUNT_OFFLINE -> context.getString(R.string.failure_reconnect)
+        ACCOUNT_BUSY -> context.getString(R.string.failure_retry_later)
+        HOSTED_SIGN_IN -> context.getString(R.string.failure_sign_in_help)
+        HOSTED_PLAN -> context.getString(R.string.failure_switch_host)
+        HOSTED_QUOTA -> context.getString(R.string.failure_quota_help)
+        HOSTED_KIND -> context.getString(R.string.failure_switch_feature)
+        HOSTED_TOO_LARGE -> context.getString(R.string.failure_shorten_request)
+        HOSTED_LIMIT, HOSTED_BUSY, HOSTED_UNAVAILABLE -> context.getString(R.string.failure_retry_later)
+        HOSTED_NETWORK -> context.getString(R.string.failure_check_internet)
+        HOSTED_INVALID, HOSTED_FAILED, HOSTED_TIMEOUT, HOSTED_REPLY -> context.getString(R.string.failure_retry_help)
     }
 
     companion object {

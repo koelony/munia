@@ -74,7 +74,7 @@ internal class OnboardingView(
             isVerticalScrollBarEnabled = false
             addView(ui.column().apply {
                 setPadding(ui.dp(22), ui.dp(18), ui.dp(22), ui.dp(18))
-                addView(ui.label(connectionStep?.stepLabel ?: "Step ${step.number} of 3", 13f, colors.soft))
+                addView(ui.label(connectionStep?.stepLabel ?: ui.getString(R.string.onboarding_step, step.number), 13f, colors.soft))
                 gap(if (connectionStep == null) 12 else 7)
                 val (title, detail) = connectionStep?.let { it.title to it.subtitle } ?: heading()
                 addView(ui.displayLabel(title, if (connectionStep == null) 30f else 26f).apply { isAccessibilityHeading = true })
@@ -99,72 +99,72 @@ internal class OnboardingView(
 
     private fun heading(): Pair<String, String> = when (step) {
         OnboardingStep.MICROPHONE -> when {
-            state.microphoneGranted -> "Microphone access is on" to "Munia can record when you dictate or translate."
-            state.microphoneDenied -> "Turn on the microphone" to "Munia needs microphone permission to record your voice."
-            else -> "Allow microphone access" to "Munia needs to hear you when you dictate or translate."
+            state.microphoneGranted -> ui.getString(R.string.onboarding_mic_on) to ui.getString(R.string.onboarding_mic_ready)
+            state.microphoneDenied -> ui.getString(R.string.onboarding_mic_enable) to ui.getString(R.string.onboarding_mic_permission)
+            else -> ui.getString(R.string.onboarding_mic_allow) to ui.getString(R.string.onboarding_mic_help)
         }
-        OnboardingStep.CLOUD -> "Set up voice input" to "Choose where Munia processes your voice."
-        OnboardingStep.HOST -> "Choose where Munia runs" to "Use Koelony Cloud or a computer running Munia Relay."
-        OnboardingStep.DIRECT -> "Pair directly" to "Use a QR code to connect without signing in."
+        OnboardingStep.CLOUD -> ui.getString(R.string.onboarding_voice) to ui.getString(R.string.onboarding_voice_help)
+        OnboardingStep.HOST -> ui.getString(R.string.voice_choose_host) to ui.getString(R.string.onboarding_host_help)
+        OnboardingStep.DIRECT -> ui.getString(R.string.pair_direct) to ui.getString(R.string.onboarding_direct_help)
         OnboardingStep.ACCESS -> ui.getString(R.string.floating_settings_access_title) to
             ui.getString(R.string.floating_access_onboarding_detail)
-        OnboardingStep.TALK -> "Talk with the bubble" to "Use the bubble to dictate or translate in a text field."
+        OnboardingStep.TALK -> ui.getString(R.string.onboarding_talk) to ui.getString(R.string.onboarding_talk_help)
         OnboardingStep.HOLD -> ui.getString(R.string.hold_to_talk_title) to
             ui.getString(R.string.hold_to_talk_guide_talk_detail)
-        OnboardingStep.GESTURES -> "Swipe for more actions" to "Start with the bubble at the edge of the screen."
-        OnboardingStep.MOVE -> "Move the bubble" to "Keep it where it’s easy to reach."
-        OnboardingStep.TROUBLE -> "When something goes wrong" to "Keep your text or try again."
-        OnboardingStep.BUBBLE_SETTINGS -> "Make the bubble yours" to "Choose what tapping does, and where the bubble sits."
-        OnboardingStep.DONE -> "You’re ready" to "You can change these anytime in Settings."
+        OnboardingStep.GESTURES -> ui.getString(R.string.onboarding_gestures) to ui.getString(R.string.onboarding_gestures_help)
+        OnboardingStep.MOVE -> ui.getString(R.string.onboarding_move) to ui.getString(R.string.onboarding_move_help)
+        OnboardingStep.TROUBLE -> ui.getString(R.string.onboarding_trouble) to ui.getString(R.string.onboarding_trouble_help)
+        OnboardingStep.BUBBLE_SETTINGS -> ui.getString(R.string.onboarding_customize) to ui.getString(R.string.onboarding_customize_help)
+        OnboardingStep.DONE -> ui.getString(R.string.onboarding_ready) to ui.getString(R.string.onboarding_ready_help)
     }
 
     private fun primaryLabel() = when (step) {
         OnboardingStep.MICROPHONE -> when {
-            state.microphoneGranted -> "Continue"
-            state.microphoneDenied -> "Open app settings"
-            else -> "Allow microphone"
+            state.microphoneGranted -> ui.getString(R.string.onboarding_continue)
+            state.microphoneDenied -> ui.getString(R.string.onboarding_app_settings)
+            else -> ui.getString(R.string.floating_settings_allow_mic)
         }
         OnboardingStep.CLOUD -> when {
-            state.alreadyConnected -> "Continue"
-            state.signingIn -> "Waiting for Google…"
-            else -> "Sign in with Google"
+            state.alreadyConnected -> ui.getString(R.string.onboarding_continue)
+            state.signingIn -> ui.getString(R.string.onboarding_waiting)
+            else -> ui.getString(R.string.onboarding_google)
         }
-        OnboardingStep.HOST -> "Continue"
-        OnboardingStep.DIRECT -> if (state.directlyPaired) "Continue" else "Scan QR code"
+        OnboardingStep.HOST -> ui.getString(R.string.onboarding_continue)
+        OnboardingStep.DIRECT -> if (state.directlyPaired) ui.getString(R.string.onboarding_continue) else ui.getString(R.string.scan_qr)
         OnboardingStep.ACCESS -> ui.getString(R.string.floating_settings_open_accessibility)
-        in bubbleGuideSteps -> "Next"
-        OnboardingStep.DONE -> "Try voice input"
-        else -> "Continue"
+        in bubbleGuideSteps -> ui.getString(R.string.onboarding_next)
+        OnboardingStep.DONE -> ui.getString(R.string.try_voice)
+        else -> ui.getString(R.string.onboarding_continue)
     }
 
     private fun secondaryLabel() = when (step) {
-        OnboardingStep.CLOUD -> if (state.cloudHost != null || !state.directlyPaired) "Pair directly instead" else null
-        OnboardingStep.HOST -> "Pair directly instead"
-        OnboardingStep.DIRECT -> if (state.directlyPaired) null else "Skip for now"
+        OnboardingStep.CLOUD -> if (state.cloudHost != null || !state.directlyPaired) ui.getString(R.string.onboarding_instead) else null
+        OnboardingStep.HOST -> ui.getString(R.string.onboarding_instead)
+        OnboardingStep.DIRECT -> if (state.directlyPaired) null else ui.getString(R.string.onboarding_skip)
         OnboardingStep.ACCESS -> ui.getString(R.string.floating_access_not_now)
-        in bubbleGuideSteps -> "Skip guide"
+        in bubbleGuideSteps -> ui.getString(R.string.onboarding_skip_guide)
         else -> null
     }
 
     private fun content(parent: LinearLayout) = with(parent) {
         when (step) {
             OnboardingStep.MICROPHONE -> if (!state.microphoneGranted) {
-                addView(ui.brandCard(if (state.microphoneDenied) "In Android settings" else "When Android asks").apply {
+                addView(ui.brandCard(if (state.microphoneDenied) ui.getString(R.string.onboarding_in_settings) else ui.getString(R.string.onboarding_when_asked)).apply {
                     addView(ui.label(if (state.microphoneDenied)
-                        "Open Permissions, choose Microphone, then allow access while using the app."
-                    else "Choose “While using the app”.", 15f, colors.soft))
+                        ui.getString(R.string.onboarding_permissions)
+                    else ui.getString(R.string.onboarding_while_using), 15f, colors.soft))
                 })
             }
             OnboardingStep.CLOUD -> if (state.alreadyConnected) {
-                addView(ui.brandCard(if (state.cloudHost != null) "Koelony Cloud" else "Paired directly").apply {
+                addView(ui.brandCard(if (state.cloudHost != null) ui.getString(R.string.cloud_name) else ui.getString(R.string.paired_direct)).apply {
                     state.cloudHost?.takeUnless { state.cloudHosted }?.let { addView(ui.label(it, 15f, colors.soft)) }
                 })
             } else addView(ui.brandCard().apply {
-                addView(ui.displayLabel("Koelony Cloud", 24f).apply { isAccessibilityHeading = true })
+                addView(ui.displayLabel(ui.getString(R.string.cloud_name), 24f).apply { isAccessibilityHeading = true })
                 gap(6)
-                addView(ui.label("Recommended", 13f, colors.soft, strong = true))
+                addView(ui.label(ui.getString(R.string.onboarding_recommended), 13f, colors.soft, strong = true))
                 gap(8)
-                addView(ui.label("Sign in, then choose Koelony Cloud or your computer.", 15f, colors.soft))
+                addView(ui.label(ui.getString(R.string.onboarding_login), 15f, colors.soft))
                 state.connectionMessage?.let { gap(10); addView(ui.label(it, 14f, colors.redText)) }
             })
             OnboardingStep.HOST -> addView(ui.brandCard().also { card ->
@@ -174,11 +174,11 @@ internal class OnboardingView(
                 }
             })
             OnboardingStep.DIRECT -> {
-                if (state.directlyPaired) addView(ui.brandCard("Paired directly"))
-                else addView(ui.brandCard("On the other device").apply {
-                    addView(ui.label("Open Relay in Munia and show the pairing QR code.", 15f, colors.soft))
+                if (state.directlyPaired) addView(ui.brandCard(ui.getString(R.string.paired_direct)))
+                else addView(ui.brandCard(ui.getString(R.string.onboarding_other)).apply {
+                    addView(ui.label(ui.getString(R.string.onboarding_qr), 15f, colors.soft))
                     val fields = ui.column().apply { visibility = View.GONE }
-                    addView(ui.button("Pair manually", Emphasis.SEGMENT) {
+                    addView(ui.button(ui.getString(R.string.onboarding_manual), Emphasis.SEGMENT) {
                         fields.visibility = if (fields.visibility == View.GONE) View.VISIBLE else View.GONE
                     }.startAligned(), LinearLayout.LayoutParams(-2, -2))
                     addView(fields)
@@ -190,10 +190,10 @@ internal class OnboardingView(
                     minimumHeight = ui.dp(48)
                     addView(View(ui).apply { background = ui.rounded(colors.success, 4); inaccessibleDecoration() },
                         LinearLayout.LayoutParams(ui.dp(8), ui.dp(8)).apply { marginEnd = ui.dp(8) })
-                    addView(ui.label("Connected with Tailscale", 14f, colors.success))
+                    addView(ui.label(ui.getString(R.string.onboarding_tailscale_on), 14f, colors.success))
                 }) else addView(ui.row().apply {
-                    addView(ui.label("Tailscale isn’t on.", 14f, colors.soft))
-                    addView(link("How to use Tailscale with Munia", OnboardingAction.TAILSCALE).startAligned(),
+                    addView(ui.label(ui.getString(R.string.onboarding_tailscale_off), 14f, colors.soft))
+                    addView(link(ui.getString(R.string.onboarding_tailscale_help), OnboardingAction.TAILSCALE).startAligned(),
                         LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = ui.dp(8) })
                 })
             }
@@ -218,19 +218,19 @@ internal class OnboardingView(
             })
             OnboardingStep.BUBBLE_SETTINGS -> addView(ui.brandCard().apply { bubbleSettings(this) })
             OnboardingStep.DONE -> addView(ui.brandCard().apply {
-                summaryRow(this, "Microphone", state.microphoneGranted)
+                summaryRow(this, ui.getString(R.string.onboarding_mic), state.microphoneGranted)
                 deviceRowDivider()
                 val connection = when {
-                    state.cloudHosted -> "Koelony Cloud"
-                    state.cloudHost != null -> "Koelony Cloud: ${state.cloudHost}"
-                    state.directlyPaired -> "Paired directly"
-                    else -> "Not connected yet"
+                    state.cloudHosted -> ui.getString(R.string.cloud_name)
+                    state.cloudHost != null -> ui.getString(R.string.onboarding_cloud_host, state.cloudHost)
+                    state.directlyPaired -> ui.getString(R.string.paired_direct)
+                    else -> ui.getString(R.string.onboarding_disconnected)
                 }
                 summaryRow(this, connection, state.cloudHost != null || state.directlyPaired,
                     connect = state.cloudHost == null && !state.directlyPaired)
                 if (state.bubbleAvailable) {
                     deviceRowDivider()
-                    summaryRow(this, "Floating bubble", state.bubbleGranted)
+                    summaryRow(this, ui.getString(R.string.floating_settings_title), state.bubbleGranted)
                 }
             })
             else -> guide(this)
@@ -243,8 +243,8 @@ internal class OnboardingView(
             addView(ui.label(if (configured) "✓" else "–", 16f, if (configured) colors.success else colors.soft).apply {
                 inaccessibleDecoration()
             }, LinearLayout.LayoutParams(ui.dp(28), -2))
-            weighted(ui.label(title, 15f).apply { stateDescription = if (configured) "Set up" else "Not set up" })
-            if (connect) addView(link("Connect", OnboardingAction.CONNECT), LinearLayout.LayoutParams(-2, -2))
+            weighted(ui.label(title, 15f).apply { stateDescription = if (configured) ui.getString(R.string.onboarding_configured) else ui.getString(R.string.onboarding_unconfigured) })
+            if (connect) addView(link(ui.getString(R.string.home_setup_connect), OnboardingAction.CONNECT), LinearLayout.LayoutParams(-2, -2))
         })
     }
 
@@ -277,27 +277,27 @@ internal class OnboardingView(
     private fun guide(parent: LinearLayout) {
         val rows = when (step) {
             OnboardingStep.TALK -> listOf(
-                GuideRow("●", "Tap to dictate", "Speak when the bubble turns red. Tap again to finish."),
-                GuideRow("●", "Set tap to Translate", "Choose what a tap does in Bubble settings."),
+                GuideRow("●", ui.getString(R.string.onboarding_tap), ui.getString(R.string.onboarding_red)),
+                GuideRow("●", ui.getString(R.string.onboarding_tap_translate), ui.getString(R.string.onboarding_tap_help)),
             )
             OnboardingStep.HOLD -> listOf(
                 GuideRow("●", ui.getString(R.string.hold_to_talk_guide_live), ui.getString(R.string.hold_to_talk_guide_live_detail)),
                 GuideRow("●", ui.getString(R.string.hold_to_talk_guide_finish), ui.getString(R.string.hold_to_talk_hint)),
             )
             OnboardingStep.GESTURES -> listOf(
-                GuideRow("↓", "Swipe down to dictate", "Start dictating from the idle bubble."),
-                GuideRow("↑", "Swipe up to translate", "Use your selected translation language."),
-                GuideRow("←", "Swipe inward for settings", "Swipe away from the edge where the bubble sits."),
+                GuideRow("↓", ui.getString(R.string.onboarding_down), ui.getString(R.string.onboarding_down_help)),
+                GuideRow("↑", ui.getString(R.string.onboarding_up), ui.getString(R.string.onboarding_up_help)),
+                GuideRow("←", ui.getString(R.string.onboarding_inward), ui.getString(R.string.onboarding_inward_help)),
             )
             OnboardingStep.MOVE -> listOf(
                 GuideRow("↕", ui.getString(R.string.hold_to_talk_guide_move), ui.getString(R.string.hold_to_talk_guide_move_detail)),
-                GuideRow("↔", "Drag to the other edge", "Or choose a side in Bubble settings."),
-                GuideRow("↕", "Move with accessibility actions", "With a screen reader, move left, right, up or down."),
+                GuideRow("↔", ui.getString(R.string.onboarding_drag), ui.getString(R.string.onboarding_drag_help)),
+                GuideRow("↕", ui.getString(R.string.onboarding_accessible_move), ui.getString(R.string.onboarding_accessible_move_help)),
             )
             else -> listOf(
-                GuideRow("↕", "Swipe up or down to cancel", "Works while recording or processing."),
-                GuideRow("●", "Use raw text", "Tap it while Munia is polishing."),
-                GuideRow("!", "Copy, Retry or Dismiss", "Copy text that didn’t insert. Retry checks the connection. Dismiss leaves a red dot. Tap it to reopen."),
+                GuideRow("↕", ui.getString(R.string.onboarding_cancel), ui.getString(R.string.onboarding_cancel_help)),
+                GuideRow("●", ui.getString(R.string.relay_use_raw_text), ui.getString(R.string.onboarding_raw_help)),
+                GuideRow("!", ui.getString(R.string.onboarding_actions), ui.getString(R.string.onboarding_actions_help)),
             )
         }
         parent.addView(ui.brandCard().apply {
@@ -363,27 +363,27 @@ internal class OnboardingView(
             }
         }, LinearLayout.LayoutParams(-1, ui.dp(90)))
         parent.gap(18)
-        options(parent, "Tap the bubble to", "Dictate", "Translate", mode == VoiceMode.DICTATE) {
+        options(parent, ui.getString(R.string.floating_settings_tap_action), ui.getString(R.string.floating_bubble_dictate), ui.getString(R.string.floating_bubble_translate), mode == VoiceMode.DICTATE) {
             mode = if (it) VoiceMode.DICTATE else VoiceMode.TRANSLATE
             update()
         }
         parent.gap(16)
-        options(parent, "Side", "Left", "Right", side == BubbleEdge.LEFT) {
+        options(parent, ui.getString(R.string.floating_settings_side), ui.getString(R.string.floating_settings_left), ui.getString(R.string.floating_settings_right), side == BubbleEdge.LEFT) {
             side = if (it) BubbleEdge.LEFT else BubbleEdge.RIGHT
             edge.layoutParams = edgeLayout()
             update()
         }
         parent.gap(16)
-        parent.addView(ui.label("Size", 14f, strong = true))
+        parent.addView(ui.label(ui.getString(R.string.floating_settings_size), 14f, strong = true))
         parent.addView(ui.row().apply {
-            addView(ui.label("Small", 12f, colors.soft))
+            addView(ui.label(ui.getString(R.string.floating_settings_small), 12f, colors.soft))
             addView(SeekBar(ui).apply {
                 min = BUBBLE_SIZE_MIN_DP
                 max = BUBBLE_SIZE_MAX_DP
                 progress = size
                 progressTintList = ColorStateList.valueOf(colors.slate)
                 thumbTintList = ColorStateList.valueOf(colors.slate)
-                contentDescription = "Bubble size"
+                contentDescription = ui.getString(R.string.onboarding_size)
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(view: SeekBar, progress: Int, fromUser: Boolean) {
                         if (fromUser) { size = progress; update() }
@@ -392,7 +392,7 @@ internal class OnboardingView(
                     override fun onStopTrackingTouch(view: SeekBar) = Unit
                 })
             }, LinearLayout.LayoutParams(0, ui.dp(48), 1f))
-            addView(ui.label("Large", 12f, colors.soft))
+            addView(ui.label(ui.getString(R.string.floating_settings_large), 12f, colors.soft))
         })
     }
 
@@ -431,7 +431,7 @@ internal fun Context.onboardingHeader() = FrameLayout(this).apply {
         setPadding(dp(22), 0, dp(106), 0)
         addView(ImageView(context).apply { setImageResource(R.mipmap.munia); inaccessibleDecoration() },
             LinearLayout.LayoutParams(dp(34), dp(34)))
-        addView(displayLabel("Munia", 23f), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(9) })
+        addView(displayLabel(getString(R.string.app_name), 23f), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(9) })
     }, FrameLayout.LayoutParams(-1, dp(60)))
 }
 
@@ -449,10 +449,10 @@ internal fun RadioButton.styleBubbleOption() {
 }
 
 internal fun Context.homeSetupReminder(microphone: Boolean, allowMicrophone: () -> Unit, connect: () -> Unit) =
-    brandCard(if (microphone) "Connect when you’re ready" else "Allow microphone access").apply {
-        addView(label(if (microphone) "Choose where Munia processes your voice." else
-            "Munia needs to hear you when you dictate or translate.", 15f, brand.soft))
+    brandCard(if (microphone) getString(R.string.onboarding_connect_ready) else getString(R.string.onboarding_mic_allow)).apply {
+        addView(label(if (microphone) getString(R.string.onboarding_voice_help) else
+            getString(R.string.onboarding_mic_help), 15f, brand.soft))
         gap(12)
-        addView(button(if (microphone) "Choose where Munia runs" else "Allow microphone", Emphasis.SECONDARY,
+        addView(button(if (microphone) getString(R.string.voice_choose_host) else getString(R.string.floating_settings_allow_mic), Emphasis.SECONDARY,
             if (microphone) connect else allowMicrophone))
     }

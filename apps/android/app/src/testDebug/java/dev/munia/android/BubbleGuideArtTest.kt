@@ -54,6 +54,27 @@ class BubbleGuideArtTest {
         }
     }
 
+    @Test
+    @Config(qualifiers = "zh-rHK")
+    fun cantoneseHoldGuideUsesTheCurrentPageCountAndBuildsUpItsExample() {
+        Robolectric.buildActivity(Activity::class.java).use { controller ->
+            val activity = controller.setup().get()
+            val page = OnboardingView(activity, OnboardingPageState(OnboardingStep.HOLD)).build()
+            val matches = arrayListOf<View>()
+            page.findViewsWithText(matches, "按住講嘢", View.FIND_VIEWS_WITH_TEXT)
+            assertTrue(matches.isNotEmpty())
+            matches.clear()
+            page.findViewsWithText(matches, "浮動掣教學，第 2 頁，共 ${bubbleGuideSteps.size} 頁",
+                View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+            assertEquals(bubbleGuideSteps.size, (matches.single() as ViewGroup).childCount)
+            val drafts = listOf(R.string.guide_hold_start, R.string.guide_hold_more,
+                R.string.guide_hold_draft, R.string.guide_hold_settled).map { activity.getString(it) }
+            assertTrue(drafts.zipWithNext().all { (before, after) -> after.startsWith(before) && after != before })
+            assertEquals("今晚六點見。", drafts.last())
+            assertEquals("或者", activity.getString(R.string.guide_hold_extra))
+        }
+    }
+
     @Test fun disabledAnimationsKeepEachVisiblePageOnItsStaticFrame() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup()
         fun setScale(scale: Float) = ReflectionHelpers.callStaticMethod<Void>(ValueAnimator::class.java,

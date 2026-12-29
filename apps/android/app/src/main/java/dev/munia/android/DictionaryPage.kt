@@ -49,10 +49,10 @@ internal class DictionaryPage(
     private class EntryList(val type: EntryType, val presetId: String)
     private var subpage: EntryList? = null
     private val notice = column().apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
-    private val compatibility = label("Update Munia on your computer to use this dictionary.", 14f, brand.warning)
+    private val compatibility = label(getString(R.string.dictionary_update), 14f, brand.warning)
         .apply { visibility = View.GONE }
-    private val search = field("Search dictionary").apply {
-        contentDescription = "Search words, corrections and presets"
+    private val search = field(getString(R.string.dictionary_search)).apply {
+        contentDescription = getString(R.string.dictionary_search_hint)
     }
     private var expanded: String? = null
     private var undo = emptyList<DictionaryEntry>()
@@ -160,34 +160,33 @@ internal class DictionaryPage(
         when (activeSubpage?.type) {
             EntryType.WORD -> {
                 header.brandPageHeading(
-                    "Words",
-                    preset?.let { "Preset · ${it.text}" } ?: "Spellings and pronunciations in Personal.",
-                    if (editingOwner != null) "Cloud" else null,
+                    getString(R.string.dictionary_words),
+                    preset?.let { getString(R.string.dictionary_preset, it.text) } ?: getString(R.string.dictionary_personal_help),
+                    if (editingOwner != null) getString(R.string.dictionary_cloud) else null,
                 )
-                search.hint = "Search words"
-                search.contentDescription = "Search words"
+                search.hint = getString(R.string.dictionary_search_words)
+                search.contentDescription = getString(R.string.dictionary_search_words)
             }
             EntryType.CORRECTION -> {
                 header.brandPageHeading(
-                    "Corrections",
-                    preset?.let { "Preset · ${it.text}" } ?: "Phrases Munia replaces automatically.",
-                    if (editingOwner != null) "Cloud" else null,
+                    getString(R.string.dictionary_corrections),
+                    preset?.let { getString(R.string.dictionary_preset, it.text) } ?: getString(R.string.dictionary_corrections_help),
+                    if (editingOwner != null) getString(R.string.dictionary_cloud) else null,
                 )
-                search.hint = "Search corrections"
-                search.contentDescription = "Search corrections"
+                search.hint = getString(R.string.dictionary_search_corrections)
+                search.contentDescription = getString(R.string.dictionary_search_corrections)
             }
             else -> {
-                header.brandPageHeading("Dictionary", "Names, terms and fixes Munia should get right.")
-                val speech = if (BuildConfig.CLOUD_INTEGRATION) "Koelony Cloud, or a computer that runs Qwen3-ASR"
-                    else "a computer that runs Qwen3-ASR"
-                header.addView(label("Speech recognition: words and pronunciations with $speech. " +
-                    "Other speech models aren’t supported.", 13f, brand.soft))
+                header.brandPageHeading(getString(R.string.tab_dictionary), getString(R.string.dictionary_summary))
+                val speech = if (BuildConfig.CLOUD_INTEGRATION) getString(R.string.dictionary_cloud_speech)
+                    else getString(R.string.dictionary_local_speech)
+                header.addView(label(getString(R.string.dictionary_speech, speech), 13f, brand.soft))
                 header.gap(4)
-                header.addView(label("Polish and Translate: words, pronunciations and corrections with every AI model.",
+                header.addView(label(getString(R.string.dictionary_ai),
                     13f, brand.soft))
                 header.gap(12)
-                search.hint = "Search dictionary"
-                search.contentDescription = "Search words, corrections and presets"
+                search.hint = getString(R.string.dictionary_search)
+                search.contentDescription = getString(R.string.dictionary_search_hint)
             }
         }
         lists.removeAllViews()
@@ -195,11 +194,11 @@ internal class DictionaryPage(
             fun option(title: String, owner: String?) {
                 val emphasis = if (editingOwner == owner) Emphasis.SELECTED else Emphasis.SEGMENT
                 lists.weighted(button(title, emphasis) { if (editingOwner != owner) select(owner) }.apply {
-                    contentDescription = "Edit $title dictionary"
+                    contentDescription = getString(R.string.dictionary_edit_list, title)
                 })
             }
-            option("Local", null)
-            option("Cloud", active)
+            option(getString(R.string.dictionary_local), null)
+            option(getString(R.string.dictionary_cloud), active)
             lists.setPadding(0, 0, 0, dp(12))
             lists.visibility = View.VISIBLE
         } else {
@@ -211,9 +210,9 @@ internal class DictionaryPage(
         if (book == null) {
             body.gap(14)
             if (store.loadFailed) {
-                body.addView(label("Couldn’t open the dictionary. Your saved file is unchanged.", 15f, brand.warning))
-                body.addView(button("Try again", Emphasis.SECONDARY) { store.load() })
-            } else body.addView(label("Opening dictionary…", 15f, brand.soft))
+                body.addView(label(getString(R.string.dictionary_read_failed), 15f, brand.warning))
+                body.addView(button(getString(R.string.try_again), Emphasis.SECONDARY) { store.load() })
+            } else body.addView(label(getString(R.string.dictionary_opening), 15f, brand.soft))
             return
         }
         val query = search.text.toString().trim()
@@ -231,17 +230,17 @@ internal class DictionaryPage(
             val wordCount = personalAll.count { it.type == EntryType.WORD }
             val correctionCount = personalAll.count { it.type == EntryType.CORRECTION }
             body.gap(14)
-            body.addView(brandCard("Personal").apply {
-                addView(label("Always on", 14f, brand.soft))
+            body.addView(brandCard(getString(R.string.dictionary_personal)).apply {
+                addView(label(getString(R.string.dictionary_always_on), 14f, brand.soft))
                 gap(8)
-                addSubpageLink("Words", wordCount, EntryType.WORD)
+                addSubpageLink(getString(R.string.dictionary_words), wordCount, EntryType.WORD)
                 deviceRowDivider()
-                addSubpageLink("Corrections", correctionCount, EntryType.CORRECTION)
+                addSubpageLink(getString(R.string.dictionary_corrections), correctionCount, EntryType.CORRECTION)
             })
         } else if (personal.isNotEmpty()) {
             body.gap(14)
-            body.addView(brandCard("Personal").apply {
-                addView(label("Always on", 14f, brand.soft))
+            body.addView(brandCard(getString(R.string.dictionary_personal)).apply {
+                addView(label(getString(R.string.dictionary_always_on), 14f, brand.soft))
                 addEntryRows("", personal)
             })
         }
@@ -252,21 +251,20 @@ internal class DictionaryPage(
         val own = book.presets.map { it to matches(groups[it.id].orEmpty()) }
             .filter { (set, rows) -> set.text.contains(query, true) || rows.isNotEmpty() }
         if (query.isEmpty() || own.isNotEmpty()) {
-            section("Your presets")
+            section(getString(R.string.dictionary_presets))
             for ((preset, rows) in own) addPreset(preset, rows, query)
             body.gap(10)
-            body.addView(button("New preset", Emphasis.SECONDARY) { editor(EntryType.PRESET) })
+            body.addView(button(getString(R.string.dictionary_new_preset), Emphasis.SECONDARY) { editor(EntryType.PRESET) })
         }
         if (query.isNotEmpty() && personal.isEmpty() && own.isEmpty()) {
             body.gap(18)
-            body.addView(label("No matching words, corrections or presets.", 15f, brand.soft))
-            body.addView(button("Clear search", Emphasis.SEGMENT) { search.text.clear() })
+            body.addView(label(getString(R.string.dictionary_no_results), 15f, brand.soft))
+            body.addView(button(getString(R.string.dictionary_clear), Emphasis.SEGMENT) { search.text.clear() })
         }
     }
 
     private fun LinearLayout.addSubpageLink(title: String, count: Int, target: EntryType) {
         val open = { setSubpage(target) }
-        val noun = if (count == 1) "entry" else "entries"
         addView(row().apply {
             minimumHeight = dp(MIN_TOUCH_DP)
             setOnClickListener { open() }
@@ -274,7 +272,7 @@ internal class DictionaryPage(
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 textSize = 16f
                 setPadding(0, dp(8), 0, dp(8))
-                contentDescription = "$title, $count $noun"
+                contentDescription = resources.getQuantityString(R.plurals.dictionary_entries, count, title, count)
             })
             addView(control(count.toString(), Color.TRANSPARENT, brand.soft, onClick = open).apply {
                 gravity = Gravity.END or Gravity.CENTER_VERTICAL
@@ -291,8 +289,8 @@ internal class DictionaryPage(
     private fun addForm(target: EntryList): LinearLayout {
         val destination = editingOwner
         val word = target.type == EntryType.WORD
-        val first = field(if (word) "Word" else "Replace")
-        val second = field(if (word) "Pronunciation (optional)" else "With")
+        val first = field(if (word) getString(R.string.dictionary_word) else getString(R.string.dictionary_replace))
+        val second = field(if (word) getString(R.string.dictionary_pronunciation) else getString(R.string.dictionary_with))
         val warning = label("", 14f, brand.warning).apply {
             setPadding(0, dp(6), 0, 0)
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -300,7 +298,7 @@ internal class DictionaryPage(
         }
         var saving = false
         fun ready() = !saving && first.text.isNotBlank() && (word || second.text.isNotBlank())
-        val add = button(if (word) "Add word" else "Add correction", Emphasis.PRIMARY) {}
+        val add = button(if (word) getString(R.string.dictionary_add_word) else getString(R.string.dictionary_add_correction), Emphasis.PRIMARY) {}
         val activeBackground = add.background
         fun updateButton() {
             val enabled = ready()
@@ -331,7 +329,7 @@ internal class DictionaryPage(
                     second.text.clear()
                     if (query.isNotEmpty() && search.text.toString() == query) search.text.clear()
                     if (!search.hasFocus()) first.requestFocus()
-                    Toast.makeText(host, if (word) "Word added" else "Correction added", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(host, if (word) getString(R.string.dictionary_word_added) else getString(R.string.dictionary_correction_added), Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -365,13 +363,13 @@ internal class DictionaryPage(
         if (entries.isEmpty()) {
             body.gap(16)
             if (query.isNotEmpty()) {
-                body.addView(label(if (type == EntryType.WORD) "No matching words." else "No matching corrections.", 15f, brand.soft))
-                body.addView(button("Clear search", Emphasis.SEGMENT) { search.text.clear() })
+                body.addView(label(if (type == EntryType.WORD) getString(R.string.dictionary_no_words) else getString(R.string.dictionary_no_corrections), 15f, brand.soft))
+                body.addView(button(getString(R.string.dictionary_clear), Emphasis.SEGMENT) { search.text.clear() })
             } else {
                 body.addView(brandCard().apply {
                     addView(label(
-                        if (type == EntryType.WORD) "Add names, places or technical terms you want spelled accurately."
-                        else "Add a phrase you often need Munia to replace.",
+                        if (type == EntryType.WORD) getString(R.string.dictionary_words_hint)
+                        else getString(R.string.dictionary_correction_hint),
                         15f,
                         brand.soft,
                     ))
@@ -401,26 +399,26 @@ internal class DictionaryPage(
                     gravity = Gravity.START or Gravity.CENTER_VERTICAL
                     textSize = 16f
                     setPadding(0, dp(4), 0, dp(4))
-                    stateDescription = if (open) "Expanded" else "Collapsed"
-                    contentDescription = "$title, your preset"
+                    stateDescription = if (open) getString(R.string.expanded) else getString(R.string.collapsed)
+                    contentDescription = getString(R.string.dictionary_preset_description, title)
                     setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0,
                         if (open) 0 else R.drawable.ic_settings_chevron, 0)
                     TextViewCompat.setCompoundDrawableTintList(this, ColorStateList.valueOf(brand.slate))
                 })
-                addView(brandSwitch("Use $title").apply {
+                addView(brandSwitch(getString(R.string.dictionary_use, title)).apply {
                     isChecked = preset.enabled
                     setOnCheckedChangeListener { _, on ->
                         change { book ->
                             val current = book.presets.firstOrNull { it.id == key }
-                            requireNotNull(current) { "This preset changed. Try again." }
+                            if (current == null) throw InputProblem(R.string.dictionary_preset_changed)
                             book.put(current.copy(enabled = on))
                         }
                     }
                 }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
             })
             if (open) {
-                addView(button("Edit preset", Emphasis.SEGMENT) { editor(EntryType.PRESET, preset) }.apply {
-                    contentDescription = "Edit preset $title"
+                addView(button(getString(R.string.dictionary_edit_preset), Emphasis.SEGMENT) { editor(EntryType.PRESET, preset) }.apply {
+                    contentDescription = getString(R.string.dictionary_edit_named_preset, title)
                 })
                 addContents(key, entries)
             }
@@ -430,13 +428,13 @@ internal class DictionaryPage(
     private fun LinearLayout.addContents(key: String, entries: List<DictionaryEntry>) {
         if (entries.isEmpty()) {
             gap(8)
-            addView(label("Add a name or a phrase you often need to correct.", 14f, brand.soft))
+            addView(label(getString(R.string.dictionary_add_hint), 14f, brand.soft))
         }
         gap(12)
         addView(row().apply {
-            weighted(button("Add word", Emphasis.PRIMARY) { setSubpage(EntryType.WORD, key) })
+            weighted(button(getString(R.string.dictionary_add_word), Emphasis.PRIMARY) { setSubpage(EntryType.WORD, key) })
             addView(View(host), LinearLayout.LayoutParams(dp(8), 1))
-            weighted(button("Add correction", Emphasis.SECONDARY) { setSubpage(EntryType.CORRECTION, key) })
+            weighted(button(getString(R.string.dictionary_add_correction), Emphasis.SECONDARY) { setSubpage(EntryType.CORRECTION, key) })
         })
         if (entries.isNotEmpty()) gap(12)
         addEntryRows(key, entries)
@@ -445,7 +443,7 @@ internal class DictionaryPage(
     private fun TextView.showEntry(entry: DictionaryEntry) {
         if (entry.type != EntryType.CORRECTION) {
             text = if (entry.extra.isEmpty()) entry.text else "${entry.text}\n${entry.extra}"
-            contentDescription = "Edit $text"
+            contentDescription = getString(R.string.dictionary_edit, text)
             return
         }
 
@@ -464,8 +462,8 @@ internal class DictionaryPage(
             setSpan(StyleSpan(Typeface.BOLD), start + prefix.length, length, SPAN_EXCLUSIVE_EXCLUSIVE)
             setSpan(LeadingMarginSpan.Standard(0, indent), start, length, SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        val rule = "Replace “${entry.text}” with “${entry.extra}”"
-        contentDescription = "Edit correction. $rule"
+        val rule = getString(R.string.dictionary_rule, entry.text, entry.extra)
+        contentDescription = getString(R.string.dictionary_edit_rule, rule)
     }
 
     private fun LinearLayout.addEntryRows(
@@ -483,10 +481,10 @@ internal class DictionaryPage(
                     gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 })
                 if (entry.type == EntryType.CORRECTION) {
-                    addView(brandSwitch("Use correction for ${entry.text}").apply {
+                    addView(brandSwitch(getString(R.string.dictionary_use_rule, entry.text)).apply {
                         isChecked = entry.enabled
                         setOnCheckedChangeListener { _, on -> change { book ->
-                            require(entry in book.items) { "This correction changed. Try again." }
+                            requireInput(entry in book.items, R.string.dictionary_correction_changed)
                             book.put(entry.copy(enabled = on))
                         } }
                     })
@@ -494,16 +492,16 @@ internal class DictionaryPage(
             })
         }
         if (entries.size > limit) {
-            addView(button("Show more", Emphasis.SEGMENT) { limits[key] = limit + 20; render() })
+            addView(button(getString(R.string.dictionary_more), Emphasis.SEGMENT) { limits[key] = limit + 20; render() })
         }
     }
 
     private fun editor(type: EntryType, original: DictionaryEntry? = null) {
         val destination = editingOwner
         val title = when (type) {
-            EntryType.WORD -> "Edit word"
-            EntryType.CORRECTION -> "Edit correction"
-            else -> if (original == null) "New preset" else "Edit preset"
+            EntryType.WORD -> getString(R.string.dictionary_edit_word)
+            EntryType.CORRECTION -> getString(R.string.dictionary_edit_correction)
+            else -> if (original == null) getString(R.string.dictionary_new_preset) else getString(R.string.dictionary_edit_preset)
         }
         val form = column().apply { setPadding(dp(22), dp(8), dp(22), dp(8)) }
         fun input(hint: String, value: String): EditText {
@@ -518,16 +516,16 @@ internal class DictionaryPage(
             return field
         }
         val first = input(when (type) {
-            EntryType.WORD -> "Word (up to 100 characters)"
-            EntryType.CORRECTION -> "Replace"
-            else -> "Preset name (up to 40 characters)"
+            EntryType.WORD -> getString(R.string.dictionary_word_limit)
+            EntryType.CORRECTION -> getString(R.string.dictionary_replace)
+            else -> getString(R.string.dictionary_preset_limit)
         }, original?.text.orEmpty())
         val second = when (type) {
-            EntryType.WORD -> input("Pronunciation (optional, up to 100 characters)", original?.extra.orEmpty())
-            EntryType.CORRECTION -> input("With", original?.extra.orEmpty())
+            EntryType.WORD -> input(getString(R.string.dictionary_pronunciation_limit), original?.extra.orEmpty())
+            EntryType.CORRECTION -> input(getString(R.string.dictionary_with), original?.extra.orEmpty())
             else -> null
         }
-        val help = if (type == EntryType.CORRECTION) "Up to 120 characters per field." else ""
+        val help = if (type == EntryType.CORRECTION) getString(R.string.dictionary_field_limit) else ""
         val message = label(help, 14f, brand.soft).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
@@ -535,12 +533,12 @@ internal class DictionaryPage(
         form.addView(message)
         val cloud = availableOwner
         val copy = if (destination == null && cloud != null && original?.isContent == true) {
-            button("Copy to Cloud Personal", Emphasis.SECONDARY) {}.also { form.addView(it) }
+            button(getString(R.string.dictionary_copy), Emphasis.SECONDARY) {}.also { form.addView(it) }
         } else null
-        val builder = AlertDialog.Builder(host).setTitle(if (destination == null) title else "$title in Cloud")
+        val builder = AlertDialog.Builder(host).setTitle(if (destination == null) title else getString(R.string.dictionary_cloud_title, title))
             .setView(ScrollView(host).apply { addView(form) })
-            .setPositiveButton("Save", null).setNegativeButton("Cancel", null)
-        if (original != null) builder.setNeutralButton("Delete") { _, _ -> delete(original, destination) }
+            .setPositiveButton(getString(R.string.dictionary_save), null).setNegativeButton(getString(R.string.floating_bubble_cancel), null)
+        if (original != null) builder.setNeutralButton(getString(R.string.dictionary_delete)) { _, _ -> delete(original, destination) }
         val window = builder.show()
         window.ensureDictionaryTouchTargets()
         dialog = window
@@ -553,10 +551,10 @@ internal class DictionaryPage(
             copy?.isEnabled = false
             store.edit({ book ->
                 if (copyToCloud) {
-                    require(original in checkNotNull(store.state).book.items) { "This entry changed. Reopen it to copy." }
+                    requireInput(original in checkNotNull(store.state).book.items, R.string.dictionary_reopen_copy)
                     book.copyToPersonal(entry)
                 } else {
-                    if (original != null) require(original in book.items) { "This entry changed. Reopen it to edit." }
+                    if (original != null) requireInput(original in book.items, R.string.dictionary_reopen_edit)
                     book.put(entry)
                 }
             }, if (copyToCloud) checkNotNull(cloud) else destination) { failure ->
@@ -569,7 +567,7 @@ internal class DictionaryPage(
                 } else {
                     window.dismiss()
                     if (copyToCloud) {
-                        Toast.makeText(host, "Copied to Cloud Personal", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(host, getString(R.string.dictionary_copied), Toast.LENGTH_SHORT).show()
                         return@edit
                     }
                     if (type == EntryType.PRESET) expanded = entry.id
@@ -586,7 +584,7 @@ internal class DictionaryPage(
     private fun delete(entry: DictionaryEntry, destination: String?) {
         var removed = emptyList<DictionaryEntry>()
         store.edit({ book ->
-            require(entry in book.items) { "This entry changed. Reopen it to delete." }
+            requireInput(entry in book.items, R.string.dictionary_reopen_delete)
             removed = book.items.filter { it.id == entry.id || it.parent == entry.id }
             book.remove(entry.id)
         }, destination) { failure ->
@@ -616,8 +614,8 @@ internal class DictionaryPage(
             val restore = undo
             val destination = editingOwner
             notice.addView(row().apply {
-                weighted(label(if (restore.any { it.type == EntryType.PRESET }) "Preset deleted" else "Entry deleted", 15f))
-                addView(button("Undo", Emphasis.SEGMENT) {
+                weighted(label(if (restore.any { it.type == EntryType.PRESET }) getString(R.string.dictionary_preset_deleted) else getString(R.string.dictionary_entry_deleted), 15f))
+                addView(button(getString(R.string.dictionary_undo), Emphasis.SEGMENT) {
                     store.edit({ it.copy(items = it.items + restore) }, destination) { failure ->
                         if (detached || editingOwner != destination) return@edit
                         if (failure == null && undo === restore) undo = emptyList()

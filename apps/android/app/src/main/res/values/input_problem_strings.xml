@@ -1,0 +1,19 @@
+<resources>
+    <string name="pairing_input_too_long">Desktop pairing data is too long.</string>
+    <string name="pairing_input_paste">Paste the pairing code copied from Relay on the other device.</string>
+    <string name="pairing_input_version">This build accepts version 1 or 2 LAN pairing data.</string>
+    <string name="pairing_input_address">Enter an address from the pairing code, or leave the address blank.</string>
+    <string name="pairing_input_endpoint">The other device’s Endpoint ID must contain 64 hexadecimal characters.</string>
+    <string name="pairing_input_name">The device name is invalid.</string>
+    <string name="pairing_input_missing_name">This pairing code is missing the device name.</string>
+    <string name="pairing_input_bad_code">This pairing code is invalid. Show a new code on the other device.</string>
+    <string name="pairing_input_private_ip">Enter a private IPv4 address and UDP port.</string>
+    <string name="identity_incomplete">This device’s saved identity is incomplete.</string>
+    <string name="identity_mismatch">This device’s identity does not match the Relay bridge.</string>
+    <string name="capture_storage">Free up storage space to record.</string>
+    <string name="capture_frequency">16 kHz microphone input is unavailable.</string>
+    <string name="capture_mic">Could not open the microphone.</string>
+    <string name="capture_start">Could not start recording.</string>
+    <string name="capture_interrupted">The microphone was interrupted.</string>
+    <string name="capture_empty">No audio samples were captured.</string>
+</resources>

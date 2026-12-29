@@ -66,8 +66,8 @@ class HostedInferenceTest {
     private fun assertFailure(failure: RelayFailure) {
         val error = assertThrows(RelayException::class.java) { send() }
         assertEquals(failure, RelayFailure.of(error))
-        assertTrue(failure.title().isNotEmpty())
-        assertTrue(failure.advice("hosted:").isNotEmpty())
+        assertTrue(failure.title(RuntimeEnvironment.getApplication()).isNotEmpty())
+        assertTrue(failure.advice(RuntimeEnvironment.getApplication(), "hosted:").isNotEmpty())
     }
 
     @Test fun forwardsSpeechPolishTranslateAndCapabilitiesWithoutRewritingPayloads() {

@@ -22,8 +22,8 @@ private val unsafe = Regex("[\\p{Cc}\\p{Cs}\\u061c\\u200e\\u200f\\u202a-\\u202e\
 
 internal fun dictionaryText(raw: String, max: Int, optional: Boolean = false): String {
     val text = Normalizer.normalize(raw.trim(), Normalizer.Form.NFC)
-    require((optional || text.isNotEmpty()) && text.codePointCount(0, text.length) <= max &&
-        !unsafe.containsMatchIn(raw)) { "Check the text and length. Use a single line." }
+    requireInput((optional || text.isNotEmpty()) && text.codePointCount(0, text.length) <= max &&
+        !unsafe.containsMatchIn(raw), R.string.dictionary_single_line)
     return text
 }
 
@@ -86,22 +86,22 @@ internal data class DictionaryBook(val items: List<DictionaryEntry> = emptyList(
     fun contents(parent: String) = items.filter { it.isContent && it.parent == parent }
 
     fun checked(): DictionaryBook {
-        require(presets.size <= 50) { "Keep up to 50 presets." }
-        require(items.count { it.isContent } <= 5000) { "Keep up to 5,000 words and corrections." }
+        requireInput(presets.size <= 50, R.string.dictionary_preset_count)
+        requireInput(items.count { it.isContent } <= 5000, R.string.dictionary_entry_count)
         val parents = presets.mapTo(mutableSetOf("")) { it.id }
         val ids = mutableSetOf<String>()
         val words = mutableSetOf<Pair<String, String>>()
         val slugs = mutableSetOf<String>()
         var bytes = 0
         for (entry in items) {
-            require(ids.add(entry.id) && entry.parent in parents) { "This entry has changed. Try again." }
+            requireInput(ids.add(entry.id) && entry.parent in parents, R.string.dictionary_changed)
             if (entry.type == EntryType.WORD) {
-                require(words.add(entry.parent to entry.text.lowercase())) { "This word is already in the preset." }
+                requireInput(words.add(entry.parent to entry.text.lowercase()), R.string.dictionary_duplicate)
             }
             if (entry.type == EntryType.READY) require(slugs.add(entry.text))
             bytes += entry.text.toByteArray().size + entry.extra.toByteArray().size
         }
-        require(bytes <= 1024 * 1024) { "The dictionary is full. Shorten or remove some entries." }
+        requireInput(bytes <= 1024 * 1024, R.string.dictionary_full)
         return this
     }
 
@@ -117,9 +117,7 @@ internal data class DictionaryBook(val items: List<DictionaryEntry> = emptyList(
         require(entry.isContent)
         val copy = entry.copy(id = newEntryId(), parent = "").normalized()
         if (copy.type == EntryType.CORRECTION) {
-            require(contents("").none { it.type == copy.type && it.text.lowercase() == copy.text.lowercase() }) {
-                "Cloud Personal already has a correction for this phrase."
-            }
+            requireInput(contents("").none { it.type == copy.type && it.text.lowercase() == copy.text.lowercase() }, R.string.dictionary_duplicate_rule)
         }
         return put(copy)
     }

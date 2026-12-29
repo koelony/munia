@@ -19,10 +19,10 @@ internal class DictionaryAccount(app: MuniaApp) {
         var confirmation: AlertDialog? = null
         fun confirmDelete() {
             confirmation = AlertDialog.Builder(host)
-                .setTitle("Delete cloud dictionary?")
-                .setMessage("This deletes all cloud entries and pending cloud changes for this account. Your local dictionary stays on this device.")
-                .setPositiveButton("Delete") { _, _ -> sync.delete() }
-                .setNegativeButton("Cancel", null).show().also { it.ensureDictionaryTouchTargets() }
+                .setTitle(host.getString(R.string.cloud_dictionary_delete_title))
+                .setMessage(host.getString(R.string.cloud_dictionary_delete_help))
+                .setPositiveButton(host.getString(R.string.dictionary_delete)) { _, _ -> sync.delete() }
+                .setNegativeButton(host.getString(R.string.floating_bubble_cancel), null).show().also { it.ensureDictionaryTouchTargets() }
         }
 
         fun render() = with(host) {
@@ -32,14 +32,14 @@ internal class DictionaryAccount(app: MuniaApp) {
             target.gap(12)
             if (!sync.signedIn) {
                 target.addView(row().apply {
-                    weighted(label("Sign in to use a cloud dictionary alongside your local one.", 14f, brand.soft))
-                    addView(button("Sign in", Emphasis.SEGMENT, signIn))
+                    weighted(label(host.getString(R.string.cloud_dictionary_login), 14f, brand.soft))
+                    addView(button(host.getString(R.string.sign_in), Emphasis.SEGMENT, signIn))
                 })
                 return@with
             }
             val enabled = sync.enabled
             val busy = sync.phase == SyncPhase.WORKING
-            val title = "Use cloud dictionary"
+            val title = host.getString(R.string.cloud_dictionary_use)
             target.addView(row().apply {
                 weighted(label(title, 16f, strong = true))
                 addView(brandSwitch(title).apply {
@@ -48,30 +48,30 @@ internal class DictionaryAccount(app: MuniaApp) {
                     setOnCheckedChangeListener { _, on -> if (on) sync.enable() else sync.stop() }
                 })
             })
-            target.addView(label(if (enabled) "Both lists are in use. Local entries take priority."
-                else "Only the cloud dictionary syncs across devices. Local entries aren’t copied automatically.", 14f, brand.soft))
+            target.addView(label(if (enabled) host.getString(R.string.cloud_dictionary_priority)
+                else host.getString(R.string.cloud_dictionary_sync_help), 14f, brand.soft))
             val now = System.currentTimeMillis()
             val retry = sync.phase in listOf(SyncPhase.OFFLINE, SyncPhase.ERROR, SyncPhase.LIMIT, SyncPhase.INVALID)
             val message = when (sync.phase) {
-                SyncPhase.WORKING -> if (sync.retryDeletes) "Deleting…" else "Syncing…"
-                SyncPhase.OFFLINE -> "Waiting for a connection"
-                SyncPhase.ERROR -> "Couldn’t reach your account."
-                SyncPhase.INVALID -> "Some changes couldn’t sync. Check your entries."
-                SyncPhase.LIMIT -> "The cloud dictionary is full. Remove some entries."
-                SyncPhase.RESET -> "The cloud dictionary was deleted. Cloud is off."
-                SyncPhase.DELETED -> "Deleted from your account. Your local dictionary is unchanged."
+                SyncPhase.WORKING -> if (sync.retryDeletes) host.getString(R.string.cloud_dictionary_deleting) else host.getString(R.string.cloud_dictionary_syncing)
+                SyncPhase.OFFLINE -> host.getString(R.string.cloud_dictionary_waiting)
+                SyncPhase.ERROR -> host.getString(R.string.cloud_dictionary_error)
+                SyncPhase.INVALID -> host.getString(R.string.cloud_dictionary_invalid)
+                SyncPhase.LIMIT -> host.getString(R.string.cloud_dictionary_full)
+                SyncPhase.RESET -> host.getString(R.string.cloud_dictionary_reset)
+                SyncPhase.DELETED -> host.getString(R.string.cloud_dictionary_deleted)
                 else -> when {
-                    !enabled -> "Cloud is off"
-                    sync.lastSync == 0L -> "Waiting to sync"
-                    now - sync.lastSync < DateUtils.MINUTE_IN_MILLIS -> "Synced just now"
-                    else -> "Synced " + DateUtils.getRelativeTimeSpanString(sync.lastSync, now, DateUtils.MINUTE_IN_MILLIS)
+                    !enabled -> host.getString(R.string.cloud_dictionary_off)
+                    sync.lastSync == 0L -> host.getString(R.string.cloud_dictionary_pending)
+                    now - sync.lastSync < DateUtils.MINUTE_IN_MILLIS -> host.getString(R.string.cloud_dictionary_now)
+                    else -> host.getString(R.string.cloud_dictionary_synced, host.relativeTime(sync.lastSync, now))
                 }
             }
             target.addView(row().apply {
                 weighted(label(message, 14f, if (retry) brand.warning else brand.soft).apply {
                     accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
                 })
-                addView(button(if (retry) "Try again" else "Refresh", Emphasis.SEGMENT) {
+                addView(button(if (retry) host.getString(R.string.try_again) else host.getString(R.string.cloud_dictionary_refresh), Emphasis.SEGMENT) {
                     if (sync.retryDeletes) confirmDelete() else sync.refresh()
                 }.apply {
                     isEnabled = !busy && (enabled || retry && sync.retryDeletes)
@@ -79,14 +79,14 @@ internal class DictionaryAccount(app: MuniaApp) {
                 })
             })
             if (sync.canRestore) {
-                target.addView(label("This device had unsynced edits when the cloud dictionary was deleted.", 14f, brand.soft))
-                target.addView(button("Restore pending cloud edits", Emphasis.SECONDARY) { sync.restore() }.apply {
+                target.addView(label(host.getString(R.string.cloud_dictionary_pending_help), 14f, brand.soft))
+                target.addView(button(host.getString(R.string.cloud_dictionary_restore), Emphasis.SECONDARY) { sync.restore() }.apply {
                     isEnabled = !busy
                 })
             }
             if (!busy && sync.phase !in listOf(SyncPhase.DELETED, SyncPhase.RESET)) {
                 footer.gap(16)
-                footer.addView(button("Delete from account", Emphasis.SEGMENT) { confirmDelete() })
+                footer.addView(button(host.getString(R.string.cloud_dictionary_remove), Emphasis.SEGMENT) { confirmDelete() })
             }
         }
         val detach = sync.observe(::render)

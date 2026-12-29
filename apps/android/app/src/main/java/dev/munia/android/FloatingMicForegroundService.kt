@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.content.pm.ServiceInfo
 import android.os.Handler
 import android.os.IBinder
@@ -48,6 +49,15 @@ class FloatingMicForegroundService : Service() {
         return START_NOT_STICKY
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (activeRequest == 0) return
+        ensureNotificationChannel()
+        getSystemService(NotificationManager::class.java)?.let { manager ->
+            if (manager.areNotificationsEnabled()) manager.notify(NOTIFICATION_ID, buildNotification())
+        }
+    }
+
     override fun onDestroy() {
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         startup.destroyed(activeRequest)
@@ -57,7 +67,6 @@ class FloatingMicForegroundService : Service() {
 
     private fun ensureNotificationChannel() {
         val manager = getSystemService(NotificationManager::class.java) ?: return
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
         val channel = NotificationChannel(
             CHANNEL_ID,
             getString(R.string.floating_mic_channel_name),

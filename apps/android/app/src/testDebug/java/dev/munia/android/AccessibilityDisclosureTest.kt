@@ -79,7 +79,7 @@ class AccessibilityDisclosureTest {
     @Test fun theDisclosureIsInHongKongChinese() {
         val text = descendants(accessPage()).filterIsInstance<TextView>().map { it.text.toString() }.toList()
         listOf("允許使用無障礙功能", "呢啲文字只會留喺你部裝置。", "Munia 永遠唔會讀取密碼欄位。", "暫時唔使", "開啟無障礙功能設定",
-            "2. 撳「Munia Floating Bubble」").forEach { assertTrue(it, it in text) }
+            "2. 撳「Munia 浮動掣」").forEach { assertTrue(it, it in text) }
         assertTrue(accessibilityDisclosure(app).contains("呢啲文字只會留喺你部裝置。"))
     }
 

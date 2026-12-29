@@ -26,7 +26,7 @@ Standard debug and all release builds default to OFF. The isolated development c
 defaults to ON. Pass `-PcloudIntegration=false` to verify the OFF state with the same isolated
 package. Release builds also need a named hosted environment to include Cloud integration.
 
-OFF builds show Home, Dictionary, Appearance settings, and About. Android voice input uses Relay, so the
+OFF builds show Home, Dictionary, Appearance and Language settings, and About. Android voice input uses Relay, so the
 voice onboarding, Devices settings, Account and floating bubble are unavailable in
 this build. Gradle omits the account client, Relay JNI library, network access and related Android
 components and permissions. The normal network-state permission remains for shared code.
@@ -272,10 +272,17 @@ also shows how many times faster. Munia keeps totals only, on the device: no tex
 and no times of day. **Reset** clears them. The rules are in the plan
 [android-words-and-speed](../../docs/plans/2026-12-22-android-words-and-speed/index.md).
 
-**Settings** brings together Devices, Floating bubble and Appearance. System, Light or Dark
-applies to both the app and the bubble.
+**Settings → Appearance** applies System, Light or Dark to both the app and the bubble.
+
+**Settings → Language** offers Follow phone (the default), English and 廣東話 (Hong Kong
+Cantonese in Traditional Chinese). Android saves the choice as the app language, so you can
+also change it in Android’s app settings. It applies to the app, floating bubble, scanner and
+notifications. Follow phone uses Android’s language matching. Traditional Chinese locales
+such as Hong Kong and Taiwan match the Hong Kong translation. Simplified Chinese and other
+unsupported languages fall back to English when there is no other matching language.
+
 **Translation languages** stores the default target and language bookmarks
-by locale tag, independently of the input method and OS locale. The
+by locale tag, independently of the app language, input method and OS locale. The
 Translate practice shows the selected target. **About** links to
 the public project and its resources.
 

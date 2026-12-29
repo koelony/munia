@@ -52,11 +52,11 @@ internal class BubbleGuideArt(context: Context, private val step: OnboardingStep
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         contentDescription = when (step) {
-            OnboardingStep.TALK -> "Tap the bubble to record. Tap again to insert the dictated text."
+            OnboardingStep.TALK -> context.getString(R.string.guide_art_talk)
             OnboardingStep.HOLD -> context.getString(R.string.hold_to_talk_guide_description)
-            OnboardingStep.GESTURES -> "Swipe down for Dictate, up for Translate, or inward for Settings."
-            OnboardingStep.MOVE -> "Pull the bubble up, then across to dock on the left edge."
-            else -> "Swipe down to cancel. Dismiss the error card, then tap the bubble’s red dot to reopen it."
+            OnboardingStep.GESTURES -> context.getString(R.string.guide_art_gestures)
+            OnboardingStep.MOVE -> context.getString(R.string.guide_art_move)
+            else -> context.getString(R.string.guide_art_trouble)
         }
     }
 
@@ -184,12 +184,12 @@ internal class BubbleGuideArt(context: Context, private val step: OnboardingStep
             density = 1f, edge = BubbleEdge.RIGHT, idle = false)
         val first = when {
             ms < 1700f -> ""
-            ms < 2250f -> "See you"
-            ms < 2800f -> "See you at"
-            ms < settled -> "See you at six"
-            else -> "See you at six."
+            ms < 2250f -> context.getString(R.string.guide_hold_start)
+            ms < 2800f -> context.getString(R.string.guide_hold_more)
+            ms < settled -> context.getString(R.string.guide_hold_draft)
+            else -> context.getString(R.string.guide_hold_settled)
         }
-        val extra = if (ms >= 8450f && !cancelled) "Maybe" else ""
+        val extra = if (ms >= 8450f && !cancelled) context.getString(R.string.guide_hold_extra) else ""
         val draft = if (ms < settled) first else extra
         return Scene(
             BubbleDrawingFrame(pose = pose, phase = phase, level = level,
@@ -294,7 +294,7 @@ internal class BubbleGuideArt(context: Context, private val step: OnboardingStep
             box(36f, 121f, 164f, 174f, 8f, colors.cardEdge)
             box(37f, 122f, 163f, 174f, 7f, colors.surface)
             box(90f, 126f, 110f, 128f, 1f, colors.line)
-            write(canvas, "Bubble settings", 100f, 146f, 10f, colors.ink)
+            write(canvas, context.getString(R.string.guide_art_settings), 100f, 146f, 10f, colors.ink)
             canvas.restore()
         }
         box(85f, 167f, 115f, 169f, 1f, colors.cardEdge)
@@ -344,10 +344,10 @@ internal class BubbleGuideArt(context: Context, private val step: OnboardingStep
         row(69f, 135f, 7f, colors.cardEdge, 41f, 127f)
         row(70f, 133f, 6f, colors.surface, 42f, 126f)
         row(76f, 92f, 4f, colors.surface2)
-        write(canvas, "Copy", 84f, 87.5f, 10f, colors.ink)
+        write(canvas, context.getString(R.string.guide_art_copy), 84f, 87.5f, 10f, colors.ink)
         row(96f, 112f, 4f, colors.red)
-        write(canvas, "Retry", 84f, 107.5f, 10f, colors.white)
-        write(canvas, "Dismiss", 84f, 126f, 10f, colors.slate)
+        write(canvas, context.getString(R.string.relay_retry), 84f, 107.5f, 10f, colors.white)
+        write(canvas, context.getString(R.string.floating_bubble_dismiss), 84f, 126f, 10f, colors.slate)
         canvas.restore()
     }
 

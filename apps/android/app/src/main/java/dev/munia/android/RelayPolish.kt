@@ -85,7 +85,7 @@ internal class DictationRoute(
         internal set
 
     fun advice(failure: RelayFailure): String = if (failure == RelayFailure.HOSTED_QUOTA)
-        cloudQuotaAdvice(app, quotaResetAt) else failure.advice(device.locator)
+        cloudQuotaAdvice(app, quotaResetAt) else failure.advice(app, device.locator)
 
     fun isCurrent(): Boolean = active() && RelayHealth.isSelected(origin)
 

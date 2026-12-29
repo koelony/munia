@@ -1,0 +1,17 @@
+<resources>
+    <string name="account_words_left">今個星期仲有 %1$s 字</string>
+    <string name="account_words_used">今個星期用咗 %1$s 字</string>
+    <string name="cloud_checking_hosts">搵緊可用嘅裝置…</string>
+    <string name="cloud_no_host_available">冇可用嘅配對主機</string>
+    <string name="cloud_choose_host">揀 Munia 用邊部裝置處理</string>
+    <string name="cloud_processing_notice">Munia 會將錄音同文字傳去 Koelony Cloud，做語音辨識、潤飾同翻譯。</string>
+    <string name="cloud_connecting">連緊…</string>
+    <string name="cloud_in_use">用緊。%1$s</string>
+    <string name="membership_card">%2$s 嘅 %1$s 會員卡</string>
+    <string name="membership_since">%1$s 加入</string>
+    <string name="membership_words_left">字可用（今個星期共 %1$s 字）</string>
+    <string name="membership_recent_words">過去 7 日用咗 %1$s 字</string>
+    <string name="membership_resets">香港時間 %1$s 重設</string>
+    <string name="membership_renews">Lite 會喺 %1$s 續期</string>
+    <string name="membership_ends">Lite 會喺 %1$s 到期</string>
+</resources>

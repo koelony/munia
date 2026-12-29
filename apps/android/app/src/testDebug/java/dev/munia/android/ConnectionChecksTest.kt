@@ -3,7 +3,10 @@ package dev.munia.android
 import org.junit.Assert.*
 import org.junit.Test
 
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [35], qualifiers = "en")
 class ConnectionChecksTest {
+    private val context get() = org.robolectric.RuntimeEnvironment.getApplication()
     private val first = HealthTarget(RelayDevice("10.0.0.1:47901", "a", "Cedar"))
     private val second = HealthTarget(RelayDevice("10.0.0.2:47901", "b", "Juniper"))
     private val down = HostHealth(failure = RelayFailure.UNREACHABLE)
@@ -153,7 +156,7 @@ class ConnectionChecksTest {
     }
 
     @Test fun speechAndPolishSuccessClearOnlyTheirOwnServiceAndLocalProblemsDoNotProbe() {
-        checks.update(HealthTarget(first.device, problem = "No network"))
+        checks.update(HealthTarget(first.device, problem = R.string.health_offline))
         checks.setVisible(true)
         clock.advance(0)
         assertTrue(attempts.isEmpty())
@@ -168,20 +171,20 @@ class ConnectionChecksTest {
     @Test fun explicitRetryShowsConnectingAndSharesRecoveryWithoutPolling() {
         checks.update(first)
         checks.retry()
-        assertEquals("Connecting to Cedar…", checks.notice()?.title)
+        assertEquals("Connecting to Cedar…", checks.notice(context)?.title)
         clock.advance(0)
         attempts.single().reply(down)
         attempts.last().reply(down)
-        assertEquals("Can't reach Cedar", checks.notice()?.title)
-        assertEquals(true, checks.notice()?.retry)
-        assertEquals(false, checks.notice()?.needsSetup)
+        assertEquals("Can't reach Cedar", checks.notice(context)?.title)
+        assertEquals(true, checks.notice(context)?.retry)
+        assertEquals(false, checks.notice(context)?.needsSetup)
         clock.advance(35_000)
         assertEquals(2, attempts.size)
         checks.retry()
         checks.retry()
         clock.advance(0)
         attempts.last().reply(HostHealth())
-        assertNull(checks.notice())
+        assertNull(checks.notice(context))
         clock.advance(35_000)
         assertEquals(3, attempts.size)
     }
@@ -203,7 +206,7 @@ class ConnectionChecksTest {
 
     @Test fun anOfflineNoticeShowsTheRemainingRoundedCheckInterval() {
         val cloud = first.copy(accountSession = "fixture")
-        val notice = healthNotice(cloud, down, nextCheck = 120_000, now = 58_000)
+        val notice = healthNotice(context, cloud, down, nextCheck = 120_000, now = 58_000)
         assertEquals("Host device offline", notice?.title)
         assertEquals("Next check in 2 min.", notice?.advice)
         assertEquals(true, notice?.retry)
@@ -240,9 +243,9 @@ class ConnectionChecksTest {
     }
 
     @Test fun noNetworkKeepsAHostSelectableAndVoiceCancelsAnOutstandingRetry() {
-        checks.update(first.copy(problem = "No network connection"))
-        assertEquals("Can't reach Cedar", checks.notice()?.title)
-        assertEquals(false, checks.notice()?.needsSetup)
+        checks.update(first.copy(problem = R.string.health_offline))
+        assertEquals("Can't reach Cedar", checks.notice(context)?.title)
+        assertEquals(false, checks.notice(context)?.needsSetup)
         checks.retry()
         clock.advance(0)
         assertTrue(attempts.isEmpty())
@@ -254,7 +257,7 @@ class ConnectionChecksTest {
         assertTrue(check.cancelled)
         checks.retry()
         check.reply(down)
-        assertEquals("Connecting to Cedar…", checks.notice()?.title)
+        assertEquals("Connecting to Cedar…", checks.notice(context)?.title)
         checks.setBusy(false)
         clock.advance(60_000)
         assertEquals(1, attempts.size)

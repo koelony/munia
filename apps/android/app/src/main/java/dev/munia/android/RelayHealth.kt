@@ -38,7 +38,7 @@ internal fun capabilitiesHealth(json: String): HostHealth {
         polish = service("polish").takeUnless { reply.isNull("polish") } ?: ServiceHealth.UNKNOWN)
 }
 
-internal data class HealthTarget(val device: RelayDevice?, val accountSession: String? = null, val problem: String? = null)
+internal data class HealthTarget(val device: RelayDevice?, val accountSession: String? = null, val problem: Int? = null)
 
 internal data class HealthNotice(
     val title: String,
@@ -83,7 +83,7 @@ internal class ConnectionChecks(
 
     fun dictionarySupport(origin: HealthTarget): Boolean? = support(origin)?.dictionary
 
-    fun notice() = healthNotice(target, result, nextOfflineCheck(target), now())
+    fun notice(context: Context) = healthNotice(context, target, result, nextOfflineCheck(target), now())
 
     fun retry() {
         if (busy || target.device == null || target.problem != null) return
@@ -256,7 +256,7 @@ internal object RelayHealth {
     fun observe(context: Context, listener: (HealthNotice?) -> Unit): () -> Unit {
         initialize(context)
         listeners.add(listener)
-        listener(checks.notice().takeIf { selection != null })
+        listener(checks.notice(context).takeIf { selection != null })
         checks.setVisible(true)
         checks.refreshBlocked()
         refresh()
@@ -376,11 +376,11 @@ internal object RelayHealth {
         val account = accountPreferences(context)
         val problem = when {
             device == null && BuildConfig.CLOUD_INTEGRATION && setup.requireHostChoice ->
-                "Choose where Munia runs"
-            device == null && BuildConfig.CLOUD_INTEGRATION && account.getBoolean("expired", false) -> "Sign in again"
-            device == null && BuildConfig.CLOUD_INTEGRATION && !account.contains("token") -> "Sign in or pair a device"
-            device == null -> "Choose a service host"
-            noNetwork -> "No network connection"
+                R.string.voice_choose_host
+            device == null && BuildConfig.CLOUD_INTEGRATION && account.getBoolean("expired", false) -> R.string.sign_in_again
+            device == null && BuildConfig.CLOUD_INTEGRATION && !account.contains("token") -> R.string.health_login
+            device == null -> R.string.health_choose
+            noNetwork -> R.string.health_offline
             else -> null
         }
         return (device?.let { origin(context, it) } ?: HealthTarget(null)).copy(problem = problem)
@@ -400,12 +400,13 @@ internal object RelayHealth {
             loggedState = state
             MuniaLog.i("Voice connection state=$state")
         }
-        val notice = healthNotice(target, health, CloudInput.nextOfflineCheck(target), SystemClock.elapsedRealtime())
+        val notice = healthNotice(checkNotNull(app), target, health, CloudInput.nextOfflineCheck(target), SystemClock.elapsedRealtime())
         listeners.toList().forEach { it(notice) }
     }
 }
 
 internal fun healthNotice(
+    context: Context,
     target: HealthTarget,
     health: HostHealth?,
     nextCheck: Long? = null,
@@ -413,26 +414,26 @@ internal fun healthNotice(
 ): HealthNotice? {
     val device = target.device
     return when {
-        device == null -> target.problem?.let { HealthNotice(it, "Open device settings to choose how to connect.", true) }
-        target.problem != null -> HealthNotice("Can't reach ${device.title}",
-            "Connect to Wi-Fi or another network and try again.", error = false, retry = true)
+        device == null -> target.problem?.let { HealthNotice(context.getString(it), context.getString(R.string.health_setup), true) }
+        target.problem != null -> HealthNotice(context.getString(R.string.health_unreachable, device.title),
+            context.getString(R.string.health_connect), error = false, retry = true)
         device.isHosted -> null
         nextCheck != null -> {
             val minutes = ((nextCheck - now).coerceAtLeast(1) + 59_999) / 60_000
-            HealthNotice("Host device offline", "Next check in $minutes min.", error = false, retry = true)
+            HealthNotice(context.getString(R.string.health_host_offline), context.getString(R.string.health_next_check, minutes), error = false, retry = true)
         }
-        health == null -> HealthNotice("Connecting to ${device.title}…", "", false, checking = true)
-        health.failure != null -> HealthNotice("Can't reach ${device.title}",
+        health == null -> HealthNotice(context.getString(R.string.pairing_connecting, device.title), "", false, checking = true)
+        health.failure != null -> HealthNotice(context.getString(R.string.health_unreachable, device.title),
             when (health.failure) {
-                RelayFailure.ACCOUNT_SESSION -> "Sign in again in Account."
-                RelayFailure.ACCOUNT_OFFLINE -> "Try again when Koelony Cloud is back."
-                RelayFailure.NOT_APPROVED -> "Allow this device on the host, then try again."
-                else -> "Make sure that device is on and hosting in Munia."
+                RelayFailure.ACCOUNT_SESSION -> context.getString(R.string.health_login_help)
+                RelayFailure.ACCOUNT_OFFLINE -> context.getString(R.string.health_cloud_retry)
+                RelayFailure.NOT_APPROVED -> context.getString(R.string.health_approve)
+                else -> context.getString(R.string.health_host_help)
             }, error = false, retry = true)
-        health.speech == ServiceHealth.DOWN -> HealthNotice("Speech isn't responding on ${device.title}",
-            "Check Speech on that device, then try again.", error = false, retry = true)
-        health.polish == ServiceHealth.DOWN -> HealthNotice("Polish isn't responding on ${device.title}",
-            "Dictation will insert raw text. Translate may not work.", false)
+        health.speech == ServiceHealth.DOWN -> HealthNotice(context.getString(R.string.health_speech, device.title),
+            context.getString(R.string.health_speech_help), error = false, retry = true)
+        health.polish == ServiceHealth.DOWN -> HealthNotice(context.getString(R.string.health_polish, device.title),
+            context.getString(R.string.health_polish_help), false)
         else -> null
     }
 }

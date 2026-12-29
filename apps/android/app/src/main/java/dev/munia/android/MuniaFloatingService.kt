@@ -144,7 +144,7 @@ class MuniaFloatingService : AccessibilityService() {
 
     private val dockedEdge get() = dockPosition?.edge ?: voicePrefs.floatingBubbleSide
     private var voiceMode = VoiceMode.DICTATE
-    private var targetTitle: String? = null
+    private var targetTitle: Int? = null
     private val keyboardAvoidance = BubbleKeyboardAvoidance()
     private var inputMethodPackage: String? = null
     private var previousImeInset: Int? = null
@@ -436,11 +436,29 @@ class MuniaFloatingService : AccessibilityService() {
         else cancelPendingTap()
     }
 
+    private var overlayLocales: android.os.LocaleList? = null
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (overlayAttached) {
-            rebuildOverlayForAppearance()
+        val languageChanged = overlayLocales != newConfig.locales
+        if (languageChanged) {
+            // A pending copy contains the user's own words. Keep it through a locale change.
+            when (stateMachine.state) {
+                FloatingBubbleState.ERROR, FloatingBubbleState.RESULT_NOTICE -> dismissNotice()
+                FloatingBubbleState.RESULT_PENDING -> noticeDetail = ""
+                else -> Unit
+            }
+            recordingNote = null
+            hold?.let { held ->
+                if (held.trouble != null) held.trouble = getString(R.string.hold_to_talk_no_live_text)
+                if (held.note != null) held.note = getString(R.string.hold_to_talk_kept)
+            }
+            if (stopHealth != null) {
+                hideHealth()
+                showHealth()
+            }
         }
+        if (overlayAttached) rebuildOverlayForAppearance(languageChanged)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -752,8 +770,8 @@ class MuniaFloatingService : AccessibilityService() {
             }
             val relay = origin.device
             when {
-                relay == null -> showTransientError("Choose a service host", NoticeAction.OPEN_SETTINGS)
-                !relay.isHosted && !RelayNative.available -> showTransientError(RelayFailure.UNAVAILABLE.title(), NoticeAction.OPEN_SETTINGS)
+                relay == null -> showTransientError(getString(R.string.health_choose), NoticeAction.OPEN_SETTINGS)
+                !relay.isHosted && !RelayNative.available -> showTransientError(RelayFailure.UNAVAILABLE.title(this@MuniaFloatingService), NoticeAction.OPEN_SETTINGS)
                 !canRecord() -> {
                     showTransientError(getString(R.string.floating_bubble_mic_required), NoticeAction.REQUEST_MIC)
                     openMicrophonePermission()
@@ -886,7 +904,7 @@ class MuniaFloatingService : AccessibilityService() {
                     startedAt = started
                     stopAt = started + stopAfterMillis(limitSeconds)
                     detailLabel?.text = if (translation == null) getString(R.string.floating_bubble_recording)
-                        else getString(R.string.voice_translating, translation.target.title)
+                        else getString(R.string.voice_translating, getString(translation.target.title))
                     redockOverlay()
                     main.removeCallbacks(tickRunnable)
                     tickRunnable.run()
@@ -921,7 +939,7 @@ class MuniaFloatingService : AccessibilityService() {
                 { error ->
                     // Let go before the first sound arrived. That is no fault of the microphone.
                     if (held != null && held.releasedAt > 0 && held.quick.elapsed < QUIET_HOLD_MS) cancelActiveSession(resetToIdle = true)
-                    else captureFailed(error.message ?: "Recording failed. Try again.")
+                    else captureFailed(recordingError(error))
                 },
             )
         }
@@ -1064,7 +1082,7 @@ class MuniaFloatingService : AccessibilityService() {
         if (failure != null || source.isBlank()) {
             val quota = failure == RelayFailure.HOSTED_QUOTA
             val message = if (quota) cloudQuotaMessage(this, route.quotaResetAt)
-                else failure?.title(relay) ?: noSpeechMessage(unheard)
+                else failure?.title(this@MuniaFloatingService, relay) ?: noSpeechMessage(unheard)
             showTranslationFailure(source, message, quota)
             return
         }
@@ -1073,7 +1091,7 @@ class MuniaFloatingService : AccessibilityService() {
             return
         }
         translating = true
-        statusLabel?.text = getString(R.string.floating_bubble_translating, translation.target.title)
+        statusLabel?.text = getString(R.string.floating_bubble_translating, getString(translation.target.title))
         renderOverlay()
         cancelTranslation = RelayClient.translate(this, relay, source, translation.target, route) { event ->
             if (token != job) return@translate
@@ -1084,7 +1102,7 @@ class MuniaFloatingService : AccessibilityService() {
                     renderOverlay()
                 }
                 RelayEvent.Sending -> {
-                    statusLabel?.text = getString(R.string.floating_bubble_translating, translation.target.title)
+                    statusLabel?.text = getString(R.string.floating_bubble_translating, getString(translation.target.title))
                     renderOverlay()
                 }
                 is RelayEvent.Transcript -> {
@@ -1096,7 +1114,7 @@ class MuniaFloatingService : AccessibilityService() {
                     translating = false
                     val quota = event.failure == RelayFailure.HOSTED_QUOTA
                     showTranslationFailure(source, if (quota) cloudQuotaMessage(this, event.quotaResetAt)
-                    else if (event.failure.isHostedFailure || route.isCurrent()) event.failure.title(relay)
+                    else if (event.failure.isHostedFailure || route.isCurrent()) event.failure.title(this@MuniaFloatingService, relay)
                         else getString(R.string.floating_bubble_route_changed), quota)
                 }
                 else -> Unit
@@ -1508,7 +1526,7 @@ class MuniaFloatingService : AccessibilityService() {
             else null
         val rawNotice = rawReason?.let { rawDictationNotice(this, it, !result.pending, hostedPolishFailure) }
         val hostedGap = firstGapFailure?.takeIf { it.isHostedFailure }?.let {
-            if (it == RelayFailure.HOSTED_QUOTA) cloudQuotaMessage(this, quotaResetAt) else it.title()
+            if (it == RelayFailure.HOSTED_QUOTA) cloudQuotaMessage(this, quotaResetAt) else it.title(this@MuniaFloatingService)
         }
         noticeDetail = listOfNotNull(gapNotice, hostedGap, rawNotice, held?.note).joinToString("\n")
         if (!result.pending && (gapCount > 0 || rawReason?.meansFailure == true)) {
@@ -1526,7 +1544,7 @@ class MuniaFloatingService : AccessibilityService() {
             !insertedAny && firstGapFailure != null -> {
                 val failure = checkNotNull(firstGapFailure)
                 val title = if (failure == RelayFailure.HOSTED_QUOTA)
-                    cloudQuotaMessage(this, quotaResetAt) else failure.title(device)
+                    cloudQuotaMessage(this, quotaResetAt) else failure.title(this@MuniaFloatingService, device)
                 showTransientError(title, when {
                     failure == RelayFailure.HOSTED_QUOTA && canOpenPlan -> NoticeAction.OPEN_PLAN
                     failure in setOf(RelayFailure.NOT_APPROVED, RelayFailure.HOSTED_PLAN, RelayFailure.HOSTED_QUOTA, RelayFailure.HOSTED_SIGN_IN) ->
@@ -1797,6 +1815,7 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun ensureOverlayViews() {
+        overlayLocales = resources.configuration.locales
         if (compactBubble != null) return
         val ui = themedContext()
         val colors = ui.brand
@@ -1866,7 +1885,7 @@ class MuniaFloatingService : AccessibilityService() {
             keepPrivate()
         }
         val advice = ui.label("", 13f, colors.soft)
-        val copy = ui.button(getString(android.R.string.copy), Emphasis.SECONDARY, ::copyPendingResult)
+        val copy = ui.button(getString(R.string.copy_text), Emphasis.SECONDARY, ::copyPendingResult)
         val settings = ui.button(getString(R.string.voice_open_setup), Emphasis.PRIMARY, ::onNoticeTapped)
         val dismiss = ui.button(getString(R.string.floating_bubble_dismiss), Emphasis.SEGMENT) {
             if (!dismissHealthNotice()) dismissNotice()
@@ -1920,10 +1939,10 @@ class MuniaFloatingService : AccessibilityService() {
         if (Build.VERSION.SDK_INT >= 34) setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
     }
 
-    private fun rebuildOverlayForAppearance() {
+    private fun rebuildOverlayForAppearance(languageChanged: Boolean = false) {
         val wasVisible = stateMachine.isVisible && overlayAttached
-        val status = statusLabel?.text
-        val detail = detailLabel?.text
+        val status = statusLabel?.text.takeUnless { languageChanged }
+        val detail = detailLabel?.text.takeUnless { languageChanged }
         val timer = timerLabel?.text
         detachOverlay("appearance")
         artwork = null
@@ -2018,6 +2037,8 @@ class MuniaFloatingService : AccessibilityService() {
             working && waitingForConnection -> getString(R.string.relay_waiting_for_connection)
             working && statusLabel?.text == getString(R.string.relay_waiting_for_connection) && !translating ->
                 getString(R.string.floating_bubble_processing)
+            working && translating && targetTitle != null ->
+                getString(R.string.floating_bubble_translating, getString(checkNotNull(targetTitle)))
             working -> statusLabel?.text?.takeIf { it.isNotBlank() }?.toString()
                 ?: getString(R.string.floating_bubble_processing)
             else -> ""
@@ -2032,7 +2053,7 @@ class MuniaFloatingService : AccessibilityService() {
         targetLabel?.apply {
             val title = targetTitle
             visibility = if (recordingActive && title != null) View.VISIBLE else View.GONE
-            text = if (recordingActive) title?.let { getString(R.string.floating_bubble_target, it) } else null
+            text = if (recordingActive) title?.let { getString(R.string.floating_bubble_target, getString(it)) } else null
         }
         statusLabel?.apply {
             visibility = if (working) View.VISIBLE else View.GONE
