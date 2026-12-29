@@ -3,6 +3,8 @@ package dev.munia.android
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
 import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -28,6 +30,30 @@ class BubbleGuideArtTest {
         assertEquals(1f, sample(.80f).scale, .001f)
     }
 
+    @Test fun pageIndicatorsMatchTheOrderAnnouncedToScreenReaders() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        try {
+            val activity = controller.get()
+            val flow = OnboardingFlow(true, true, listOf(OnboardingStep.TALK))
+            for (number in 1..5) {
+                val page = OnboardingView(activity, OnboardingPageState(flow.step)).build()
+                val matches = arrayListOf<View>()
+                page.findViewsWithText(matches, activity.getString(R.string.bubble_guide_page, number, 5),
+                    View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+                assertEquals(5, (matches.single() as ViewGroup).childCount)
+                if (flow.step == OnboardingStep.HOLD) {
+                    matches.clear()
+                    page.findViewsWithText(matches, activity.getString(R.string.hold_to_talk_guide_description),
+                        View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+                    assertTrue(matches.single() is BubbleGuideArt)
+                }
+                flow.advance()
+            }
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
     @Test fun disabledAnimationsKeepEachVisiblePageOnItsStaticFrame() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup()
         fun setScale(scale: Float) = ReflectionHelpers.callStaticMethod<Void>(ValueAnimator::class.java,
@@ -35,7 +61,8 @@ class BubbleGuideArtTest {
         val previous = ValueAnimator.getDurationScale()
         try {
             setScale(0f)
-            for ((page, frame) in listOf(OnboardingStep.TALK to .575f, OnboardingStep.GESTURES to .51f,
+            for ((page, frame) in listOf(OnboardingStep.TALK to .575f, OnboardingStep.HOLD to .26f,
+                OnboardingStep.GESTURES to .51f,
                 OnboardingStep.MOVE to .65f, OnboardingStep.TROUBLE to .623f)) {
                 val guide = BubbleGuideArt(activity.get(), page)
                 activity.get().setContentView(guide)

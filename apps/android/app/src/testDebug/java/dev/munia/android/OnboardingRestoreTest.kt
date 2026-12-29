@@ -19,6 +19,18 @@ class OnboardingRestoreTest {
         return OnboardingPreferences(app).restore(cloud = true, bubble = true).step
     }
 
+    @Test fun holdRestoresByNameAndOlderProgressKeepsItsPlace() {
+        val prefs = OnboardingPreferences(app)
+        val flow = OnboardingFlow(true, true, listOf(OnboardingStep.DIRECT, OnboardingStep.TALK))
+        flow.advance()
+        prefs.save(flow)
+        val resumed = prefs.restore(cloud = true, bubble = true)
+        assertEquals(OnboardingStep.HOLD, resumed.step)
+        resumed.advance()
+        assertEquals(OnboardingStep.GESTURES, resumed.step)
+        assertEquals(OnboardingStep.GESTURES, restored("MICROPHONE,DIRECT,TALK,GESTURES"))
+    }
+
     /** Earlier versions had steps to choose between the bubble and Munia Keyboard, and to set the keyboard up. */
     @Test fun setupThatStoppedAtARemovedStepResumesAtTheOneBefore() {
         assertEquals(OnboardingStep.HOST, restored("MICROPHONE,CLOUD,HOST,INPUT"))
