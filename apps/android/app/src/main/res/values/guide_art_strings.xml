@@ -1,0 +1,14 @@
+<resources>
+    <string name="guide_art_talk">Tap the bubble to record. Tap again to insert the dictated text.</string>
+    <string name="guide_art_gestures">Swipe down for Dictate, up for Translate, or inward for Settings.</string>
+    <string name="guide_art_move">Pull the bubble up, then across to dock on the left edge.</string>
+    <string name="guide_art_trouble">Swipe down to cancel. Dismiss the error card, then tap the bubble’s red dot to reopen it.</string>
+    <string name="guide_art_settings">Bubble settings</string>
+    <string name="guide_art_copy">Copy</string>
+    <!-- Each draft extends the last one. The second line disappears on cancellation. -->
+    <string name="guide_hold_start">See you</string>
+    <string name="guide_hold_more">See you at</string>
+    <string name="guide_hold_draft">See you at six</string>
+    <string name="guide_hold_settled">See you at six.</string>
+    <string name="guide_hold_extra">Maybe</string>
+</resources>

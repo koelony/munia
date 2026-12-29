@@ -1,0 +1,14 @@
+<resources>
+    <string name="guide_art_talk">撳一下浮動掣錄音。再撳一下就會插入聽寫文字。</string>
+    <string name="guide_art_gestures">向下掃聽寫，向上掃翻譯，向內掃開啟設定。</string>
+    <string name="guide_art_move">將浮動掣向上拉，再拉去螢幕左邊停靠。</string>
+    <string name="guide_art_trouble">向下掃取消。關閉錯誤提示之後，撳浮動掣嘅紅點就開得返。</string>
+    <string name="guide_art_settings">浮動掣設定</string>
+    <string name="guide_art_copy">複製</string>
+    <!-- Each draft extends the last one. The second line disappears on cancellation. -->
+    <string name="guide_hold_start">今晚</string>
+    <string name="guide_hold_more">今晚六點</string>
+    <string name="guide_hold_draft">今晚六點見</string>
+    <string name="guide_hold_settled">今晚六點見。</string>
+    <string name="guide_hold_extra">或者</string>
+</resources>
