@@ -32,11 +32,17 @@ internal fun Context.appLanguagePicker(): RadioGroup {
                 buttonDrawable = null
                 minimumHeight = dp(MIN_TOUCH_DP)
                 setPadding(dp(4), dp(4), dp(4), dp(4))
-                setTextColor(if (selected) brand.ink else brand.soft)
-                background = if (selected) rounded(brand.surface, 22) else null
+                // Selecting the phone’s current language may leave the configuration unchanged.
+                fun paintSelection(checked: Boolean) {
+                    setTextColor(if (checked) brand.ink else brand.soft)
+                    background = if (checked) rounded(brand.surface, 22) else null
+                }
                 isChecked = selected
+                paintSelection(selected)
+                setOnCheckedChangeListener { _, checked -> paintSelection(checked) }
                 setOnClickListener {
-                    if (!selected) manager.applicationLocales = LocaleList.forLanguageTags(tag)
+                    val locales = LocaleList.forLanguageTags(tag)
+                    if (manager.applicationLocales != locales) manager.applicationLocales = locales
                 }
             }
             addView(option, if (stacked) RadioGroup.LayoutParams(-1, -2) else RadioGroup.LayoutParams(0, -2, 1f))

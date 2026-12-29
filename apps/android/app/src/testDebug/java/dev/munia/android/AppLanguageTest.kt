@@ -54,6 +54,20 @@ class AppLanguageTest {
         assertTrue(TranslationLanguage.KOREAN.tag in prefs.favorites)
     }
 
+    @Test fun selectingTheCurrentPhoneLanguageCanBeUndoneWithoutRecreation() {
+        val app = RuntimeEnvironment.getApplication()
+        val picker = app.appLanguagePicker()
+        val follow = picker.getChildAt(0) as RadioButton
+        val english = picker.getChildAt(1) as RadioButton
+        val manager = app.getSystemService(LocaleManager::class.java)
+        english.performClick()
+        assertEquals("en", manager.applicationLocales.toLanguageTags())
+        assertTrue(english.isChecked && english.background != null && follow.background == null)
+        follow.performClick()
+        assertTrue(manager.applicationLocales.isEmpty)
+        assertTrue(follow.isChecked && follow.background != null && english.background == null)
+    }
+
     @Test fun appLanguageTakesPriorityOverThePhonesFallbackLanguages() {
         val app = RuntimeEnvironment.getApplication()
         fun withLanguages(tags: String) = app.createConfigurationContext(Configuration().apply {
