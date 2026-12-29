@@ -77,7 +77,8 @@ class LiveChunksTest {
      * the recording must have: all of them, unless it ends by itself.
      */
     private fun record(
-        audio: ShortArray, live: Boolean, answer: Boolean = true, recorded: Int = audio.size, atEnd: () -> Unit = {},
+        audio: ShortArray, live: Boolean, answer: Boolean = true, recorded: Int = audio.size, tap: AudioTap? = null,
+        atEnd: () -> Unit = {},
     ): Triple<List<Heard>, Host, RelayDictation> {
         val heard = mutableListOf<Heard>()
         val host = Host()
@@ -112,7 +113,7 @@ class LiveChunksTest {
         }
         var result: Result<VoiceRecording>? = null
         capture.start(RECORDING_LIMIT_SECONDS, if (live) Chunker(live = LivePhrase { session.idle }) else Chunker(), session::chunk, { _, _ -> }, {},
-            preparedStorage = CompletableFuture.completedFuture(true)) {
+            preparedStorage = CompletableFuture.completedFuture(true), tap = tap) {
             result = it
             session.recordingEnded()
         }
@@ -154,6 +155,21 @@ class LiveChunksTest {
         // The host never judges a live chunk by the rules it has for very little voice.
         heard.forEach { assertTrue("chunk ${it.piece.index}", it.voice.voicedMs >= 1500) }
         heard.zipWithNext { a, b -> assertEquals(300L, a.piece.endMs - b.piece.startMs) }
+    }
+
+    /** Koelony Cloud counts a chunk once, by its samples, whether they came live or as a file. */
+    @Test fun whatIsSentLiveIsWhatTheFilesHold() {
+        val chunks = mutableListOf(mutableListOf<Short>())
+        var ends = 0
+        val (heard) = record(twoSectionsAndAPhrase, live = true, tap = object : AudioTap {
+            override fun samples(buffer: ShortArray, count: Int) { chunks.last() += buffer.take(count) }
+            override fun cut() { chunks += mutableListOf<Short>() }
+            override fun end() { ends++ }
+        })
+        assertEquals(1, ends)
+        assertTrue("nothing follows the last cut", chunks.removeAt(chunks.lastIndex).isEmpty())
+        assertEquals(heard.map { it.samples.toList() }, chunks)
+        assertEquals(listOf(false, false, true), heard.map { it.piece.last })
     }
 
     @Test fun aShortEndingIsSentAgainWithThePhraseBeforeIt() {

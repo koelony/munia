@@ -39,6 +39,9 @@ internal class LivePhrase(
         }
     }
 
+    /** The level of every window so far. */
+    fun levels(): DoubleArray = levels.copyOf(windows)
+
     /** What the voice check will say about the chunk so far. */
     fun voice(): RelayVoice {
         val edge = RelayVoice.EDGE_WINDOWS
@@ -188,6 +191,12 @@ internal class RecentSamples(val capacity: Int) {
 
     fun last(count: Int): ShortArray {
         require(count <= minOf(written, capacity.toLong())) { "Not enough recent audio." }
-        return ShortArray(count) { ring[((written - count + it) % capacity).toInt()] }
+        val samples = ShortArray(count)
+        if (count == 0) return samples
+        val from = ((written - count) % capacity).toInt()
+        val first = minOf(count, capacity - from)
+        ring.copyInto(samples, 0, from, from + first)
+        ring.copyInto(samples, first, 0, count - first)
+        return samples
     }
 }

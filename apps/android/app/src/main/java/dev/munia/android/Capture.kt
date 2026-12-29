@@ -10,6 +10,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import java.util.concurrent.Future
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.abs
 
 internal fun Context.canRecord() =
     checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -38,6 +40,8 @@ internal data class CapturedChunk(
     val endMs: Long,
     /** Where the audio in [file] begins: before [startMs] when it also holds the previous chunk. */
     val audioStartMs: Long = startMs,
+    /** Nothing follows. */
+    val last: Boolean = false,
 ) {
     val joinsPrevious get() = audioStartMs < startMs
 }
@@ -65,9 +69,10 @@ private const val CHUNK = 320
 /** Owns one foreground capture. All public methods and callbacks run on the main thread. */
 internal class Capture(context: Context) {
     private val context = context.applicationContext
-    private class Take(var file: WaveFile, val chunker: Chunker?, val onChunk: ((CapturedChunk) -> Unit)?) {
+    private class Take(var file: WaveFile, val chunker: Chunker?, val tap: AudioTap?, val onChunk: ((CapturedChunk) -> Unit)?) {
         @Volatile var stopped = false
         @Volatile var discarded = false
+        val peek = AtomicReference<((OpenAudio) -> Unit)?>(null)
     }
 
     private val directory = WaveFile.directory(context)
@@ -110,10 +115,11 @@ internal class Capture(context: Context) {
         onStarted: (startedAt: Long, limitSeconds: Int) -> Unit,
         onLevel: (peak: Int) -> Unit,
         preparedStorage: Future<Boolean>? = null,
+        tap: AudioTap? = null,
         onResult: (Result<VoiceRecording>) -> Unit,
     ) {
         if (active || worker.isShutdown) return
-        val take = Take(WaveFile(directory), chunker, onChunk)
+        val take = Take(WaveFile(directory), chunker, tap, onChunk)
         current = take
         worker.execute {
             val result = runCatching { read(take, limitSeconds, onStarted, onLevel, preparedStorage) }
@@ -131,6 +137,11 @@ internal class Capture(context: Context) {
 
     fun stop() {
         current?.stopped = true
+    }
+
+    /** Copies the chunk being recorded, for quick text. No answer comes once the recording has stopped. */
+    fun peek(onAudio: (OpenAudio) -> Unit) {
+        current?.peek?.set(onAudio)
     }
 
     fun discard() {
@@ -181,6 +192,7 @@ internal class Capture(context: Context) {
         var previousStart = -1
         // Storage was checked just before the recording, so live checks count from its start.
         var storageCheckedAt = 0
+        var restedSamples = 0
         var peak = 0
         var windowPeak = 0
         var windowSamples = 0
@@ -194,32 +206,50 @@ internal class Capture(context: Context) {
             val stopAt = startedAt + stopAfterMillis(limitSeconds)
             main.post { if (current === take && !take.stopped) onStarted(startedAt, limitSeconds) }
             while (!take.stopped && count < maxSamples && SystemClock.elapsedRealtime() < stopAt) {
+                if (live != null) take.peek.getAndSet(null)?.let { receiver ->
+                    val audio = OpenAudio(chunkIndex, recent.last(chunkSamples), live.levels())
+                    main.post { if (current === take && !take.stopped) receiver(audio) }
+                }
                 val n = audio.read(chunk, 0, minOf(CHUNK, maxSamples - count), AudioRecord.READ_NON_BLOCKING)
                 check(n >= 0) { "The microphone was interrupted." }
                 if (n == 0) {
                     SystemClock.sleep(5)
                     continue
                 }
-                val chunkPeak = take.file.append(chunk, n)
+                val resting = live?.resting == true
+                val chunkPeak = if (resting) (0 until n).maxOf { abs(chunk[it].toInt()) } else take.file.append(chunk, n)
                 peak = maxOf(peak, chunkPeak)
                 windowPeak = maxOf(windowPeak, chunkPeak)
                 windowSamples += n
                 count += n
-                chunkSamples += n
                 recent.push(chunk, n)
                 val chunker = take.chunker
-                if (chunker != null && chunker.feed(chunk, n)) {
+                if (resting) {
+                    chunkSamples = checkNotNull(chunker).rest(chunk, n)
+                    restedSamples += n
+                    if (!live!!.resting) {
+                        restedSamples = 0
+                        begin(take, recent.last(chunkSamples))
+                    } else if (restedSamples >= QUIET_SECONDS * SAMPLE_RATE) {
+                        restedSamples = 0
+                        take.tap?.quiet()
+                    }
+                } else {
+                    chunkSamples += n
+                    take.tap?.samples(chunk, n)
+                }
+                if (!resting && chunker != null && chunker.feed(chunk, n)) {
                     val repeated = recent.last(chunker.reset())
                     previousStart = count - chunkSamples
                     deliver(take, chunkIndex++, count - chunkSamples, chunkSamples)
+                    take.tap?.cut()
                     chunkSamples = 0
                     if (live == null || count - storageCheckedAt >= LIVE_STORAGE_CHECK_SECONDS * SAMPLE_RATE) {
                         if (!chunkStorageOk()) break
                         storageCheckedAt = count
                     }
-                    take.file.open()
-                    take.file.append(repeated, repeated.size)
                     chunkSamples = repeated.size
+                    if (live?.resting != true) begin(take, repeated)
                 }
                 if (windowSamples >= LEVEL_WINDOW_SAMPLES) {
                     val level = windowPeak
@@ -235,8 +265,14 @@ internal class Capture(context: Context) {
         }
         if (take.discarded) throw CancellationException()
         check(count > 0) { "No audio samples were captured." }
+        // Nothing was said after the last chunk.
+        if (live?.resting == true) chunkSamples = 0
         if (chunked) {
             val start = count - chunkSamples
+            take.tap?.run {
+                if (chunkSamples > 0) cut()
+                end()
+            }
             if (chunkSamples == 0) {
                 take.file.delete()
             } else if (live?.tooShortAlone == true && previousStart >= 0 && count - previousStart <= recent.capacity) {
@@ -247,9 +283,9 @@ internal class Capture(context: Context) {
                     take.file.delete()
                     take.file = joined
                 }
-                deliver(take, chunkIndex, start, chunkSamples, audioStart = if (written) previousStart else start)
+                deliver(take, chunkIndex, start, chunkSamples, audioStart = if (written) previousStart else start, last = true)
             } else {
-                deliver(take, chunkIndex, start, chunkSamples)
+                deliver(take, chunkIndex, start, chunkSamples, last = true)
             }
             return VoiceRecording(count, peak, reachedLimit, limitSeconds)
         }
@@ -257,12 +293,21 @@ internal class Capture(context: Context) {
         return VoiceRecording(count, peak, reachedLimit, limitSeconds, take.file.file)
     }
 
+    /** Opens the next chunk with [lead], the audio just before it. */
+    private fun begin(take: Take, lead: ShortArray) {
+        take.file.open()
+        take.file.append(lead, lead.size)
+        take.tap?.samples(lead, lead.size)
+    }
+
     /** Finishes the current chunk file and hands it to the receiver, or deletes it if none. */
-    private fun deliver(take: Take, index: Int, startSample: Int, samples: Int, audioStart: Int = startSample) {
+    private fun deliver(
+        take: Take, index: Int, startSample: Int, samples: Int, audioStart: Int = startSample, last: Boolean = false,
+    ) {
         val wave = take.file
         take.file = wave.finishChunk(startSample + samples - audioStart)
         val piece = CapturedChunk(index, wave.file, startSample * 1000L / SAMPLE_RATE,
-            (startSample + samples) * 1000L / SAMPLE_RATE, audioStart * 1000L / SAMPLE_RATE)
+            (startSample + samples) * 1000L / SAMPLE_RATE, audioStart * 1000L / SAMPLE_RATE, last)
         main.post {
             val receiver = take.onChunk
             if (current === take && !take.discarded && receiver != null) receiver(piece) else piece.file.delete()
@@ -278,6 +323,8 @@ internal class Capture(context: Context) {
         const val MIN_RECORDING_SECONDS = 5
         /** Live cuts come more often than Android wants a recording app to check for free space. */
         const val LIVE_STORAGE_CHECK_SECONDS = 30
+        /** Less than the service waits for a connection that sends nothing. */
+        const val QUIET_SECONDS = 8
         /** About 12 meter updates per second. */
         const val LEVEL_WINDOW_SAMPLES = SAMPLE_RATE / 12
     }
