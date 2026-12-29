@@ -10,6 +10,7 @@ export interface HoldPreview {
 export function useHoldPreview() {
   const [preview, setPreview] = useState<HoldPreview | null>(null)
   useEffect(() => {
+    if (!('__TAURI_INTERNALS__' in window)) return
     const subscription = listen<HoldPreview | null>('hold:preview', ({ payload }) =>
       setPreview(payload),
     )
