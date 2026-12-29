@@ -7,6 +7,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.RadioButton
 import android.widget.RadioGroup
+import java.util.Locale
 
 // An empty app list restores the system languages, including future changes.
 internal fun Context.appLanguagePicker(): RadioGroup {
@@ -42,3 +43,16 @@ internal fun Context.appLanguagePicker(): RadioGroup {
         }
     }
 }
+
+private val hongKong = Locale.forLanguageTag("zh-HK")
+
+// Android can keep an unsupported phone locale first while using the default English strings.
+internal val Context.interfaceLocale: Locale
+    get() {
+        val locale = resources.configuration.locales[0]
+        return when {
+            locale.language == "en" -> locale
+            LocaleList.matchesLanguageAndScript(locale, hongKong) -> hongKong
+            else -> Locale.ENGLISH
+        }
+    }

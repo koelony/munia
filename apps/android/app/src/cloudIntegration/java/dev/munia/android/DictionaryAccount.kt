@@ -64,7 +64,7 @@ internal class DictionaryAccount(app: MuniaApp) {
                     !enabled -> host.getString(R.string.cloud_dictionary_off)
                     sync.lastSync == 0L -> host.getString(R.string.cloud_dictionary_pending)
                     now - sync.lastSync < DateUtils.MINUTE_IN_MILLIS -> host.getString(R.string.cloud_dictionary_now)
-                    else -> host.getString(R.string.cloud_dictionary_synced, DateUtils.getRelativeTimeSpanString(sync.lastSync, now, DateUtils.MINUTE_IN_MILLIS))
+                    else -> host.getString(R.string.cloud_dictionary_synced, host.relativeTime(sync.lastSync, now))
                 }
             }
             target.addView(row().apply {

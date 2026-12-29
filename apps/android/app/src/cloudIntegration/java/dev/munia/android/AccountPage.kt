@@ -81,14 +81,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
 
     private fun relative(millis: Long) =
         if (System.currentTimeMillis() - millis < DateUtils.MINUTE_IN_MILLIS) getString(R.string.account_now)
-        else
-            DateUtils.getRelativeTimeSpanString(
-                    millis,
-                    System.currentTimeMillis(),
-                    DateUtils.MINUTE_IN_MILLIS,
-                    DateUtils.FORMAT_ABBREV_RELATIVE,
-                )
-                .toString()
+        else relativeTime(millis, System.currentTimeMillis(), DateUtils.FORMAT_ABBREV_RELATIVE).toString()
 
     private fun section(title: String? = null, gap: Int = 13): LinearLayout {
         body.gap(gap)
@@ -486,7 +479,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
     }
 
     private fun day(value: Instant, pattern: String = "yMMMd", zone: ZoneId = ZoneId.systemDefault()): String {
-        val locale = resources.configuration.locales[0]
+        val locale = interfaceLocale
         return DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, pattern), locale)
             .format(value.atZone(zone))
     }

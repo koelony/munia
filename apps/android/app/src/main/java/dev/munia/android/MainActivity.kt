@@ -723,7 +723,7 @@ class MainActivity : Activity() {
     }
 
     private fun openTailscaleGuide() {
-        val locale = resources.configuration.locales[0]
+        val locale = interfaceLocale
         val url = if (locale.language == "zh" && locale.country == "HK") "https://koelony.com/munia/zh-hk/tailscale/"
             else MUNIA_TAILSCALE_GUIDE
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }

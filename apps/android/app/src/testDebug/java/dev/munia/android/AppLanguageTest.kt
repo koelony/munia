@@ -74,6 +74,7 @@ class AppLanguageTest {
         for ((tag, expected) in listOf("zh-HK" to "設定", "zh-TW" to "設定", "zh-CN" to "Settings", "ja" to "Settings")) {
             val context = app.createConfigurationContext(Configuration().apply { setLocale(Locale.forLanguageTag(tag)) })
             assertEquals(tag, expected, context.getString(R.string.tab_settings))
+            assertEquals(tag, if (expected == "設定") "zh" else "en", context.interfaceLocale.language)
         }
     }
 }

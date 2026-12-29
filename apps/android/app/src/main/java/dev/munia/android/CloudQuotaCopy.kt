@@ -20,7 +20,7 @@ internal fun openPlan(context: Context) {
 internal fun cloudQuotaAdvice(context: Context, resetsAt: Instant?): String {
     val upgrade = context.getString(R.string.hosted_quota_upgrade)
     if (resetsAt == null) return context.getString(R.string.hosted_quota_pair) + " " + upgrade
-    val locale = context.resources.configuration.locales[0]
+    val locale = context.interfaceLocale
     val time = DateTimeFormatter.ofPattern("EEE HH:mm", locale)
         .withZone(ZoneId.of("Asia/Hong_Kong")).format(resetsAt)
     return context.getString(R.string.hosted_quota_reset, time) + " " + upgrade
