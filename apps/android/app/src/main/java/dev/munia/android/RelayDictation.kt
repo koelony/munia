@@ -31,6 +31,7 @@ internal class RelayDictation(
     private var endedAt = 0L
     private var committed = false
     private var cancelled = false
+    private var sent = false
     private val waiting = ArrayDeque<CapturedChunk>()
     private var cancelUpload: (() -> Unit)? = null
     private var uploading = false
@@ -38,6 +39,9 @@ internal class RelayDictation(
     /** True when no chunk is queued or being transcribed. Read from the capture thread. */
     @Volatile var idle = true
         private set
+
+    /** True when the whole recording held no speech, so none of it left the device. */
+    val nothingSent get() = committed && !sent
 
     init {
         SpeechCheck.prepare(context)
@@ -92,7 +96,7 @@ internal class RelayDictation(
             when (event) {
                 RelayEvent.WaitingForConnection, RelayEvent.Reconnecting -> listener.connectionPending(true)
                 RelayEvent.Sending -> listener.connectionPending(false)
-                RelayEvent.NoSpeech -> resolve(piece, "", null)
+                RelayEvent.NoSpeech -> resolve(piece, "", null, unheard = true)
                 is RelayEvent.Transcript -> {
                     val count = if (device.isHosted) "" else ", ${event.text.length} chars"
                     MuniaLog.i("Chunk ${piece.index} done: $took ms$count")
@@ -108,9 +112,10 @@ internal class RelayDictation(
     }
 
     private fun resolve(
-        piece: CapturedChunk, text: String?, failure: RelayFailure?, expireQueue: Boolean = false,
+        piece: CapturedChunk, text: String?, failure: RelayFailure?, expireQueue: Boolean = false, unheard: Boolean = false,
     ) {
         cancelUpload = null
+        if (!unheard) sent = true
         waiting.removeFirst()
         uploading = false
         listener.connectionPending(false)

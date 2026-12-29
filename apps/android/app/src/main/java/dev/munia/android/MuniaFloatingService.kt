@@ -993,12 +993,13 @@ class MuniaFloatingService : AccessibilityService() {
     private fun finishTranslation(
         token: Int, relay: RelayDevice, route: DictationRoute, translation: TranslationTake, source: String,
     ) {
+        val unheard = dictation?.nothingSent == true
         dictation = null
         val failure = translation.failure
         if (failure != null || source.isBlank()) {
             val quota = failure == RelayFailure.HOSTED_QUOTA
             val message = if (quota) cloudQuotaMessage(this, route.quotaResetAt)
-                else failure?.title(relay) ?: getString(R.string.floating_bubble_no_speech)
+                else failure?.title(relay) ?: noSpeechMessage(unheard)
             showTranslationFailure(source, message, quota)
             return
         }
@@ -1230,6 +1231,7 @@ class MuniaFloatingService : AccessibilityService() {
             return
         }
 
+        val unheard = dictation?.nothingSent == true
         dictation = null
         sections = null
         recordedInput = null
@@ -1279,9 +1281,13 @@ class MuniaFloatingService : AccessibilityService() {
                 } else if (editableFocused && !focusedIsPassword) renderOverlay()
                 else hideOverlay(force = false)
             }
-            else -> showTransientError(getString(R.string.floating_bubble_no_speech))
+            else -> showTransientError(noSpeechMessage(unheard))
         }
     }
+
+    /** [unheard]: the device heard no speech and sent nothing. Otherwise the service answered without words. */
+    private fun noSpeechMessage(unheard: Boolean) =
+        getString(if (unheard) R.string.floating_bubble_not_heard else R.string.floating_bubble_no_speech)
 
     private fun AccessibilityNodeInfo.editorSnapshot(): BubbleEditorSnapshot? {
         if (fieldIdentity() == null || !hasAction(AccessibilityNodeInfo.ACTION_SET_TEXT)) return null

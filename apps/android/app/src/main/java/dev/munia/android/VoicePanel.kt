@@ -431,12 +431,13 @@ internal class VoicePanel(
             if (token != job) return
             if (translation != null) {
                 val source = translation.accept(text, gaps.firstOrNull()?.second, last = true) ?: return
+                val unheard = dictation?.nothingSent == true
                 dictation = null
                 val failure = translation.failure
                 if (failure != null || source.isBlank()) {
                     sending = false
-                    translationFailed(source, failure?.title(device) ?: "No speech recognised",
-                        failure?.let(route::advice) ?: "Nothing was transcribed.", failure?.hostMayReturn == true)
+                    translationFailed(source, failure?.title(device) ?: noSpeechTitle(unheard),
+                        failure?.let(route::advice) ?: noSpeechAdvice(unheard, "Nothing was transcribed."), failure?.hostMayReturn == true)
                     return
                 }
                 busy("Translating to ${translation.target.title}…")
@@ -532,6 +533,7 @@ internal class VoicePanel(
                 return
             }
             sending = false
+            val unheard = dictation?.nothingSent == true
             dictation = null
             sections = null
             val length = clock(((recordedMs + 500) / 1000).toInt())
@@ -548,7 +550,7 @@ internal class VoicePanel(
                     insertedAny && polishFailed ->
                         idle("Raw text inserted · $length", error = true, copy = stitch(recovered))
                     insertedAny -> idle("Inserted · $length")
-                    else -> idle("No speech recognised · $length", "Nothing was inserted.")
+                    else -> idle("${noSpeechTitle(unheard)} · $length", noSpeechAdvice(unheard, "Nothing was inserted."))
                 }
             } else {
                 val all = stitch(transcript)
@@ -558,11 +560,18 @@ internal class VoicePanel(
                     }
                     gapNote != null -> idle("Transcribed with a gap · $length", "$gapNote\n$all", error = true, transcript = true, quota = quota)
                     all.isNotBlank() -> idle("Transcribed · $length", all, transcript = true)
-                    else -> idle("No speech recognised · $length", "Nothing was transcribed.")
+                    else -> idle("${noSpeechTitle(unheard)} · $length", noSpeechAdvice(unheard, "Nothing was transcribed."))
                 }
             }
         }
     }
+
+    /** [unheard]: the device heard no speech and sent nothing. Otherwise the service answered without words. */
+    private fun noSpeechTitle(unheard: Boolean) =
+        if (unheard) context.getString(R.string.speech_not_heard) else "No speech recognised"
+
+    private fun noSpeechAdvice(unheard: Boolean, otherwise: String) =
+        if (unheard) context.getString(R.string.speech_not_heard_advice) else otherwise
 
     private fun RelayFailure.voiceTitle(): String = if (this == RelayFailure.HOSTED_QUOTA)
         context.getString(R.string.hosted_quota_title) else title()

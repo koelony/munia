@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="speech_not_heard">聽唔到有人講嘢</string>
+    <string name="speech_not_heard_advice">冇傳送任何錄音。講嘢時貼近裝置少少，再試一次。</string>
+    <string name="floating_bubble_not_heard">聽唔到有人講嘢，所以冇傳送錄音。貼近少少再試。</string>
+</resources>
