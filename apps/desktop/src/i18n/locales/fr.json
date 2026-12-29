@@ -1,16 +1,20 @@
 {
   "hold": {
     "title": "Maintenir pour parler",
-    "shortcut": "Raccourci {{number}}",
-    "polish": "Améliorer",
-    "clear": "Supprimer le raccourci {{number}}",
+    "clear": "Effacer le raccourci « {{action}} »",
     "share": "Vous pouvez réutiliser la touche de dictée ou de traduction. Appuyez pour démarrer ou arrêter, maintenez pour parler.",
-    "subtitle": "Choisissez un ou deux raccourcis et essayez-les ici.",
-    "try": "Maintenez le raccourci et parlez",
+    "subtitle": "Configurez un raccourci et essayez-le ci-dessous.",
+    "try": "Maintenez le raccourci, parlez et relâchez",
     "release": "Relâchez pour terminer",
-    "placeholder": "Vos mots apparaîtront ici.",
+    "placeholder": "Dites par exemple « On se voit à six heures. »",
     "choose": "Choisissez un raccourci ci-dessus.",
-    "cancel": "Échap pour annuler. Aucun texte ne sera inséré dans une autre app."
+    "cancel": "Échap pour annuler. Aucun texte ne sera inséré dans une autre app.",
+    "plain": "Sans retouche",
+    "polished": "Avec retouche",
+    "plainHelp": "Conservez vos mots.",
+    "polishedHelp": "L’IA améliore le texte au relâchement.",
+    "again": "Réessayez avec le raccourci de votre choix",
+    "finishing": "Traitement…"
   },
   "hosted": {
     "name": "Koelony Cloud",

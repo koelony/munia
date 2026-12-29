@@ -273,7 +273,8 @@ impl HotkeyConfig {
         self.dictation = self.dictation_bindings[0].clone();
         self.ask = self.ask_bindings.first().cloned();
         self.translate = self.translate_bindings.first().cloned();
-        for slot in &mut self.hold_shortcuts {
+        for (index, slot) in self.hold_shortcuts.iter_mut().enumerate() {
+            slot.polish = index == 1;
             normalize_optional_binding(&mut slot.binding);
         }
         normalize_optional_binding(&mut self.edit_selection);
@@ -5277,6 +5278,19 @@ mod tests {
                 press_order: Vec::new(),
             })
         );
+    }
+
+    #[test]
+    fn hold_shortcuts_keep_their_keys_and_use_fixed_polish_modes() {
+        let mut keys = HotkeyConfig::default();
+        let binding = keys.dictation.clone();
+        keys.hold_shortcuts[0].binding = Some(binding.clone());
+        keys.hold_shortcuts[0].polish = true;
+        keys.hold_shortcuts[1].polish = false;
+        keys.normalize();
+        assert_eq!(keys.hold_shortcuts[0].binding, Some(binding));
+        assert!(!keys.hold_shortcuts[0].polish);
+        assert!(keys.hold_shortcuts[1].polish);
     }
 
     #[test]

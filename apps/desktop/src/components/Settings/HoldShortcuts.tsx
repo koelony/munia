@@ -12,7 +12,6 @@ import {
   type HotkeyConfig,
 } from '../../stores/appStore'
 import { HotkeyRecorder } from './ShortcutBindingList'
-import { Toggle } from './shared/Toggle'
 import { Row } from '../ui/Group'
 
 export function HoldShortcuts({
@@ -25,16 +24,16 @@ export function HoldShortcuts({
   const { t } = useTranslation()
   const hotkeys = useAppStore((s) => s.config.hotkeys)
   const slots = hotkeys.holdShortcuts ?? defaultHoldShortcuts()
-  const update = (index: number, patch: Partial<HoldShortcut>) => {
+  const update = (index: number, binding: HoldShortcut['binding']) => {
     const holdShortcuts: [HoldShortcut, HoldShortcut] = [...slots]
-    holdShortcuts[index] = { ...slots[index], ...patch }
+    holdShortcuts[index] = { binding, polish: index === 1 }
     onChange({ ...hotkeys, holdShortcuts })
   }
 
   return (
     <>
-      {slots.map(({ binding, polish }, index) => {
-        const label = t('hold.shortcut', { number: index + 1 })
+      {slots.map(({ binding }, index) => {
+        const label = t(index === 0 ? 'hold.plain' : 'hold.polished')
         const others = [
           slots[1 - index].binding,
           ...hotkeys.askBindings,
@@ -44,45 +43,38 @@ export function HoldShortcuts({
         ]
         return (
           <Row
-            className="[&>.row-label]:basis-24"
+            help={t(index === 0 ? 'hold.plainHelp' : 'hold.polishedHelp')}
+            className="@container [&>div:last-child]:w-[min(280px,46cqw)]"
             key={index}
             label={label}
             testId={'hold-shortcut-' + index}
           >
-            <HotkeyRecorder
-              preserveOrder
-              ordered={isWindowsPlatform() && !!binding?.pressOrder?.length}
-              disabled={disabled}
-              value={binding ? describeBinding(binding) : t('onboarding.setup.notSet')}
-              keycaps={binding ? bindingKeyNames(binding) : undefined}
-              validateHotkey={(value, order) => {
-                const next = bindingFromHotkey(value, order)
-                if (!next) return t('shortcutCapture.invalid')
-                return others.some((other) => other && shortcutBindingsConflict(other, next))
-                  ? t('shortcutCapture.conflict')
-                  : null
-              }}
-              onSaved={(value, order) =>
-                update(index, { binding: bindingFromHotkey(value, order) })
-              }
-            />
+            <div className="min-w-0 flex-1">
+              <HotkeyRecorder
+                preserveOrder
+                ordered={isWindowsPlatform() && !!binding?.pressOrder?.length}
+                disabled={disabled}
+                value={binding ? describeBinding(binding) : t('onboarding.setup.notSet')}
+                keycaps={binding ? bindingKeyNames(binding) : undefined}
+                validateHotkey={(value, order) => {
+                  const next = bindingFromHotkey(value, order)
+                  if (!next) return t('shortcutCapture.invalid')
+                  return others.some((other) => other && shortcutBindingsConflict(other, next))
+                    ? t('shortcutCapture.conflict')
+                    : null
+                }}
+                onSaved={(value, order) => update(index, bindingFromHotkey(value, order))}
+              />
+            </div>
             <button
               type="button"
               disabled={disabled || !binding}
               className={`btn-icon ${!binding ? 'invisible' : ''}`}
-              aria-label={t('hold.clear', { number: index + 1 })}
-              onClick={() => update(index, { binding: null })}
+              aria-label={t('hold.clear', { action: label })}
+              onClick={() => update(index, null)}
             >
               <X size={13} />
             </button>
-            <span className="text-[12px] text-text-secondary">{t('hold.polish')}</span>
-            <Toggle
-              checked={polish}
-              label={label + ' · ' + t('hold.polish')}
-              hideLabel
-              disabled={disabled}
-              onChange={(value) => update(index, { polish: value })}
-            />
           </Row>
         )
       })}

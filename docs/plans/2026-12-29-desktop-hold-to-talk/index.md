@@ -14,7 +14,7 @@ selection by voice or starting Translate or Ask.
 
 ## Key decisions
 
-- Each shortcut has its own Polish switch, initially off and on respectively. Either can
+- One shortcut transcribes directly. The other applies AI polish. Either can
   share a shortcut with Dictate or Translate so a small keyboard needs no extra keys.
 - A shared tap toggles on release before 300 ms. Local capture starts on key down so neither
   gesture waits for the other. A second tap stops the running toggle.

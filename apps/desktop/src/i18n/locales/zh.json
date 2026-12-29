@@ -1,16 +1,20 @@
 {
   "hold": {
     "title": "按住说话",
-    "shortcut": "快捷键 {{number}}",
-    "polish": "润色",
-    "clear": "移除快捷键 {{number}}",
+    "clear": "清除“{{action}}”快捷键",
     "share": "可以和听写或翻译共用快捷键。轻按开始或停止，按住即可说话。",
-    "subtitle": "选择一个或两个快捷键，然后在这里试试。",
-    "try": "按住快捷键说话",
+    "subtitle": "为其中一个操作设置快捷键，然后在下方试试。",
+    "try": "按住快捷键说话，说完就松开",
     "release": "松开即可完成",
-    "placeholder": "你说的话会显示在这里。",
+    "placeholder": "试着说“我们六点见。”",
     "choose": "先在上方选择快捷键。",
-    "cancel": "按 Esc 取消。练习内容不会输入其他应用。"
+    "cancel": "按 Esc 取消。练习内容不会输入其他应用。",
+    "plain": "不润色",
+    "polished": "润色",
+    "plainHelp": "直接保留你说的话。",
+    "polishedHelp": "松开后由 AI 润色文字。",
+    "again": "可以再按住任一快捷键试试",
+    "finishing": "处理中…"
   },
   "hosted": {
     "name": "Koelony Cloud",

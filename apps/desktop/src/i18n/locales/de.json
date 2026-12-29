@@ -1,16 +1,20 @@
 {
   "hold": {
     "title": "Zum Sprechen halten",
-    "shortcut": "Tastenkürzel {{number}}",
-    "polish": "Glätten",
-    "clear": "Tastenkürzel {{number}} entfernen",
+    "clear": "Kurzbefehl für „{{action}}“ entfernen",
     "share": "Auch die Taste zum Diktieren oder Übersetzen ist möglich. Kurz drücken zum Starten oder Stoppen, halten zum Sprechen.",
-    "subtitle": "Wähle ein oder zwei Tastenkürzel und probiere sie hier aus.",
-    "try": "Taste halten und sprechen",
+    "subtitle": "Lege einen Kurzbefehl fest und probiere ihn unten aus.",
+    "try": "Gedrückt halten, sprechen und loslassen",
     "release": "Zum Beenden loslassen",
-    "placeholder": "Hier erscheint dein Text.",
+    "placeholder": "Sag zum Beispiel „Wir treffen uns um sechs.“",
     "choose": "Wähle oben ein Tastenkürzel.",
-    "cancel": "Esc bricht ab. Andere Apps erhalten keinen Text."
+    "cancel": "Esc bricht ab. Andere Apps erhalten keinen Text.",
+    "plain": "Ohne Überarbeitung",
+    "polished": "Mit Überarbeitung",
+    "plainHelp": "Gib das Gesagte direkt ein.",
+    "polishedHelp": "Die KI überarbeitet den Text nach dem Loslassen.",
+    "again": "Probiere einen der Kurzbefehle erneut aus",
+    "finishing": "Wird verarbeitet…"
   },
   "hosted": {
     "name": "Koelony Cloud",

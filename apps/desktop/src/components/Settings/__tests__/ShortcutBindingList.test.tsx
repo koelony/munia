@@ -473,14 +473,9 @@ describe('ShortcutBindingList (web fallback off macOS)', () => {
   it('saves an isolated right Shift on release without changing the other hold', () => {
     const save = vi.fn()
     render(<HoldShortcuts onChange={save} />)
-    const [first, second] = screen.getAllByRole('switch')
-    expect(first).not.toBeChecked()
-    expect(second).toBeChecked()
-    fireEvent.click(first)
-    expect(
-      save.mock.calls[0][0].holdShortcuts.map((slot: { polish: boolean }) => slot.polish),
-    ).toEqual([true, true])
-    save.mockClear()
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+    expect(screen.getByText('hold.plain')).toBeVisible()
+    expect(screen.getByText('hold.polished')).toBeVisible()
     fireEvent.click(screen.getAllByRole('button', { name: 'onboarding.setup.notSet' })[0])
     fireEvent.keyDown(window, { key: 'Shift', code: 'ShiftRight', shiftKey: true })
     expect(save).not.toHaveBeenCalled()

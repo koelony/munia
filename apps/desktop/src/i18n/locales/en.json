@@ -1,16 +1,20 @@
 {
   "hold": {
     "title": "Hold to talk",
-    "shortcut": "Shortcut {{number}}",
-    "polish": "Polish",
-    "clear": "Remove shortcut {{number}}",
+    "clear": "Clear shortcut for {{action}}",
     "share": "You can share a key with Dictate or Translate. Tap to start or stop, or hold to talk.",
-    "subtitle": "Choose one or both shortcuts, then try them here.",
-    "try": "Hold a shortcut and speak",
+    "subtitle": "Set a shortcut for either action, then try it below.",
+    "try": "Hold the shortcut, speak, then release",
     "release": "Release to finish",
-    "placeholder": "Your words will appear here.",
+    "placeholder": "Try saying “Let’s meet at six.”",
     "choose": "Choose a shortcut above.",
-    "cancel": "Press Esc to cancel. Nothing goes into other apps."
+    "cancel": "Press Esc to cancel. Nothing goes into other apps.",
+    "plain": "Without polish",
+    "polished": "With polish",
+    "plainHelp": "Keep the words you say.",
+    "polishedHelp": "Clean up the text with AI after release.",
+    "again": "Try again with either shortcut",
+    "finishing": "Finishing…"
   },
   "hosted": {
     "name": "Koelony Cloud",

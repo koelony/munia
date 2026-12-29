@@ -134,7 +134,7 @@ Munia is inspired by [Typeless](https://www.typeless.com/), a polished commercia
 | Feature | What it does | Default keys |
 |---|---|---|
 | Dictate | Speak to insert clean text. With text highlighted, review the original and proposed replacement, then choose **Apply**. | Fn |
-| Hold to talk | Hold a shortcut to speak, then release to insert once. Each of the two shortcuts has its own Polish switch. | Set in General |
+| Hold to talk | Hold a shortcut to speak, then release to insert once. Choose a shortcut for direct transcription or one for AI polish. | Set in General |
 | Translate | Speak to insert a translation, or highlight text to review a translation before replacing it. | Fn + ⇧ |
 | Ask anything | Ask a question, or highlight text and say "make this shorter". Answers show in a panel above the pill. | Fn + Space |
 | Switch language | Change the translation target while you speak. | ⇧ |

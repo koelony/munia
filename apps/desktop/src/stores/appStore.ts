@@ -1188,7 +1188,7 @@ function normalizeHotkeyConfig(config: AppConfig, hotkeysValue: HotkeyConfig): H
       const slot = hotkeys.holdShortcuts?.[index]
       return {
         binding: normalizeBinding(slot?.binding ?? null),
-        polish: slot?.polish ?? index === 1,
+        polish: index === 1,
       }
     }) as [HoldShortcut, HoldShortcut],
     dictation: dictationBindings[0],
