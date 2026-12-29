@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
@@ -16,6 +17,7 @@ import android.os.IBinder
 internal class CloudStayConnectedService : Service() {
     private val notifications get() = getSystemService(NotificationManager::class.java)
     private var foreground = false
+    private var connectedHost: String? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -43,6 +45,7 @@ internal class CloudStayConnectedService : Service() {
         foreground = true
         running = true
         CloudInput.setPersistent(this) { current ->
+            connectedHost = current?.hostEndpointId
             val host = selectedAccountRelay(this)
             if (!enabled(this) || host == null || !canNotify(this)) {
                 disable(this)
@@ -51,6 +54,13 @@ internal class CloudStayConnectedService : Service() {
             }
         }
         return START_STICKY
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!foreground || !canNotify(this)) return
+        val host = selectedAccountRelay(this) ?: return
+        notifications.notify(NOTIFICATION_ID, notification(host, connected = connectedHost == host.hostEndpointId))
     }
 
     override fun onDestroy() {

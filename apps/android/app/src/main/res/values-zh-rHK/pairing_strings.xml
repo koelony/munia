@@ -1,0 +1,10 @@
+<resources>
+    <string name="manual_pair_help">喺「IP 位址」貼上連結，或者輸入裝置嘅 IP 位址、連接埠同配對碼。</string>
+    <string name="manual_pair_ip">IP 位址</string>
+    <string name="manual_pair_port">連接埠</string>
+    <string name="manual_pair_code">配對碼</string>
+    <string name="manual_pair_submit">配對</string>
+    <string name="manual_pair_invalid">請輸入裝置嘅 IP 位址、連接埠同 12 位配對碼。</string>
+    <string name="manual_pair_failed">連唔到。請檢查裝置位址同最新嘅配對碼。</string>
+    <string name="manual_pair_scan">請將鏡頭對準另一部裝置上面嘅二維碼。</string>
+</resources>

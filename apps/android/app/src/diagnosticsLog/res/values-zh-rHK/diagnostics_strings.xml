@@ -1,0 +1,10 @@
+<resources>
+    <string name="diagnostics_title">診斷</string>
+    <string name="diagnostics_description">只記錄時間同錯誤，唔會記錄語音。最多保留 24 小時或 5 MB。</string>
+    <string name="diagnostics_share">分享診斷記錄</string>
+    <string name="diagnostics_clear">清除</string>
+    <string name="diagnostics_onboarding_replay">再睇一次新手教學</string>
+    <string name="diagnostics_empty">暫時冇診斷記錄可以分享。</string>
+    <string name="diagnostics_cleared">已清除診斷記錄。</string>
+    <string name="diagnostics_failed">讀寫唔到診斷記錄。</string>
+</resources>
