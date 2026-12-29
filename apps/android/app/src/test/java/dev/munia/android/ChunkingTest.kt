@@ -52,7 +52,7 @@ class ChunkingTest {
         return generateSequence { ShortArray(frame) { if (it % 2 == 0) rms.toInt().toShort() else (-rms).toInt().toShort() } }
             .take((seconds * 50).toInt())
     }
-    private fun live(ready: () -> Boolean = { true }) = Chunker(live = LivePhrase(ready))
+    private fun live(ready: () -> Boolean = { true }) = Chunker(live = LivePhrase(ready = ready))
 
     @Test fun liveCutsAtThePauseBetweenPhrasesOnceTheChunkHasContext() {
         // The pause at 3 s comes too early: short chunks lose punctuation. The one at 10 s is used.
@@ -143,6 +143,103 @@ class ChunkingTest {
         assertFalse("silence", ending(pause(2000)))
         assertFalse("the tap that stops the recording", ending(pause(1000) + speech(0.04)))
         assertFalse("a whole phrase", ending(pause(300) + speech(2.0) + pause(300)))
+    }
+
+    private fun hold(most: Int = 90, ready: () -> Boolean = { true }) =
+        Chunker(live = LivePhrase(joinsEndings = false, Settling(most = most, ready = ready)) { false })
+
+    /** Feeds frames as the recorder does. Returns where each chunk begins and ends in the recording, in ms. */
+    private fun chunks(chunker: Chunker, frames: Sequence<ShortArray>): List<Pair<Int, Int>> {
+        val found = mutableListOf<Pair<Int, Int>>()
+        var at = 0
+        var samples = 0
+        for (buffer in frames) {
+            at += 20
+            if (chunker.live!!.resting) {
+                samples = chunker.rest(buffer, buffer.size)
+            } else {
+                samples += buffer.size
+                if (chunker.feed(buffer, buffer.size)) {
+                    found += at - samples * 1000 / SAMPLE_RATE to at
+                    samples = chunker.reset()
+                }
+            }
+        }
+        if (!chunker.live!!.resting) found += at - samples * 1000 / SAMPLE_RATE to at
+        return found
+    }
+
+    @Test fun aLongerPauseSettlesWhatWasSaid() {
+        val audio = pause(300) + speech(2.0) + pause(2500) + speech(3.0) + pause(2200) + speech(1.0)
+        // Each chunk ends about two seconds into the pause and begins some 300 ms before the voice comes back.
+        val (first, second, third) = chunks(hold(), audio)
+        assertEquals(0 to 4_260, first)
+        assertEquals(9_760, second.second)
+        assertTrue("$second", second.first in 4_300..4_500)
+        assertTrue("$third", third.first in 8_800..9_800 && third.second == 11_000)
+    }
+
+    @Test fun aBreathOrAFewWordsDoNotSettle() {
+        assertEquals("pauses under two seconds", 1, chunks(hold(), speech(2.0) + pause(1940) + speech(3.0) + pause(600)).size)
+        // One second of words is not enough, but it counts together with what follows.
+        assertEquals(listOf(0 to 7_160), chunks(hold(), pause(200) + speech(1.0) + pause(3000) + speech(1.0) + pause(2000)))
+    }
+
+    @Test fun silenceAfterASettledPartBelongsToNoChunk() {
+        val (first, second) = chunks(hold(), pause(200) + speech(2.0) + pause(120_000) + speech(1.0) + pause(400))
+        assertEquals(0 to 4_160, first)
+        assertTrue("$second", second.first in 121_700..122_200)
+        assertEquals("nothing follows", 1, chunks(hold(), pause(200) + speech(2.0) + pause(60_000)).size)
+        assertEquals("a click is no speech", 1, chunks(hold(), pause(200) + speech(2.0) + pause(3000) + speech(0.04) + pause(3000)).size)
+    }
+
+    @Test fun aSofterVoiceAfterASettledPartIsHeardToo() {
+        // The room is at -50 dBFS, the first sentence at -18 and the next one 25 dB softer.
+        val room = level(-50.0, 2.6).toList().asSequence()
+        val (first, second) = chunks(hold(), room + speech(2.0) + room + room + level(-43.0, 1.0) + room)
+        assertTrue("$first", first.second < 7_200)
+        assertTrue("$second", second.first in 8_800..9_800 && second.second == 13_400)
+        assertEquals("the room alone", 1, chunks(hold(), room + speech(2.0) + room + room + room).size)
+    }
+
+    @Test fun noiseDoesNotKeepAPauseFromSettling() {
+        // Speech in a room that is louder than a normal pause.
+        val room = level(-34.0, 2.6).toList().asSequence()
+        val talk = (0 until 150).flatMap { level(if (it % 5 == 0) -30.0 else -15.0, .02) }.asSequence()
+        assertEquals(2, chunks(hold(), room + talk + room + talk).size)
+        fun click() = pause(300) + speech(2.0) + pause(1000) + speech(0.04) + pause(1200)
+        assertEquals("a click during the pause", 1, chunks(hold(), click()).size)
+        assertTrue(chunks(hold(), click()).single().second < 4_500)
+        // The next word has just begun, and it stays whole.
+        assertEquals(1, chunks(hold(), pause(300) + speech(2.0) + pause(1940) + speech(1.0)).size)
+    }
+
+    @Test fun noSpeechIsLostBetweenChunks() {
+        val random = kotlin.random.Random(9)
+        repeat(20) {
+            var frames = pause(200)
+            val spoken = mutableListOf<IntRange>()
+            var at = 200
+            repeat(12) {
+                val voice = random.nextInt(10, 400) * 20
+                val quiet = random.nextInt(3, 200) * 20
+                spoken += at until at + voice
+                frames += speech(voice / 1000.0) + pause(quiet)
+                at += voice + quiet
+            }
+            val chunks = chunks(hold(), frames)
+            for (range in spoken) assertTrue("$range in $chunks", range.step(20).all { ms -> chunks.any { ms >= it.first && ms < it.second } })
+            assertTrue("no chunk outgrows a request", chunks.all { it.second - it.first <= 28_000 })
+        }
+    }
+
+    @Test fun settlingEndsWhenTheServiceHasEnoughParts() {
+        val phrases = (1..30).flatMap { speech(2.0) + pause(2500) }.asSequence()
+        assertEquals(30, chunks(hold(), pause(200) + phrases).size)
+        val bounded = chunks(hold(most = 5), pause(200) + phrases)
+        assertEquals(5, bounded.take(5).count { it.second - it.first < 5_000 })
+        assertTrue("$bounded", bounded.size in 8..10)
+        assertEquals("only while the host is ready", 0, chunks(hold { false }, pause(200) + speech(2.0) + pause(5000)).count { it.second < 7_200 })
     }
 
     @Test fun everyChunkFitsOneHostRequest() {

@@ -26,7 +26,7 @@ internal class Chunker(
     hardSeconds: Int = ChunkPolicy.HARD_SECONDS,
     silenceMs: Int = ChunkPolicy.SILENCE_MS,
     private val silenceRms: Double = ChunkPolicy.SILENCE_RMS,
-    /** Set for live dictation, which also ends chunks at earlier pauses. */
+    /** Set for a hold, which also ends chunks at earlier pauses. */
     val live: LivePhrase? = null,
 ) {
     private val minSamples = minSeconds.toLong() * sampleRate
@@ -50,8 +50,12 @@ internal class Chunker(
     }
 
     /** Starts the next chunk and returns how many of the last samples it repeats: 0 unless live. */
-    fun reset(): Int {
-        val repeated = live?.next() ?: 0
+    fun reset(): Int = startWith(live?.next() ?: 0)
+
+    /** Takes audio in place of [feed] while [LivePhrase.resting], and returns what [reset] does. */
+    fun rest(buffer: ShortArray, count: Int): Int = startWith(checkNotNull(live).rest(buffer, count))
+
+    private fun startWith(repeated: Int): Int {
         samples = repeated.toLong()
         silentRun = samples
         return repeated
