@@ -492,7 +492,7 @@ class MainActivity : Activity() {
                 inaccessibleDecoration()
             }
             addView(icon, LinearLayout.LayoutParams(dp(34), dp(34)))
-            addView(displayLabel("Munia", 23f), LinearLayout.LayoutParams(0, -2, 1f).apply {
+            addView(displayLabel(getString(R.string.app_name), 23f), LinearLayout.LayoutParams(0, -2, 1f).apply {
                 marginStart = dp(9)
             })
         })
@@ -1054,7 +1054,7 @@ class MainActivity : Activity() {
         val expired = accountPrefs.getBoolean("expired", false)
         if (!signedIn || expired) {
             val hero = card(null, CardArt.BRANCH)
-            hero.addView(displayLabel("Koelony Cloud", 24f).apply { isAccessibilityHeading = true })
+            hero.addView(displayLabel(getString(R.string.cloud_name), 24f).apply { isAccessibilityHeading = true })
             hero.gap(5)
             hero.addView(label(getString(R.string.cloud_sign_in_help), 15f, brand.soft))
             if (expired) {
@@ -1280,7 +1280,7 @@ class MainActivity : Activity() {
 
     private fun about() {
         heading(getString(R.string.about_munia), getString(R.string.about_summary))
-        val product = card("Munia")
+        val product = card(getString(R.string.app_name))
         product.addView(label(getString(R.string.android_preview), 14f, brand.slate, strong = true))
         product.gap(7)
         if (BuildConfig.CLOUD_INTEGRATION) {
@@ -1301,7 +1301,7 @@ class MainActivity : Activity() {
         listOf(
             getString(R.string.product_site) to "https://koelony.com/munia/",
             getString(R.string.source_code) to "https://github.com/koelony/munia",
-            "Koelony" to "https://koelony.com/",
+            getString(R.string.koelony_name) to "https://koelony.com/",
             getString(R.string.models) to "https://huggingface.co/koelony",
             getString(R.string.speech_demo) to "https://demo.koelony.com/en/",
             getString(R.string.blog_cantonese) to
@@ -1507,7 +1507,7 @@ class MainActivity : Activity() {
     }
 
     private fun pairingNetworkHint(): TextView {
-        val services = if (BuildConfig.CLOUD_INTEGRATION) getString(R.string.network_services) else "Tailscale"
+        val services = if (BuildConfig.CLOUD_INTEGRATION) getString(R.string.network_services) else getString(R.string.tailscale_name)
         val copy = getString(R.string.network_help, services)
         val links = SpannableString(copy)
         fun link(title: String, open: () -> Unit) {
@@ -1516,8 +1516,8 @@ class MainActivity : Activity() {
                 override fun onClick(widget: View) = open()
             }, start, start + title.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        if (BuildConfig.CLOUD_INTEGRATION) link("Koelony Cloud") { display(Screen.ACCOUNT) }
-        link("Tailscale", ::openTailscaleGuide)
+        if (BuildConfig.CLOUD_INTEGRATION) link(getString(R.string.cloud_name)) { display(Screen.ACCOUNT) }
+        link(getString(R.string.tailscale_name), ::openTailscaleGuide)
         return label("", 14f, brand.soft).apply {
             text = links
             setLinkTextColor(brand.slate)

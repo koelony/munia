@@ -176,7 +176,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         body.brandPageHeading(
             getString(R.string.tab_account),
             if (signedIn) getString(R.string.account_signed_in, accountLabel(prefs, includeEmail = true)) else null,
-            titleSuffix = "Koelony Cloud",
+            titleSuffix = getString(R.string.cloud_name),
         )
         val message =
             notice.ifEmpty {
@@ -457,8 +457,8 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                     else -> getString(R.string.account_seen, relative(seen))
                 },
                 when (device.optString("path")) {
-                    "relay" -> "Koelony relay"
-                    "tailscale" -> "Tailscale"
+                    "relay" -> getString(R.string.relay_name)
+                    "tailscale" -> getString(R.string.tailscale_name)
                     "lan" -> getString(R.string.account_wifi)
                     else -> null
                 },

@@ -16,4 +16,8 @@
     <string name="language_cantonese" translatable="false">廣東話</string>
     <string name="language_traditional" translatable="false">繁體中文</string>
     <string name="language_simplified" translatable="false">简体中文</string>
+    <string name="cloud_name" translatable="false">Koelony Cloud</string>
+    <string name="tailscale_name" translatable="false">Tailscale</string>
+    <string name="koelony_name" translatable="false">Koelony</string>
+    <string name="relay_name" translatable="false">Koelony relay</string>
 </resources>
