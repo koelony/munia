@@ -1533,7 +1533,7 @@ class MainActivity : Activity() {
             failure == null && check.path == "tailscale" -> getString(R.string.connected_tailscale)
             failure == null && check.path == "direct" -> getString(R.string.connected_direct)
             failure == null -> getString(R.string.connected)
-            else -> "${failure.title(device)}\n${failure.advice(this, device)}"
+            else -> "${failure.title(this@MainActivity, device)}\n${failure.advice(this, device)}"
         }
         status.setTextColor(if (failure == null) brand.soft else brand.redText)
     }
@@ -1740,7 +1740,7 @@ class MainActivity : Activity() {
                         getString(R.string.waiting_help, host)
                     PairingState.Reason.NO_ANSWER -> getString(R.string.no_answer) to
                         getString(R.string.expired_help, host)
-                    PairingState.Reason.ERROR -> (failure?.title() ?: getString(R.string.pairing_incomplete)) to
+                    PairingState.Reason.ERROR -> (failure?.title(this@MainActivity) ?: getString(R.string.pairing_incomplete)) to
                         (failure?.advice(this, session.payload.device) ?: getString(R.string.disconnected_help, host))
                 }
                 heading(title, advice)

@@ -802,7 +802,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                             ?: RelayFailure.HOSTED_UNAVAILABLE
                         quotaRejected = failure == RelayFailure.HOSTED_QUOTA
                         if (quotaRejected) cloudQuotaMessage(this, (error as? RelayException)?.quotaResetAt)
-                        else "${failure.title()}. ${failure.advice(hostedHost.locator)}"
+                        else "${failure.title(this@AccountPage)}. ${failure.advice(this@AccountPage, hostedHost.locator)}"
                     }
                     if (result.isSuccess && service.selectHostedHost(token)) onCloud() else draw()
                 }
@@ -1044,7 +1044,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                                 is RelayEvent.Failed -> {
                                     val failure = event.failure
                                     if (failure in setOf(RelayFailure.ACCOUNT_SESSION, RelayFailure.ACCOUNT_OFFLINE, RelayFailure.ACCOUNT_BUSY)) {
-                                        problem = failure.title()
+                                        problem = failure.title(this@AccountPage)
                                     } else {
                                         failedEndpoint = endpoint
                                     }

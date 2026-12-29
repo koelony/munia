@@ -353,7 +353,7 @@ internal class VoicePanel(
                 val failure = translation.failure
                 if (failure != null || source.isBlank()) {
                     sending = false
-                    translationFailed(source, failure?.title(device) ?: noSpeechTitle(unheard),
+                    translationFailed(source, failure?.title(context, device) ?: noSpeechTitle(unheard),
                         failure?.let(route::advice) ?: noSpeechAdvice(unheard, context.getString(R.string.voice_empty)), failure?.hostMayReturn == true)
                     return
                 }
@@ -377,7 +377,7 @@ internal class VoicePanel(
                         is RelayEvent.Failed -> {
                             sending = false
                             val title = if (event.failure == RelayFailure.HOSTED_QUOTA) context.getString(R.string.hosted_quota_title)
-                            else event.failure.title(device)
+                            else event.failure.title(context, device)
                             translationFailed(source, title, event.advice(context, device.locator), event.failure.hostMayReturn,
                                 quota = event.failure == RelayFailure.HOSTED_QUOTA)
                         }
@@ -404,7 +404,7 @@ internal class VoicePanel(
             MuniaLog.i("Dictation commit: ${count}gaps=${gaps.size}, last=$last")
             val gapNote = (if (last) gapsSoFar else gaps).takeIf { it.isNotEmpty() }?.let { list ->
                 val failure = list.first().second
-                val gap = context.getString(R.string.voice_gap, list.joinToString { it.first.label() }, failure.title())
+                val gap = context.getString(R.string.voice_gap, list.joinToString { it.first.label() }, failure.title(context))
                 if (failure == RelayFailure.HOSTED_QUOTA) cloudQuotaMessage(context, route.quotaResetAt) else gap
             }
             if (!last) {
@@ -440,7 +440,7 @@ internal class VoicePanel(
         if (unheard) context.getString(R.string.speech_not_heard_advice) else otherwise
 
     private fun RelayFailure.voiceTitle(): String = if (this == RelayFailure.HOSTED_QUOTA)
-        context.getString(R.string.hosted_quota_title) else title()
+        context.getString(R.string.hosted_quota_title) else title(context)
 
     private fun showPolishing() {
         if (capture.active) {
@@ -548,7 +548,7 @@ internal class VoicePanel(
     private fun setupProblem(device: RelayDevice?): Pair<String, String>? {
         if (device == null) return context.getString(R.string.voice_choose_host) to context.getString(R.string.voice_choose_help)
         if (!device.isHosted && !RelayNative.available)
-            return RelayFailure.UNAVAILABLE.title() to RelayFailure.UNAVAILABLE.advice(context, device)
+            return RelayFailure.UNAVAILABLE.title(context) to RelayFailure.UNAVAILABLE.advice(context, device)
         return null
     }
 

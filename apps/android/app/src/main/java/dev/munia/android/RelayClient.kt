@@ -46,7 +46,7 @@ internal sealed interface RelayEvent {
         val failure: RelayFailure, val admissionExpired: Boolean = false, val quotaResetAt: java.time.Instant? = null,
     ) : RelayEvent {
         fun advice(context: Context, locator: String) = if (failure == RelayFailure.HOSTED_QUOTA)
-            cloudQuotaAdvice(context, quotaResetAt) else failure.advice(locator)
+            cloudQuotaAdvice(context, quotaResetAt) else failure.advice(context, locator)
     }
 }
 

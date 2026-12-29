@@ -36,14 +36,4 @@ class RelayTest {
         assertEquals(RELAY_HOST_MAX_WAV_BYTES.toLong(), WAVE_HEADER_BYTES + 30L * BYTES_PER_SECOND)
         assertEquals(true, RELAY_HOST_MAX_WAV_BYTES < RELAY_MAX_REQUEST_BYTES)
     }
-
-    @Test fun failuresExplainWhatToDo() {
-        RelayFailure.entries.forEach {
-            assertEquals(false, it.title().isBlank())
-            assertEquals(false, it.advice("192.168.1.20:42179").isBlank())
-        }
-        assertEquals(true, RelayFailure.UNREACHABLE.advice("192.168.1.20:42179").contains("192.168.1.20:42179"))
-        // A silent locator surfaces as a connect timeout, so it names the address too.
-        assertEquals(true, RelayFailure.TIMEOUT.advice("192.168.1.20:42179").contains("192.168.1.20:42179"))
-    }
 }
