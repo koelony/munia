@@ -175,6 +175,7 @@ fn register_configured_shortcuts_guarded(
     let plan =
         crate::hotkey::hotkey_registration_plan_from_config(&hotkeys).map_err(|e| e.to_string())?;
 
+    crate::meeting::paused(app);
     app.global_shortcut()
         .unregister_all()
         .map_err(|e| e.to_string())?;
@@ -197,6 +198,7 @@ fn register_configured_shortcuts_guarded(
             })?;
     }
 
+    crate::meeting::reregister(app);
     if let Some(native_runtime) = app.try_state::<NativeHotkeyRuntime>() {
         // The Translate stop keys (plan `translate-pill-and-keys`) go to the same listener.
         let native_bindings: Vec<NativeHotkeyBinding> = plan
@@ -329,9 +331,6 @@ fn sync_global_shortcuts_with_gate(app: &tauri::AppHandle) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone();
-    if plan.global.is_empty() {
-        return;
-    }
     let _ = supervisor.run_if_current_generation(snapshot.generation, || {
         if let Err(error) = app.global_shortcut().unregister_all() {
             tracing::warn!("Shortcut gate: could not unregister global shortcuts: {error}");
@@ -350,6 +349,7 @@ fn sync_global_shortcuts_with_gate(app: &tauri::AppHandle) {
                 );
             }
         }
+        crate::meeting::reregister(app);
     });
 }
 
@@ -1294,6 +1294,7 @@ pub fn pause_hotkey(app: tauri::AppHandle) -> Result<(), String> {
         hotkey_supervisor.disable();
     }
 
+    crate::meeting::paused(&app);
     let result = app
         .global_shortcut()
         .unregister_all()

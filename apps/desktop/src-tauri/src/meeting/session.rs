@@ -1,0 +1,305 @@
+use super::{
+    capture, changed,
+    chunks::{self, Chunk, Track},
+    inference::Engine,
+    Line, Packet, Phase, State, CANCEL, RUN,
+};
+use std::sync::{
+    atomic::{AtomicU8, Ordering},
+    mpsc,
+};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Manager};
+
+const LIMIT: Duration = Duration::from_secs(2 * 3600);
+type Outcome = Result<(), &'static str>;
+
+// A separate, high-contrast tray dot stays visible when the main window is hidden.
+// Dropping the handle removes it as soon as both recording devices stop.
+struct Indicator(tauri::tray::TrayIcon);
+impl Drop for Indicator {
+    fn drop(&mut self) {
+        self.0.app_handle().remove_tray_by_id(self.0.id());
+    }
+}
+fn indicator(app: &AppHandle) -> Result<Indicator, &'static str> {
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+    let pixels = (0..32 * 32)
+        .flat_map(|i: i32| {
+            let r = (i % 32 - 16).pow(2) + (i / 32 - 16).pow(2);
+            if r < 54 {
+                [255, 255, 255, 255]
+            } else if r < 225 {
+                [220, 38, 50, 255]
+            } else {
+                [0, 0, 0, 0]
+            }
+        })
+        .collect();
+    TrayIconBuilder::with_id("meeting-stop")
+        .icon(tauri::image::Image::new_owned(pixels, 32, 32))
+        .tooltip("Munia • Stop meeting recording")
+        .on_tray_icon_event(|tray, event| {
+            if matches!(
+                event,
+                TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                }
+            ) {
+                let _ = super::control(tray.app_handle(), "stop");
+            }
+        })
+        .build(app)
+        .map(Indicator)
+        .map_err(|_| "capture")
+}
+
+pub(super) fn run(app: &AppHandle, mic: bool, signal: &AtomicU8) -> Outcome {
+    let engine = Engine::new(app).map_err(|_| "speech")?;
+    if signal.load(Ordering::Acquire) != RUN {
+        return Ok(());
+    }
+    let (tx, rx) = mpsc::sync_channel::<Packet>(512);
+    let dot = indicator(app)?;
+    let capture = capture::start(mic, tx).map_err(|_| "capture")?;
+    let start = Instant::now();
+    let s = app.state::<State>();
+    {
+        let mut inner = s.lock();
+        if signal.load(Ordering::Acquire) != RUN {
+            return Ok(());
+        }
+        inner.started = Some(start);
+        inner.view.phase = Phase::Recording;
+    }
+    changed(app);
+    // Maximum queued PCM is 8 x 25 seconds, even if the network stalls indefinitely.
+    let (jobs, work) = mpsc::sync_channel::<Chunk>(8);
+    let (failure, failed) = mpsc::channel();
+    let outcome = std::thread::scope(|scope| {
+        let worker = scope.spawn(move || {
+            let result = transcribe(
+                &app.state::<State>(),
+                || changed(app),
+                &engine,
+                signal,
+                work,
+            );
+            if let Err(error) = result {
+                let _ = failure.send(error);
+            }
+            result
+        });
+        let mut tracks = [Track::new(false), Track::new(true)];
+        let mut outcome = Ok(());
+        let mut full = false;
+        while signal.load(Ordering::Acquire) == RUN {
+            if start.elapsed() >= LIMIT {
+                outcome = Err("limit");
+                break;
+            }
+            if capture.failed() {
+                outcome = Err("capture");
+                break;
+            }
+            if let Ok(error) = failed.try_recv() {
+                outcome = Err(error);
+                break;
+            }
+            match rx.recv_timeout(Duration::from_millis(50)) {
+                Ok(p) => {
+                    if !chunks::accept(&mut tracks, p, &mut |chunk| {
+                        full |= jobs.try_send(chunk).is_err()
+                    }) {
+                        outcome = Err("capture");
+                        break;
+                    }
+                    if full {
+                        outcome = Err("backlog");
+                        break;
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    outcome = Err("capture");
+                    break;
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+            }
+        }
+        if capture.stop().is_err() && outcome.is_ok() {
+            outcome = Err("capture");
+        }
+        drop(dot);
+        {
+            let mut inner = s.lock();
+            inner.view.elapsed_ms = start.elapsed().as_millis() as u64;
+            inner.started = None;
+            inner.view.phase = Phase::Processing;
+        }
+        changed(app);
+        if signal.load(Ordering::Acquire) != CANCEL && !full {
+            let mut send = |chunk| {
+                if signal.load(Ordering::Acquire) != CANCEL {
+                    let _ = jobs.send(chunk);
+                }
+            };
+            for packet in rx.try_iter() {
+                if !chunks::accept(&mut tracks, packet, &mut send) {
+                    outcome = Err("capture");
+                }
+            }
+            for track in &mut tracks {
+                track.finish(&mut send);
+            }
+        }
+        drop(jobs);
+        worker.join().map_err(|_| "interrupted")??;
+        outcome
+    });
+    outcome
+}
+
+fn stamp(ms: u64) -> String {
+    let sec = ms / 1000;
+    format!("{:02}:{:02}:{:02}", sec / 3600, sec / 60 % 60, sec % 60)
+}
+fn transcript(lines: &[Line]) -> String {
+    lines
+        .iter()
+        .map(|l| {
+            format!(
+                "[{} - {}] {}: {}",
+                stamp(l.start_ms),
+                stamp(l.end_ms),
+                if l.mic {
+                    "Me".to_owned()
+                } else if let Some(id) = l.speaker {
+                    format!("Speaker {id}")
+                } else {
+                    "System audio".to_owned()
+                },
+                l.text
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn cancellable<T>(signal: &AtomicU8, future: impl std::future::Future<Output = T>) -> Option<T> {
+    tauri::async_runtime::block_on(async {
+        tokio::select! {
+            biased;
+            _=async {while signal.load(Ordering::Acquire)!=CANCEL {tokio::time::sleep(Duration::from_millis(80)).await;}}=>None,
+            result=future=>Some(result),
+        }
+    })
+}
+
+pub(super) fn transcribe(
+    state: &State,
+    notify: impl Fn(),
+    engine: &Engine,
+    signal: &AtomicU8,
+    work: mpsc::Receiver<Chunk>,
+) -> Outcome {
+    let mut chars = 0;
+    let mut speakers = super::speakers::Speakers::from_env();
+    for Chunk { mic, pcm, start_ms } in work {
+        if signal.load(Ordering::Acquire) == CANCEL {
+            return Ok(());
+        }
+        let end_ms = start_ms + pcm.len() as u64 / 16;
+        let vector = if mic {
+            None
+        } else {
+            speakers.as_mut().and_then(|s| s.embed(&pcm))
+        };
+        let Some(result) = cancellable(signal, engine.transcribe(pcm)) else {
+            return Ok(());
+        };
+        let text = result.map_err(|_| "speech")?;
+        let text = text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        chars += text.len();
+        if chars > 1_000_000 {
+            return Err("limit");
+        }
+        let mut inner = state.lock();
+        if signal.load(Ordering::Acquire) == CANCEL {
+            return Ok(());
+        }
+        let lines = &mut inner.view.lines;
+        let idx = lines.partition_point(|l| (l.start_ms, l.end_ms) <= (start_ms, end_ms));
+        let speaker = vector.and_then(|v| speakers.as_mut()?.assign(v));
+        lines.insert(
+            idx,
+            Line {
+                speaker,
+                mic,
+                start_ms,
+                end_ms,
+                text: text.into(),
+            },
+        );
+        drop(inner);
+        notify();
+    }
+    if signal.load(Ordering::Acquire) == CANCEL {
+        return Ok(());
+    }
+    let text = transcript(&state.lock().view.lines);
+    if text.is_empty() {
+        return Err("empty");
+    }
+    let Some(result) = cancellable(signal, engine.minutes(&text)) else {
+        return Ok(());
+    };
+    let notes = result.map_err(|_| "summary")?;
+    if notes.trim().is_empty() {
+        return Err("summary");
+    }
+    let mut inner = state.lock();
+    if signal.load(Ordering::Acquire) != CANCEL {
+        inner.view.minutes = notes;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn cancellation_prevents_starting_a_new_provider_request() {
+        let signal = AtomicU8::new(CANCEL);
+        let result = cancellable(&signal, async { panic!("cancelled request ran") });
+        assert!(result.is_none());
+    }
+
+    #[test]
+    fn overlapping_sources_are_distinct_even_after_one_hour() {
+        let lines = [
+            Line {
+                speaker: None,
+                mic: false,
+                start_ms: 3601000,
+                end_ms: 3603000,
+                text: "Ready?".into(),
+            },
+            Line {
+                speaker: None,
+                mic: true,
+                start_ms: 3602000,
+                end_ms: 3604000,
+                text: "好".into(),
+            },
+        ];
+        assert_eq!(
+            transcript(&lines),
+            "[01:00:01 - 01:00:03] System audio: Ready?\n[01:00:02 - 01:00:04] Me: 好"
+        );
+    }
+}

@@ -1595,6 +1595,9 @@ pub fn build_shortcut_handler(
        + 'static {
     move |_app, shortcut, event| {
         let handle = app_handle.clone();
+        if crate::meeting::handle(&handle, shortcut, event.state) {
+            return;
+        }
         let role = hotkey_role_for_shortcut(&handle, shortcut);
         let state = if cfg!(target_os = "windows")
             && windows_release_trigger(

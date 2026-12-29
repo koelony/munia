@@ -212,7 +212,7 @@ fn other_run_busy(app: &tauri::AppHandle) -> bool {
     let ask_busy = app
         .try_state::<crate::commands::ask::AskDictationState>()
         .is_some_and(|ask| ask.is_busy());
-    pipeline_busy || ask_busy
+    pipeline_busy || ask_busy || crate::meeting::busy(app)
 }
 
 fn listen(

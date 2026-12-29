@@ -1538,6 +1538,10 @@ pub(crate) async fn start_reserved_ask_dictation(
     client: tauri::State<'_, reqwest::Client>,
     include_selected_text: bool,
 ) -> Result<AskDictationStartResult, String> {
+    if crate::meeting::busy(&app) {
+        state.clear_starting();
+        return Ok(AskDictationStartResult::empty());
+    }
     if let Some(pipeline) = app.try_state::<crate::pipeline::PipelineHandle>() {
         pipeline.dismiss_copy_offer();
     }

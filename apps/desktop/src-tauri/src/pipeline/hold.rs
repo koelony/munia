@@ -106,6 +106,9 @@ impl PipelineHandle {
         {
             return Ok(());
         }
+        if crate::meeting::busy(&self.app_handle) {
+            return Ok(());
+        }
         let gate = self.hold_gate();
         if !gate.allows(HotkeyRole::Hold) {
             return Ok(());

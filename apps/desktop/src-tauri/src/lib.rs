@@ -30,6 +30,7 @@ mod http_client;
 mod linux_x11;
 pub mod llm;
 mod login_item;
+mod meeting;
 /// Native listener types exposed at their original crate path.
 pub mod native_hotkey {
     pub use crate::hotkey::listener::*;
@@ -1918,6 +1919,7 @@ pub fn run() {
             app.manage(shared_client);
             app.manage(context_detector);
             app.manage(pipeline_handle);
+            app.manage(meeting::State::default());
             // Plan `speed-by-preset`: run timings (durations only) are kept in the app data folder.
             app.manage(timing::RunTimingBuffer::load(
                 data_dir.join(timing::RUN_TIMINGS_FILE),
@@ -2247,6 +2249,9 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            meeting::meeting_status,
+            meeting::meeting_control,
+            meeting::meeting_configure,
             data_location::settings_store_path,
             #[cfg(feature = "cloud-integration")]
             relay_host::refresh_relay_network,

@@ -1836,6 +1836,11 @@ impl PipelineHandle {
         {
             return Ok(());
         }
+        if crate::meeting::busy(&self.app_handle) {
+            self.state
+                .store(PipelineState::Idle.as_u8(), Ordering::SeqCst);
+            return Ok(());
+        }
         // Reset abort flag for new recording
         self.abort_flag.store(false, Ordering::SeqCst);
         // Plan `copy-when-no-field`: a new run closes a Copy pill that is still up.
