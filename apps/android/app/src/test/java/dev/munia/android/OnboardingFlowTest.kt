@@ -14,51 +14,47 @@ class OnboardingFlowTest {
         flow.microphoneGranted()
         flow.signedIn()
         assertEquals(HOST, flow.step)
-        flow.connectedOrSkipped()
-        assertEquals(INPUT, flow.step)
+        flow.connectedOrSkipped(hasAccess = false)
+        assertEquals(ACCESS, flow.step)
         assertTrue(flow.back())
         assertEquals(HOST, flow.step)
         flow.advance()
         assertEquals(DIRECT, flow.step)
-        flow.connectedOrSkipped()
-        assertEquals(INPUT, flow.step)
+        flow.connectedOrSkipped(hasAccess = false)
+        assertEquals(ACCESS, flow.step)
         flow.back()
         assertEquals(DIRECT, flow.step)
     }
 
-    @Test fun existingConnectionCanContinueFromCloudAndPreserveSelectedInputs() {
-        val flow = OnboardingFlow(true, true, bubble = true, keyboard = true)
+    @Test fun existingConnectionCanContinueFromCloud() {
+        val flow = OnboardingFlow(true, true)
         flow.microphoneGranted()
-        flow.connectedOrSkipped()
-        assertEquals(INPUT, flow.step)
-        assertTrue(flow.bubble)
-        assertTrue(flow.keyboard)
+        flow.connectedOrSkipped(hasAccess = false)
+        assertEquals(ACCESS, flow.step)
         flow.back()
         assertEquals(CLOUD, flow.step)
         flow.back()
         assertEquals(MICROPHONE, flow.step)
     }
 
-    @Test fun bothInputsResumeAtPermissionThenVisitBubbleAndKeyboardInOrder() {
-        val flow = OnboardingFlow(true, true, listOf(MICROPHONE, CLOUD, DIRECT, INPUT))
-        flow.chooseInputs(bubble = true, keyboard = true)
-        flow.continueInputs(hasAccess = false)
+    @Test fun setupResumesAtThePermissionThenVisitsTheBubbleGuideInOrder() {
+        val flow = OnboardingFlow(true, true, listOf(MICROPHONE, CLOUD, DIRECT))
+        flow.connectedOrSkipped(hasAccess = false)
         assertEquals(ACCESS, flow.step)
-        val resumed = OnboardingFlow(true, true, flow.path, flow.bubble, flow.keyboard)
+        val resumed = OnboardingFlow(true, true, flow.path)
         assertEquals(ACCESS, resumed.step)
         resumed.accessibilityGranted()
-        for (step in listOf(TALK, GESTURES, MOVE, TROUBLE, BUBBLE_SETTINGS, KEYBOARD, KEYBOARD_GUIDE, DONE)) {
+        for (step in listOf(TALK, GESTURES, MOVE, TROUBLE, BUBBLE_SETTINGS, DONE)) {
             assertEquals(step, resumed.step)
             resumed.advance()
         }
         assertTrue(resumed.back())
-        assertEquals(KEYBOARD_GUIDE, resumed.step)
+        assertEquals(BUBBLE_SETTINGS, resumed.step)
     }
 
-    @Test fun bubbleOnlyCanSkipItsGuideAndFinishAfterSettings() {
-        val flow = OnboardingFlow(true, true, listOf(INPUT))
-        flow.chooseInputs(bubble = true)
-        flow.continueInputs(hasAccess = true)
+    @Test fun grantedAccessGoesStraightToTheGuideWhichCanBeSkipped() {
+        val flow = OnboardingFlow(true, true, listOf(DIRECT))
+        flow.connectedOrSkipped(hasAccess = true)
         assertEquals(TALK, flow.step)
         flow.skipGuide()
         assertEquals(BUBBLE_SETTINGS, flow.step)
@@ -66,75 +62,44 @@ class OnboardingFlowTest {
         assertEquals(DONE, flow.step)
     }
 
-    @Test fun flagsSkipCloudAndRemoveBubbleChoicesAndRestoredSteps() {
-        val flow = OnboardingFlow(false, false, listOf(MICROPHONE, CLOUD, HOST, INPUT, ACCESS, TALK), bubble = true)
-        assertEquals(INPUT, flow.step)
-        assertFalse(flow.bubble)
-        flow.chooseInputs(bubble = true, keyboard = true)
-        flow.continueInputs(hasAccess = true)
-        assertEquals(KEYBOARD, flow.step)
-        flow.skipGuide()
+    @Test fun flagsSkipCloudAndRemoveBubbleStepsAndRestoredSteps() {
+        val flow = OnboardingFlow(false, false, listOf(MICROPHONE, CLOUD, HOST, DIRECT, ACCESS, TALK))
+        assertEquals(DIRECT, flow.step)
+        flow.connectedOrSkipped(hasAccess = true)
         assertEquals(DONE, flow.step)
         val firstRun = OnboardingFlow(false, false)
         firstRun.microphoneGranted()
         assertEquals(DIRECT, firstRun.step)
     }
 
-    @Test fun unconnectedUsersCanSkipInputsOrConnectFromTheSummary() {
+    @Test fun unconnectedUsersCanConnectFromTheSummary() {
         val flow = OnboardingFlow(true, true, listOf(MICROPHONE, DIRECT))
-        flow.connectedOrSkipped()
-        flow.continueInputs(hasAccess = false)
-        assertEquals(INPUT, flow.step)
-        flow.skipInputs()
+        flow.connectedOrSkipped(hasAccess = false)
+        flow.declineAccessibility()
         assertEquals(DONE, flow.step)
         flow.openConnection()
         flow.signedIn()
-        flow.connectedOrSkipped()
+        flow.connectedOrSkipped(hasAccess = false)
         assertEquals(DONE, flow.step)
         assertTrue(flow.back())
-        assertEquals(INPUT, flow.step)
+        assertEquals(ACCESS, flow.step)
     }
 
-    @Test fun notNowOnAccessibilityKeepsTheKeyboardAndCanChooseTheBubbleAgain() {
-        val flow = OnboardingFlow(true, true, listOf(MICROPHONE, DIRECT, INPUT))
-        flow.chooseInputs(bubble = true, keyboard = true)
-        flow.continueInputs(hasAccess = false)
-        assertEquals(ACCESS, flow.step)
+    @Test fun notNowOnAccessibilityFinishesAndBackAsksAgain() {
+        val flow = OnboardingFlow(true, true, listOf(MICROPHONE, DIRECT))
+        flow.connectedOrSkipped(hasAccess = false)
         flow.declineAccessibility()
-        assertEquals(KEYBOARD, flow.step)
-        assertFalse(flow.bubble)
-        assertTrue(flow.keyboard)
-        assertFalse(ACCESS in flow.path)
+        assertEquals(DONE, flow.step)
         // A restart from saved progress stays past the disclosure.
-        val resumed = OnboardingFlow(true, true, flow.path, flow.bubble, flow.keyboard)
-        assertEquals(KEYBOARD, resumed.step)
-        resumed.advance()
-        resumed.advance()
+        val resumed = OnboardingFlow(true, true, flow.path)
         assertEquals(DONE, resumed.step)
         assertTrue(resumed.back())
-        assertTrue(resumed.back())
-        assertTrue(resumed.back())
-        assertEquals(INPUT, resumed.step)
-        resumed.chooseInputs(bubble = true)
-        resumed.continueInputs(hasAccess = false)
         assertEquals(ACCESS, resumed.step)
     }
 
-    @Test fun notNowWithOnlyTheBubbleFinishesOnboarding() {
-        val flow = OnboardingFlow(true, true, listOf(MICROPHONE, DIRECT, INPUT))
-        flow.chooseInputs(bubble = true)
-        flow.continueInputs(hasAccess = false)
-        flow.declineAccessibility()
-        assertEquals(DONE, flow.step)
-        assertFalse(flow.bubble)
-        assertTrue(flow.back())
-        assertEquals(INPUT, flow.step)
-    }
-
     @Test fun notNowOnlyAppliesToTheAccessibilityStep() {
-        val flow = OnboardingFlow(true, true, listOf(MICROPHONE, DIRECT, INPUT), bubble = true)
+        val flow = OnboardingFlow(true, true, listOf(MICROPHONE, DIRECT))
         flow.declineAccessibility()
-        assertEquals(INPUT, flow.step)
-        assertTrue(flow.bubble)
+        assertEquals(DIRECT, flow.step)
     }
 }

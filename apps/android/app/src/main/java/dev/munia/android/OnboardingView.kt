@@ -18,12 +18,9 @@ internal const val MUNIA_TAILSCALE_GUIDE = "https://koelony.com/munia/tailscale/
 internal data class OnboardingPageState(
     val step: OnboardingStep,
     val bubbleAvailable: Boolean = BuildConfig.FLOATING_BUBBLE,
-    val bubble: Boolean = false,
-    val keyboard: Boolean = false,
     val microphoneDenied: Boolean = false,
     val microphoneGranted: Boolean = true,
     val bubbleGranted: Boolean = false,
-    val keyboardEnabled: Boolean = false,
     val tailscale: Boolean = false,
     val cloudHost: String? = null,
     /** True when [cloudHost] is Koelony Cloud itself rather than one of the account's devices. */
@@ -53,7 +50,6 @@ internal class OnboardingView(
     private val ui: Context,
     private val state: OnboardingPageState,
     private val act: (OnboardingAction) -> Unit = {},
-    private val selectInput: (bubble: Boolean, enabled: Boolean) -> Unit = { _, _ -> },
     private val hostPicker: (LinearLayout, (Boolean) -> Unit) -> Unit = { _, _ -> },
     private val connectionStep: OnboardingConnectionStep? = null,
     private val manualPairing: (LinearLayout) -> Unit = {},
@@ -61,13 +57,9 @@ internal class OnboardingView(
 ) {
     private val step = state.step
     private val colors = ui.brand
-    private var bubble = state.bubble
-    private var keyboard = state.keyboard
     private var hostReady = state.hostReady
     private val primary = ui.button(primaryLabel(), Emphasis.PRIMARY) { act(OnboardingAction.PRIMARY) }
     private val primaryBackground = primary.background
-    private val inputHint = ui.label("Turn on at least one to continue", 14f, colors.soft).apply { gravity = Gravity.CENTER }
-    private val skipInputs = link("Skip for now", OnboardingAction.SECONDARY)
     internal val scroll = ScrollView(ui)
     internal val pairingError = ui.label("", 14f, colors.redText).apply {
         visibility = View.GONE
@@ -98,11 +90,7 @@ internal class OnboardingView(
         }, LinearLayout.LayoutParams(-1, 0, 1f))
         if (connectionStep == null) addView(ui.column().apply {
             setPadding(ui.dp(22), ui.dp(8), ui.dp(22), ui.dp(16))
-            if (step == OnboardingStep.INPUT) {
-                addView(inputHint)
-                addView(skipInputs)
-                updateInputs()
-            } else secondaryLabel()?.let { addView(link(it, OnboardingAction.SECONDARY)) }
+            secondaryLabel()?.let { addView(link(it, OnboardingAction.SECONDARY)) }
             if (step == OnboardingStep.HOST) setPrimaryEnabled(hostReady)
             else if (state.signingIn) setPrimaryEnabled(false)
             addView(primary, LinearLayout.LayoutParams(-1, -2))
@@ -118,8 +106,6 @@ internal class OnboardingView(
         OnboardingStep.CLOUD -> "Set up voice input" to "Choose where Munia processes your voice."
         OnboardingStep.HOST -> "Choose where Munia runs" to "Use Koelony Cloud or a computer running Munia Relay."
         OnboardingStep.DIRECT -> "Pair directly" to "Use a QR code to connect without signing in."
-        OnboardingStep.INPUT -> "How do you want to talk to Munia?" to if (state.bubbleAvailable)
-            "Choose one or both. You can change this in Settings." else "Turn on Munia Keyboard to use voice in text fields."
         OnboardingStep.ACCESS -> ui.getString(R.string.floating_settings_access_title) to
             ui.getString(R.string.floating_access_onboarding_detail)
         OnboardingStep.TALK -> "Talk with the bubble" to "Use the bubble to dictate or translate in a text field."
@@ -127,8 +113,6 @@ internal class OnboardingView(
         OnboardingStep.MOVE -> "Move the bubble" to "Keep it where it’s easy to reach."
         OnboardingStep.TROUBLE -> "When something goes wrong" to "Keep your text or try again."
         OnboardingStep.BUBBLE_SETTINGS -> "Make the bubble yours" to "Choose what tapping does, and where the bubble sits."
-        OnboardingStep.KEYBOARD, OnboardingStep.KEYBOARD_GUIDE -> "Keyboard guide" to
-            KeyboardGuideFlow(state.keyboardEnabled).step.help
         OnboardingStep.DONE -> "You’re ready" to "You can change these anytime in Settings."
     }
 
@@ -147,8 +131,6 @@ internal class OnboardingView(
         OnboardingStep.DIRECT -> if (state.directlyPaired) "Continue" else "Scan QR code"
         OnboardingStep.ACCESS -> ui.getString(R.string.floating_settings_open_accessibility)
         OnboardingStep.TALK, OnboardingStep.GESTURES, OnboardingStep.MOVE, OnboardingStep.TROUBLE -> "Next"
-        OnboardingStep.KEYBOARD -> if (state.keyboardEnabled) "Start guide" else "Enable Munia"
-        OnboardingStep.KEYBOARD_GUIDE -> "Next"
         OnboardingStep.DONE -> "Try voice input"
         else -> "Continue"
     }
@@ -158,8 +140,7 @@ internal class OnboardingView(
         OnboardingStep.HOST -> "Pair directly instead"
         OnboardingStep.DIRECT -> if (state.directlyPaired) null else "Skip for now"
         OnboardingStep.ACCESS -> ui.getString(R.string.floating_access_not_now)
-        OnboardingStep.TALK, OnboardingStep.GESTURES, OnboardingStep.MOVE, OnboardingStep.TROUBLE,
-        OnboardingStep.KEYBOARD, OnboardingStep.KEYBOARD_GUIDE -> "Skip guide"
+        OnboardingStep.TALK, OnboardingStep.GESTURES, OnboardingStep.MOVE, OnboardingStep.TROUBLE -> "Skip guide"
         else -> null
     }
 
@@ -214,23 +195,6 @@ internal class OnboardingView(
                         LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = ui.dp(8) })
                 })
             }
-            OnboardingStep.INPUT -> addView(ui.brandCard().apply {
-                if (state.bubbleAvailable) {
-                    inputRow(this, "Floating bubble", "Suggested for talking in any app.", bubble) {
-                        bubble = it
-                        selectInput(true, it)
-                        updateInputs()
-                    }
-                    gap(12)
-                    deviceRowDivider()
-                    gap(12)
-                }
-                inputRow(this, "Munia Keyboard", "Talk from a text field.", keyboard) {
-                    keyboard = it
-                    selectInput(false, it)
-                    updateInputs()
-                }
-            })
             OnboardingStep.ACCESS -> addView(ui.brandCard().apply {
                 accessibilityDisclosureParagraphs.forEachIndexed { i, paragraph ->
                     if (i > 0) gap(8)
@@ -252,12 +216,6 @@ internal class OnboardingView(
             })
             OnboardingStep.TALK, OnboardingStep.GESTURES, OnboardingStep.MOVE, OnboardingStep.TROUBLE -> guide(this)
             OnboardingStep.BUBBLE_SETTINGS -> addView(ui.brandCard().apply { bubbleSettings(this) })
-            OnboardingStep.KEYBOARD, OnboardingStep.KEYBOARD_GUIDE -> {
-                val guide = KeyboardGuideFlow(state.keyboardEnabled).step
-                addView(ui.brandCard(guide.title).apply {
-                    addView(KeyboardGuideArt(ui).apply { this.step = guide }, LinearLayout.LayoutParams(-1, ui.dp(140)))
-                })
-            }
             OnboardingStep.DONE -> addView(ui.brandCard().apply {
                 summaryRow(this, "Microphone", state.microphoneGranted)
                 deviceRowDivider()
@@ -273,8 +231,6 @@ internal class OnboardingView(
                     deviceRowDivider()
                     summaryRow(this, "Floating bubble", state.bubbleGranted)
                 }
-                deviceRowDivider()
-                summaryRow(this, "Munia Keyboard", state.keyboardEnabled)
             })
         }
     }
@@ -296,28 +252,6 @@ internal class OnboardingView(
             primary.setTextColor(colors.white)
             primary.isEnabled = true
         } else primary.neutralDisabledStyle()
-    }
-
-    private fun updateInputs() {
-        val canContinue = bubble || keyboard
-        setPrimaryEnabled(canContinue)
-        inputHint.visibility = if (canContinue) View.GONE else View.VISIBLE
-        skipInputs.visibility = if (canContinue) View.GONE else View.VISIBLE
-    }
-
-    private fun inputRow(parent: LinearLayout, title: String, detail: String, selected: Boolean, onChange: (Boolean) -> Unit) {
-        parent.addView(ui.row().apply {
-            setBaselineAligned(false)
-            weighted(ui.column().apply {
-                addView(ui.label(title, 17f, strong = true))
-                gap(4)
-                addView(ui.label(detail, 14f, colors.soft))
-            })
-            addView(ui.brandSwitch(title).apply {
-                isChecked = selected
-                setOnCheckedChangeListener { _, enabled -> onChange(enabled) }
-            }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = ui.dp(12) })
-        })
     }
 
     private fun illustration(parent: LinearLayout) {
@@ -482,7 +416,7 @@ internal class OnboardingView(
     }
 
     private companion object {
-        val illustrated = setOf(OnboardingStep.MICROPHONE, OnboardingStep.CLOUD, OnboardingStep.INPUT, OnboardingStep.DONE)
+        val illustrated = setOf(OnboardingStep.MICROPHONE, OnboardingStep.CLOUD, OnboardingStep.DONE)
     }
 }
 

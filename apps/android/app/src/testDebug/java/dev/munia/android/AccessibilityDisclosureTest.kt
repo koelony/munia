@@ -87,7 +87,7 @@ class AccessibilityDisclosureTest {
         assumeTrue(BuildConfig.FLOATING_BUBBLE)
         shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
         val onboarding = app.getSharedPreferences("onboarding", Context.MODE_PRIVATE)
-        onboarding.edit().putString("path", "MICROPHONE,DIRECT,INPUT,ACCESS").putBoolean("bubble", true).commit()
+        onboarding.edit().putString("path", "MICROPHONE,DIRECT,ACCESS").commit()
         Robolectric.buildActivity(MainActivity::class.java).setup().use { controller ->
             val activity = controller.get()
             fun shown(text: String) = descendants(activity.window.decorView)
@@ -97,8 +97,7 @@ class AccessibilityDisclosureTest {
             ShadowLooper.idleMainLooper()
             assertNull(shadowOf(activity).nextStartedActivity)
             assertNotNull(shown("You’re ready"))
-            assertFalse(onboarding.getBoolean("bubble", true))
-            assertFalse("ACCESS" in onboarding.getString("path", "").orEmpty().split(','))
+            assertEquals("DONE", onboarding.getString("path", "").orEmpty().split(',').last())
             assertFalse(VoicePreferences(app).floatingBubbleEnabled)
         }
     }
