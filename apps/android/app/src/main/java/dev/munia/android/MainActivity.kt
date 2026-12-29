@@ -815,6 +815,22 @@ class MainActivity : Activity() {
         refreshKeyboard()
     }
 
+    private fun switchRow(name: Int, summary: Int, checked: Boolean, changed: (Boolean) -> Unit): LinearLayout {
+        val title = getString(name)
+        return row().apply {
+            setBaselineAligned(false)
+            weighted(column().apply {
+                addView(label(title, 15f, strong = true))
+                gap(4)
+                addView(label(getString(summary), 14f, brand.soft))
+            })
+            addView(brandSwitch(title).apply {
+                isChecked = checked
+                setOnCheckedChangeListener { _, enabled -> changed(enabled) }
+            }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(12) })
+        }
+    }
+
     private fun toggleKeyboard(toggle: Switch) {
         val turnOn = toggle.isChecked
         val restored = if (turnOn) restoreKeyboardComponent() else {
@@ -951,6 +967,10 @@ class MainActivity : Activity() {
             choice.setOnClickListener { preferences.floatingBubbleTapMode = mode }
         }
         options.addView(modes)
+        options.gap(20)
+        options.addView(switchRow(R.string.hold_to_talk_polish_title, R.string.hold_to_talk_polish_summary, preferences.polishHold) {
+            preferences.polishHold = it
+        })
         bubbleCard.addView(options)
         refreshFloatingBubble()
     }

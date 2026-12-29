@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="hold_to_talk_polish_title">Hold-to-Talk with polishing</string>
+    <string name="hold_to_talk_polish_summary">When you let go, tidies the wording and punctuation of the whole text. When off, your words stay as they were recognised.</string>
     <string name="hold_to_talk_hint">Release to finish. Move away to cancel.</string>
     <string name="hold_to_talk_cancelled">Cancelled</string>
     <string name="hold_to_talk_no_live_text">No live text right now. Keep talking: your words appear when you let go.</string>
