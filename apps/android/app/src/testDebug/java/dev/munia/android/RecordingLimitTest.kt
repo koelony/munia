@@ -3,7 +3,10 @@ package dev.munia.android
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [35], qualifiers = "en")
 class RecordingLimitTest {
+    private val context get() = org.robolectric.RuntimeEnvironment.getApplication()
     @Test fun matchesDesktopLimitAndSafetyBuffer() {
         assertEquals(600, RECORDING_LIMIT_SECONDS)
         assertEquals(599_750L, stopAfterMillis(RECORDING_LIMIT_SECONDS))
@@ -19,10 +22,10 @@ class RecordingLimitTest {
 
     @Test fun summaryShowsMinutesAndLimit() {
         val recorded = VoiceRecording(sampleCount = 75 * SAMPLE_RATE, peak = 900, reachedLimit = false, limitSeconds = 600)
-        assertEquals("Recorded · 1:15", recorded.summary)
+        assertEquals("Recorded · 1:15", recorded.summary(context))
         assertEquals(false, recorded.lowInput)
         val limited = VoiceRecording(sampleCount = 599 * SAMPLE_RATE, peak = 10, reachedLimit = true, limitSeconds = 600)
-        assertEquals("Recording limit reached · 10:00", limited.summary)
+        assertEquals("Recording limit reached · 10:00", limited.summary(context))
         assertEquals(true, limited.lowInput)
     }
 

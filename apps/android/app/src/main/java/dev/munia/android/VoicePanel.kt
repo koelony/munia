@@ -85,7 +85,7 @@ internal class VoicePanel(
     private val planAction = context.control(context.getString(R.string.hosted_quota_upgrade_action), Color.TRANSPARENT, colors.slate) {
         openPlan(context)
     }.apply { visibility = View.GONE }
-    private val copyAction = context.control(context.getString(android.R.string.copy), Color.TRANSPARENT, colors.slate) {
+    private val copyAction = context.control(context.getString(R.string.copy_text), Color.TRANSPARENT, colors.slate) {
         copyText?.let {
             context.getSystemService(ClipboardManager::class.java)
                 .setPrimaryClip(ClipData.newPlainText("Munia", it))
@@ -295,7 +295,7 @@ internal class VoicePanel(
                     session.cancel()
                     discardPolish()
                     dictation = null
-                    idle(context.getString(R.string.voice_stopped), it.message ?: context.getString(R.string.voice_recording_failed), error = true)
+                    idle(context.getString(R.string.voice_stopped), context.recordingError(it), error = true)
                 },
             )
         }

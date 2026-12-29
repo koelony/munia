@@ -337,7 +337,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         AlertDialog.Builder(host)
             .setTitle(R.string.account_delete)
             .setMessage(R.string.account_delete_confirmation)
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(R.string.floating_bubble_cancel, null)
             .setPositiveButton(R.string.account_delete_verify) { _, _ -> deleteAccount() }
             .show()
     }

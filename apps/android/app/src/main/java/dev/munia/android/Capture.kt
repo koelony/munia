@@ -13,6 +13,15 @@ import java.util.concurrent.Future
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 
+private class RecordingProblem(val text: Int) : IllegalStateException()
+
+private fun checkCapture(valid: Boolean, text: Int) {
+    if (!valid) throw RecordingProblem(text)
+}
+
+internal fun Context.recordingError(error: Throwable): String =
+    getString((error as? RecordingProblem)?.text ?: R.string.voice_recording_failed)
+
 internal fun Context.canRecord() =
     checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
@@ -28,8 +37,9 @@ internal data class VoiceRecording(
     val lowInput: Boolean get() = peak < LOW_INPUT_PEAK
 
     /** The first line shown after a take, such as "Recorded · 0:18". */
-    val summary: String get() = if (reachedLimit) "Recording limit reached · ${clock(limitSeconds)}"
-        else "Recorded · ${clock((milliseconds + 500) / 1000)}"
+    fun summary(context: Context): String = if (reachedLimit)
+        context.getString(R.string.capture_limit, clock(limitSeconds))
+    else context.getString(R.string.capture_recorded, clock((milliseconds + 500) / 1000))
 }
 
 /** One finished chunk of a chunked recording; the receiver owns and deletes [file]. */
@@ -170,16 +180,16 @@ internal class Capture(context: Context) {
         val limitSeconds = if (chunked) {
             // Chunks are deleted once sent, so storage only has to hold about one at a time.
             // The preparation for this take was queued first on this same serial worker.
-            check(preparedStorage?.get() ?: chunkStorageOk()) { context.getString(R.string.capture_storage) }
+            checkCapture(preparedStorage?.get() ?: chunkStorageOk(), R.string.capture_storage)
             cappedSeconds
         } else {
             WaveFile.affordableSeconds(context, directory, cappedSeconds)
         }
-        check(limitSeconds >= MIN_RECORDING_SECONDS) { context.getString(R.string.capture_storage) }
+        checkCapture(limitSeconds >= MIN_RECORDING_SECONDS, R.string.capture_storage)
         val channel = AudioFormat.CHANNEL_IN_MONO
         val encoding = AudioFormat.ENCODING_PCM_16BIT
         val minimum = AudioRecord.getMinBufferSize(SAMPLE_RATE, channel, encoding)
-        check(minimum > 0) { context.getString(R.string.capture_frequency) }
+        checkCapture(minimum > 0, R.string.capture_frequency)
         val audio = AudioRecord(MediaRecorder.AudioSource.MIC, SAMPLE_RATE, channel, encoding, maxOf(minimum, CHUNK * 8))
         val chunk = ShortArray(CHUNK)
         val maxSamples = (stopAfterMillis(limitSeconds) * SAMPLE_RATE / 1000).toInt()
@@ -198,10 +208,10 @@ internal class Capture(context: Context) {
         var windowSamples = 0
         val reachedLimit: Boolean
         try {
-            check(audio.state == AudioRecord.STATE_INITIALIZED) { context.getString(R.string.capture_mic) }
+            checkCapture(audio.state == AudioRecord.STATE_INITIALIZED, R.string.capture_mic)
             take.file.open()
             audio.startRecording()
-            check(audio.recordingState == AudioRecord.RECORDSTATE_RECORDING) { context.getString(R.string.capture_start) }
+            checkCapture(audio.recordingState == AudioRecord.RECORDSTATE_RECORDING, R.string.capture_start)
             val startedAt = SystemClock.elapsedRealtime()
             val stopAt = startedAt + stopAfterMillis(limitSeconds)
             main.post { if (current === take && !take.stopped) onStarted(startedAt, limitSeconds) }
@@ -211,7 +221,7 @@ internal class Capture(context: Context) {
                     main.post { if (current === take && !take.stopped) receiver(audio) }
                 }
                 val n = audio.read(chunk, 0, minOf(CHUNK, maxSamples - count), AudioRecord.READ_NON_BLOCKING)
-                check(n >= 0) { context.getString(R.string.capture_interrupted) }
+                checkCapture(n >= 0, R.string.capture_interrupted)
                 if (n == 0) {
                     SystemClock.sleep(5)
                     continue
@@ -264,7 +274,7 @@ internal class Capture(context: Context) {
             take.file.close()
         }
         if (take.discarded) throw CancellationException()
-        check(count > 0) { context.getString(R.string.capture_empty) }
+        checkCapture(count > 0, R.string.capture_empty)
         // Nothing was said after the last chunk.
         if (live?.resting == true) chunkSamples = 0
         if (chunked) {

@@ -441,9 +441,22 @@ class MuniaFloatingService : AccessibilityService() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         val languageChanged = overlayLocales != newConfig.locales
-        if (languageChanged && stopHealth != null) {
-            hideHealth()
-            showHealth()
+        if (languageChanged) {
+            // A pending copy contains the user's own words. Keep it through a locale change.
+            when (stateMachine.state) {
+                FloatingBubbleState.ERROR, FloatingBubbleState.RESULT_NOTICE -> dismissNotice()
+                FloatingBubbleState.RESULT_PENDING -> noticeDetail = ""
+                else -> Unit
+            }
+            recordingNote = null
+            hold?.let { held ->
+                if (held.trouble != null) held.trouble = getString(R.string.hold_to_talk_no_live_text)
+                if (held.note != null) held.note = getString(R.string.hold_to_talk_kept)
+            }
+            if (stopHealth != null) {
+                hideHealth()
+                showHealth()
+            }
         }
         if (overlayAttached) rebuildOverlayForAppearance(languageChanged)
     }
@@ -926,7 +939,7 @@ class MuniaFloatingService : AccessibilityService() {
                 { error ->
                     // Let go before the first sound arrived. That is no fault of the microphone.
                     if (held != null && held.releasedAt > 0 && held.quick.elapsed < QUIET_HOLD_MS) cancelActiveSession(resetToIdle = true)
-                    else captureFailed(error.message ?: getString(R.string.voice_recording_failed))
+                    else captureFailed(recordingError(error))
                 },
             )
         }
@@ -1872,7 +1885,7 @@ class MuniaFloatingService : AccessibilityService() {
             keepPrivate()
         }
         val advice = ui.label("", 13f, colors.soft)
-        val copy = ui.button(getString(android.R.string.copy), Emphasis.SECONDARY, ::copyPendingResult)
+        val copy = ui.button(getString(R.string.copy_text), Emphasis.SECONDARY, ::copyPendingResult)
         val settings = ui.button(getString(R.string.voice_open_setup), Emphasis.PRIMARY, ::onNoticeTapped)
         val dismiss = ui.button(getString(R.string.floating_bubble_dismiss), Emphasis.SEGMENT) {
             if (!dismissHealthNotice()) dismissNotice()
@@ -2024,6 +2037,8 @@ class MuniaFloatingService : AccessibilityService() {
             working && waitingForConnection -> getString(R.string.relay_waiting_for_connection)
             working && statusLabel?.text == getString(R.string.relay_waiting_for_connection) && !translating ->
                 getString(R.string.floating_bubble_processing)
+            working && translating && targetTitle != null ->
+                getString(R.string.floating_bubble_translating, getString(checkNotNull(targetTitle)))
             working -> statusLabel?.text?.takeIf { it.isNotBlank() }?.toString()
                 ?: getString(R.string.floating_bubble_processing)
             else -> ""

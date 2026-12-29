@@ -1,0 +1,5 @@
+<resources>
+    <string name="copy_text">Copy</string>
+    <string name="capture_limit">Recording limit reached · %1$s</string>
+    <string name="capture_recorded">Recorded · %1$s</string>
+</resources>

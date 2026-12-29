@@ -1,0 +1,5 @@
+<resources>
+    <string name="copy_text">複製</string>
+    <string name="capture_limit">已到錄音上限 · %1$s</string>
+    <string name="capture_recorded">已錄音 · %1$s</string>
+</resources>
