@@ -4,6 +4,8 @@
 <dict>
     <key>NSMicrophoneUsageDescription</key>
     <string>Munia needs microphone access to capture voice input for speech-to-text.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>Munia captures audio from other apps while you record meeting notes.</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>Munia needs automation access to detect the active application for context-aware text output.</string>
 </dict>
