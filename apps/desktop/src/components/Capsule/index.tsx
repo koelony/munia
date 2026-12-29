@@ -8,6 +8,7 @@ import {
   type PipelineErrorAction,
 } from '../../stores/appStore'
 import { isMacPlatform } from '../../lib/accessibility'
+import { useHoldPreview } from '../../hooks/useHoldPreview'
 import { useRecording } from '../../hooks/useRecording'
 import {
   CAPSULE_WINDOW_PADDING,
@@ -236,7 +237,8 @@ export function Capsule() {
   if (review.session !== session) {
     setReview({ session, expanded: false, textHeight: 0 })
   }
-  const layoutSize = useCapsuleResize(doneFlash, rootRef, review)
+  const hold = useHoldPreview()
+  const layoutSize = useCapsuleResize(doneFlash, rootRef, review, !!hold)
   const measureReview = useCallback((textHeight: number) => {
     setReview((current) =>
       current.textHeight === textHeight ? current : { ...current, textHeight },
@@ -259,7 +261,7 @@ export function Capsule() {
   )
   // Ask's thinking state while it searches the web has the wider pill, as the window does.
   const liveSize =
-    liveState === 'copy' && session !== undefined
+    (liveState === 'copy' && session !== undefined) || (liveState === 'recording' && hold)
       ? layoutSize
       : getPillSize(
           liveState === 'ask_thinking' && askSearching ? 'ask_searching' : liveState,
@@ -409,11 +411,11 @@ export function Capsule() {
         void stopAskFlow().catch((error) => {
           console.error('Failed to stop Ask flow:', error)
         })
-      } else if (isRecording) {
+      } else if (isRecording && !hold) {
         stopRecording()
       }
     },
-    [isRecording, pipelineState, stopRecording],
+    [hold, isRecording, pipelineState, stopRecording],
   )
 
   const handleContextMenu = (e: React.MouseEvent) => {
@@ -505,7 +507,7 @@ export function Capsule() {
             }}
           >
             {capsuleState === 'preparing' && <CapsulePreparing />}
-            {capsuleState === 'recording' && <CapsuleRecording active={visible} />}
+            {capsuleState === 'recording' && <CapsuleRecording active={visible} hold={hold} />}
             {capsuleState === 'transcribing' && <CapsuleProcessing />}
             {capsuleState === 'polishing' && <CapsulePolishing />}
             {capsuleState === 'outputting' && <CapsulePasting />}

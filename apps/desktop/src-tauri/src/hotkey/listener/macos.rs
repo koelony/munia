@@ -550,6 +550,15 @@ mod event_tap {
             _ => return event,
         };
 
+        // Direct Unicode insertion posts key-down events without matching
+        // releases. Feeding them to the matcher leaves a typing key held and
+        // turns the next shared hold into a tap. Pass them only to the editor.
+        let source_pid =
+            unsafe { CGEventGetIntegerValueField(event, EVENT_SOURCE_UNIX_PROCESS_ID) };
+        if source_pid == i64::from(std::process::id()) {
+            return event;
+        }
+
         let keycode = unsafe { CGEventGetIntegerValueField(event, KEYBOARD_EVENT_KEYCODE) };
         let autorepeat = kind == MacEventKind::KeyDown
             && unsafe { CGEventGetIntegerValueField(event, KEYBOARD_EVENT_AUTOREPEAT) } != 0;
@@ -567,15 +576,9 @@ mod event_tap {
             .unwrap_or_else(|e| e.into_inner())
             .process_mac_event_during(mac_event, own_keystroke_in_flight());
         let swallow = output.swallow;
-        // Plan `typing-speed-and-nudge`: count the keystroke (never which key), unless Munia
-        // posted the event itself (Type-directly output).
         if output.typed {
             if let Some(observer) = context.keystrokes.as_ref() {
-                let source_pid =
-                    unsafe { CGEventGetIntegerValueField(event, EVENT_SOURCE_UNIX_PROCESS_ID) };
-                if source_pid != i64::from(std::process::id()) {
-                    (observer.as_ref())();
-                }
+                (observer.as_ref())();
             }
         }
         context.handler.dispatch(output);

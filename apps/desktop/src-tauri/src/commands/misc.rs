@@ -234,6 +234,7 @@ fn register_configured_shortcuts_guarded(
             matcher
                 .with_escape_card_gate(Arc::new(move || crate::hotkey::escape_card_visible(&cards)))
         };
+        let gestures = crate::pipeline::hold::Gestures::default();
         let installed = native_runtime.install(
             matcher,
             // Switch language and the Translate stop keys only listen while a Translate
@@ -253,7 +254,9 @@ fn register_configured_shortcuts_guarded(
             app.try_state::<crate::speed_stats::SpeedStats>()
                 .map(|stats| crate::speed_stats::keystroke_observer(stats.inner().clone())),
             Arc::new(move |event| {
-                if event.stop_only {
+                if let Some(edge) = event.hold {
+                    gestures.edge(&handle, event.index, edge);
+                } else if event.stop_only {
                     crate::hotkey::stop_ordered_recording(&handle, event.role);
                 } else {
                     crate::hotkey::handle_hotkey_role_event(

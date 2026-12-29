@@ -544,6 +544,18 @@ function WebHotkeyRecorder({
           return
         }
         if (releasing) return
+        // A side-specific Shift can be tapped or held. Only accept a lone
+        // press after release, so Shift + letter stays a complete chord.
+        if (
+          preserveOrder &&
+          (event.code === 'ShiftRight' || event.code === 'ShiftLeft') &&
+          !event.ctrlKey &&
+          !event.altKey &&
+          !event.metaKey
+        ) {
+          confirmHotkey(event.code === 'ShiftRight' ? 'RightShift' : 'LeftShift')
+          return
+        }
       }
       if (
         WEB_MODIFIER_KEYS.has(event.key) &&
@@ -564,7 +576,7 @@ function WebHotkeyRecorder({
       window.removeEventListener('keyup', handleKeyUp, true)
       window.removeEventListener('blur', cancelRecording)
     }
-  }, [cancelRecording, confirmHotkey, handleKeyDown, recording, t, windows])
+  }, [preserveOrder, cancelRecording, confirmHotkey, handleKeyDown, recording, t, windows])
 
   const handleClick = () => {
     if (disabled) return

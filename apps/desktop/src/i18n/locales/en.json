@@ -1,4 +1,21 @@
 {
+  "hold": {
+    "title": "Hold to talk",
+    "clear": "Clear shortcut for {{action}}",
+    "share": "You can share a key with Dictate or Translate. Tap to start or stop, or hold to talk.",
+    "subtitle": "Set a shortcut for either action, then try it below.",
+    "try": "Hold the shortcut, speak, then release",
+    "release": "Release to finish",
+    "placeholder": "Try saying “Let’s meet at six.”",
+    "choose": "Choose a shortcut above.",
+    "cancel": "Press Esc to cancel. Nothing goes into other apps.",
+    "plain": "Without polish",
+    "polished": "With polish",
+    "plainHelp": "Keep the words you say.",
+    "polishedHelp": "Clean up the text with AI after release.",
+    "again": "Try again with either shortcut",
+    "finishing": "Finishing…"
+  },
   "hosted": {
     "name": "Koelony Cloud",
     "detail": "If you choose Koelony Cloud, Munia sends recordings and text to Koelony Cloud for speech recognition, polishing and translation.",

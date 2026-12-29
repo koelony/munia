@@ -302,6 +302,7 @@ impl HotkeyPairError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum HotkeyRole {
     Dictation,
+    Hold,
     Ask,
     TranslateSelection,
     EditSelection,
@@ -324,6 +325,7 @@ impl HotkeyRole {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Dictation => "dictation",
+            Self::Hold => "hold",
             Self::Ask => "ask",
             Self::TranslateSelection => "translate",
             Self::EditSelection => "editSelection",
@@ -339,6 +341,7 @@ impl HotkeyRole {
     pub fn from_name(name: &str) -> Option<Self> {
         [
             Self::Dictation,
+            Self::Hold,
             Self::Ask,
             Self::TranslateSelection,
             Self::EditSelection,
@@ -694,6 +697,72 @@ pub(crate) fn hotkey_registration_plan_from_config_for_platform(
             )?;
         }
     }
+    // A hold and its tap must use the same listener, even for generic Ctrl+/ style
+    // shortcuts normally registered by the OS. Expand either-side modifiers here.
+    for (index, slot) in config.hold_shortcuts.iter().enumerate() {
+        let Some(binding) = &slot.binding else {
+            continue;
+        };
+        let role = HotkeyRole::Hold;
+        let variants = |b: &storage::ShortcutBinding| match platform {
+            "macos" => either_side_chords(&binding_key_names(b)?),
+            // Legacy native shortcuts have no required press order. Keep it
+            // that way for both halves of a shared End + Right Shift.
+            "windows" if b.press_order.is_empty() => native_chord_from_binding(b, platform)
+                .map(|chord| vec![chord])
+                .or_else(|| ordered_windows_chords(b)),
+            "windows" => ordered_windows_chords(b),
+            _ => None,
+        };
+        let chords =
+            variants(binding).ok_or_else(|| invalid_binding_error(role, index, binding))?;
+        for (other, list) in bindings {
+            for (i, b) in list.iter().enumerate() {
+                let Some(pos) = plan
+                    .global
+                    .iter()
+                    .position(|entry| entry.role == other && entry.index == i)
+                else {
+                    continue;
+                };
+                let Some(keys) = variants(b) else { continue };
+                if keys.iter().any(|key| {
+                    chords.iter().any(|hold| {
+                        hold.conflicts_with(key)
+                            || hold.is_strict_subset_of(key)
+                            || key.is_strict_subset_of(hold)
+                    })
+                }) {
+                    plan.global.remove(pos);
+                    for chord in keys {
+                        plan.native.push(RegisteredNativeHotkey {
+                            role: other,
+                            index: i,
+                            chord,
+                            display: binding_display(b),
+                        });
+                    }
+                }
+            }
+        }
+        for chord in chords {
+            if let Some(conflict) = plan.native.iter().find(|entry| {
+                entry.chord.conflicts_with(&chord)
+                    && !matches!(
+                        entry.role,
+                        HotkeyRole::Dictation | HotkeyRole::TranslateSelection
+                    )
+            }) {
+                return Err(conflict_error(role, index, conflict.role, conflict.index));
+            }
+            plan.native.push(RegisteredNativeHotkey {
+                role,
+                index,
+                chord,
+                display: binding_display(binding),
+            });
+        }
+    }
     if let Some(binding) = config.switch_language.as_ref() {
         push_switch_language_hotkey(&mut plan, binding, platform)?;
     }
@@ -728,7 +797,7 @@ pub(crate) fn hotkey_registration_plan_from_config_for_platform(
             .filter(|(_, entry)| entry.chord.contains(native_keys::WIN_VK_END));
         if let Some((index, entry)) = end_chords.next() {
             if entry.chord.keys == [native_keys::WIN_VK_END]
-                && entry.role != HotkeyRole::SwitchLanguage
+                && !matches!(entry.role, HotkeyRole::SwitchLanguage | HotkeyRole::Hold)
                 && end_chords.next().is_none()
             {
                 let entry = plan.native.remove(index);
@@ -814,7 +883,14 @@ fn push_switch_language_hotkey(
             if conflict.role == role {
                 continue;
             }
-            return Err(conflict_error(role, 0, conflict.role, conflict.index));
+            // A shared Shift can still switch languages during a Translate run.
+            if !plan
+                .native
+                .iter()
+                .any(|entry| entry.role == HotkeyRole::Hold && entry.chord.conflicts_with(&chord))
+            {
+                return Err(conflict_error(role, 0, conflict.role, conflict.index));
+            }
         }
         plan.native.push(RegisteredNativeHotkey {
             role,
@@ -961,6 +1037,7 @@ pub fn validate_hotkey_pair(
         open_app: None,
         dictation_mode: "hold".to_string(),
         switch_language: None,
+        hold_shortcuts: crate::storage::default_hold_shortcuts(),
     };
 
     hotkey_registration_plan_from_config(&config).map(|_| ())
@@ -1359,6 +1436,8 @@ pub fn active_run_role(handle: &tauri::AppHandle) -> Option<HotkeyRole> {
     let pipeline = handle.try_state::<pipeline::PipelineHandle>()?;
     if pipeline.current_state() == pipeline::PipelineState::Idle {
         None
+    } else if pipeline.is_hold() {
+        Some(HotkeyRole::Hold)
     } else if pipeline.is_translate_run() {
         Some(HotkeyRole::TranslateSelection)
     } else {
@@ -1796,6 +1875,7 @@ mod tests {
             open_app: None,
             dictation_mode: "toggle".to_string(),
             switch_language: None,
+            hold_shortcuts: crate::storage::default_hold_shortcuts(),
         };
 
         let plan = hotkey_registration_plan_from_config_for_platform(&config, "windows").unwrap();
@@ -1824,6 +1904,7 @@ mod tests {
             open_app: None,
             dictation_mode: "toggle".to_string(),
             switch_language: None,
+            hold_shortcuts: crate::storage::default_hold_shortcuts(),
         };
 
         let plan = hotkey_registration_plan_from_config_for_platform(&config, "macos").unwrap();
@@ -1857,6 +1938,7 @@ mod tests {
             open_app: None,
             dictation_mode: "hold".to_string(),
             switch_language: None,
+            hold_shortcuts: crate::storage::default_hold_shortcuts(),
         }
     }
 
@@ -1970,6 +2052,7 @@ mod tests {
             open_app: None,
             dictation_mode: "toggle".to_string(),
             switch_language: None,
+            hold_shortcuts: crate::storage::default_hold_shortcuts(),
         };
 
         assert_eq!(
@@ -2211,7 +2294,59 @@ mod tests {
             open_app: None,
             dictation_mode: "toggle".to_string(),
             switch_language: None,
+            hold_shortcuts: crate::storage::default_hold_shortcuts(),
         }
+    }
+
+    #[test]
+    fn holds_share_only_dictate_or_translate_and_unset_slots_preserve_legacy_settings() {
+        let mut config: storage::HotkeyConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(config.hold_shortcuts, storage::default_hold_shortcuts());
+        for platform in ["macos", "windows"] {
+            config = translate_keys_config("Ctrl+/", "Ctrl+Shift+/", Some("Shift"));
+            config.hold_shortcuts[0].binding = Some(config.dictation.clone());
+            config.hold_shortcuts[1].binding = config.translate.clone();
+            let plan =
+                hotkey_registration_plan_from_config_for_platform(&config, platform).unwrap();
+            assert!(plan
+                .global
+                .iter()
+                .all(|entry| entry.role == HotkeyRole::Ask));
+            assert!(plan
+                .native
+                .iter()
+                .any(|entry| entry.role == HotkeyRole::Hold && entry.index == 1));
+            config.hold_shortcuts[1].binding = Some(config.dictation.clone());
+            assert!(hotkey_registration_plan_from_config_for_platform(&config, platform).is_err());
+            config.ask = storage::ShortcutBinding::from_hotkey("End");
+            config.ask_bindings = config.ask.clone().into_iter().collect();
+            config.hold_shortcuts[1].binding = config.ask.clone();
+            assert!(hotkey_registration_plan_from_config_for_platform(&config, platform).is_err());
+        }
+    }
+
+    #[test]
+    fn legacy_windows_hold_has_the_same_order_as_its_translate_tap() {
+        let mut config = translate_keys_config("RightShift", "RightShift+End", None);
+        config.hold_shortcuts[0].binding = Some(config.dictation.clone());
+        config.hold_shortcuts[1].binding = config.translate.clone();
+        let plan = hotkey_registration_plan_from_config_for_platform(&config, "windows").unwrap();
+        let chord = |role| {
+            &plan
+                .native
+                .iter()
+                .find(|entry| entry.role == role && entry.chord.contains(native_keys::WIN_VK_END))
+                .unwrap()
+                .chord
+        };
+        assert_eq!(
+            chord(HotkeyRole::Hold),
+            chord(HotkeyRole::TranslateSelection)
+        );
+        assert_eq!(
+            chord(HotkeyRole::Hold),
+            &NativeChord::new([native_keys::WIN_VK_END, 0xA1]).unwrap()
+        );
     }
 
     #[test]
@@ -2504,6 +2639,7 @@ mod tests {
             open_app: None,
             dictation_mode: "toggle".to_string(),
             switch_language: switch_language.map(binding),
+            hold_shortcuts: crate::storage::default_hold_shortcuts(),
         }
     }
 

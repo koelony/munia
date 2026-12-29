@@ -12,7 +12,12 @@ import { cloudIntegrationEnabled } from '../../lib/cloudIntegration'
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useTranslation } from 'react-i18next'
-import { isWindowsPlatform, SHORTCUT_TOUR_FIRST_STEP, useAppStore } from '../../stores/appStore'
+import {
+  isMacPlatform,
+  isWindowsPlatform,
+  SHORTCUT_TOUR_FIRST_STEP,
+  useAppStore,
+} from '../../stores/appStore'
 import {
   getConfig,
   saveOnboardingCompleted,
@@ -33,6 +38,7 @@ import { useOnboardingRelay, type MockRelayHosts, type RelayHostChoice } from '.
 import { SttSetupStep } from './SttSetupStep'
 import { LlmSetupStep } from './LlmSetupStep'
 import { WebSearchStep } from './WebSearchStep'
+import { HoldPage } from './HoldPage'
 import { ShortcutSetupPage } from './ShortcutSetupPage'
 import { ExercisePage } from './ExercisePage'
 import {
@@ -53,7 +59,9 @@ import { slideRight } from '../../lib/animations'
  * `language-model-suggestions`), optional Koel Cloud, speech, AI, web search (optional, plan `ask-web-search`), then the
  * shortcut pages (plan `tutorial-one-page`): per shortcut a setup page and one page per exercise.
  */
-export const TOTAL_STEPS = SHORTCUT_TOUR_FIRST_STEP + SHORTCUT_PAGES.length
+// Keep the stored page numbers stable. Show the new page after Dictate.
+export const HOLD_STEP = SHORTCUT_TOUR_FIRST_STEP + SHORTCUT_PAGES.length
+export const TOTAL_STEPS = HOLD_STEP + 1
 
 /** Plan `language-model-suggestions`: the languages step, which picks the suggested models. */
 const LANGUAGES_STEP = 2
@@ -134,9 +142,9 @@ export function Onboarding({
   // Plan `onboarding-shortcut-gate`: until onboarding is finished only the shortcut an exercise
   // page teaches may run; setup pages and the other steps allow none. The backend starts closed,
   // so this only opens it.
-  const gateRole = page?.kind === 'exercise' ? page.role : undefined
+  const gateRole = step === HOLD_STEP ? 'hold' : page?.kind === 'exercise' ? page.role : undefined
   useEffect(() => {
-    void applyShortcutGate(shortcutGateForRole(gateRole))
+    void applyShortcutGate(gateRole === 'hold' ? ['hold'] : shortcutGateForRole(gateRole))
   }, [gateRole])
 
   useEffect(() => {
@@ -148,13 +156,17 @@ export function Onboarding({
 
   // Koelony Cloud runs the AI, so its step is not needed. Ask is not available there, so its
   // pages could never be passed and web search, which only Ask uses, has nothing to set up.
-  const visibleSteps = Array.from({ length: TOTAL_STEPS }, (_, index) => index).filter(
+  const visibleSteps = Array.from({ length: HOLD_STEP }, (_, index) => index).filter(
     (index) =>
       (cloudAvailable || index !== KOEL_CLOUD_STEP) &&
       (!speechSkipped || index !== SPEECH_STEP) &&
       (!cloudHost ||
         (index !== AI_STEP && index !== WEB_SEARCH_STEP && shortcutPageAt(index)?.role !== 'ask')),
   )
+  if (isMacPlatform() || isWindowsPlatform()) {
+    const translate = visibleSteps.findIndex((index) => shortcutPageAt(index)?.role === 'translate')
+    visibleSteps.splice(translate, 0, HOLD_STEP)
+  }
   const progressStep = visibleSteps.indexOf(step)
   const isLast = step === visibleSteps[visibleSteps.length - 1]
   const cloudStep = step === KOEL_CLOUD_STEP
@@ -172,6 +184,7 @@ export function Onboarding({
   const firstStep = tour ? SHORTCUT_TOUR_FIRST_STEP : 0
 
   const canNext = (() => {
+    if (step === HOLD_STEP) return true
     if (page) return page.kind === 'setup' ? setupDone : exerciseDone
     switch (step) {
       case 0:
@@ -222,6 +235,7 @@ export function Onboarding({
             }),
           },
     ),
+    { title: t('hold.title'), subtitle: t('hold.subtitle') },
   ]
 
   const saveBestEffort = async () => {
@@ -563,6 +577,7 @@ export function Onboarding({
           )}
           {step === AI_STEP && <LlmSetupStep onSkip={() => goTo(WEB_SEARCH_STEP)} />}
           {step === WEB_SEARCH_STEP && <WebSearchStep onSkip={leaveSetupSteps} />}
+          {step === HOLD_STEP && <HoldPage />}
           {page?.kind === 'setup' && <ShortcutSetupPage role={page.role} />}
           {page?.kind === 'exercise' && (
             <ExercisePage

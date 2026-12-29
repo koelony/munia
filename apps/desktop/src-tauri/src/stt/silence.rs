@@ -150,7 +150,7 @@ impl VoiceActivity {
 }
 
 /// RMS level of one window in dBFS.
-fn window_level_db(window: &[u8]) -> f64 {
+pub(crate) fn window_level_db(window: &[u8]) -> f64 {
     let squares = window.as_chunks::<2>().0.iter().map(|bytes| {
         let sample = f64::from(i16::from_le_bytes(*bytes)) / 32768.0;
         sample * sample

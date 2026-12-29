@@ -134,6 +134,7 @@ Munia is inspired by [Typeless](https://www.typeless.com/), a polished commercia
 | Feature | What it does | Default keys |
 |---|---|---|
 | Dictate | Speak to insert clean text. With text highlighted, review the original and proposed replacement, then choose **Apply**. | Fn |
+| Hold to talk | Hold a shortcut to speak, then release to insert once. Choose a shortcut for direct transcription or one for AI polish. | Set in General |
 | Translate | Speak to insert a translation, or highlight text to review a translation before replacing it. | Fn + ⇧ |
 | Ask anything | Ask a question, or highlight text and say "make this shorter". Answers show in a panel above the pill. | Fn + Space |
 | Switch language | Change the translation target while you speak. | ⇧ |
@@ -144,8 +145,13 @@ Munia is inspired by [Typeless](https://www.typeless.com/), a polished commercia
 | Insights | Your speaking speed against your typing speed, time from speech to text, and how your presets compare. | |
 | Typing nudge | After a minute of steady typing, a small hint suggests saying it instead. At most once a day. | |
 
-Keys are shown as macOS menus show them (⇧ is Shift). Every shortcut can be changed, and
-hold-to-talk is available too.
+Keys are shown as macOS menus show them (⇧ is Shift). Every shortcut can be changed.
+
+In **Settings → General → Hold to talk**, you can reuse a Dictate or Translate shortcut.
+Tap it to start or stop that action. Hold it for 300 ms to dictate instead. Press **Esc**
+to discard the take. With built-in speech, a paired computer or a local OpenAI-compatible
+server, you can read the words in the pill as you speak. Other servers transcribe on release
+to avoid repeated uploads. Try it in the shortcut tour without typing into another app.
 
 ## Screenshots
 

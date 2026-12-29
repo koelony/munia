@@ -539,6 +539,7 @@ export function useCapsuleResize(
   doneFlash = false,
   fadeTarget?: RefObject<HTMLElement | null>,
   review?: { expanded: boolean; textHeight: number },
+  holding = false,
 ) {
   const pipelineState = useAppStore((s) => s.pipelineState)
   const capsuleExpanded = useAppStore((s) => s.capsuleExpanded)
@@ -601,26 +602,29 @@ export function useCapsuleResize(
     (pipelineState === 'idle' || pipelineState === 'outputting')
   const reviewArea = reviewing ? workArea : null
   const reviewExpanded = reviewing && !!review?.expanded
-  const size = reviewing
-    ? selectionReviewSize(
-        review?.textHeight || copyPillSize(copyOffer).height - REVIEW_CHROME_HEIGHT,
-        reviewExpanded,
-        reviewArea,
-      )
-    : getSizeForState(
-        sizeState,
-        capsuleExpanded,
-        hasError,
-        contextMenuOpen,
-        activeVoiceMode,
-        errorAction,
-        { nameWidth: translateNameWidth, dots: translateDots },
-        doneFlash,
-        copyOffer,
-        askWithSelection,
-        typingNudge,
-        quietFade,
-      )
+  const size =
+    holding && pipelineState === 'recording' && !hasError && !capsuleExpanded && !contextMenuOpen
+      ? { width: 420, height: 62 }
+      : reviewing
+        ? selectionReviewSize(
+            review?.textHeight || copyPillSize(copyOffer).height - REVIEW_CHROME_HEIGHT,
+            reviewExpanded,
+            reviewArea,
+          )
+        : getSizeForState(
+            sizeState,
+            capsuleExpanded,
+            hasError,
+            contextMenuOpen,
+            activeVoiceMode,
+            errorAction,
+            { nameWidth: translateNameWidth, dots: translateDots },
+            doneFlash,
+            copyOffer,
+            askWithSelection,
+            typingNudge,
+            quietFade,
+          )
   const frameSize = reviewing && reviewArea ? selectionReviewSize(0, true, reviewArea) : size
   const windowWidth = reviewing
     ? frameSize.width + 2 * CAPSULE_WINDOW_PADDING

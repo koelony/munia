@@ -3,7 +3,12 @@ import { useTranslation } from 'react-i18next'
 import i18n from 'i18next'
 import { invoke } from '@tauri-apps/api/core'
 import { MessageCircle } from 'lucide-react'
-import { isMacPlatform, useAppStore } from '../../stores/appStore'
+import {
+  isMacPlatform,
+  isWindowsPlatform,
+  shortcutBindingsConflict,
+  useAppStore,
+} from '../../stores/appStore'
 import type { HotkeyMode, OutputMode, ShortcutBinding } from '../../stores/appStore'
 import {
   getPlatformCapabilities,
@@ -16,6 +21,7 @@ import { SegmentedControl } from './shared/SegmentedControl'
 import { Toggle } from './shared/Toggle'
 import { Group, Row } from '../ui/Group'
 import { KeyCap } from '../ui/KeyCap'
+import { HoldShortcuts } from './HoldShortcuts'
 import { ShortcutBindingList } from './ShortcutBindingList'
 import { SwitchLanguageShortcut } from './SwitchLanguageShortcut'
 import { switchLanguageVariants } from '../../lib/switchLanguage'
@@ -126,12 +132,17 @@ export function GeneralPane() {
   ].filter((binding): binding is ShortcutBinding => Boolean(binding))
   // The Switch language key (macOS only) may not be reused as another shortcut either.
   const switchLanguageBindings = isMac ? switchLanguageVariants(config.hotkeys.switchLanguage) : []
+  const holds =
+    config.hotkeys.holdShortcuts?.flatMap((slot) => (slot.binding ? [slot.binding] : [])) ?? []
   const otherBindingsFor = (role: 'dictation' | 'ask' | 'translate') => [
     ...(role === 'dictation' ? [] : dictationBindings),
     ...(role === 'ask' ? [] : askBindings),
     ...(role === 'translate' ? [] : translateBindings),
     ...secondaryBindings,
-    ...switchLanguageBindings,
+    ...(role === 'ask' ? holds : []),
+    ...switchLanguageBindings.filter(
+      (key) => !holds.some((hold) => shortcutBindingsConflict(hold, key)),
+    ),
   ]
   const updateCoreBindings = (
     role: 'dictation' | 'ask' | 'translate',
@@ -292,6 +303,15 @@ export function GeneralPane() {
           </Row>
         )}
       </Group>
+
+      {(isMac || isWindowsPlatform()) && (
+        <Group label={t('hold.title')}>
+          <HoldShortcuts onChange={(hotkeys) => updateConfig({ hotkeys })} />
+          <Row>
+            <p className="row-help">{t('hold.share')}</p>
+          </Row>
+        </Group>
+      )}
 
       <Group label={t('settings.generalPane.recording')}>
         <Row

@@ -569,7 +569,7 @@ export async function resumeHotkey(): Promise<void> {
  * Shortcut roles the backend lets run (plan `onboarding-shortcut-gate`), named as the backend's
  * `HotkeyRole::as_str` writes them.
  */
-export type GatedShortcutRole = 'dictation' | 'translate' | 'switchLanguage' | 'ask'
+export type GatedShortcutRole = 'hold' | 'dictation' | 'translate' | 'switchLanguage' | 'ask'
 
 /** `'all'` for normal use, or the roles the current onboarding page allows (may be empty). */
 export type ShortcutGate = 'all' | GatedShortcutRole[]

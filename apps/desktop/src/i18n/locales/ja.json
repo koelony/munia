@@ -1,4 +1,21 @@
 {
+  "hold": {
+    "title": "押しながら話す",
+    "clear": "「{{action}}」のキーを解除",
+    "share": "音声入力や翻訳と同じキーも使えます。短く押すと開始・停止、長押しすると話せます。",
+    "subtitle": "どちらかのキーを設定して、下で試しましょう。",
+    "try": "キーを押したまま話し、話し終えたら離します",
+    "release": "離すと完了",
+    "placeholder": "「6時に会いましょう」と言ってみましょう。",
+    "choose": "上でショートカットを選んでください。",
+    "cancel": "Esc でキャンセル。他のアプリには入力されません。",
+    "plain": "そのまま入力",
+    "polished": "AI で推敲",
+    "plainHelp": "話した言葉をそのまま残します。",
+    "polishedHelp": "キーを離すと AI が文章を整えます。",
+    "again": "どちらのキーでももう一度試せます",
+    "finishing": "処理中…"
+  },
   "hosted": {
     "name": "Koelony Cloud",
     "detail": "Koelony Cloud を選ぶと、Munia は音声認識、文章の推敲、翻訳のために録音とテキストを Koelony Cloud に送信します。",
