@@ -11,7 +11,7 @@ import android.widget.RadioGroup
 // An empty app list restores the system languages, including future changes.
 internal fun Context.appLanguagePicker(): RadioGroup {
     val manager = requireNotNull(getSystemService(LocaleManager::class.java))
-    val current = manager.applicationLocales
+    val current = manager.applicationLocales[0]?.language.orEmpty()
     val stacked = resources.configuration.run { screenWidthDp / fontScale < 340 }
     return RadioGroup(this).apply {
         orientation = if (stacked) RadioGroup.VERTICAL else RadioGroup.HORIZONTAL
@@ -22,7 +22,7 @@ internal fun Context.appLanguagePicker(): RadioGroup {
             "en" to R.string.language_english,
             "zh-HK" to R.string.language_cantonese,
         )) {
-            val selected = tag == current[0]?.toLanguageTag().orEmpty()
+            val selected = tag.substringBefore('-') == current
             val option = RadioButton(context).apply {
                 id = View.generateViewId()
                 setText(label)
