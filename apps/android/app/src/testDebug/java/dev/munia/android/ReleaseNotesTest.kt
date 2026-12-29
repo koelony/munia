@@ -47,7 +47,7 @@ class ReleaseNotesTest {
                 }
             }
             val changes = english.flatMap { it.changes }
-            for (id in listOf(R.string.news_hold, R.string.news_polish)) assertEquals(bubble, app.getString(id) in changes)
+            for (id in listOf(R.string.news_hold, R.string.news_polish, R.string.news_keyboard)) assertEquals(bubble, app.getString(id) in changes)
             for (id in listOf(R.string.news_speed, R.string.news_quota, R.string.news_sync)) {
                 assertEquals(cloud, app.getString(id) in changes)
             }

@@ -17,6 +17,7 @@ internal fun Context.androidNews(
                 add(getString(R.string.news_polish))
             }
             add(getString(R.string.news_language))
+            if (bubble) add(getString(R.string.news_keyboard))
         },
     ),
     ReleaseNotes(
