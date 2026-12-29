@@ -84,6 +84,54 @@ internal fun stitch(parts: List<String>): String = parts.map(String::trim).filte
         out.append(part)
     }.toString()
 
+/**
+ * [stitch] for reading: the parts ended at pauses, and recognition often leaves out the punctuation there. A part
+ * only ever adds to the ones before it, so text that settled stays as it is.
+ */
+internal fun joinPhrases(parts: List<String>): String = parts.map(String::trim).filter(String::isNotEmpty)
+    .fold(StringBuilder()) { out, part ->
+        if (out.isEmpty()) return@fold out.append(part.withLatinStop())
+        val next = part.trimStart(::isPause).ifEmpty { return@fold out }.withLatinStop()
+        val closed = !out.last().isLetterOrDigit() && out.last() !in CLOSING
+        when {
+            out.last().isUnspaced() || next.first().isUnspaced() -> out.append(if (closed) "" else "，").append(next)
+            closed -> (if (out.last() in STOPS) next.asSentence() else next).let { out.append(' ').append(it) }
+            // A capital says that recognition heard a new sentence.
+            else -> out.append(if (next.first().isUpperCase()) ". " else ", ").append(next)
+        }
+    }.toString()
+
+/**
+ * The full stop that recognition leaves out when it hears the last part of a hold alone, or a comma where the person
+ * paused and then said nothing more. A question gets none, because a full stop would be wrong there.
+ */
+internal fun withLastStop(text: String): String {
+    val last = text.trimEnd { it in COMMAS || it.isWhitespace() }
+    if (last.isEmpty() || !last.last().isLetterOrDigit()) return last
+    val phrase = last.takeLastWhile { it == ' ' || it !in PAUSES + "？?！!" }
+    if (QUESTION.containsMatchIn(phrase)) return last
+    return last + if (phrase.any(Char::isUnspaced)) '。' else '.'
+}
+
+private val QUESTION = Regex("""(.)(?:唔|不)\1|有冇|有沒有|係咪|未$|呢$|[嗎咩乜邊幾]|(?<![\d一二兩三四五六七八九十])點|為什麼|為甚麼|怎|哪|誰|什麼|甚麼|""" +
+    """^\s*(?:who|what|when|where|why|how|which|whose|is|are|am|was|were|do|does|did|can|could|will|would|shall|should|may|have|has)\b""",
+    RegexOption.IGNORE_CASE)
+
+internal fun isPause(char: Char) = char in PAUSES
+
+private const val COMMAS = "，、,;；"
+private const val PAUSES = "，。、,.;；:： "
+private const val STOPS = ".!?"
+private const val CLOSING = ")）」』”\"'%"
+
+/** Leaves names such as iPhone alone. */
+private fun String.asSentence() =
+    if (takeWhile(Char::isLetter).all(Char::isLowerCase)) replaceFirstChar(Char::uppercaseChar) else this
+
+/** Recognition sometimes ends an English sentence with a Chinese full stop. */
+private fun String.withLatinStop() =
+    if (length > 1 && last() == '。' && dropLast(1).none(Char::isUnspaced)) dropLast(1) + '.' else this
+
 /** One chunk's place in the recording, for naming gaps. */
 internal data class ChunkSpan(val index: Int, val startMs: Long, val endMs: Long)
 
@@ -126,6 +174,9 @@ internal class ChunkLedger {
     val resolved get() = spans.keys.count { it in texts || it in failures }
     val pending get() = count - resolved
     val complete get() = pending == 0
+
+    /** One chunk's own text, or an empty string while it has none. */
+    fun text(index: Int): String = texts[index].orEmpty()
 
     /** The stitched text of every chunk that succeeded, in order. */
     fun text(): String = stitch(spans.keys.mapNotNull(texts::get))

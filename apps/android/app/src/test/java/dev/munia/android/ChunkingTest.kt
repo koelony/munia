@@ -242,6 +242,37 @@ class ChunkingTest {
         assertEquals("only while the host is ready", 0, chunks(hold { false }, pause(200) + speech(2.0) + pause(5000)).count { it.second < 7_200 })
     }
 
+    @Test fun joinsPhrasesTheWayTheyRead() {
+        fun join(vararg parts: String) = joinPhrases(parts.toList())
+        assertEquals("聽日三點開會，你記得帶部電腦。如果遲到就打電話話我知", join("聽日三點開會", "你記得帶部電腦。", "如果遲到就打電話話我知"))
+        assertEquals("個meeting改咗去Friday？記得update個calendar，唔該晒", join("個meeting改咗去Friday？", "記得update個calendar", "唔該晒"))
+        assertEquals("我哋要趕deadline，所以要OT", join("我哋要趕deadline", "所以要OT"))
+        assertEquals("I think we should. Move the meeting to Friday", join("I think we should", "Move the meeting to Friday"))
+        assertEquals("I will be late, please start without me", join("I will be late", "please start without me"))
+        assertEquals("And she agreed. To share the budget", join("And she agreed。", "to share the budget"))
+        assertEquals("Yes. iPhone is fine", join("Yes.", "iPhone is fine"))
+        assertEquals("nothing twice", "好，跟住", join("好，", "，跟住"))
+        assertEquals("好", join("", "好", " ", "。"))
+        assertEquals("It costs 5%, not more", join("It costs 5%", "not more"))
+        // What follows never changes what is there.
+        val parts = listOf("Fine", "then。", "we go", "去食飯", "OK?", "好")
+        for (n in 1 until parts.size) assertTrue(joinPhrases(parts.take(n + 1)).startsWith(joinPhrases(parts.take(n))))
+    }
+
+    @Test fun theLastPartGetsTheFullStopThatRecognitionLeftOut() {
+        assertEquals("佢煲咗湯，你記得早啲到。", withLastStop("佢煲咗湯，你記得早啲到"))
+        assertEquals("我訂咗枱，今晚七點。", withLastStop("我訂咗枱，今晚七點 "))
+        assertEquals("It works. Ship it.", withLastStop("It works. Ship it"))
+        assertEquals("記得update個calendar。", withLastStop("記得update個calendar"))
+        assertEquals("nothing follows the comma", "I will be late, Peter is away.", withLastStop("I will be late, Peter is away,"))
+        assertEquals("佢話聽日嚟。", withLastStop("佢話聽日嚟，"))
+        assertEquals("你收工未", withLastStop("你收工未，"))
+        for (closed in listOf("", "好呀。", "Really?", "「好」", "得！")) assertEquals(closed, withLastStop(closed))
+        for (question in listOf("我好攰，你可唔可以幫我將份文件send畀佢", "聽日開會，你嚟唔嚟", "到咗，你喺邊", "你收工未", "佢點解唔嚟",
+            "I am here. Where are you", "You left. are you coming")) assertEquals(question, withLastStop(question))
+        assertEquals("a question before it changes nothing", "你想食咩？我買外賣返嚟。", withLastStop("你想食咩？我買外賣返嚟"))
+    }
+
     @Test fun everyChunkFitsOneHostRequest() {
         val wave = WAVE_HEADER_BYTES + ChunkPolicy.HARD_SECONDS.toLong() * BYTES_PER_SECOND
         assertTrue(wave <= 960_044)
