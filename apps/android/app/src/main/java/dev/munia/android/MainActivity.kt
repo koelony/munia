@@ -5,7 +5,6 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.ComponentName
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
@@ -141,8 +140,6 @@ class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var page: LinearLayout
     private lateinit var scroll: ScrollView
-    private var keyboardToggle: Switch? = null
-    private val keyboardComponent by lazy { ComponentName(this, MuniaKeyboard::class.java) }
     private var awaitingBubbleAccess = false
     private var homeActions: HomeActions? = null
     private var floatingShowToggle: Switch? = null
@@ -162,13 +159,6 @@ class MainActivity : Activity() {
     private var relayError: TextView? = null
     private var relayStatus: TextView? = null
     private val inputMethod get() = getSystemService(InputMethodManager::class.java)
-    private val keyboardObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
-        override fun onChange(selfChange: Boolean) {
-            refreshKeyboard()
-            refreshHome()
-            typingTest?.refreshKeyboard()
-        }
-    }
     private val accessibilityObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
             refreshFloatingBubble()
@@ -215,7 +205,6 @@ class MainActivity : Activity() {
                     MuniaLog.i("Munia activity IME visibility changed shown=$showing")
                     bottomNavigation?.visibility = if (showing || !showTopLevelChrome()) View.GONE else View.VISIBLE
                     if (!showing) voicePanel?.refreshTarget()
-                    refreshKeyboard()
                 }
                 updateBackCallback()
                 view.setPadding(bars.left, bars.top, bars.right, 0)
@@ -249,12 +238,6 @@ class MainActivity : Activity() {
         if (!BuildConfig.CLOUD_INTEGRATION) return
         speedStats.listen(speedObserver)
         speedCard?.refresh()
-        contentResolver.registerContentObserver(
-            Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD), false, keyboardObserver,
-        )
-        contentResolver.registerContentObserver(
-            Settings.Secure.getUriFor(Settings.Secure.ENABLED_INPUT_METHODS), false, keyboardObserver,
-        )
         if (BuildConfig.FLOATING_BUBBLE) {
             floatingPrefs.registerOnSharedPreferenceChangeListener(floatingStyleObserver)
             contentResolver.registerContentObserver(
@@ -285,7 +268,6 @@ class MainActivity : Activity() {
         }
         refreshHome()
         observeHomeHealth()
-        refreshKeyboard()
         if (awaitingBubbleAccess) {
             awaitingBubbleAccess = false
             if (!floatingBubbleServiceEnabled()) preferences.floatingBubbleEnabled = false
@@ -317,7 +299,6 @@ class MainActivity : Activity() {
         super.onWindowFocusChanged(hasFocus)
         typingTest?.windowFocusChanged(hasFocus)
         if (BuildConfig.CLOUD_INTEGRATION && hasFocus && ::setup.isInitialized) {
-            refreshKeyboard()
             refreshFloatingBubble()
         }
     }
@@ -327,7 +308,6 @@ class MainActivity : Activity() {
         if (!BuildConfig.CLOUD_INTEGRATION) return
         speedStats.stopListening(speedObserver)
         voicePanel?.discard()
-        contentResolver.unregisterContentObserver(keyboardObserver)
         if (BuildConfig.FLOATING_BUBBLE) {
             contentResolver.unregisterContentObserver(accessibilityObserver)
             floatingPrefs.unregisterOnSharedPreferenceChangeListener(floatingStyleObserver)
@@ -363,7 +343,6 @@ class MainActivity : Activity() {
         dictionarySubpage = false
         toolbarSlot = null
         if (screen == Screen.ACCOUNT || screen == Screen.ACCOUNT_PAIRING) accountPage.detach()
-        keyboardToggle = null
         homeActions = null
         speedCard = null
         typingTest = null
@@ -424,8 +403,6 @@ class MainActivity : Activity() {
             Screen.TYPING_TEST -> typingTest = TypingTestPage(
                 page,
                 speedStats,
-                muniaSelected = ::muniaSelected,
-                chooseKeyboard = { inputMethod.showInputMethodPicker() },
                 hideKeyboard = {
                     root.requestFocus()
                     hideEditorKeyboard("typing_test")
@@ -753,23 +730,6 @@ class MainActivity : Activity() {
             .onFailure { showRelayError("Could not open the Tailscale guide.") }
     }
 
-    private fun keyboardSetup() {
-        val title = getString(R.string.keyboard_name)
-        val keyboardCard = card(null).apply { setPadding(paddingLeft, paddingLeft, paddingLeft, paddingLeft) }
-        keyboardCard.addView(row().apply {
-            setBaselineAligned(false)
-            weighted(column().apply {
-                addView(label(title, 15f, strong = true))
-                gap(4)
-                addView(label(getString(R.string.keyboard_settings_summary), 14f, brand.soft))
-            })
-            val toggle = brandSwitch(title)
-            keyboardToggle = toggle
-            addView(toggle, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(12) })
-        })
-        refreshKeyboard()
-    }
-
     private fun switchRow(name: Int, summary: Int, checked: Boolean, changed: (Boolean) -> Unit): LinearLayout {
         val title = getString(name)
         return row().apply {
@@ -784,53 +744,6 @@ class MainActivity : Activity() {
                 setOnCheckedChangeListener { _, enabled -> changed(enabled) }
             }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(12) })
         }
-    }
-
-    private fun toggleKeyboard(toggle: Switch) {
-        val turnOn = toggle.isChecked
-        val restored = if (turnOn) restoreKeyboardComponent() else {
-            packageManager.setComponentEnabledSetting(keyboardComponent,
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
-            false
-        }
-        refreshKeyboard()
-        val state = packageManager.getComponentEnabledSetting(keyboardComponent)
-        MuniaLog.i("keyboard toggle ${if (turnOn) "on" else "off"} component=$state enabled=${toggle.isChecked} selected=${muniaSelected()}")
-        if (!turnOn || toggle.isChecked) return
-
-        // Android rebuilds the IME list asynchronously and can remember a previously enabled IME.
-        fun checkRegistration(attempt: Int) {
-            toggle.isEnabled = true
-            if (keyboardToggle !== toggle || !resumed || isFinishing || isDestroyed) return
-            refreshKeyboard()
-            if (toggle.isChecked) return
-            if (restored && attempt < 20 && inputMethod.inputMethodList.none {
-                    ComponentName(it.packageName, it.serviceName) == keyboardComponent
-                }) {
-                toggle.isEnabled = false
-                toggle.postDelayed({ checkRegistration(attempt + 1) }, 150)
-                return
-            }
-            AlertDialog.Builder(this)
-                .setTitle(R.string.keyboard_settings_enable_title)
-                .setMessage(R.string.keyboard_settings_explanation)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.keyboard_settings_open) { _, _ -> openKeyboardSettings() }
-                .show()
-        }
-        checkRegistration(0)
-    }
-
-    private fun restoreKeyboardComponent(): Boolean {
-        if (packageManager.getComponentEnabledSetting(keyboardComponent) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED) return false
-        packageManager.setComponentEnabledSetting(keyboardComponent,
-            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, PackageManager.DONT_KILL_APP)
-        return true
-    }
-
-    private fun openKeyboardSettings() {
-        restoreKeyboardComponent()
-        startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
     }
 
     private fun floatingBubbleSetup() {
@@ -1008,27 +921,6 @@ class MainActivity : Activity() {
         card.addView(panel.view)
     }
 
-    private fun muniaEnabled(): Boolean {
-        // PackageManager changes immediately. InputMethodManager may still hold the old list.
-        return packageManager.getComponentEnabledSetting(keyboardComponent) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED &&
-            inputMethod.enabledInputMethodList.any { ComponentName(it.packageName, it.serviceName) == keyboardComponent }
-    }
-
-    private fun refreshKeyboard() {
-        val enabled = muniaEnabled()
-        keyboardToggle?.let { toggle ->
-            toggle.setOnCheckedChangeListener(null)
-            toggle.isChecked = enabled
-            toggle.setOnCheckedChangeListener { _, _ -> toggleKeyboard(toggle) }
-        }
-    }
-
-    /** Whether Munia Keyboard is the current input method, from `DEFAULT_INPUT_METHOD`. */
-    private fun muniaSelected(): Boolean {
-        val selectedId = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
-        return selectedId?.let(ComponentName::unflattenFromString) == ComponentName(this, MuniaKeyboard::class.java)
-    }
-
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, grants: IntArray) {
         super.onRequestPermissionsResult(code, permissions, grants)
         if (code == MIC) {
@@ -1099,9 +991,6 @@ class MainActivity : Activity() {
         if (BuildConfig.CLOUD_INTEGRATION) {
             settingsSection("Devices")
             showRelay()
-            page.gap(25)
-            settingsSection("Keyboard")
-            keyboardSetup()
             page.gap(25)
         }
         if (BuildConfig.FLOATING_BUBBLE) {

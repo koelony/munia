@@ -77,9 +77,7 @@ class CloudIntegrationTest {
             settings.performClick()
             val settingsLabels = views(decor).filterIsInstance<TextView>().map { it.text.toString() }.toSet()
             assertEquals(BuildConfig.CLOUD_INTEGRATION, "Devices" in settingsLabels)
-            assertEquals(BuildConfig.CLOUD_INTEGRATION, "Keyboard" in settingsLabels)
-            assertEquals(BuildConfig.CLOUD_INTEGRATION,
-                views(decor).any { it is android.widget.Switch && it.contentDescription == "Munia Keyboard" })
+            assertFalse("Keyboard" in settingsLabels)
             assertFalse("Dictionary" in settingsLabels)
             assertTrue("Appearance" in settingsLabels)
         }

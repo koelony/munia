@@ -86,7 +86,6 @@ internal object DiagnosticsEvents {
         Chunk @n (?:done: @n ms(?:, @n chars)?|failed: @f after @n ms)
         Speech ready @n ms after recording ended, chunks=@n
         IME (?:service (?:created|destroyed)|input view created|window hidden|picker requested)
-        keyboard toggle (?:on|off) component=[0-4] enabled=@b selected=@b
         IME cloud input active=@b
         IME input started restarting=@b has_editor=@b
         IME show requested flags=-?@n config_change=@b accepted=@b
