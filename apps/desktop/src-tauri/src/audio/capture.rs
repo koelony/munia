@@ -219,6 +219,19 @@ impl AudioCaptureHandle {
         }
     }
 
+    /// A key release can arrive while the recorder is still waiting for the
+    /// speech service. Close this input immediately without borrowing the handle.
+    pub(crate) fn input_cutoff(&self) -> impl FnOnce() + Send + 'static {
+        let chunks = self.chunks.clone();
+        let stop = self.stop_tx.clone();
+        move || {
+            chunks.close();
+            if let Some(tx) = stop {
+                let _ = tx.send(());
+            }
+        }
+    }
+
     /// Ends the recording. Its audio is complete at once, so a microphone that is stuck and never
     /// closes cannot hold back the transcript.
     pub fn stop(&mut self) {
@@ -572,6 +585,31 @@ fn run_capture(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn key_release_closes_input_while_startup_still_owns_the_handle() {
+        let (send, mut audio) = mpsc::channel(4);
+        let (stop_tx, stop_rx) = std::sync::mpsc::channel();
+        let chunks = CaptureChunks::new(send, 320);
+        let mut handle = AudioCaptureHandle {
+            stop_tx: Some(stop_tx),
+            chunks: chunks.clone(),
+            volume: Arc::new(Mutex::new(0.0)),
+            state: Arc::new(Mutex::new(CaptureState::Starting)),
+            startup_waiter: None,
+        };
+        let cutoff = handle.input_cutoff();
+        chunks.push([0.5, 0.125]);
+        cutoff();
+        chunks.push([0.25]);
+        handle.stop();
+        assert_eq!(stop_rx.try_recv(), Ok(()));
+        assert_eq!(audio.try_recv().unwrap().len(), 4);
+        assert_eq!(
+            audio.try_recv(),
+            Err(mpsc::error::TryRecvError::Disconnected)
+        );
+    }
 
     #[test]
     fn remembered_device_is_reused_only_for_the_same_name() {

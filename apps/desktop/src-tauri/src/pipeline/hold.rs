@@ -110,7 +110,15 @@ impl PipelineHandle {
         if !gate.allows(HotkeyRole::Hold) {
             return Ok(());
         }
-        if self.current_state() != PipelineState::Idle {
+        let state = self.current_state();
+        // Start buffering immediately even when the previous result is still
+        // being inserted. Recheck ownership before starting the next pipeline.
+        let finishing = self.is_hold()
+            && matches!(
+                state,
+                PipelineState::Transcribing | PipelineState::Polishing | PipelineState::Outputting
+            );
+        if state != PipelineState::Idle && !finishing {
             // A shared key remains the stop key of its tap. Typing Shift + a
             // letter while a toggle is running must not stop it.
             if tap.is_some() && !self.is_hold() && self.current_state() == PipelineState::Recording
@@ -133,7 +141,7 @@ impl PipelineHandle {
             .context_detector
             .snapshot_for_recording_enabled(false)
             .target_guard;
-        let released = tokio::select! {
+        let mut released = tokio::select! {
             biased;
             result = &mut end => Some(result.unwrap_or(None)),
             _ = tokio::time::sleep_until((down+THRESHOLD).into()) => None,
@@ -176,7 +184,36 @@ impl PipelineHandle {
             .flatten()
             .filter(|key| key_down(*key))
             .collect();
-        self.start_input(
+        // A slow provider must never collect speech after key-up. Stop the
+        // audio independently while setup finishes draining this take.
+        let mut cutoff = capture
+            .as_ref()
+            .ok()
+            .map(|(handle, _)| handle.input_cutoff());
+        if holding && released.is_some() {
+            if let Some(close) = cutoff.take() {
+                close();
+            }
+        }
+        if finishing {
+            let limit = down + Duration::from_secs(1);
+            while self.current_state() != PipelineState::Idle {
+                if !self.is_hold() || Instant::now() >= limit || self.hold_gate() != gate {
+                    return Ok(());
+                }
+                tokio::select! {
+                    result = &mut end, if released.is_none() => {
+                        let Ok(Some(up)) = result else { return Ok(()) };
+                        released = Some(Some(up));
+                        if let Some(close) = cutoff.take() {
+                            close();
+                        }
+                    }
+                    _ = tokio::time::sleep(Duration::from_millis(10)) => {}
+                }
+            }
+        }
+        let start = self.start_input(
             PipelineStartOptions { force_translate },
             Some(EarlyInput {
                 capture,
@@ -184,12 +221,34 @@ impl PipelineHandle {
                 config,
             }),
             mute,
-        )
-        .await?;
-        if !holding || !self.is_hold() || self.current_state() != PipelineState::Recording {
+        );
+        if !holding {
+            drop(cutoff);
+            return start.await;
+        }
+        tokio::pin!(start);
+        tokio::select! {
+            result = &mut end, if released.is_none() => {
+                released = Some(result.unwrap_or(None));
+                if let Some(close) = cutoff.take() {
+                    close();
+                }
+                start.await?;
+            }
+            result = &mut start => result?,
+        };
+        drop(cutoff);
+        let id = self
+            .stt_session
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .filter(|session| session.hold.as_ref().is_some_and(|run| run.down == down))
+            .map(|session| session.id);
+        let Some(id) = id else { return Ok(()) };
+        if self.current_state() != PipelineState::Recording {
             return Ok(());
         }
-        let id = self.active_stt_session_id.load(Ordering::Acquire);
         let mut last = SystemTime::now();
         let mut missing = false;
         let release = if let Some(done) = released {
