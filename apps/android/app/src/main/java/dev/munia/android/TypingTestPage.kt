@@ -20,8 +20,6 @@ import android.widget.TextView
 internal class TypingTestPage(
     page: LinearLayout,
     private val stats: SpeedStats,
-    private val muniaSelected: () -> Boolean,
-    private val chooseKeyboard: () -> Unit,
     private val hideKeyboard: () -> Unit,
     private val goHome: () -> Unit,
     private val now: () -> Long = SystemClock::uptimeMillis,
@@ -36,34 +34,17 @@ internal class TypingTestPage(
     }
     private var field: EditText? = null
     private var status: TextView? = null
-    private val notice: LinearLayout
     private val card = context.brandCard()
 
     init {
         page.brandPageHeading(context.getString(R.string.typing_test_title), context.getString(R.string.typing_test_help))
-        notice = context.column().apply {
-            addView(context.brandCard().apply {
-                addView(context.label(context.getString(R.string.typing_test_munia), 15f))
-                gap(10)
-                addView(context.button(context.getString(R.string.typing_test_switch), Emphasis.SECONDARY, chooseKeyboard))
-            }, LinearLayout.LayoutParams(-1, -2))
-            gap(13)
-        }
-        page.addView(notice, LinearLayout.LayoutParams(-1, -2))
         page.addView(card, LinearLayout.LayoutParams(-1, -2))
         showTest()
-        refreshKeyboard()
     }
 
     /** The keyboard picker takes the window focus. The time stops while the person chooses. */
     fun windowFocusChanged(focused: Boolean) {
         if (!focused) meter.interrupt()
-        refreshKeyboard()
-    }
-
-    /** Munia Keyboard cannot type, so the page asks for another one while it is selected. */
-    fun refreshKeyboard() {
-        notice.visibility = if (field != null && muniaSelected()) View.VISIBLE else View.GONE
     }
 
     private fun showTest() {
@@ -145,7 +126,6 @@ internal class TypingTestPage(
         hideKeyboard()
         field = null
         status = null
-        notice.visibility = View.GONE
         card.removeAllViews()
         card.addView(context.column().apply {
             isScreenReaderFocusable = true
@@ -160,7 +140,6 @@ internal class TypingTestPage(
         card.gap(4)
         card.addView(context.button(context.getString(R.string.typing_test_restart), Emphasis.SEGMENT) {
             showTest()
-            refreshKeyboard()
         }, LinearLayout.LayoutParams(-1, -2))
     }
 }

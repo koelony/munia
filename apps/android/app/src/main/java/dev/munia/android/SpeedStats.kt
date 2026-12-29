@@ -109,7 +109,7 @@ private fun perMinute(words: Double, milliseconds: Long): Double? =
     if (words > 0 && milliseconds > 0) words * 60_000 / milliseconds else null
 
 /**
- * The totals on this device, for the keyboard, the bubble and Home, which share one process.
+ * The totals on this device, for the bubble and Home, which share one process.
  * They are not part of a backup, and [reset] forgets them. Use it on the main thread.
  */
 internal class SpeedStats(private val context: Context) {

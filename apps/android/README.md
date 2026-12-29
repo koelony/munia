@@ -1,9 +1,9 @@
 # Munia for Android
 
-A native Kotlin app. In development builds with Cloud integration enabled, Munia Keyboard,
-Dictate and Translate can use a paired device over Relay or Koelony Cloud.
+A native Kotlin app. In development builds with Cloud integration enabled, Dictate and Translate
+can use a paired device over Relay or Koelony Cloud. The floating bubble puts the text in other apps.
 
-One recording lasts up to ten minutes. The keyboard and floating button show a countdown
+One recording lasts up to ten minutes. The app and the floating bubble show a countdown
 in the final minute. Audio is sent in chunks of up to 28 seconds, then joined for a single
 result, including any requested polishing or translation.
 
@@ -27,7 +27,7 @@ defaults to ON. Pass `-PcloudIntegration=false` to verify the OFF state with the
 package. Release builds also need a named hosted environment to include Cloud integration.
 
 OFF builds show Home, Dictionary, Appearance settings, and About. Android voice input uses Relay, so the
-voice onboarding, Devices settings, Account, keyboard and floating bubble are unavailable in
+voice onboarding, Devices settings, Account and floating bubble are unavailable in
 this build. Gradle omits the account client, Relay JNI library, network access and related Android
 components and permissions. The normal network-state permission remains for shared code.
 Saved voice settings and onboarding progress remain available to
@@ -171,8 +171,8 @@ settings, the staging app signing key and a code at least as high as the install
 - Every Cloud build that isn't on production shows **Staging service** or **Dev service**
   under **About**, in English and Traditional Chinese (Hong Kong). Production builds leave out
   that code and its strings, and `verifyReleaseDiagnosticsPackaging` fails if they appear.
-- Test logins, emulator HTTP, `KOEL_RELAY_CA`, the `munia-preview` links and the IME test
-  activity stay in debug builds. A production build fails if `-PdiagnosticsLog=true` is set.
+- Test logins, emulator HTTP, `KOEL_RELAY_CA`, and the `munia-preview` links stay in
+  debug builds. A production build fails if `-PdiagnosticsLog=true` is set.
 - Register each app's Play app signing and upload certificates with Google OAuth for its
   package, in that app's Google Cloud project. See
   [Android testing on Google Play](../../docs/releasing.md#android-testing-on-google-play).
@@ -226,43 +226,34 @@ may be offline. Selecting it probes the actual Relay connection. Speech and
 translation reuse the connection, and a checked selection is cached for 30
 minutes. A rejected admission can recheck the selection once.
 
-While a paired account device is selected, the app keeps one session to it open,
-screen on or off, with a keepalive each minute. Keepalives and redials use the
-transport and Relay only, without calling the account API. A dropped session is
-redialled at once, then after 1, 2, 4 and up to 15 minutes while the host stays
-unreachable. Screen and network changes respect the wait after an unreachable
-host. Retry, starting a take and opening the voice keyboard or reopening the
-bubble connection card can check immediately. The connection card shows the
-time until the next automatic check. Stay connected adds only the status notification. An unauthorized session requires sign-in. Throttled calls observe
-`Retry-After` or use exponential backoff. Diagnostics record API endpoint names,
-status and duration. An hourly line groups the totals by endpoint and HTTP
-status, including an empty hour. Status 0 means no HTTP response. The app
-logs when an expired session stops account traffic and when sign-in restores
-it. In a build with diagnostic capture, these same events appear in the
+While a paired account device is selected, the app keeps one session to it open, screen on or off,
+with a keepalive each minute. Keepalives and redials use the transport and Relay only, without
+calling the account API. A dropped session is redialled at once, then after 1, 2, 4 and up to 15
+minutes while the host stays unreachable. Screen and network changes respect the wait after an
+unreachable host. Retry, starting a take and reopening the bubble connection card can check
+immediately. The connection card shows the time until the next automatic check. Stay connected
+adds only the status notification. An unauthorized session requires sign-in. Throttled calls
+observe `Retry-After` or use exponential backoff. Diagnostics record API endpoint names, status
+and duration. An hourly line groups the totals by endpoint and HTTP status, including an empty
+hour. Status 0 means no HTTP response. The app logs when an expired session stops account traffic
+and when sign-in restores it. In a build with diagnostic capture, these same events appear in the
 exported diagnostics file.
 
 Update the account Worker to support stale host presence before rolling out this
 build. Run the new Android build alongside the event-driven desktop host.
 
-## App and voice keyboard
+## App and floating bubble
 
 On first launch, grant microphone access, then connect over Koelony Cloud in supported dev builds
-or scan a Relay pairing code. Choose Munia Keyboard, the floating bubble on supported builds,
-or both. The app remembers your place when you open Android settings. If you skip the connection,
-Home offers a link to connect later. **Try voice input** and **Language settings** are available
-once the microphone is allowed and a processing location is selected.
-Below that, **Use in any app** pairs quick actions for **Open floating bubble**
-(on builds with the floating bubble enabled, showing its live state and opening
-the Accessibility disclosure before system settings if needed) and **Open keyboard guide**,
-which leads to the replayable guide. It
-can open the system keyboard settings and picker, and lets you practise
-recording in the app or in a text field with Munia Keyboard. The IME is
-voice-only. Tap **Dictate** or **Translate** to start capture, then stop or
-cancel. While recording, a red dot, the elapsed time and an input meter show
-that audio is arriving. A take that stayed near silence is flagged as very low
-input. The keyboard keeps one height across idle, recording and result states.
-Tap the globe for Android's next input method, or hold for the system picker. If
-Android has no next choice, the globe opens the picker.
+or scan a Relay pairing code. On builds with the floating bubble, setup then explains the
+Accessibility access it needs and shows how to use it. **Not now** skips it. The app remembers
+your place when you open Android settings. If you skip the connection, Home offers a link to
+connect later. **Try voice input** and **Language settings** are available once the microphone is
+allowed and a processing location is selected. Below that, **Use in any app** has **Open floating
+bubble** on builds with the bubble. It shows the bubble's live state and opens the Accessibility
+disclosure before system settings if needed. Tap **Dictate** or **Translate** in the app to start
+capture, then stop or cancel. While recording, a red dot, the elapsed time and an input meter show
+that audio is arriving. A take that stayed near silence is flagged as very low input.
 
 Munia checks every recording for speech on the device before it sends anything. It uses the desktop
 app's FireRedVAD network, which goes by the sound and not by its level, so a soft voice or a voice in a
@@ -273,33 +264,31 @@ WAVs in a folder and run
 `MUNIA_BENCH_SPEECH=/path/to/folder ./gradlew :app:testDebugUnitTest --tests '*SpeechDetectorTest' --rerun`.
 `SpeechCheckDeviceTest` logs the time it takes on a device.
 
-**Words and speed** on Home counts the words you dictated into other apps with the keyboard and the
-floating bubble, and shows your speaking speed after 10 seconds of dictation. Each Chinese character is
-one word. **Measure typing speed** times you while you type one sentence in English or Chinese with your
-own keyboard. When both speeds are for the same kind of language and speaking is faster, Home also
-shows how many times faster. Munia keeps totals only, on the device: no text, no app names and no times
-of day. **Reset** clears them. The rules are in the plan
+**Words and speed** on Home counts the words you dictated into other apps with the floating
+bubble, and shows your speaking speed after 10 seconds of dictation. Each Chinese character is one
+word. **Measure typing speed** times you while you type one sentence in English or Chinese with
+your own keyboard. When both speeds are for the same kind of language and speaking is faster, Home
+also shows how many times faster. Munia keeps totals only, on the device: no text, no app names
+and no times of day. **Reset** clears them. The rules are in the plan
 [android-words-and-speed](../../docs/plans/2026-12-22-android-words-and-speed/index.md).
 
-**Settings** brings together Devices, Keyboard and Appearance. System, Light or Dark
-applies to both the app and the keyboard.
+**Settings** brings together Devices, Floating bubble and Appearance. System, Light or Dark
+applies to both the app and the bubble.
 **Translation languages** stores the default target and language bookmarks
 by locale tag, independently of the input method and OS locale. The
-Translate practice and keyboard show the selected target. **About** links to
+Translate practice shows the selected target. **About** links to
 the public project and its resources.
 
-Home requests Android microphone permission during setup. The keyboard requests
-it when recording is requested. Capture is mono PCM16 at 16 kHz. As on desktop, a recording can run
-for up to 10 minutes (the desktop Auto limit in
-`apps/desktop/src-tauri/src/stt/capabilities.rs`). One-off notices appear at 60
-and 10 seconds remaining, and capture stops 250 ms before the limit. Samples
-stream to a WAV file in app-private cache instead of memory. The limit shrinks
-when free storage, less a 64 MiB reserve, cannot hold a full take, and capture
-does not start with under 5 seconds of space. The screen stays on while
-recording. The file is deleted after each take, on cancel, when the surface
-closes during capture, and on the next launch after a crash.
-Password and non-text fields offer the input-method control without recording.
-Dictate and Translate ask you where to run if no location is selected.
+Home requests Android microphone permission during setup. The bubble requests it when recording is
+requested. Capture is mono PCM16 at 16 kHz. As on desktop, a recording can run for up to 10
+minutes (the desktop Auto limit in `apps/desktop/src-tauri/src/stt/capabilities.rs`). One-off
+notices appear at 60 and 10 seconds remaining, and capture stops 250 ms before the limit. Samples
+stream to a WAV file in app-private cache instead of memory. The limit shrinks when free storage,
+less a 64 MiB reserve, cannot hold a full take, and capture does not start with under 5 seconds of
+space. The screen stays on while recording. The file is deleted after each take, on cancel, when
+the surface closes during capture, and on the next launch after a crash. The bubble
+hides in password fields. Dictate and Translate ask you where to
+run if no location is selected.
 
 **Hold to talk** records while the floating bubble is held still, and finishes on release. A tap still
 starts and stops a normal recording. Quick text from speech recognition appears in the text field as you

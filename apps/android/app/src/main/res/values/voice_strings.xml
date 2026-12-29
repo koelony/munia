@@ -1,11 +1,7 @@
 <resources>
     <string name="home_setup_allow">Allow</string>
     <string name="home_setup_connect">Connect</string>
-    <string name="home_setup_keyboard">Set up</string>
     <string name="voice_open_setup">Open device settings</string>
-    <string name="cursor_pad">◀   Drag to move cursor   ▶</string>
-    <string name="cursor_pad_description">Cursor trackpad. Drag left or right to move the cursor.</string>
-    <string name="voice_hint">Tap Dictate or Translate, then speak.</string>
     <string name="voice_opening">Opening microphone…</string>
     <string name="pairing_connecting">Connecting to %1$s…</string>
     <string name="pairing_expires">Request expires in %1$s</string>
@@ -26,7 +22,6 @@
     <string name="relay_raw_not_configured">Set up AI polish on the selected device. %1$s</string>
     <string name="relay_raw_host_busy">The selected device is busy. %1$s</string>
     <string name="relay_raw_gap">This section had a transcription gap. %1$s</string>
-    <string name="relay_part_inserted">Inserted what you said so far. Still listening.</string>
     <string name="recording_stop_hint">Auto-stop in %1$d s</string>
     <plurals name="relay_parts_pending">
         <item quantity="one">Transcribing %1$d part on the paired device…</item>
@@ -46,10 +41,8 @@
     <string name="voice_finishing">Finishing recording…</string>
     <string name="voice_dictating">Recording dictation</string>
     <string name="voice_translating">Recording for %1$s</string>
-    <string name="voice_target">To %1$s  ▾</string>
     <string name="voice_target_long">Translate to %1$s  ▾</string>
     <string name="voice_choose_target">Translation language, %1$s. Change language</string>
-    <string name="guide_step_complete">✓  Step %1$d of %2$d</string>
     <string name="floating_service_label">Munia Floating Bubble</string>
     <string name="floating_service_description">Show a floating voice button so you can dictate over any keyboard without switching keyboards.</string>
     <string name="floating_mic_channel_name">Voice recording</string>
@@ -108,10 +101,4 @@
     <string name="floating_access_restricted">If Android says the setting is restricted</string>
     <string name="floating_access_restricted_help">In App info, open the menu and choose Allow restricted settings.</string>
     <string name="floating_settings_allow_mic">Allow microphone</string>
-    <string name="keyboard_settings_summary">Dictate or translate in text fields.</string>
-    <string name="keyboard_settings_enable_title">Enable Munia Keyboard?</string>
-    <string name="keyboard_settings_explanation">Turn on Munia Keyboard in Android’s keyboard settings.</string>
-    <string name="keyboard_settings_open">Open keyboard settings</string>
-    <string name="keyboard_settings_link">Settings</string>
-    <string name="keyboard_settings_link_description">Open Munia settings</string>
 </resources>

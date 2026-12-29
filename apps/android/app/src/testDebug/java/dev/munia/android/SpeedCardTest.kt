@@ -1,12 +1,10 @@
 package dev.munia.android
 
 import android.app.AlertDialog
-import android.content.ComponentName
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Bundle
 import android.os.Looper
-import android.provider.Settings
 import android.text.InputType
 import android.view.ContextThemeWrapper
 import android.view.View
@@ -81,7 +79,7 @@ class SpeedCardTest {
     @Test fun addsUpInsertedResultsAndKeepsOnlyNumbers() {
         stats.addDictation("Hello there, 你好。", 4_000, notes)
         stats.addDictation("See you", 2_500, null)
-        // A new instance reads what the keyboard or the bubble stored, as after a restart.
+        // A new instance reads what the bubble stored, as after a restart.
         assertEquals(SpeedTotals(words = 6, cjkWords = 2, speakingMs = 6_500), SpeedStats(app).totals)
         val stored = app.getSharedPreferences("speed_stats", Context.MODE_PRIVATE).all
         assertEquals(setOf("words", "cjk-words", "speaking-ms"), stored.keys)
@@ -197,7 +195,7 @@ class SpeedCardTest {
         }
     }
 
-    @Test fun homeFollowsTheKeyboardAndTheBubble() {
+    @Test fun homeFollowsTheBubble() {
         assumeTrue(BuildConfig.CLOUD_INTEGRATION)
         home().use { controller ->
             val decor = controller.get().window.decorView
@@ -233,13 +231,13 @@ class SpeedCardTest {
 
     // Typing test
 
-    private class Shown(val page: LinearLayout, val test: TypingTestPage, var home: Int = 0, var picker: Int = 0)
+    private class Shown(val page: LinearLayout, val test: TypingTestPage, var home: Int = 0)
 
-    private fun typingTest(muniaSelected: Boolean = false): Shown {
+    private fun typingTest(): Shown {
         lateinit var shown: Shown
         val page = LinearLayout(ui()).apply { orientation = LinearLayout.VERTICAL }
         shown = Shown(page, TypingTestPage(
-            page, stats, { muniaSelected }, { shown.picker++ }, {}, { shown.home++ }, now = { now },
+            page, stats, {}, { shown.home++ }, now = { now },
         ))
         return shown
     }
@@ -358,7 +356,7 @@ class SpeedCardTest {
             configuration.fontScale = fontScale
             configuration.screenWidthDp = 360
             val page = ContextThemeWrapper(app.createConfigurationContext(configuration), R.style.Theme_Munia).column()
-            TypingTestPage(page, stats, { false }, {}, {}, {})
+            TypingTestPage(page, stats, {}, {})
             return descendants(page).filterIsInstance<Button>().first { it.text.toString() == "English" }.parent as LinearLayout
         }
         assertEquals(LinearLayout.HORIZONTAL, choices(fontScale = 1f).orientation)
@@ -370,30 +368,5 @@ class SpeedCardTest {
         // A description on a field can hide its text from them. The hint names the field.
         assertNull(entry.contentDescription)
         assertEquals("Type the sentence here", entry.hint.toString())
-    }
-
-    @Test fun theNoticeGoesAwayWhenAnotherKeyboardIsSelected() {
-        assumeTrue(BuildConfig.CLOUD_INTEGRATION)
-        fun select(keyboard: String) {
-            val setting = Settings.Secure.DEFAULT_INPUT_METHOD
-            Settings.Secure.putString(app.contentResolver, setting, keyboard)
-            app.contentResolver.notifyChange(Settings.Secure.getUriFor(setting), null)
-            idle()
-        }
-        select(ComponentName(app, MuniaKeyboard::class.java).flattenToShortString())
-        activity("TYPING_TEST").use { controller ->
-            val decor = controller.get().window.decorView
-            assertTrue("Switch keyboard" in texts(decor))
-            select("com.example.keyboard/.Keyboard")
-            assertFalse("Switch keyboard" in texts(decor))
-        }
-    }
-
-    @Test fun muniaKeyboardIsVoiceOnlySoAnotherOneIsAskedFor() {
-        assertFalse("Switch keyboard" in texts(typingTest().page))
-        val shown = typingTest(muniaSelected = true)
-        assertTrue("Munia Keyboard is for voice only. Switch to the keyboard you type with." in texts(shown.page))
-        tap(shown.page, "Switch keyboard")
-        assertEquals(1, shown.picker)
     }
 }

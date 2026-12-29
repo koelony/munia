@@ -88,37 +88,24 @@ class HomeActionsTest {
         Robolectric.buildActivity(MainActivity::class.java).create(state).start().resume().visible()
     }
 
-    @Test fun unifiedActionCardShowsBothRowsUpdatesActiveStateAndSetsAccessibilitySemantics() {
+    @Test fun actionCardUpdatesActiveStateAndSetsAccessibilitySemantics() {
         val ui = ContextThemeWrapper(app, R.style.Theme_Munia)
         var bubbleTaps = 0
-        var guideTaps = 0
-        val actions = HomeActions(
-            ui,
-            floatingBubbleAvailable = true,
-            onFloatingBubbleClick = { bubbleTaps++ },
-            onKeyboardGuideClick = { guideTaps++ },
-        )
+        val actions = HomeActions(ui, onFloatingBubbleClick = { bubbleTaps++ })
 
         val initialTexts = texts(actions.view)
         assertTrue("Use in any app" in initialTexts)
         assertTrue("Open floating bubble" in initialTexts)
         assertTrue("Dictate over any keyboard" in initialTexts)
         assertTrue("Off" in initialTexts)
-        assertTrue("Open keyboard guide" in initialTexts)
-        assertTrue("Enable and practise Munia Keyboard" in initialTexts)
 
         val bubbleRow = rowByDescriptionPrefix(actions.view, "Open floating bubble")
-        val guideRow = rowByDescriptionPrefix(actions.view, "Open keyboard guide")
         assertTrue(bubbleRow.minimumHeight >= ui.dp(MIN_TOUCH_DP))
-        assertTrue(guideRow.minimumHeight >= ui.dp(MIN_TOUCH_DP))
         assertEquals("Off", bubbleRow.stateDescription)
 
         val bubbleInfo = AccessibilityNodeInfo()
         bubbleRow.onInitializeAccessibilityNodeInfo(bubbleInfo)
         assertEquals(Button::class.java.name, bubbleInfo.className)
-        val guideInfo = AccessibilityNodeInfo()
-        guideRow.onInitializeAccessibilityNodeInfo(guideInfo)
-        assertEquals(Button::class.java.name, guideInfo.className)
 
         actions.updateFloatingBubble(true)
         val activeTexts = texts(actions.view)
@@ -130,40 +117,11 @@ class HomeActionsTest {
         assertEquals("Close floating bubble, Active, appears in text fields", bubbleRow.contentDescription)
 
         assertTrue(bubbleRow.performClick())
-        assertTrue(guideRow.performClick())
         assertEquals(1, bubbleTaps)
-        assertEquals(1, guideTaps)
 
         actions.updateFloatingBubble(false)
         assertEquals("Off", bubbleRow.stateDescription)
         assertTrue("Open floating bubble" in texts(actions.view))
-    }
-
-    @Test fun unifiedActionCardOmitsFloatingBubbleRowWhenFeatureFlagIsOff() {
-        val ui = ContextThemeWrapper(app, R.style.Theme_Munia)
-        var guideTaps = 0
-        val actions = HomeActions(
-            ui,
-            floatingBubbleAvailable = false,
-            onFloatingBubbleClick = {},
-            onKeyboardGuideClick = { guideTaps++ },
-        )
-
-        val shown = texts(actions.view)
-        assertTrue("Use in any app" in shown)
-        assertTrue("Open keyboard guide" in shown)
-        assertTrue("Enable and practise Munia Keyboard" in shown)
-        assertFalse("Open floating bubble" in shown)
-        assertFalse("Close floating bubble" in shown)
-        assertFalse("Off" in shown)
-        assertFalse("On" in shown)
-
-        actions.updateFloatingBubble(true)
-        assertFalse("Close floating bubble" in texts(actions.view))
-
-        val guideRow = rowByDescriptionPrefix(actions.view, "Open keyboard guide")
-        assertTrue(guideRow.performClick())
-        assertEquals(1, guideTaps)
     }
 
     @Test fun cloudOffHomeLeavesMinimalHeadingUntouched() {
@@ -174,25 +132,20 @@ class HomeActionsTest {
             assertTrue("Home" in shown)
             assertFalse("Use in any app" in shown)
             assertFalse("Open floating bubble" in shown)
-            assertFalse("Open keyboard guide" in shown)
         }
     }
 
-    @Test fun setupIncompleteShowsUnifiedActionCardBelowReminderAndOpensKeyboardGuide() {
+    @Test fun setupIncompleteShowsTheActionCardBelowTheReminderOnlyWithTheBubble() {
         assumeTrue(BuildConfig.CLOUD_INTEGRATION)
         launchHome(ready = false).use { controller ->
             val activity = controller.get()
             val decor = activity.window.decorView
             val shown = texts(decor)
             assertTrue("Allow microphone access" in shown)
-            assertTrue("Use in any app" in shown)
+            assertEquals(BuildConfig.FLOATING_BUBBLE, "Use in any app" in shown)
             assertEquals(BuildConfig.FLOATING_BUBBLE, "Open floating bubble" in shown)
-            assertTrue("Open keyboard guide" in shown)
-            assertTrue(shown.indexOf("Allow microphone access") < shown.indexOf("Use in any app"))
-
-            val guideRow = rowByDescriptionPrefix(decor, "Open keyboard guide")
-            assertTrue(guideRow.performClick())
-            assertTrue("Keyboard guide" in texts(decor))
+            if (BuildConfig.FLOATING_BUBBLE)
+                assertTrue(shown.indexOf("Allow microphone access") < shown.indexOf("Use in any app"))
         }
     }
 
@@ -305,8 +258,8 @@ class HomeActionsTest {
         }
     }
 
-    @Test fun blockedVoicePracticeHidesUnifiedActionCardAndRestoresWhenUnblocked() {
-        assumeTrue(BuildConfig.CLOUD_INTEGRATION)
+    @Test fun blockedVoicePracticeHidesTheActionCardAndRestoresWhenUnblocked() {
+        assumeTrue(BuildConfig.FLOATING_BUBBLE)
         launchHome(ready = true).use { controller ->
             val activity = controller.get()
             val decor = activity.window.decorView
@@ -318,19 +271,19 @@ class HomeActionsTest {
 
             val heading = descendants(decor).filterIsInstance<TextView>()
                 .first { it.text.toString() == "Use in any app" }
-            val guideLabel = descendants(decor).filterIsInstance<TextView>()
-                .first { it.text.toString() == "Open keyboard guide" }
+            val bubbleLabel = descendants(decor).filterIsInstance<TextView>()
+                .first { it.text.toString() == "Open floating bubble" }
 
             homeHealth(null)
-            assertTrue(guideLabel.isShown)
+            assertTrue(bubbleLabel.isShown)
             assertTrue(heading.isShown)
 
             homeHealth(HealthNotice("Can't connect to host", "Check Settings.", error = true, needsSetup = true))
-            assertFalse(guideLabel.isShown)
+            assertFalse(bubbleLabel.isShown)
             assertFalse(heading.isShown)
 
             homeHealth(null)
-            assertTrue(guideLabel.isShown)
+            assertTrue(bubbleLabel.isShown)
             assertTrue(heading.isShown)
         }
     }

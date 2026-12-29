@@ -5,14 +5,12 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.ComponentName
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.database.ContentObserver
 import android.graphics.Color
-import android.animation.ValueAnimator
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Bundle
@@ -35,7 +33,6 @@ import android.view.WindowInsets
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -61,7 +58,7 @@ class MainActivity : Activity() {
         ACCOUNT("Account", R.drawable.ic_nav_account, R.drawable.ic_nav_account_filled),
         SETTINGS("Settings", R.drawable.ic_nav_settings, R.drawable.ic_nav_settings_filled),
         ABOUT("About", R.drawable.ic_nav_about, R.drawable.ic_nav_about_filled),
-        LANGUAGES, KEYBOARD_GUIDE, TYPING_TEST, PAIR, ACCOUNT_PAIRING, ONBOARDING,
+        LANGUAGES, TYPING_TEST, PAIR, ACCOUNT_PAIRING, ONBOARDING,
     }
     private var pendingCloudNotificationStart = false
     private var screen = Screen.HOME
@@ -131,7 +128,7 @@ class MainActivity : Activity() {
     private val onBack = OnBackInvokedCallback {
         when {
             BuildConfig.CLOUD_INTEGRATION && screen == Screen.SETTINGS && settingsPairing -> showSettingsPairing(false)
-            screen == Screen.ONBOARDING || (screen == Screen.KEYBOARD_GUIDE && onboardingInProgress) -> {
+            screen == Screen.ONBOARDING -> {
                 if (onboarding.back()) showOnboardingStep() else finish()
             }
             screen == Screen.DICTIONARY && dictionaryPage?.handleBack() == true -> Unit
@@ -143,8 +140,6 @@ class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var page: LinearLayout
     private lateinit var scroll: ScrollView
-    private var keyboardToggle: Switch? = null
-    private val keyboardComponent by lazy { ComponentName(this, MuniaKeyboard::class.java) }
     private var awaitingBubbleAccess = false
     private var homeActions: HomeActions? = null
     private var floatingShowToggle: Switch? = null
@@ -161,23 +156,9 @@ class MainActivity : Activity() {
             refreshFloatingBubbleStyle()
         }
     }
-    private var practice: EditText? = null
-    private var updateGuide: ((Boolean, Boolean) -> Unit)? = null
-    private val guideTimer = Handler(Looper.getMainLooper())
-    private var guideArt: View? = null
-    /** Text reached the practice field while Munia Keyboard was the input method. */
-    private var practiceArrived = false
-    private var draft = ""
     private var relayError: TextView? = null
     private var relayStatus: TextView? = null
     private val inputMethod get() = getSystemService(InputMethodManager::class.java)
-    private val keyboardObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
-        override fun onChange(selfChange: Boolean) {
-            refreshKeyboard()
-            refreshHome()
-            typingTest?.refreshKeyboard()
-        }
-    }
     private val accessibilityObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
             refreshFloatingBubble()
@@ -193,7 +174,6 @@ class MainActivity : Activity() {
         preferences = VoicePreferences(this)
         onboarding = onboardingPreferences.restore(BuildConfig.CLOUD_INTEGRATION, BuildConfig.FLOATING_BUBBLE)
         awaitingBubbleAccess = savedInstanceState?.getBoolean("awaitingBubbleAccess") == true
-        draft = savedInstanceState?.getString("draft").orEmpty()
         screen = restoreScreen(
             savedInstanceState?.getString("screen") ?: navigation.getString("tab", null),
             cloudIntegration = BuildConfig.CLOUD_INTEGRATION,
@@ -205,7 +185,7 @@ class MainActivity : Activity() {
             (onboardingPreferences.started || !navigation.contains("tab")) && !intent.hasExtra(EXTRA_OPEN)
         ) {
             onboardingPreferences.save(onboarding)
-            screen = if (onboarding.step == OnboardingStep.KEYBOARD_GUIDE) Screen.KEYBOARD_GUIDE else Screen.ONBOARDING
+            screen = Screen.ONBOARDING
         }
         if (screen == Screen.ONBOARDING && onboardingPreferences.complete) screen = Screen.HOME
         root = column().apply { isFocusableInTouchMode = true }
@@ -224,12 +204,7 @@ class MainActivity : Activity() {
                     imeVisible = showing
                     MuniaLog.i("Munia activity IME visibility changed shown=$showing")
                     bottomNavigation?.visibility = if (showing || !showTopLevelChrome()) View.GONE else View.VISIBLE
-                    // Make room for the steps and the field while a keyboard is up.
-                    guideArt?.visibility = if (showing) View.GONE else View.VISIBLE
                     if (!showing) voicePanel?.refreshTarget()
-                    refreshKeyboard()
-                    // The guide's steps fold up above the keyboard; keep the practice field in view.
-                    if (showing && practice?.hasFocus() == true) scroll.post { scroll.smoothScrollTo(0, page.height) }
                 }
                 updateBackCallback()
                 view.setPadding(bars.left, bars.top, bars.right, 0)
@@ -263,12 +238,6 @@ class MainActivity : Activity() {
         if (!BuildConfig.CLOUD_INTEGRATION) return
         speedStats.listen(speedObserver)
         speedCard?.refresh()
-        contentResolver.registerContentObserver(
-            Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD), false, keyboardObserver,
-        )
-        contentResolver.registerContentObserver(
-            Settings.Secure.getUriFor(Settings.Secure.ENABLED_INPUT_METHODS), false, keyboardObserver,
-        )
         if (BuildConfig.FLOATING_BUBBLE) {
             floatingPrefs.registerOnSharedPreferenceChangeListener(floatingStyleObserver)
             contentResolver.registerContentObserver(
@@ -299,7 +268,6 @@ class MainActivity : Activity() {
         }
         refreshHome()
         observeHomeHealth()
-        refreshKeyboard()
         if (awaitingBubbleAccess) {
             awaitingBubbleAccess = false
             if (!floatingBubbleServiceEnabled()) preferences.floatingBubbleEnabled = false
@@ -331,7 +299,6 @@ class MainActivity : Activity() {
         super.onWindowFocusChanged(hasFocus)
         typingTest?.windowFocusChanged(hasFocus)
         if (BuildConfig.CLOUD_INTEGRATION && hasFocus && ::setup.isInitialized) {
-            refreshKeyboard()
             refreshFloatingBubble()
         }
     }
@@ -341,7 +308,6 @@ class MainActivity : Activity() {
         if (!BuildConfig.CLOUD_INTEGRATION) return
         speedStats.stopListening(speedObserver)
         voicePanel?.discard()
-        contentResolver.unregisterContentObserver(keyboardObserver)
         if (BuildConfig.FLOATING_BUBBLE) {
             contentResolver.unregisterContentObserver(accessibilityObserver)
             floatingPrefs.unregisterOnSharedPreferenceChangeListener(floatingStyleObserver)
@@ -350,7 +316,6 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        guideTimer.removeCallbacksAndMessages(null)
         if (backRegistered) onBackInvokedDispatcher.unregisterOnBackInvokedCallback(onBack)
         endPairing()
         dictionaryPage?.detach()
@@ -365,7 +330,6 @@ class MainActivity : Activity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("birdLanded", scenery.landed)
         outState.putBoolean("awaitingBubbleAccess", awaitingBubbleAccess)
-        outState.putString("draft", practice?.text?.toString() ?: draft)
         outState.putString("screen", screen.name)
         if (screen == Screen.SETTINGS) outState.putInt("settingsScroll", scroll.scrollY)
         super.onSaveInstanceState(outState)
@@ -379,13 +343,6 @@ class MainActivity : Activity() {
         dictionarySubpage = false
         toolbarSlot = null
         if (screen == Screen.ACCOUNT || screen == Screen.ACCOUNT_PAIRING) accountPage.detach()
-        draft = practice?.text?.toString() ?: draft
-        practice = null
-        updateGuide = null
-        guideTimer.removeCallbacksAndMessages(null)
-        guideArt = null
-        practiceArrived = false
-        keyboardToggle = null
         homeActions = null
         speedCard = null
         typingTest = null
@@ -443,12 +400,9 @@ class MainActivity : Activity() {
                 },
             )
             Screen.LANGUAGES -> translationSettings()
-            Screen.KEYBOARD_GUIDE -> keyboardGuide(onboardingInProgress && onboarding.step == OnboardingStep.KEYBOARD_GUIDE)
             Screen.TYPING_TEST -> typingTest = TypingTestPage(
                 page,
                 speedStats,
-                muniaSelected = ::muniaSelected,
-                chooseKeyboard = { inputMethod.showInputMethodPicker() },
                 hideKeyboard = {
                     root.requestFocus()
                     hideEditorKeyboard("typing_test")
@@ -514,16 +468,12 @@ class MainActivity : Activity() {
     }
 
     private fun toolbar() = column().apply {
-        if (screen == Screen.KEYBOARD_GUIDE && onboardingInProgress && onboarding.step == OnboardingStep.KEYBOARD_GUIDE) {
-            addView(onboardingHeader())
-            return@apply
-        }
         setPadding(dp(20), dp(4), dp(20), dp(10))
         val parent = when (screen) {
             Screen.PAIR -> if (parentScreen == Screen.ONBOARDING) "Pair directly" else "Settings"
             Screen.ACCOUNT_PAIRING -> "Settings"
             Screen.DICTIONARY -> if (dictionarySubpage) "Dictionary" else null
-            Screen.KEYBOARD_GUIDE, Screen.LANGUAGES, Screen.TYPING_TEST -> "Home"
+            Screen.LANGUAGES, Screen.TYPING_TEST -> "Home"
             else -> null
         }
         if (parent != null) {
@@ -575,7 +525,7 @@ class MainActivity : Activity() {
             addVoicePractice(tryCard) { blocked ->
                 val visibility = if (blocked) View.GONE else View.VISIBLE
                 prompt?.visibility = visibility
-                actions.view.visibility = visibility
+                actions?.view?.visibility = visibility
             }
             addSpeedCard()
             return
@@ -593,13 +543,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun addHomeActions(): HomeActions {
-        val actions = HomeActions(
-            this,
-            floatingBubbleAvailable = BuildConfig.FLOATING_BUBBLE,
-            onFloatingBubbleClick = ::toggleFloatingBubbleFromHome,
-            onKeyboardGuideClick = { display(Screen.KEYBOARD_GUIDE) },
-        )
+    private fun addHomeActions(): HomeActions? {
+        if (!BuildConfig.FLOATING_BUBBLE) return null
+        val actions = HomeActions(this, onFloatingBubbleClick = ::toggleFloatingBubbleFromHome)
         homeActions = actions
         actions.updateFloatingBubble(floatingBubbleActive())
         page.addView(actions.view, LinearLayout.LayoutParams(-1, -2))
@@ -617,7 +563,7 @@ class MainActivity : Activity() {
 
     private fun showOnboardingStep() {
         onboardingPreferences.save(onboarding)
-        display(if (onboarding.step == OnboardingStep.KEYBOARD_GUIDE) Screen.KEYBOARD_GUIDE else Screen.ONBOARDING)
+        display(Screen.ONBOARDING)
     }
 
     private fun resumeOnboarding() {
@@ -634,7 +580,6 @@ class MainActivity : Activity() {
             OnboardingStep.DIRECT -> {
                 if (renderedOnboarding?.tailscale != (TailnetState.detect(this) == TailnetState.ACTIVE)) showOnboardingStep()
             }
-            OnboardingStep.KEYBOARD -> if (renderedOnboarding?.keyboardEnabled != muniaEnabled()) showOnboardingStep()
             else -> Unit
         }
     }
@@ -645,12 +590,9 @@ class MainActivity : Activity() {
             cloud.hostEndpointId == accountPrefs.getString("admitted-host", null))
         val status = OnboardingPageState(
             step = onboarding.step,
-            bubble = onboarding.bubble,
-            keyboard = onboarding.keyboard,
             microphoneGranted = canRecord(),
             microphoneDenied = navigation.getBoolean("microphone-denied", false),
             bubbleGranted = preferences.floatingBubbleEnabled && floatingBubbleServiceEnabled(),
-            keyboardEnabled = muniaEnabled(),
             tailscale = onboarding.step == OnboardingStep.DIRECT && TailnetState.detect(this) == TailnetState.ACTIVE,
             cloudHost = cloud?.title?.takeIf { hostReady },
             cloudHosted = hostReady && cloud?.isHosted == true,
@@ -664,10 +606,6 @@ class MainActivity : Activity() {
         )
         renderedOnboarding = status
         val view = OnboardingView(this, status, act = ::onboardingAction,
-            selectInput = { bubble, enabled ->
-                if (bubble) onboarding.chooseInputs(bubble = enabled) else onboarding.chooseInputs(keyboard = enabled)
-                onboardingPreferences.save(onboarding)
-            },
             hostPicker = { panel, onReady ->
                 accountPage.renderHostPicker(panel, onHostReadinessChanged = onReady, onSelected = {})
             },
@@ -706,8 +644,7 @@ class MainActivity : Activity() {
             OnboardingAction.SECONDARY -> {
                 when (onboarding.step) {
                     OnboardingStep.CLOUD, OnboardingStep.HOST -> onboarding.advance()
-                    OnboardingStep.DIRECT -> onboarding.connectedOrSkipped()
-                    OnboardingStep.INPUT -> onboarding.skipInputs()
+                    OnboardingStep.DIRECT -> continueToBubble()
                     OnboardingStep.ACCESS -> {
                         preferences.floatingBubbleEnabled = false
                         onboarding.declineAccessibility()
@@ -720,6 +657,12 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun continueToBubble() {
+        val granted = BuildConfig.FLOATING_BUBBLE && floatingBubbleServiceEnabled()
+        onboarding.connectedOrSkipped(granted)
+        if (granted && onboarding.step == OnboardingStep.TALK) preferences.floatingBubbleEnabled = true
+    }
+
     private fun onboardingPrimary() {
         when (onboarding.step) {
             OnboardingStep.MICROPHONE -> if (canRecord()) {
@@ -729,31 +672,20 @@ class MainActivity : Activity() {
                 return
             }
             OnboardingStep.CLOUD -> if (renderedOnboarding?.alreadyConnected == true) {
-                onboarding.connectedOrSkipped()
+                continueToBubble()
             } else {
                 beginOnboardingSignIn()
                 return
             }
-            OnboardingStep.HOST -> onboarding.connectedOrSkipped()
+            OnboardingStep.HOST -> continueToBubble()
             OnboardingStep.DIRECT -> if (renderedOnboarding?.directlyPaired == true) {
-                onboarding.connectedOrSkipped()
+                continueToBubble()
             } else {
                 scanRelayQr()
                 return
             }
-            OnboardingStep.INPUT -> {
-                val granted = onboarding.bubble && floatingBubbleServiceEnabled()
-                if (granted) preferences.floatingBubbleEnabled = true
-                onboarding.continueInputs(granted)
-            }
             OnboardingStep.ACCESS -> {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                return
-            }
-            OnboardingStep.KEYBOARD -> if (muniaEnabled()) {
-                onboarding.advance()
-            } else {
-                openKeyboardSettings()
                 return
             }
             OnboardingStep.DONE -> {
@@ -798,23 +730,6 @@ class MainActivity : Activity() {
             .onFailure { showRelayError("Could not open the Tailscale guide.") }
     }
 
-    private fun keyboardSetup() {
-        val title = getString(R.string.keyboard_name)
-        val keyboardCard = card(null).apply { setPadding(paddingLeft, paddingLeft, paddingLeft, paddingLeft) }
-        keyboardCard.addView(row().apply {
-            setBaselineAligned(false)
-            weighted(column().apply {
-                addView(label(title, 15f, strong = true))
-                gap(4)
-                addView(label(getString(R.string.keyboard_settings_summary), 14f, brand.soft))
-            })
-            val toggle = brandSwitch(title)
-            keyboardToggle = toggle
-            addView(toggle, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(12) })
-        })
-        refreshKeyboard()
-    }
-
     private fun switchRow(name: Int, summary: Int, checked: Boolean, changed: (Boolean) -> Unit): LinearLayout {
         val title = getString(name)
         return row().apply {
@@ -829,53 +744,6 @@ class MainActivity : Activity() {
                 setOnCheckedChangeListener { _, enabled -> changed(enabled) }
             }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(12) })
         }
-    }
-
-    private fun toggleKeyboard(toggle: Switch) {
-        val turnOn = toggle.isChecked
-        val restored = if (turnOn) restoreKeyboardComponent() else {
-            packageManager.setComponentEnabledSetting(keyboardComponent,
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
-            false
-        }
-        refreshKeyboard()
-        val state = packageManager.getComponentEnabledSetting(keyboardComponent)
-        MuniaLog.i("keyboard toggle ${if (turnOn) "on" else "off"} component=$state enabled=${toggle.isChecked} selected=${muniaSelected()}")
-        if (!turnOn || toggle.isChecked) return
-
-        // Android rebuilds the IME list asynchronously and can remember a previously enabled IME.
-        fun checkRegistration(attempt: Int) {
-            toggle.isEnabled = true
-            if (keyboardToggle !== toggle || !resumed || isFinishing || isDestroyed) return
-            refreshKeyboard()
-            if (toggle.isChecked) return
-            if (restored && attempt < 20 && inputMethod.inputMethodList.none {
-                    ComponentName(it.packageName, it.serviceName) == keyboardComponent
-                }) {
-                toggle.isEnabled = false
-                toggle.postDelayed({ checkRegistration(attempt + 1) }, 150)
-                return
-            }
-            AlertDialog.Builder(this)
-                .setTitle(R.string.keyboard_settings_enable_title)
-                .setMessage(R.string.keyboard_settings_explanation)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.keyboard_settings_open) { _, _ -> openKeyboardSettings() }
-                .show()
-        }
-        checkRegistration(0)
-    }
-
-    private fun restoreKeyboardComponent(): Boolean {
-        if (packageManager.getComponentEnabledSetting(keyboardComponent) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED) return false
-        packageManager.setComponentEnabledSetting(keyboardComponent,
-            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, PackageManager.DONT_KILL_APP)
-        return true
-    }
-
-    private fun openKeyboardSettings() {
-        restoreKeyboardComponent()
-        startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
     }
 
     private fun floatingBubbleSetup() {
@@ -1053,175 +921,6 @@ class MainActivity : Activity() {
         card.addView(panel.view)
     }
 
-    private fun keyboardGuide(inOnboarding: Boolean = false) {
-        if (inOnboarding) {
-            page.addView(label("Step 3 of 3", 13f, brand.soft))
-            page.gap(12)
-            page.addView(displayLabel("Keyboard guide", 30f).apply { isAccessibilityHeading = true })
-        } else page.addView(label("Keyboard guide", 22f, strong = true).apply { isAccessibilityHeading = true })
-        val art = KeyboardGuideArt(this)
-        guideArt = art
-        art.visibility = if (imeVisible) View.GONE else View.VISIBLE
-        page.addView(art, LinearLayout.LayoutParams(-1, dp(144)))
-        val steps = card(null)
-        val status = label("", 14f, brand.slate, strong = true).apply {
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        }
-        steps.addView(status)
-        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            progressTintList = ColorStateList.valueOf(brand.slate)
-            inaccessibleDecoration()
-        }
-        steps.addView(progress)
-        val body = column().also(steps::addView)
-        page.gap(8)
-        val field = if (inOnboarding) steps else card(null)
-        field.addView(row().apply {
-            addView(label("Practice field", 19f, strong = true).apply { isAccessibilityHeading = true },
-                LinearLayout.LayoutParams(0, -2, 1f))
-            addView(control("Clear", Color.TRANSPARENT, brand.slate) {
-                practice?.text?.clear()
-                practiceArrived = false
-                refreshKeyboard()
-            }.apply { contentDescription = "Clear the practice field" }, LinearLayout.LayoutParams(-2, dp(MIN_TOUCH_DP)))
-        })
-        field.gap(4)
-        practice = entry("Practice field", true, draft).apply {
-            // Sentences, with suggestions: this field stands in for an ordinary message box.
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            minLines = 2
-            hint = "Tap here to type"
-            setOnFocusChangeListener { _, _ -> refreshKeyboard() }
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) = Unit
-                override fun afterTextChanged(text: Editable?) = Unit
-                override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) {
-                    if (count > 0 && !practiceArrived && muniaSelected()) {
-                        practiceArrived = true
-                        refreshKeyboard()
-                    }
-                }
-            })
-        }.also(field::addView)
-        var flow = KeyboardGuideFlow(muniaEnabled(), onboardingPreferences.keyboardStep.takeIf { inOnboarding })
-        var rendered: KeyboardGuideStep? = null
-        var completing = false
-        fun move(action: () -> Unit) {
-            guideTimer.removeCallbacksAndMessages(null)
-            completing = false
-            action()
-            refreshKeyboard()
-        }
-        val primary = if (inOnboarding) button("Next", Emphasis.PRIMARY) {
-            when (flow.step) {
-                KeyboardGuideStep.ENABLE -> openKeyboardSettings()
-                KeyboardGuideStep.SWITCH -> inputMethod.showInputMethodPicker()
-                KeyboardGuideStep.FINISHED -> {
-                    onboarding.advance()
-                    showOnboardingStep()
-                }
-                else -> move { flow.next(muniaEnabled()) }
-            }
-        } else null
-        if (primary != null) root.addView(column().apply {
-            setPadding(dp(22), dp(8), dp(22), dp(16))
-            addView(button("Skip guide", Emphasis.SEGMENT) {
-                onboarding.skipGuide()
-                showOnboardingStep()
-            })
-            addView(primary)
-        }, LinearLayout.LayoutParams(-1, -2))
-
-        updateGuide = { enabled, selected ->
-            val step = flow.step
-            val finished = step == KeyboardGuideStep.FINISHED
-            if (rendered != step) {
-                val animate = rendered != null && ValueAnimator.areAnimatorsEnabled()
-                rendered = step
-                if (inOnboarding) onboardingPreferences.keyboardStep = step
-                primary?.text = when (step) {
-                    KeyboardGuideStep.ENABLE -> "Enable Munia"
-                    KeyboardGuideStep.SWITCH -> "Choose Munia Keyboard"
-                    KeyboardGuideStep.FINISHED -> "Finish setup"
-                    else -> "Next"
-                }
-                art.step = step
-                status.text = if (finished) "Practice complete" else "Step ${flow.number} of ${flow.total}"
-                status.contentDescription = "${status.text}. ${step.title}"
-                progress.max = flow.total
-                progress.progress = if (finished) flow.total else flow.number
-                body.removeAllViews()
-                body.addView(label(step.title, 18f, strong = true).apply { isAccessibilityHeading = true })
-                if (!finished) body.addView(label(step.help, 14f, brand.soft))
-                practice?.background = rounded(brand.paper, 12, if (step == KeyboardGuideStep.TAP) brand.slate else brand.line)
-                fun action(title: String, click: () -> Unit) {
-                    body.addView(button(title, Emphasis.SECONDARY, click))
-                }
-                if (!inOnboarding) when (step) {
-                    KeyboardGuideStep.ENABLE -> action("Enable Munia") {
-                        openKeyboardSettings()
-                    }
-                    KeyboardGuideStep.SWITCH -> action("Choose Munia Keyboard") { inputMethod.showInputMethodPicker() }
-                    KeyboardGuideStep.SPEAK -> if (setup.relay == null) action("Choose where Munia runs") {
-                        display(Screen.SETTINGS)
-                    }
-                    KeyboardGuideStep.FINISHED -> action("Practise again") {
-                        root.requestFocus()
-                        hideEditorKeyboard("practice_reset")
-                        practiceArrived = false
-                        move { flow = KeyboardGuideFlow(muniaEnabled()) }
-                    }
-                    KeyboardGuideStep.TAP -> Unit
-                }
-                if (!finished && !inOnboarding) body.addView(row().apply {
-                    if (flow.canGoBack) addView(control("Back", Color.TRANSPARENT, brand.slate) {
-                        move { flow.back() }
-                    })
-                    addView(control("Skip", Color.TRANSPARENT, brand.slate) {
-                        move { flow.next(muniaEnabled()) }
-                    })
-                })
-                if (animate) {
-                    body.alpha = 0f
-                    body.animate().alpha(1f).setDuration(140).start()
-                }
-            }
-            val focused = practice?.hasFocus() == true
-            if (!completing && flow.detected(enabled, focused, focused && imeVisible && selected, practiceArrived)) {
-                completing = true
-                status.text = getString(R.string.guide_step_complete, flow.number, flow.total)
-                status.contentDescription = "Step ${flow.number} complete"
-                val advance = Runnable { move { flow.next(muniaEnabled()) } }
-                if (ValueAnimator.areAnimatorsEnabled()) guideTimer.postDelayed(advance, 600) else advance.run()
-            }
-        }
-        refreshKeyboard()
-    }
-
-    private fun muniaEnabled(): Boolean {
-        // PackageManager changes immediately. InputMethodManager may still hold the old list.
-        return packageManager.getComponentEnabledSetting(keyboardComponent) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED &&
-            inputMethod.enabledInputMethodList.any { ComponentName(it.packageName, it.serviceName) == keyboardComponent }
-    }
-
-    private fun refreshKeyboard() {
-        val enabled = muniaEnabled()
-        val selected = muniaSelected()
-        keyboardToggle?.let { toggle ->
-            toggle.setOnCheckedChangeListener(null)
-            toggle.isChecked = enabled
-            toggle.setOnCheckedChangeListener { _, _ -> toggleKeyboard(toggle) }
-        }
-        updateGuide?.invoke(enabled, selected)
-    }
-
-    /** Whether Munia Keyboard is the current input method, from `DEFAULT_INPUT_METHOD`. */
-    private fun muniaSelected(): Boolean {
-        val selectedId = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
-        return selectedId?.let(ComponentName::unflattenFromString) == ComponentName(this, MuniaKeyboard::class.java)
-    }
-
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, grants: IntArray) {
         super.onRequestPermissionsResult(code, permissions, grants)
         if (code == MIC) {
@@ -1293,9 +992,6 @@ class MainActivity : Activity() {
             settingsSection("Devices")
             showRelay()
             page.gap(25)
-            settingsSection("Keyboard")
-            keyboardSetup()
-            page.gap(25)
         }
         if (BuildConfig.FLOATING_BUBBLE) {
             settingsSection(getString(R.string.floating_settings_title))
@@ -1339,8 +1035,6 @@ class MainActivity : Activity() {
             onboarding = OnboardingFlow(
                 cloudAvailable = BuildConfig.CLOUD_INTEGRATION,
                 bubbleAvailable = BuildConfig.FLOATING_BUBBLE,
-                bubble = preferences.floatingBubbleEnabled && floatingBubbleServiceEnabled(),
-                keyboard = muniaEnabled(),
             )
             onboardingPreferences.restart(onboarding)
             display(Screen.ONBOARDING)
@@ -1978,7 +1672,7 @@ class MainActivity : Activity() {
 
     private fun returnFromPairing() {
         if (onboardingInProgress && onboarding.step == OnboardingStep.DIRECT) {
-            onboarding.connectedOrSkipped()
+            continueToBubble()
             showOnboardingStep()
         } else {
             settingsPairing = false
@@ -2135,7 +1829,6 @@ class MainActivity : Activity() {
         /** Restore a usable screen even when the build changed since the last launch. */
         internal fun restoreScreen(name: String?, cloudIntegration: Boolean = BuildConfig.CLOUD_INTEGRATION): Screen {
             val screen = when (name) {
-                "GUIDES", "DICTATE_GUIDE", "TRANSLATE_GUIDE" -> Screen.KEYBOARD_GUIDE
                 "SPEECH", "KEYBOARD_SETTINGS", "APPEARANCE" -> Screen.SETTINGS
                 else -> Screen.entries.firstOrNull { it.name == name } ?: Screen.HOME
             }

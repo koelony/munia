@@ -21,8 +21,6 @@
 
     <string name="typing_test_title">打字速度</string>
     <string name="typing_test_help">用你平時打字嘅鍵盤，照住句子打一次。唔好貼上，亦唔好用語音輸入。</string>
-    <string name="typing_test_munia">Munia 鍵盤只可以用嚟講嘢。請轉用你平時打字嘅鍵盤。</string>
-    <string name="typing_test_switch">轉鍵盤</string>
     <string name="typing_test_field">喺呢度打返句子</string>
     <string name="typing_test_timing">由你打第一個字開始計時，停低好耐嗰段唔計。</string>
     <string name="typing_test_done">完成</string>

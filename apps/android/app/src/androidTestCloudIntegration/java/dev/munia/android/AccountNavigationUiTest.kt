@@ -2,7 +2,6 @@ package dev.munia.android
 
 import android.Manifest
 import android.animation.ValueAnimator
-import android.content.ComponentName
 import android.content.Intent
 import android.content.SharedPreferences
 import android.graphics.Bitmap
@@ -13,7 +12,6 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
-import android.view.inputmethod.InputMethodManager
 import android.widget.ImageButton
 import android.widget.TextView
 import androidx.test.platform.app.InstrumentationRegistry
@@ -34,7 +32,6 @@ class AccountNavigationUiTest {
     private val context get() = runner.targetContext
     private val account get() = prefs("account-dev")
     private val navigation get() = prefs("main-navigation")
-    private val component get() = ComponentName(context, MuniaKeyboard::class.java).flattenToShortString()
     private var activity: MainActivity? = null
     private val originalPreferences = mutableMapOf<SharedPreferences, Map<String, *>>()
 
@@ -141,7 +138,7 @@ class AccountNavigationUiTest {
 
     @Test fun settingsSectionsKeepPairingCollapsedAndAppearanceOnOneRow() {
         val settings = launch("SETTINGS")
-        for (title in listOf("Devices", "Keyboard", "Appearance", "Scan QR code", "Pair a device")) {
+        for (title in listOf("Devices", "Appearance", "Scan QR code", "Pair a device")) {
             assertText(settings, title)
         }
         onMain {
@@ -171,41 +168,31 @@ class AccountNavigationUiTest {
         }
     }
 
-    @Test fun homeOffersVoicePracticeWithoutEnablingTheKeyboard() {
-        val inputMethod = context.getSystemService(InputMethodManager::class.java)
-        val wasEnabled = inputMethod.enabledInputMethodList.any { it.id == component }
-        val previousIme = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
-        try {
-            shell("ime disable $component")
-            if (arguments.getString("expectMicrophonePrompt") == "true") {
-                assertFalse("Reset the test app's microphone grant before this run", context.canRecord())
-            }
-            if (!context.canRecord()) {
-                assertText(launch("HOME"), "Allow microphone access")
-                runner.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
-            }
-            val homeWithoutHost = launch("HOME")
-            assertText(homeWithoutHost, "Connect when you’re ready")
-            onMain { assertNull(find(homeWithoutHost, "Dictate")) }
-
-            val config = SpeechSetup(context)
-            val pairing = RelayDevice("10.254.254.254:48123", "ab".repeat(32), "Fixture device")
-            config.relay = pairing
-            assertEquals(pairing, config.relay)
-            val home = launch("HOME")
-            assertText(home, "Try voice input")
-            assertText(home, "Translate")
-            onMain {
-                val link = requireNotNull(find(home, "Language settings")) as TextView
-                assertTrue(link.paintFlags and Paint.UNDERLINE_TEXT_FLAG != 0)
-            }
-            click(home, "Language settings")
-            assertText(home, "Translation languages")
-        } finally {
-            if (wasEnabled) shell("ime enable $component")
-            previousIme?.takeIf { it.matches(Regex("[a-zA-Z0-9_./]+")) }?.let { shell("ime set $it") }
-            if (!wasEnabled) shell("ime disable $component")
+    @Test fun homeOffersVoicePractice() {
+        if (arguments.getString("expectMicrophonePrompt") == "true") {
+            assertFalse("Reset the test app's microphone grant before this run", context.canRecord())
         }
+        if (!context.canRecord()) {
+            assertText(launch("HOME"), "Allow microphone access")
+            runner.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
+        }
+        val homeWithoutHost = launch("HOME")
+        assertText(homeWithoutHost, "Connect when you’re ready")
+        onMain { assertNull(find(homeWithoutHost, "Dictate")) }
+
+        val config = SpeechSetup(context)
+        val pairing = RelayDevice("10.254.254.254:48123", "ab".repeat(32), "Fixture device")
+        config.relay = pairing
+        assertEquals(pairing, config.relay)
+        val home = launch("HOME")
+        assertText(home, "Try voice input")
+        assertText(home, "Translate")
+        onMain {
+            val link = requireNotNull(find(home, "Language settings")) as TextView
+            assertTrue(link.paintFlags and Paint.UNDERLINE_TEXT_FLAG != 0)
+        }
+        click(home, "Language settings")
+        assertText(home, "Translation languages")
     }
 
     @Test fun buildConfigSuppliesOriginsAndTheOptionalRelayCa() {

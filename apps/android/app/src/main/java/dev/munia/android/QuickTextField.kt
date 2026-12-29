@@ -136,7 +136,7 @@ internal class QuickTextField(
     /** Some editors accept a write and drop it, so the final words are read back. */
     private fun confirm(write: Write, editor: BubbleEditorConnection) {
         if (written.isEmpty()) return finish(write, QuickTextEnd.WRITTEN)
-        verifyEditorDelivery(main, worker, "bubble",
+        verifyEditorDelivery(main, worker,
             active = { busy && stopped == null },
             sameEditor = { rejection(null) == null },
             read = { editor.getSurroundingText(written.length + CONTEXT, CONTEXT)?.let(::matches) },

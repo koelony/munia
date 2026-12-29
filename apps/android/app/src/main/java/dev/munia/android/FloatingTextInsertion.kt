@@ -57,7 +57,7 @@ internal data class SpliceResult(
  * Pure-Kotlin cursor-aware text insertion planner and password-field guard for the floating voice
  * bubble. Holds no Android framework dependencies so it runs directly in JVM unit tests.
  *
- * Smart spacing rule (extending `MuniaKeyboard.commitTranscript` and `Chunking.stitch` for
+ * Smart spacing rule (extending `Chunking.stitch` for
  * mid-sentence insertion):
  * - A single ASCII space is inserted between the preceding text and the transcript (and between
  *   the transcript and following text) when neither adjacent character is whitespace, neither is

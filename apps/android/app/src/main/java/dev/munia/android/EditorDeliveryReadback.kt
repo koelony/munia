@@ -17,7 +17,6 @@ internal enum class EditorReadback(val status: String, val delivery: String) {
 internal fun verifyEditorDelivery(
     main: Handler,
     worker: Executor,
-    surface: String,
     active: () -> Boolean,
     sameEditor: () -> Boolean,
     read: () -> Boolean?,
@@ -29,7 +28,7 @@ internal fun verifyEditorDelivery(
     lateinit var retry: Runnable
     lateinit var timeout: Runnable
     fun log(result: EditorReadback) {
-        MuniaLog.i("Editor readback surface=$surface attempt=$attempt outcome=${result.status} " +
+        MuniaLog.i("Editor readback surface=bubble attempt=$attempt outcome=${result.status} " +
             "elapsed_ms=${SystemClock.elapsedRealtime() - started}")
     }
     fun finish(result: EditorReadback) {

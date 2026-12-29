@@ -4,9 +4,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ScreenRestoreTest {
-    @Test fun oldGuideScreensReopenTheKeyboardGuide() {
-        for (old in listOf("GUIDES", "DICTATE_GUIDE", "TRANSLATE_GUIDE")) {
-            assertEquals(MainActivity.Screen.KEYBOARD_GUIDE, MainActivity.restoreScreen(old, cloudIntegration = true))
+    @Test fun oldGuideScreensOpenHome() {
+        for (old in listOf("GUIDES", "DICTATE_GUIDE", "TRANSLATE_GUIDE", "KEYBOARD_GUIDE")) {
+            assertEquals(MainActivity.Screen.HOME, MainActivity.restoreScreen(old, cloudIntegration = true))
         }
     }
 

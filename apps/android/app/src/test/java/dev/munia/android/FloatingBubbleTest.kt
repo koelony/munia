@@ -689,7 +689,7 @@ class FloatingBubbleTest {
         assertFalse(FloatingBubbleContract.isServiceEnabledInSetting("dev.munia.android/.MuniaFloatingService", isolatedPkg))
 
         // Wrong service class or malformed entries return false cleanly.
-        assertFalse(FloatingBubbleContract.isServiceEnabledInSetting("dev.munia.android/.MuniaKeyboard", pkg))
+        assertFalse(FloatingBubbleContract.isServiceEnabledInSetting("dev.munia.android/.CloudStayConnectedService", pkg))
         assertFalse(FloatingBubbleContract.isServiceEnabledInSetting("malformed:/slash/:dev.munia.android/", pkg))
     }
 }

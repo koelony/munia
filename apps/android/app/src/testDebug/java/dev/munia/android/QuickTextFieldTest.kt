@@ -185,7 +185,7 @@ class QuickTextFieldTest {
     }
 
     @Test fun anotherEditorOrAPasswordFieldGetsNothing() {
-        for (reason in listOf("password", "focused_editor_changed", "own_keyboard")) {
+        for (reason in listOf("password", "focused_editor_changed")) {
             rejection = null
             val field = field("mine")
             field.write("quick")
