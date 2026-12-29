@@ -19,7 +19,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * "Use in any app" action card on Home with the floating bubble toggle, styled with Munia's card and
+ * Home action card on Home with the floating bubble toggle, styled with Munia's card and
  * list-row grammar. Only builds with the bubble show it.
  */
 internal class HomeActions(
@@ -42,7 +42,7 @@ internal class HomeActions(
 
     val view: LinearLayout = context.column().apply {
         gap(24)
-        addView(context.displayLabel("Use in any app", 19f).apply { isAccessibilityHeading = true })
+        addView(context.displayLabel(context.getString(R.string.home_any_app), 19f).apply { isAccessibilityHeading = true })
         gap(10)
         addView(context.brandCard().apply {
             setPadding(context.dp(15), context.dp(4), context.dp(15), context.dp(4))
@@ -58,15 +58,15 @@ internal class HomeActions(
         val row = bubbleRow ?: return
         bubbleIconWell?.background = context.rounded(if (active) activePillFill else colors.surface2, 12)
         bubbleIcon?.imageTintList = ColorStateList.valueOf(if (active) colors.success else colors.slate)
-        bubbleTitle?.text = if (active) "Close floating bubble" else "Open floating bubble"
+        bubbleTitle?.text = if (active) context.getString(R.string.home_close_bubble) else context.getString(R.string.home_open_bubble)
         bubbleSubtitle?.text = if (active) {
-            val activeWord = "Active"
-            SpannableString("$activeWord · Appears in text fields").apply {
+            val activeWord = context.getString(R.string.home_active)
+            SpannableString(context.getString(R.string.home_appears, activeWord)).apply {
                 setSpan(ForegroundColorSpan(colors.success), 0, activeWord.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 setSpan(StyleSpan(Typeface.BOLD), 0, activeWord.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         } else {
-            "Dictate over any keyboard"
+            context.getString(R.string.home_dictate)
         }
         bubblePill?.background = if (active) {
             context.rounded(activePillFill, 99, border = activePillBorder)
@@ -75,15 +75,15 @@ internal class HomeActions(
         }
         bubbleDot?.visibility = if (active) View.VISIBLE else View.GONE
         bubblePillLabel?.apply {
-            text = if (active) "On" else "Off"
+            text = if (active) context.getString(R.string.home_on) else context.getString(R.string.home_off)
             setTextColor(if (active) colors.success else colors.soft)
         }
         row.contentDescription = if (active) {
-            "Close floating bubble, Active, appears in text fields"
+            context.getString(R.string.home_close_description)
         } else {
-            "Open floating bubble, Dictate over any keyboard"
+            context.getString(R.string.home_open_description)
         }
-        row.stateDescription = if (active) "On" else "Off"
+        row.stateDescription = if (active) context.getString(R.string.home_on) else context.getString(R.string.home_off)
     }
 
     private fun buildFloatingBubbleRow(onClick: () -> Unit): LinearLayout {
@@ -93,10 +93,10 @@ internal class HomeActions(
             inaccessibleDecoration()
         }
         val iconWell = iconWell(icon)
-        val title = context.label("Open floating bubble", 15f, colors.ink, strong = true).apply {
+        val title = context.label(context.getString(R.string.home_open_bubble), 15f, colors.ink, strong = true).apply {
             inaccessibleDecoration()
         }
-        val subtitle = context.label("Dictate over any keyboard", 13f, colors.soft).apply {
+        val subtitle = context.label(context.getString(R.string.home_dictate), 13f, colors.soft).apply {
             inaccessibleDecoration()
         }
         val dot = View(context).apply {
@@ -104,7 +104,7 @@ internal class HomeActions(
             visibility = View.GONE
             inaccessibleDecoration()
         }
-        val pillLabel = context.label("Off", 12f, colors.soft, strong = true).apply {
+        val pillLabel = context.label(context.getString(R.string.home_off), 12f, colors.soft, strong = true).apply {
             isSingleLine = true
             inaccessibleDecoration()
         }

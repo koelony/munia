@@ -825,7 +825,7 @@ class MainActivity : Activity() {
         for (mode in VoiceMode.entries) {
             val choice = RadioButton(this).apply {
                 id = View.generateViewId()
-                text = mode.title
+                setText(mode.title)
                 styleBubbleOption()
             }
             modes.addView(choice, RadioGroup.LayoutParams(0, -2, 1f).apply {
@@ -1196,12 +1196,12 @@ class MainActivity : Activity() {
     private fun translationSettings() {
         heading(getString(R.string.translation_languages), getString(R.string.translation_help))
         val active = card(getString(R.string.default_target))
-        val currentTarget = label(preferences.target.title, 18f, brand.slate, strong = true)
+        val currentTarget = label(getString(preferences.target.title), 18f, brand.slate, strong = true)
         active.addView(currentTarget)
         active.gap(9)
         val languages = preferences.orderedLanguages()
         active.addView(button(getString(R.string.choose_target), Emphasis.PRIMARY) {
-            chooseTarget { currentTarget.text = preferences.target.title }
+            chooseTarget { currentTarget.text = getString(preferences.target.title) }
         })
         page.gap(13)
         val list = card(getString(R.string.languages))
@@ -1230,12 +1230,12 @@ class MainActivity : Activity() {
         list.addView(status)
         val rows = languages.associateWith { language ->
             row().apply {
-                addView(label(language.title, 15f), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(label(getString(language.title), 15f), LinearLayout.LayoutParams(0, -2, 1f))
                 lateinit var star: Button
                 fun describeBookmark() {
                     val bookmarked = language.tag in preferences.favorites
                     star.text = if (bookmarked) "★" else "☆"
-                    star.contentDescription = if (bookmarked) getString(R.string.remove_bookmark, language.title) else getString(R.string.bookmark_language, language.title)
+                    star.contentDescription = if (bookmarked) getString(R.string.remove_bookmark, getString(language.title)) else getString(R.string.bookmark_language, getString(language.title))
                 }
                 star = control("", Color.TRANSPARENT, brand.slate) {
                     preferences.toggleFavorite(language)
@@ -1265,7 +1265,7 @@ class MainActivity : Activity() {
     private fun chooseTarget(onChosen: () -> Unit) {
         val languages = preferences.orderedLanguages()
         val choices = languages.map { lang ->
-            if (lang.tag in preferences.favorites) "★  ${lang.title}" else lang.title
+            if (lang.tag in preferences.favorites) "★  ${getString(lang.title)}" else getString(lang.title)
         }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle(getString(R.string.translate_to))

@@ -21,7 +21,7 @@ internal class TranslationTarget(
     init { refresh() }
 
     fun refresh() {
-        val title = preferences.target.title
+        val title = context.getString(preferences.target.title)
         button.text = context.getString(R.string.voice_target_long, title)
         button.contentDescription = context.getString(R.string.voice_choose_target, title)
     }
@@ -30,7 +30,7 @@ internal class TranslationTarget(
         PopupMenu(context, button).apply {
             val favorites = preferences.favorites
             preferences.orderedLanguages().forEach { language ->
-                menu.add(if (language.tag in favorites) "★  ${language.title}" else language.title).apply {
+                menu.add(if (language.tag in favorites) "★  ${context.getString(language.title)}" else context.getString(language.title)).apply {
                     isCheckable = true
                     isChecked = language == preferences.target
                     setOnMenuItemClickListener {
@@ -45,7 +45,7 @@ internal class TranslationTarget(
 }
 
 internal fun Context.translationTargetRow(target: Button, openLanguages: () -> Unit): LinearLayout {
-    val link = label("Language settings", 14f, brand.slate).apply {
+    val link = label(getString(R.string.language_settings), 14f, brand.slate).apply {
         paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
         minimumHeight = dp(MIN_TOUCH_DP)
         gravity = Gravity.CENTER_VERTICAL

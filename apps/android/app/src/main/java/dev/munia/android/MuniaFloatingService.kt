@@ -798,7 +798,7 @@ class MuniaFloatingService : AccessibilityService() {
         recoveredText.clear()
         val translation = if (mode == VoiceMode.TRANSLATE) TranslationTake(voicePrefs.target) else null
         voiceMode = mode
-        targetTitle = translation?.target?.title
+        targetTitle = translation?.target?.title?.let { getString(it) }
         completion = false
         main.removeCallbacks(completionRunnable)
         RelayHealth.voiceActive(this, true)
@@ -886,7 +886,7 @@ class MuniaFloatingService : AccessibilityService() {
                     startedAt = started
                     stopAt = started + stopAfterMillis(limitSeconds)
                     detailLabel?.text = if (translation == null) getString(R.string.floating_bubble_recording)
-                        else getString(R.string.voice_translating, translation.target.title)
+                        else getString(R.string.voice_translating, getString(translation.target.title))
                     redockOverlay()
                     main.removeCallbacks(tickRunnable)
                     tickRunnable.run()
@@ -1073,7 +1073,7 @@ class MuniaFloatingService : AccessibilityService() {
             return
         }
         translating = true
-        statusLabel?.text = getString(R.string.floating_bubble_translating, translation.target.title)
+        statusLabel?.text = getString(R.string.floating_bubble_translating, getString(translation.target.title))
         renderOverlay()
         cancelTranslation = RelayClient.translate(this, relay, source, translation.target, route) { event ->
             if (token != job) return@translate
@@ -1084,7 +1084,7 @@ class MuniaFloatingService : AccessibilityService() {
                     renderOverlay()
                 }
                 RelayEvent.Sending -> {
-                    statusLabel?.text = getString(R.string.floating_bubble_translating, translation.target.title)
+                    statusLabel?.text = getString(R.string.floating_bubble_translating, getString(translation.target.title))
                     renderOverlay()
                 }
                 is RelayEvent.Transcript -> {
