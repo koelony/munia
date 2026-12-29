@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_language">語言</string>
+    <string name="follow_phone">跟手機</string>
+    <string name="appearance_system">跟系統</string>
+    <string name="appearance_light">淺色</string>
+    <string name="appearance_dark">深色</string>
+    <string name="tab_home">主頁</string>
+    <string name="tab_dictionary">詞典</string>
+    <string name="tab_account">帳戶</string>
+    <string name="tab_settings">設定</string>
+    <string name="tab_about">關於</string>
+    <string name="appearance">外觀</string>
+    <string name="devices">裝置</string>
+    <string name="sign_in_again">重新登入</string>
+</resources>

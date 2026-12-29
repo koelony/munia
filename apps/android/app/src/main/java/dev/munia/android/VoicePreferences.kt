@@ -5,10 +5,10 @@ import android.content.res.Configuration
 import java.text.Normalizer
 import java.util.Locale
 
-internal enum class Appearance(val title: String, val night: Int) {
-    SYSTEM("System", Configuration.UI_MODE_NIGHT_UNDEFINED),
-    LIGHT("Light", Configuration.UI_MODE_NIGHT_NO),
-    DARK("Dark", Configuration.UI_MODE_NIGHT_YES),
+internal enum class Appearance(val title: Int, val night: Int) {
+    SYSTEM(R.string.appearance_system, Configuration.UI_MODE_NIGHT_UNDEFINED),
+    LIGHT(R.string.appearance_light, Configuration.UI_MODE_NIGHT_NO),
+    DARK(R.string.appearance_dark, Configuration.UI_MODE_NIGHT_YES),
 }
 
 internal enum class TranslationLanguage(val tag: String, val title: String) {

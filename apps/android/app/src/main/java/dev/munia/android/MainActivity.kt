@@ -52,12 +52,12 @@ internal const val QR_TEXT = "dev.munia.android.relayQrText"
 internal const val QR_ERROR = "dev.munia.android.relayQrError"
 
 class MainActivity : Activity() {
-    internal enum class Screen(val tabTitle: String? = null, val tabIcon: Int = 0, val filledTabIcon: Int = 0) {
-        HOME("Home", R.drawable.ic_nav_home, R.drawable.ic_nav_home_filled),
-        DICTIONARY("Dictionary", R.drawable.ic_nav_dictionary, R.drawable.ic_nav_dictionary_filled),
-        ACCOUNT("Account", R.drawable.ic_nav_account, R.drawable.ic_nav_account_filled),
-        SETTINGS("Settings", R.drawable.ic_nav_settings, R.drawable.ic_nav_settings_filled),
-        ABOUT("About", R.drawable.ic_nav_about, R.drawable.ic_nav_about_filled),
+    internal enum class Screen(val tabTitle: Int? = null, val tabIcon: Int = 0, val filledTabIcon: Int = 0) {
+        HOME(R.string.tab_home, R.drawable.ic_nav_home, R.drawable.ic_nav_home_filled),
+        DICTIONARY(R.string.tab_dictionary, R.drawable.ic_nav_dictionary, R.drawable.ic_nav_dictionary_filled),
+        ACCOUNT(R.string.tab_account, R.drawable.ic_nav_account, R.drawable.ic_nav_account_filled),
+        SETTINGS(R.string.tab_settings, R.drawable.ic_nav_settings, R.drawable.ic_nav_settings_filled),
+        ABOUT(R.string.tab_about, R.drawable.ic_nav_about, R.drawable.ic_nav_about_filled),
         LANGUAGES, TYPING_TEST, PAIR, ACCOUNT_PAIRING, ONBOARDING,
     }
     private var pendingCloudNotificationStart = false
@@ -470,10 +470,10 @@ class MainActivity : Activity() {
     private fun toolbar() = column().apply {
         setPadding(dp(20), dp(4), dp(20), dp(10))
         val parent = when (screen) {
-            Screen.PAIR -> if (parentScreen == Screen.ONBOARDING) "Pair directly" else "Settings"
-            Screen.ACCOUNT_PAIRING -> "Settings"
-            Screen.DICTIONARY -> if (dictionarySubpage) "Dictionary" else null
-            Screen.LANGUAGES, Screen.TYPING_TEST -> "Home"
+            Screen.PAIR -> if (parentScreen == Screen.ONBOARDING) "Pair directly" else getString(R.string.tab_settings)
+            Screen.ACCOUNT_PAIRING -> getString(R.string.tab_settings)
+            Screen.DICTIONARY -> if (dictionarySubpage) getString(R.string.tab_dictionary) else null
+            Screen.LANGUAGES, Screen.TYPING_TEST -> getString(R.string.tab_home)
             else -> null
         }
         if (parent != null) {
@@ -512,7 +512,7 @@ class MainActivity : Activity() {
 
     private fun home() {
         if (!BuildConfig.CLOUD_INTEGRATION) {
-            page.brandPageHeading("Home", null)
+            page.brandPageHeading(getString(R.string.tab_home), null)
             return
         }
         val state = currentHomeState()
@@ -987,9 +987,9 @@ class MainActivity : Activity() {
                 return
             }
         }
-        page.brandPageHeading("Settings", null)
+        page.brandPageHeading(getString(R.string.tab_settings), null)
         if (BuildConfig.CLOUD_INTEGRATION) {
-            settingsSection("Devices")
+            settingsSection(getString(R.string.devices))
             showRelay()
             page.gap(25)
         }
@@ -999,7 +999,7 @@ class MainActivity : Activity() {
             page.gap(25)
         }
         page.addView(row().apply {
-            weighted(displayLabel("Appearance", 21f).apply { isAccessibilityHeading = true })
+            weighted(displayLabel(getString(R.string.appearance), 21f).apply { isAccessibilityHeading = true })
             addView(row().apply {
                 background = rounded(brand.surface2, 26)
                 Appearance.entries.forEach { appearance ->
@@ -1018,8 +1018,8 @@ class MainActivity : Activity() {
                             rounded(brand.surface2, 24),
                         )
                         scaleType = ImageView.ScaleType.CENTER
-                        contentDescription = appearance.title
-                        tooltipText = appearance.title
+                        contentDescription = getString(appearance.title)
+                        tooltipText = getString(appearance.title)
                         isSelected = selected
                         setOnClickListener {
                             if (!selected) {
@@ -1031,6 +1031,9 @@ class MainActivity : Activity() {
                 }
             }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
         })
+        page.gap(25)
+        settingsSection(getString(R.string.app_language))
+        page.addView(appLanguagePicker())
         if (BuildConfig.DIAGNOSTICS_LOG) addDevSettings(this, page) {
             onboarding = OnboardingFlow(
                 cloudAvailable = BuildConfig.CLOUD_INTEGRATION,
@@ -1059,7 +1062,7 @@ class MainActivity : Activity() {
                 hero.addView(label("Session expired", 13f, brand.warning, strong = true))
             }
             hero.gap(12)
-            hero.addView(button(if (expired) "Sign in again" else "Sign in", Emphasis.PRIMARY) {
+            hero.addView(button(if (expired) getString(R.string.sign_in_again) else "Sign in", Emphasis.PRIMARY) {
                 display(Screen.ACCOUNT)
             })
             page.gap(13)
@@ -1067,7 +1070,7 @@ class MainActivity : Activity() {
         }
 
         fun accountStatus(): String {
-            if (accountPrefs.getBoolean("expired", false)) return "Sign in again"
+            if (accountPrefs.getBoolean("expired", false)) return getString(R.string.sign_in_again)
             val account = accountLabel(accountPrefs)
             return if (account.isBlank()) "Connected" else account
         }
@@ -1118,7 +1121,7 @@ class MainActivity : Activity() {
                 inaccessibleDecoration()
             }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(12) })
             weighted(column().apply {
-                addView(label("Account", 15f, strong = true).apply { inaccessibleDecoration() })
+                addView(label(getString(R.string.tab_account), 15f, strong = true).apply { inaccessibleDecoration() })
                 gap(3)
                 addView(statusLabel)
             })
