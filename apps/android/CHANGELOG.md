@@ -5,6 +5,7 @@
 - Hold to talk: hold the floating bubble while you speak and let go to finish. Text appears as you talk.
   When you stop for two seconds, the text so far settles and only new words keep changing. They are
   underlined beside the bubble. Move your finger away to cancel. Tapping the bubble works as before.
+- The floating bubble guide now shows how to hold to talk, finish and cancel.
 - To move the bubble, pull it. Holding it still now starts Hold to talk.
 - Hold-to-Talk with polishing, a bubble setting, tidies the whole text when you let go. Off by default.
 - Remove Munia Keyboard. The floating bubble dictates and translates over the keyboard you already use.

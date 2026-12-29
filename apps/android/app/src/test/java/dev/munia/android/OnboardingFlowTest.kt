@@ -44,12 +44,28 @@ class OnboardingFlowTest {
         val resumed = OnboardingFlow(true, true, flow.path)
         assertEquals(ACCESS, resumed.step)
         resumed.accessibilityGranted()
-        for (step in listOf(TALK, GESTURES, MOVE, TROUBLE, BUBBLE_SETTINGS, DONE)) {
+        for (step in listOf(TALK, HOLD, GESTURES, MOVE, TROUBLE, BUBBLE_SETTINGS, DONE)) {
             assertEquals(step, resumed.step)
             resumed.advance()
         }
         assertTrue(resumed.back())
         assertEquals(BUBBLE_SETTINGS, resumed.step)
+    }
+
+    @Test fun backAndSkipFromHoldReturnToTheVisitedPage() {
+        val flow = OnboardingFlow(true, true, listOf(DIRECT, TALK))
+        flow.advance()
+        assertEquals(HOLD, flow.step)
+        flow.advance()
+        assertEquals(GESTURES, flow.step)
+        assertTrue(flow.back())
+        assertEquals(HOLD, flow.step)
+        flow.skipGuide()
+        assertEquals(BUBBLE_SETTINGS, flow.step)
+        assertTrue(flow.back())
+        assertEquals(HOLD, flow.step)
+        assertTrue(flow.back())
+        assertEquals(TALK, flow.step)
     }
 
     @Test fun grantedAccessGoesStraightToTheGuideWhichCanBeSkipped() {
@@ -63,7 +79,7 @@ class OnboardingFlowTest {
     }
 
     @Test fun flagsSkipCloudAndRemoveBubbleStepsAndRestoredSteps() {
-        val flow = OnboardingFlow(false, false, listOf(MICROPHONE, CLOUD, HOST, DIRECT, ACCESS, TALK))
+        val flow = OnboardingFlow(false, false, listOf(MICROPHONE, CLOUD, HOST, DIRECT, ACCESS, TALK, HOLD))
         assertEquals(DIRECT, flow.step)
         flow.connectedOrSkipped(hasAccess = true)
         assertEquals(DONE, flow.step)

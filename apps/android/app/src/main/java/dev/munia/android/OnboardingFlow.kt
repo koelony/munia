@@ -2,8 +2,12 @@ package dev.munia.android
 
 internal enum class OnboardingStep(val number: Int) {
     MICROPHONE(1), CLOUD(2), HOST(2), DIRECT(2), ACCESS(3),
-    TALK(3), GESTURES(3), MOVE(3), TROUBLE(3), BUBBLE_SETTINGS(3), DONE(3),
+    TALK(3), HOLD(3), GESTURES(3), MOVE(3), TROUBLE(3), BUBBLE_SETTINGS(3), DONE(3),
 }
+
+internal val bubbleGuideSteps = listOf(
+    OnboardingStep.TALK, OnboardingStep.HOLD, OnboardingStep.GESTURES, OnboardingStep.MOVE, OnboardingStep.TROUBLE,
+)
 
 /** The navigation path survives a trip to Android settings or process recreation. */
 internal class OnboardingFlow(
@@ -50,20 +54,15 @@ internal class OnboardingFlow(
     fun advance() {
         go(when (step) {
             OnboardingStep.CLOUD, OnboardingStep.HOST -> OnboardingStep.DIRECT
-            OnboardingStep.TALK -> OnboardingStep.GESTURES
-            OnboardingStep.GESTURES -> OnboardingStep.MOVE
-            OnboardingStep.MOVE -> OnboardingStep.TROUBLE
-            OnboardingStep.TROUBLE -> OnboardingStep.BUBBLE_SETTINGS
+            in bubbleGuideSteps -> bubbleGuideSteps.getOrNull(bubbleGuideSteps.indexOf(step) + 1)
+                ?: OnboardingStep.BUBBLE_SETTINGS
             OnboardingStep.BUBBLE_SETTINGS -> OnboardingStep.DONE
             else -> return
         })
     }
 
     fun skipGuide() {
-        when (step) {
-            OnboardingStep.TALK, OnboardingStep.GESTURES, OnboardingStep.MOVE, OnboardingStep.TROUBLE -> go(OnboardingStep.BUBBLE_SETTINGS)
-            else -> Unit
-        }
+        if (step in bubbleGuideSteps) go(OnboardingStep.BUBBLE_SETTINGS)
     }
 
     fun back(): Boolean {
@@ -79,7 +78,6 @@ internal class OnboardingFlow(
     private companion object {
         val cloudSteps = setOf(OnboardingStep.CLOUD, OnboardingStep.HOST)
         val connectionSteps = cloudSteps + OnboardingStep.DIRECT
-        val bubbleSteps = setOf(OnboardingStep.ACCESS, OnboardingStep.TALK,
-            OnboardingStep.GESTURES, OnboardingStep.MOVE, OnboardingStep.TROUBLE, OnboardingStep.BUBBLE_SETTINGS)
+        val bubbleSteps = bubbleGuideSteps + listOf(OnboardingStep.ACCESS, OnboardingStep.BUBBLE_SETTINGS)
     }
 }
