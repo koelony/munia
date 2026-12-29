@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="hold_to_talk_title">Hold to talk</string>
     <string name="hold_to_talk_polish_title">Hold-to-Talk with polishing</string>
     <string name="hold_to_talk_polish_summary">When you let go, tidies the wording and punctuation of the whole text. When off, your words stay as they were recognised.</string>
     <string name="hold_to_talk_hint">Release to finish. Move away to cancel.</string>
@@ -7,4 +8,7 @@
     <string name="hold_to_talk_no_live_text">No live text right now. Keep talking: your words appear when you let go.</string>
     <string name="hold_to_talk_unclear">Couldn\'t hear you clearly. Speak a little closer and try again.</string>
     <string name="hold_to_talk_kept">The text in the field changed, so the quick text was left as it is.</string>
+    <string name="hold_to_talk_guide_talk_detail">Keep holding while you speak and let go to finish. Or tap to start and tap again to finish.</string>
+    <string name="hold_to_talk_guide_move">Pull to move</string>
+    <string name="hold_to_talk_guide_move_detail">Keep pulling the bubble. Once you have held it to talk for 2 seconds, moving away only cancels.</string>
 </resources>

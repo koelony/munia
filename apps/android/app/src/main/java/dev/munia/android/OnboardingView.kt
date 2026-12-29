@@ -342,7 +342,7 @@ internal class OnboardingView(
         val rows = when (step) {
             OnboardingStep.TALK -> listOf(
                 GuideRow("●", "Tap to dictate", "Start speaking when the bubble turns red."),
-                GuideRow("●", "Tap again to finish", "After recording starts, tap to finish. A tap while the mic is opening cancels startup."),
+                GuideRow("●", ui.getString(R.string.hold_to_talk_title), ui.getString(R.string.hold_to_talk_guide_talk_detail)),
                 GuideRow("●", "Set tap to Translate", "Choose what a tap does in Bubble settings."),
             )
             OnboardingStep.GESTURES -> listOf(
@@ -351,7 +351,7 @@ internal class OnboardingView(
                 GuideRow("←", "Swipe inward for settings", "Swipe away from the edge where the bubble sits."),
             )
             OnboardingStep.MOVE -> listOf(
-                GuideRow("↕", "Hold and drag to move", "You can also keep pulling the bubble to move it."),
+                GuideRow("↕", ui.getString(R.string.hold_to_talk_guide_move), ui.getString(R.string.hold_to_talk_guide_move_detail)),
                 GuideRow("↔", "Drag to the other edge", "Or choose a side in Bubble settings."),
                 GuideRow("↕", "Move with accessibility actions", "With a screen reader, move left, right, up or down."),
             )
