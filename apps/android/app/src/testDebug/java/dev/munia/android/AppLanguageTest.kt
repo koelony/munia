@@ -31,12 +31,13 @@ class AppLanguageTest {
         prefs.appearance = Appearance.DARK
         prefs.target = TranslationLanguage.JAPANESE
         prefs.toggleFavorite(TranslationLanguage.KOREAN)
-        fun choose(heading: String, option: String, expected: String) {
+        fun choose(heading: String, selected: String, option: String, expected: String) {
             Robolectric.buildActivity(MainActivity::class.java).use { controller ->
                 val activity = controller.create(Bundle().apply { putString("screen", "SETTINGS") }).start().resume().visible().get()
                 val views = descendants(activity.window.decorView)
                 assertTrue(heading, views.filterIsInstance<TextView>().any { it.isShown && it.text.toString() == heading })
                 val manager = activity.getSystemService(LocaleManager::class.java)
+                assertTrue(views.filterIsInstance<RadioButton>().single { it.text.toString() == selected }.isChecked)
                 val choice = views.filterIsInstance<RadioButton>().single { it.text.toString() == option }
                 assertTrue(choice.performClick())
                 assertEquals(expected, manager.applicationLocales.toLanguageTags())
@@ -45,9 +46,9 @@ class AppLanguageTest {
                     else manager.applicationLocales.toLanguageTags().replace("-", "-r"))
             }
         }
-        choose("Settings", "廣東話", "zh-HK")
-        choose("設定", "English", "en")
-        choose("Settings", "Follow phone", "")
+        choose("Settings", "Follow phone", "廣東話", "zh-HK")
+        choose("設定", "廣東話", "English", "en")
+        choose("Settings", "English", "Follow phone", "")
         assertEquals(TranslationLanguage.JAPANESE, prefs.target)
         assertTrue(TranslationLanguage.KOREAN.tag in prefs.favorites)
     }

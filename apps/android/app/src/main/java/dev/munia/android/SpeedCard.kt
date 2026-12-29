@@ -119,7 +119,7 @@ internal class SpeedCard(
         AlertDialog.Builder(context)
             .setTitle(R.string.speed_reset_title)
             .setMessage(R.string.speed_reset_message)
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(R.string.floating_bubble_cancel, null)
             .setPositiveButton(R.string.speed_reset) { _, _ ->
                 stats.reset()
                 refresh()

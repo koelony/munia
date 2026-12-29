@@ -1,7 +1,7 @@
 package dev.munia.android
 
+import android.app.LocaleManager
 import android.graphics.Rect
-import android.os.LocaleList
 import android.os.SystemClock
 import android.text.Editable
 import android.text.InputType
@@ -28,8 +28,9 @@ internal class TypingTestPage(
     private val colors = context.brand
     private val meter = TypingMeter()
     private var sentence = with(stats.totals) {
-        // Not from the configuration, which moves a language that Munia is translated into to the front.
-        val languages = LocaleList.getDefault()
+        // Pick a keyboard exercise independently of the app language.
+        val languages = context.getSystemService(LocaleManager::class.java).systemLocales
+            .takeUnless { it.isEmpty } ?: android.os.LocaleList.getDefault()
         TypingSentence.first(if (words > 0) dictatesCjk else null, List(languages.size(), languages::get))
     }
     private var field: EditText? = null
@@ -53,7 +54,7 @@ internal class TypingTestPage(
         card.removeAllViews()
         card.addView((if (context.isNarrow) context.column() else context.row()).apply {
             TypingSentence.entries.forEach { choice ->
-                val button = context.button(choice.title, if (choice == sentence) Emphasis.SELECTED else Emphasis.SEGMENT) {
+                val button = context.button(context.getString(choice.title), if (choice == sentence) Emphasis.SELECTED else Emphasis.SEGMENT) {
                     if (choice != sentence) {
                         sentence = choice
                         showTest()

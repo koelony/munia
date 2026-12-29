@@ -14,4 +14,6 @@
     <string name="sign_in_again">Sign in again</string>
     <string name="language_english" translatable="false">English</string>
     <string name="language_cantonese" translatable="false">廣東話</string>
+    <string name="language_traditional" translatable="false">繁體中文</string>
+    <string name="language_simplified" translatable="false">简体中文</string>
 </resources>
