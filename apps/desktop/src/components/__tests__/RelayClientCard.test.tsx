@@ -15,7 +15,9 @@ vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn().mockResolvedValue(() =
 vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({
   writeText: vi.fn().mockResolvedValue(undefined),
 }))
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: translate }) }))
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: translate, i18n: { language: 'en' } }),
+}))
 
 beforeEach(() => {
   vi.stubEnv('MUNIA_CLOUD_INTEGRATION', 'true')
