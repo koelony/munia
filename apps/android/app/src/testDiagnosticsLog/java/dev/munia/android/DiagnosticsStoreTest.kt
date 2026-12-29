@@ -47,6 +47,7 @@ class DiagnosticsStoreTest {
             "Relay voice check: duration_ms=350 peak_dbfs=-27 loud_dbfs=-30 noise_dbfs=-56 voiced_ms=290 speech_run_ms=260 checked_ms=350 check_ms=41 by=detector decision=speech",
             "Voice transport: hosted HTTPS",
             "Hosted voice check: duration_ms=350 peak_dbfs=-27 loud_dbfs=-30 noise_dbfs=-56 voiced_ms=290 speech_run_ms=-1 checked_ms=-1 check_ms=3 by=loudness decision=speech",
+            "No words: reason=no_signal duration_ms=1900 peak_dbfs=-100 loud_dbfs=-100 noise_dbfs=-100 voiced_ms=0",
             "Speech detector unavailable: IllegalArgumentException",
             "Hosted inference status=429 outcome=rate_limited total_ms=47",
             "Hosted inference status=0 outcome=hosted-network total_ms=32",

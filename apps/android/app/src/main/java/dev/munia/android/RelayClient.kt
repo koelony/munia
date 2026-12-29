@@ -147,7 +147,10 @@ internal object RelayClient {
                         "voiced_ms=${activity.voicedMs} speech_run_ms=${check.heard?.longestMs ?: -1} " +
                         "checked_ms=${check.heard?.checkedMs ?: -1} check_ms=${check.tookMs} " +
                         "by=${if (check.heard == null) "loudness" else "detector"} decision=${if (check.speech) "speech" else "no_speech"}")
-                    if (!check.speech) return@execute result.finish(RelayEvent.NoSpeech)
+                    if (!check.speech) {
+                        activity.logNoWords("app_check")
+                        return@execute result.finish(RelayEvent.NoSpeech)
+                    }
                     activity
                 } else null
                 if (!hosted && !RelayNative.available) return@execute result.finish(RelayEvent.Failed(RelayFailure.UNAVAILABLE))
@@ -216,6 +219,7 @@ internal object RelayClient {
                             throw RelayException("invalid-pairing: job or host changed")
                         if (hosted) ensureCurrentRoute()
                         suppressedEcho = voice?.suppressesCantoneseEcho(reply) == true
+                        if (suppressedEcho || reply.isBlank()) voice?.logNoWords("service")
                         RelayEvent.Transcript(if (suppressedEcho) "" else reply, path)
                     } catch (error: Exception) {
                         MuniaLog.i("Relay error: ${error.javaClass.simpleName} kind=${(error as? RelayException)?.kind ?: "-"}")

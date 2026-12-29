@@ -16,6 +16,16 @@ internal data class RelayVoice(
     /** A window at least this loud counts as voice. */
     val thresholdDb: Double get() = maxOf(MIN_VOICE_DB, noiseFloorDb + 12.0)
 
+    /** False when the microphone gave nothing at all, for example because Android has muted it. */
+    val hasSignal: Boolean get() = peakDb > NO_SIGNAL_DB
+
+    /** Why a finished recording gave no text. [by] is what found no words in it. */
+    fun logNoWords(by: String) {
+        val reason = if (!hasSignal) "no_signal" else if (durationMs < SHORT_MS) "too_short" else by
+        MuniaLog.i("No words: reason=$reason duration_ms=$durationMs peak_dbfs=${peakDb.toInt()} loud_dbfs=${loudDb.toInt()} " +
+            "noise_dbfs=${noiseFloorDb.toInt()} voiced_ms=$voicedMs")
+    }
+
     /** Older hosts may return the fine-tune's exact silence echo instead of an empty transcript. */
     fun suppressesCantoneseEcho(text: String): Boolean =
         voicedMs < 500 && text.filter(Char::isLetterOrDigit) in cantoneseSilenceEchoes
@@ -32,6 +42,10 @@ internal data class RelayVoice(
             "我哋既生活就係咁樣既",
         )
         private const val SILENT_DB = -100.0
+        /** The smallest step of a 16-bit sample. Every working microphone is louder. */
+        private const val NO_SIGNAL_DB = -90.0
+        /** Shorter than nearly every word. */
+        private const val SHORT_MS = 400
         /** Nothing quieter counts as voice, whatever the room. */
         const val MIN_VOICE_DB = -45.0
         const val WINDOW_MS = 20

@@ -58,6 +58,7 @@ internal object DiagnosticsEvents {
         Relay error: @e kind=@f
         Relay voice outcome=timeout stage=(?:admission|request)
         (?:Relay|Hosted) voice check: duration_ms=@n peak_dbfs=-?@n loud_dbfs=-?@n noise_dbfs=-?@n voiced_ms=@n speech_run_ms=-?@n checked_ms=-?@n check_ms=@n by=(?:detector|loudness) decision=(?:speech|no_speech)
+        No words: reason=(?:no_signal|too_short|app_check|service) duration_ms=@n peak_dbfs=-?@n loud_dbfs=-?@n noise_dbfs=-?@n voiced_ms=@n
         Speech detector unavailable: (?:@e|OutOfMemoryError|FileNotFoundException|ArrayIndexOutOfBoundsException|BufferUnderflowException|NoSuchElementException|NumberFormatException)
         Voice transport: hosted HTTPS
         Hosted inference status=@s outcome=(?:@h|@f) total_ms=@n
