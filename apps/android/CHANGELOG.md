@@ -7,6 +7,8 @@
   underlined beside the bubble. Move your finger away to cancel. Tapping the bubble works as before.
 - To move the bubble, pull it. Holding it still now starts Hold to talk.
 - Hold-to-Talk with polishing, a bubble setting, tidies the whole text when you let go. Off by default.
+- Remove Munia Keyboard. The floating bubble dictates and translates over the keyboard you already use.
+  If Munia Keyboard was selected, Android goes back to another keyboard.
 - Speech in noisy places and soft voices are no longer dropped before transcription.
 - Remove Live dictation and the Experimental section. Hold to talk shows text while you speak, on Koelony
   Cloud and on your paired devices.
