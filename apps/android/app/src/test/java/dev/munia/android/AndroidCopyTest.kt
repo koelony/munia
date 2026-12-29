@@ -54,7 +54,7 @@ class AndroidCopyTest {
         )
         val screens = setOf("MainActivity", "AppLanguage", "HomeActions", "OnboardingView", "BubbleGuideArt",
             "AccountPage", "DictionaryPage", "DictionaryAccount", "BottomNavigation", "VoicePanel",
-            "RelayQrActivity", "MuniaFloatingService", "TranslationTarget", "TypingTestPage", "SpeedCard")
+            "RelayQrActivity", "MuniaFloatingService", "TranslationTarget", "TypingTestPage", "SpeedCard", "NewsCard")
         val problems = mutableListOf<String>()
         for (file in source.walkTopDown().filter { it.extension == "kt" && it.nameWithoutExtension in screens }) {
             file.readLines().forEachIndexed { line, code ->
