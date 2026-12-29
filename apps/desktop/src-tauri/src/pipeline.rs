@@ -1,3 +1,4 @@
+pub(crate) mod hold;
 use anyhow::Result;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
@@ -167,6 +168,7 @@ impl PipelineState {
 
 #[derive(Clone)]
 struct SttTaskControl {
+    hold: Option<hold::HoldRun>,
     id: u64,
     tutorial_translation: bool,
     done: Arc<Notify>,
@@ -1238,6 +1240,8 @@ pub struct PipelineHandle {
     context_detector: app_detector::ContextDetectorHandle,
     state: Arc<AtomicU8>,
     audio_handle: Arc<Mutex<Option<AudioCaptureHandle>>>,
+    holding: Arc<AtomicBool>,
+    early_mute: Arc<Mutex<Option<crate::audio::output_mute::RecordingMute>>>,
     audio_volume: Arc<Mutex<f32>>,
     accumulated_text: Arc<Mutex<String>>,
     /// Plan `language-prompt-library`: the language the speech step recognised in this run.
@@ -1322,6 +1326,7 @@ struct PolishTextInput<'a> {
     cloud_take: Option<crate::relay_client::hosted::Take>,
     session_id: Option<u64>,
     raw_text: &'a str,
+    defer_hold_output: bool,
     tutorial_translation_id: Option<u64>,
     ask_review: Option<AskSelectionReview>,
     voice_mode: crate::voice_intent::VoiceMode,
@@ -1591,6 +1596,8 @@ impl PipelineHandle {
             context_detector,
             state: Arc::new(AtomicU8::new(PipelineState::Idle.as_u8())),
             audio_handle: Arc::new(Mutex::new(None)),
+            holding: Default::default(),
+            early_mute: Default::default(),
             audio_volume: Arc::new(Mutex::new(0.0)),
             accumulated_text: Arc::new(Mutex::new(String::new())),
             detected_language: Arc::new(Mutex::new(None)),
@@ -1629,6 +1636,13 @@ impl PipelineHandle {
     fn set_state(&self, new_state: PipelineState) {
         self.state.store(new_state.as_u8(), Ordering::SeqCst);
         if new_state == PipelineState::Idle {
+            self.early_mute
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take();
+            if self.holding.swap(false, Ordering::AcqRel) {
+                let _ = self.app_handle.emit("hold:preview", ());
+            }
             *self
                 .active_translation_operation
                 .lock()
@@ -1794,16 +1808,18 @@ impl PipelineHandle {
     }
 
     pub async fn start_with_options(&self, options: PipelineStartOptions) -> Result<()> {
+        self.start_input(options, None, false).await
+    }
+
+    async fn start_input(
+        &self,
+        options: PipelineStartOptions,
+        early: Option<hold::EarlyInput>,
+        mute: bool,
+    ) -> Result<()> {
         // Hold pipeline_lock for the entire setup so stop() cannot read
         // partially-initialised state (preloaded_config, audio_handle, etc.).
         let _guard = self.pipeline_lock.lock().await;
-
-        // Reset abort flag for new recording
-        self.abort_flag.store(false, Ordering::SeqCst);
-        // Plan `copy-when-no-field`: a new run closes a Copy pill that is still up.
-        self.dismiss_copy_offer();
-        // Plan `ask-panel-above-pill`: and an Ask panel that is still open.
-        crate::ask_panel::close(&self.app_handle);
 
         // Atomic CAS: only one caller can transition Idle → Preparing. Recording is emitted only
         // after audio capture is ready, so the capsule does not tell users to speak too early.
@@ -1819,13 +1835,23 @@ impl PipelineHandle {
         {
             return Ok(());
         }
+        // Reset abort flag for new recording
+        self.abort_flag.store(false, Ordering::SeqCst);
+        // Plan `copy-when-no-field`: a new run closes a Copy pill that is still up.
+        self.dismiss_copy_offer();
+        // Plan `ask-panel-above-pill`: and an Ask panel that is still open.
+        crate::ask_panel::close(&self.app_handle);
+
+        let (loaded_config, capture, hold) = match early {
+            Some(input) => (input.config, Some(input.capture), input.run),
+            None => (self.load_config().await, None, None),
+        };
         // Plan `warm-builtin-ai`: a warm-up still under way stops, so this dictation has the
         // built-in AI server to itself.
         llm::builtin::stop_warm_up();
 
         // Plan `setup-without-dead-ends`: a missing service stops the run before anything starts,
         // with one clear message. Dictate without AI still runs and pastes the raw transcript.
-        let loaded_config = self.load_config().await;
         let feature = if options.force_translate {
             crate::readiness::Feature::Translate
         } else {
@@ -1839,6 +1865,11 @@ impl PipelineHandle {
             return Ok(());
         }
         let loaded_config = crate::readiness::without_unready_ai(loaded_config);
+        self.holding.store(hold.is_some(), Ordering::Release);
+        if mute {
+            *self.early_mute.lock().unwrap_or_else(|e| e.into_inner()) =
+                Some(crate::audio::output_mute::RecordingMute::begin());
+        }
 
         // Record the target foreground window on Windows BEFORE `set_state(Preparing)` shows the
         // capsule overlay, so we always know which window to restore focus to before pasting.
@@ -1893,7 +1924,9 @@ impl PipelineHandle {
                 .snapshot_for_recording_enabled(config_data.context_adaptation_enabled),
         );
         let mut defer_copy = false;
-        let highlight = {
+        let highlight = if hold.is_some() {
+            None
+        } else {
             #[cfg(target_os = "macos")]
             {
                 match tokio::task::block_in_place(output::focus::focused_selected_text) {
@@ -2012,30 +2045,31 @@ impl PipelineHandle {
             mute_output_while_recording: config_data.mute_output_while_recording,
             ..AudioConfig::default()
         };
-        let (mut handle, mut audio_rx) = match AudioCaptureHandle::start(config) {
-            Ok(result) => result,
-            Err(e) => {
-                tracing::error!("Audio capture failed: {}", e);
-                let _ = crate::capsule_state::publish_error(
-                    &self.app_handle,
-                    format!("Audio capture failed: {e}"),
-                );
-                *self
-                    .preloaded_config
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner()) = None;
-                *self
-                    .preloaded_app_ctx
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner()) = None;
-                *self
-                    .preloaded_dictionary
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner()) = None;
-                self.set_state(PipelineState::Idle);
-                return Ok(());
-            }
-        };
+        let (mut handle, mut audio_rx) =
+            match capture.unwrap_or_else(|| AudioCaptureHandle::start(config)) {
+                Ok(result) => result,
+                Err(e) => {
+                    tracing::error!("Audio capture failed: {}", e);
+                    let _ = crate::capsule_state::publish_error(
+                        &self.app_handle,
+                        format!("Audio capture failed: {e}"),
+                    );
+                    *self
+                        .preloaded_config
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner()) = None;
+                    *self
+                        .preloaded_app_ctx
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner()) = None;
+                    *self
+                        .preloaded_dictionary
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner()) = None;
+                    self.set_state(PipelineState::Idle);
+                    return Ok(());
+                }
+            };
         let startup_result = crate::audio::await_recording_startup(
             handle.wait_until_ready(),
             provider.connect(&stt_config),
@@ -2163,6 +2197,20 @@ impl PipelineHandle {
             )
         });
         self.set_state(PipelineState::Recording);
+        if let Some(held) = &hold {
+            tracing::info!(
+                "Hold capture start_ms={} polish={} practice={}",
+                capture_ready_at
+                    .monotonic
+                    .saturating_duration_since(held.down)
+                    .as_millis(),
+                config_data.polish_enabled,
+                held.practice
+            );
+            let _ = self
+                .app_handle
+                .emit("hold:preview", serde_json::json!({"settled":"","draft":""}));
+        }
         let tutorial_translation = options.force_translate
             && self
                 .app_handle
@@ -2208,6 +2256,7 @@ impl PipelineHandle {
         let detected_language = self.detected_language.clone();
         let speech_was_qwen3_asr = self.speech_was_qwen3_asr.clone();
         let stt_control = SttTaskControl {
+            hold,
             id: session_id,
             tutorial_translation,
             done: Arc::new(Notify::new()),
@@ -2459,6 +2508,10 @@ impl PipelineHandle {
         }
         crate::refresh_tray(&self.app_handle);
 
+        self.early_mute
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
         // Hold shortcuts defer clipboard capture until their modifiers are released.
         let selected_text = if self.defer_selection_copy.swap(false, Ordering::AcqRel) {
             let app_matches = self
@@ -2650,6 +2703,9 @@ impl PipelineHandle {
                 raw_text: &raw_text,
                 session_id: stt_control.as_ref().map(|c| c.id),
                 ask_review: None,
+                defer_hold_output: stt_control
+                    .as_ref()
+                    .is_some_and(|control| control.hold.is_some()),
                 tutorial_translation_id: stt_control
                     .as_ref()
                     .filter(|control| control.tutorial_translation)
@@ -2668,6 +2724,21 @@ impl PipelineHandle {
             })
             .await;
         let final_text = polish_outcome.final_text;
+        if let Some(control) = &stt_control {
+            if let Some(held) = &control.hold {
+                if !should_finalize_stt_task(
+                    &self.abort_flag,
+                    &self.active_stt_session_id,
+                    control.id,
+                ) {
+                    return Ok(());
+                }
+                if !final_text.trim().is_empty() {
+                    self.deliver_hold(held, control.id, &final_text, &config, &app_ctx)
+                        .await;
+                }
+            }
+        }
         let llm_elapsed = polish_outcome.llm_elapsed;
 
         // ── Phase 3: Timing, cleanup ───────────────────────────────────
@@ -2839,6 +2910,7 @@ impl PipelineHandle {
             session_id,
             raw_text,
             tutorial_translation_id,
+            defer_hold_output,
             ask_review,
             voice_mode,
             config,
@@ -2912,6 +2984,12 @@ impl PipelineHandle {
         #[cfg(not(feature = "cloud-integration"))]
         let cloud_translation = false;
         if !config.polish_enabled && !cloud_translation {
+            if defer_hold_output {
+                return PolishTextOutcome::normal(
+                    provider_text.to_owned(),
+                    std::time::Duration::ZERO,
+                );
+            }
             if plain_replacement {
                 stage_review(provider_text, None);
                 return PolishTextOutcome::normal(
@@ -3386,6 +3464,9 @@ impl PipelineHandle {
                     return PolishTextOutcome::normal(raw_text.to_string(), elapsed);
                 }
 
+                if defer_hold_output {
+                    return PolishTextOutcome::normal(response.polished_text, elapsed);
+                }
                 if review_selection {
                     stage_review(
                         &response.polished_text,
@@ -3568,6 +3649,10 @@ impl PipelineHandle {
                             .with_error_code(llm_error_code);
                     }
                 }
+                if defer_hold_output {
+                    return PolishTextOutcome::normal(provider_text.to_owned(), elapsed)
+                        .with_error_code(llm_error_code);
+                }
                 if remote_models && !plain_dictation && !provider_text.trim().is_empty() {
                     self.hold_for_copy_pill(
                         provider_text,
@@ -3673,6 +3758,7 @@ impl PipelineHandle {
                 cloud_take: None,
                 raw_text: utterance,
                 session_id: None,
+                defer_hold_output: false,
                 tutorial_translation_id: None,
                 ask_review,
                 voice_mode: crate::voice_intent::VoiceMode::Ask,
@@ -3741,6 +3827,7 @@ impl PipelineHandle {
                 cloud_take: None,
                 raw_text: text,
                 session_id: None,
+                defer_hold_output: false,
                 tutorial_translation_id: None,
                 ask_review: None,
                 voice_mode: crate::voice_intent::VoiceMode::Dictate,

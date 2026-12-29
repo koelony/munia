@@ -1431,6 +1431,8 @@ pub fn active_run_role(handle: &tauri::AppHandle) -> Option<HotkeyRole> {
     let pipeline = handle.try_state::<pipeline::PipelineHandle>()?;
     if pipeline.current_state() == pipeline::PipelineState::Idle {
         None
+    } else if pipeline.is_hold() {
+        Some(HotkeyRole::Hold)
     } else if pipeline.is_translate_run() {
         Some(HotkeyRole::TranslateSelection)
     } else {
