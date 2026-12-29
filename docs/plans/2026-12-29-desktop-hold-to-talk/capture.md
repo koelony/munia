@@ -1,0 +1,30 @@
+# From key down to final text
+
+How [desktop holds](index.md) share keys and protect the editor.
+
+## Keyboard
+
+The native listener tracks complete chords, including side-specific modifiers. A longer
+chord such as End + Right Shift wins over a pending prefix. Repeats do nothing. A modifier
+passes through. Another key such as a letter cancels the candidate or active hold and reaches
+the editor normally. The tentative microphone buffer stays local until the gesture is known.
+A short press without a tap action is discarded. Escape discards the buffer and disarms
+release. Listener reset, missing physical keys, sleep or lock must never finish an orphaned
+take. A changed foreground target must never receive the result.
+
+## Speech and delivery
+
+Built-in speech and a paired computer can recognise snapshots of the open phrase. Allow
+one draft at a time and slow down with the recogniser. After two seconds of quiet following
+at least 1.5 seconds of voice, freeze the phrase and start a fresh one. Draft failures
+must leave the normal final transcription available.
+
+A loopback OpenAI-compatible server can also recognise snapshots. Other upload services
+(including Qwen Cloud and ElevenLabs) and Koelony Cloud use the ordinary release path.
+Repeating uploads can cost money. Desktop Cloud uses the existing take and its receipts
+until it has a live connection. No route silently changes provider.
+
+The nonactivating capsule shows Escape and marks the changing words. On release the
+transcript goes through optional whole-take polish, with streaming insertion disabled.
+Use the existing guarded insertion and clipboard restoration once. Practice never uses the
+clipboard. Only timings and states belong in diagnostics.
