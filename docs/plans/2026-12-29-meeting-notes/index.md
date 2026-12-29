@@ -1,0 +1,29 @@
+# Experimental meeting notes
+
+An explicit desktop session records system output and, optionally, the default microphone. Munia shows a timeline during the meeting and drafts minutes after capture stops.
+
+Status: building · 2026-12-29
+
+## Goals and non-goals
+
+Support calls in different apps without a meeting bot. Keep results in memory until cleared or the app exits. This experiment does not archive recordings, identify people, separate simultaneous voices, or paste notes into the focused app.
+
+## Decisions
+
+- Enable in Settings for this app session only. The user can review consent and provider settings before registering a system-wide shortcut.
+- Use a distinct recording indicator and an independent stop control so a hidden window cannot conceal capture.
+- Keep microphone and system audio separate. A microphone can pick up other people in the room, so the label describes the source.
+- Apply optional speaker labels only to system audio. They are estimates scoped to one recording.
+- Keep ordinary dictation limits independent. Bounded audio queues and an automatic two-hour stop limit resource use.
+- Preserve the transcript if AI is disabled or summarization fails.
+
+## Parts
+
+| File | What it covers |
+| --- | --- |
+| [Capture and processing](capture.md) | Controls, data paths, limits and provider boundaries |
+| [Speaker labels](speakers.md) | Optional local model, inputs and limits |
+
+## Open questions
+
+Which speaker thresholds work best for short Cantonese and mixed-language turns? Can a separate remote meeting authorization clearly describe what each participant shares?
