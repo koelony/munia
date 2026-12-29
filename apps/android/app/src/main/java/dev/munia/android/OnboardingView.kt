@@ -156,11 +156,11 @@ internal class OnboardingView(
                 })
             }
             OnboardingStep.CLOUD -> if (state.alreadyConnected) {
-                addView(ui.brandCard(if (state.cloudHost != null) "Koelony Cloud" else ui.getString(R.string.paired_direct)).apply {
+                addView(ui.brandCard(if (state.cloudHost != null) ui.getString(R.string.cloud_name) else ui.getString(R.string.paired_direct)).apply {
                     state.cloudHost?.takeUnless { state.cloudHosted }?.let { addView(ui.label(it, 15f, colors.soft)) }
                 })
             } else addView(ui.brandCard().apply {
-                addView(ui.displayLabel("Koelony Cloud", 24f).apply { isAccessibilityHeading = true })
+                addView(ui.displayLabel(ui.getString(R.string.cloud_name), 24f).apply { isAccessibilityHeading = true })
                 gap(6)
                 addView(ui.label(ui.getString(R.string.onboarding_recommended), 13f, colors.soft, strong = true))
                 gap(8)
@@ -221,7 +221,7 @@ internal class OnboardingView(
                 summaryRow(this, ui.getString(R.string.onboarding_mic), state.microphoneGranted)
                 deviceRowDivider()
                 val connection = when {
-                    state.cloudHosted -> "Koelony Cloud"
+                    state.cloudHosted -> ui.getString(R.string.cloud_name)
                     state.cloudHost != null -> ui.getString(R.string.onboarding_cloud_host, state.cloudHost)
                     state.directlyPaired -> ui.getString(R.string.paired_direct)
                     else -> ui.getString(R.string.onboarding_disconnected)
@@ -431,7 +431,7 @@ internal fun Context.onboardingHeader() = FrameLayout(this).apply {
         setPadding(dp(22), 0, dp(106), 0)
         addView(ImageView(context).apply { setImageResource(R.mipmap.munia); inaccessibleDecoration() },
             LinearLayout.LayoutParams(dp(34), dp(34)))
-        addView(displayLabel("Munia", 23f), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(9) })
+        addView(displayLabel(getString(R.string.app_name), 23f), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(9) })
     }, FrameLayout.LayoutParams(-1, dp(60)))
 }
 
