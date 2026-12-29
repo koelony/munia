@@ -1,0 +1,19 @@
+<resources>
+    <string name="pairing_input_too_long">電腦配對資料太長。</string>
+    <string name="pairing_input_paste">請貼上你喺另一部裝置嘅 Relay 複製嘅配對碼。</string>
+    <string name="pairing_input_version">呢個版本只接受第 1 或第 2 版局域網配對資料。</string>
+    <string name="pairing_input_address">請輸入配對碼入面嘅位址，或者留空。</string>
+    <string name="pairing_input_endpoint">另一部裝置嘅 Endpoint ID 要有 64 個十六進位字元。</string>
+    <string name="pairing_input_name">裝置名稱唔啱。</string>
+    <string name="pairing_input_missing_name">呢個配對碼缺少裝置名稱。</string>
+    <string name="pairing_input_bad_code">配對碼唔啱。請喺另一部裝置顯示新配對碼。</string>
+    <string name="pairing_input_private_ip">請輸入私人 IPv4 位址同 UDP 連接埠。</string>
+    <string name="identity_incomplete">呢部裝置儲存嘅身份資料唔完整。</string>
+    <string name="identity_mismatch">呢部裝置嘅身份同 Relay 橋接程式唔相符。</string>
+    <string name="capture_storage">請騰出儲存空間再錄音。</string>
+    <string name="capture_frequency">用唔到 16 kHz 咪高峰輸入。</string>
+    <string name="capture_mic">開唔到咪高峰。</string>
+    <string name="capture_start">開始唔到錄音。</string>
+    <string name="capture_interrupted">咪高峰錄音中斷咗。</string>
+    <string name="capture_empty">冇錄到聲音。</string>
+</resources>

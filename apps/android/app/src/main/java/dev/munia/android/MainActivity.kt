@@ -1593,7 +1593,7 @@ class MainActivity : Activity() {
         val payload = try {
             RelayPairingPayload.parse(text, preferredLocator)
         } catch (error: IllegalArgumentException) {
-            showRelayError(error.message ?: getString(R.string.pairing_invalid))
+            showRelayError(getString((error as? InputProblem)?.text ?: R.string.pairing_invalid))
             return
         }
         val device = payload.device

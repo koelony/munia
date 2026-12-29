@@ -170,16 +170,16 @@ internal class Capture(context: Context) {
         val limitSeconds = if (chunked) {
             // Chunks are deleted once sent, so storage only has to hold about one at a time.
             // The preparation for this take was queued first on this same serial worker.
-            check(preparedStorage?.get() ?: chunkStorageOk()) { "Free up storage space to record." }
+            check(preparedStorage?.get() ?: chunkStorageOk()) { context.getString(R.string.capture_storage) }
             cappedSeconds
         } else {
             WaveFile.affordableSeconds(context, directory, cappedSeconds)
         }
-        check(limitSeconds >= MIN_RECORDING_SECONDS) { "Free up storage space to record." }
+        check(limitSeconds >= MIN_RECORDING_SECONDS) { context.getString(R.string.capture_storage) }
         val channel = AudioFormat.CHANNEL_IN_MONO
         val encoding = AudioFormat.ENCODING_PCM_16BIT
         val minimum = AudioRecord.getMinBufferSize(SAMPLE_RATE, channel, encoding)
-        check(minimum > 0) { "16 kHz microphone input is unavailable." }
+        check(minimum > 0) { context.getString(R.string.capture_frequency) }
         val audio = AudioRecord(MediaRecorder.AudioSource.MIC, SAMPLE_RATE, channel, encoding, maxOf(minimum, CHUNK * 8))
         val chunk = ShortArray(CHUNK)
         val maxSamples = (stopAfterMillis(limitSeconds) * SAMPLE_RATE / 1000).toInt()
@@ -198,10 +198,10 @@ internal class Capture(context: Context) {
         var windowSamples = 0
         val reachedLimit: Boolean
         try {
-            check(audio.state == AudioRecord.STATE_INITIALIZED) { "Could not open the microphone." }
+            check(audio.state == AudioRecord.STATE_INITIALIZED) { context.getString(R.string.capture_mic) }
             take.file.open()
             audio.startRecording()
-            check(audio.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Could not start recording." }
+            check(audio.recordingState == AudioRecord.RECORDSTATE_RECORDING) { context.getString(R.string.capture_start) }
             val startedAt = SystemClock.elapsedRealtime()
             val stopAt = startedAt + stopAfterMillis(limitSeconds)
             main.post { if (current === take && !take.stopped) onStarted(startedAt, limitSeconds) }
@@ -211,7 +211,7 @@ internal class Capture(context: Context) {
                     main.post { if (current === take && !take.stopped) receiver(audio) }
                 }
                 val n = audio.read(chunk, 0, minOf(CHUNK, maxSamples - count), AudioRecord.READ_NON_BLOCKING)
-                check(n >= 0) { "The microphone was interrupted." }
+                check(n >= 0) { context.getString(R.string.capture_interrupted) }
                 if (n == 0) {
                     SystemClock.sleep(5)
                     continue
@@ -264,7 +264,7 @@ internal class Capture(context: Context) {
             take.file.close()
         }
         if (take.discarded) throw CancellationException()
-        check(count > 0) { "No audio samples were captured." }
+        check(count > 0) { context.getString(R.string.capture_empty) }
         // Nothing was said after the last chunk.
         if (live?.resting == true) chunkSamples = 0
         if (chunked) {

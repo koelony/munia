@@ -118,13 +118,13 @@ internal class RelayPairingPayload(val device: RelayDevice, token: ByteArray?) {
         private val base64Url = Regex("[A-Za-z0-9_-]+")
 
         fun parse(text: String, preferredLocator: String? = null): RelayPairingPayload {
-            require(text.length <= MAX_RELAY_JSON_LENGTH) { "Desktop pairing data is too long." }
+            requireInput(text.length <= MAX_RELAY_JSON_LENGTH, R.string.pairing_input_too_long)
             val extraLocators = mutableListOf<String>()
             val data = try {
                 readPairingFields(text, extraLocators)
             } catch (error: Exception) {
                 if (error !is IOException && error !is IllegalStateException) throw error
-                throw IllegalArgumentException("Paste the pairing code copied from Relay on the other device.")
+                throw InputProblem(R.string.pairing_input_paste)
             }
             return fromFields(data, extraLocators, preferredLocator)
         }
@@ -136,32 +136,26 @@ internal class RelayPairingPayload(val device: RelayDevice, token: ByteArray?) {
             preferredLocator: String? = null,
         ): RelayPairingPayload {
             val version = data["version"]
-            require((version == "1" || version == "2") && data["transport"] == "lan") {
-                "This build accepts version 1 or 2 LAN pairing data."
-            }
+            requireInput((version == "1" || version == "2") && data["transport"] == "lan", R.string.pairing_input_version)
             val locators = (listOf(data["locator"].orEmpty()) + extraLocators)
                 .map(::canonicalLocator).distinct()
             val preferred = preferredLocator?.takeIf(String::isNotBlank)?.let(::canonicalLocator)
-            require(preferred == null || preferred in locators) {
-                "Enter an address from the pairing code, or leave the address blank."
-            }
+            requireInput(preferred == null || preferred in locators, R.string.pairing_input_address)
             val locator = preferred ?: locators.first()
             val extras = locators.filter { it != locator }
             val endpointId = data["hostEndpointId"].orEmpty()
-            require(pin.matches(endpointId)) { "The other device’s Endpoint ID must contain 64 hexadecimal characters." }
+            requireInput(pin.matches(endpointId), R.string.pairing_input_endpoint)
             val hostName = data["hostName"]?.trim()?.also {
-                require(it.length in 1..MAX_HOST_NAME && it.none(Char::isISOControl)) { "The device name is invalid." }
+                requireInput(it.length in 1..MAX_HOST_NAME && it.none(Char::isISOControl), R.string.pairing_input_name)
             }
             val token = if (version == "2") {
-                require(hostName != null) { "This pairing code is missing the device name." }
+                requireInput(hostName != null, R.string.pairing_input_missing_name)
                 val encoded = data["pairingToken"].orEmpty()
                 val bytes = encoded.takeIf { it.length == TOKEN_CHARS && base64Url.matches(it) }?.let {
                     runCatching { Base64.getUrlDecoder().decode(it) }.getOrNull()
                 }
                 // Canonical only, so re-encoding reproduces the exact string the Host issued.
-                require(bytes != null && bytes.size == TOKEN_BYTES && encodeToken(bytes) == encoded) {
-                    "This pairing code is invalid. Show a new code on the other device."
-                }
+                requireInput(bytes != null && bytes.size == TOKEN_BYTES && encodeToken(bytes) == encoded, R.string.pairing_input_bad_code)
                 bytes
             } else null
             val device = RelayDevice(locator, endpointId.lowercase(), hostName, extras)
@@ -170,12 +164,10 @@ internal class RelayPairingPayload(val device: RelayDevice, token: ByteArray?) {
 
         private fun canonicalLocator(locator: String): String {
             val parts = address.matchEntire(locator)?.groupValues?.drop(1)?.map(String::toInt)
-                ?: throw IllegalArgumentException("Enter a private IPv4 address and UDP port.")
+                ?: throw InputProblem(R.string.pairing_input_private_ip)
             val (first, second, third, fourth, port) = parts
-            require(parts.take(4).all { it <= 255 } && port in 1..65535 &&
-                (first == 100 && second in 64..127 || first == 10 || first == 172 && second in 16..31 || first == 192 && second == 168)) {
-                "Enter a private IPv4 address and UDP port."
-            }
+            requireInput(parts.take(4).all { it <= 255 } && port in 1..65535 &&
+                (first == 100 && second in 64..127 || first == 10 || first == 172 && second in 16..31 || first == 192 && second == 168), R.string.pairing_input_private_ip)
             return "$first.$second.$third.$fourth:$port"
         }
 
@@ -226,7 +218,7 @@ internal object PhoneIdentity {
         val file = AtomicFile(File(context.noBackupFilesDir, "relay-ed25519"))
         if (file.baseFile.exists()) {
             val seed = file.readFully()
-            check(seed.size == Ed25519PrivateKeyParameters.KEY_SIZE) { "This device’s saved identity is incomplete." }
+            check(seed.size == Ed25519PrivateKeyParameters.KEY_SIZE) { context.getString(R.string.identity_incomplete) }
             return seed
         }
         return Ed25519PrivateKeyParameters(SecureRandom()).encoded.also { writeSeed(file, it) }
@@ -240,7 +232,7 @@ internal object PhoneIdentity {
         val seed = seed(context)
         val id = Ed25519PrivateKeyParameters(seed).generatePublicKey().encoded.hex()
         if (RelayNative.available) {
-            check(RelayNative.endpointId(seed) == id) { "This device’s identity does not match the Relay bridge." }
+            check(RelayNative.endpointId(seed) == id) { context.getString(R.string.identity_mismatch) }
         }
         return id
     }

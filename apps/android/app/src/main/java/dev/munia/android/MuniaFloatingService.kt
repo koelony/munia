@@ -144,7 +144,7 @@ class MuniaFloatingService : AccessibilityService() {
 
     private val dockedEdge get() = dockPosition?.edge ?: voicePrefs.floatingBubbleSide
     private var voiceMode = VoiceMode.DICTATE
-    private var targetTitle: String? = null
+    private var targetTitle: Int? = null
     private val keyboardAvoidance = BubbleKeyboardAvoidance()
     private var inputMethodPackage: String? = null
     private var previousImeInset: Int? = null
@@ -436,11 +436,16 @@ class MuniaFloatingService : AccessibilityService() {
         else cancelPendingTap()
     }
 
+    private var overlayLocales: android.os.LocaleList? = null
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (overlayAttached) {
-            rebuildOverlayForAppearance()
+        val languageChanged = overlayLocales != newConfig.locales
+        if (languageChanged && stopHealth != null) {
+            hideHealth()
+            showHealth()
         }
+        if (overlayAttached) rebuildOverlayForAppearance(languageChanged)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -752,7 +757,7 @@ class MuniaFloatingService : AccessibilityService() {
             }
             val relay = origin.device
             when {
-                relay == null -> showTransientError("Choose a service host", NoticeAction.OPEN_SETTINGS)
+                relay == null -> showTransientError(getString(R.string.health_choose), NoticeAction.OPEN_SETTINGS)
                 !relay.isHosted && !RelayNative.available -> showTransientError(RelayFailure.UNAVAILABLE.title(this@MuniaFloatingService), NoticeAction.OPEN_SETTINGS)
                 !canRecord() -> {
                     showTransientError(getString(R.string.floating_bubble_mic_required), NoticeAction.REQUEST_MIC)
@@ -798,7 +803,7 @@ class MuniaFloatingService : AccessibilityService() {
         recoveredText.clear()
         val translation = if (mode == VoiceMode.TRANSLATE) TranslationTake(voicePrefs.target) else null
         voiceMode = mode
-        targetTitle = translation?.target?.title?.let { getString(it) }
+        targetTitle = translation?.target?.title
         completion = false
         main.removeCallbacks(completionRunnable)
         RelayHealth.voiceActive(this, true)
@@ -921,7 +926,7 @@ class MuniaFloatingService : AccessibilityService() {
                 { error ->
                     // Let go before the first sound arrived. That is no fault of the microphone.
                     if (held != null && held.releasedAt > 0 && held.quick.elapsed < QUIET_HOLD_MS) cancelActiveSession(resetToIdle = true)
-                    else captureFailed(error.message ?: "Recording failed. Try again.")
+                    else captureFailed(error.message ?: getString(R.string.voice_recording_failed))
                 },
             )
         }
@@ -1797,6 +1802,7 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun ensureOverlayViews() {
+        overlayLocales = resources.configuration.locales
         if (compactBubble != null) return
         val ui = themedContext()
         val colors = ui.brand
@@ -1920,10 +1926,10 @@ class MuniaFloatingService : AccessibilityService() {
         if (Build.VERSION.SDK_INT >= 34) setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
     }
 
-    private fun rebuildOverlayForAppearance() {
+    private fun rebuildOverlayForAppearance(languageChanged: Boolean = false) {
         val wasVisible = stateMachine.isVisible && overlayAttached
-        val status = statusLabel?.text
-        val detail = detailLabel?.text
+        val status = statusLabel?.text.takeUnless { languageChanged }
+        val detail = detailLabel?.text.takeUnless { languageChanged }
         val timer = timerLabel?.text
         detachOverlay("appearance")
         artwork = null
@@ -2032,7 +2038,7 @@ class MuniaFloatingService : AccessibilityService() {
         targetLabel?.apply {
             val title = targetTitle
             visibility = if (recordingActive && title != null) View.VISIBLE else View.GONE
-            text = if (recordingActive) title?.let { getString(R.string.floating_bubble_target, it) } else null
+            text = if (recordingActive) title?.let { getString(R.string.floating_bubble_target, getString(it)) } else null
         }
         statusLabel?.apply {
             visibility = if (working) View.VISIBLE else View.GONE
