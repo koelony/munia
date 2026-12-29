@@ -1,4 +1,5 @@
 pub(crate) mod hold;
+mod quick;
 use anyhow::Result;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
@@ -2032,6 +2033,14 @@ impl PipelineHandle {
         // Plan `speed-board`: the provider notes when its upload starts and ends, for the Speed
         // board.
         let upload_probe = crate::timing::UploadProbe::default();
+        let mut quick = (hold.is_some() && quick::available(speech_preset)).then(|| {
+            quick::Quick::new(
+                speech_preset,
+                stt_config.clone(),
+                self.shared_client.clone(),
+            )
+        });
+        let hold_probe = upload_probe.clone();
         provider.set_upload_probe(upload_probe.clone());
         *self
             .stt_upload_probe
@@ -2286,7 +2295,18 @@ impl PipelineHandle {
                     chunk = audio_rx.recv() => {
                         match chunk {
                             Some(data) => {
-                                if let Err(error) = provider.send_audio(&data).await {
+                                if let Some(quick) = &mut quick {
+                                    if let Some((settled,draft)) = quick.push(&data).await {
+                                        if should_finalize_stt_task(&abort_flag_ref,&active_session_id_ref,stt_control.id) {
+                                            if quick.first_update() {
+                                                if let Some(run) = &stt_control.hold {
+                                                    tracing::info!("Hold first_text_ms={}",run.down.elapsed().as_millis());
+                                                }
+                                            }
+                                            let _ = app_handle.emit("hold:preview",serde_json::json!({"settled":settled,"draft":draft}));
+                                        }
+                                    }
+                                } else if let Err(error) = provider.send_audio(&data).await {
                                     tracing::error!("STT send audio error: {}", error.to_user_error().code);
                                     if let Some(user_error) = latch_stt_task_error_if_active(
                                         abort_flag_ref.as_ref(),
@@ -2312,7 +2332,12 @@ impl PipelineHandle {
 
                                 let disconnect_result = tokio::select! {
                                     _ = stt_control.abort.notified() => None,
-                                    result = provider.disconnect() => Some(result),
+                                    result = async {
+                                        match &mut quick {
+                                            Some(quick) => quick.finish(provider.as_mut(),&hold_probe).await,
+                                            None => provider.disconnect().await
+                                        }
+                                    } => Some(result),
                                 };
 
                                 match disconnect_result {
@@ -2327,9 +2352,9 @@ impl PipelineHandle {
                                             let current = acc.clone();
                                             drop(acc);
                                             *detected_language.lock().unwrap_or_else(|e| e.into_inner()) =
-                                                provider.detected_language();
+                                                provider.detected_language().or_else(||quick.as_ref().and_then(quick::Quick::language));
                                             *speech_was_qwen3_asr.lock().unwrap_or_else(|e| e.into_inner()) =
-                                                provider.answered_as_qwen3_asr();
+                                                provider.answered_as_qwen3_asr() || quick.as_ref().is_some_and(quick::Quick::qwen);
                                             let _ = app_handle.emit("stt:final", &current);
                                         }
                                     }
