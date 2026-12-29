@@ -201,8 +201,7 @@ androidComponents {
         val expectsServiceLabel = serviceLabelIn(variant.buildType)
         val variantTaskName = variant.name.replaceFirstChar { it.uppercase() }
         tasks.register("verify" + variantTaskName + "DiagnosticsPackaging") {
-            description = "Checks the APK for the expected presence or absence of diagnostics code and sharing, " +
-                "and of the label that names a non-production service."
+            description = "Checks APK contents for diagnostics, Relay, floating bubble services and the service label."
             inputs.dir(apkDirectory)
             doLast {
                 val apks = apkDirectory.get().asFile.listFiles { file -> file.extension == "apk" }.orEmpty()
@@ -225,6 +224,16 @@ androidComponents {
                         val relayBridge = "lib/arm64-v8a/librelay_jni.so"
                         check((zip.getEntry(relayBridge) != null) == expectsCloud) {
                             "Unexpected Relay bridge in " + apk.name + " (expected=$expectsCloud)"
+                        }
+                        for (entry in listOf(
+                            "dev.munia.android.MuniaFloatingService",
+                            "dev.munia.android.FloatingMicForegroundService",
+                            "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+                            "android.permission.RECORD_AUDIO",
+                        )) {
+                            check(contains("AndroidManifest.xml", entry) == expectsCloud) {
+                                "Unexpected manifest entry $entry in ${apk.name} (expected=$expectsCloud)"
+                            }
                         }
                         val containsNativeSink = contains(relayBridge,
                             "Java_dev_munia_android_DiagnosticsBridge_registerNativeLog")

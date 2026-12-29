@@ -34,7 +34,14 @@ class CloudIntegrationTest {
         assertEquals(enabled, Manifest.permission.CAMERA in info.requestedPermissions.orEmpty())
         assertFalse(info.services.orEmpty().any { it.permission == Manifest.permission.BIND_INPUT_METHOD })
         assertEquals(enabled, info.services.orEmpty().any { it.name.endsWith(".CloudStayConnectedService") })
-        assertEquals(enabled, info.services.orEmpty().any { it.name.endsWith(".MuniaFloatingService") })
+        val bubble = info.services.orEmpty().find { it.name == FloatingBubbleContract.SERVICE_CLASS_NAME }
+        val mic = info.services.orEmpty().find { it.name == FloatingMicForegroundService::class.java.name }
+        assertEquals(enabled, bubble != null)
+        assertEquals(enabled, mic != null)
+        if (enabled) {
+            assertEquals(Manifest.permission.BIND_ACCESSIBILITY_SERVICE, checkNotNull(bubble).permission)
+            assertFalse(checkNotNull(mic).exported)
+        }
         assertEquals(enabled, info.activities.orEmpty().any { it.name.endsWith(".RelayQrActivity") })
         assertEquals(enabled, runCatching {
             Class.forName("dev.munia.android.DictionarySync", false, javaClass.classLoader)
@@ -57,6 +64,7 @@ class CloudIntegrationTest {
         if (!BuildConfig.CLOUD_INTEGRATION) {
             app.getSharedPreferences("account-dev", Context.MODE_PRIVATE).edit()
                 .putString("token", "fixture-session").putBoolean("stay-connected", true).commit()
+            VoicePreferences(app).floatingBubbleEnabled = true
             val saved = fixturePairing
             app.getSharedPreferences("speech_setup", Context.MODE_PRIVATE).edit()
                 .putString("relay", saved.toJson()).commit()
@@ -77,6 +85,8 @@ class CloudIntegrationTest {
             settings.performClick()
             val settingsLabels = views(decor).filterIsInstance<TextView>().map { it.text.toString() }.toSet()
             assertEquals(BuildConfig.CLOUD_INTEGRATION, "Devices" in settingsLabels)
+            assertEquals(BuildConfig.CLOUD_INTEGRATION, app.getString(R.string.floating_settings_title) in settingsLabels)
+            if (!BuildConfig.CLOUD_INTEGRATION) assertTrue(VoicePreferences(app).floatingBubbleEnabled)
             assertFalse("Keyboard" in settingsLabels)
             assertFalse("Dictionary" in settingsLabels)
             assertTrue("Appearance" in settingsLabels)

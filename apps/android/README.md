@@ -67,8 +67,9 @@ errors. Startup and ongoing writes prune entries older than 24 hours. The files 
 and transcript text. **Show onboarding again** opens step 1 and leaves your account,
 paired devices and app settings in place.
 Use `:app:verifyDebugDiagnosticsPackaging` and `:app:verifyReleaseDiagnosticsPackaging` to check
-the APK for the diagnostics code, share provider and Relay JNI library. The JNI log
-sink ships when both Cloud integration and diagnostics are enabled.
+the APK for diagnostics code, its share provider and the Relay JNI library. The checks also
+verify that only Cloud-enabled APKs declare the bubble services and microphone permissions.
+The JNI log sink ships when both Cloud integration and diagnostics are enabled.
 
 **Sign in with Google** is the enabled debug **Account** tab’s only sign-in action.
 The first successful sign-in creates the account. Use `-PisolatedCloudApp=true` to install
