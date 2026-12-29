@@ -109,6 +109,8 @@ internal class OnboardingView(
         OnboardingStep.ACCESS -> ui.getString(R.string.floating_settings_access_title) to
             ui.getString(R.string.floating_access_onboarding_detail)
         OnboardingStep.TALK -> "Talk with the bubble" to "Use the bubble to dictate or translate in a text field."
+        OnboardingStep.HOLD -> ui.getString(R.string.hold_to_talk_title) to
+            ui.getString(R.string.hold_to_talk_guide_talk_detail)
         OnboardingStep.GESTURES -> "Swipe for more actions" to "Start with the bubble at the edge of the screen."
         OnboardingStep.MOVE -> "Move the bubble" to "Keep it where it’s easy to reach."
         OnboardingStep.TROUBLE -> "When something goes wrong" to "Keep your text or try again."
@@ -130,7 +132,7 @@ internal class OnboardingView(
         OnboardingStep.HOST -> "Continue"
         OnboardingStep.DIRECT -> if (state.directlyPaired) "Continue" else "Scan QR code"
         OnboardingStep.ACCESS -> ui.getString(R.string.floating_settings_open_accessibility)
-        OnboardingStep.TALK, OnboardingStep.GESTURES, OnboardingStep.MOVE, OnboardingStep.TROUBLE -> "Next"
+        in bubbleGuideSteps -> "Next"
         OnboardingStep.DONE -> "Try voice input"
         else -> "Continue"
     }
@@ -140,7 +142,7 @@ internal class OnboardingView(
         OnboardingStep.HOST -> "Pair directly instead"
         OnboardingStep.DIRECT -> if (state.directlyPaired) null else "Skip for now"
         OnboardingStep.ACCESS -> ui.getString(R.string.floating_access_not_now)
-        OnboardingStep.TALK, OnboardingStep.GESTURES, OnboardingStep.MOVE, OnboardingStep.TROUBLE -> "Skip guide"
+        in bubbleGuideSteps -> "Skip guide"
         else -> null
     }
 
@@ -214,7 +216,6 @@ internal class OnboardingView(
                 addView(link(ui.getString(R.string.floating_access_restricted), OnboardingAction.ACCESS_HELP).startAligned(),
                     LinearLayout.LayoutParams(-1, -2))
             })
-            OnboardingStep.TALK, OnboardingStep.GESTURES, OnboardingStep.MOVE, OnboardingStep.TROUBLE -> guide(this)
             OnboardingStep.BUBBLE_SETTINGS -> addView(ui.brandCard().apply { bubbleSettings(this) })
             OnboardingStep.DONE -> addView(ui.brandCard().apply {
                 summaryRow(this, "Microphone", state.microphoneGranted)
@@ -232,6 +233,7 @@ internal class OnboardingView(
                     summaryRow(this, "Floating bubble", state.bubbleGranted)
                 }
             })
+            else -> guide(this)
         }
     }
 
@@ -275,9 +277,12 @@ internal class OnboardingView(
     private fun guide(parent: LinearLayout) {
         val rows = when (step) {
             OnboardingStep.TALK -> listOf(
-                GuideRow("●", "Tap to dictate", "Start speaking when the bubble turns red."),
-                GuideRow("●", ui.getString(R.string.hold_to_talk_title), ui.getString(R.string.hold_to_talk_guide_talk_detail)),
+                GuideRow("●", "Tap to dictate", "Speak when the bubble turns red. Tap again to finish."),
                 GuideRow("●", "Set tap to Translate", "Choose what a tap does in Bubble settings."),
+            )
+            OnboardingStep.HOLD -> listOf(
+                GuideRow("●", ui.getString(R.string.hold_to_talk_guide_live), ui.getString(R.string.hold_to_talk_guide_live_detail)),
+                GuideRow("●", ui.getString(R.string.hold_to_talk_guide_finish), ui.getString(R.string.hold_to_talk_hint)),
             )
             OnboardingStep.GESTURES -> listOf(
                 GuideRow("↓", "Swipe down to dictate", "Start dictating from the idle bubble."),
@@ -314,9 +319,9 @@ internal class OnboardingView(
         parent.gap(16)
         parent.addView(ui.row().apply {
             gravity = Gravity.CENTER
-            val active = step.ordinal - OnboardingStep.TALK.ordinal
-            contentDescription = "Bubble guide, page ${active + 1} of 4"
-            repeat(4) { index ->
+            val active = bubbleGuideSteps.indexOf(step)
+            contentDescription = ui.getString(R.string.bubble_guide_page, active + 1, bubbleGuideSteps.size)
+            repeat(bubbleGuideSteps.size) { index ->
                 addView(View(ui).apply {
                     background = ui.rounded(if (index == active) colors.slate else colors.line, 4)
                     inaccessibleDecoration()

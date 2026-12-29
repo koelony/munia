@@ -22,12 +22,14 @@ internal class BubbleGuideArt(context: Context, private val step: OnboardingStep
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         textAlign = Paint.Align.CENTER
     }
-    private val cycle = when (step) {
+    internal val cycle = when (step) {
+        OnboardingStep.HOLD -> 11_000L
         OnboardingStep.TALK, OnboardingStep.MOVE -> 5000L
         else -> 6500L
     }
     private val staticFrame = when (step) {
         OnboardingStep.TALK -> .575f
+        OnboardingStep.HOLD -> .26f
         OnboardingStep.GESTURES -> .51f
         OnboardingStep.MOVE -> .65f
         OnboardingStep.TROUBLE -> .623f
@@ -51,6 +53,7 @@ internal class BubbleGuideArt(context: Context, private val step: OnboardingStep
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         contentDescription = when (step) {
             OnboardingStep.TALK -> "Tap the bubble to record. Tap again to insert the dictated text."
+            OnboardingStep.HOLD -> context.getString(R.string.hold_to_talk_guide_description)
             OnboardingStep.GESTURES -> "Swipe down for Dictate, up for Translate, or inward for Settings."
             OnboardingStep.MOVE -> "Pull the bubble up, then across to dock on the left edge."
             else -> "Swipe down to cancel. Dismiss the error card, then tap the bubble’s red dot to reopen it."
@@ -92,6 +95,7 @@ internal class BubbleGuideArt(context: Context, private val step: OnboardingStep
         val contactX: Float = DOCK_X, val contactY: Float = DOCK_Y,
         val x: Float = DOCK_X, val y: Float = DOCK_Y,
         val fingerX: Float = REST_X, val fingerY: Float = REST_Y,
+        val hold: HoldText? = null,
         val typed: Float = 0f, val sheet: Float = 0f, val card: Float = 0f,
     )
 
@@ -102,6 +106,7 @@ internal class BubbleGuideArt(context: Context, private val step: OnboardingStep
         if (scale <= 0f) return
         val scene = when (step) {
             OnboardingStep.TALK -> talk(t)
+            OnboardingStep.HOLD -> hold(t)
             OnboardingStep.GESTURES -> gestures(t)
             OnboardingStep.MOVE -> move(t)
             else -> trouble(t)
@@ -141,6 +146,60 @@ internal class BubbleGuideArt(context: Context, private val step: OnboardingStep
             press = if (t < .56f) press(t, .15f, .19f) else press(t, .56f, .59f),
             fingerX = mix(REST_X, DOCK_X, touch),
             fingerY = mix(REST_Y, DOCK_Y, touch), typed = ease(t, .75f, .91f))
+    }
+
+    private data class HoldText(
+        val firstLine: String,
+        val secondLine: String,
+        val draft: String,
+        val seconds: Int,
+        val cancelled: Boolean,
+    )
+
+    // The first hold settles during a two-second pause. Moving away late in a second
+    // hold removes only that draft, leaving the first sentence and the bubble in place.
+    private fun hold(t: Float): Scene {
+        val ms = t * cycle
+        val pause = 2900f
+        val settled = pause + 2000f
+        val done = 5700f
+        val nextTouch = 7250f
+        val second = ms >= done + BUBBLE_COMPLETION_MS
+        val down = if (second) nextTouch else 600f
+        val up = if (second) 10000f else 5450f
+        val start = down + BUBBLE_HOLD_MS
+        val reach = beat(ms, down - 450f, down, up, up + 450f)
+        val drag = 86f * ease(ms, nextTouch + BUBBLE_TALK_STAY_MS, 9800f)
+        val cancelled = drag > BUBBLE_TALK_CANCEL_DP
+        val pose = when {
+            ms < start || cancelled -> BubblePose.IDLE
+            ms < up -> BubblePose.RECORDING
+            ms < done -> BubblePose.WORKING
+            else -> BubblePose.DONE
+        }
+        val phase = if (pose == BubblePose.WORKING) (ms - up) / 71400f
+            else ((ms - done) / 620f).coerceIn(0f, 1f)
+        val level = if (ms in pause..nextTouch) 0f else pulse(t * 2f)
+        val lean = bubbleResistedOffset(0f, min(drag, BUBBLE_TALK_CANCEL_DP.toFloat()),
+            density = 1f, edge = BubbleEdge.RIGHT, idle = false)
+        val first = when {
+            ms < 1700f -> ""
+            ms < 2250f -> "See you"
+            ms < 2800f -> "See you at"
+            ms < settled -> "See you at six"
+            else -> "See you at six."
+        }
+        val extra = if (ms >= 8450f && !cancelled) "Maybe" else ""
+        val draft = if (ms < settled) first else extra
+        return Scene(
+            BubbleDrawingFrame(pose = pose, phase = phase, level = level,
+                scale = 1f - .07f * beat(ms, down, down + 80f, start, start + 120f),
+                offsetY = lean.y * (1f - ease(ms, 9550f, 9750f))),
+            press = press(t, down / cycle, up / cycle),
+            fingerX = mix(REST_X, DOCK_X, reach),
+            fingerY = mix(REST_Y, DOCK_Y + drag * BUBBLE_SCALE, reach),
+            hold = HoldText(first, extra, draft, ((ms - start) / 1000f).toInt(), cancelled),
+        )
     }
 
     private fun gestures(t: Float): Scene {
@@ -215,7 +274,9 @@ internal class BubbleGuideArt(context: Context, private val step: OnboardingStep
         box(42f, 25f, 83f, 30f, 3f, colors.line)
         box(42f, 39f, 158f, 77f, 7f, colors.cardEdge)
         box(43f, 40f, 157f, 76f, 6f, colors.surface)
-        if (scene.typed > 0f) {
+        if (scene.hold != null) {
+            drawHold(canvas, scene.hold, scene.bubble)
+        } else if (scene.typed > 0f) {
             box(51f, 49f, 51f + 88f * min(1f, scene.typed * 1.6f), 53f, 2f, colors.soft)
             val second = ((scene.typed - .625f) / .375f).coerceIn(0f, 1f)
             if (second > 0) box(51f, 60f, 51f + 52f * second, 64f, 2f, colors.soft)
@@ -237,6 +298,40 @@ internal class BubbleGuideArt(context: Context, private val step: OnboardingStep
             canvas.restore()
         }
         box(85f, 167f, 115f, 169f, 1f, colors.cardEdge)
+    }
+
+    private fun drawHold(canvas: Canvas, text: HoldText, bubble: BubbleDrawingFrame) {
+        // The field gets plain text. Only the card underlines words that can change.
+        label.textAlign = Paint.Align.LEFT
+        write(canvas, text.firstLine, 50f, 54f, 12f, colors.ink)
+        write(canvas, text.secondLine, 50f, 69f, 12f, colors.ink)
+        val second = text.secondLine.isNotEmpty()
+        val x = 51f + label.measureText(if (second) text.secondLine else text.firstLine)
+        val y = if (second) 59f else 44f
+        fill.color = colors.slate
+        canvas.drawRoundRect(x, y, x + 1.4f, y + 12f, 1f, 1f, fill)
+        label.textAlign = Paint.Align.CENTER
+        if (!text.cancelled && bubble.pose != BubblePose.RECORDING) return
+
+        val half = if (text.cancelled) 13f else 20f
+        fill.color = colors.cardEdge
+        canvas.drawRoundRect(39f, DOCK_Y - half, 129f, DOCK_Y + half + 1f, 7f, 7f, fill)
+        fill.color = colors.surface
+        canvas.drawRoundRect(40f, DOCK_Y - half + 1f, 128f, DOCK_Y + half - 1f, 6f, 6f, fill)
+        if (text.cancelled) {
+            write(canvas, context.getString(R.string.hold_to_talk_cancelled), 84f, 108f, 12f, colors.ink)
+            return
+        }
+        write(canvas, clock(text.seconds), 63f, 100f, 11f, colors.slate)
+        fill.color = colors.red
+        for (i in 0..6) {
+            val h = 1.5f + (6 - i * 2 % 5) * bubble.level
+            val left = 85f + i * 5f
+            canvas.drawRoundRect(left, 96f - h, left + 3f, 96f + h, 1.5f, 1.5f, fill)
+        }
+        label.isUnderlineText = true
+        write(canvas, text.draft, 84f, 116f, 11.5f, colors.ink)
+        label.isUnderlineText = false
     }
 
     private fun drawCard(canvas: Canvas, open: Float) {
