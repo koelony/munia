@@ -37,7 +37,7 @@ impl MvadGate {
     /// Session configuration follows spec §5.1:
     /// - `GraphOptimizationLevel::Level3` (`ORT_ENABLE_ALL`)
     /// - `intra_threads(1)`, `inter_threads(1)` (zero thread-pool contention with `llama-server`)
-    fn shared_env() -> Result<&'static Environment, String> {
+    pub(crate) fn shared_env() -> Result<&'static Environment, String> {
         static ENV: OnceLock<Result<Environment, String>> = OnceLock::new();
         match ENV.get_or_init(|| {
             ort::init()
