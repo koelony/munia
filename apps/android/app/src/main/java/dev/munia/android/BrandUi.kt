@@ -179,10 +179,10 @@ internal fun Context.deviceRow(
     onClick: (() -> Unit)? = null,
 ) = deviceRow(
     name,
-    label(if (connecting) "$detail · Connecting…" else detail, 13f, brand.soft).apply {
+    label(if (connecting) getString(R.string.connecting_detail, detail) else detail, 13f, brand.soft).apply {
         if (connectionFailed) {
             val prefix = "$detail · "
-            text = SpannableString(prefix + "Can't connect").apply {
+            text = SpannableString(prefix + getString(R.string.cannot_connect)).apply {
                 setSpan(ForegroundColorSpan(brand.redText), prefix.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
@@ -190,7 +190,7 @@ internal fun Context.deviceRow(
     },
     icon, inUse, action, onClick,
 ).apply {
-    if (connectionFailed) stateDescription = "Can't connect"
+    if (connectionFailed) stateDescription = getString(R.string.cannot_connect)
 }
 
 internal fun Context.deviceRow(
@@ -225,7 +225,7 @@ internal fun Context.deviceRow(
     })
     if (action == null) isScreenReaderFocusable = true
     if (inUse) {
-        stateDescription = "In use"
+        stateDescription = getString(R.string.in_use)
         addView(View(context).apply {
             background = rounded(brand.success, 4)
             inaccessibleDecoration()
@@ -311,7 +311,7 @@ internal fun Context.brandBack(parent: String, action: () -> Unit) = control(par
     compoundDrawablePadding = dp(6)
     setPaddingRelative(dp(6), 0, dp(14), 0)
     textSize = 15f
-    contentDescription = "Back to $parent"
+    contentDescription = getString(R.string.back_to, parent)
 }
 
 

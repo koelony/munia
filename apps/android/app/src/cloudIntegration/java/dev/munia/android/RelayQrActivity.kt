@@ -23,7 +23,7 @@ class RelayQrActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         if (!packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
-            fail("No camera available. Paste the pairing details instead.")
+            fail(getString(R.string.no_camera))
             return
         }
 
@@ -36,8 +36,8 @@ class RelayQrActivity : Activity() {
             }
         }
         root.addView(row().apply {
-            addView(label("Scan desktop QR", 23f, strong = true), LinearLayout.LayoutParams(0, -2, 1f))
-            addView(button("Cancel", Emphasis.SECONDARY) { finish() })
+            addView(label(getString(R.string.qr_title), 23f, strong = true), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(button(getString(R.string.floating_bubble_cancel), Emphasis.SECONDARY) { finish() })
         })
         root.gap(14)
         root.addView(label(getString(R.string.manual_pair_scan), 15f, brand.soft))
@@ -52,7 +52,7 @@ class RelayQrActivity : Activity() {
                 override fun previewStopped() = Unit
                 override fun cameraClosed() = Unit
                 override fun cameraError(error: Exception) {
-                    if (previewActive && !isFinishing) fail("Could not open the camera. Try again or paste the pairing details.")
+                    if (previewActive && !isFinishing) fail(getString(R.string.camera_failed))
                 }
             })
             decodeSingle { result ->
@@ -87,7 +87,7 @@ class RelayQrActivity : Activity() {
         super.onRequestPermissionsResult(code, permissions, grants)
         if (code != CAMERA_PERMISSION) return
         if (cameraGranted()) resumePreview()
-        else fail("Camera permission was denied. Paste the pairing details instead.")
+        else fail(getString(R.string.camera_denied))
     }
 
     private fun resumePreview() {
