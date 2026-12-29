@@ -6,14 +6,12 @@ import android.os.Looper
 import android.os.storage.StorageManager
 import android.text.InputType
 import android.view.View
-import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.TextAttribute
-import android.widget.TextView
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -48,7 +46,6 @@ private const val CHAT = "com.example.chat"
 @Config(sdk = [35], shadows = [FakePairedComputer::class, FakeStorage::class, FakeAccessibility::class, FakeBubbleConnection::class])
 class DictationCountTest {
     private val context = RuntimeEnvironment.getApplication()
-    private val keyboard = Robolectric.buildService(MuniaKeyboard::class.java)
     private val bubble = Robolectric.buildService(MuniaFloatingService::class.java)
     private val microphone = FakeMicrophone()
     private val takeEnded = CountDownLatch(1)
@@ -64,61 +61,31 @@ class DictationCountTest {
         VoicePreferences(context).floatingBubbleEnabled = true
         FakePairedComputer.transcribe = { "um hello there world" }
         FakePairedComputer.polish = { "Hello there, world." }
-        keyboard.create()
         bubble.create()
     }
 
     @After fun tearDown() {
         takeEnded.countDown()
         bubble.destroy()
-        keyboard.destroy()
     }
 
     @Test fun countsTheTextThatWentInAndTheLengthOfTheTake() {
-        val field = Field()
-        val view = keyboardTake(field, seconds = 12)
-        waitUntil("the end of the take") { view.shows("Inserted · 0:12") }
-        assertEquals("Hello there, world.", field.text)
-        assertEquals(SpeedTotals(words = 3, speakingMs = 12_000), totals)
-    }
-
-    @Test fun textThatDidNotReachTheFieldIsNotCounted() {
-        val view = keyboardTake(Field(keepsText = false), seconds = 12)
-        waitUntil("the end of the take") { view.shows("Text wasn’t inserted · 0:12") }
-        assertEquals(SpeedTotals(), totals)
-    }
-
-    @Test fun practiceInMuniasOwnFieldIsNotCounted() {
-        val view = keyboardTake(Field(), seconds = 12, app = context.packageName)
-        waitUntil("the end of the take") { view.shows("Inserted · 0:12") }
-        assertEquals(SpeedTotals(), totals)
-    }
-
-    @Test fun aPartThatFailedAddsNoWordsAndNoTime() {
-        failFirstPart()
-        val view = keyboardTake(Field(), seconds = 30)
-        waitUntil("the end of the take") { view.shows("Inserted with a gap · 0:30") }
-        assertEquals(SpeedTotals(words = 3, speakingMs = 10_000), totals)
-    }
-
-    @Test fun theBubbleAddsToTheSameTotals() {
-        val view = keyboardTake(Field(), seconds = 12)
-        waitUntil("the end of the take") { view.shows("Inserted · 0:12") }
+        SpeedStats(context).addDictation("Hello there, world.", 12_000, CHAT)
         val field = Field()
         FakePairedComputer.polish = { "你好，world" }
         bubbleTake(field, seconds = 8)
-        waitUntil("the second take") { totals.words > 3 }
+        waitUntil("the end of the take") { totals.words > 3 }
         assertEquals("你好，world", field.text)
         assertEquals(SpeedTotals(words = 6, cjkWords = 2, speakingMs = 20_000), totals)
     }
 
-    @Test fun theBubbleDoesNotCountTextThatDidNotReachTheField() {
+    @Test fun textThatDidNotReachTheFieldIsNotCounted() {
         bubbleTake(Field(keepsText = false), seconds = 8)
         waitUntil("the end of the take") { bubbleIsDone }
         assertEquals(SpeedTotals(), totals)
     }
 
-    @Test fun theBubbleDoesNotCountPracticeInMunia() {
+    @Test fun practiceInMuniaIsNotCounted() {
         val field = Field()
         bubbleTake(field, seconds = 8, app = context.packageName)
         waitUntil("the end of the take") { bubbleIsDone }
@@ -126,7 +93,7 @@ class DictationCountTest {
         assertEquals(SpeedTotals(), totals)
     }
 
-    @Test fun aPartThatFailedInTheBubbleAddsNoTime() {
+    @Test fun aPartThatFailedAddsNoWordsAndNoTime() {
         failFirstPart()
         bubbleTake(Field(), seconds = 30)
         waitUntil("the end of the take") { bubbleIsDone }
@@ -134,16 +101,6 @@ class DictationCountTest {
     }
 
     @Test fun aCancelledTakeIsNotCounted() {
-        answerTooLate()
-        val field = Field()
-        val view = keyboardTake(field, seconds = 30, end = "Cancel")
-        waitUntil("the end of the take") { view.shows("Recording cancelled") }
-        waitForLateResult()
-        assertEquals("", field.text)
-        assertEquals(SpeedTotals(), totals)
-    }
-
-    @Test fun aTakeCancelledInTheBubbleIsNotCounted() {
         answerTooLate()
         val field = Field()
         bubbleTake(field, seconds = 30, end = BubbleAction.CANCEL)
@@ -156,8 +113,8 @@ class DictationCountTest {
     @Test fun aTranslationCountsOnceInTheLanguageThatWentIn() {
         FakePairedComputer.translate = { "你好，世界。" }
         val field = Field()
-        val view = keyboardTake(field, seconds = 12, action = "Translate")
-        waitUntil("the end of the take") { view.shows("Inserted") }
+        bubbleTake(field, seconds = 12, action = BubbleAction.TRANSLATE)
+        waitUntil("the end of the take") { totals.words > 0 }
         assertEquals("你好，世界。", field.text)
         assertEquals(SpeedTotals(words = 4, cjkWords = 4, speakingMs = 12_000), totals)
     }
@@ -180,26 +137,11 @@ class DictationCountTest {
         }
     }
 
-    private fun keyboardTake(
-        field: Field, seconds: Int, app: String = CHAT, action: String = "Dictate", end: String = "Stop",
-    ): View {
-        val service = keyboard.get()
-        val info = editor(app)
-        val view = service.onCreateInputView()
-        @Suppress("DEPRECATION")
-        service.onCreateInputMethodInterface().startInput(field, info)
-        service.onStartInputView(info, false)
-        settle()
-        microphone.speak(seconds)
-        view.click(action)
-        waitUntil("the end of the speech") { microphone.finished && firstPartArrived }
-        view.click(end)
-        takeEnded.countDown()
-        return view
-    }
-
     /** The other app has an open keyboard, and the bubble has Android's connection to the field. */
-    private fun bubbleTake(field: Field, seconds: Int, app: String = CHAT, end: BubbleAction = BubbleAction.FINISH) {
+    private fun bubbleTake(
+        field: Field, seconds: Int, app: String = CHAT, action: BubbleAction = BubbleAction.DICTATE,
+        end: BubbleAction = BubbleAction.FINISH,
+    ) {
         val service = bubble.get()
         val chat = window(1, AccessibilityWindowInfo.TYPE_APPLICATION)
         shadowOf(service).setWindows(listOf(chat, window(2, AccessibilityWindowInfo.TYPE_INPUT_METHOD)))
@@ -214,7 +156,7 @@ class DictationCountTest {
         shadowOf(service).startInput(editor(app))
         settle()
         microphone.speak(seconds)
-        service.act(BubbleAction.DICTATE)
+        service.act(action)
         waitUntil("the microphone service") { shadowOf(context).peekNextStartedService() != null }
         val foreground = Robolectric.buildService(FloatingMicForegroundService::class.java, shadowOf(context).nextStartedService)
         foreground.create().startCommand(0, 1)
@@ -239,17 +181,6 @@ class DictationCountTest {
     private fun editor(app: String) = EditorInfo().apply {
         packageName = app
         inputType = InputType.TYPE_CLASS_TEXT
-    }
-
-    private fun View.click(text: String) = assertTrue(find(text)!!.performClick())
-
-    private fun View.shows(text: String) = find(text) != null
-
-    private fun View.find(text: String): View? = when {
-        visibility != View.VISIBLE -> null
-        this is TextView && this.text.toString() == text -> this
-        this is ViewGroup -> (0 until childCount).firstNotNullOfOrNull { getChildAt(it).find(text) }
-        else -> null
     }
 
     /** Runs Android's clock at a fifth of the real speed, so a busy machine does not hit the app's timeouts. */

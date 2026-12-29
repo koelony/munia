@@ -78,7 +78,7 @@ internal class HostedBackoff(private val now: () -> Long) {
     }
 }
 
-// One session shares backoff and capability negotiation across the keyboard and bubble.
+// One session shares backoff and capability negotiation across the app and the bubble.
 // Closing it also rejects work queued just before sign-out.
 internal class HostedSession(private val now: () -> Long = SystemClock::elapsedRealtime) {
     val backoff = HostedBackoff(now)

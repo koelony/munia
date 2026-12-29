@@ -24,7 +24,7 @@ class EditorDeliveryReadbackTest {
 
     private fun verify(vararg replies: Boolean?) {
         val reads = replies.iterator()
-        verifyEditorDelivery(main, worker, "bubble", active = { true }, sameEditor = { sameEditor },
+        verifyEditorDelivery(main, worker, active = { true }, sameEditor = { sameEditor },
             read = { reads.next() }, done = { outcome = it })
     }
 

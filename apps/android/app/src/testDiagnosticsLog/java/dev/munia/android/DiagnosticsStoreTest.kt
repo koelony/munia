@@ -34,15 +34,14 @@ class DiagnosticsStoreTest {
             "Koel Cloud account transition=session-expired",
             "Koel Cloud account transition=polling-stopped",
             "Koel Cloud account transition=polling-resumed",
-            "IME input view started restarting=false voice_allowed=true elapsed_ms=38",
-            "Bubble window event changes=3 own_keyboard=false overlay=true editor_eligible=true",
+            "Bubble window event changes=3 overlay=true editor_eligible=true",
             "Bubble window flags changed role=card touchable=true focusable=false",
             "Bubble window added role=artwork reason=editor_focused touchable=false focusable=false",
             "Bubble window remove requested role=control reason=non_editor_window touchable=true",
             "Bubble position animation axis=x cause=idle_tuck from_px=960 to_px=980",
             "Bubble position animation axis=y cause=gesture_release from_px=-3 to_px=0",
             "Editor readback surface=bubble attempt=2 outcome=mismatch elapsed_ms=217",
-            "IME delivery: committed_unverified",
+            "Bubble IME selection changed overlay=true",
             "Relay voice check: duration_ms=350 peak_dbfs=-27 loud_dbfs=-30 noise_dbfs=-56 voiced_ms=290 speech_run_ms=260 checked_ms=350 check_ms=41 by=detector decision=speech",
             "Voice transport: hosted HTTPS",
             "Hosted voice check: duration_ms=350 peak_dbfs=-27 loud_dbfs=-30 noise_dbfs=-56 voiced_ms=290 speech_run_ms=-1 checked_ms=-1 check_ms=3 by=loudness decision=speech",
@@ -105,7 +104,7 @@ class DiagnosticsStoreTest {
             "Pairing request start: host=abcdef01 at 198.51.100.6:443",
             "Cloud path changed from=relay to=[2001:db8::1] elapsed_ms=1",
             "Cloud session path=https://fixture.example.test elapsed_ms=2",
-            "IME window hidden\nprivate transcript",
+            "MuniaFloatingService interrupted\nprivate transcript",
             "Floating bubble delivery: copy casey@example.test",
             "Relay error: RelayException kind=bearer-token-A9_k",
         )
@@ -142,46 +141,46 @@ class DiagnosticsStoreTest {
 
     @Test fun aNewExportDoesNotReuseThePreviousSharePath() {
         val store = DiagnosticsStore(folder.root, "0.1.0 (1)", { time })
-        store.append(time, "IME window hidden")
+        store.append(time, "MuniaFloatingService interrupted")
         val first = checkNotNull(store.snapshot())
-        store.append(time, "IME window shown content_ready=true")
+        store.append(time, "Munia activity IME visibility changed shown=true")
         val second = checkNotNull(store.snapshot())
         assertNotEquals(first, second)
         assertFalse(first.exists())
-        assertTrue(second.readText().contains("IME window shown"))
+        assertTrue(second.readText().contains("Munia activity IME visibility"))
     }
 
     @Test fun startupPrunesIndividualEntriesInsideTheCutoffHour() {
         val store = DiagnosticsStore(folder.root, "0.1.0 (1)", { time })
-        store.append(time, "IME window hidden")
+        store.append(time, "MuniaFloatingService interrupted")
         time += 20 * MINUTE
-        store.append(time, "IME window shown content_ready=true")
+        store.append(time, "Munia activity IME visibility changed shown=true")
         val segment = folder.root.listFiles().orEmpty().single()
         assertEquals(2, segment.readLines().size)
 
         time += DAY - 10 * MINUTE
         DiagnosticsStore(folder.root, "0.1.0 (1)", { time }).pruneExpired()
-        assertTrue(segment.readLines().single().endsWith("IME window shown content_ready=true"))
+        assertTrue(segment.readLines().single().endsWith("Munia activity IME visibility changed shown=true"))
     }
 
     @Test fun aWriteRemovesAnExpiredEntryAndTheSnapshotThatContainsIt() {
         val store = DiagnosticsStore(folder.root, "0.1.0 (1)", { time })
-        store.append(time, "IME window hidden")
+        store.append(time, "MuniaFloatingService interrupted")
         time += DAY - MINUTE
         val export = checkNotNull(store.snapshot())
         assertTrue(export.setLastModified(time))
         time += 2 * MINUTE
-        store.append(time, "IME window shown content_ready=true")
+        store.append(time, "Munia activity IME visibility changed shown=true")
         assertFalse(export.exists())
         val files = folder.root.walk().filter { it.isFile }.toList()
         assertEquals(1, files.size)
-        assertTrue(files.single().readLines().single().endsWith("IME window shown content_ready=true"))
+        assertTrue(files.single().readLines().single().endsWith("Munia activity IME visibility changed shown=true"))
     }
 
     @Test fun startupAndContinuedWritesKeepAllFilesWithinTheBudget() {
         val limit = 440L
         val store = DiagnosticsStore(folder.root, "0.1.0 (1)", { time }, logLimit = limit, segmentLimit = 130)
-        repeat(30) { store.append(time, "IME window hidden") }
+        repeat(30) { store.append(time, "MuniaFloatingService interrupted") }
         val first = checkNotNull(store.snapshot())
         val interruptedShare = java.io.File(folder.root, "snapshot.tmp").apply { writeBytes(ByteArray(440)) }
         val hour = time / (60 * MINUTE)
@@ -191,21 +190,21 @@ class DiagnosticsStoreTest {
         assertFalse(interruptedShare.exists())
         assertTrue(folder.root.listFiles().orEmpty().filter { it.isFile }.sumOf { it.length() } <= limit)
         repeat(30) {
-            restarted.append(time, "IME window shown content_ready=true")
+            restarted.append(time, "Munia activity IME visibility changed shown=true")
             assertTrue(folder.root.walk().filter { it.isFile }.sumOf { it.length() } <= 3 * limit)
         }
         val second = checkNotNull(restarted.snapshot())
         assertFalse(first.exists())
-        assertTrue(second.readLines().all { it.endsWith("IME window shown content_ready=true") })
+        assertTrue(second.readLines().all { it.endsWith("Munia activity IME visibility changed shown=true") })
     }
 
     @Test fun rotatesByAgeAndSizeAndClearsTheShareFile() {
         val store = DiagnosticsStore(folder.root, "0.1.0 (1)", { time }, logLimit = 440, segmentLimit = 130)
-        store.append(time, "IME window hidden")
+        store.append(time, "MuniaFloatingService interrupted")
         time += 24 * 3_600_000L + 1
-        store.append(time, "IME window shown content_ready=true")
+        store.append(time, "Munia activity IME visibility changed shown=true")
         assertEquals(1, store.snapshot()?.readLines()?.size)
-        repeat(30) { store.append(time, "IME input started restarting=false has_editor=true") }
+        repeat(30) { store.append(time, "Bubble input session started restarting=false active=true") }
         val export = checkNotNull(store.snapshot())
         assertTrue(export.length() in 1..440)
         assertTrue(folder.root.listFiles().orEmpty().filter { it.isFile }.sumOf { it.length() } <= 440)

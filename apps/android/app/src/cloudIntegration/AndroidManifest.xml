@@ -20,12 +20,5 @@
         <activity android:name=".RelayQrActivity" android:exported="false" />
         <activity android:name=".MicrophonePermissionActivity" android:exported="false"
             android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar" />
-        <service android:name=".MuniaKeyboard" android:label="@string/keyboard_name"
-            android:exported="true" android:permission="android.permission.BIND_INPUT_METHOD">
-            <intent-filter>
-                <action android:name="android.view.InputMethod" />
-            </intent-filter>
-            <meta-data android:name="android.view.im" android:resource="@xml/input_method" />
-        </service>
     </application>
 </manifest>

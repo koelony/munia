@@ -79,7 +79,7 @@ class SpeedCardTest {
     @Test fun addsUpInsertedResultsAndKeepsOnlyNumbers() {
         stats.addDictation("Hello there, 你好。", 4_000, notes)
         stats.addDictation("See you", 2_500, null)
-        // A new instance reads what the keyboard or the bubble stored, as after a restart.
+        // A new instance reads what the bubble stored, as after a restart.
         assertEquals(SpeedTotals(words = 6, cjkWords = 2, speakingMs = 6_500), SpeedStats(app).totals)
         val stored = app.getSharedPreferences("speed_stats", Context.MODE_PRIVATE).all
         assertEquals(setOf("words", "cjk-words", "speaking-ms"), stored.keys)
@@ -195,7 +195,7 @@ class SpeedCardTest {
         }
     }
 
-    @Test fun homeFollowsTheKeyboardAndTheBubble() {
+    @Test fun homeFollowsTheBubble() {
         assumeTrue(BuildConfig.CLOUD_INTEGRATION)
         home().use { controller ->
             val decor = controller.get().window.decorView

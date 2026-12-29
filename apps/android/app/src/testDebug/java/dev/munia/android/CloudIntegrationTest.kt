@@ -32,7 +32,7 @@ class CloudIntegrationTest {
             PackageManager.GET_ACTIVITIES or PackageManager.GET_SERVICES or PackageManager.GET_PERMISSIONS)
         assertEquals(enabled, Manifest.permission.INTERNET in info.requestedPermissions.orEmpty())
         assertEquals(enabled, Manifest.permission.CAMERA in info.requestedPermissions.orEmpty())
-        assertEquals(enabled, info.services.orEmpty().any { it.name.endsWith(".MuniaKeyboard") })
+        assertFalse(info.services.orEmpty().any { it.permission == Manifest.permission.BIND_INPUT_METHOD })
         assertEquals(enabled, info.services.orEmpty().any { it.name.endsWith(".CloudStayConnectedService") })
         assertEquals(BuildConfig.FLOATING_BUBBLE, info.services.orEmpty().any { it.name.endsWith(".MuniaFloatingService") })
         assertEquals(enabled, info.activities.orEmpty().any { it.name.endsWith(".RelayQrActivity") })

@@ -12,7 +12,5 @@
                 <data android:scheme="munia-preview" android:host="settings" />
             </intent-filter>
         </activity>
-        <activity android:name=".ImeTestActivity" android:exported="false"
-            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
     </application>
 </manifest>

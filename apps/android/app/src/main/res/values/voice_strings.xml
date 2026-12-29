@@ -2,8 +2,6 @@
     <string name="home_setup_allow">Allow</string>
     <string name="home_setup_connect">Connect</string>
     <string name="voice_open_setup">Open device settings</string>
-    <string name="cursor_pad">◀   Drag to move cursor   ▶</string>
-    <string name="cursor_pad_description">Cursor trackpad. Drag left or right to move the cursor.</string>
     <string name="voice_hint">Tap Dictate or Translate, then speak.</string>
     <string name="voice_opening">Opening microphone…</string>
     <string name="pairing_connecting">Connecting to %1$s…</string>
@@ -106,6 +104,4 @@
     <string name="floating_access_restricted">If Android says the setting is restricted</string>
     <string name="floating_access_restricted_help">In App info, open the menu and choose Allow restricted settings.</string>
     <string name="floating_settings_allow_mic">Allow microphone</string>
-    <string name="keyboard_settings_link">Settings</string>
-    <string name="keyboard_settings_link_description">Open Munia settings</string>
 </resources>

@@ -190,12 +190,11 @@ class MuniaFloatingService : AccessibilityService() {
     private var settingsButton: TextView? = null
     private var dismissButton: TextView? = null
     private var systemObserversRegistered = false
-    private var ownKeyboard = false
     private val keyboardObserver = object : ContentObserver(main) {
         override fun onChange(selfChange: Boolean) {
             updateKeyboard()
-            MuniaLog.i("Bubble IME selection changed own_keyboard=$ownKeyboard overlay=$overlayAttached")
-            if (overlayAttached && !ownKeyboard) updateDockBounds()
+            MuniaLog.i("Bubble IME selection changed overlay=$overlayAttached")
+            if (overlayAttached) updateDockBounds()
             refreshFocusAndVisibility()
         }
     }
@@ -231,7 +230,7 @@ class MuniaFloatingService : AccessibilityService() {
     }
     private val completionRunnable = Runnable {
         completion = false
-        if (stateMachine.isVisible && !ownKeyboard) renderOverlay()
+        if (stateMachine.isVisible) renderOverlay()
     }
 
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -370,8 +369,8 @@ class MuniaFloatingService : AccessibilityService() {
             val focusChanges = AccessibilityEvent.WINDOWS_CHANGE_ACTIVE or AccessibilityEvent.WINDOWS_CHANGE_FOCUSED
             val trackedChanges = focusChanges or AccessibilityEvent.WINDOWS_CHANGE_ADDED or
                 AccessibilityEvent.WINDOWS_CHANGE_REMOVED or AccessibilityEvent.WINDOWS_CHANGE_LAYER
-            if (event.windowChanges and trackedChanges != 0 && (overlayAttached || editableFocused || ownKeyboard)) {
-                MuniaLog.i("Bubble window event changes=${event.windowChanges} own_keyboard=$ownKeyboard " +
+            if (event.windowChanges and trackedChanges != 0 && (overlayAttached || editableFocused)) {
+                MuniaLog.i("Bubble window event changes=${event.windowChanges} " +
                     "overlay=$overlayAttached editor_eligible=$editableFocused")
             }
             if (event.windowChanges and trackedChanges != 0) scheduleFocusRefresh()
@@ -494,14 +493,6 @@ class MuniaFloatingService : AccessibilityService() {
         val selected = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
         val component = ComponentName.unflattenFromString(selected)
         inputMethodPackage = component?.packageName
-        ownKeyboard = component == ComponentName(this, MuniaKeyboard::class.java)
-        if (!ownKeyboard) return
-        eventFocusedInput = null
-        cancelPendingTap()
-        destination = null
-        editorAnchor = null
-        if (startingFgs) cancelActiveSession(resetToIdle = true)
-        else if (stateMachine.state == FloatingBubbleState.RECORDING) stopRecording()
     }
 
     private fun refreshFocusAndVisibility(
@@ -510,7 +501,6 @@ class MuniaFloatingService : AccessibilityService() {
     ) {
         val blocked = when {
             screenOff -> "screen_off"
-            ownKeyboard -> "munia_ime"
             !isBubbleEnabled() -> "disabled"
             else -> null
         }
@@ -709,7 +699,7 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun dispatchAction(action: BubbleAction): Boolean {
-        if (ownKeyboard || action !in stateMachine.availableActions(sections?.polishing == true)) return false
+        if (action !in stateMachine.availableActions(sections?.polishing == true)) return false
         when (action) {
             BubbleAction.DICTATE -> startVoice(VoiceMode.DICTATE)
             BubbleAction.TRANSLATE -> startVoice(VoiceMode.TRANSLATE)
@@ -737,7 +727,7 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun startVoice(mode: VoiceMode, held: Boolean = false) {
-        if (ownKeyboard || screenOff || focusedIsPassword || pendingTap != null || stateMachine.isBusy) return
+        if (screenOff || focusedIsPassword || pendingTap != null || stateMachine.isBusy) return
         holdRequested = held
         main.removeCallbacks(noticeDismissRunnable)
         val field = pinInputDestination()
@@ -754,7 +744,7 @@ class MuniaFloatingService : AccessibilityService() {
         RelayHealth.withSelection(this) { origin ->
             if (pendingTap !== tap) return@withSelection
             pendingTap = null
-            if (ownKeyboard || screenOff || !editableFocused || !isBubbleEnabled() || !canStartInRecordedEditor()) {
+            if (screenOff || !editableFocused || !isBubbleEnabled() || !canStartInRecordedEditor()) {
                 recordedInput = null
                 destination = null
                 editorAnchor = null
@@ -1358,7 +1348,6 @@ class MuniaFloatingService : AccessibilityService() {
 
     /** Why text must not go into the focused editor now, or null when it is still the one in [take]. */
     private fun editorRejection(take: BubbleInputDestination<AccessibilityNodeInfo>?, beforeQuery: Long?): String? {
-        if (ownKeyboard) return "own_keyboard"
         if (focusedIsPassword || inputSessions.password) return "password"
         val original = take ?: return "input_session_unavailable"
         val root = getRootInActiveWindow(0)
@@ -1417,7 +1406,7 @@ class MuniaFloatingService : AccessibilityService() {
                 }
                 val editor = inputSessions.target
                 val tail = spaced.takeLast(64)
-                verifyEditorDelivery(main, worker, "bubble",
+                verifyEditorDelivery(main, worker,
                     active = { token == job && preparingInputDelivery },
                     sameEditor = { inputSessions.target == editor },
                     read = { current.getSurroundingText(tail.length, 0)?.confirms(tail) },
@@ -1443,7 +1432,6 @@ class MuniaFloatingService : AccessibilityService() {
         // Recheck after the asynchronous spacing query as well as before it.
         val delivery = deliveries.firstOrNull()
         if (delivery?.device?.isHosted == true && !RelayHealth.isSelected(delivery.origin)) return "route_changed"
-        if (ownKeyboard) return "own_keyboard"
         if (focusedIsPassword) return "password"
         // The active window can be the keyboard or the bubble itself while the take's editor keeps focus.
         val focused = findFocusedInputNode()
@@ -1618,7 +1606,7 @@ class MuniaFloatingService : AccessibilityService() {
             private set
 
         private fun sameField(node: AccessibilityNodeInfo?): Boolean =
-            !ownKeyboard && !focusedIsPassword && node?.fieldIdentity() == field && destination?.accepts(field) == true
+            !focusedIsPassword && node?.fieldIdentity() == field && destination?.accepts(field) == true
 
         fun matches(node: AccessibilityNodeInfo?): Boolean =
             sameField(node) && node?.text?.toString() == edit.fullText
@@ -1955,7 +1943,7 @@ class MuniaFloatingService : AccessibilityService() {
     private fun renderOverlay(reason: String) {
         // The focus check owns detachment. A paint requested by the mic or card during
         // the focus debounce should leave the existing windows in place.
-        if (ownKeyboard || screenOff || !editableFocused || !stateMachine.isVisible) return
+        if (screenOff || !editableFocused || !stateMachine.isVisible) return
         ensureOverlayViews()
         val bubble = checkNotNull(compactBubble)
         val scene = checkNotNull(artwork)
@@ -2293,7 +2281,7 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun updateDockBounds(recheck: Boolean = true) {
-        if (!overlayAttached || ownKeyboard) return
+        if (!overlayAttached) return
         if (dockFrozen) {
             deferDock()
             return
