@@ -179,6 +179,19 @@ internal class Settling(
     val pauseWindows = pauseMs / RelayVoice.WINDOW_MS
 }
 
+/**
+ * Chunks for a hold (plan `hold-to-talk`). A chunk stays open, so its live text can improve, until a longer pause
+ * settles it or, on a paired device, until recognising it again costs too much. Koelony Cloud gets the audio once and
+ * paces its own drafts, so there a long chunk is no reason to cut a sentence. While it has no live text, its chunks
+ * end only where those of any other recording do.
+ */
+internal fun holdChunker(device: RelayDevice, session: RelayDictation, quick: QuickText, live: LiveHold? = null): Chunker {
+    val ready = { session.idle && (!device.isHosted || live?.streaming == true) }
+    return Chunker(live = LivePhrase(joinsEndings = !device.isHosted, Settling(ready = ready)) {
+        !device.isHosted && ready() && quick.prefersPhrases
+    })
+}
+
 /** The most recent [capacity] samples of a recording. */
 internal class RecentSamples(val capacity: Int) {
     private val ring = ShortArray(capacity)
