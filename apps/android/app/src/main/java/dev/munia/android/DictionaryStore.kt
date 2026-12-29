@@ -200,7 +200,7 @@ internal class DictionaryStore(private val app: Context) {
         owner: String? = null,
         done: (String?) -> Unit,
     ) {
-        if (owner != null && owner != activeOwner()) return done("Reopen the cloud dictionary to edit it.")
+        if (owner != null && owner != activeOwner()) return done(app.getString(R.string.dictionary_reopen))
         io.execute {
             val error = try {
                 val old = checkNotNull(state)
@@ -210,10 +210,12 @@ internal class DictionaryStore(private val app: Context) {
                 file.write(next)
                 publish(next)
                 null
+            } catch (e: InputProblem) {
+                app.getString(e.text)
             } catch (e: IllegalArgumentException) {
-                e.message ?: "Check the entry and try again."
+                app.getString(R.string.dictionary_invalid)
             } catch (_: Exception) {
-                "Couldn’t save the dictionary. Check your storage and try again."
+                app.getString(R.string.dictionary_storage)
             }
             main.post {
                 if (error == null && owner != null) onCloudEdit?.invoke(owner)

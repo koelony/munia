@@ -1,0 +1,24 @@
+<resources>
+    <string name="cloud_dictionary_delete_title">Delete cloud dictionary?</string>
+    <string name="cloud_dictionary_delete_help">This deletes all cloud entries and pending cloud changes for this account. Your local dictionary stays on this device.</string>
+    <string name="cloud_dictionary_login">Sign in to use a cloud dictionary alongside your local one.</string>
+    <string name="cloud_dictionary_use">Use cloud dictionary</string>
+    <string name="cloud_dictionary_priority">Both lists are in use. Local entries take priority.</string>
+    <string name="cloud_dictionary_sync_help">Only the cloud dictionary syncs across devices. Local entries aren’t copied automatically.</string>
+    <string name="cloud_dictionary_deleting">Deleting…</string>
+    <string name="cloud_dictionary_syncing">Syncing…</string>
+    <string name="cloud_dictionary_waiting">Waiting for a connection</string>
+    <string name="cloud_dictionary_error">Couldn’t reach your account.</string>
+    <string name="cloud_dictionary_invalid">Some changes couldn’t sync. Check your entries.</string>
+    <string name="cloud_dictionary_full">The cloud dictionary is full. Remove some entries.</string>
+    <string name="cloud_dictionary_reset">The cloud dictionary was deleted. Cloud is off.</string>
+    <string name="cloud_dictionary_deleted">Deleted from your account. Your local dictionary is unchanged.</string>
+    <string name="cloud_dictionary_off">Cloud is off</string>
+    <string name="cloud_dictionary_pending">Waiting to sync</string>
+    <string name="cloud_dictionary_now">Synced just now</string>
+    <string name="cloud_dictionary_refresh">Refresh</string>
+    <string name="cloud_dictionary_pending_help">This device had unsynced edits when the cloud dictionary was deleted.</string>
+    <string name="cloud_dictionary_restore">Restore pending cloud edits</string>
+    <string name="cloud_dictionary_remove">Delete from account</string>
+    <string name="cloud_dictionary_synced">Synced %1$s</string>
+</resources>

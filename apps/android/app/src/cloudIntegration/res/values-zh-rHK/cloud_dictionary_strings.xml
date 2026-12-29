@@ -1,0 +1,24 @@
+<resources>
+    <string name="cloud_dictionary_delete_title">刪除雲端詞典？</string>
+    <string name="cloud_dictionary_delete_help">呢個帳戶所有雲端項目同未同步嘅改動都會刪除。本機詞典會留喺呢部裝置。</string>
+    <string name="cloud_dictionary_login">登入就可以同時用雲端同本機詞典。</string>
+    <string name="cloud_dictionary_use">用雲端詞典</string>
+    <string name="cloud_dictionary_priority">兩個詞典都用緊，本機詞典優先。</string>
+    <string name="cloud_dictionary_sync_help">只有雲端詞典會喺裝置之間同步。本機項目唔會自動複製過去。</string>
+    <string name="cloud_dictionary_deleting">刪除緊…</string>
+    <string name="cloud_dictionary_syncing">同步緊…</string>
+    <string name="cloud_dictionary_waiting">等緊連線</string>
+    <string name="cloud_dictionary_error">連唔到你嘅帳戶。</string>
+    <string name="cloud_dictionary_invalid">部分改動同步唔到。請檢查內容。</string>
+    <string name="cloud_dictionary_full">雲端詞典滿咗。請刪除部分項目。</string>
+    <string name="cloud_dictionary_reset">雲端詞典已刪除，亦已關閉。</string>
+    <string name="cloud_dictionary_deleted">已經喺你嘅帳戶刪除。本機詞典冇改動。</string>
+    <string name="cloud_dictionary_off">雲端詞典已關閉</string>
+    <string name="cloud_dictionary_pending">等緊同步</string>
+    <string name="cloud_dictionary_now">啱啱同步咗</string>
+    <string name="cloud_dictionary_refresh">重新整理</string>
+    <string name="cloud_dictionary_pending_help">刪除雲端詞典嗰陣，呢部裝置仲有改動未同步。</string>
+    <string name="cloud_dictionary_restore">還原未同步嘅雲端改動</string>
+    <string name="cloud_dictionary_remove">從帳戶刪除</string>
+    <string name="cloud_dictionary_synced">%1$s同步咗</string>
+</resources>
