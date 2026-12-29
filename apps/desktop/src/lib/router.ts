@@ -2,11 +2,11 @@ import { cloudIntegrationEnabled } from './cloudIntegration'
 import { useState, useEffect, useCallback } from 'react'
 
 /** Main-window pages: the sidebar tabs plus About, pinned at the bottom of the sidebar. */
-export type Route = 'home' | 'settings' | 'dictionary' | 'relay' | 'account' | 'about'
+export type Route = 'home' | 'settings' | 'dictionary' | 'meeting' | 'relay' | 'account' | 'about'
 
 export function parseHash(): Route {
   const hash = window.location.hash.replace('#/', '')
-  if (hash === 'dictionary' || hash === 'about') return hash
+  if (hash === 'dictionary' || hash === 'meeting' || hash === 'about') return hash
   if (hash === 'relay' || hash === 'account') return cloudIntegrationEnabled() ? hash : 'home'
   if (hash === 'settings') return 'settings'
   if (hash.startsWith('settings?')) {

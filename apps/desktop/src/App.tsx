@@ -18,6 +18,7 @@ import {
 import { Capsule } from './components/Capsule'
 import { Onboarding } from './components/Onboarding'
 import type { MockRelayHosts } from './components/Onboarding/useOnboardingRelay'
+import { MeetingProvider } from './components/Meeting'
 import { MainLayout } from './components/MainLayout'
 import { HomePage } from './components/HomePage'
 import { AskPanel } from './components/AskPanel'
@@ -31,6 +32,8 @@ const Settings = lazy(() =>
 const DictionaryPage = lazy(() =>
   import('./components/DictionaryPage').then(({ DictionaryPage }) => ({ default: DictionaryPage })),
 )
+
+const MeetingPage = lazy(() => import('./components/Meeting/MeetingPage'))
 
 const AboutPage = lazy(() =>
   import('./components/AboutPage').then(({ AboutPage }) => ({ default: AboutPage })),
@@ -224,41 +227,44 @@ function MainApp() {
   }
 
   return (
-    <MainLayout>
-      {(route === 'home' ||
-        (route === 'relay' && !relayAvailable) ||
-        (route === 'account' && !accountAvailable)) && <HomePage />}
-      {route === 'account' && accountAvailable && (
-        <Suspense>
-          <AccountPage />
-        </Suspense>
-      )}
-      {route === 'relay' && relayAvailable && (
-        <Suspense>
-          <RelayPage />
-        </Suspense>
-      )}
-      {relayAvailable && (
-        <Suspense>
-          <RelayPairing />
-        </Suspense>
-      )}
-      <Suspense>
-        {route === 'settings' && <Settings />}
-        {route === 'dictionary' && <DictionaryPage />}
-        {route === 'about' && (
-          <AboutPage
-            onPreviewOnboarding={
-              import.meta.env.DEV && accountAvailable
-                ? (mockHosts) => setPreviewOnboarding({ mockHosts })
-                : undefined
-            }
-          />
+    <MeetingProvider>
+      <MainLayout>
+        {(route === 'home' ||
+          (route === 'relay' && !relayAvailable) ||
+          (route === 'account' && !accountAvailable)) && <HomePage />}
+        {route === 'account' && accountAvailable && (
+          <Suspense>
+            <AccountPage />
+          </Suspense>
         )}
-      </Suspense>
-      <ShortcutTourPrompt />
-      <ToastContainer />
-    </MainLayout>
+        {route === 'relay' && relayAvailable && (
+          <Suspense>
+            <RelayPage />
+          </Suspense>
+        )}
+        {relayAvailable && (
+          <Suspense>
+            <RelayPairing />
+          </Suspense>
+        )}
+        <Suspense>
+          {route === 'settings' && <Settings />}
+          {route === 'dictionary' && <DictionaryPage />}
+          {route === 'meeting' && <MeetingPage />}
+          {route === 'about' && (
+            <AboutPage
+              onPreviewOnboarding={
+                import.meta.env.DEV && accountAvailable
+                  ? (mockHosts) => setPreviewOnboarding({ mockHosts })
+                  : undefined
+              }
+            />
+          )}
+        </Suspense>
+        <ShortcutTourPrompt />
+        <ToastContainer />
+      </MainLayout>
+    </MeetingProvider>
   )
 }
 

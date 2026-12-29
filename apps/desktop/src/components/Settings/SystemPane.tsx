@@ -11,6 +11,7 @@ import {
 } from '../../lib/tauri'
 import { downloadPercent, useUpdateStatus } from '../../lib/updates'
 import { APP_VERSION } from '../../lib/constants'
+import { MeetingSettings } from '../Meeting'
 import { Group, Row } from '../ui/Group'
 import { Toggle } from './shared/Toggle'
 
@@ -203,6 +204,7 @@ export function SystemPane() {
           />
         </Row>
       </Group>
+      <MeetingSettings />
       {/* Plan `auto-update`. */}
       <Group label={t('updates.group')}>
         <Row label={t('updates.auto')} help={t('updates.autoHint')}>

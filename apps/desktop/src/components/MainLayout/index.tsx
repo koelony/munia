@@ -22,6 +22,7 @@ import {
 } from '../../lib/connectionStatus'
 import { MuniaMark } from '../../brand/KoelArtwork'
 import { HomeScenery } from '../HomePage/HomeScenery'
+import { MeetingNav } from '../Meeting'
 import { MainWindowChrome } from '../MainWindowChrome'
 import { AccessibilityBanner } from './AccessibilityBanner'
 
@@ -239,6 +240,7 @@ export function MainLayout({ children }: Props) {
           {baseNavItems.map((item) => (
             <NavButton key={item.id} item={item} active={route === item.id} onSelect={navigate} />
           ))}
+          <MeetingNav />
           {relayAvailable && (
             <NavButton item={relayNavItem} active={route === 'relay'} onSelect={navigate} />
           )}
