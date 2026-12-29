@@ -167,4 +167,4 @@ END OF TERMS AND CONDITIONS
 
 - **Source**: https://huggingface.co/FireRedTeam/FireRedVAD
 - **License**: Apache License 2.0
-- **Usage**: Bundled INT8 ONNX model (`firered_aed_int8.onnx`) and CMVN statistics (`cmvn.json`) for on-device pre-ASR music, singing, and non-speech filtering.
+- **Usage**: Bundled INT8 ONNX model (`firered_aed_int8.onnx`) and CMVN statistics (`cmvn.json`) for on-device pre-ASR music, singing, and non-speech filtering, in the desktop and Android apps.

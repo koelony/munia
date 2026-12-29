@@ -4,7 +4,14 @@ import kotlin.math.log10
 import kotlin.math.sqrt
 
 /** Voice check for canonical relay WAVs. Keep the thresholds in sync with desktop stt/silence.rs. */
-internal data class RelayVoice(val durationMs: Int, val peakDb: Double, val noiseFloorDb: Double, val voicedMs: Int) {
+internal data class RelayVoice(
+    val durationMs: Int,
+    val peakDb: Double,
+    val noiseFloorDb: Double,
+    val voicedMs: Int,
+    /** Only a tenth of the recording is louder than this. */
+    val loudDb: Double = peakDb,
+) {
     val hasSpeech: Boolean get() = voicedMs >= 200
     /** A window at least this loud counts as voice. */
     val thresholdDb: Double get() = maxOf(MIN_VOICE_DB, noiseFloorDb + 12.0)
@@ -66,7 +73,7 @@ internal data class RelayVoice(val durationMs: Int, val peakDb: Double, val nois
         fun of(durationMs: Int, levels: DoubleArray): RelayVoice {
             if (levels.isEmpty()) return RelayVoice(durationMs, SILENT_DB, SILENT_DB, 0)
             levels.sort()
-            val floor = RelayVoice(durationMs, levels.last(), levels[levels.size / 10], 0)
+            val floor = RelayVoice(durationMs, levels.last(), levels[levels.size / 10], 0, levels[levels.size * 9 / 10])
             return floor.copy(voicedMs = levels.count { it >= floor.thresholdDb } * WINDOW_MS)
         }
     }

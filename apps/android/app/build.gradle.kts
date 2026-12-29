@@ -33,6 +33,29 @@ val bundleDictionaries = tasks.register<BundleDictionaries>("bundleDictionaries"
     destination.set(layout.buildDirectory.dir("generated/assets/dictionaries"))
 }
 
+/** The speech detector's network and feature scales are the desktop app's own files. */
+abstract class BundleSpeechDetector : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val model: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val destination: DirectoryProperty
+
+    @TaskAction
+    fun bundle() {
+        val target = destination.dir("speech-detector").get().asFile
+        for (name in listOf("firered_aed_int8.onnx", "cmvn.json")) {
+            model.file(name).get().asFile.copyTo(target.resolve(name), overwrite = true)
+        }
+    }
+}
+
+val bundleSpeechDetector = tasks.register<BundleSpeechDetector>("bundleSpeechDetector") {
+    model.set(rootProject.layout.projectDirectory.dir("../desktop/src-tauri/assets/mvad"))
+    destination.set(layout.buildDirectory.dir("generated/assets/speechDetector"))
+}
+
 abstract class BundleKoelRelayCa : DefaultTask() {
     @get:InputFile
     @get:Optional
@@ -179,6 +202,7 @@ val planUrl = if (cloudIntegration && distribution == "ghos") {
 androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(bundleDictionaries, BundleDictionaries::destination)
+        variant.sources.assets?.addGeneratedSourceDirectory(bundleSpeechDetector, BundleSpeechDetector::destination)
         val expectsCloud = cloudIn(variant.buildType)
         if (expectsCloud) {
             variant.sources.manifests.addStaticManifestFile("src/cloudIntegration/AndroidManifest.xml")
@@ -324,6 +348,9 @@ android {
 
     buildFeatures { buildConfig = true }
     testOptions.unitTests.isIncludeAndroidResources = true
+    // Desktop's recordings and reference values, which the speech detector must match here too.
+    sourceSets["test"].resources.srcDir(rootProject.file("../desktop/src-tauri/tests/fixtures/mvad"))
+    sourceSets["test"].resources.srcDir(rootProject.file("../desktop/src-tauri/assets/mvad"))
 
     listOf("debug", "release").forEach { variant ->
         val hooks = if (diagnosticsIn(variant)) "diagnosticsLog" else "standard"
