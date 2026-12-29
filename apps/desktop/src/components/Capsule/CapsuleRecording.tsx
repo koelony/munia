@@ -49,11 +49,11 @@ export function CapsuleRecording({
     <motion.div
       className={
         hold
-          ? 'relative z-10 flex flex-col justify-center gap-1 h-full px-5'
+          ? 'relative z-10 flex flex-col justify-center gap-0.5 h-full px-5'
           : 'relative z-10 h-full pl-3.5 pr-3'
       }
     >
-      <div className={`flex items-center gap-2 ${hold ? '' : 'h-full'}`}>
+      <div className={`flex items-center gap-2 ${hold ? 'h-[22px]' : 'h-full'}`}>
         {/* Recording dot — gentle opacity loop (CSS, see `.pill-dot-pulse`) */}
         <div className="pill-dot-pulse w-2 h-2 rounded-full bg-recording flex-shrink-0" />
         <Waveform active={active} />

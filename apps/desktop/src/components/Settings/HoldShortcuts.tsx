@@ -43,7 +43,12 @@ export function HoldShortcuts({
           hotkeys.openApp,
         ]
         return (
-          <Row key={index} label={label} testId={'hold-shortcut-' + index}>
+          <Row
+            className="[&>.row-label]:basis-24"
+            key={index}
+            label={label}
+            testId={'hold-shortcut-' + index}
+          >
             <HotkeyRecorder
               preserveOrder
               ordered={isWindowsPlatform() && !!binding?.pressOrder?.length}
