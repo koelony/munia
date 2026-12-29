@@ -78,10 +78,10 @@ internal object DiagnosticsEvents {
         Pairing error: (?:kind=@f|@e)
         Pairing request ended after @n ms: (?:status=(?:approved|denied|expired|invalid_token|busy|error)|no answer|failed kind=@f)(?: \(cancelled\))?
         Pairing approved: saved host for voice input
-        (?:DICTATE|TRANSLATE) start: surface=(?:keyboard|app) backend=(?:RELAY|HOSTED) chunked
+        (?:DICTATE|TRANSLATE) start: surface=app backend=(?:RELAY|HOSTED) chunked
         Take finished: @n ms in chunks, lowInput=@b
         Take failed: @e
-        Dictation commit: (?:@n chars, )?gaps=@n, last=@b, inserted=@b
+        Dictation commit: (?:@n chars, )?gaps=@n, last=@b
         (?:Dictation session|Floating dictation) rollover at @t
         Chunk @n (?:done: @n ms(?:, @n chars)?|failed: @f after @n ms)
         Speech ready @n ms after recording ended, chunks=@n

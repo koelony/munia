@@ -12,23 +12,17 @@ import android.widget.PopupMenu
 internal class TranslationTarget(
     private val context: Context,
     private val preferences: VoicePreferences,
-    private val compact: Boolean = false,
 ) {
     val button = context.control("", Color.TRANSPARENT, context.brand.slate, onClick = ::showTargets).apply {
-        gravity = if (compact) Gravity.CENTER else Gravity.START or Gravity.CENTER_VERTICAL
-        if (compact) {
-            isSingleLine = true
-            ellipsize = TextUtils.TruncateAt.END
-        } else {
-            setPaddingRelative(0, paddingTop, context.dp(12), paddingBottom)
-        }
+        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        setPaddingRelative(0, paddingTop, context.dp(12), paddingBottom)
     }
 
     init { refresh() }
 
     fun refresh() {
         val title = preferences.target.title
-        button.text = context.getString(if (compact) R.string.voice_target else R.string.voice_target_long, title)
+        button.text = context.getString(R.string.voice_target_long, title)
         button.contentDescription = context.getString(R.string.voice_choose_target, title)
     }
 

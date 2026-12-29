@@ -49,9 +49,9 @@ class DiagnosticsStoreTest {
             "Speech detector unavailable: IllegalArgumentException",
             "Hosted inference status=429 outcome=rate_limited total_ms=47",
             "Hosted inference status=0 outcome=hosted-network total_ms=32",
-            "DICTATE start: surface=keyboard backend=HOSTED chunked",
+            "DICTATE start: surface=app backend=HOSTED chunked",
             "Chunk 0 done: 47 ms",
-            "Dictation commit: gaps=0, last=true, inserted=true",
+            "Dictation commit: gaps=0, last=true",
             "Bubble hold microphone finger_ms=371",
             "Bubble hold part=0 settled audio_ms=4180",
             "Bubble hold ended how=released recorded_ms=9120 first_text_ms=640 updates=9 requests=0 failures=0 sent_audio_ms=0 settled=1",
@@ -73,7 +73,7 @@ class DiagnosticsStoreTest {
             "Cloud session dropped; redialling",
             "Cloud retry wanted=true",
             "Speech ready 640 ms after recording ended, chunks=3",
-            "Dictation commit: 30 chars, gaps=0, last=true, inserted=true",
+            "Dictation commit: 30 chars, gaps=0, last=true",
             "Pairing request ended after 8 ms: failed kind=invalid-pairing (cancelled)",
         )
         events.forEach { store.append(time, it) }
