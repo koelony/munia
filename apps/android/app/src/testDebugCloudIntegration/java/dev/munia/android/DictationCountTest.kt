@@ -281,24 +281,48 @@ class DictationCountTest {
     }
 }
 
-/** A short Cantonese word (580 ms) and silence, once a second. It arrives faster than real time. */
-private class FakeMicrophone : ShadowAudioRecord.AudioRecordSource {
+/** A short Cantonese word (580 ms) and silence, every 800 ms. It arrives faster than real time. */
+internal class FakeMicrophone : ShadowAudioRecord.AudioRecordSource {
     private val word = checkNotNull(javaClass.getResourceAsStream("/relay-short-cantonese.pcm")).use { it.readBytes() }
         .let { bytes -> ShortArray(bytes.size / 2).also { ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(it) } }
     @Volatile private var samples = 0
     @Volatile private var position = 0
+    @Volatile private var quietFrom = Int.MAX_VALUE
+    @Volatile private var quietUntil = Int.MAX_VALUE
     val finished get() = position == samples
 
     fun speak(seconds: Int) {
         position = 0
+        quietFrom = Int.MAX_VALUE
+        quietUntil = Int.MAX_VALUE
         samples = seconds * SAMPLE_RATE
+    }
+
+    /** Says nothing more after [speak], in the same take. */
+    fun fallSilentFor(milliseconds: Int) {
+        quietFrom = samples
+        quietUntil = Int.MAX_VALUE
+        continueFor(milliseconds)
+    }
+
+    /** Speaks again after [fallSilentFor], once that silence was heard. */
+    fun speakAgain(milliseconds: Int) {
+        check(finished)
+        quietUntil = samples
+        continueFor(milliseconds)
+    }
+
+    /** Speaks on after [speak], in the same take. */
+    fun continueFor(milliseconds: Int) {
+        samples += milliseconds * (SAMPLE_RATE / 1000)
     }
 
     override fun readInShortArray(audioData: ShortArray, offsetInShorts: Int, sizeInShorts: Int, isBlocking: Boolean): Int {
         val count = minOf(sizeInShorts, samples - position)
         if (count == 0) Thread.sleep(2)
         for (i in 0 until count) {
-            audioData[offsetInShorts + i] = word.getOrElse((position + i) % SAMPLE_RATE) { 0 }
+            val quiet = position + i in quietFrom until quietUntil
+            audioData[offsetInShorts + i] = if (quiet) 0 else word.getOrElse((position + i) % (SAMPLE_RATE * 8 / 10)) { 0 }
         }
         position += count
         return count
@@ -364,6 +388,11 @@ internal class FakeBubbleConnection {
     @Implementation
     fun commitText(text: CharSequence, newCursorPosition: Int, @Suppress("unused") attribute: TextAttribute?) {
         field.commitText(text, newCursorPosition)
+    }
+
+    @Implementation
+    fun deleteSurroundingText(before: Int, after: Int) {
+        field.deleteSurroundingText(before, after)
     }
 
     @Implementation

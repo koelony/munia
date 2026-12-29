@@ -41,6 +41,10 @@ internal class VoicePreferences(context: Context) {
             ?: TranslationLanguage.ENGLISH
         set(value) { prefs.edit().putString("target", value.tag).apply() }
 
+    /** Whether the text of a hold is polished after the release (plan `hold-to-talk`). Tap dictation always is. */
+    var polishHold: Boolean
+        get() = prefs.getBoolean("polish_hold", false)
+        set(value) { prefs.edit().putBoolean("polish_hold", value).apply() }
 
     var floatingBubbleEnabled: Boolean
         get() = prefs.getBoolean(FloatingBubbleContract.KEY_ENABLED, FloatingBubbleContract.DEFAULT_ENABLED)

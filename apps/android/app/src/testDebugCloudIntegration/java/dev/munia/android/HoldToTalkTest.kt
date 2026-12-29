@@ -1,0 +1,403 @@
+package dev.munia.android
+
+import android.Manifest
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
+import org.robolectric.util.ReflectionHelpers.ClassParameter
+
+/** Plan `hold-to-talk`: whole holds, from the finger to the text field. The microphone, the paired device and the other app are fakes. */
+@Config(sdk = [35], shadows = [FakePairedComputer::class, FakeStorage::class, FakeAccessibility::class, FakeBubbleConnection::class])
+class HoldToTalkTest : HoldFixture() {
+    private val requests = AtomicInteger()
+    private val polishes = AtomicInteger()
+
+    /** The words the fake device hears: one more for each second of audio. */
+    private fun heard(milliseconds: Long) = (1..maxOf(1, (milliseconds / 1000).toInt())).joinToString(" ") { "word$it" }
+
+    override fun chooseHost() {
+        SpeechSetup(context).relay = fixturePairing
+        FakePairedComputer.transcribe = { requests.incrementAndGet(); heard(it) }
+        FakePairedComputer.polish = { polishes.incrementAndGet(); "Polished words." }
+    }
+
+    @Test fun textAppearsWhileHoldingAndIsPolishedOnceOnRelease() {
+        field.start("Hi.")
+        openChat()
+        press()
+        speakUntilText()
+        assertEquals("Hi. word1", field.text)
+        microphone.continueFor(3_000)
+        waitUntil("more quick text") { field.text.length > "Hi. word1".length }
+        assertEquals("polish waits for the release", 0, polishes.get())
+        assertEquals("nothing counts yet", SpeedTotals(), totals)
+        release()
+        waitUntil("the polished text") { idle && field.text == "Hi. Polished words." }
+        assertEquals(1, polishes.get())
+        assertEquals("counted once", 2, totals.words)
+    }
+
+    @Test fun aPauseSettlesTheTextOnAPairedDeviceToo() {
+        val lengths = java.util.concurrent.CopyOnWriteArrayList<Long>()
+        FakePairedComputer.transcribe = { lengths += it; heard(it) }
+        openChat()
+        press()
+        microphone.speak(6)
+        waitUntil("the phrase") { microphone.finished }
+        microphone.fallSilentFor(30_000)
+        waitUntil("the settled text") { microphone.finished && field.text.contains("word6") }
+        repeat(60) { settle() }
+        val settled = field.text
+        val before = lengths.size
+        microphone.speakAgain(3_000)
+        waitUntil("new quick text") { field.text.startsWith(settled) && field.text.length > settled.length }
+        waitUntil("the end of the speech") { microphone.finished }
+        repeat(60) { settle() }
+        assertTrue("only the new speech is sent: $lengths", lengths.drop(before).all { it <= 3_600 })
+        release()
+        waitUntil("the polished text") { idle && field.text == "Polished words." }
+        assertEquals(1, polishes.get())
+    }
+
+    @Test fun whenAPairedDeviceIsSlowALongPartEndsAtAShortPause() {
+        val lengths = java.util.concurrent.CopyOnWriteArrayList<Long>()
+        FakePairedComputer.transcribe = {
+            lengths += it
+            val until = SystemClock.uptimeMillis() + 700
+            while (SystemClock.uptimeMillis() < until) Thread.sleep(2)
+            heard(it)
+        }
+        openChat()
+        press()
+        microphone.speak(7)
+        waitUntil("a slow answer and a request for the whole part") { microphone.finished && lengths.any { it >= 6_500 } }
+        val before = lengths.size
+        // Every word of the fake speech ends with a short pause.
+        microphone.continueFor(5_000)
+        waitUntil("a request for the next part alone") { microphone.finished && lengths.drop(before).any { it <= 5_000 } }
+        release()
+        waitUntil("the text") { idle && field.text == "Polished words." }
+    }
+
+    @Test fun withoutPolishThePairedDeviceIsAskedForNothingMore() {
+        VoicePreferences(context).polishHold = false
+        openChat()
+        press()
+        speakUntilText()
+        waitUntil("the end of the speech") { microphone.finished }
+        release()
+        waitUntil("the transcript") { idle && field.text.startsWith("word1") }
+        assertEquals(0, polishes.get())
+        assertTrue(totals.words > 0)
+    }
+
+    @Test fun movingAwaySoonCancelsTheSpeechAndDragsTheBubble() {
+        field.start("Mine")
+        openChat()
+        press()
+        speakUntilText()
+        move(-90f, -120f, heldMs = 1_990)
+        assertEquals(FloatingBubbleState.IDLE, state)
+        assertTrue("the bubble follows the finger", tracker.dragging)
+        val asked = requests.get()
+        microphone.continueFor(3_000)
+        waitUntil("the quick text to go") { field.text == "Mine" }
+        release(-90f, -120f)
+        repeat(300) { settle() }
+        assertEquals("Mine", field.text)
+        assertTrue("nothing is sent after the cancel", requests.get() <= asked + 1)
+        assertEquals(0, polishes.get())
+        assertEquals(SpeedTotals(), totals)
+        assertFalse("nothing is offered for copying", result.pending)
+    }
+
+    @Test fun movingAwayLateOnlyCancelsOnTheRight() = lateCancel(BubbleEdge.RIGHT)
+
+    @Test fun movingAwayLateOnlyCancelsOnTheLeft() = lateCancel(BubbleEdge.LEFT)
+
+    private fun lateCancel(edge: BubbleEdge) {
+        VoicePreferences(context).floatingBubbleSide = edge
+        field.start("Mine")
+        openChat()
+        val dock = dock()
+        assertEquals(edge, dock?.edge)
+        press()
+        speakUntilText()
+        move(20f, -20f, heldMs = 2_000)
+        assertEquals("a small drift keeps recording", FloatingBubbleState.RECORDING, state)
+        val inward = -200f * edge.outward
+        move(inward, -120f, heldMs = 2_010)
+        assertFalse(busy)
+        assertFalse(tracker.dragging)
+        assertEquals(context.getString(R.string.hold_to_talk_cancelled), label("feedbackTitle").text.toString())
+        val asked = requests.get()
+        microphone.continueFor(3_000)
+        waitUntil("the quick text to go") { field.text == "Mine" }
+        move(0f, 0f)
+        advance(400)
+        assertFalse("the same touch starts nothing", busy)
+        release(inward, 200f)
+        assertEquals("the bubble stays", dock, dock())
+        assertEquals(edge, VoicePreferences(context).floatingBubbleSide)
+        repeat(400) { settle() }
+        assertTrue("the note goes by itself", idle)
+        assertEquals("nothing comes later", "Mine", field.text)
+        assertTrue("nothing is sent after the cancel", requests.get() <= asked + 1)
+        assertEquals(0, polishes.get())
+        assertEquals(SpeedTotals(), totals)
+        assertFalse("nothing is offered for copying", result.pending)
+    }
+
+    @Test fun afterALateCancelTheNextTouchWorksAtOnce() {
+        openChat()
+        press()
+        speakUntilText()
+        move(-200f, 0f, heldMs = 2_500)
+        release(-200f, 0f)
+        waitUntil("the quick text to go") { field.text == "" }
+        assertEquals(FloatingBubbleState.RESULT_NOTICE, state)
+        touch(MotionEvent.ACTION_DOWN)
+        advance(80)
+        release()
+        startForeground()
+        waitUntil("the recording of a tap") { state == FloatingBubbleState.RECORDING }
+        microphone.speak(2)
+        waitUntil("the end of the speech") { microphone.finished }
+        touch(MotionEvent.ACTION_DOWN)
+        advance(80)
+        release()
+        waitUntil("the polished text") { idle && field.text == "Polished words." }
+
+        field.clear()
+        press()
+        speakUntilText()
+        move(-200f, 0f, heldMs = 2_500)
+        release(-200f, 0f)
+        waitUntil("the quick text to go") { field.text == "" }
+        press()
+        speakUntilText()
+        release()
+        waitUntil("the text of the next hold") { idle && field.text == "Polished words." }
+    }
+
+    @Test fun aSecondFingerNeitherCancelsNorRestartsAHold() {
+        openChat()
+        press()
+        speakUntilText()
+        val second = 1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT
+        touch(MotionEvent.ACTION_POINTER_DOWN or second, pointers = 2, heldMs = 2_100)
+        assertEquals(FloatingBubbleState.RECORDING, state)
+        touch(MotionEvent.ACTION_MOVE, -200f, 0f, pointers = 2, heldMs = 2_200)
+        assertFalse("the first finger cancels", busy)
+        touch(MotionEvent.ACTION_POINTER_UP or second, -200f, 0f, pointers = 2, heldMs = 2_300)
+        touch(MotionEvent.ACTION_POINTER_DOWN or second, -200f, 0f, pointers = 2, heldMs = 2_400)
+        advance(400)
+        assertFalse(busy)
+        assertFalse(tracker.dragging)
+        release(-200f, 0f)
+        repeat(100) { settle() }
+        assertFalse(busy)
+        assertEquals("", field.text)
+    }
+
+    @Test fun aNaturalWobbleKeepsRecording() {
+        openChat()
+        press()
+        speakUntilText()
+        for (step in 1..5) move(step * 6f, step * 5f)
+        assertEquals(FloatingBubbleState.RECORDING, state)
+        release()
+        waitUntil("the polished text") { idle && field.text == "Polished words." }
+    }
+
+    @Test fun tapStillStartsAndStops() {
+        openChat()
+        touch(MotionEvent.ACTION_DOWN)
+        advance(80)
+        release()
+        startForeground()
+        waitUntil("the recording") { state == FloatingBubbleState.RECORDING }
+        microphone.speak(3)
+        waitUntil("the end of the speech") { microphone.finished }
+        assertEquals("a tap shows no quick text", "", field.text)
+        assertEquals(0, requests.get())
+        touch(MotionEvent.ACTION_DOWN)
+        advance(80)
+        release()
+        waitUntil("the polished text") { idle && field.text == "Polished words." }
+    }
+
+    @Test fun wordsTypedDuringTheHoldStayAndThePolishedTextIsOffered() {
+        openChat()
+        press()
+        speakUntilText()
+        field.commitText("!", 1)
+        microphone.continueFor(3_000)
+        release()
+        waitUntil("the copy card") { state == FloatingBubbleState.RESULT_PENDING }
+        assertEquals("word1!", field.text)
+        assertEquals("Polished words.", result.text)
+        assertEquals("text that did not go in is not counted", SpeedTotals(), totals)
+    }
+
+    @Test fun whenPolishFailsTheTranscriptStays() {
+        FakePairedComputer.polish = { throw RelayException("host-failed: fake") }
+        openChat()
+        press()
+        speakUntilText()
+        microphone.continueFor(2_000)
+        waitUntil("the end of the speech") { microphone.finished }
+        release()
+        waitUntil("the end of the hold") { !busy }
+        assertEquals("word1 word2 word3", field.text)
+        assertEquals(3, totals.words)
+    }
+
+    @Test fun aHostThatFailsAtTheEndLeavesTheQuickText() {
+        openChat()
+        press()
+        speakUntilText()
+        FakePairedComputer.transcribe = { throw RelayException("host-failed: fake") }
+        release()
+        waitUntil("the copy card") { state == FloatingBubbleState.RESULT_PENDING }
+        assertEquals("word1", field.text)
+        assertEquals("word1", result.text)
+        assertEquals(0, polishes.get())
+    }
+
+    @Test fun aReleaseBeforeAnySpeechInsertsNothingAndSaysNothing() {
+        field.start("Hi")
+        openChat()
+        press()
+        advance(200)
+        release()
+        waitUntil("the end of the hold") { !busy }
+        assertEquals(FloatingBubbleState.IDLE, state)
+        assertEquals("Hi", field.text)
+        assertEquals(0, requests.get())
+    }
+
+    @Test fun aTouchAndroidTakesAwayKeepsTheWords() {
+        openChat()
+        press()
+        speakUntilText()
+        touch(MotionEvent.ACTION_CANCEL)
+        waitUntil("the polished text") { idle && field.text == "Polished words." }
+    }
+
+    @Test fun aSecondFingerChangesNothing() {
+        openChat()
+        press()
+        speakUntilText()
+        touch(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), pointers = 2)
+        assertEquals(FloatingBubbleState.RECORDING, state)
+        touch(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), pointers = 2)
+        assertEquals(FloatingBubbleState.RECORDING, state)
+        touch(MotionEvent.ACTION_POINTER_UP, pointers = 2)
+        assertEquals("the first finger ends the hold", FloatingBubbleState.PROCESSING, state)
+        waitUntil("the polished text") { idle && field.text == "Polished words." }
+    }
+
+    @Test fun aNewHoldKeepsTheLastTranscriptAndStartsAtOnce() {
+        val polishing = CountDownLatch(1)
+        FakePairedComputer.polish = { polishes.incrementAndGet(); polishing.await(); "Too late." }
+        openChat()
+        press()
+        speakUntilText()
+        release()
+        waitUntil("polish") { polishes.get() == 1 }
+        press()
+        assertEquals(FloatingBubbleState.RECORDING, state)
+        assertEquals("word1", field.text)
+        FakePairedComputer.polish = { "Second." }
+        polishing.countDown()
+        speakUntilText { field.text != "word1" }
+        release()
+        waitUntil("the second text") { idle && field.text == "word1 Second." }
+    }
+
+    @Test fun leavingTheFieldEndsTheHoldAndKeepsTheWords() {
+        openChat()
+        press()
+        speakUntilText()
+        shadowOf(service).setWindows(emptyList())
+        shadowOf(service).setRootInActiveWindow(null)
+        ReflectionHelpers.callInstanceMethod<Unit>(service, "hideForFocus",
+            ClassParameter.from(String::class.java, "no_editable_focus"))
+        waitUntil("the end of the hold") { !busy }
+        assertEquals("word1", field.text)
+        assertEquals("Polished words.", result.text)
+    }
+
+    @Test fun aLostMicrophoneKeepsTheQuickText() {
+        openChat()
+        press()
+        speakUntilText()
+        service.onInterrupt()
+        assertEquals(FloatingBubbleState.ERROR, state)
+        release()
+        repeat(100) { settle() }
+        assertEquals("word1", field.text)
+        assertFalse(result.pending)
+    }
+
+    @Test fun switchingTheBubbleOffKeepsWhatIsInTheField() {
+        openChat()
+        press()
+        speakUntilText()
+        VoicePreferences(context).floatingBubbleEnabled = false
+        repeat(100) { settle() }
+        assertEquals("word1", field.text)
+        assertEquals(0, polishes.get())
+    }
+
+    @Test fun aFieldThatDoesNotAnswerGetsItsTextOnceAndThePreviewShowsBesideTheBubble() {
+        field.answers = false
+        openChat()
+        press()
+        microphone.speak(1)
+        waitUntil("the preview") { label("quickLabel").text.toString() == "word1" }
+        assertEquals("", field.text)
+        val polishing = CountDownLatch(1)
+        FakePairedComputer.polish = { polishing.await(); "Polished words." }
+        release()
+        waitUntil("polish") { label("rawButton").visibility == View.VISIBLE }
+        assertEquals(View.VISIBLE, label("quickLabel").visibility)
+        assertTrue("the preview keeps clear of the edge", (label("quickLabel").parent as View).paddingBottom > 0)
+        polishing.countDown()
+        waitUntil("the end of the hold") { !busy }
+        assertEquals("Polished words.", field.text)
+    }
+
+    @Test fun withoutAMicrophonePermissionTheBubbleCanStillBeMoved() {
+        shadowOf(context).denyPermissions(Manifest.permission.RECORD_AUDIO)
+        openChat()
+        press(waitForMicrophone = false)
+        waitUntil("the message") { state == FloatingBubbleState.ERROR }
+        move(-90f, -120f, heldMs = 1_000)
+        assertEquals(FloatingBubbleState.IDLE, state)
+        assertTrue(tracker.dragging)
+        release(-90f, -120f)
+    }
+
+    @Test fun afterTheTimeLimitMovingTheFingerCancelsNothing() {
+        openChat()
+        press()
+        microphone.speak(RECORDING_LIMIT_SECONDS)
+        waitUntil("the limit") { state == FloatingBubbleState.PROCESSING }
+        move(-90f, -120f)
+        assertFalse(tracker.dragging)
+        release(-90f, -120f)
+        waitUntil("the polished text") { idle && field.text == "Polished words." }
+    }
+}

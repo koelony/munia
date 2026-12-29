@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hold_to_talk_hint">Release to finish. Move away to cancel.</string>
+    <string name="hold_to_talk_cancelled">Cancelled</string>
+    <string name="hold_to_talk_no_live_text">No live text right now. Keep talking: your words appear when you let go.</string>
+    <string name="hold_to_talk_unclear">Couldn\'t hear you clearly. Speak a little closer and try again.</string>
+    <string name="hold_to_talk_kept">The text in the field changed, so the quick text was left as it is.</string>
+</resources>
