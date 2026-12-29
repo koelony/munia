@@ -79,7 +79,7 @@ internal fun bundledRelayCa(context: Context): ByteArray? =
         context.resources.openRawResource(R.raw.koel_relay_ca).use { it.readBytes() }
     else null
 
-internal fun accountLabel(prefs: SharedPreferences, includeEmail: Boolean = false): String {
+internal fun Context.accountLabel(prefs: SharedPreferences, includeEmail: Boolean = false): String {
     val name = prefs.getString("display-name", "").orEmpty()
     val email = prefs.getString("email", "").orEmpty()
     val username = prefs.getString("username", "").orEmpty()
@@ -87,7 +87,7 @@ internal fun accountLabel(prefs: SharedPreferences, includeEmail: Boolean = fals
         name.isNotBlank() && email.isNotBlank() && includeEmail -> "$name · $email"
         name.isNotBlank() -> name
         email.isNotBlank() -> email
-        username.startsWith("google-") -> "Google account"
+        username.startsWith("google-") -> getString(R.string.account_google_name)
         else -> username
     }
 }
@@ -189,8 +189,8 @@ internal class AccountService(private val context: Context) {
             status = conn.responseCode
             AccountBudget.response(status, conn.getHeaderField("Retry-After"))
             if (method == "AuthService/SignInWithGoogle" && status == 403) {
-                if (body.optBoolean("reauthenticate")) error(context.getString(R.string.account_delete_wrong_google))
-                error("This Google account is not allowed.")
+                if (body.optBoolean("reauthenticate")) throw InputProblem(R.string.account_delete_wrong_google)
+                throw InputProblem(R.string.account_forbidden)
             }
             if (auth && status == 401) {
                 expireIfUnchanged(checkNotNull(session))
@@ -212,7 +212,7 @@ internal class AccountService(private val context: Context) {
                 val problem = message?.let { runCatching { JSONObject(it).optString("message") }.getOrNull() }
                 if (problem?.endsWith("This device has been revoked") == true) throw DeviceRevoked()
             }
-            if (!auth) accountAuthError(status)?.let { error(it) }
+            if (!auth) accountAuthError(status)?.let { throw InputProblem(it) }
             if (method == "PairingService/Get" && status in listOf(400, 403, 404, 412))
                 throw RelayException("account-access: selection is no longer available")
             if (status in 500..599) throw IOException(CLOUD_ACTION_FAILED)
@@ -356,7 +356,7 @@ internal class DeviceRevoked : IllegalStateException("This device has been revok
 
 internal class DeviceOwnedByAnotherAccount : IllegalStateException("This device is registered to another account")
 
-private class AccountSessionEnded :
+internal class AccountSessionEnded :
     IllegalStateException("Your session ended. Sign in again to check this device’s registration.")
 
 /** Re-read the existing grant. A delayed admission may never create or restore a selection. */
