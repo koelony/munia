@@ -19,14 +19,12 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * Unified "Use in any app" action card on Home: floating bubble toggle (when supported by the
- * build) and Keyboard guide entry, styled with Munia's card and list-row grammar.
+ * "Use in any app" action card on Home with the floating bubble toggle, styled with Munia's card and
+ * list-row grammar. Only builds with the bubble show it.
  */
 internal class HomeActions(
     private val context: Context,
-    floatingBubbleAvailable: Boolean = BuildConfig.FLOATING_BUBBLE,
     onFloatingBubbleClick: () -> Unit,
-    onKeyboardGuideClick: () -> Unit,
 ) {
     private val colors = context.brand
     private val night = colors == Brand.dark
@@ -48,16 +46,12 @@ internal class HomeActions(
         gap(10)
         addView(context.brandCard().apply {
             setPadding(context.dp(15), context.dp(4), context.dp(15), context.dp(4))
-            if (floatingBubbleAvailable) {
-                addView(buildFloatingBubbleRow(onFloatingBubbleClick), LinearLayout.LayoutParams(-1, -2))
-                deviceRowDivider()
-            }
-            addView(buildKeyboardGuideRow(onKeyboardGuideClick), LinearLayout.LayoutParams(-1, -2))
+            addView(buildFloatingBubbleRow(onFloatingBubbleClick), LinearLayout.LayoutParams(-1, -2))
         }, LinearLayout.LayoutParams(-1, -2))
     }
 
     init {
-        if (floatingBubbleAvailable) updateFloatingBubble(false)
+        updateFloatingBubble(false)
     }
 
     fun updateFloatingBubble(active: Boolean) {
@@ -142,36 +136,6 @@ internal class HomeActions(
             })
             addView(pill, LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(10) })
             bubbleRow = this
-        }
-    }
-
-    private fun buildKeyboardGuideRow(onClick: () -> Unit): LinearLayout {
-        val icon = ImageView(context).apply {
-            setImageResource(R.drawable.ic_keyboard)
-            imageTintList = ColorStateList.valueOf(colors.slate)
-            inaccessibleDecoration()
-        }
-        return actionRow(onClick).apply {
-            contentDescription = "Open keyboard guide, Enable and practise Munia Keyboard"
-            addView(iconWell(icon), LinearLayout.LayoutParams(context.dp(38), context.dp(38)).apply {
-                marginEnd = context.dp(12)
-            })
-            weighted(context.column().apply {
-                addView(context.label("Open keyboard guide", 15f, colors.ink, strong = true).apply {
-                    inaccessibleDecoration()
-                })
-                gap(3)
-                addView(context.label("Enable and practise Munia Keyboard", 13f, colors.soft).apply {
-                    inaccessibleDecoration()
-                })
-            })
-            addView(ImageView(context).apply {
-                setImageResource(R.drawable.ic_settings_chevron)
-                imageTintList = ColorStateList.valueOf(colors.slate)
-                inaccessibleDecoration()
-            }, LinearLayout.LayoutParams(context.dp(18), context.dp(18)).apply {
-                marginStart = context.dp(10)
-            })
         }
     }
 

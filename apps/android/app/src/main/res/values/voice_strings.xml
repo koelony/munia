@@ -1,7 +1,6 @@
 <resources>
     <string name="home_setup_allow">Allow</string>
     <string name="home_setup_connect">Connect</string>
-    <string name="home_setup_keyboard">Set up</string>
     <string name="voice_open_setup">Open device settings</string>
     <string name="cursor_pad">◀   Drag to move cursor   ▶</string>
     <string name="cursor_pad_description">Cursor trackpad. Drag left or right to move the cursor.</string>
@@ -49,7 +48,6 @@
     <string name="voice_target">To %1$s  ▾</string>
     <string name="voice_target_long">Translate to %1$s  ▾</string>
     <string name="voice_choose_target">Translation language, %1$s. Change language</string>
-    <string name="guide_step_complete">✓  Step %1$d of %2$d</string>
     <string name="floating_service_label">Munia Floating Bubble</string>
     <string name="floating_service_description">Show a floating voice button so you can dictate over any keyboard without switching keyboards.</string>
     <string name="floating_mic_channel_name">Voice recording</string>
