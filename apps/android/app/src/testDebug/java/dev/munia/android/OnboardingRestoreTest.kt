@@ -16,15 +16,15 @@ class OnboardingRestoreTest {
     private fun restored(path: String): OnboardingStep {
         app.getSharedPreferences("onboarding", Context.MODE_PRIVATE).edit().putString("path", path)
             .putBoolean("bubble", false).putBoolean("keyboard", true).commit()
-        return OnboardingPreferences(app).restore(cloud = true, bubble = true).step
+        return OnboardingPreferences(app).restore(cloud = true).step
     }
 
     @Test fun holdRestoresByNameAndOlderProgressKeepsItsPlace() {
         val prefs = OnboardingPreferences(app)
-        val flow = OnboardingFlow(true, true, listOf(OnboardingStep.DIRECT, OnboardingStep.TALK))
+        val flow = OnboardingFlow(true, listOf(OnboardingStep.DIRECT, OnboardingStep.TALK))
         flow.advance()
         prefs.save(flow)
-        val resumed = prefs.restore(cloud = true, bubble = true)
+        val resumed = prefs.restore(cloud = true)
         assertEquals(OnboardingStep.HOLD, resumed.step)
         resumed.advance()
         assertEquals(OnboardingStep.GESTURES, resumed.step)

@@ -8,8 +8,8 @@ internal class OnboardingPreferences(context: Context) {
     val started get() = prefs.contains("path")
     val complete get() = prefs.getBoolean("complete", false)
 
-    fun restore(cloud: Boolean, bubble: Boolean) = OnboardingFlow(
-        cloud, bubble,
+    fun restore(cloud: Boolean) = OnboardingFlow(
+        cloud,
         path = prefs.getString("path", null).orEmpty().split(',').mapNotNull { name ->
             OnboardingStep.entries.firstOrNull { it.name == name }
         },

@@ -34,7 +34,7 @@ class CloudIntegrationTest {
         assertEquals(enabled, Manifest.permission.CAMERA in info.requestedPermissions.orEmpty())
         assertFalse(info.services.orEmpty().any { it.permission == Manifest.permission.BIND_INPUT_METHOD })
         assertEquals(enabled, info.services.orEmpty().any { it.name.endsWith(".CloudStayConnectedService") })
-        assertEquals(BuildConfig.FLOATING_BUBBLE, info.services.orEmpty().any { it.name.endsWith(".MuniaFloatingService") })
+        assertEquals(enabled, info.services.orEmpty().any { it.name.endsWith(".MuniaFloatingService") })
         assertEquals(enabled, info.activities.orEmpty().any { it.name.endsWith(".RelayQrActivity") })
         assertEquals(enabled, runCatching {
             Class.forName("dev.munia.android.DictionarySync", false, javaClass.classLoader)

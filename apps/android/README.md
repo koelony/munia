@@ -1,6 +1,6 @@
 # Munia for Android
 
-A native Kotlin app. In development builds with Cloud integration enabled, Dictate and Translate
+A native Kotlin app. In builds with Cloud integration enabled, Dictate and Translate
 can use a paired device over Relay or Koelony Cloud. The floating bubble puts the text in other apps.
 
 One recording lasts up to ten minutes. The app and the floating bubble show a countdown
@@ -21,7 +21,7 @@ version show “Unreleased” for pending notes. A new build version comes from
 Keep the changes short and add each line to both [English](app/src/main/res/values/news_strings.xml)
 and [Cantonese](app/src/main/res/values-zh-rHK/news_strings.xml). Only include features
 available in that build. Run `:app:testDebugUnitTest` to check the numbered entries against
-the changelog and the source version, translations, build flags and paging.
+the changelog and the source version, translations, feature availability and paging.
 
 ## Build
 
@@ -41,6 +41,10 @@ target. Desktop build tooling is independent of Android.
 Standard debug and all release builds default to OFF. The isolated development command below
 defaults to ON. Pass `-PcloudIntegration=false` to verify the OFF state with the same isolated
 package. Release builds also need a named hosted environment to include Cloud integration.
+
+Cloud-enabled builds include the floating bubble for both direct pairing and Koelony Cloud.
+The bubble starts off. To use it, turn it on in Munia and grant Accessibility access in Android.
+Recording also needs microphone permission.
 
 OFF builds show Home, Dictionary, Appearance and Language settings, and About. Android voice input uses Relay, so the
 voice onboarding, Devices settings, Account and floating bubble are unavailable in
@@ -260,13 +264,13 @@ build. Run the new Android build alongside the event-driven desktop host.
 
 ## App and floating bubble
 
-On first launch, grant microphone access, then connect over Koelony Cloud in supported dev builds
-or scan a Relay pairing code. On builds with the floating bubble, setup then explains the
-Accessibility access it needs and shows how to use it. **Not now** skips it. The app remembers
+On first launch in a Cloud-enabled build, grant microphone access, then connect over Koelony Cloud
+or scan a Relay pairing code. Setup then explains the Accessibility access the floating bubble
+needs and shows how to use it. **Not now** skips it. The app remembers
 your place when you open Android settings. If you skip the connection, Home offers a link to
 connect later. **Try voice input** and **Language settings** are available once the microphone is
 allowed and a processing location is selected. Below that, **Use in any app** has **Open floating
-bubble** on builds with the bubble. It shows the bubble's live state and opens the Accessibility
+bubble**. It shows the bubble's live state and opens the Accessibility
 disclosure before system settings if needed. Tap **Dictate** or **Translate** in the app to start
 capture, then stop or cancel. While recording, a red dot, the elapsed time and an input meter show
 that audio is arriving. A take that stayed near silence is flagged as very low input.

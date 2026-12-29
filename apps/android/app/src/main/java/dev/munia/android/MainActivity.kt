@@ -172,7 +172,7 @@ class MainActivity : Activity() {
         capture = Capture(this)
         setup = SpeechSetup(this)
         preferences = VoicePreferences(this)
-        onboarding = onboardingPreferences.restore(BuildConfig.CLOUD_INTEGRATION, BuildConfig.FLOATING_BUBBLE)
+        onboarding = onboardingPreferences.restore(BuildConfig.CLOUD_INTEGRATION)
         awaitingBubbleAccess = savedInstanceState?.getBoolean("awaitingBubbleAccess") == true
         screen = restoreScreen(
             savedInstanceState?.getString("screen") ?: navigation.getString("tab", null),
@@ -238,15 +238,13 @@ class MainActivity : Activity() {
         if (!BuildConfig.CLOUD_INTEGRATION) return
         speedStats.listen(speedObserver)
         speedCard?.refresh()
-        if (BuildConfig.FLOATING_BUBBLE) {
-            floatingPrefs.registerOnSharedPreferenceChangeListener(floatingStyleObserver)
-            contentResolver.registerContentObserver(
-                Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES), false, accessibilityObserver,
-            )
-            contentResolver.registerContentObserver(
-                Settings.Secure.getUriFor(Settings.Secure.ACCESSIBILITY_ENABLED), false, accessibilityObserver,
-            )
-        }
+        floatingPrefs.registerOnSharedPreferenceChangeListener(floatingStyleObserver)
+        contentResolver.registerContentObserver(
+            Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES), false, accessibilityObserver,
+        )
+        contentResolver.registerContentObserver(
+            Settings.Secure.getUriFor(Settings.Secure.ACCESSIBILITY_ENABLED), false, accessibilityObserver,
+        )
         accountPrefs.registerOnSharedPreferenceChangeListener(accountListener)
         AccountPresence.startup(this)
         CloudInput.start(this)
@@ -308,10 +306,8 @@ class MainActivity : Activity() {
         if (!BuildConfig.CLOUD_INTEGRATION) return
         speedStats.stopListening(speedObserver)
         voicePanel?.discard()
-        if (BuildConfig.FLOATING_BUBBLE) {
-            contentResolver.unregisterContentObserver(accessibilityObserver)
-            floatingPrefs.unregisterOnSharedPreferenceChangeListener(floatingStyleObserver)
-        }
+        contentResolver.unregisterContentObserver(accessibilityObserver)
+        floatingPrefs.unregisterOnSharedPreferenceChangeListener(floatingStyleObserver)
         accountPrefs.unregisterOnSharedPreferenceChangeListener(accountListener)
     }
 
@@ -531,7 +527,7 @@ class MainActivity : Activity() {
             addVoicePractice(tryCard) { blocked ->
                 val visibility = if (blocked) View.GONE else View.VISIBLE
                 prompt?.visibility = visibility
-                actions?.view?.visibility = visibility
+                actions.view.visibility = visibility
             }
             return
         }
@@ -547,8 +543,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun addHomeActions(): HomeActions? {
-        if (!BuildConfig.FLOATING_BUBBLE) return null
+    private fun addHomeActions(): HomeActions {
         val actions = HomeActions(this, onFloatingBubbleClick = ::toggleFloatingBubbleFromHome)
         homeActions = actions
         actions.updateFloatingBubble(floatingBubbleActive())
@@ -596,7 +591,7 @@ class MainActivity : Activity() {
             step = onboarding.step,
             microphoneGranted = canRecord(),
             microphoneDenied = navigation.getBoolean("microphone-denied", false),
-            bubbleGranted = preferences.floatingBubbleEnabled && floatingBubbleServiceEnabled(),
+            bubbleGranted = floatingBubbleActive(),
             tailscale = onboarding.step == OnboardingStep.DIRECT && TailnetState.detect(this) == TailnetState.ACTIVE,
             cloudHost = cloud?.title?.takeIf { hostReady },
             cloudHosted = hostReady && cloud?.isHosted == true,
@@ -662,7 +657,7 @@ class MainActivity : Activity() {
     }
 
     private fun continueToBubble() {
-        val granted = BuildConfig.FLOATING_BUBBLE && floatingBubbleServiceEnabled()
+        val granted = BuildConfig.CLOUD_INTEGRATION && floatingBubbleServiceEnabled()
         onboarding.connectedOrSkipped(granted)
         if (granted && onboarding.step == OnboardingStep.TALK) preferences.floatingBubbleEnabled = true
     }
@@ -852,10 +847,10 @@ class MainActivity : Activity() {
             MuniaFloatingService.isServiceEnabled(this)
 
     private fun floatingBubbleActive(): Boolean =
-        BuildConfig.FLOATING_BUBBLE && preferences.floatingBubbleEnabled && floatingBubbleServiceEnabled()
+        BuildConfig.CLOUD_INTEGRATION && preferences.floatingBubbleEnabled && floatingBubbleServiceEnabled()
 
     private fun toggleFloatingBubbleFromHome() {
-        if (!BuildConfig.FLOATING_BUBBLE) return
+        if (!BuildConfig.CLOUD_INTEGRATION) return
         if (floatingBubbleActive()) {
             preferences.floatingBubbleEnabled = false
             refreshFloatingBubble()
@@ -996,8 +991,6 @@ class MainActivity : Activity() {
             settingsSection(getString(R.string.devices))
             showRelay()
             page.gap(25)
-        }
-        if (BuildConfig.FLOATING_BUBBLE) {
             settingsSection(getString(R.string.floating_settings_title))
             floatingBubbleSetup()
             page.gap(25)
@@ -1039,10 +1032,7 @@ class MainActivity : Activity() {
         settingsSection(getString(R.string.app_language))
         page.addView(appLanguagePicker())
         if (BuildConfig.DIAGNOSTICS_LOG) addDevSettings(this, page) {
-            onboarding = OnboardingFlow(
-                cloudAvailable = BuildConfig.CLOUD_INTEGRATION,
-                bubbleAvailable = BuildConfig.FLOATING_BUBBLE,
-            )
+            onboarding = OnboardingFlow(cloudAvailable = BuildConfig.CLOUD_INTEGRATION)
             onboardingPreferences.restart(onboarding)
             display(Screen.ONBOARDING)
         }

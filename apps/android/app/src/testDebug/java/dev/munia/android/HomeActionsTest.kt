@@ -135,22 +135,20 @@ class HomeActionsTest {
         }
     }
 
-    @Test fun setupIncompleteShowsTheActionCardBelowTheReminderOnlyWithTheBubble() {
+    @Test fun setupIncompleteShowsTheBubbleBelowTheReminder() {
         assumeTrue(BuildConfig.CLOUD_INTEGRATION)
         launchHome(ready = false).use { controller ->
             val activity = controller.get()
             val decor = activity.window.decorView
             val shown = texts(decor)
             assertTrue("Allow microphone access" in shown)
-            assertEquals(BuildConfig.FLOATING_BUBBLE, "Use in any app" in shown)
-            assertEquals(BuildConfig.FLOATING_BUBBLE, "Open floating bubble" in shown)
-            if (BuildConfig.FLOATING_BUBBLE)
-                assertTrue(shown.indexOf("Allow microphone access") < shown.indexOf("Use in any app"))
+            assertTrue("Open floating bubble" in shown)
+            assertTrue(shown.indexOf("Allow microphone access") < shown.indexOf("Use in any app"))
         }
     }
 
     @Test fun readyHomeTogglesFloatingBubbleWhenAccessibilityIsGrantedAndShowsToast() {
-        assumeTrue(BuildConfig.FLOATING_BUBBLE)
+        assumeTrue(BuildConfig.CLOUD_INTEGRATION)
         setAccessibilityEnabled(true)
         launchHome(ready = true).use { controller ->
             val activity = controller.get()
@@ -181,7 +179,7 @@ class HomeActionsTest {
     }
 
     @Test fun readyHomeShowsProminentDisclosureWhenAccessibilityIsOffAndReconcilesOnResume() {
-        assumeTrue(BuildConfig.FLOATING_BUBBLE)
+        assumeTrue(BuildConfig.CLOUD_INTEGRATION)
         launchHome(ready = true).use { controller ->
             val activity = controller.get()
             val decor = activity.window.decorView
@@ -231,7 +229,7 @@ class HomeActionsTest {
     }
 
     @Test fun readyHomeSyncsLiveWithPreferenceAndAccessibilityChanges() {
-        assumeTrue(BuildConfig.FLOATING_BUBBLE)
+        assumeTrue(BuildConfig.CLOUD_INTEGRATION)
         setAccessibilityEnabled(true)
         launchHome(ready = true).use { controller ->
             val decor = controller.get().window.decorView
@@ -259,7 +257,7 @@ class HomeActionsTest {
     }
 
     @Test fun blockedVoicePracticeHidesTheActionCardAndRestoresWhenUnblocked() {
-        assumeTrue(BuildConfig.FLOATING_BUBBLE)
+        assumeTrue(BuildConfig.CLOUD_INTEGRATION)
         launchHome(ready = true).use { controller ->
             val activity = controller.get()
             val decor = activity.window.decorView

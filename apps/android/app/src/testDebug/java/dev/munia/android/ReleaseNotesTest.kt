@@ -34,9 +34,9 @@ class ReleaseNotesTest {
 
     @Test fun everyBuildHasTranslatedChangesAndOnlyAvailableFeatures() {
         val hk = app.createConfigurationContext(Configuration().apply { setLocale(Locale.forLanguageTag("zh-HK")) })
-        for ((cloud, bubble) in listOf(false to false, true to false, true to true)) {
-            val english = app.androidNews(cloud, bubble)
-            val cantonese = hk.androidNews(cloud, bubble)
+        for (cloud in listOf(false, true)) {
+            val english = app.androidNews(cloud)
+            val cantonese = hk.androidNews(cloud)
             assertEquals(english.map { it.version }, cantonese.map { it.version })
             for ((en, zh) in english.zip(cantonese)) {
                 assertTrue(en.changes.isNotEmpty())
@@ -47,8 +47,11 @@ class ReleaseNotesTest {
                 }
             }
             val changes = english.flatMap { it.changes }
-            for (id in listOf(R.string.news_hold, R.string.news_polish, R.string.news_keyboard)) assertEquals(bubble, app.getString(id) in changes)
-            for (id in listOf(R.string.news_speed, R.string.news_quota, R.string.news_sync)) {
+            val cloudChanges = listOf(
+                R.string.news_hold, R.string.news_polish, R.string.news_keyboard,
+                R.string.news_speed, R.string.news_quota, R.string.news_sync,
+            )
+            for (id in cloudChanges) {
                 assertEquals(cloud, app.getString(id) in changes)
             }
             assertEquals(!cloud, app.getString(R.string.news_no_changes) in changes)
