@@ -355,7 +355,7 @@ node scripts/release-check.mjs desktop --version X.Y.Z
 node scripts/release-check.mjs android --version X.Y.Z
 ```
 
-The script checks version metadata, What's New, build feature flags and the names of GitHub
+The script checks version metadata, What's New, the Cloud release setting and the names of GitHub
 settings. It checks `/healthz` on the API and relay origins. It cannot read the values of
 GitHub secrets or confirm that Google OAuth will accept a new APK certificate. Use the workflow's
 manual dry run and a signed-app smoke test for those checks. The script never creates a tag, pushes

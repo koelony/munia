@@ -18,10 +18,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/**
- * Home action card on Home with the floating bubble toggle, styled with Munia's card and
- * list-row grammar. Only builds with the bubble show it.
- */
+/** Home action card for the floating bubble in Cloud-enabled builds. */
 internal class HomeActions(
     private val context: Context,
     onFloatingBubbleClick: () -> Unit,

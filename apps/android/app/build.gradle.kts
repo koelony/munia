@@ -1,5 +1,4 @@
 import com.android.build.api.artifact.SingleArtifact
-import groovy.json.JsonSlurper
 import java.net.URI
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
@@ -106,19 +105,6 @@ val emptyKoelRelayCa = tasks.register<BundleKoelRelayCa>("emptyKoelRelayCa") {
     outputDirectory.set(layout.buildDirectory.dir("generated/res/emptyKoelRelayCa"))
 }
 
-val featureFile = rootProject.layout.projectDirectory.file("../../features.json")
-val featureText = providers.fileContents(featureFile).asText.getOrElse("{}")
-val features = try {
-    JsonSlurper().parseText(featureText) as? Map<*, *>
-} catch (error: Exception) {
-    throw GradleException("features.json must contain a JSON object of feature names and booleans.", error)
-} ?: throw GradleException("features.json must contain a JSON object of feature names and booleans.")
-val knownFeatures = setOf("floatingBubble")
-features.forEach { (name, value) ->
-    require(name in knownFeatures) { "Unknown feature '$name' in features.json." }
-    require(value is Boolean) { "Feature '$name' in features.json must be true or false." }
-}
-val floatingBubble = features["floatingBubble"] == true
 val diagnosticsLog = providers.gradleProperty("diagnosticsLog").orNull == "true"
 // Release builds include Koel Cloud only for a named hosted environment, so they never fall back
 // to dev origins. Only staging releases may carry diagnostics.
@@ -210,16 +196,12 @@ androidComponents {
         if (expectsCloud && variant.buildType == "debug") {
             variant.sources.manifests.addStaticManifestFile("src/cloudIntegrationDebug/AndroidManifest.xml")
         }
-        if (expectsCloud && floatingBubble) {
-            variant.sources.manifests.addStaticManifestFile("src/floatingBubble/AndroidManifest.xml")
-        }
         val apkDirectory = variant.artifacts.get(SingleArtifact.APK)
         val expectsDiagnostics = diagnosticsIn(variant.buildType)
         val expectsServiceLabel = serviceLabelIn(variant.buildType)
         val variantTaskName = variant.name.replaceFirstChar { it.uppercase() }
         tasks.register("verify" + variantTaskName + "DiagnosticsPackaging") {
-            description = "Checks the APK for the expected presence or absence of diagnostics code and sharing, " +
-                "and of the label that names a non-production service."
+            description = "Checks APK contents for diagnostics, Relay, floating bubble services and the service label."
             inputs.dir(apkDirectory)
             doLast {
                 val apks = apkDirectory.get().asFile.listFiles { file -> file.extension == "apk" }.orEmpty()
@@ -242,6 +224,16 @@ androidComponents {
                         val relayBridge = "lib/arm64-v8a/librelay_jni.so"
                         check((zip.getEntry(relayBridge) != null) == expectsCloud) {
                             "Unexpected Relay bridge in " + apk.name + " (expected=$expectsCloud)"
+                        }
+                        for (entry in listOf(
+                            "dev.munia.android.MuniaFloatingService",
+                            "dev.munia.android.FloatingMicForegroundService",
+                            "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+                            "android.permission.RECORD_AUDIO",
+                        )) {
+                            check(contains("AndroidManifest.xml", entry) == expectsCloud) {
+                                "Unexpected manifest entry $entry in ${apk.name} (expected=$expectsCloud)"
+                            }
                         }
                         val containsNativeSink = contains(relayBridge,
                             "Java_dev_munia_android_DiagnosticsBridge_registerNativeLog")
@@ -304,7 +296,6 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         buildConfigField("boolean", "CLOUD_INTEGRATION", "false")
-        buildConfigField("boolean", "FLOATING_BUBBLE", "false")
         buildConfigField("boolean", "DIAGNOSTICS_LOG", "false")
         buildConfigField("String", "DISTRIBUTION", "\"$distribution\"")
         buildConfigField("String", "PLAN_URL", "\"$planUrl\"")
@@ -330,7 +321,6 @@ android {
             val debug = type == "debug"
             buildConfigField("boolean", "DIAGNOSTICS_LOG", diagnosticsIn(type).toString())
             buildConfigField("boolean", "CLOUD_INTEGRATION", cloud.toString())
-            buildConfigField("boolean", "FLOATING_BUBBLE", (cloud && floatingBubble).toString())
             if (cloud) {
                 // Test logins, emulator HTTP and a private relay CA exist only in debug builds.
                 val agentTestLogin = debug && providers.gradleProperty("agentTestLogin").orNull == "true"

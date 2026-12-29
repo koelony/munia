@@ -17,7 +17,6 @@ internal const val MUNIA_TAILSCALE_GUIDE = "https://koelony.com/munia/tailscale/
 
 internal data class OnboardingPageState(
     val step: OnboardingStep,
-    val bubbleAvailable: Boolean = BuildConfig.FLOATING_BUBBLE,
     val microphoneDenied: Boolean = false,
     val microphoneGranted: Boolean = true,
     val bubbleGranted: Boolean = false,
@@ -228,7 +227,7 @@ internal class OnboardingView(
                 }
                 summaryRow(this, connection, state.cloudHost != null || state.directlyPaired,
                     connect = state.cloudHost == null && !state.directlyPaired)
-                if (state.bubbleAvailable) {
+                if (BuildConfig.CLOUD_INTEGRATION) {
                     deviceRowDivider()
                     summaryRow(this, ui.getString(R.string.floating_settings_title), state.bubbleGranted)
                 }

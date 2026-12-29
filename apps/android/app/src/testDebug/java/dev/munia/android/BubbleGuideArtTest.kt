@@ -34,7 +34,7 @@ class BubbleGuideArtTest {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         try {
             val activity = controller.get()
-            val flow = OnboardingFlow(true, true, listOf(OnboardingStep.TALK))
+            val flow = OnboardingFlow(true, listOf(OnboardingStep.TALK))
             for (number in 1..5) {
                 val page = OnboardingView(activity, OnboardingPageState(flow.step)).build()
                 val matches = arrayListOf<View>()

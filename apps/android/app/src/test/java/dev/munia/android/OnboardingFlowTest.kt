@@ -8,7 +8,7 @@ import org.junit.Test
 
 class OnboardingFlowTest {
     @Test fun cloudHostSelectionAndBackUseTheVisitedPath() {
-        val flow = OnboardingFlow(cloudAvailable = true, bubbleAvailable = true)
+        val flow = OnboardingFlow(cloudAvailable = true)
         assertEquals(MICROPHONE, flow.step)
         assertFalse(flow.back())
         flow.microphoneGranted()
@@ -27,7 +27,7 @@ class OnboardingFlowTest {
     }
 
     @Test fun existingConnectionCanContinueFromCloud() {
-        val flow = OnboardingFlow(true, true)
+        val flow = OnboardingFlow(true)
         flow.microphoneGranted()
         flow.connectedOrSkipped(hasAccess = false)
         assertEquals(ACCESS, flow.step)
@@ -38,10 +38,10 @@ class OnboardingFlowTest {
     }
 
     @Test fun setupResumesAtThePermissionThenVisitsTheBubbleGuideInOrder() {
-        val flow = OnboardingFlow(true, true, listOf(MICROPHONE, CLOUD, DIRECT))
+        val flow = OnboardingFlow(true, listOf(MICROPHONE, CLOUD, DIRECT))
         flow.connectedOrSkipped(hasAccess = false)
         assertEquals(ACCESS, flow.step)
-        val resumed = OnboardingFlow(true, true, flow.path)
+        val resumed = OnboardingFlow(true, flow.path)
         assertEquals(ACCESS, resumed.step)
         resumed.accessibilityGranted()
         for (step in listOf(TALK, HOLD, GESTURES, MOVE, TROUBLE, BUBBLE_SETTINGS, DONE)) {
@@ -53,7 +53,7 @@ class OnboardingFlowTest {
     }
 
     @Test fun backAndSkipFromHoldReturnToTheVisitedPage() {
-        val flow = OnboardingFlow(true, true, listOf(DIRECT, TALK))
+        val flow = OnboardingFlow(true, listOf(DIRECT, TALK))
         flow.advance()
         assertEquals(HOLD, flow.step)
         flow.advance()
@@ -69,7 +69,7 @@ class OnboardingFlowTest {
     }
 
     @Test fun grantedAccessGoesStraightToTheGuideWhichCanBeSkipped() {
-        val flow = OnboardingFlow(true, true, listOf(DIRECT))
+        val flow = OnboardingFlow(true, listOf(DIRECT))
         flow.connectedOrSkipped(hasAccess = true)
         assertEquals(TALK, flow.step)
         flow.skipGuide()
@@ -78,18 +78,18 @@ class OnboardingFlowTest {
         assertEquals(DONE, flow.step)
     }
 
-    @Test fun flagsSkipCloudAndRemoveBubbleStepsAndRestoredSteps() {
-        val flow = OnboardingFlow(false, false, listOf(MICROPHONE, CLOUD, HOST, DIRECT, ACCESS, TALK, HOLD))
+    @Test fun cloudOffSkipsCloudAndBubbleStepsEvenOnRestore() {
+        val flow = OnboardingFlow(false, listOf(MICROPHONE, CLOUD, HOST, DIRECT, ACCESS, TALK, HOLD))
         assertEquals(DIRECT, flow.step)
         flow.connectedOrSkipped(hasAccess = true)
         assertEquals(DONE, flow.step)
-        val firstRun = OnboardingFlow(false, false)
+        val firstRun = OnboardingFlow(false)
         firstRun.microphoneGranted()
         assertEquals(DIRECT, firstRun.step)
     }
 
     @Test fun unconnectedUsersCanConnectFromTheSummary() {
-        val flow = OnboardingFlow(true, true, listOf(MICROPHONE, DIRECT))
+        val flow = OnboardingFlow(true, listOf(MICROPHONE, DIRECT))
         flow.connectedOrSkipped(hasAccess = false)
         flow.declineAccessibility()
         assertEquals(DONE, flow.step)
@@ -102,19 +102,19 @@ class OnboardingFlowTest {
     }
 
     @Test fun notNowOnAccessibilityFinishesAndBackAsksAgain() {
-        val flow = OnboardingFlow(true, true, listOf(MICROPHONE, DIRECT))
+        val flow = OnboardingFlow(true, listOf(MICROPHONE, DIRECT))
         flow.connectedOrSkipped(hasAccess = false)
         flow.declineAccessibility()
         assertEquals(DONE, flow.step)
         // A restart from saved progress stays past the disclosure.
-        val resumed = OnboardingFlow(true, true, flow.path)
+        val resumed = OnboardingFlow(true, flow.path)
         assertEquals(DONE, resumed.step)
         assertTrue(resumed.back())
         assertEquals(ACCESS, resumed.step)
     }
 
     @Test fun notNowOnlyAppliesToTheAccessibilityStep() {
-        val flow = OnboardingFlow(true, true, listOf(MICROPHONE, DIRECT))
+        val flow = OnboardingFlow(true, listOf(MICROPHONE, DIRECT))
         flow.declineAccessibility()
         assertEquals(DIRECT, flow.step)
     }

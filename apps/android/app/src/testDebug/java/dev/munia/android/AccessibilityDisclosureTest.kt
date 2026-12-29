@@ -84,7 +84,7 @@ class AccessibilityDisclosureTest {
     }
 
     @Test fun notNowInOnboardingSkipsTheBubbleAndOpensNothing() {
-        assumeTrue(BuildConfig.FLOATING_BUBBLE)
+        assumeTrue(BuildConfig.CLOUD_INTEGRATION)
         shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
         val onboarding = app.getSharedPreferences("onboarding", Context.MODE_PRIVATE)
         onboarding.edit().putString("path", "MICROPHONE,DIRECT,ACCESS").commit()
@@ -103,7 +103,7 @@ class AccessibilityDisclosureTest {
     }
 
     @Test fun settingsShowsTheSameDisclosureAndNotNowKeepsTheBubbleOff() {
-        assumeTrue(BuildConfig.FLOATING_BUBBLE)
+        assumeTrue(BuildConfig.CLOUD_INTEGRATION)
         app.getSharedPreferences("onboarding", Context.MODE_PRIVATE).edit().putBoolean("complete", true).commit()
         val bundle = Bundle().apply {
             putString("screen", "SETTINGS")
