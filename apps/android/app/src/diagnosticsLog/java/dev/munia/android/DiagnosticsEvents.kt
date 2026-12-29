@@ -57,9 +57,9 @@ internal object DiagnosticsEvents {
         Relay (?:speech|polish|translate) path=(?:@p|hosted) outcome=@f reused=@b connect_ms=@n account_cached=(?:@b|n/a) account_ms=@n queue_ms=@n upload_enqueue_ms=-?@n request_ms=@n total_ms=@n
         Relay error: @e kind=@f
         Relay voice outcome=timeout stage=(?:admission|request)
-        Relay voice check: duration_ms=@n peak_dbfs=-?@n noise_dbfs=-?@n voiced_ms=@n decision=(?:speech|no_speech)
+        (?:Relay|Hosted) voice check: duration_ms=@n peak_dbfs=-?@n loud_dbfs=-?@n noise_dbfs=-?@n voiced_ms=@n speech_run_ms=-?@n checked_ms=-?@n check_ms=@n by=(?:detector|loudness) decision=(?:speech|no_speech)
+        Speech detector unavailable: (?:@e|OutOfMemoryError|FileNotFoundException|ArrayIndexOutOfBoundsException|BufferUnderflowException|NoSuchElementException|NumberFormatException)
         Voice transport: hosted HTTPS
-        Hosted voice check: duration_ms=@n voiced_ms=@n decision=(?:speech|no_speech)
         Hosted inference status=@s outcome=(?:@h|@f) total_ms=@n
         Voice connection state=(?:no_host|offline|connecting|speech_down|polish_down|ready)
         Voice route invalidated: active=@b same_device=@b same_account=@b

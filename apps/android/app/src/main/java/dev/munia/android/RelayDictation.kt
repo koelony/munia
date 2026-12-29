@@ -40,6 +40,7 @@ internal class RelayDictation(
         private set
 
     init {
+        SpeechCheck.prepare(context)
         if (device.isHosted) MuniaLog.i("Voice transport: hosted HTTPS")
         else MuniaLog.i("Relay transport: $RELAY_TRANSPORT_NOTE")
     }

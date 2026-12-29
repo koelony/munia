@@ -264,6 +264,15 @@ input. The keyboard keeps one height across idle, recording and result states.
 Tap the globe for Android's next input method, or hold for the system picker. If
 Android has no next choice, the globe opens the picker.
 
+Munia checks every recording for speech on the device before it sends anything. It uses the desktop
+app's FireRedVAD network, which goes by the sound and not by its level, so a soft voice or a voice in a
+noisy place counts and noise alone doesn't. If nothing was heard, nothing is sent and Munia says so.
+Other people talking nearby still count as speech. If the check can't run, or takes more than two
+seconds, a loudness check decides instead. To measure your own recordings, put 16 kHz mono PCM16
+WAVs in a folder and run
+`MUNIA_BENCH_SPEECH=/path/to/folder ./gradlew :app:testDebugUnitTest --tests '*SpeechDetectorTest' --rerun`.
+`SpeechCheckDeviceTest` logs the time it takes on a device.
+
 **Words and speed** on Home counts the words you dictated into other apps with the keyboard and the
 floating bubble, and shows your speaking speed after 10 seconds of dictation. Each Chinese character is
 one word. **Measure typing speed** times you while you type one sentence in English or Chinese with your

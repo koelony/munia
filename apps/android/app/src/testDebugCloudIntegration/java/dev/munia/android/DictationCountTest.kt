@@ -15,6 +15,8 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.TextAttribute
 import android.widget.TextView
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -279,8 +281,10 @@ class DictationCountTest {
     }
 }
 
-/** Speech as 600 ms of sound and 400 ms of silence, over and over. It arrives faster than real time. */
+/** A short Cantonese word (580 ms) and silence, once a second. It arrives faster than real time. */
 private class FakeMicrophone : ShadowAudioRecord.AudioRecordSource {
+    private val word = checkNotNull(javaClass.getResourceAsStream("/relay-short-cantonese.pcm")).use { it.readBytes() }
+        .let { bytes -> ShortArray(bytes.size / 2).also { ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(it) } }
     @Volatile private var samples = 0
     @Volatile private var position = 0
     val finished get() = position == samples
@@ -294,8 +298,7 @@ private class FakeMicrophone : ShadowAudioRecord.AudioRecordSource {
         val count = minOf(sizeInShorts, samples - position)
         if (count == 0) Thread.sleep(2)
         for (i in 0 until count) {
-            val sound = (position + i) % SAMPLE_RATE < SAMPLE_RATE * 6 / 10
-            audioData[offsetInShorts + i] = (if (!sound) 0 else if (i % 2 == 0) 8_000 else -8_000).toShort()
+            audioData[offsetInShorts + i] = word.getOrElse((position + i) % SAMPLE_RATE) { 0 }
         }
         position += count
         return count

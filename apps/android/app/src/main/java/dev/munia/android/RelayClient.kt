@@ -141,14 +141,13 @@ internal object RelayClient {
                     }
                     val activity = RelayVoice.measure(bytes)
                         ?: return@execute result.finish(RelayEvent.Failed(RelayFailure.BAD_RESPONSE))
-                    val decision = if (activity.hasSpeech) "speech" else "no_speech"
-                    if (hosted) {
-                        MuniaLog.i("Hosted voice check: duration_ms=${activity.durationMs} voiced_ms=${activity.voicedMs} decision=$decision")
-                    } else {
-                        MuniaLog.i("Relay voice check: duration_ms=${activity.durationMs} peak_dbfs=${activity.peakDb.toInt()} " +
-                            "noise_dbfs=${activity.noiseFloorDb.toInt()} voiced_ms=${activity.voicedMs} decision=$decision")
-                    }
-                    if (!activity.hasSpeech) return@execute result.finish(RelayEvent.NoSpeech)
+                    val check = SpeechCheck.check(app, bytes, activity)
+                    MuniaLog.i("${if (hosted) "Hosted" else "Relay"} voice check: duration_ms=${activity.durationMs} " +
+                        "peak_dbfs=${activity.peakDb.toInt()} loud_dbfs=${activity.loudDb.toInt()} noise_dbfs=${activity.noiseFloorDb.toInt()} " +
+                        "voiced_ms=${activity.voicedMs} speech_run_ms=${check.heard?.longestMs ?: -1} " +
+                        "checked_ms=${check.heard?.checkedMs ?: -1} check_ms=${check.tookMs} " +
+                        "by=${if (check.heard == null) "loudness" else "detector"} decision=${if (check.speech) "speech" else "no_speech"}")
+                    if (!check.speech) return@execute result.finish(RelayEvent.NoSpeech)
                     activity
                 } else null
                 if (!hosted && !RelayNative.available) return@execute result.finish(RelayEvent.Failed(RelayFailure.UNAVAILABLE))
