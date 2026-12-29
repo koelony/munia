@@ -68,7 +68,8 @@ impl Phrase {
         if n >= PAUSE && voiced(0) >= 75 {
             let quiet = (floor + 8.0).max(threshold.min(-38.0));
             let tail = &self.levels[n - PAUSE..];
-            if tail.iter().filter(|&&db| db >= quiet).count() <= 2
+            if tail[0] < quiet
+                && tail.iter().filter(|&&db| db >= quiet).count() <= 2
                 && tail[PAUSE - 5..].iter().all(|&db| db < quiet)
             {
                 return Some(true);
