@@ -58,8 +58,8 @@ class AndroidCopyTest {
         val problems = mutableListOf<String>()
         for (file in source.walkTopDown().filter { it.extension == "kt" && it.nameWithoutExtension in screens }) {
             file.readLines().forEachIndexed { line, code ->
-                for (match in literal.findAll(code.substringBefore("//"))) {
-                    if (match.groupValues[1] !in setOf("Munia", "Koelony Cloud")) problems += "${file.name}:${line + 1}"
+                if (literal.containsMatchIn(code.substringBefore("//"))) {
+                    problems += "${file.name}:${line + 1}"
                 }
             }
         }

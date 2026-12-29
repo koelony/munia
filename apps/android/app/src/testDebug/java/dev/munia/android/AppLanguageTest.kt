@@ -3,6 +3,7 @@ package dev.munia.android
 import android.app.LocaleManager
 import android.content.res.Configuration
 import android.os.Bundle
+import android.os.LocaleList
 import android.view.View
 import android.view.ViewGroup
 import android.widget.RadioButton
@@ -51,6 +52,21 @@ class AppLanguageTest {
         choose("Settings", "English", "Follow phone", "")
         assertEquals(TranslationLanguage.JAPANESE, prefs.target)
         assertTrue(TranslationLanguage.KOREAN.tag in prefs.favorites)
+    }
+
+    @Test fun appLanguageTakesPriorityOverThePhonesFallbackLanguages() {
+        val app = RuntimeEnvironment.getApplication()
+        fun withLanguages(tags: String) = app.createConfigurationContext(Configuration().apply {
+            setLocales(LocaleList.forLanguageTags(tags))
+        })
+        val english = withLanguages("en,zh-HK")
+        val cantonese = withLanguages("zh-HK,en")
+        assertEquals("Settings", english.getString(R.string.tab_settings))
+        assertEquals("設定", cantonese.getString(R.string.tab_settings))
+        assertEquals("Munia 浮動掣", cantonese.getString(R.string.floating_service_label))
+        assertEquals("Munia 聽緊", cantonese.getString(R.string.floating_mic_notification_title))
+        assertEquals(listOf(TranslationLanguage.JAPANESE), cantonese.filterLanguages(TranslationLanguage.entries, "日文"))
+        assertEquals("連唔到另一部裝置", RelayFailure.UNREACHABLE.title(cantonese))
     }
 
     @Test fun followsAndroidScriptMatchingAndDefaultsToEnglish() {
