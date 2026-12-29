@@ -295,6 +295,8 @@ class MuniaFloatingService : AccessibilityService() {
                 }
 
             override fun commitText(text: String) = connection.commitText(text, 1, null)
+
+            override fun deleteBefore(count: Int) = connection.deleteSurroundingText(count, 0)
         }
     }
 

@@ -117,4 +117,6 @@ internal data class BubbleSurroundingText(val text: CharSequence, val start: Int
 internal interface BubbleEditorConnection {
     fun getSurroundingText(before: Int, after: Int): BubbleSurroundingText?
     fun commitText(text: String)
+    /** Deletes [count] characters before the cursor. */
+    fun deleteBefore(count: Int)
 }
