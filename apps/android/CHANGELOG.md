@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Choose Follow phone, English or 廣東話 in Settings → Language. The app, floating bubble and
+  notifications follow the choice. Your translation language and bookmarks stay the same.
+
 - Hold to talk: hold the floating bubble while you speak and let go to finish. Text appears as you talk.
   When you stop for two seconds, the text so far settles and only new words keep changing. They are
   underlined beside the bubble. Move your finger away to cancel. Tapping the bubble works as before.
