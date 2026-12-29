@@ -706,6 +706,11 @@ pub(crate) fn hotkey_registration_plan_from_config_for_platform(
         let role = HotkeyRole::Hold;
         let variants = |b: &storage::ShortcutBinding| match platform {
             "macos" => either_side_chords(&binding_key_names(b)?),
+            // Legacy native shortcuts have no required press order. Keep it
+            // that way for both halves of a shared End + Right Shift.
+            "windows" if b.press_order.is_empty() => native_chord_from_binding(b, platform)
+                .map(|chord| vec![chord])
+                .or_else(|| ordered_windows_chords(b)),
             "windows" => ordered_windows_chords(b),
             _ => None,
         };
@@ -2318,6 +2323,30 @@ mod tests {
             config.hold_shortcuts[1].binding = config.ask.clone();
             assert!(hotkey_registration_plan_from_config_for_platform(&config, platform).is_err());
         }
+    }
+
+    #[test]
+    fn legacy_windows_hold_has_the_same_order_as_its_translate_tap() {
+        let mut config = translate_keys_config("RightShift", "RightShift+End", None);
+        config.hold_shortcuts[0].binding = Some(config.dictation.clone());
+        config.hold_shortcuts[1].binding = config.translate.clone();
+        let plan = hotkey_registration_plan_from_config_for_platform(&config, "windows").unwrap();
+        let chord = |role| {
+            &plan
+                .native
+                .iter()
+                .find(|entry| entry.role == role && entry.chord.contains(native_keys::WIN_VK_END))
+                .unwrap()
+                .chord
+        };
+        assert_eq!(
+            chord(HotkeyRole::Hold),
+            chord(HotkeyRole::TranslateSelection)
+        );
+        assert_eq!(
+            chord(HotkeyRole::Hold),
+            &NativeChord::new([native_keys::WIN_VK_END, 0xA1]).unwrap()
+        );
     }
 
     #[test]
