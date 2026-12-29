@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { HoldShortcuts } from '../HoldShortcuts'
 import { HotkeyRecorder, ShortcutBindingList } from '../ShortcutBindingList'
 import * as tauri from '../../../lib/tauri'
 import type { ShortcutCaptureEvent } from '../../../lib/tauri'
@@ -467,6 +468,27 @@ describe('ShortcutBindingList (web fallback off macOS)', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     fireEvent.keyUp(window, { key: 'End', ctrlKey: true })
     expect(onSaved).toHaveBeenCalledExactlyOnceWith('Ctrl+End')
+  })
+
+  it('saves an isolated right Shift on release without changing the other hold', () => {
+    const save = vi.fn()
+    render(<HoldShortcuts onChange={save} />)
+    const [first, second] = screen.getAllByRole('switch')
+    expect(first).not.toBeChecked()
+    expect(second).toBeChecked()
+    fireEvent.click(first)
+    expect(
+      save.mock.calls[0][0].holdShortcuts.map((slot: { polish: boolean }) => slot.polish),
+    ).toEqual([true, true])
+    save.mockClear()
+    fireEvent.click(screen.getAllByRole('button', { name: 'onboarding.setup.notSet' })[0])
+    fireEvent.keyDown(window, { key: 'Shift', code: 'ShiftRight', shiftKey: true })
+    expect(save).not.toHaveBeenCalled()
+    fireEvent.keyUp(window, { key: 'Shift', code: 'ShiftRight' })
+    expect(save.mock.calls[0][0].holdShortcuts).toEqual([
+      { binding: { primary: 'RightShift', modifiers: [] }, polish: false },
+      { binding: null, polish: true },
+    ])
   })
 
   it.each(['ShiftLeft', 'ShiftRight'])('records %s + End as generic Shift+End', (code) => {
