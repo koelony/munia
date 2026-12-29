@@ -17,6 +17,7 @@
 //! tap matches only key releases (plan `own-keystrokes`).
 #![cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
 
+use crate::hotkey::HotkeyRole;
 use crate::native_keys;
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -197,6 +198,19 @@ pub struct NativeHotkeyEvent {
     pub index: usize,
     pub state: ShortcutState,
     pub stop_only: bool,
+    pub hold: Option<HoldEdge>,
+}
+
+/// One gesture owns both the tentative tap and the hold. A cancelled gesture never
+/// emits a release, even if its keys are still physically down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HoldEdge {
+    Down {
+        tap: Option<HotkeyRole>,
+        keys: [Option<u16>; MAX_CHORD_KEYS],
+    },
+    Up,
+    Cancel,
 }
 
 /// How a key behaves when it is part of a binding.
@@ -273,6 +287,7 @@ pub struct ChordMatcher {
     held: BTreeSet<u16>,
     press_order: Vec<u16>,
     active: Vec<usize>,
+    hold: Option<usize>,
     deferred: Vec<usize>,
     swallowed: BTreeSet<u16>,
     switch_gate: Option<SwitchGate>,
@@ -310,6 +325,7 @@ impl ChordMatcher {
             held: BTreeSet::new(),
             press_order: Vec::new(),
             active: Vec::new(),
+            hold: None,
             deferred: Vec::new(),
             swallowed: BTreeSet::new(),
             switch_gate: None,
@@ -415,7 +431,7 @@ impl ChordMatcher {
             // Autorepeat (or a doubled key-down) of a press that already cancelled.
             return Some(true);
         }
-        if input.autorepeat || !gate() {
+        if input.autorepeat || (self.hold.is_none() && !gate()) {
             return None;
         }
         self.cancel_key_down = true;
@@ -423,11 +439,15 @@ impl ChordMatcher {
         self.ordered_start = None;
         self.deferred
             .retain(|idx| !self.bindings[*idx].release_on_key_up);
+        if self.end_hold(HoldEdge::Cancel, events) {
+            return Some(true);
+        }
         events.push(NativeHotkeyEvent {
             role: crate::hotkey::HotkeyRole::Cancel,
             index: 0,
             state: ShortcutState::Pressed,
             stop_only: false,
+            hold: None,
         });
         Some(true)
     }
@@ -521,6 +541,7 @@ impl ChordMatcher {
     /// Forget all held keys (for example after the OS disabled the tap and events were lost),
     /// releasing any binding that is still active.
     pub fn reset(&mut self, events: &mut Vec<NativeHotkeyEvent>) {
+        self.end_hold(HoldEdge::Cancel, events);
         for index in std::mem::take(&mut self.active) {
             events.push(self.event(index, ShortcutState::Released));
         }
@@ -540,7 +561,19 @@ impl ChordMatcher {
             index: binding.index,
             state,
             stop_only: false,
+            hold: None,
         }
+    }
+
+    fn end_hold(&mut self, edge: HoldEdge, events: &mut Vec<NativeHotkeyEvent>) -> bool {
+        let Some(index) = self.hold.take() else {
+            return false;
+        };
+        events.push(NativeHotkeyEvent {
+            hold: Some(edge),
+            ..self.event(index, ShortcutState::Released)
+        });
+        true
     }
 
     fn press(&mut self, input: KeyInput, events: &mut Vec<NativeHotkeyEvent>) -> bool {
@@ -572,6 +605,19 @@ impl ChordMatcher {
             return swallow;
         }
         let winner = self.newly_satisfied_largest(code, &live);
+        // A longer chord takes over. An unrelated letter must pass through with
+        // Shift intact, even if the person paused before typing it.
+        if let Some(previous) = self.hold {
+            let extends = winner.is_some_and(|next| {
+                self.bindings[previous]
+                    .chord
+                    .is_strict_subset_of(&self.bindings[next].chord)
+            });
+            self.end_hold(HoldEdge::Cancel, events);
+            if !extends {
+                return false;
+            }
+        }
         if winner.is_none() {
             self.log_gated_press(code, &live);
         }
@@ -594,7 +640,29 @@ impl ChordMatcher {
         let bindings = &self.bindings;
         self.deferred
             .retain(|deferred| !bindings[*deferred].chord.is_strict_subset_of(&chord));
-        if self.bindings[index].release_on_key_up || self.has_live_superset(index, &live) {
+        if self.bindings[index].role == HotkeyRole::Hold {
+            let tap = self
+                .bindings
+                .iter()
+                .enumerate()
+                .find(|(i, b)| {
+                    live[*i]
+                        && matches!(
+                            b.role,
+                            HotkeyRole::Dictation | HotkeyRole::TranslateSelection
+                        )
+                        && b.chord.conflicts_with(&chord)
+                        && b.chord.is_satisfied_by(&self.held, &self.press_order)
+                })
+                .map(|(_, b)| b.role);
+            self.hold = Some(index);
+            self.ordered_start = None;
+            let keys = std::array::from_fn(|i| chord.keys.get(i).copied());
+            events.push(NativeHotkeyEvent {
+                hold: Some(HoldEdge::Down { tap, keys }),
+                ..self.event(index, ShortcutState::Pressed)
+            });
+        } else if self.bindings[index].release_on_key_up || self.has_live_superset(index, &live) {
             if !self.deferred.contains(&index) {
                 self.deferred.push(index);
             }
@@ -612,6 +680,12 @@ impl ChordMatcher {
             return swallow;
         }
         self.press_order.retain(|held| *held != code);
+        if self
+            .hold
+            .is_some_and(|index| self.bindings[index].chord.contains(code))
+        {
+            self.end_hold(HoldEdge::Up, events);
+        }
 
         if let Some((index, key)) = self.pending_stop {
             if key == code {
@@ -665,6 +739,9 @@ impl ChordMatcher {
     fn newly_satisfied_largest(&self, code: u16, live: &[bool]) -> Option<usize> {
         let mut best: Option<usize> = None;
         for (index, binding) in self.bindings.iter().enumerate() {
+            if binding.role == HotkeyRole::Hold && self.held.len() != binding.chord.keys.len() {
+                continue;
+            }
             if (is_switch_role(binding)
                 && binding.release_on_key_up
                 && self.held.len() != binding.chord.keys.len())
@@ -679,6 +756,9 @@ impl ChordMatcher {
                     let current = &self.bindings[current];
                     let (size, current_size) = (binding.chord.keys.len(), current.chord.keys.len());
                     size > current_size
+                        || (size == current_size
+                            && binding.role == HotkeyRole::Hold
+                            && !is_recording_only(current))
                         || (size == current_size
                             && is_recording_only(binding)
                             && !is_recording_only(current))
@@ -1027,6 +1107,87 @@ mod tests {
                 .collect(),
             swallows,
         )
+    }
+
+    fn shared_hold() -> ChordMatcher {
+        ChordMatcher::new(vec![
+            binding(HotkeyRole::Dictation, &[RIGHT_SHIFT]),
+            binding(HotkeyRole::Hold, &[RIGHT_SHIFT]),
+            binding(HotkeyRole::TranslateSelection, &[END, RIGHT_SHIFT]),
+            binding(HotkeyRole::Hold, &[END, RIGHT_SHIFT]),
+        ])
+        .with_cancel_key(ESCAPE, Arc::new(|| false))
+    }
+
+    #[test]
+    fn hold_repeats_typing_escape_and_lost_edges() {
+        let mut matcher = shared_hold();
+        let mut events = Vec::new();
+        for code in [K, ESCAPE] {
+            events.clear();
+            assert!(!matcher.handle(down(RIGHT_SHIFT), &mut events));
+            assert!(!matcher.handle(repeat(RIGHT_SHIFT), &mut events));
+            assert_eq!(matcher.handle(down(code), &mut events), code == ESCAPE);
+            assert_eq!(matcher.handle(up(code), &mut events), code == ESCAPE);
+            assert!(!matcher.handle(up(RIGHT_SHIFT), &mut events));
+            assert_eq!(events.len(), 2);
+            assert!(matches!(
+                events[0].hold,
+                Some(HoldEdge::Down {
+                    tap: Some(HotkeyRole::Dictation),
+                    ..
+                })
+            ));
+            assert_eq!(events[1].hold, Some(HoldEdge::Cancel));
+        }
+        matcher.handle(down(RIGHT_SHIFT), &mut events);
+        matcher.reset(&mut events);
+        assert_eq!(events.last().unwrap().hold, Some(HoldEdge::Cancel));
+    }
+
+    #[test]
+    fn larger_shared_chord_replaces_prefix_and_releases_once() {
+        for order in [[RIGHT_SHIFT, END], [END, RIGHT_SHIFT]] {
+            let mut matcher = shared_hold();
+            let mut events = Vec::new();
+            for code in order {
+                matcher.handle(down(code), &mut events);
+            }
+            assert!(matches!(
+                events.last().unwrap().hold,
+                Some(HoldEdge::Down {
+                    tap: Some(HotkeyRole::TranslateSelection),
+                    ..
+                })
+            ));
+            if order[0] == RIGHT_SHIFT {
+                assert_eq!(events[1].hold, Some(HoldEdge::Cancel));
+            }
+            for code in order {
+                matcher.handle(up(code), &mut events);
+            }
+            assert_eq!(
+                events
+                    .iter()
+                    .filter(|e| e.hold == Some(HoldEdge::Up))
+                    .count(),
+                1
+            );
+            assert!(events.iter().all(|e| e.role == HotkeyRole::Hold));
+        }
+    }
+
+    #[test]
+    fn hold_practice_cannot_start_the_shared_tap() {
+        let mut matcher = shared_hold().with_role_gate(Arc::new(|role| role == HotkeyRole::Hold));
+        let mut events = Vec::new();
+        matcher.handle(down(RIGHT_SHIFT), &mut events);
+        assert!(matches!(
+            events[0].hold,
+            Some(HoldEdge::Down { tap: None, .. })
+        ));
+        matcher.handle(up(RIGHT_SHIFT), &mut events);
+        assert_eq!(events[1].hold, Some(HoldEdge::Up));
     }
 
     #[test]
