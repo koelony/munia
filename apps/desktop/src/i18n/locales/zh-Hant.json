@@ -1,4 +1,17 @@
 {
+  "hold": {
+    "title": "按住說話",
+    "shortcut": "快捷鍵 {{number}}",
+    "polish": "潤飾",
+    "clear": "移除快捷鍵 {{number}}",
+    "share": "可以跟聽寫或翻譯共用快捷鍵。輕按一下開始或停止，按住就可以說話。",
+    "subtitle": "選擇一個或兩個快捷鍵，然後在這裡試試。",
+    "try": "按住快捷鍵說話",
+    "release": "放開即可完成",
+    "placeholder": "你說的話會顯示在這裡。",
+    "choose": "先在上方選擇快捷鍵。",
+    "cancel": "按 Esc 取消。練習內容不會輸入其他應用程式。"
+  },
   "hosted": {
     "name": "Koelony Cloud",
     "detail": "揀咗 Koelony Cloud，Munia 就會將錄音同文字傳送畀 Koelony Cloud 做語音識別、潤色同翻譯。",

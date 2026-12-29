@@ -1,4 +1,17 @@
 {
+  "hold": {
+    "title": "Zum Sprechen halten",
+    "shortcut": "Tastenkürzel {{number}}",
+    "polish": "Glätten",
+    "clear": "Tastenkürzel {{number}} entfernen",
+    "share": "Auch die Taste zum Diktieren oder Übersetzen ist möglich. Kurz drücken zum Starten oder Stoppen, halten zum Sprechen.",
+    "subtitle": "Wähle ein oder zwei Tastenkürzel und probiere sie hier aus.",
+    "try": "Taste halten und sprechen",
+    "release": "Zum Beenden loslassen",
+    "placeholder": "Hier erscheint dein Text.",
+    "choose": "Wähle oben ein Tastenkürzel.",
+    "cancel": "Esc bricht ab. Andere Apps erhalten keinen Text."
+  },
   "hosted": {
     "name": "Koelony Cloud",
     "detail": "Wenn du Koelony Cloud wählst, sendet Munia Aufnahmen und Text zur Spracherkennung, Überarbeitung und Übersetzung an diesen Dienst.",

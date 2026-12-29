@@ -1,4 +1,17 @@
 {
+  "hold": {
+    "title": "Mantén pulsado para hablar",
+    "shortcut": "Atajo {{number}}",
+    "polish": "Pulir",
+    "clear": "Quitar el atajo {{number}}",
+    "share": "Puedes usar la tecla de Dictar o Traducir. Pulsa para iniciar o detener y mantén pulsado para hablar.",
+    "subtitle": "Elige uno o dos atajos y pruébalos aquí.",
+    "try": "Mantén pulsado el atajo y habla",
+    "release": "Suelta para terminar",
+    "placeholder": "Tus palabras aparecerán aquí.",
+    "choose": "Elige un atajo arriba.",
+    "cancel": "Esc cancela. No se escribe en otras aplicaciones."
+  },
   "hosted": {
     "name": "Koelony Cloud",
     "detail": "Si eliges Koelony Cloud, Munia envía tus grabaciones y texto a este servicio para reconocer la voz, pulir el texto y traducirlo.",

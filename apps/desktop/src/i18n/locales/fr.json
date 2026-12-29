@@ -1,4 +1,17 @@
 {
+  "hold": {
+    "title": "Maintenir pour parler",
+    "shortcut": "Raccourci {{number}}",
+    "polish": "Améliorer",
+    "clear": "Supprimer le raccourci {{number}}",
+    "share": "Vous pouvez réutiliser la touche de dictée ou de traduction. Appuyez pour démarrer ou arrêter, maintenez pour parler.",
+    "subtitle": "Choisissez un ou deux raccourcis et essayez-les ici.",
+    "try": "Maintenez le raccourci et parlez",
+    "release": "Relâchez pour terminer",
+    "placeholder": "Vos mots apparaîtront ici.",
+    "choose": "Choisissez un raccourci ci-dessus.",
+    "cancel": "Échap pour annuler. Aucun texte ne sera inséré dans une autre app."
+  },
   "hosted": {
     "name": "Koelony Cloud",
     "detail": "Si vous choisissez Koelony Cloud, Munia envoie vos enregistrements et votre texte à ce service pour la reconnaissance vocale, la reformulation et la traduction.",
