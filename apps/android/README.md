@@ -7,6 +7,22 @@ One recording lasts up to ten minutes. The app and the floating bubble show a co
 in the final minute. Audio is sent in chunks of up to 28 seconds, then joined for a single
 result, including any requested polishing or translation.
 
+## What’s new on Home
+
+Home shows one release at a time, newest first. The notes ship with the app and work offline.
+
+For each release, add a `ReleaseNotes` entry at the top of
+[`androidNews`](app/src/main/java/dev/munia/android/ReleaseNotes.kt). Use `version = null`
+while the changes are under Unreleased. When you number the [changelog](CHANGELOG.md),
+replace that `null` with the same `X.Y.Z`. Local builds that still carry a past release’s
+version show “Unreleased” for pending notes. A new build version comes from
+`BuildConfig.VERSION_NAME`.
+
+Keep the changes short and add each line to both [English](app/src/main/res/values/news_strings.xml)
+and [Cantonese](app/src/main/res/values-zh-rHK/news_strings.xml). Only include features
+available in that build. Run `:app:testDebugUnitTest` to check the numbered entries against
+the changelog and the source version, translations, build flags and paging.
+
 ## Build
 
 Use JDK 17 and Android SDK Platform 36. From this directory:

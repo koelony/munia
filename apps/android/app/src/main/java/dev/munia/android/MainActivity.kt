@@ -511,10 +511,16 @@ class MainActivity : Activity() {
     }
 
     private fun home() {
-        if (!BuildConfig.CLOUD_INTEGRATION) {
+        if (BuildConfig.CLOUD_INTEGRATION) {
+            addVoiceActions()
+            addSpeedCard()
+        } else {
             page.brandPageHeading(getString(R.string.tab_home), null)
-            return
         }
+        page.addView(newsCard())
+    }
+
+    private fun addVoiceActions() {
         val state = currentHomeState()
         homeState = state
         if (state.ready) {
@@ -527,14 +533,12 @@ class MainActivity : Activity() {
                 prompt?.visibility = visibility
                 actions?.view?.visibility = visibility
             }
-            addSpeedCard()
             return
         }
 
         page.brandPageHeading(getString(R.string.try_voice), getString(R.string.try_voice_help))
         page.addView(homeSetupReminder(state.microphone, ::allowMicrophone) { display(Screen.SETTINGS) })
         addHomeActions()
-        addSpeedCard()
     }
 
     private fun addSpeedCard() {
