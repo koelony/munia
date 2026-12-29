@@ -1,0 +1,20 @@
+<resources>
+    <string name="news_title">有咩新功能</string>
+    <string name="news_unreleased">尚未發佈</string>
+    <string name="news_newer">睇新一版</string>
+    <string name="news_older">睇舊一版</string>
+    <string name="news_page">%1$d / %2$d</string>
+    <string name="news_page_description">%1$s，第 %2$d 頁，共 %3$d 頁</string>
+
+    <string name="news_hold">用浮動掣按住講嘢，邊講邊出字。</string>
+    <string name="news_polish">開咗潤飾，放手嗰陣就會幫你執好成段文字。</string>
+    <string name="news_language">喺設定揀英文或者廣東話。</string>
+
+    <string name="news_speed">喺主頁睇語音輸入咗幾多個字，仲可以比較講嘢同打字嘅速度。</string>
+    <string name="news_quota">今個星期嘅免費雲端字數用晒，Munia 會話你知。</string>
+    <string name="news_no_changes">呢一版冇改到你用緊嘅功能。</string>
+
+    <string name="news_dictionary">喺詞典加詞語、讀音同更正。</string>
+    <string name="news_appearance">喺設定揀淺色或者深色模式。</string>
+    <string name="news_sync">將詞典同步到 Koelony Cloud。</string>
+</resources>

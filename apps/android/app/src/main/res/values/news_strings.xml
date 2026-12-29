@@ -1,0 +1,20 @@
+<resources>
+    <string name="news_title">What’s new</string>
+    <string name="news_unreleased">Unreleased</string>
+    <string name="news_newer">Newer version</string>
+    <string name="news_older">Older version</string>
+    <string name="news_page">%1$d / %2$d</string>
+    <string name="news_page_description">%1$s, page %2$d of %3$d</string>
+
+    <string name="news_hold">Hold the bubble to see words as you speak.</string>
+    <string name="news_polish">Turn on polishing to tidy the text when you let go.</string>
+    <string name="news_language">Choose English or Cantonese in Settings.</string>
+
+    <string name="news_speed">See your word count on Home and compare your speaking and typing speeds.</string>
+    <string name="news_quota">See when you’ve used up your free Cloud words for the week.</string>
+    <string name="news_no_changes">No changes for this build.</string>
+
+    <string name="news_dictionary">Add words, pronunciations and corrections to your dictionary.</string>
+    <string name="news_appearance">Choose light or dark mode in Settings.</string>
+    <string name="news_sync">Sync your dictionary with Koelony Cloud.</string>
+</resources>
