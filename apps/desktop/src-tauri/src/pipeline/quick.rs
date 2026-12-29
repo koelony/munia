@@ -174,7 +174,7 @@ impl Quick {
                 self.phrase.pcm.drain(..cut * WINDOW);
                 self.phrase.levels.drain(..cut);
                 self.phrase.sent = 0;
-                tracing::info!("Hold phrase settled");
+                tracing::info!(target: "munia_lib::pipeline::hold", "Hold phrase settled");
                 String::new()
             } else {
                 answer

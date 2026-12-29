@@ -1115,12 +1115,14 @@ mod tests {
             )
             .is_none());
             tracing::info!(target: capsule_diagnostics::LOG_TARGET, ack = 7, "Capsule snapshot acknowledged");
+            tracing::info!(target: "munia_lib::pipeline::hold", release_ms = 43, "Hold finished");
             tracing::info!(target: "munia_lib::pipeline", "Unrelated event");
         });
         let output = std::fs::read_to_string(path).unwrap();
         for expected in [
             "Capsule snapshot acknowledged",
             "ack=7",
+            "release_ms=43",
             "Relay host started",
             "Relay host stopped",
             "provider_ms=7",
@@ -1622,6 +1624,7 @@ fn logging_subscriber(
     );
     #[cfg(any(feature = "relay-dev-logs", feature = "cloud-staging"))]
     let filter = filter
+        .add_directive("munia_lib::pipeline::hold=info".parse().unwrap())
         .add_directive("munia_lib::relay_account_http=info".parse().unwrap())
         .add_directive(
             format!("{}=info", capsule_diagnostics::LOG_TARGET)

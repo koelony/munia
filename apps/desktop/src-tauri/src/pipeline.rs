@@ -2208,6 +2208,7 @@ impl PipelineHandle {
         self.set_state(PipelineState::Recording);
         if let Some(held) = &hold {
             tracing::info!(
+                target: "munia_lib::pipeline::hold",
                 "Hold capture start_ms={} polish={} practice={}",
                 capture_ready_at
                     .monotonic
@@ -2300,7 +2301,7 @@ impl PipelineHandle {
                                         if should_finalize_stt_task(&abort_flag_ref,&active_session_id_ref,stt_control.id) {
                                             if quick.first_update() {
                                                 if let Some(run) = &stt_control.hold {
-                                                    tracing::info!("Hold first_text_ms={}",run.down.elapsed().as_millis());
+                                                    tracing::info!(target: "munia_lib::pipeline::hold", "Hold first_text_ms={}",run.down.elapsed().as_millis());
                                                 }
                                             }
                                             let _ = app_handle.emit("hold:preview",serde_json::json!({"settled":settled,"draft":draft}));
