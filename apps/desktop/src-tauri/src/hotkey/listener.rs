@@ -1396,6 +1396,7 @@ mod tests {
             open_app: None,
             dictation_mode: "toggle".to_string(),
             switch_language: switch_language.map(binding),
+            hold_shortcuts: crate::storage::default_hold_shortcuts(),
         };
         let plan =
             crate::hotkey::hotkey_registration_plan_from_config_for_platform(&config, "macos")

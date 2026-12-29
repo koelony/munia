@@ -150,7 +150,34 @@ impl ShortcutBinding {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
+pub struct HoldShortcut {
+    pub binding: Option<ShortcutBinding>,
+    pub polish: bool,
+}
+
+impl Default for HoldShortcut {
+    fn default() -> Self {
+        Self {
+            binding: None,
+            polish: false,
+        }
+    }
+}
+
+pub fn default_hold_shortcuts() -> [HoldShortcut; 2] {
+    [
+        HoldShortcut::default(),
+        HoldShortcut {
+            binding: None,
+            polish: true,
+        },
+    ]
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
 pub struct HotkeyConfig {
+    pub hold_shortcuts: [HoldShortcut; 2],
     pub dictation: ShortcutBinding,
     pub ask: Option<ShortcutBinding>,
     pub translate: Option<ShortcutBinding>,
@@ -195,6 +222,7 @@ impl HotkeyConfig {
         let dictation_mode = normalize_hotkey_mode(dictation_mode).to_string();
 
         Self {
+            hold_shortcuts: default_hold_shortcuts(),
             dictation_bindings: vec![dictation.clone()],
             ask_bindings: ask.clone().into_iter().collect(),
             translate_bindings: Vec::new(),
@@ -245,6 +273,9 @@ impl HotkeyConfig {
         self.dictation = self.dictation_bindings[0].clone();
         self.ask = self.ask_bindings.first().cloned();
         self.translate = self.translate_bindings.first().cloned();
+        for slot in &mut self.hold_shortcuts {
+            normalize_optional_binding(&mut slot.binding);
+        }
         normalize_optional_binding(&mut self.edit_selection);
         normalize_optional_binding(&mut self.switch_scene);
         normalize_optional_binding(&mut self.open_app);

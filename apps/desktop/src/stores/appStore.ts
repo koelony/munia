@@ -253,7 +253,20 @@ export interface ShortcutBinding {
   pressOrder?: string[]
 }
 
+export interface HoldShortcut {
+  binding: ShortcutBinding | null
+  polish: boolean
+}
+
+export function defaultHoldShortcuts(): [HoldShortcut, HoldShortcut] {
+  return [
+    { binding: null, polish: false },
+    { binding: null, polish: true },
+  ]
+}
+
 export interface HotkeyConfig {
+  holdShortcuts?: [HoldShortcut, HoldShortcut]
   dictation: ShortcutBinding
   ask: ShortcutBinding | null
   translate: ShortcutBinding | null
@@ -1171,6 +1184,13 @@ function normalizeHotkeyConfig(config: AppConfig, hotkeysValue: HotkeyConfig): H
   )
 
   return {
+    holdShortcuts: [0, 1].map((index) => {
+      const slot = hotkeys.holdShortcuts?.[index]
+      return {
+        binding: normalizeBinding(slot?.binding ?? null),
+        polish: slot?.polish ?? index === 1,
+      }
+    }) as [HoldShortcut, HoldShortcut],
     dictation: dictationBindings[0],
     ask: askBindings[0] ?? null,
     translate: translateBindings[0] ?? null,
