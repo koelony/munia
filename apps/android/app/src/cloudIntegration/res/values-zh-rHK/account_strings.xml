@@ -9,7 +9,7 @@
     <string name="cloud_in_use">用緊。%1$s</string>
     <string name="membership_card">%2$s 嘅 %1$s 會員卡</string>
     <string name="membership_since">%1$s 加入</string>
-    <string name="membership_words_left">今個星期剩低嘅字數，上限係 %1$s 字</string>
+    <string name="membership_words_left">字可用（今個星期共 %1$s 字）</string>
     <string name="membership_recent_words">過去 7 日用咗 %1$s 字</string>
     <string name="membership_resets">香港時間 %1$s 重設</string>
     <string name="membership_renews">Lite 會喺 %1$s 續期</string>

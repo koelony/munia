@@ -592,7 +592,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             }
         } else if (own == null) {
             caption(getString(R.string.account_unregistered))
-            val name = field(R.string.account_device_name, prefs.getString("name", getString(R.string.this_device))!!)
+            val name = field(R.string.account_device_name, prefs.getString("name", getString(R.string.default_registered_device_name))!!)
             action(getString(R.string.register_device), primary = true, enabled = !offline) {
                 val value = name.text.toString().trim()
                 task(getString(R.string.account_registering)) {

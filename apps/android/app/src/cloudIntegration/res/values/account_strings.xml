@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Editable device name sent to the service if the user accepts the initial value. -->
+    <string name="default_registered_device_name" translatable="false">This device</string>
     <string name="account_words_left">Words left this week: %1$s</string>
     <string name="account_words_used">Words used this week: %1$s</string>
     <string name="cloud_checking_hosts">Checking for available devices…</string>

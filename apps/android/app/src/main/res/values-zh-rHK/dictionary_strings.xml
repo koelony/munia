@@ -13,7 +13,7 @@
     <string name="dictionary_summary">教 Munia 寫啱人名、術語同常用字句。</string>
     <string name="dictionary_cloud_speech">Koelony Cloud 或者用緊 Qwen3-ASR 嘅電腦</string>
     <string name="dictionary_local_speech">用緊 Qwen3-ASR 嘅電腦</string>
-    <string name="dictionary_speech">語音辨識：用%1$s就可以用詞語同讀音。其他語音模型暫時唔支援。</string>
+    <string name="dictionary_speech">語音辨識：%1$s支援詞語同讀音。其他語音模型暫時唔支援。</string>
     <string name="dictionary_ai">潤飾同翻譯：所有 AI 模型都用到詞語、讀音同更正。</string>
     <string name="dictionary_edit_list">編輯%1$s詞典</string>
     <string name="dictionary_local">本機</string>
