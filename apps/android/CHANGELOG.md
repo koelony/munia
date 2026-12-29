@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Read what changed in each version on Home. Use the arrows to browse earlier versions,
+  even when offline.
 - Choose Follow phone, English or 廣東話 in Settings → Language. The app, floating bubble and
   notifications follow the choice. Your translation language and bookmarks stay the same.
 
