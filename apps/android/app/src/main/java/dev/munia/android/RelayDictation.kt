@@ -22,6 +22,9 @@ internal class RelayDictation(
 
         fun progress(done: Int, pending: Int)
 
+        /** One chunk has its final words. Hold to talk shows them at once. */
+        fun heard(index: Int, text: String) = Unit
+
         /** The complete recording is ready. */
         fun commit(text: String, gaps: List<Pair<ChunkSpan, RelayFailure>>)
     }
@@ -31,6 +34,7 @@ internal class RelayDictation(
     private var endedAt = 0L
     private var committed = false
     private var cancelled = false
+    private var sent = false
     private val waiting = ArrayDeque<CapturedChunk>()
     private var cancelUpload: (() -> Unit)? = null
     private var uploading = false
@@ -39,7 +43,11 @@ internal class RelayDictation(
     @Volatile var idle = true
         private set
 
+    /** True when the whole recording held no speech, so none of it left the device. */
+    val nothingSent get() = committed && !sent
+
     init {
+        SpeechCheck.prepare(context)
         if (device.isHosted) MuniaLog.i("Voice transport: hosted HTTPS")
         else MuniaLog.i("Relay transport: $RELAY_TRANSPORT_NOTE")
     }
@@ -91,7 +99,7 @@ internal class RelayDictation(
             when (event) {
                 RelayEvent.WaitingForConnection, RelayEvent.Reconnecting -> listener.connectionPending(true)
                 RelayEvent.Sending -> listener.connectionPending(false)
-                RelayEvent.NoSpeech -> resolve(piece, "", null)
+                RelayEvent.NoSpeech -> resolve(piece, "", null, unheard = true)
                 is RelayEvent.Transcript -> {
                     val count = if (device.isHosted) "" else ", ${event.text.length} chars"
                     MuniaLog.i("Chunk ${piece.index} done: $took ms$count")
@@ -107,15 +115,19 @@ internal class RelayDictation(
     }
 
     private fun resolve(
-        piece: CapturedChunk, text: String?, failure: RelayFailure?, expireQueue: Boolean = false,
+        piece: CapturedChunk, text: String?, failure: RelayFailure?, expireQueue: Boolean = false, unheard: Boolean = false,
     ) {
         cancelUpload = null
+        if (!unheard) sent = true
         waiting.removeFirst()
         uploading = false
         listener.connectionPending(false)
         deleteChunk(piece)
-        if (text != null) ledger.done(piece.index, text, piece.joinsPrevious)
-        else ledger.failed(piece.index, failure ?: RelayFailure.OTHER, piece.joinsPrevious)
+        if (text != null) {
+            ledger.done(piece.index, text, piece.joinsPrevious)
+            if (piece.joinsPrevious) listener.heard(piece.index - 1, ledger.text(piece.index - 1))
+            listener.heard(piece.index, ledger.text(piece.index))
+        } else ledger.failed(piece.index, failure ?: RelayFailure.OTHER, piece.joinsPrevious)
         if (expireQueue) {
             while (waiting.isNotEmpty()) {
                 val next = waiting.removeFirst()

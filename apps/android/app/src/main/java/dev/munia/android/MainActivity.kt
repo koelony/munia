@@ -815,21 +815,20 @@ class MainActivity : Activity() {
         refreshKeyboard()
     }
 
-    private fun liveDictationSetup() {
-        val title = getString(R.string.live_dictation_title)
-        val liveCard = card(null).apply { setPadding(paddingLeft, paddingLeft, paddingLeft, paddingLeft) }
-        liveCard.addView(row().apply {
+    private fun switchRow(name: Int, summary: Int, checked: Boolean, changed: (Boolean) -> Unit): LinearLayout {
+        val title = getString(name)
+        return row().apply {
             setBaselineAligned(false)
             weighted(column().apply {
                 addView(label(title, 15f, strong = true))
                 gap(4)
-                addView(label(getString(R.string.live_dictation_summary), 14f, brand.soft))
+                addView(label(getString(summary), 14f, brand.soft))
             })
             addView(brandSwitch(title).apply {
-                isChecked = preferences.liveDictation
-                setOnCheckedChangeListener { _, enabled -> preferences.liveDictation = enabled }
+                isChecked = checked
+                setOnCheckedChangeListener { _, enabled -> changed(enabled) }
             }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(12) })
-        })
+        }
     }
 
     private fun toggleKeyboard(toggle: Switch) {
@@ -968,6 +967,10 @@ class MainActivity : Activity() {
             choice.setOnClickListener { preferences.floatingBubbleTapMode = mode }
         }
         options.addView(modes)
+        options.gap(20)
+        options.addView(switchRow(R.string.hold_to_talk_polish_title, R.string.hold_to_talk_polish_summary, preferences.polishHold) {
+            preferences.polishHold = it
+        })
         bubbleCard.addView(options)
         refreshFloatingBubble()
     }
@@ -1292,9 +1295,6 @@ class MainActivity : Activity() {
             page.gap(25)
             settingsSection("Keyboard")
             keyboardSetup()
-            page.gap(25)
-            settingsSection(getString(R.string.live_dictation_section))
-            liveDictationSetup()
             page.gap(25)
         }
         if (BuildConfig.FLOATING_BUBBLE) {

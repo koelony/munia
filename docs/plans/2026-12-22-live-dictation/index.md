@@ -3,7 +3,10 @@
 An Android recording sent to a paired device is transcribed in parts while the person is still
 speaking, so less is left to do when they stop.
 
-Status: building 2026-12-22
+Status: removed 2026-12-29. It shipped in Android 0.1.1 as an experimental setting.
+
+[Hold to talk](../2026-12-27-hold-to-talk/index.md) replaces it: a hold on the bubble shows text while speaking. It
+still ends chunks as [chunking.md](chunking.md) describes.
 
 ## Goals and non-goals
 

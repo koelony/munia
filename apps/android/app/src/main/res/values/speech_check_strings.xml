@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="speech_not_heard">No speech heard</string>
+    <string name="speech_not_heard_advice">Nothing was sent. Speak a little closer to your device and try again.</string>
+    <string name="floating_bubble_not_heard">No speech heard, so nothing was sent. Speak a little closer and try again.</string>
+</resources>

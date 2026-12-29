@@ -47,8 +47,8 @@ errors. Startup and ongoing writes prune entries older than 24 hours. The files 
 and transcript text. **Show onboarding again** opens step 1 and leaves your account,
 paired devices and app settings in place.
 Use `:app:verifyDebugDiagnosticsPackaging` and `:app:verifyReleaseDiagnosticsPackaging` to check
-the APK for the diagnostics code, share provider and Relay JNI library. The JNI log sink ships
-when both Cloud integration and diagnostics are enabled.
+the APK for the diagnostics code, share provider and Relay JNI library. The JNI log
+sink ships when both Cloud integration and diagnostics are enabled.
 
 **Sign in with Google** is the enabled debug **Account** tab’s only sign-in action.
 The first successful sign-in creates the account. Use `-PisolatedCloudApp=true` to install
@@ -264,6 +264,15 @@ input. The keyboard keeps one height across idle, recording and result states.
 Tap the globe for Android's next input method, or hold for the system picker. If
 Android has no next choice, the globe opens the picker.
 
+Munia checks every recording for speech on the device before it sends anything. It uses the desktop
+app's FireRedVAD network, which goes by the sound and not by its level, so a soft voice or a voice in a
+noisy place counts and noise alone doesn't. If nothing was heard, nothing is sent and Munia says so.
+Other people talking nearby still count as speech. If the check can't run, or takes more than two
+seconds, a loudness check decides instead. To measure your own recordings, put 16 kHz mono PCM16
+WAVs in a folder and run
+`MUNIA_BENCH_SPEECH=/path/to/folder ./gradlew :app:testDebugUnitTest --tests '*SpeechDetectorTest' --rerun`.
+`SpeechCheckDeviceTest` logs the time it takes on a device.
+
 **Words and speed** on Home counts the words you dictated into other apps with the keyboard and the
 floating bubble, and shows your speaking speed after 10 seconds of dictation. Each Chinese character is
 one word. **Measure typing speed** times you while you type one sentence in English or Chinese with your
@@ -292,12 +301,26 @@ closes during capture, and on the next launch after a crash.
 Password and non-text fields offer the input-method control without recording.
 Dictate and Translate ask you where to run if no location is selected.
 
-**Settings → Experimental → Live dictation** (off by default, Cloud-enabled builds) sends finished
-parts to the paired device at pauses, from about 8 seconds on, while you keep speaking. Text is still
-inserted once, after you stop. Longer dictations are usually ready sooner, and may be slightly less accurate or
-have less punctuation because each part is recognised with less context. Koelony Cloud always gets the
-normal chunks. The log line `Speech ready … ms after recording ended` lets you compare the two. See plan
-[live-dictation](../../docs/plans/2026-12-22-live-dictation/index.md).
+**Hold to talk** records while the floating bubble is held still, and finishes on release. A tap still
+starts and stops a normal recording. Quick text from speech recognition appears in the text field as you
+speak. When you stop for two seconds, the text so far settles: it no longer changes, and its audio isn't sent
+again. Words that can still change are underlined on the card beside the bubble. After release the last part
+is transcribed. **Settings → Floating bubble → Hold-to-Talk with polishing**, off by default, then
+polishes the whole text once and replaces it.
+
+On Koelony Cloud the audio goes out over a live connection while you speak, and only the finished transcript
+counts. If the service doesn't offer that, or the connection fails, the recording is transcribed like any
+other and the text comes on release. The `outcome` in the `Live text` log line gives the reason.
+
+With live text the service decides whether there were words, because it hears the audio anyway. Otherwise
+the device checks for speech as for any other recording. The `No words` log line gives the reason when
+nothing was transcribed: `app_check`, `service`, `too_short` or `no_signal` (a muted microphone), with the
+sound levels.
+
+Moving the finger 48 dp away drops the speech and takes the quick text out again. In the first 2 seconds the
+bubble then follows the finger. Later it stays where it is and the card says "Cancelled". To move the bubble,
+pull it or use its accessibility actions. The `Bubble hold`, `Quick text` and `Live text` log lines show the
+timings. See plan [hold-to-talk](../../docs/plans/2026-12-27-hold-to-talk/index.md).
 
 ## Dictionary
 

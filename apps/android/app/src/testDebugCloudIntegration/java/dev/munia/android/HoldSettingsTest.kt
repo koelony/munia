@@ -1,13 +1,14 @@
 package dev.munia.android
 
+import android.content.Context
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Switch
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Future
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -20,34 +21,11 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
-class LiveDictationSettingsTest {
-    private val quiet = ShortArray(320)
-    private val loud = ShortArray(320) { 4000 }
-
+class HoldSettingsTest {
     private fun View.switchNamed(name: String): Switch? {
         if (this is Switch && contentDescription == name) return this
         if (this is ViewGroup) for (i in 0 until childCount) getChildAt(i).switchNamed(name)?.let { return it }
         return null
-    }
-
-    private fun cutsEarly(device: RelayDevice, live: Boolean): Boolean {
-        val listener = object : RelayDictation.Listener {
-            override fun connectionPending(waiting: Boolean) {}
-            override fun progress(done: Int, pending: Int) {}
-            override fun commit(text: String, gaps: List<Pair<ChunkSpan, RelayFailure>>) {}
-        }
-        val session = RelayDictation(RuntimeEnvironment.getApplication(), device, listener, upload = { _, _ -> {} })
-        val chunker = dictationChunker(live, device, session)
-        repeat(450) { assertFalse(chunker.feed(loud, 320)) }
-        return (0 until 100).any { chunker.feed(quiet, 320) }
-    }
-
-    @Test fun onlyAPairedDeviceGetsLiveChunks() {
-        val paired = RelayDevice("127.0.0.1:9000", "01".repeat(32), "Test")
-        assertTrue(cutsEarly(paired, live = true))
-        assertFalse(cutsEarly(paired, live = false))
-        assertTrue(hostedHost.isHosted)
-        assertFalse(cutsEarly(hostedHost, live = true))
     }
 
     /**
@@ -63,19 +41,19 @@ class LiveDictationSettingsTest {
         return ReflectionHelpers.getField<Chunker>(take, "chunker").live != null
     }
 
-    @Test fun thePanelAndTheBubbleFollowTheSetting() {
+    @Test fun aTapNeverCutsAtShortPausesWhateverAnOldSettingSays() {
         val app = RuntimeEnvironment.getApplication()
         val origin = HealthTarget(RelayDevice("127.0.0.1:9000", "01".repeat(32), "Test"))
         val token = ClassParameter.from(Int::class.java, 0)
         val relay = ClassParameter.from(RelayDevice::class.java, origin.device)
-        for (live in listOf(true, false)) {
-            VoicePreferences(app).liveDictation = live
+        for (old in listOf(true, false)) {
+            app.getSharedPreferences(FloatingBubbleContract.PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean("live_dictation", old).commit()
             val capture = Capture(app)
-            assertEquals("panel", live, recordsLive(VoicePanel(app, capture) {}, "startCapture", capture,
+            assertFalse("panel", recordsLive(VoicePanel(app, capture) {}, "startCapture", capture,
                 ClassParameter.from(VoiceMode::class.java, VoiceMode.DICTATE), token, relay,
                 ClassParameter.from(HealthTarget::class.java, origin)))
             val bubbleCapture = Capture(app)
-            assertEquals("bubble", live, recordsLive(
+            assertFalse("bubble", recordsLive(
                 Robolectric.buildService(MuniaFloatingService::class.java).get(), "beginCapture", bubbleCapture,
                 token, relay, ClassParameter.from(DictationRoute::class.java, DictationRoute(app, origin)),
                 ClassParameter.from(TranslationTake::class.java, null),
@@ -84,17 +62,21 @@ class LiveDictationSettingsTest {
         }
     }
 
-    @Test fun theSwitchStartsOffAndIsRemembered() {
-        fun settings() = Robolectric.buildActivity(MainActivity::class.java)
-            .create(Bundle().apply { putString("screen", "SETTINGS") }).start().resume().visible()
+    private fun settings() = Robolectric.buildActivity(MainActivity::class.java)
+        .create(Bundle().apply { putString("screen", "SETTINGS") }).start().resume().visible()
+
+    @Test fun polishingIsTheOnlyHoldSettingAndStartsOff() {
         val first = settings()
-        val toggle = checkNotNull(first.get().window.decorView.switchNamed("Live dictation"))
-        assertFalse(toggle.isChecked)
-        toggle.performClick()
-        assertEquals(true, VoicePreferences(first.get()).liveDictation)
+        val page = first.get().window.decorView
+        assertNull(page.switchNamed("Hold to talk"))
+        assertNull(page.switchNamed("Live dictation"))
+        val polish = checkNotNull(page.switchNamed("Hold-to-Talk with polishing"))
+        assertFalse(polish.isChecked)
+        polish.performClick()
+        assertTrue(VoicePreferences(first.get()).polishHold)
         first.pause().stop().destroy()
         val second = settings()
-        assertTrue(checkNotNull(second.get().window.decorView.switchNamed("Live dictation")).isChecked)
+        assertTrue(checkNotNull(second.get().window.decorView.switchNamed("Hold-to-Talk with polishing")).isChecked)
         second.pause().stop().destroy()
     }
 }

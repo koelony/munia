@@ -134,6 +134,28 @@ class HostedInferenceTest {
         assertNull(receipts.forText("unverified"))
     }
 
+    @Test fun remembersWhetherTheServiceTakesLiveText() {
+        val session = HostedSession { elapsed }
+        assertNull(session.liveSupport())
+        session.rememberCapabilities("""{"v":1,"live":["requests","socket"]}""")
+        assertEquals(true, session.liveSupport())
+        elapsed += 5 * 60_000
+        assertNull("asks again after five minutes", session.liveSupport())
+        for (other in listOf("""{"v":1}""", """{"v":1,"live":["requests"]}""", """{"v":1,"live":true}""")) {
+            session.rememberCapabilities(other)
+            assertEquals(other, false, session.liveSupport())
+        }
+    }
+
+    @Test fun namesTheChunkOfAHoldOnItsAudioOnly() {
+        val transport = HostedHostTransport(origin, { "Bearer fixture" }, HostedSession { elapsed }, chunk = "hold.0.last")
+        for ((type, name) in listOf("audio/wav" to "hold.0.last", "application/json" to null)) {
+            replies.add(Reply(200, "ok"))
+            transport.request("{}".toByteArray(), type, 3000) {}
+            assertEquals(name, server.takeRequest().getHeader("x-koel-hold"))
+        }
+    }
+
     @Test fun echoesAReceiptForAnIdentifiedContinuationOnly() {
         val receipts = HostedDictationReceipts { 100L }
         val receipt = "200." + "f".repeat(64)

@@ -20,7 +20,7 @@ internal object DiagnosticsEvents {
         "fallback_snapshot_unavailable", "text_or_selection_changed", "set_text_rejected", "editor_info_changed",
         "editor_pane_changed", "editor_unknown_after_restart", "editor_window_changed", "editor_window_title_changed",
         "focused_editor_changed", "focused_package_changed", "input_restarted_during_query", "input_session_changed",
-        "package_changed", "committed_confirmed_field", "silent_using_field",
+        "package_changed", "committed_confirmed_field", "silent_using_field", "no_surrounding_text", "replaced", "kept",
     ).joinToString("|", "(?:", ")")
 
     private val fields = mapOf(
@@ -54,12 +54,13 @@ internal object DiagnosticsEvents {
 
     private val patterns = """
         Relay transport: \Q$RELAY_TRANSPORT_NOTE\E
-        Relay (?:speech|polish|translate) path=(?:@p|hosted) outcome=@f reused=@b connect_ms=@n account_cached=(?:@b|n/a) account_ms=@n queue_ms=@n upload_enqueue_ms=-?@n request_ms=@n total_ms=@n
+        Relay (?:speech|polish|translate|quick) path=(?:@p|hosted) outcome=@f reused=@b connect_ms=@n account_cached=(?:@b|n/a) account_ms=@n queue_ms=@n upload_enqueue_ms=-?@n request_ms=@n total_ms=@n
         Relay error: @e kind=@f
         Relay voice outcome=timeout stage=(?:admission|request)
-        Relay voice check: duration_ms=@n peak_dbfs=-?@n noise_dbfs=-?@n voiced_ms=@n decision=(?:speech|no_speech)
+        (?:Relay|Hosted) voice check: duration_ms=@n peak_dbfs=-?@n loud_dbfs=-?@n noise_dbfs=-?@n voiced_ms=@n speech_run_ms=-?@n checked_ms=-?@n check_ms=@n by=(?:detector|loudness) decision=(?:speech|no_speech)
+        No words: reason=(?:no_signal|too_short|app_check|service) duration_ms=@n peak_dbfs=-?@n loud_dbfs=-?@n noise_dbfs=-?@n voiced_ms=@n
+        Speech detector unavailable: (?:@e|OutOfMemoryError|FileNotFoundException|ArrayIndexOutOfBoundsException|BufferUnderflowException|NoSuchElementException|NumberFormatException)
         Voice transport: hosted HTTPS
-        Hosted voice check: duration_ms=@n voiced_ms=@n decision=(?:speech|no_speech)
         Hosted inference status=@s outcome=(?:@h|@f) total_ms=@n
         Voice connection state=(?:no_host|offline|connecting|speech_down|polish_down|ready)
         Voice route invalidated: active=@b same_device=@b same_account=@b
@@ -98,7 +99,7 @@ internal object DiagnosticsEvents {
         MuniaFloatingService (?:connected \(enabled=@b\)|interrupted|unbind|destroy)
         FloatingMicFGS: (?:startForeground(?:Service)? failed \(@e\)|foreground active \(microphone\)|stopped|skipped start \(RECORD_AUDIO not granted\))
         Floating overlay addView failed \(@e\)
-        Floating bubble delivery: (?:copy|input_connection|set_text) @d
+        Floating bubble delivery: (?:copy|input_connection|set_text|quick_text) @d
         IME delivery: @d
         Editor readback surface=(?:bubble|keyboard) attempt=[012] outcome=(?:match|missing|mismatch|error|editor_changed|timeout) elapsed_ms=@n
         Bubble IME selection changed own_keyboard=@b overlay=@b
@@ -108,6 +109,14 @@ internal object DiagnosticsEvents {
         Bubble editor action (?:set_text|set_selection) accepted=@b
         Bubble input connection probe surrounding=(?:ok|none)
         Bubble take finished inserted_any=@b copy_offered=@b gaps=@n raw_reason=[a-z_]{1,40} note=@b
+        Bubble hold started route=(?:hosted|paired) field=@b metered=@b polish=@b
+        Bubble hold ended how=(?:released|limit|cancelled|failed|stopped) recorded_ms=@n first_text_ms=-?@n updates=@n requests=@n failures=@n sent_audio_ms=@n settled=@n
+        Bubble hold microphone finger_ms=@n
+        Bubble hold part=@n settled audio_ms=@n
+        Bubble hold transcribed asr_ms=@n gaps=@n
+        Bubble hold finished final_ms=@n inserted=@b
+        Live text outcome=[a-z_-]{1,40} ready_ms=-?@n over_ms=-?@n drafts=@n model_ms=-?@n finals=@n fallbacks=@n
+        Quick text audio_ms=@n took_ms=@n outcome=(?:ok|empty|failed) interval_ms=@n
         Bubble field fallback unavailable reason=[a-z_]{1,40}
         Bubble field fallback using the take's editor
         Bubble copy tapped copied=@b

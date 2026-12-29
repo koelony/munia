@@ -1,5 +1,16 @@
 # Munia for Android
 
+## Unreleased
+
+- Hold to talk: hold the floating bubble while you speak and let go to finish. Text appears as you talk.
+  When you stop for two seconds, the text so far settles and only new words keep changing. They are
+  underlined beside the bubble. Move your finger away to cancel. Tapping the bubble works as before.
+- To move the bubble, pull it. Holding it still now starts Hold to talk.
+- Hold-to-Talk with polishing, a bubble setting, tidies the whole text when you let go. Off by default.
+- Speech in noisy places and soft voices are no longer dropped before transcription.
+- Remove Live dictation and the Experimental section. Hold to talk shows text while you speak, on Koelony
+  Cloud and on your paired devices.
+
 ## 0.1.1
 
 - See how many words you have dictated and how fast you speak on Home, and take a typing test to

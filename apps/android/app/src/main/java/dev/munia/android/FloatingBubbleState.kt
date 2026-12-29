@@ -70,6 +70,10 @@ internal const val BUBBLE_IDLE_TUCK_MS = 3_500L
 internal const val BUBBLE_COMPLETION_MS = 1_100L
 internal const val BUBBLE_HOLD_MS = 300L
 internal const val BUBBLE_FLICK_MS = 250L
+/** Hold to talk: about one bubble away from where the hold started. A thumb at rest drifts far less. */
+internal const val BUBBLE_TALK_CANCEL_DP = 48
+/** From here on, moving away only cancels: nobody who has talked this long wants to move the bubble. */
+internal const val BUBBLE_TALK_STAY_MS = 2_000L
 internal const val BUBBLE_DEFAULT_PORTRAIT_FRACTION = .55f
 internal const val BUBBLE_DEFAULT_LANDSCAPE_FRACTION = .40f
 internal const val BUBBLE_KEYBOARD_MARGIN_DP = 8
@@ -201,6 +205,10 @@ internal class FloatingBubbleStateMachine(
     var statusMessage: String? = null
         private set
 
+    private var brief = false
+    /** The note only confirms what the person just did, so the next touch doesn't wait for it to go. */
+    val confirming: Boolean get() = brief && state == FloatingBubbleState.RESULT_NOTICE
+
     val isVisible: Boolean get() = state != FloatingBubbleState.HIDDEN
     val isBusy: Boolean get() = state == FloatingBubbleState.RECORDING || state == FloatingBubbleState.PROCESSING
     val isExpanded: Boolean
@@ -310,9 +318,10 @@ internal class FloatingBubbleStateMachine(
         return true
     }
 
-    fun note(message: String) {
+    fun note(message: String, brief: Boolean = false) {
         state = FloatingBubbleState.RESULT_NOTICE
         statusMessage = message
+        this.brief = brief
     }
 
     /** Returns from transient [FloatingBubbleState.RESULT_PENDING] or [FloatingBubbleState.ERROR] to IDLE. */
@@ -382,6 +391,8 @@ internal class BubbleTouchTracker(
     private val swipeDistance: Float,
     private val holdWobble: Float,
     private val pullDistance: Float,
+    /** With hold to talk, how far the finger may drift before the speech is dropped. */
+    private val talkDistance: Float = pullDistance,
 ) {
     init {
         require(touchSlop >= 0f && swipeDistance > touchSlop && holdWobble < pullDistance)
@@ -393,6 +404,7 @@ internal class BubbleTouchTracker(
     private var startWindowY = 0
     private var downAt = 0L
     private var canDrag = false
+    private var canTalk = false
     private var active = false
     private var moved = false
     private var holdBlocked = false
@@ -400,29 +412,52 @@ internal class BubbleTouchTracker(
     var dragging: Boolean = false
         private set
 
-    fun onDown(rawX: Float, rawY: Float, windowX: Int, windowY: Int, time: Long, canDrag: Boolean) {
+    /**
+     * The hold became speech (plan `hold-to-talk`). It ends by release, by [cancel], or by moving [talkDistance]. Then
+     * the bubble follows the finger, or after [BUBBLE_TALK_STAY_MS] the rest of the touch does nothing.
+     */
+    var talking: Boolean = false
+        private set
+
+    fun onDown(
+        rawX: Float, rawY: Float, windowX: Int, windowY: Int, time: Long, canDrag: Boolean, canTalk: Boolean = false,
+    ) {
         downRawX = rawX
         downRawY = rawY
         startWindowX = windowX
         startWindowY = windowY
         downAt = time
         this.canDrag = canDrag
+        this.canTalk = canTalk
         dragging = false
+        talking = false
         moved = false
         holdBlocked = false
         active = true
     }
 
     fun liftIfHeld(time: Long): Boolean {
-        if (!active || !canDrag || holdBlocked || dragging || time - downAt < BUBBLE_HOLD_MS) return false
+        if (canTalk || !canDrag || !held(time)) return false
         dragging = true
         return true
     }
 
+    /** Where a hold can talk, a still one starts speech instead of lifting the bubble. */
+    fun talkIfHeld(time: Long): Boolean {
+        if (!canTalk || talking || !held(time)) return false
+        talking = true
+        return true
+    }
+
+    /** Whether a distance is more than the natural trembling of a finger. */
+    fun moved(dx: Float, dy: Float) = exceedsTouchSlop(dx, dy, touchSlop)
+
+    private fun held(time: Long) = active && !holdBlocked && !dragging && time - downAt >= BUBBLE_HOLD_MS
+
     fun offset(rawX: Float, rawY: Float) = BubbleOffset(rawX - downRawX, rawY - downRawY)
     fun revealHints(rawX: Float, rawY: Float): Boolean {
         val (dx, dy) = offset(rawX, rawY)
-        return active && !dragging && (moved || exceedsTouchSlop(dx, dy, touchSlop))
+        return active && !dragging && !talking && (moved || exceedsTouchSlop(dx, dy, touchSlop))
     }
 
     private fun trackMovement(dx: Float, dy: Float) {
@@ -436,6 +471,13 @@ internal class BubbleTouchTracker(
     fun onMove(rawX: Float, rawY: Float, time: Long, bounds: BubbleBounds): Pair<Int, Int>? {
         if (!active) return null
         val (dx, dy) = offset(rawX, rawY)
+        if (talking) {
+            if (!exceedsTouchSlop(dx, dy, talkDistance)) return null
+            talking = false
+            dragging = time - downAt < BUBBLE_TALK_STAY_MS
+            active = dragging
+            if (!active) return null
+        }
         trackMovement(dx, dy)
         if (pullFarEnough(dx, dy, time)) dragging = true
         liftIfHeld(time)
@@ -452,7 +494,7 @@ internal class BubbleTouchTracker(
     fun selection(rawX: Float, rawY: Float): BubbleGestureOutcome {
         val (dx, dy) = offset(rawX, rawY)
         return when {
-            !active || dragging -> BubbleGestureOutcome.NONE
+            !active || dragging || talking -> BubbleGestureOutcome.NONE
             abs(dx) >= swipeDistance && abs(dx) > abs(dy) ->
                 if (dx > 0) BubbleGestureOutcome.RIGHT else BubbleGestureOutcome.LEFT
             abs(dy) >= swipeDistance ->
@@ -464,7 +506,7 @@ internal class BubbleTouchTracker(
     fun onUp(rawX: Float, rawY: Float, time: Long): BubbleGestureOutcome {
         val (dx, dy) = offset(rawX, rawY)
         val outcome = when {
-            !active -> BubbleGestureOutcome.NONE
+            !active || talking -> BubbleGestureOutcome.NONE
             dragging || (time - downAt > BUBBLE_FLICK_MS && pullFarEnough(dx, dy, time)) ->
                 BubbleGestureOutcome.DRAG
             !moved && !exceedsTouchSlop(dx, dy, touchSlop) && (!canDrag || time - downAt < BUBBLE_HOLD_MS) -> BubbleGestureOutcome.TAP
@@ -477,6 +519,7 @@ internal class BubbleTouchTracker(
     fun cancel() {
         active = false
         dragging = false
+        talking = false
     }
 
     companion object {

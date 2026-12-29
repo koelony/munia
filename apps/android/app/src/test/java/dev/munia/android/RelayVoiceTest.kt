@@ -30,6 +30,13 @@ class RelayVoiceTest {
         assertEquals(600, positive.voicedMs)
     }
 
+    @Test fun theLoudLevelIsTheTopTenthOfTheWindows() {
+        val samples = ShortArray(SAMPLE_RATE) { if (it % 640 < 320) 3277 else 328 }
+        val voice = checkNotNull(RelayVoice.measure(wave(samples)))
+        assertEquals(-20.0, voice.loudDb, 0.01)
+        assertEquals(-40.0, voice.noiseFloorDb, 0.01)
+    }
+
     @Test fun digitalZeroAndLowNoiseAreNotSpeech() {
         val random = Random(3)
         val samples = SAMPLE_RATE * 58 / 100

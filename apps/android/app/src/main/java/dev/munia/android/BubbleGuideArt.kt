@@ -52,7 +52,7 @@ internal class BubbleGuideArt(context: Context, private val step: OnboardingStep
         contentDescription = when (step) {
             OnboardingStep.TALK -> "Tap the bubble to record. Tap again to insert the dictated text."
             OnboardingStep.GESTURES -> "Swipe down for Dictate, up for Translate, or inward for Settings."
-            OnboardingStep.MOVE -> "Hold the bubble, drag it up, then across to dock on the left edge."
+            OnboardingStep.MOVE -> "Pull the bubble up, then across to dock on the left edge."
             else -> "Swipe down to cancel. Dismiss the error card, then tap the bubble’s red dot to reopen it."
         }
     }
