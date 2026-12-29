@@ -4,7 +4,7 @@ Two optional shortcuts let someone speak while holding a key, read the words in 
 and release to insert once. This extends [hold-to-talk](../2026-12-27-hold-to-talk/index.md)
 to desktop keyboards.
 
-Status: building 2026-12-29
+Status: done 2026-12-29
 
 ## Goals and non-goals
 

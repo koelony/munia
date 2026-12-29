@@ -12,6 +12,12 @@ A short press without a tap action is discarded. Escape discards the buffer and 
 release. Listener reset, missing physical keys, sleep or lock must never finish an orphaned
 take. A changed foreground target must never receive the result.
 
+Release closes the audio input even if the recognition service is still connecting.
+If the previous hold is finishing, the next one starts collecting audio at once and
+allows up to a second from key down for the previous result to finish. Direct text
+insertion on macOS emits Unicode key presses without matching releases. The keyboard
+listener ignores events posted by this process so they cannot block the next hold.
+
 ## Speech and delivery
 
 Built-in speech and a paired computer can recognise snapshots of the open phrase. Allow
