@@ -47,8 +47,8 @@ errors. Startup and ongoing writes prune entries older than 24 hours. The files 
 and transcript text. **Show onboarding again** opens step 1 and leaves your account,
 paired devices and app settings in place.
 Use `:app:verifyDebugDiagnosticsPackaging` and `:app:verifyReleaseDiagnosticsPackaging` to check
-the APK for the diagnostics code, share provider and Relay JNI library. The JNI log sink ships
-when both Cloud integration and diagnostics are enabled.
+the APK for the diagnostics code, share provider and Relay JNI library. The JNI log
+sink ships when both Cloud integration and diagnostics are enabled.
 
 **Sign in with Google** is the enabled debug **Account** tab’s only sign-in action.
 The first successful sign-in creates the account. Use `-PisolatedCloudApp=true` to install
@@ -300,6 +300,27 @@ recording. The file is deleted after each take, on cancel, when the surface
 closes during capture, and on the next launch after a crash.
 Password and non-text fields offer the input-method control without recording.
 Dictate and Translate ask you where to run if no location is selected.
+
+**Hold to talk** records while the floating bubble is held still, and finishes on release. A tap still
+starts and stops a normal recording. Quick text from speech recognition appears in the text field as you
+speak. When you stop for two seconds, the text so far settles: it no longer changes, and its audio isn't sent
+again. Words that can still change are underlined on the card beside the bubble. After release the last part
+is transcribed. **Settings → Floating bubble → Hold-to-Talk with polishing**, off by default, then
+polishes the whole text once and replaces it.
+
+On Koelony Cloud the audio goes out over a live connection while you speak, and only the finished transcript
+counts. If the service doesn't offer that, or the connection fails, the recording is transcribed like any
+other and the text comes on release. The `outcome` in the `Live text` log line gives the reason.
+
+With live text the service decides whether there were words, because it hears the audio anyway. Otherwise
+the device checks for speech as for any other recording. The `No words` log line gives the reason when
+nothing was transcribed: `app_check`, `service`, `too_short` or `no_signal` (a muted microphone), with the
+sound levels.
+
+Moving the finger 48 dp away drops the speech and takes the quick text out again. In the first 2 seconds the
+bubble then follows the finger. Later it stays where it is and the card says "Cancelled". To move the bubble,
+pull it or use its accessibility actions. The `Bubble hold`, `Quick text` and `Live text` log lines show the
+timings. See plan [hold-to-talk](../../docs/plans/2026-12-27-hold-to-talk/index.md).
 
 ## Dictionary
 
