@@ -22,6 +22,9 @@ internal class RelayDictation(
 
         fun progress(done: Int, pending: Int)
 
+        /** One chunk has its final words. Hold to talk shows them at once. */
+        fun heard(index: Int, text: String) = Unit
+
         /** The complete recording is ready. */
         fun commit(text: String, gaps: List<Pair<ChunkSpan, RelayFailure>>)
     }
@@ -120,8 +123,11 @@ internal class RelayDictation(
         uploading = false
         listener.connectionPending(false)
         deleteChunk(piece)
-        if (text != null) ledger.done(piece.index, text, piece.joinsPrevious)
-        else ledger.failed(piece.index, failure ?: RelayFailure.OTHER, piece.joinsPrevious)
+        if (text != null) {
+            ledger.done(piece.index, text, piece.joinsPrevious)
+            if (piece.joinsPrevious) listener.heard(piece.index - 1, ledger.text(piece.index - 1))
+            listener.heard(piece.index, ledger.text(piece.index))
+        } else ledger.failed(piece.index, failure ?: RelayFailure.OTHER, piece.joinsPrevious)
         if (expireQueue) {
             while (waiting.isNotEmpty()) {
                 val next = waiting.removeFirst()

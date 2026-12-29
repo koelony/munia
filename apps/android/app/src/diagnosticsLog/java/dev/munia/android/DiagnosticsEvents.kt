@@ -54,7 +54,7 @@ internal object DiagnosticsEvents {
 
     private val patterns = """
         Relay transport: \Q$RELAY_TRANSPORT_NOTE\E
-        Relay (?:speech|polish|translate) path=(?:@p|hosted) outcome=@f reused=@b connect_ms=@n account_cached=(?:@b|n/a) account_ms=@n queue_ms=@n upload_enqueue_ms=-?@n request_ms=@n total_ms=@n
+        Relay (?:speech|polish|translate|quick) path=(?:@p|hosted) outcome=@f reused=@b connect_ms=@n account_cached=(?:@b|n/a) account_ms=@n queue_ms=@n upload_enqueue_ms=-?@n request_ms=@n total_ms=@n
         Relay error: @e kind=@f
         Relay voice outcome=timeout stage=(?:admission|request)
         (?:Relay|Hosted) voice check: duration_ms=@n peak_dbfs=-?@n loud_dbfs=-?@n noise_dbfs=-?@n voiced_ms=@n speech_run_ms=-?@n checked_ms=-?@n check_ms=@n by=(?:detector|loudness) decision=(?:speech|no_speech)
