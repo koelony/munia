@@ -2,7 +2,7 @@ import React from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Onboarding, TOTAL_STEPS } from '../index'
+import { Onboarding, TOTAL_STEPS, HOLD_STEP } from '../index'
 import * as tauri from '../../../lib/tauri'
 import { SHORTCUT_TOUR_FIRST_STEP, useAppStore } from '../../../stores/appStore'
 
@@ -119,6 +119,7 @@ vi.mock('../WebSearchStep', () => ({
     </div>
   ),
 }))
+vi.mock('../HoldPage', () => ({ HoldPage: () => <div>Hold practice</div> }))
 vi.mock('../ShortcutSetupPage', () => ({
   ShortcutSetupPage: ({ role }: { role: string }) => <div>Setup page {role}</div>,
 }))
@@ -197,9 +198,9 @@ afterEach(() => {
 
 describe('Onboarding flow', () => {
   it('has the six setup steps (web search optional), then a setup page and two exercise pages per shortcut', () => {
-    expect(TOTAL_STEPS).toBe(16)
+    expect(TOTAL_STEPS).toBe(17)
     render(<Onboarding />)
-    expect(layout()).toHaveAttribute('data-total-steps', '15')
+    expect(layout()).toHaveAttribute('data-total-steps', '16')
 
     const expected = [
       ['Welcome to Munia', 'Welcome step'],
@@ -406,7 +407,13 @@ describe('Onboarding flow', () => {
     render(<Onboarding />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Skip' }))
+    await waitFor(() => expect(useAppStore.getState().onboardingStep).toBe(HOLD_STEP))
+    expect(tauri.setShortcutGate).toHaveBeenLastCalledWith(['hold'])
+    expect(screen.getByText('Hold practice')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
     await waitFor(() => expect(useAppStore.getState().onboardingStep).toBe(PAGE.translateSetup))
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    await waitFor(() => expect(useAppStore.getState().onboardingStep).toBe(HOLD_STEP))
 
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     await waitFor(() => expect(useAppStore.getState().onboardingStep).toBe(PAGE.fillers))
@@ -645,7 +652,7 @@ describe('Optional Koelony Cloud step', () => {
   it('lets an unsigned user skip to Speech and return', async () => {
     render(<Onboarding />)
     expect(screen.getByRole('heading', { name: 'Koelony Cloud' })).toBeVisible()
-    expect(layout()).toHaveAttribute('data-total-steps', '16')
+    expect(layout()).toHaveAttribute('data-total-steps', '17')
     fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }))
     expect(await screen.findByRole('heading', { name: 'Speech recognition' })).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
@@ -728,7 +735,7 @@ describe('Optional Koelony Cloud step', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: /Skip speech model setup/ }))
     expect(await screen.findByText('AI step')).toBeVisible()
-    expect(layout()).toHaveAttribute('data-total-steps', '15')
+    expect(layout()).toHaveAttribute('data-total-steps', '16')
     expect(invoke).toHaveBeenCalledWith(
       'cloud_account',
       expect.objectContaining({
@@ -746,7 +753,7 @@ describe('Optional Koelony Cloud step', () => {
     expect(await screen.findByText('Using Ready station — model setup skipped')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Continue model setup' }))
     expect(await screen.findByText('Speech step')).toBeVisible()
-    expect(layout()).toHaveAttribute('data-total-steps', '16')
+    expect(layout()).toHaveAttribute('data-total-steps', '17')
   })
 
   it('choosing Koelony Cloud goes on to the Dictate and Translate pages, without AI setup, web search or Ask', async () => {
@@ -782,7 +789,7 @@ describe('Optional Koelony Cloud step', () => {
     expect(screen.queryByText('Web search step')).not.toBeInTheDocument()
     expect(invoke).toHaveBeenCalledWith('select_cloud_host', expect.anything())
     expect(tauri.saveOnboardingCompleted).not.toHaveBeenCalled()
-    expect(layout()).toHaveAttribute('data-total-steps', '10')
+    expect(layout()).toHaveAttribute('data-total-steps', '11')
 
     // Back returns to the choice, and choosing this device brings its setup steps back.
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
@@ -794,7 +801,7 @@ describe('Optional Koelony Cloud step', () => {
     expect(useAppStore.getState().config.active_speech_preset_id).toBe(
       config.active_speech_preset_id,
     )
-    expect(layout()).toHaveAttribute('data-total-steps', '16')
+    expect(layout()).toHaveAttribute('data-total-steps', '17')
   })
 
   it('finishes the tour after Translate on Koelony Cloud', async () => {
