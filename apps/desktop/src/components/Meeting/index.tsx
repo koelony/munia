@@ -1,3 +1,4 @@
+import { ChangesContext, useChanges } from './review'
 import { useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
@@ -25,6 +26,7 @@ export function MeetingProvider({ children }: { children: ReactNode }) {
     meeting?.phase === 'recording' ||
     meeting?.phase === 'processing'
 
+  const changes = useChanges(!!meeting && !active && hasResult(meeting))
   const refresh = useCallback(async () => {
     const request = ++revision.current
     try {
@@ -91,7 +93,7 @@ export function MeetingProvider({ children }: { children: ReactNode }) {
         control: (action) => run(() => invoke<Meeting>('meeting_control', { action })),
       }}
     >
-      {children}
+      <ChangesContext.Provider value={changes}>{children}</ChangesContext.Provider>
     </MeetingContext.Provider>
   )
 }

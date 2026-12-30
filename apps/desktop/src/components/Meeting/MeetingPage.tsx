@@ -1,7 +1,9 @@
+import { Participants } from './Participants'
+import { voice, label, lineKey, useReview, type Review } from './review'
 import { listen } from '@tauri-apps/api/event'
 import { memo, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
-import { Circle, Copy, Mic, Monitor, Square, Trash2 } from 'lucide-react'
+import { Maximize2, Minimize2, Circle, Copy, Mic, Monitor, Square, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { isCloudHost } from '../../lib/hostedInference'
 import { activeSpeechPreset } from '../../lib/connectionStatus'
@@ -158,29 +160,139 @@ function MeetingActions({ remote }: { remote: boolean }) {
   )
 }
 
+type Panel = 'minutes' | 'transcript'
+function Expand({ open, toggle }: { open: boolean; toggle: () => void }) {
+  const { t } = useTranslation()
+  const Icon = open ? Minimize2 : Maximize2
+  return (
+    <button
+      className="btn-secondary"
+      aria-label={t(open ? 'meeting.shrink' : 'meeting.expand')}
+      aria-pressed={open}
+      onClick={toggle}
+    >
+      <Icon size={14} />
+    </button>
+  )
+}
+
+function Results({ meeting }: { meeting: Meeting }) {
+  const { t } = useTranslation()
+  const review = useReview(meeting, t)
+  const [editing, setEditing] = useState(false)
+  const [panel, setPanel] = useState<Panel>()
+  const dialog = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const element = dialog.current
+    if (!element) return
+    element.showModal()
+    return () => element.close()
+  }, [panel])
+  function toggle(p: Panel) {
+    setPanel(panel === p ? undefined : p)
+  }
+  const content = (
+    <>
+      {!panel && (
+        <Participants
+          review={review}
+          meeting={meeting}
+          editing={editing}
+          toggle={() => setEditing(!editing)}
+        />
+      )}
+      {panel !== 'transcript' && meeting.minutes && (
+        <Group
+          label={t('meeting.minutes')}
+          actions={
+            <>
+              <Expand open={!!panel} toggle={() => toggle('minutes')} />
+              <CopyButton label={t('meeting.copyMinutes')} text={() => review.displayMinutes} />
+            </>
+          }
+        >
+          {editing ? (
+            <textarea
+              className="field max-h-[calc(100vh-10rem)] w-full resize-y"
+              rows={panel ? 18 : 9}
+              aria-label={t('meeting.minutes')}
+              value={review.minutes}
+              onChange={(e) => review.update({ minutes: e.target.value })}
+            />
+          ) : (
+            <p
+              tabIndex={0}
+              dir="auto"
+              className={`overflow-y-auto p-4 text-[14px] leading-relaxed whitespace-pre-wrap select-text [overflow-wrap:anywhere] ${panel ? 'max-h-[calc(100vh-10rem)]' : 'max-h-[50vh]'}`}
+            >
+              {review.displayMinutes}
+            </p>
+          )}
+        </Group>
+      )}
+      {panel !== 'minutes' && meeting.lines.length > 0 && (
+        <Transcript
+          lines={meeting.lines}
+          review={review}
+          editing={editing}
+          expanded={!!panel}
+          toggle={() => toggle('transcript')}
+        />
+      )}
+    </>
+  )
+  if (!panel) return content
+  return (
+    <dialog
+      ref={dialog}
+      aria-label={t('meeting.' + panel)}
+      onCancel={() => setPanel(undefined)}
+      className="m-auto w-[96vw] max-w-none rounded-2xl border border-hairline bg-bg-primary p-5 text-text-primary shadow-2xl backdrop:bg-black/60"
+    >
+      {content}
+    </dialog>
+  )
+}
+
 const Transcript = memo(
-  function Transcript({ lines }: { lines: Meeting['lines'] }) {
+  function Transcript({
+    lines,
+    review,
+    editing,
+    expanded,
+    toggle,
+  }: {
+    lines: Meeting['lines']
+    review?: Review
+    editing?: boolean
+    expanded?: boolean
+    toggle?: () => void
+  }) {
     const { t } = useTranslation()
     const [showEchoes, setShowEchoes] = useState(false)
     const count = lines.filter((line) => line.echo).length
     const sorted = lines
       .filter((line) => showEchoes || !line.echo)
       .sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs)
-    const source = (line: Meeting['lines'][number]) => {
-      if (line.mic) return t('meeting.mic')
-      return line.speaker == null
-        ? t('meeting.system')
-        : t('meeting.speaker', { number: line.speaker })
-    }
+    const source = (line: Meeting['lines'][number]) =>
+      review ? review.name(review.id(line)) : label(voice(line), t)
+    const content = (line: Meeting['lines'][number]) => review?.text(line) ?? line.text
     const range = (line: Meeting['lines'][number]) =>
       meetingTime(line.startMs) + '–' + meetingTime(line.endMs)
     const text = () =>
-      sorted.map((line) => '[' + range(line) + '] ' + source(line) + ' · ' + line.text).join('\n')
+      sorted
+        .map((line) => '[' + range(line) + '] ' + source(line) + ' · ' + content(line))
+        .join('\n')
 
     return (
       <Group
         label={t('meeting.transcript')}
-        actions={<CopyButton label={t('meeting.copyTranscript')} text={text} />}
+        actions={
+          <>
+            {toggle && <Expand open={!!expanded} toggle={toggle} />}
+            <CopyButton label={t('meeting.copyTranscript')} text={text} />
+          </>
+        }
       >
         {count > 0 && (
           <button
@@ -192,31 +304,66 @@ const Transcript = memo(
             {t(showEchoes ? 'meeting.hideEchoes' : 'meeting.showEchoes', { total: count })}
           </button>
         )}
-        <ol className="divide-y divide-hairline select-text">
+        <ol
+          tabIndex={review ? 0 : undefined}
+          className={`divide-y divide-hairline select-text ${expanded ? 'max-h-[calc(100vh-11rem)] overflow-y-auto' : review ? 'max-h-[62vh] overflow-y-auto' : ''}`}
+        >
           {sorted.map((line) => {
+            const key = lineKey(line)
             const Icon = line.mic ? Mic : Monitor
             return (
-              <li
-                key={Number(line.mic) + '-' + line.startMs + '-' + line.endMs}
-                className="flex items-start gap-4 px-4 py-3"
-              >
+              <li key={key} className="flex items-start gap-4 px-4 py-3">
                 <div className="w-32 shrink-0 text-[12px]">
                   <span
                     className={`flex items-center gap-1.5 font-medium ${line.mic ? 'text-feature-dictate' : 'text-accent'}`}
                   >
                     <Icon size={13} aria-hidden="true" />
-                    {line.echo ? t('meeting.echo') : source(line)}
+                    {editing && review && !line.echo ? (
+                      <select
+                        className="field min-w-0 w-full"
+                        aria-label={range(line)}
+                        value={review.id(line)}
+                        onChange={(e) =>
+                          review.update({
+                            assignments: { ...review.edits.assignments, [key]: e.target.value },
+                          })
+                        }
+                      >
+                        {review.choices.map((id) => (
+                          <option key={id} value={id}>
+                            {review.name(id)}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <span className="truncate">
+                        {line.echo ? t('meeting.echo') : source(line)}
+                      </span>
+                    )}
                   </span>
                   <span className="text-[11px] whitespace-nowrap text-text-secondary tabular-nums">
                     {range(line)}
                   </span>
                 </div>
-                <p
-                  dir="auto"
-                  className="min-w-0 text-[14px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"
-                >
-                  {line.text}
-                </p>
+                {editing && review ? (
+                  <textarea
+                    dir="auto"
+                    aria-label={source(line) + ' ' + range(line)}
+                    rows={2}
+                    className="field min-w-0 flex-1 resize-y"
+                    value={content(line)}
+                    onChange={(e) =>
+                      review.update({ texts: { ...review.edits.texts, [key]: e.target.value } })
+                    }
+                  />
+                ) : (
+                  <p
+                    dir="auto"
+                    className="min-w-0 text-[14px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"
+                  >
+                    {content(line)}
+                  </p>
+                )}
               </li>
             )
           })}
@@ -227,6 +374,8 @@ const Transcript = memo(
   (prev, next) => {
     // Elapsed time changes every second. Avoid rebuilding the entire transcript with each tick.
     return (
+      !next.review &&
+      !prev.review &&
       prev.lines.length === next.lines.length &&
       prev.lines.every((line, index) => {
         const other = next.lines[index]
@@ -338,20 +487,11 @@ export default function MeetingPage() {
           </p>
         )
       )}
-      {meeting.minutes && (
-        <Group
-          label={t('meeting.minutes')}
-          actions={<CopyButton label={t('meeting.copyMinutes')} text={() => meeting.minutes} />}
-        >
-          <p
-            dir="auto"
-            className="p-4 text-[14px] leading-relaxed whitespace-pre-wrap select-text [overflow-wrap:anywhere]"
-          >
-            {meeting.minutes}
-          </p>
-        </Group>
+      {result ? (
+        <Results meeting={meeting} />
+      ) : (
+        meeting.lines.length > 0 && <Transcript lines={meeting.lines} />
       )}
-      {meeting.lines.length > 0 && <Transcript lines={meeting.lines} />}
       {!meeting.lines.length && !meeting.minutes && (
         <div className="mx-1 space-y-1.5 text-[13px] text-text-secondary">
           {active ? (

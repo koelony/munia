@@ -395,3 +395,84 @@ it('hides possible mic echoes from display and copy until explicitly revealed', 
   await click(button(/Hide possible mic echoes/))
   expect(screen.queryByText(echo.text)).toBeNull()
 })
+
+it('keeps separate microphone voices, edits names and terms, and forgets them on clear', async () => {
+  const meeting = {
+    ...result,
+    minutes: 'Speaker 1 and Microphone 1 discussed Oak Lane.',
+    lines: [
+      { mic: false, speaker: 1, startMs: 1000, endMs: 2000, text: 'Oak Lane' },
+      { mic: true, speaker: 1, startMs: 3000, endMs: 4000, text: 'Sure.' },
+      { mic: true, speaker: 2, startMs: 5000, endMs: 6000, text: 'Yes.' },
+      { mic: true, speaker: 3, startMs: 1000, endMs: 2000, text: 'An echo', echo: true },
+    ],
+  }
+  await open(meeting)
+  expect(screen.getByText('Speaker estimate · 3')).toBeVisible()
+  await click(button('Review & edit'))
+  const input = (name: string, value: string) =>
+    fireEvent.change(screen.getByRole('textbox', { name }), { target: { value } })
+  input('Speaker 1', 'Robin')
+  input('Microphone 1', 'Sam')
+  input('Find term', 'Oak Lane')
+  input('Replace with', 'Oak Lane Studio')
+  await click(button('Replace all (2)'))
+  await click(button('Undo'))
+  expect(screen.getByDisplayValue('Oak Lane')).toBeVisible()
+  input('Find term', 'Oak Lane')
+  input('Replace with', 'Oak Lane Studio')
+  await click(button('Replace all (2)'))
+  await click(button('Add speaker'))
+  input('Speaker 2', 'Alex')
+  fireEvent.change(screen.getByRole('combobox', { name: '00:05–00:06' }), {
+    target: { value: 'Speaker 2' },
+  })
+  await click(button('Done'))
+  await changed(meeting)
+  await click(button('Copy minutes'))
+  expect(writeText).toHaveBeenLastCalledWith('Robin and Sam discussed Oak Lane Studio.')
+  await click(button('Copy transcript'))
+  expect(writeText).toHaveBeenLastCalledWith(
+    '[00:01–00:02] Robin · Oak Lane Studio\n[00:03–00:04] Sam · Sure.\n[00:05–00:06] Alex · Yes.',
+  )
+  await click(button('Clear'))
+  current = idle
+  await click(button('Clear'))
+  await changed(meeting)
+  expect(screen.queryByText('Robin')).toBeNull()
+  expect(screen.getByText('Oak Lane')).toBeVisible()
+})
+
+it('expands either document independently and restores the other', async () => {
+  // jsdom has no native dialog methods.
+  const proto = HTMLDialogElement.prototype
+  const original = Object.getOwnPropertyDescriptors(proto)
+  Object.defineProperties(proto, {
+    showModal: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = true
+      },
+    },
+    close: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = false
+      },
+    },
+  })
+  try {
+    await open(result)
+    for (const index of [0, 1]) {
+      await click(screen.getAllByRole('button', { name: 'Expand' })[index])
+      expect(screen.getByRole('dialog')).toBeVisible()
+      await click(button('Restore'))
+      expect(screen.queryByRole('dialog')).toBeNull()
+    }
+  } finally {
+    for (const key of ['showModal', 'close'] as const) {
+      if (original[key]) Object.defineProperty(proto, key, original[key])
+      else Reflect.deleteProperty(proto, key)
+    }
+  }
+})
