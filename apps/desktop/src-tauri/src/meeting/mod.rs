@@ -1,6 +1,7 @@
 //! Experimental meeting capture. Only the main window can read the in-memory transcript.
 mod capture;
 mod chunks;
+mod echo;
 mod inference;
 mod session;
 mod speakers;
@@ -28,6 +29,7 @@ enum Packet {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Line {
+    echo: bool,
     speaker: Option<usize>,
     mic: bool,
     start_ms: u64,
@@ -364,6 +366,7 @@ mod tests {
         assert!(!m.ready());
         m.phase = Phase::Error;
         m.lines.push(Line {
+            echo: false,
             speaker: None,
             mic: true,
             start_ms: 0,

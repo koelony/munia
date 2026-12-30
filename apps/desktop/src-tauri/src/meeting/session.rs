@@ -224,9 +224,10 @@ fn stamp(ms: u64) -> String {
     let sec = ms / 1000;
     format!("{:02}:{:02}:{:02}", sec / 3600, sec / 60 % 60, sec % 60)
 }
-fn transcript(lines: &[Line]) -> String {
+pub(super) fn transcript(lines: &[Line]) -> String {
     lines
         .iter()
+        .filter(|line| !line.echo)
         .map(|l| {
             format!(
                 "[{} - {}] {}: {}",
@@ -304,11 +305,11 @@ pub(super) fn transcribe(
             return Ok(());
         }
         let lines = &mut inner.view.lines;
-        let idx = lines.partition_point(|l| (l.start_ms, l.end_ms) <= (start_ms, end_ms));
         let speaker = vector.and_then(|v| speakers.as_mut()?.assign(v));
-        lines.insert(
-            idx,
+        super::echo::insert(
+            lines,
             Line {
+                echo: false,
                 speaker,
                 mic,
                 start_ms,
@@ -354,6 +355,7 @@ mod tests {
     fn overlapping_sources_are_distinct_even_after_one_hour() {
         let lines = [
             Line {
+                echo: false,
                 speaker: None,
                 mic: false,
                 start_ms: 3601000,
@@ -361,6 +363,7 @@ mod tests {
                 text: "Ready?".into(),
             },
             Line {
+                echo: false,
                 speaker: None,
                 mic: true,
                 start_ms: 3602000,

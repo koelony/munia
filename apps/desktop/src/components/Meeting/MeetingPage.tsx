@@ -115,7 +115,11 @@ function MeetingActions({ remote }: { remote: boolean }) {
 const Transcript = memo(
   function Transcript({ lines }: { lines: Meeting['lines'] }) {
     const { t } = useTranslation()
-    const sorted = [...lines].sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs)
+    const [showEchoes, setShowEchoes] = useState(false)
+    const count = lines.filter((line) => line.echo).length
+    const sorted = lines
+      .filter((line) => showEchoes || !line.echo)
+      .sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs)
     const source = (line: Meeting['lines'][number]) => {
       if (line.mic) return t('meeting.mic')
       return line.speaker == null
@@ -132,6 +136,16 @@ const Transcript = memo(
         label={t('meeting.transcript')}
         actions={<CopyButton label={t('meeting.copyTranscript')} text={text} />}
       >
+        {count > 0 && (
+          <button
+            type="button"
+            aria-pressed={showEchoes}
+            className="px-4 py-2 text-xs text-accent hover:underline"
+            onClick={() => setShowEchoes((value) => !value)}
+          >
+            {t(showEchoes ? 'meeting.hideEchoes' : 'meeting.showEchoes', { total: count })}
+          </button>
+        )}
         <ol className="divide-y divide-hairline select-text">
           {sorted.map((line) => {
             const Icon = line.mic ? Mic : Monitor
@@ -145,7 +159,7 @@ const Transcript = memo(
                     className={`flex items-center gap-1.5 font-medium ${line.mic ? 'text-feature-dictate' : 'text-accent'}`}
                   >
                     <Icon size={13} aria-hidden="true" />
-                    {source(line)}
+                    {line.echo ? t('meeting.echo') : source(line)}
                   </span>
                   <span className="text-[11px] whitespace-nowrap text-text-secondary tabular-nums">
                     {range(line)}
@@ -174,6 +188,7 @@ const Transcript = memo(
           line.startMs === other.startMs &&
           line.endMs === other.endMs &&
           line.mic === other.mic &&
+          line.echo === other.echo &&
           line.speaker === other.speaker &&
           line.text === other.text
         )

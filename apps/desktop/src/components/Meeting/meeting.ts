@@ -6,7 +6,14 @@ export interface Meeting {
   phase: 'idle' | 'starting' | 'recording' | 'processing' | 'done' | 'error'
   elapsedMs: number
   levels?: [number, number]
-  lines: { mic: boolean; speaker?: number | null; startMs: number; endMs: number; text: string }[]
+  lines: {
+    echo?: boolean
+    mic: boolean
+    speaker?: number | null
+    startMs: number
+    endMs: number
+    text: string
+  }[]
   minutes: string
   error: string | null
 }

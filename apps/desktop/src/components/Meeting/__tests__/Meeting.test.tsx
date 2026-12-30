@@ -331,3 +331,17 @@ it('shows each source independently, even when one track is silent', async () =>
   expect(screen.getByRole('meter', { name: 'System audio' })).toHaveAttribute('value', '60')
   expect(screen.getByRole('meter', { name: 'Microphone' })).toHaveAttribute('value', '0')
 })
+
+it('hides possible mic echoes from display and copy until explicitly revealed', async () => {
+  const echo = { mic: true, startMs: 1000, endMs: 4000, text: 'A duplicate', echo: true }
+  await open({ ...result, lines: [...result.lines, echo] })
+  expect(screen.queryByText(echo.text)).toBeNull()
+  await click(button('Copy transcript'))
+  expect(writeText).toHaveBeenLastCalledWith(expect.not.stringContaining(echo.text))
+  await click(button(/Show possible mic echoes/))
+  expect(screen.getByText(echo.text)).toBeInTheDocument()
+  await click(button('Copy transcript'))
+  expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining(echo.text))
+  await click(button(/Hide possible mic echoes/))
+  expect(screen.queryByText(echo.text)).toBeNull()
+})
