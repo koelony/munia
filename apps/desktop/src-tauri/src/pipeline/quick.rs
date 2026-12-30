@@ -33,6 +33,7 @@ struct Phrase {
     pcm: Vec<u8>,
     levels: Vec<f64>,
     sent: usize,
+    checked: usize,
 }
 
 impl Phrase {
@@ -174,6 +175,7 @@ impl Quick {
                 self.phrase.pcm.drain(..cut * WINDOW);
                 self.phrase.levels.drain(..cut);
                 self.phrase.sent = 0;
+                self.phrase.checked = 0;
                 tracing::info!(target: "munia_lib::pipeline::hold", "Hold phrase settled");
                 String::new()
             } else {
@@ -184,9 +186,14 @@ impl Quick {
             };
             return Some((self.settled.clone(), draft));
         }
-        if self.request.is_some() || self.failures >= 3 || self.phrase.levels.len() % 5 != 0 {
+        if self.request.is_some()
+            || self.failures >= 3
+            || self.phrase.levels.len() < self.phrase.checked + 5
+        {
             return None;
         }
+        // Capture packets can straddle a 100 ms boundary.
+        self.phrase.checked = self.phrase.levels.len();
         let Some(settle) = self.phrase.request() else {
             return None;
         };

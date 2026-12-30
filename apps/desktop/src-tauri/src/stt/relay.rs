@@ -35,6 +35,7 @@ pub struct RelaySttProvider {
     audio_buffer: Vec<u8>,
     upload_probe: Option<crate::timing::UploadProbe>,
     data_dir_override: Option<PathBuf>,
+    live: Option<crate::relay_client::hosted::live::Live>,
     hosted: Option<crate::relay_client::hosted::Take>,
 }
 
@@ -46,6 +47,7 @@ impl RelaySttProvider {
             audio_buffer: Vec::new(),
             upload_probe: None,
             data_dir_override: None,
+            live: None,
             hosted: None,
         }
     }
@@ -83,6 +85,13 @@ impl SttProvider for RelaySttProvider {
         Ok(())
     }
 
+    fn enable_hold_preview(&mut self) {
+        self.live = self
+            .hosted
+            .as_ref()
+            .map(crate::relay_client::hosted::live::Live::start);
+    }
+
     async fn send_audio(&mut self, chunk: &[u8]) -> Result<(), AppError> {
         if self.audio_buffer.len() + chunk.len() > MAX_AUDIO_BYTES {
             return Err(AppError::Config(format!(
@@ -91,11 +100,19 @@ impl SttProvider for RelaySttProvider {
             )));
         }
         self.audio_buffer.extend_from_slice(chunk);
+        if let Some(live) = &mut self.live {
+            live.push(&self.audio_buffer);
+        }
         Ok(())
     }
 
     async fn recv_transcript(&mut self) -> Result<Option<TranscriptEvent>, AppError> {
-        // Relay transcribes in disconnect; a ready result would keep the capture loop spinning.
+        if let Some(live) = &mut self.live {
+            if let Some(text) = live.recv().await {
+                return Ok(Some(TranscriptEvent::Partial { text }));
+            }
+        }
+        // A closed preview channel must not spin the capture loop.
         std::future::pending().await
     }
 
@@ -129,6 +146,9 @@ impl SttProvider for RelaySttProvider {
                         crate::relay_client::hosted::Code::Unauthenticated.into(),
                     )
                 })?;
+                if let Some(live) = self.live.take() {
+                    live.finalize(&mut take, pcm.len());
+                }
                 let result = take
                     .transcribe(&pcm, self.upload_probe.as_ref())
                     .await
