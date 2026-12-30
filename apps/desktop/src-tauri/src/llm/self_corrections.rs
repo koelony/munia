@@ -1084,6 +1084,33 @@ fn category(
             if kind == Category::Name && cue - (a + a_len) > 3 {
                 continue;
             }
+            // Cantonese often repeats just the verb, leaving its object implicit:
+            // 六點開個會？唔係，都係七點先開。 Keep the object from the first clause.
+            if u.measure(b, b_len)
+                .is_some_and(|m| matches!(m, "點" | "点"))
+                && u.joined(fix, b) == "都 係"
+                && a + a_len < cue
+                && !(a..cue - 1).any(|i| u.pause_after(i))
+                && !(b..fix_end - 1).any(|i| u.pause_after(i))
+                && (a == 0 || !matches!(u.norm(a - 1), "至" | "到"))
+            {
+                let verb = a + a_len;
+                let suffix = u.joined(b + b_len, fix_end).replace(' ', "");
+                let action = u.norm(verb);
+                if matches!(
+                    action,
+                    "開" | "开" | "食" | "去" | "見" | "见" | "出" | "走" | "返"
+                ) && (verb..cue).all(|i| u.category_at(i).is_none())
+                    && (suffix.is_empty()
+                        || suffix
+                            .strip_prefix("先至")
+                            .or_else(|| suffix.strip_prefix("先"))
+                            == Some(action))
+                {
+                    let keep_from = verb + usize::from(!suffix.is_empty());
+                    return Some(substitute(u, (a, keep_from), (b, fix_end), (cue, fix_end)));
+                }
+            }
             // The words before the number: repeated ("at four"), or a plain "it's".
             let (from, fix_from) = if p == 0 {
                 (a, fix)
@@ -1165,6 +1192,24 @@ pub fn resolve_self_corrections(transcript: &str) -> Cow<'_, str> {
 #[cfg(test)]
 mod tests {
     use super::resolve_self_corrections as fix;
+
+    #[test]
+    fn cantonese_time_repair_preserves_the_object() {
+        assert_eq!(
+            fix("我哋6點開個會？唔係，都係7點先開。"),
+            "我哋7點先開個會。"
+        );
+        assert_eq!(fix("六點食飯，唔係，都係七點先至食。"), "七點先至食飯。");
+        assert_eq!(fix("六點開會，唔係，都係七點。"), "七點開會。");
+        for text in [
+            "6點開會，唔係，都係7點先食。",
+            "6點開會，7點先開。",
+            "5點到6點開會，唔係，都係7點先開。",
+            "6點開會，唔係都係7點先開？",
+        ] {
+            assert_eq!(fix(text), text);
+        }
+    }
 
     #[test]
     fn applies_corrections_in_many_languages() {
