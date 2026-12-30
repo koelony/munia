@@ -471,9 +471,12 @@ pub async fn request_automation_permission() -> PermissionStatus {
 }
 
 /// The System Settings → Privacy & Security page for `pane`, as an
-/// `x-apple.systempreferences:` URL. Only the three panes onboarding needs are allowed.
+/// `x-apple.systempreferences:` URL. Only explicit permission panes are allowed.
 fn privacy_settings_url(pane: &str) -> Option<&'static str> {
     match pane {
+        "screenRecording" => {
+            Some("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+        }
         "microphone" => {
             Some("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")
         }
@@ -526,6 +529,9 @@ mod tests {
         assert!(privacy_settings_url("automation").is_some_and(|u| u.ends_with("Automation")));
         assert!(privacy_settings_url("accessibility")
             .is_some_and(|u| u.ends_with("Privacy_Accessibility")));
+        assert!(privacy_settings_url("screenRecording")
+            .unwrap()
+            .ends_with("Privacy_ScreenCapture"));
         assert_eq!(privacy_settings_url("camera"), None);
     }
 

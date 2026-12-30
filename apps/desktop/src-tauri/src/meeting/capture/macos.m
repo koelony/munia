@@ -1,6 +1,18 @@
 // ScreenCaptureKit needs a display filter even for an audio-only output.
 // Never register a screen output or request a microphone from this stream.
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
+#import <CoreGraphics/CoreGraphics.h>
+
+// Permission only. No display enumeration, stream or microphone is opened.
+int munia_meeting_permission(bool request) {
+    @autoreleasepool {
+        if (@available(macOS 13.0, *)) {
+            if (CGPreflightScreenCaptureAccess()) return 0;
+            return request && CGRequestScreenCaptureAccess() ? 0 : 2;
+        }
+        return 1;
+    }
+}
 
 typedef void (*Receive)(const void *, const float *, size_t, uint64_t);
 

@@ -313,6 +313,7 @@
       "error": "Arrêté"
     },
     "errors": {
+      "access": "Autorisez l’enregistrement audio du système dans Confidentialité et sécurité, puis réessayez. Relancez l’application si macOS le demande.",
       "capture": "Enregistrement impossible. Vérifiez les autorisations du micro et du son du système.",
       "cloud": "Service cloud indisponible. Vérifiez votre session, votre connexion et votre quota.",
       "remote": "Appareils associés non pris en charge. Choisissez Koelony Cloud ou « {{local}} » dans les réglages vocaux. La dictée changera aussi.",

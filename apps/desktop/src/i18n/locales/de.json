@@ -313,6 +313,7 @@
       "error": "Gestoppt"
     },
     "errors": {
+      "access": "Erlaube die Aufnahme von Systemaudio unter Datenschutz & Sicherheit. Starte die App bei Aufforderung neu und versuche es erneut.",
       "capture": "Aufnahme fehlgeschlagen. Prüfe die Berechtigungen für Systemton und Mikrofon.",
       "cloud": "Cloud nicht verfügbar. Prüfe Anmeldung, Verbindung und Kontingent.",
       "remote": "Gekoppelte Geräte werden nicht unterstützt. Wähle Koelony Cloud oder „{{local}}“ in der Spracherkennung. Dies gilt auch fürs Diktieren.",

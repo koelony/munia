@@ -1133,7 +1133,7 @@ export async function requestAutomationPermission(): Promise<PermissionStatus> {
 export type PrivacyPane = 'microphone' | 'accessibility' | 'automation'
 
 /** Opens System Settings → Privacy & Security on `pane` (needed after a "Don't Allow"). */
-export async function openPrivacySettings(pane: PrivacyPane): Promise<void> {
+export async function openPrivacySettings(pane: PrivacyPane | 'screenRecording'): Promise<void> {
   return invoke('open_privacy_settings', { pane })
 }
 

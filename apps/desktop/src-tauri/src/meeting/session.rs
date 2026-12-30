@@ -57,6 +57,8 @@ fn indicator(app: &AppHandle) -> Result<Indicator, &'static str> {
 }
 
 pub(super) fn run(app: &AppHandle, mic: bool, signal: &AtomicU8) -> Outcome {
+    #[cfg(target_os = "macos")]
+    capture::system_permission(false)?;
     let engine = Engine::new(app).map_err(|reason| match reason.as_str() {
         super::inference::CLOUD_SETUP => "cloud",
         super::inference::REMOTE => "remote",

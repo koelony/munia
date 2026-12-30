@@ -10,7 +10,7 @@ import { PageFrame } from '../PageFrame'
 import { Toggle } from '../Settings/shared/Toggle'
 import { toast } from '../toast-service'
 import { Group, Row } from '../ui/Group'
-import { MeetingSettings, MeetingShortcut } from './index'
+import { MeetingSettings, MeetingShortcut, MeetingPermissionButton } from './index'
 import { hasResult, MeetingContext, meetingErrorKey, meetingTime, type Meeting } from './meeting'
 
 function CopyButton({ label, text }: { label: string; text: () => string }) {
@@ -269,6 +269,7 @@ export default function MeetingPage() {
         meeting.error !== 'remote' && (
           <p role="alert" className="mb-4 text-[13px] text-error">
             {t(meetingErrorKey(meeting.error))}
+            {meeting.error === 'access' && <MeetingPermissionButton />}
             {ready && ['setup', 'speech'].includes(meeting.error) && (
               <a className="ml-2 underline" href={settingsPaneHash('stt')}>
                 {t('deviceRows.speechSettings')}

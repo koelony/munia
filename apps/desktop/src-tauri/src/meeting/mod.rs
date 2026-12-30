@@ -209,7 +209,7 @@ pub(crate) fn meeting_status(window: WebviewWindow) -> Result<Meeting, String> {
     Ok(view)
 }
 #[tauri::command]
-pub(crate) fn meeting_configure(
+pub(crate) async fn meeting_configure(
     window: WebviewWindow,
     enabled: bool,
     mic: bool,
@@ -221,6 +221,22 @@ pub(crate) fn meeting_configure(
     }
     if s.lock().view.busy() {
         return Err("busy".into());
+    }
+    #[cfg(target_os = "macos")]
+    if enabled && !s.lock().view.enabled {
+        let permission = tauri::async_runtime::spawn_blocking(|| capture::system_permission(true))
+            .await
+            .map_err(|_| "access")?;
+        if !allowed(&app) || s.lock().view.busy() {
+            return Err("busy".into());
+        }
+        if let Err(reason) = permission {
+            let mut state = s.lock();
+            if !state.view.enabled {
+                state.view.error = Some(reason);
+            }
+            return Ok(state.snapshot());
+        }
     }
     let bound = s.registered.load(Ordering::Acquire);
     if enabled && !bound {
@@ -238,6 +254,9 @@ pub(crate) fn meeting_configure(
     s.registered.store(enabled, Ordering::Release);
     s.pressed.store(false, Ordering::Release);
     let mut state = s.lock();
+    if enabled && state.view.error == Some("access") {
+        state.view.error = None;
+    }
     state.view.enabled = enabled;
     state.view.mic = mic;
     if !enabled && state.view.lines.is_empty() && state.view.minutes.is_empty() {

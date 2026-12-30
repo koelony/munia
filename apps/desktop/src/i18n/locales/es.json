@@ -313,6 +313,7 @@
       "error": "Detenida"
     },
     "errors": {
+      "access": "Permite la grabación de audio del sistema en Privacidad y seguridad y vuelve a intentarlo. Reinicia la app si macOS lo pide.",
       "capture": "No se pudo grabar el audio. Revisa los permisos de audio del sistema y del micrófono.",
       "cloud": "Servicio en la nube no disponible. Comprueba tu sesión, conexión y cuota.",
       "remote": "Los dispositivos vinculados no son compatibles. Elige Koelony Cloud o «{{local}}» en Voz. También cambiará el dictado.",

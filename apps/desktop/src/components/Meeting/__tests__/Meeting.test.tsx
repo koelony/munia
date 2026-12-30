@@ -8,7 +8,7 @@ import { listen } from '@tauri-apps/api/event'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import i18n from '../../../i18n'
 import { useRoute } from '../../../lib/router'
-import { requestMicrophonePermission } from '../../../lib/tauri'
+import { openPrivacySettings, requestMicrophonePermission } from '../../../lib/tauri'
 import { toast } from '../../toast-service'
 import { MeetingNav, MeetingProvider, MeetingSettings } from '../index'
 import MeetingPage from '../MeetingPage'
@@ -17,7 +17,10 @@ import type { Meeting } from '../meeting'
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }))
 vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({ writeText: vi.fn() }))
-vi.mock('../../../lib/tauri', () => ({ requestMicrophonePermission: vi.fn() }))
+vi.mock('../../../lib/tauri', () => ({
+  openPrivacySettings: vi.fn(),
+  requestMicrophonePermission: vi.fn(),
+}))
 vi.mock('../../toast-service', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 const idle: Meeting = {
@@ -290,3 +293,20 @@ it.runIf(cloudIntegrationEnabled())(
     }
   },
 )
+
+it('keeps meetings off until system audio access is granted and lets the user retry', async () => {
+  await open({ ...idle, enabled: false }, 'settings')
+  const enable = screen.getByRole('switch', { name: 'Enable meeting notes' })
+  current = { ...idle, enabled: false, error: 'access' }
+  await click(enable)
+  expect(enable).toHaveAttribute('aria-checked', 'false')
+  vi.mocked(openPrivacySettings).mockResolvedValue(undefined)
+  await click(button(/open.*settings/i))
+  expect(openPrivacySettings).toHaveBeenCalledWith('screenRecording')
+  current = idle
+  await click(enable)
+  expect(enable).toHaveAttribute('aria-checked', 'true')
+  expect(screen.queryByRole('button', { name: /open.*settings/i })).toBeNull()
+  expect(requestMicrophonePermission).not.toHaveBeenCalled()
+  expect(invoke).not.toHaveBeenCalledWith('meeting_control', expect.anything())
+})

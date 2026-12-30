@@ -34,6 +34,7 @@ export function meetingTime(ms: number) {
 // Never interpolate an IPC failure or provider response into the UI.
 const errors = new Set([
   'capture',
+  'access',
   'speech',
   'cloud',
   'remote',

@@ -22,6 +22,19 @@ mod system;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod worker;
 
+#[cfg(target_os = "macos")]
+pub(super) fn system_permission(request: bool) -> Result<(), &'static str> {
+    extern "C" {
+        fn munia_meeting_permission(request: bool) -> i32;
+    }
+    // SAFETY: synchronous value-only bridge, no pointers or callbacks.
+    match unsafe { munia_meeting_permission(request) } {
+        0 => Ok(()),
+        1 => Err("unsupported"),
+        _ => Err("access"),
+    }
+}
+
 pub struct Capture {
     session: Arc<Session>,
     #[cfg(any(target_os = "macos", target_os = "windows"))]

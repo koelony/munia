@@ -313,6 +313,7 @@
       "error": "Stopped"
     },
     "errors": {
+      "access": "Allow system audio recording in Privacy & Security → Screen & System Audio Recording, then try again. Restart the app if macOS asks.",
       "capture": "Couldn’t record audio. Check system audio and microphone permissions.",
       "cloud": "Cloud meeting processing is unavailable. Check your sign-in, connection and remaining usage.",
       "remote": "Paired devices can’t process meetings. Select Koelony Cloud or “{{local}}” in Speech. This also changes dictation.",

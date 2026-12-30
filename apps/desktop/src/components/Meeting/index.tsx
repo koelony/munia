@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { NotebookPen } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { requestMicrophonePermission } from '../../lib/tauri'
+import { openPrivacySettings, requestMicrophonePermission } from '../../lib/tauri'
 import { useRoute } from '../../lib/router'
 import { isCloudHost } from '../../lib/hostedInference'
 import { activeSpeechPreset } from '../../lib/connectionStatus'
@@ -142,6 +142,23 @@ export function MeetingNav() {
   )
 }
 
+export function MeetingPermissionButton() {
+  const { t } = useTranslation()
+  return (
+    <button
+      type="button"
+      className="btn-secondary"
+      onClick={() =>
+        void openPrivacySettings('screenRecording').catch(() =>
+          toast.error(t('meeting.errors.access')),
+        )
+      }
+    >
+      {t('onboarding.permissions.openSettings')}
+    </button>
+  )
+}
+
 export function MeetingSettings() {
   const disclosure = useId()
   const session = useContext(MeetingContext)
@@ -195,6 +212,7 @@ export function MeetingSettings() {
           <p role="alert" className="text-[12px] text-error">
             {t(meetingErrorKey(meeting.error))}
           </p>
+          {meeting.error === 'access' && <MeetingPermissionButton />}
         </Row>
       )}
     </Group>
