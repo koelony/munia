@@ -396,6 +396,116 @@ it('hides possible mic echoes from display and copy until explicitly revealed', 
   expect(screen.queryByText(echo.text)).toBeNull()
 })
 
+it('groups only finished turns in time order, splitting at revealed echoes', async () => {
+  const lines = [
+    { mic: false, speaker: 1, startMs: 5900, endMs: 7000, text: ' model.' },
+    { mic: true, speaker: 1, startMs: 1200, endMs: 2900, text: 'Bleed', echo: true },
+    { mic: false, speaker: 1, startMs: 3100, endMs: 4500, text: '試下' },
+    { mic: false, speaker: 1, startMs: 1100, endMs: 3000, text: '聽日，' },
+    { mic: false, speaker: 1, startMs: 4600, endMs: 5700, text: 'the new ' },
+    { mic: true, speaker: 1, startMs: 7000, endMs: 8000, text: 'OK' },
+    { mic: true, speaker: 1, startMs: 8100, endMs: 9000, text: '，好。' },
+  ]
+  const original = structuredClone(lines)
+  await open({ ...idle, phase: 'recording', lines })
+  expect(screen.getAllByRole('listitem')).toHaveLength(6)
+  await click(button('Copy transcript'))
+  expect(writeText).toHaveBeenLastCalledWith(
+    expect.stringContaining('[00:03–00:04] Speaker 1 · 試下'),
+  )
+  await changed({ ...result, lines })
+  expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+    'Speaker 100:01–00:07聽日，試下 the new model.',
+    'Microphone 100:07–00:09OK，好。',
+  ])
+  await click(button('Copy transcript'))
+  expect(writeText).toHaveBeenLastCalledWith(
+    '[00:01–00:07] Speaker 1 · 聽日，試下 the new model.\n[00:07–00:09] Microphone 1 · OK，好。',
+  )
+  await click(button(/Show possible mic echoes/))
+  expect(screen.getAllByRole('listitem')).toHaveLength(4)
+  await click(button('Copy transcript'))
+  expect(writeText).toHaveBeenLastCalledWith(
+    expect.stringContaining(
+      '聽日，\n[00:01–00:02] Possible echo · Bleed\n[00:03–00:07] Speaker 1 · 試下 the new model.',
+    ),
+  )
+  expect(lines).toEqual(original)
+})
+
+it('regroups around a manually marked echo and restores the interruption on undoing it', async () => {
+  const lines = [
+    { mic: false, speaker: 2, startMs: 1100, endMs: 5300, text: 'See' },
+    { mic: true, speaker: 1, startMs: 1200, endMs: 2000, text: 'See' },
+    { mic: false, speaker: 2, startMs: 2200, endMs: 3400, text: 'you.' },
+  ]
+  await open({ ...result, lines })
+  expect(screen.getAllByRole('listitem')).toHaveLength(3)
+  await click(button('Review & edit'))
+  await click(screen.getByRole('checkbox', { name: 'Possible echo' }))
+  await click(button('Done'))
+  expect(screen.getByText('See you.')).toBeVisible()
+  await click(button('Copy transcript'))
+  expect(writeText).toHaveBeenLastCalledWith('[00:01–00:05] Speaker 2 · See you.')
+  await click(button('Review & edit'))
+  await click(button(/Show possible mic echoes/))
+  await click(screen.getByRole('checkbox', { name: 'Possible echo' }))
+  await click(button('Done'))
+  expect(screen.getAllByRole('listitem')).toHaveLength(3)
+})
+
+it('keeps distinct and unnumbered voices separate even with identical display names', async () => {
+  const lines = [1, 2, 1, null, undefined].map((speaker, i) => ({
+    mic: false,
+    speaker,
+    startMs: i * 1000,
+    endMs: (i + 1) * 1000,
+    text: 'Turn ' + i,
+  }))
+  await open({ ...result, lines })
+  await click(button('Review & edit'))
+  for (const name of ['Speaker 1', 'Speaker 2', 'System audio']) {
+    fireEvent.change(screen.getByRole('textbox', { name }), { target: { value: 'Alex' } })
+  }
+  await click(button('Done'))
+  expect(screen.getAllByRole('listitem')).toHaveLength(5)
+  await click(button('Copy transcript'))
+  expect(writeText).toHaveBeenLastCalledWith(
+    lines.map((line, i) => '[00:0' + i + '–00:0' + (i + 1) + '] Alex · ' + line.text).join('\n'),
+  )
+})
+
+it('keeps original turns editable and copies paragraphs after text and speaker corrections', async () => {
+  const lines = [
+    { mic: true, speaker: 1, startMs: 1450, endMs: 2600, text: 'Please' },
+    { mic: true, speaker: 1, startMs: 2750, endMs: 3900, text: 'wait.' },
+    { mic: true, speaker: 2, startMs: 4300, endMs: 5800, text: 'until Friday.' },
+    { mic: false, speaker: 1, startMs: 6000, endMs: 7100, text: 'Sure.' },
+  ]
+  await open({ ...result, phase: 'error', error: 'summary', minutes: '', lines })
+  expect(screen.getByText('Please wait.')).toBeVisible()
+  await click(button('Review & edit'))
+  const assign = (name: string, value: string) =>
+    fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } })
+  fireEvent.change(screen.getByDisplayValue('wait.'), { target: { value: 'hold' } })
+  assign('00:02–00:03', 'Microphone 2')
+  assign('00:06–00:07', 'Microphone 2')
+  expect(screen.getAllByRole('combobox')).toHaveLength(4)
+  await click(button('Copy transcript'))
+  expect(writeText).toHaveBeenLastCalledWith(
+    '[00:01–00:02] Microphone 1 · Please\n[00:02–00:05] Microphone 2 · hold until Friday.\n[00:06–00:07] Microphone 2 · Sure.',
+  )
+  await click(button('Done'))
+  expect(screen.getByText('hold until Friday.')).toBeVisible()
+  await click(button('Review & edit'))
+  expect(screen.getByDisplayValue('hold')).toHaveAccessibleName('Microphone 2 00:02–00:03')
+  expect(screen.getByDisplayValue('until Friday.')).toHaveAccessibleName('Microphone 2 00:04–00:05')
+  assign('00:02–00:03', 'Microphone 1')
+  await click(button('Done'))
+  expect(screen.getByText('Please hold')).toBeVisible()
+  expect(lines[1]).toEqual({ mic: true, speaker: 1, startMs: 2750, endMs: 3900, text: 'wait.' })
+})
+
 it('keeps separate microphone voices, edits names and terms, and forgets them on clear', async () => {
   const meeting = {
     ...result,

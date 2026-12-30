@@ -1,5 +1,5 @@
 import { Participants } from './Participants'
-import { voice, label, lineKey, useReview, type Review } from './review'
+import { lineKey, transcriptRows, useReview, type Review } from './review'
 import { listen } from '@tauri-apps/api/event'
 import { memo, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
@@ -275,14 +275,10 @@ const Transcript = memo(
     const sorted = lines
       .filter((line) => showEchoes || !line.echo)
       .sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs)
-    const source = (line: Meeting['lines'][number]) =>
-      line.echo ? t('meeting.echo') : review ? review.name(review.id(line)) : label(voice(line), t)
-    const content = (line: Meeting['lines'][number]) => review?.text(line) ?? line.text
-    const range = (line: Meeting['lines'][number]) =>
-      meetingTime(line.startMs) + '–' + meetingTime(line.endMs)
+    const displayed = transcriptRows(sorted, t, review, editing)
     const text = () =>
-      sorted
-        .map((line) => '[' + range(line) + '] ' + source(line) + ' · ' + content(line))
+      (editing ? transcriptRows(sorted, t, review) : displayed)
+        .map(({ range, source, content }) => '[' + range + '] ' + source + ' · ' + content)
         .join('\n')
 
     return (
@@ -309,7 +305,7 @@ const Transcript = memo(
           tabIndex={review ? 0 : undefined}
           className={`divide-y divide-hairline select-text ${expanded ? 'max-h-[calc(100vh-11rem)] overflow-y-auto' : review ? 'max-h-[62vh] overflow-y-auto' : ''}`}
         >
-          {sorted.map((line) => {
+          {displayed.map(({ line, source, range, content }) => {
             const key = lineKey(line)
             const Icon = line.mic ? Mic : Monitor
             return (
@@ -322,7 +318,7 @@ const Transcript = memo(
                     {editing && review && !line.echo ? (
                       <select
                         className="field min-w-0 w-full"
-                        aria-label={range(line)}
+                        aria-label={range}
                         value={review.id(line)}
                         onChange={(e) =>
                           review.update({
@@ -337,13 +333,11 @@ const Transcript = memo(
                         ))}
                       </select>
                     ) : (
-                      <span className="truncate">
-                        {line.echo ? t('meeting.echo') : source(line)}
-                      </span>
+                      <span className="truncate">{source}</span>
                     )}
                   </span>
                   <span className="text-[11px] whitespace-nowrap text-text-secondary tabular-nums">
-                    {range(line)}
+                    {range}
                   </span>
                   {editing && review && line.mic && (
                     <label className="mt-1 flex items-center gap-1 text-xs text-text-secondary">
@@ -364,10 +358,10 @@ const Transcript = memo(
                   <textarea
                     spellCheck={false}
                     dir="auto"
-                    aria-label={source(line) + ' ' + range(line)}
+                    aria-label={source + ' ' + range}
                     rows={2}
                     className="field min-w-0 flex-1 resize-y"
-                    value={content(line)}
+                    value={content}
                     onChange={(e) =>
                       review.update({ texts: { ...review.edits.texts, [key]: e.target.value } })
                     }
@@ -377,7 +371,7 @@ const Transcript = memo(
                     dir="auto"
                     className="min-w-0 text-[14px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"
                   >
-                    {content(line)}
+                    {content}
                   </p>
                 )}
               </li>

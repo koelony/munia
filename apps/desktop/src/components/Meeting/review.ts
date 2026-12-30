@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react'
-import type { Meeting } from './meeting'
+import { meetingTime, type Meeting } from './meeting'
 import type { TFunction } from 'i18next'
 
 type Line = Meeting['lines'][number]
@@ -93,3 +93,60 @@ export function useReview(meeting: Meeting, t: TFunction) {
   }
 }
 export type Review = ReturnType<typeof useReview>
+
+// Keep spaces between words and mixed scripts, but not inside CJK text or
+// before punctuation. Only normalize the seams between recognition turns.
+const cjk = /[\p{Script=Han}\u3000-\u30ff\uac00-\ud7af\uff00-\uffef]/u
+function joinTurns(parts: string[]) {
+  if (parts.length === 1) return parts[0]
+  const pieces: string[] = []
+  let last = ''
+  for (const part of parts) {
+    const text = part.trim()
+    if (!text) continue
+    const [first] = text
+    if (
+      last &&
+      !(cjk.test(last) && cjk.test(first)) &&
+      !'([{“‘「『（【《'.includes(last) &&
+      !'.,!?;:%)]}”’。，、！？；：％」』）】》…'.includes(first)
+    ) {
+      pieces.push(' ')
+    }
+    pieces.push(text)
+    last = text.match(/.$/u)![0]
+  }
+  return pieces.join('')
+}
+
+// Input is in clock order with hidden echoes removed. Never use the display
+// name for identity, or the combined time range as a key for a correction.
+export function transcriptRows(lines: Line[], t: TFunction, review?: Review, editing = false) {
+  const rows: { line: Line; id: string; endMs: number; parts: string[] }[] = []
+  for (const line of lines) {
+    const id = review?.id(line) ?? voice(line)
+    const text = review?.text(line) ?? line.text
+    const previous = rows[rows.length - 1]
+    if (
+      review &&
+      !editing &&
+      !line.echo &&
+      previous &&
+      !previous.line.echo &&
+      previous.line.mic === line.mic &&
+      previous.id === id &&
+      / [1-9]\d*$/.test(id)
+    ) {
+      previous.endMs = Math.max(previous.endMs, line.endMs)
+      previous.parts.push(text)
+    } else {
+      rows.push({ line, id, endMs: line.endMs, parts: [text] })
+    }
+  }
+  return rows.map(({ line, id, endMs, parts }) => ({
+    line,
+    source: line.echo ? t('meeting.echo') : review ? review.name(id) : label(id, t),
+    range: meetingTime(line.startMs) + '–' + meetingTime(endMs),
+    content: joinTurns(parts),
+  }))
+}

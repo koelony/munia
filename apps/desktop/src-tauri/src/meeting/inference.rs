@@ -21,6 +21,10 @@ const SPEECH_FAILED: &str = "Could not transcribe meeting audio.";
 const AI_SETUP: &str = "Enable and test AI polish to generate meeting notes.";
 const RATE: usize = 16_000;
 
+// sections() looks for a newline in the final third of each input window.
+// Reserve 64 bytes for the time range, source label and newline.
+pub(super) const JOINED_TURN_BYTES: usize = minutes::INPUT_BYTES / 3 - 64;
+
 pub(super) struct Engine {
     pub(super) input_device: String,
     #[cfg(feature = "cloud-integration")]

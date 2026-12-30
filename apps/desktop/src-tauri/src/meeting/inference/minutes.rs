@@ -4,7 +4,7 @@ use serde_json::{json, Map, Value};
 
 // Budget for a byte per token even with mixed scripts. Reserve the rest of the
 // built-in 8192-token context for instructions, chat formatting and the answer.
-const INPUT_BYTES: usize = 6144;
+pub(super) const INPUT_BYTES: usize = 6144;
 const MAX_SECTIONS: usize = 32;
 const PARTIAL_BYTES: usize = 2048;
 const FAILED: &str = "Could not generate meeting notes.";
@@ -186,6 +186,28 @@ fn answer(body: &Value, partial: bool) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_runs_keep_speaker_labels_at_section_boundaries() {
+        use crate::meeting::{session, Line};
+
+        let lines = (0..50)
+            .map(|i| Line {
+                speaker: Some(1),
+                mic: false,
+                echo: false,
+                start_ms: i * 1000,
+                end_ms: (i + 1) * 1000,
+                text: "字".repeat(100),
+            })
+            .collect::<Vec<_>>();
+        let text = session::transcript(&lines);
+        let parts = sections(&text).unwrap();
+        assert!(parts.len() > 1);
+        assert!(parts.iter().all(|part| part.trim_start().starts_with('[')));
+        assert!(text.lines().count() < lines.len());
+        assert_eq!(text.matches('字').count(), 5000);
+    }
 
     #[test]
     fn long_unbroken_turns_keep_every_unicode_character() {

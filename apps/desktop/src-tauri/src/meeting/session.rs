@@ -269,29 +269,53 @@ fn summarize_repeated_phrases_once_without_changing_emphasis_or_numbers() {
     assert_eq!(clean_loops("計劃計劃計劃計劃"), "計劃");
 }
 
+fn space_between_turns(left: char, right: char) -> bool {
+    let cjk = |c: char| {
+        crate::stt::chinese_script::is_han(c)
+            || matches!(c as u32, 0x3000..=0x30ff | 0xac00..=0xd7af | 0xff00..=0xffef)
+    };
+    !(cjk(left) && cjk(right))
+        && !"([{“‘「『（【《".contains(left)
+        && !".,!?;:%)]}”’。，、！？；：％」』）】》…".contains(right)
+}
+
 pub(super) fn transcript(lines: &[Line]) -> String {
-    lines
-        .iter()
-        .filter(|line| !line.echo)
-        .map(|l| {
-            format!(
-                "[{} - {}] {}: {}",
-                stamp(l.start_ms),
-                stamp(l.end_ms),
-                if l.mic {
-                    l.speaker
-                        .map(|id| format!("Microphone {id}"))
-                        .unwrap_or_else(|| "Microphone".to_owned())
-                } else if let Some(id) = l.speaker {
-                    format!("Speaker {id}")
-                } else {
-                    "System audio".to_owned()
-                },
-                clean_loops(&l.text)
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+    // Bound joined paragraphs so long monologues keep labelled breaks for
+    // the summarizer. Leave unusually long individual turns intact.
+    let mut turns = lines.iter().filter(|l| !l.echo).peekable();
+    let mut paragraphs = Vec::new();
+    while let Some(first) = turns.next() {
+        let label = match (first.mic, first.speaker) {
+            (true, Some(id)) => format!("Microphone {id}"),
+            (true, None) => "Microphone".to_owned(),
+            (false, Some(id)) => format!("Speaker {id}"),
+            (false, None) => "System audio".to_owned(),
+        };
+        let mut end_ms = first.end_ms;
+        let mut text = clean_loops(&first.text);
+        while let Some(next) = turns.next_if(|line| {
+            first.speaker.is_some_and(|id| id > 0)
+                && line.speaker == first.speaker
+                && line.mic == first.mic
+                && text.len() + 1 + line.text.len() <= super::inference::JOINED_TURN_BYTES
+        }) {
+            // Clean each turn separately so repetition across turns survives.
+            let part = clean_loops(&next.text);
+            if let (Some(left), Some(right)) = (text.chars().next_back(), part.chars().next()) {
+                if space_between_turns(left, right) {
+                    text.push(' ');
+                }
+            }
+            text.push_str(&part);
+            end_ms = end_ms.max(next.end_ms);
+        }
+        paragraphs.push(format!(
+            "[{} - {}] {label}: {text}",
+            stamp(first.start_ms),
+            stamp(end_ms)
+        ));
+    }
+    paragraphs.join("\n")
 }
 
 fn cancellable<T>(signal: &AtomicU8, future: impl std::future::Future<Output = T>) -> Option<T> {
@@ -447,6 +471,46 @@ mod tests {
         let signal = AtomicU8::new(CANCEL);
         let result = cancellable(&signal, async { panic!("cancelled request ran") });
         assert!(result.is_none());
+    }
+
+    #[test]
+    fn minutes_group_numbered_voices_after_echo_filtering() {
+        let turn = |mic, speaker, start_ms, text: &str| Line {
+            mic,
+            speaker,
+            start_ms,
+            end_ms: start_ms + 1000,
+            text: text.into(),
+            echo: false,
+        };
+        let lines = [
+            turn(false, Some(1), 1100, "聽日"),
+            Line {
+                echo: true,
+                ..turn(true, Some(1), 1300, "echo")
+            },
+            turn(false, Some(1), 2200, "試下試下試下"),
+            turn(false, Some(1), 3400, "the"),
+            turn(false, Some(1), 4500, "new model"),
+            turn(false, Some(1), 5600, "。"),
+            turn(true, Some(1), 6700, "Yes"),
+            turn(true, Some(1), 7800, "please."),
+            turn(true, None, 8900, "One"),
+            turn(true, None, 10_000, "Two"),
+            turn(true, Some(1), 11_000, "Three"),
+            turn(true, Some(2), 12_000, "Four"),
+        ];
+        assert_eq!(
+            transcript(&lines),
+            "[00:00:01 - 00:00:06] Speaker 1: 聽日試下 the new model。\n\
+             [00:00:06 - 00:00:08] Microphone 1: Yes please.\n\
+             [00:00:08 - 00:00:09] Microphone: One\n\
+             [00:00:10 - 00:00:11] Microphone: Two\n\
+             [00:00:11 - 00:00:12] Microphone 1: Three\n\
+             [00:00:12 - 00:00:13] Microphone 2: Four"
+        );
+        assert_eq!(lines[2].text, "試下試下試下");
+        assert_eq!(lines[0].end_ms, 2100);
     }
 
     #[test]
