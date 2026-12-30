@@ -230,6 +230,7 @@ pub(crate) async fn meeting_configure(
         if !allowed(&app) || s.lock().view.busy() {
             return Err("busy".into());
         }
+        tracing::info!(granted = permission.is_ok(), "Meeting access check");
         if let Err(reason) = permission {
             let mut state = s.lock();
             if !state.view.enabled {
@@ -311,6 +312,10 @@ fn control(app: &AppHandle, action: &str) -> Result<Meeting, String> {
                         session::run(&handle, mic, &signal)
                     }))
                     .unwrap_or(Err("interrupted"));
+                    tracing::info!(
+                        outcome = result.as_ref().err().copied().unwrap_or("ok"),
+                        "Meeting worker finished"
+                    );
                     let s = handle.state::<State>();
                     let mut state = s.lock();
                     state.started = None;

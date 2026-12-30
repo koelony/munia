@@ -16,10 +16,24 @@ type Outcome = Result<(), &'static str>;
 
 // A separate, high-contrast tray dot stays visible when the main window is hidden.
 // Dropping the handle removes it as soon as both recording devices stop.
-struct Indicator(tauri::tray::TrayIcon);
+// Tauri creates the native status item on the main thread and retains it in
+// its resource table. Never keep a second native owner on the capture worker:
+// the last drop removes an NSStatusItem, even on early capture failure.
+const STOP_ID: &str = "meeting-stop";
+struct Indicator(AppHandle);
 impl Drop for Indicator {
     fn drop(&mut self) {
-        self.0.app_handle().remove_tray_by_id(self.0.id());
+        let app = self.0.clone();
+        if self
+            .0
+            .run_on_main_thread(move || {
+                drop(app.remove_tray_by_id(STOP_ID));
+                tracing::info!("Meeting indicator removed");
+            })
+            .is_err()
+        {
+            tracing::warn!("Could not schedule meeting indicator removal");
+        }
     }
 }
 fn indicator(app: &AppHandle) -> Result<Indicator, &'static str> {
@@ -36,7 +50,7 @@ fn indicator(app: &AppHandle) -> Result<Indicator, &'static str> {
             }
         })
         .collect();
-    TrayIconBuilder::with_id("meeting-stop")
+    TrayIconBuilder::with_id(STOP_ID)
         .icon(tauri::image::Image::new_owned(pixels, 32, 32))
         .tooltip("Munia • Stop meeting recording")
         .on_tray_icon_event(|tray, event| {
@@ -52,7 +66,7 @@ fn indicator(app: &AppHandle) -> Result<Indicator, &'static str> {
             }
         })
         .build(app)
-        .map(Indicator)
+        .map(|_| Indicator(app.clone()))
         .map_err(|_| "capture")
 }
 
@@ -70,7 +84,9 @@ pub(super) fn run(app: &AppHandle, mic: bool, signal: &AtomicU8) -> Outcome {
     }
     let (tx, rx) = mpsc::sync_channel::<Packet>(512);
     let dot = indicator(app)?;
+    tracing::info!("Meeting indicator ready, starting capture");
     let capture = capture::start(mic, tx).map_err(|_| "capture")?;
+    tracing::info!("Meeting capture started");
     let start = Instant::now();
     let s = app.state::<State>();
     {

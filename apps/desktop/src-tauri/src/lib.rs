@@ -1625,6 +1625,7 @@ fn logging_subscriber(
     );
     #[cfg(any(feature = "relay-dev-logs", feature = "cloud-staging"))]
     let filter = filter
+        .add_directive("munia_lib::meeting=info".parse().unwrap())
         .add_directive("munia_lib::pipeline::hold=info".parse().unwrap())
         .add_directive("munia_lib::relay_account_http=info".parse().unwrap())
         .add_directive(
