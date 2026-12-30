@@ -14,7 +14,7 @@ Support calls in different apps without a meeting bot. Keep results in memory un
 - Use a distinct recording indicator and an independent stop control so a hidden window cannot conceal capture.
 - Require both audio sources so the recording includes the local side of a call. Ask for microphone access first to avoid a second permission prompt if access is denied.
 - Keep microphone and system audio separate. A microphone can pick up other people in the room, so the label describes the source.
-- Apply optional speaker labels only to system audio. They are estimates scoped to one recording.
+- Estimate speaker labels separately for each audio source. Labels apply only to one recording and cannot establish identity.
 - Keep ordinary dictation limits independent. Bounded audio queues and an automatic two-hour stop limit resource use.
 - Preserve the transcript if AI is disabled or summarization fails.
 

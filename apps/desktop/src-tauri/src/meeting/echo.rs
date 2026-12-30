@@ -25,6 +25,100 @@ pub(super) fn insert(lines: &mut Vec<Line>, mut incoming: Line) {
     lines.insert(idx, incoming);
 }
 
+// The two detectors can disagree about where one sentence ends. Compare
+// adjacent groups as well as individual turns once both streams are drained.
+pub(super) fn finish(lines: &mut [Line]) {
+    let indices = |mic| {
+        lines
+            .iter()
+            .enumerate()
+            .filter_map(|(i, l)| (l.mic == mic).then_some(i))
+            .collect::<Vec<_>>()
+    };
+    let system = indices(false);
+    let mic = indices(true);
+    for (pos, &i) in mic.iter().enumerate() {
+        let start = lines[i].start_ms;
+        let first = system.partition_point(|&j| lines[j].start_ms + 650 < start);
+        'candidate: for (offset, &j) in system[first..].iter().enumerate() {
+            if lines[j].start_ms > start + 650 {
+                break;
+            }
+            let sources = &system[first + offset..];
+            for m in 1..=4.min(mic.len() - pos) {
+                let inputs = &mic[pos..pos + m];
+                if inputs.iter().any(|&k| lines[k].echo) {
+                    break;
+                }
+                for s in 1..=4.min(sources.len()) {
+                    let outputs = &sources[..s];
+                    if m + s == 2
+                        || lines[inputs[m - 1]]
+                            .end_ms
+                            .abs_diff(lines[outputs[s - 1]].end_ms)
+                            > 650
+                    {
+                        continue;
+                    }
+                    let Some(a) = joined(lines, inputs) else {
+                        continue;
+                    };
+                    let Some(b) = joined(lines, outputs) else {
+                        continue;
+                    };
+                    // Require each mic fragment to have matching words in the
+                    // reference, so a short local interjection isn't swallowed.
+                    let reference = normalized(&b.text);
+                    if likely_echo(&a, &b)
+                        && inputs.iter().all(|&k| {
+                            let part = normalized(&lines[k].text);
+                            !part.is_empty() && reference.windows(part.len()).any(|w| w == part)
+                        })
+                    {
+                        for &k in inputs {
+                            lines[k].echo = true;
+                        }
+                        break 'candidate;
+                    }
+                }
+            }
+        }
+    }
+    // A voice heard only as speaker bleed must not create a gap in the roster.
+    let mut ids = Vec::new();
+    for line in lines.iter_mut().filter(|l| l.mic && !l.echo) {
+        if let Some(id) = line.speaker {
+            let index = ids.iter().position(|&old| old == id).unwrap_or_else(|| {
+                ids.push(id);
+                ids.len() - 1
+            });
+            line.speaker = Some(index + 1);
+        }
+    }
+}
+
+fn joined(lines: &[Line], indices: &[usize]) -> Option<Line> {
+    let mut line = lines[indices[0]].clone();
+    for &i in &indices[1..] {
+        let next = &lines[i];
+        if next.start_ms > line.end_ms + 900 || line.text.len() + next.text.len() > 2048 {
+            return None;
+        }
+        line.text.push(' ');
+        line.text.push_str(&next.text);
+        line.end_ms = next.end_ms;
+    }
+    Some(line)
+}
+
+fn normalized(text: &str) -> Vec<char> {
+    text.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .take(513)
+        .collect()
+}
+
 fn likely_echo(mic: &Line, system: &Line) -> bool {
     let overlap = mic
         .end_ms
@@ -34,15 +128,8 @@ fn likely_echo(mic: &Line, system: &Line) -> bool {
     if overlap * 5 < longest * 4 || mic.end_ms.abs_diff(system.end_ms) > 650 {
         return false;
     }
-    let normalize = |text: &str| {
-        text.chars()
-            .filter(|c| c.is_alphanumeric())
-            .flat_map(char::to_lowercase)
-            .take(513)
-            .collect::<Vec<_>>()
-    };
-    let a = normalize(&mic.text);
-    let b = normalize(&system.text);
+    let a = normalized(&mic.text);
+    let b = normalized(&system.text);
     let n = a.len().min(b.len());
     // Bound the edit-distance work even for an unexpectedly large ASR reply.
     if n < 8 || a.len().max(b.len()) > 512 {
@@ -98,6 +185,30 @@ mod tests {
             speaker: (!mic).then_some(1),
             text: text.into(),
             echo: false,
+        }
+    }
+    #[test]
+    fn finish_handles_different_cuts_on_either_source_and_keeps_replies() {
+        for split_mic in [true, false] {
+            let mut first = turn(split_mic, 0, "Please open");
+            first.end_ms = 2400;
+            let mut second = turn(split_mic, 2500, "the window");
+            second.end_ms = 5000;
+            let mut lines = vec![
+                first,
+                turn(!split_mic, 0, "Please open the window."),
+                second,
+                turn(true, 5200, "Okay"),
+            ];
+            finish(&mut lines);
+            assert!(lines[..3].iter().all(|l| l.echo == l.mic));
+            assert!(!lines[3].echo);
+            lines[2].text = "I have a question".into();
+            for line in &mut lines {
+                line.echo = false;
+            }
+            finish(&mut lines);
+            assert!(!lines.iter().any(|l| l.echo));
         }
     }
     #[test]

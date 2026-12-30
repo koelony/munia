@@ -279,7 +279,9 @@ pub(super) fn transcript(lines: &[Line]) -> String {
                 stamp(l.start_ms),
                 stamp(l.end_ms),
                 if l.mic {
-                    "Microphone".to_owned()
+                    l.speaker
+                        .map(|id| format!("Microphone {id}"))
+                        .unwrap_or_else(|| "Microphone".to_owned())
                 } else if let Some(id) = l.speaker {
                     format!("Speaker {id}")
                 } else {
@@ -302,6 +304,42 @@ fn cancellable<T>(signal: &AtomicU8, future: impl std::future::Future<Output = T
     })
 }
 
+fn split_turn(mut chunk: Chunk, cuts: Vec<usize>) -> Vec<Chunk> {
+    let mut turns = Vec::with_capacity(cuts.len() + 1);
+    for at in cuts.into_iter().rev() {
+        turns.push(Chunk {
+            mic: chunk.mic,
+            start_ms: chunk.start_ms + at as u64 / 16,
+            pcm: chunk.pcm.split_off(at),
+        });
+    }
+    turns.push(chunk);
+    turns.reverse();
+    turns
+}
+
+#[test]
+fn cuts_keep_the_clock_and_every_sample() {
+    let samples: Vec<_> = (0..48000).map(|i| i as f32).collect();
+    let turns = split_turn(
+        Chunk {
+            mic: true,
+            start_ms: 300,
+            pcm: samples.clone(),
+        },
+        vec![16000, 32000],
+    );
+    assert_eq!(
+        turns.iter().map(|c| c.start_ms).collect::<Vec<_>>(),
+        [300, 1300, 2300]
+    );
+    assert!(turns.iter().all(|t| t.mic));
+    assert_eq!(
+        turns.into_iter().flat_map(|t| t.pcm).collect::<Vec<_>>(),
+        samples
+    );
+}
+
 pub(super) fn transcribe(
     state: &State,
     notify: impl Fn(),
@@ -311,64 +349,79 @@ pub(super) fn transcribe(
 ) -> Outcome {
     let mut chars = 0;
     let mut speakers = super::speakers::Speakers::from_env();
-    for Chunk { mic, pcm, start_ms } in work {
+    for chunk in work {
         if signal.load(Ordering::Acquire) == CANCEL {
             return Ok(());
         }
-        let end_ms = start_ms + pcm.len() as u64 / 16;
-        let vector = if mic {
-            None
-        } else {
-            speakers.as_mut().and_then(|s| s.embed(&pcm))
-        };
-        let Some(result) = cancellable(signal, engine.transcribe(pcm)) else {
-            return Ok(());
-        };
-        let text = result.map_err(|e| {
-            if e == super::inference::CLOUD_SETUP {
-                "cloud"
-            } else {
-                "speech"
+        let cuts = speakers
+            .as_mut()
+            .map(|model| model.split(&chunk.pcm))
+            .unwrap_or_default();
+        for Chunk { mic, pcm, start_ms } in split_turn(chunk, cuts) {
+            if signal.load(Ordering::Acquire) == CANCEL {
+                return Ok(());
             }
-        })?;
-        let text = text.trim();
-        tracing::info!(
-            mic,
-            duration_ms = end_ms - start_ms,
-            recognized = !text.is_empty(),
-            "Meeting segment processed"
-        );
-        if text.is_empty() {
-            continue;
-        }
-        chars += text.len();
-        if chars > 1_000_000 {
-            return Err("limit");
-        }
-        let mut inner = state.lock();
-        if signal.load(Ordering::Acquire) == CANCEL {
-            return Ok(());
-        }
-        let lines = &mut inner.view.lines;
-        let speaker = vector.and_then(|v| speakers.as_mut()?.assign(v));
-        super::echo::insert(
-            lines,
-            Line {
-                echo: false,
-                speaker,
+            let end_ms = start_ms + pcm.len() as u64 / 16;
+            let vector = speakers.as_mut().and_then(|s| s.embed(&pcm));
+            let Some(result) = cancellable(signal, engine.transcribe(pcm)) else {
+                return Ok(());
+            };
+            let text = result.map_err(|e| {
+                if e == super::inference::CLOUD_SETUP {
+                    "cloud"
+                } else {
+                    "speech"
+                }
+            })?;
+            let text = text.trim();
+            tracing::info!(
                 mic,
-                start_ms,
-                end_ms,
-                text: text.into(),
-            },
-        );
-        drop(inner);
-        notify();
+                duration_ms = end_ms - start_ms,
+                recognized = !text.is_empty(),
+                "Meeting segment processed"
+            );
+            if text.is_empty() {
+                continue;
+            }
+            chars += text.len();
+            if chars > 1_000_000 {
+                return Err("limit");
+            }
+            let mut inner = state.lock();
+            if signal.load(Ordering::Acquire) == CANCEL {
+                return Ok(());
+            }
+            let lines = &mut inner.view.lines;
+            let speaker = vector.and_then(|v| speakers.as_mut()?.assign(v, mic));
+            super::echo::insert(
+                lines,
+                Line {
+                    echo: false,
+                    speaker,
+                    mic,
+                    start_ms,
+                    end_ms,
+                    text: text.into(),
+                },
+            );
+            drop(inner);
+            notify();
+        }
     }
     if signal.load(Ordering::Acquire) == CANCEL {
         return Ok(());
     }
-    let text = transcript(&state.lock().view.lines);
+    let mut lines = state.lock().view.lines.clone();
+    super::echo::finish(&mut lines);
+    let text = transcript(&lines);
+    {
+        let mut inner = state.lock();
+        if signal.load(Ordering::Acquire) == CANCEL {
+            return Ok(());
+        }
+        inner.view.lines = lines;
+    }
+    notify();
     if text.is_empty() {
         return Err("empty");
     }

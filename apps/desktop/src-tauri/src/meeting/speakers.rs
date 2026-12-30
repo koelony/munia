@@ -4,12 +4,21 @@ use crate::stt::mvad::{self, MvadGate};
 use ort::{session::Session, value::TensorRef};
 use sha2::{Digest, Sha256};
 
+mod split;
+
 pub(super) struct Speakers {
     model: Session,
-    clusters: Clusters,
+    // A label only has meaning together with its source.
+    system: Clusters,
+    microphone: Clusters,
 }
 #[derive(Default)]
 struct Clusters(Vec<Vec<f32>>);
+
+fn cosine(a: &[f32], b: &[f32]) -> f32 {
+    // All embeddings and centroids are unit vectors.
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
 
 fn normalize(mut v: Vec<f32>) -> Option<Vec<f32>> {
     let norm = v.iter().map(|x| x * x).sum::<f32>().sqrt();
@@ -28,7 +37,7 @@ impl Clusters {
             .0
             .iter()
             .enumerate()
-            .map(|(i, c)| (i, c.iter().zip(&v).map(|(a, b)| a * b).sum::<f32>()))
+            .map(|(i, c)| (i, cosine(c, &v)))
             .max_by(|a, b| a.1.total_cmp(&b.1))
             .unwrap_or((0, -1.));
         if score >= 0.45 {
@@ -75,9 +84,16 @@ impl Speakers {
             .ok()?;
         Some(Self {
             model,
-            clusters: Clusters::default(),
+            system: Clusters::default(),
+            microphone: Clusters::default(),
         })
     }
+
+    /// Internal sample offsets only. Probing either source never trains its centroids.
+    pub(super) fn split(&mut self, pcm: &[f32]) -> Vec<usize> {
+        split::detect(pcm, |window| self.embed(window))
+    }
+
     pub fn embed(&mut self, pcm: &[f32]) -> Option<Vec<f32>> {
         if pcm.len() < 16_000 {
             return None;
@@ -100,38 +116,15 @@ impl Speakers {
         let (_, vector) = output[0].try_extract_tensor::<f32>().ok()?;
         normalize(vector.to_vec())
     }
-    pub fn assign(&mut self, v: Vec<f32>) -> Option<usize> {
-        self.clusters.assign(v)
+
+    pub fn assign(&mut self, v: Vec<f32>, mic: bool) -> Option<usize> {
+        if mic {
+            self.microphone.assign(v)
+        } else {
+            self.system.assign(v)
+        }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn separate_voices_rejoin_and_uncertain_matches_are_not_forced() {
-        let mut speakers = Clusters::default();
-        assert_eq!(speakers.assign(vec![1., 0., 0.]), Some(1));
-        assert_eq!(speakers.assign(vec![0., 1., 0.]), Some(2));
-        assert_eq!(speakers.assign(vec![1., 0., 0.]), Some(1));
-        assert_eq!(speakers.assign(vec![0.36, 0., 0.933]), None);
-        assert!(normalize(vec![0., 0.]).is_none());
-        assert!(normalize(vec![f32::NAN]).is_none());
-    }
-    #[test]
-    #[ignore = "requires the optional local WeSpeaker model"]
-    fn onnx_turn_matches_itself() {
-        let mut speakers = Speakers::from_env().unwrap();
-        let wav =
-            include_bytes!("../../../../../evals/speech/yue/audio/common-voice/sp-yue-cv-001.wav");
-        let (bytes, rate) = mvad::parse_wav_pcm16_mono(wav).unwrap();
-        let pcm = mvad::pcm_le_to_int16_scale_16k(&bytes, rate)
-            .iter()
-            .map(|s| (*s / 32768.) as f32)
-            .collect::<Vec<_>>();
-        for _ in 0..2 {
-            let vector = speakers.embed(&pcm).unwrap();
-            assert_eq!(speakers.assign(vector), Some(1));
-        }
-    }
-}
+mod tests;
