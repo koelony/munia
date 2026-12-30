@@ -245,6 +245,26 @@ describe('ShortcutBindingList (macOS native capture)', () => {
     expect(onChange).toHaveBeenCalledWith([{ primary: key, modifiers: [] }])
   })
 
+  it.each(['RightShift', 'RightOption', 'RightControl', 'RightCommand'])(
+    'records %s alone in both hold slots on Mac',
+    async (key) => {
+      for (const slot of [0, 1]) {
+        const save = vi.fn()
+        const view = render(<HoldShortcuts onChange={save} />)
+        fireEvent.click(screen.getAllByRole('button', { name: 'onboarding.setup.notSet' })[slot])
+        await waitFor(() => expect(tauri.startShortcutCapture).toHaveBeenCalledTimes(slot + 1))
+        emitCapture([key])
+        expect(save).not.toHaveBeenCalled()
+        emitCapture([key], true)
+        expect(save.mock.calls[0][0].holdShortcuts[slot]).toEqual({
+          binding: { primary: key, modifiers: [] },
+          polish: slot === 1,
+        })
+        view.unmount()
+      }
+    },
+  )
+
   it('asks for a modifier when a single typing key is recorded', async () => {
     const onChange = vi.fn()
     render(
