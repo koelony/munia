@@ -279,6 +279,46 @@ fn space_between_turns(left: char, right: char) -> bool {
         && !".,!?;:%)]}”’。，、！？；：％」』）】》…".contains(right)
 }
 
+pub(super) fn merge_consecutive_turns(lines: &mut Vec<Line>) {
+    let mut merged: Vec<Line> = Vec::with_capacity(lines.len());
+    let mut last_spoken: Option<usize> = None;
+    for mut line in std::mem::take(lines) {
+        if line.echo {
+            merged.push(line);
+            continue;
+        }
+        let part = line.text.trim();
+        if part.is_empty() {
+            continue;
+        }
+        if part.len() != line.text.len() {
+            line.text = part.to_owned();
+        }
+        let can_merge = last_spoken.is_some_and(|idx| {
+            let prev = &merged[idx];
+            prev.speaker.is_some_and(|id| id > 0)
+                && line.speaker == prev.speaker
+                && line.mic == prev.mic
+        });
+        if can_merge {
+            let prev = &mut merged[last_spoken.unwrap()];
+            if let (Some(left), Some(right)) =
+                (prev.text.chars().next_back(), line.text.chars().next())
+            {
+                if space_between_turns(left, right) {
+                    prev.text.push(' ');
+                }
+            }
+            prev.text.push_str(&line.text);
+            prev.end_ms = prev.end_ms.max(line.end_ms);
+        } else {
+            last_spoken = Some(merged.len());
+            merged.push(line);
+        }
+    }
+    *lines = merged;
+}
+
 pub(super) fn transcript(lines: &[Line]) -> String {
     // Bound joined paragraphs so long monologues keep labelled breaks for
     // the summarizer. Leave unusually long individual turns intact.
@@ -438,6 +478,7 @@ pub(super) fn transcribe(
     let mut lines = state.lock().view.lines.clone();
     super::echo::finish(&mut lines);
     let text = transcript(&lines);
+    merge_consecutive_turns(&mut lines);
     {
         let mut inner = state.lock();
         if signal.load(Ordering::Acquire) == CANCEL {
@@ -511,6 +552,50 @@ mod tests {
         );
         assert_eq!(lines[2].text, "試下試下試下");
         assert_eq!(lines[0].end_ms, 2100);
+    }
+
+    #[test]
+    fn finish_merges_consecutive_same_speaker_turns_and_preserves_echoes() {
+        let turn = |mic, speaker, start_ms, text: &str| Line {
+            mic,
+            speaker,
+            start_ms,
+            end_ms: start_ms + 1000,
+            text: text.into(),
+            echo: false,
+        };
+        let mut lines = vec![
+            turn(false, Some(1), 1100, "聽日 "),
+            Line {
+                echo: true,
+                ..turn(true, Some(1), 1300, "echo")
+            },
+            turn(false, Some(1), 2200, " 試下"),
+            turn(false, Some(1), 3400, "the"),
+            turn(false, Some(1), 4500, "new model"),
+            turn(false, Some(1), 5600, "。"),
+            turn(true, Some(1), 6700, "Yes"),
+            turn(true, Some(1), 7800, "please."),
+            turn(true, None, 8900, "One"),
+            turn(true, None, 10_000, "Two"),
+            turn(true, Some(1), 11_000, "Three"),
+            turn(true, Some(2), 12_000, "Four"),
+        ];
+        merge_consecutive_turns(&mut lines);
+        assert_eq!(lines.len(), 7);
+        assert_eq!(lines[0].start_ms, 1100);
+        assert_eq!(lines[0].end_ms, 6600);
+        assert_eq!(lines[0].text, "聽日試下 the new model。");
+        assert!(!lines[0].echo);
+        assert!(lines[1].echo);
+        assert_eq!(lines[1].text, "echo");
+        assert_eq!(lines[2].start_ms, 6700);
+        assert_eq!(lines[2].end_ms, 8800);
+        assert_eq!(lines[2].text, "Yes please.");
+        assert_eq!(lines[3].text, "One");
+        assert_eq!(lines[4].text, "Two");
+        assert_eq!(lines[5].text, "Three");
+        assert_eq!(lines[6].text, "Four");
     }
 
     #[test]
