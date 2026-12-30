@@ -25,13 +25,14 @@ vi.mock('../../toast-service', () => ({ toast: { success: vi.fn(), error: vi.fn(
 
 const idle: Meeting = {
   enabled: true,
-  mic: false,
+  mic: true,
   phase: 'idle',
   elapsedMs: 0,
   lines: [],
   minutes: '',
   error: null,
 }
+const disabled: Meeting = { ...idle, enabled: false, mic: false }
 const result: Meeting = {
   ...idle,
   phase: 'done',
@@ -101,13 +102,15 @@ afterEach(async () => {
   await i18n.changeLanguage('en')
 })
 
-it('explains collection and retention before opt-in, without starting a meeting or opening the mic', async () => {
-  await open({ ...idle, enabled: false }, 'settings')
-  const enable = screen.getByRole('switch', { name: 'Enable meeting notes' })
+it('explains both sources before opt-in and shows the selected input before recording', async () => {
+  await open(disabled, 'settings')
+  const enable = screen.getByRole('switch')
+  expect(enable).toHaveAccessibleName('Enable meeting notes')
   expect(enable).toHaveAttribute('aria-checked', 'false')
   expect(enable).toHaveAccessibleDescription(
-    /consent.*other apps.*microphone.*speech service.*AI service.*memory only/,
+    /consent.*microphone and system audio.*other apps.*speech service.*AI service.*memory only.*microphone access first, then system audio/,
   )
+  expect(requestMicrophonePermission).not.toHaveBeenCalled()
   expect(screen.queryByRole('button', { name: 'Meeting notes' })).toBeNull()
   expect([...document.querySelectorAll('kbd')].map((k) => k.title)).toEqual([
     'Command',
@@ -117,19 +120,30 @@ it('explains collection and retention before opt-in, without starting a meeting 
   ])
   current = idle
   await click(enable)
-  expect(invoke).toHaveBeenCalledWith('meeting_configure', { enabled: true, mic: false })
-  expect(requestMicrophonePermission).not.toHaveBeenCalled()
+  expect(invoke).toHaveBeenCalledWith('meeting_configure', { enabled: true })
+  expect(requestMicrophonePermission).toHaveBeenCalledOnce()
+  expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'true')
   await click(button('Meeting notes'))
   expect(await screen.findByRole('heading', { name: 'Meeting notes' })).toBeVisible()
   expect(button('Start recording')).toBeEnabled()
+  expect(screen.queryByRole('switch')).toBeNull()
+  expect(screen.getByText('System audio and microphone')).toBeVisible()
+  expect(screen.getByText('Input device: System default')).toBeVisible()
+  const config = useAppStore.getState().config
+  try {
+    act(() => useAppStore.setState({ config: { ...config, input_device: 'USB Headset' } }))
+    expect(screen.getByText('Input device: USB Headset')).toBeVisible()
+  } finally {
+    act(() => useAppStore.setState({ config }))
+  }
   expect(screen.getByText(/macOS 13/)).toBeVisible()
   expect(screen.getByText(/selected speech and AI services/)).toBeVisible()
   expect(invoke).not.toHaveBeenCalledWith('meeting_control', expect.anything())
 })
 
-it('uses Windows key names and only adds the mic after permission', async () => {
+it('blocks Windows denials but allows access to be determined when capture opens', async () => {
   vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('Win32')
-  await open(idle)
+  await open(disabled, 'settings')
   expect([...document.querySelectorAll('kbd')].map((k) => k.title)).toEqual([
     'Control',
     'Alt',
@@ -138,15 +152,21 @@ it('uses Windows key names and only adds the mic after permission', async () => 
   ])
   expect(screen.getByText('Ctrl')).toBeVisible()
   expect(screen.queryByText(/macOS/)).toBeNull()
-  const mic = screen.getByRole('switch', { name: 'Include microphone' })
+  const enable = screen.getByRole('switch')
   vi.mocked(requestMicrophonePermission).mockResolvedValueOnce('denied')
-  await click(mic)
-  expect(toast.error).toHaveBeenCalled()
+  await click(enable)
+  expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Let desktop apps access'))
+  expect(enable).toHaveAttribute('aria-checked', 'false')
   expect(invoke).not.toHaveBeenCalledWith('meeting_configure', expect.anything())
-  current = { ...idle, mic: true }
-  await click(mic)
-  expect(invoke).toHaveBeenCalledWith('meeting_configure', { enabled: true, mic: true })
-  expect(mic).toHaveAttribute('aria-checked', 'true')
+  vi.mocked(requestMicrophonePermission).mockResolvedValueOnce('not_determined')
+  current = idle
+  await click(enable)
+  expect(invoke).toHaveBeenCalledWith('meeting_configure', { enabled: true })
+  expect(enable).toHaveAttribute('aria-checked', 'true')
+  await click(button('Open notes'))
+  expect(await screen.findByText('Input device: System default')).toBeVisible()
+  expect(screen.queryByRole('switch')).toBeNull()
+  expect(screen.queryByText(/macOS/)).toBeNull()
 })
 
 it('reflects shortcut events off-page, polls only while active, and releases the listener', async () => {
@@ -193,13 +213,13 @@ it('keeps results when switched off, copies localized text in time order and req
   expect(screen.queryByRole('button', { name: '開始錄音' })).toBeNull()
   expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
     '講者 100:01–00:04When?',
-    '麥克風00:02–00:04Monday.',
+    '麥克風 800:02–00:04Monday.',
     '系統音訊1:00:00–1:00:06Bring drafts.',
   ])
   expect(writeText).not.toHaveBeenCalled()
   await click(button('複製逐字稿'))
   expect(writeText).toHaveBeenCalledWith(
-    '[00:01–00:04] 講者 1 · When?\n[00:02–00:04] 麥克風 · Monday.\n[1:00:00–1:00:06] 系統音訊 · Bring drafts.',
+    '[00:01–00:04] 講者 1 · When?\n[00:02–00:04] 麥克風 8 · Monday.\n[1:00:00–1:00:06] 系統音訊 · Bring drafts.',
   )
   await click(button('複製會議摘要'))
   expect(writeText).toHaveBeenCalledWith(result.minutes)
@@ -207,7 +227,7 @@ it('keeps results when switched off, copies localized text in time order and req
   await click(button('保留'))
   expect(invoke).not.toHaveBeenCalledWith('meeting_control', { action: 'clear' })
   await click(button('清除'))
-  current = { ...idle, enabled: false }
+  current = disabled
   await click(button('清除'))
   expect(invoke).toHaveBeenCalledWith('meeting_control', { action: 'clear' })
   expect(screen.queryByText('When?')).toBeNull()
@@ -295,9 +315,9 @@ it.runIf(cloudIntegrationEnabled())(
 )
 
 it('keeps meetings off until system audio access is granted and lets the user retry', async () => {
-  await open({ ...idle, enabled: false }, 'settings')
+  await open(disabled, 'settings')
   const enable = screen.getByRole('switch', { name: 'Enable meeting notes' })
-  current = { ...idle, enabled: false, error: 'access' }
+  current = { ...disabled, error: 'access' }
   await click(enable)
   expect(enable).toHaveAttribute('aria-checked', 'false')
   vi.mocked(openPrivacySettings).mockResolvedValue(undefined)
@@ -307,27 +327,53 @@ it('keeps meetings off until system audio access is granted and lets the user re
   await click(enable)
   expect(enable).toHaveAttribute('aria-checked', 'true')
   expect(screen.queryByRole('button', { name: /open.*settings/i })).toBeNull()
-  expect(requestMicrophonePermission).not.toHaveBeenCalled()
+  expect(requestMicrophonePermission).toHaveBeenCalledTimes(2)
   expect(invoke).not.toHaveBeenCalledWith('meeting_control', expect.anything())
 })
 
-it('requests the optional microphone before screen authorization and never starts a stream on enable', async () => {
-  await open({ ...idle, enabled: false }, 'settings')
-  const choose = screen.getByRole('switch', { name: 'Include microphone' })
-  vi.mocked(requestMicrophonePermission).mockResolvedValueOnce('denied')
-  await click(choose)
-  expect(choose).toHaveAttribute('aria-checked', 'false')
-  await click(choose)
-  expect(choose).toHaveAttribute('aria-checked', 'true')
+it.each(['denied', 'not_determined'] as const)(
+  'skips system audio authorization when macOS microphone access is %s',
+  async (permission) => {
+    await open(disabled)
+    const enable = screen.getByRole('switch')
+    vi.mocked(requestMicrophonePermission).mockResolvedValueOnce(permission)
+    await click(enable)
+    expect(enable).toHaveAttribute('aria-checked', 'false')
+    expect(enable).toBeEnabled()
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Microphone access'))
+    expect(invoke).not.toHaveBeenCalledWith('meeting_configure', expect.anything())
+    expect(invoke).not.toHaveBeenCalledWith('meeting_control', expect.anything())
+  },
+)
+
+it('waits for the microphone before requesting system audio and disables without prompting', async () => {
+  await open(disabled, 'settings')
+  const enable = screen.getByRole('switch')
+  let grant!: () => void
+  vi.mocked(requestMicrophonePermission).mockReturnValueOnce(
+    new Promise((resolve) => {
+      grant = () => resolve('granted')
+    }),
+  )
+  await click(enable)
+  expect(requestMicrophonePermission).toHaveBeenCalledOnce()
+  expect(enable).toBeDisabled()
+  expect(enable).toHaveAttribute('aria-checked', 'false')
   expect(invoke).not.toHaveBeenCalledWith('meeting_configure', expect.anything())
-  current = { ...idle, mic: true }
-  await click(screen.getByRole('switch', { name: 'Enable meeting notes' }))
-  expect(invoke).toHaveBeenCalledWith('meeting_configure', { enabled: true, mic: true })
+  current = idle
+  await act(async () => grant())
+  expect(invoke).toHaveBeenCalledWith('meeting_configure', { enabled: true })
+  expect(enable).toHaveAttribute('aria-checked', 'true')
+  current = disabled
+  await click(enable)
+  expect(invoke).toHaveBeenCalledWith('meeting_configure', { enabled: false })
+  expect(enable).toHaveAttribute('aria-checked', 'false')
+  expect(requestMicrophonePermission).toHaveBeenCalledOnce()
   expect(invoke).not.toHaveBeenCalledWith('meeting_control', expect.anything())
 })
 
 it('shows each source independently, even when one track is silent', async () => {
-  await open({ ...idle, phase: 'recording', mic: true, levels: [60, 0] })
+  await open({ ...idle, phase: 'recording', levels: [60, 0] })
   expect(screen.getByRole('meter', { name: 'System audio' })).toHaveAttribute('aria-valuenow', '60')
   expect(screen.getByRole('meter', { name: 'Microphone' })).toHaveAttribute('aria-valuenow', '0')
   const update = vi.mocked(listen).mock.calls.find(([name]) => name === 'meeting-levels')![1]
