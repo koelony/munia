@@ -10,7 +10,7 @@
     <string name="hold_to_talk_kept">The text in the field changed, so the quick text was left as it is.</string>
     <string name="hold_to_talk_guide_talk_detail">Hold the bubble still. Speak when it turns red.</string>
     <string name="hold_to_talk_guide_live">Watch your words appear</string>
-    <string name="hold_to_talk_guide_live_detail">Underlined words beside the bubble can still change. After a two-second pause, the underline disappears.</string>
+    <string name="hold_to_talk_guide_live_detail">Underlined words beside the bubble can still change. After a short pause, the underline disappears when the phrase is confirmed.</string>
     <string name="hold_to_talk_guide_finish">Finish or cancel</string>
     <string name="hold_to_talk_guide_description">Words appear in the field as you speak. Lift your finger to keep them. Slide away to cancel just this recording.</string>
     <string name="bubble_guide_page">Bubble guide, page %1$d of %2$d</string>

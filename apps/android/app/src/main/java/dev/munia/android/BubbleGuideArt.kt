@@ -156,12 +156,12 @@ internal class BubbleGuideArt(context: Context, private val step: OnboardingStep
         val cancelled: Boolean,
     )
 
-    // The first hold settles during a two-second pause. Moving away late in a second
+    // The first hold settles during a phrase pause. Moving away late in a second
     // hold removes only that draft, leaving the first sentence and the bubble in place.
     private fun hold(t: Float): Scene {
         val ms = t * cycle
         val pause = 2900f
-        val settled = pause + 2000f
+        val settled = pause + HOLD_PAUSE_MS
         val done = 5700f
         val nextTouch = 7250f
         val second = ms >= done + BUBBLE_COMPLETION_MS

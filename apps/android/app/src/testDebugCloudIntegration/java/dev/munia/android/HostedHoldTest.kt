@@ -67,8 +67,8 @@ class HostedHoldTest : HoldFixture() {
     @Test fun aPauseSettlesTheTextAndTheRestStaysLive() {
         openChat()
         press()
-        val settled = sayAndPause()
-        assertTrue("a minute of silence isn't sent, but ${cloud.openMs} ms", cloud.openMs <= 300)
+        val settled = sayAndPause(1_000)
+        assertTrue("trailing silence isn't sent, but ${cloud.openMs} ms", cloud.openMs <= 300)
         val card = label("quickLabel")
         waitUntil("nothing on the card can still change") { card.text.isEmpty() }
         assertEquals("the card keeps its size", View.INVISIBLE, card.visibility)

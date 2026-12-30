@@ -320,7 +320,7 @@ run if no location is selected.
 
 **Hold to talk** records while the floating bubble is held still, and finishes on release. A tap still
 starts and stops a normal recording. Quick text from speech recognition appears in the text field as you
-speak. When you stop for two seconds, the text so far settles: it no longer changes, and its audio isn't sent
+speak. After about a second of quiet following clear speech, the current phrase can settle: it no longer changes, and its audio isn't sent
 again. Words that can still change are underlined on the card beside the bubble. After release the last part
 is transcribed. **Settings → Floating bubble → Hold-to-Talk with polishing**, off by default, then
 polishes the whole text once and replaces it.

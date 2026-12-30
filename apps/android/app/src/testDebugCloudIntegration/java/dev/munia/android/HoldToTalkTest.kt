@@ -54,18 +54,19 @@ class HoldToTalkTest : HoldFixture() {
         press()
         microphone.speak(6)
         waitUntil("the phrase") { microphone.finished }
-        microphone.fallSilentFor(30_000)
+        microphone.fallSilentFor(1_000)
         waitUntil("the settled text") { microphone.finished && field.text.contains("word6") }
         repeat(60) { settle() }
         val settled = field.text
         val before = lengths.size
-        microphone.speakAgain(3_000)
+        microphone.speakAgain(1_000)
         waitUntil("new quick text") { field.text.startsWith(settled) && field.text.length > settled.length }
         waitUntil("the end of the speech") { microphone.finished }
         repeat(60) { settle() }
         assertTrue("only the new speech is sent: $lengths", lengths.drop(before).all { it <= 3_600 })
         release()
         waitUntil("the polished text") { idle && field.text == "Polished words." }
+        assertTrue("release sends only the short ending: $lengths", lengths.drop(before).all { it <= 1_600 })
         assertEquals(1, polishes.get())
     }
 

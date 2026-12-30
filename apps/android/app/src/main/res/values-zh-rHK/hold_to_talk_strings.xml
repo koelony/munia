@@ -11,7 +11,7 @@
     <string name="floating_settings_move">拉住浮動掣就可以搬位。按住唔郁就會開始聽寫。</string>
     <string name="hold_to_talk_guide_talk_detail">按住浮動掣唔好郁，等佢變紅就可以講嘢。</string>
     <string name="hold_to_talk_guide_live">邊講邊出字</string>
-    <string name="hold_to_talk_guide_live_detail">浮動掣旁邊有底線嘅字仲可能會改。停兩秒，底線就會消失。</string>
+    <string name="hold_to_talk_guide_live_detail">浮動掣旁邊有底線嘅字仲可能會改。停一停，等句話確認咗，底線就會消失。</string>
     <string name="hold_to_talk_guide_finish">完成或者取消</string>
     <string name="hold_to_talk_guide_description">你講嘅嘢會喺輸入欄出現。放手就會保留啲字，移開手指就會刪走今次講嘅字。</string>
     <string name="bubble_guide_page">浮動掣教學，第 %1$d 頁，共 %2$d 頁</string>
