@@ -1,5 +1,6 @@
 {
   "hold": {
+    "cloudUsage": "Ein Haken markiert fertige Abschnitte. Sie zählen auch bei Abbruch mit Esc zur Cloud-Nutzung. Zum Einfügen loslassen.",
     "title": "Zum Sprechen halten",
     "clear": "Kurzbefehl für „{{action}}“ entfernen",
     "share": "Auch die Taste zum Diktieren oder Übersetzen ist möglich. Kurz drücken zum Starten oder Stoppen, halten zum Sprechen.",

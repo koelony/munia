@@ -2217,6 +2217,7 @@ impl PipelineHandle {
                 config_data.polish_enabled,
                 held.practice
             );
+            provider.enable_hold_preview();
             let _ = self
                 .app_handle
                 .emit("hold:preview", serde_json::json!({"settled":"","draft":""}));
@@ -2278,6 +2279,7 @@ impl PipelineHandle {
         let stt_error_ref = self.stt_error.clone();
 
         tokio::spawn(async move {
+            let mut first_partial = true;
             // Forward audio to STT and receive transcripts
             loop {
                 if !should_finalize_stt_task(
@@ -2381,13 +2383,30 @@ impl PipelineHandle {
                     }
                     transcript = provider.recv_transcript() => {
                         match transcript {
+                            Ok(Some(TranscriptEvent::HoldPhrase { settled, draft })) => {
+                                if let Some(run) = &stt_control.hold {
+                                    if should_finalize_stt_task(&abort_flag_ref, &active_session_id_ref, stt_control.id) {
+                                        if !(settled.is_empty() && draft.is_empty()) && std::mem::take(&mut first_partial) {
+                                            tracing::info!(target: "munia_lib::pipeline::hold", "Hold first_text_ms={}",run.down.elapsed().as_millis());
+                                        }
+                                        let _ = app_handle.emit("hold:preview", serde_json::json!({"settled":settled,"draft":draft}));
+                                    }
+                                }
+                            }
                             Ok(Some(TranscriptEvent::Partial { text })) => {
                                 if should_finalize_stt_task(
                                     abort_flag_ref.as_ref(),
                                     active_session_id_ref.as_ref(),
                                     stt_control.id,
                                 ) {
-                                    let _ = app_handle.emit("stt:partial", &text);
+                                    if let Some(run) = &stt_control.hold {
+                                        if !text.is_empty() && std::mem::take(&mut first_partial) {
+                                            tracing::info!(target: "munia_lib::pipeline::hold", "Hold first_text_ms={}",run.down.elapsed().as_millis());
+                                        }
+                                        let _ = app_handle.emit("hold:preview", serde_json::json!({"settled":"","draft":text}));
+                                    } else {
+                                        let _ = app_handle.emit("stt:partial", &text);
+                                    }
                                 }
                             }
                             Ok(Some(TranscriptEvent::Final { text, .. })) => {

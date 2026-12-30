@@ -35,6 +35,7 @@ pub struct RelaySttProvider {
     audio_buffer: Vec<u8>,
     upload_probe: Option<crate::timing::UploadProbe>,
     data_dir_override: Option<PathBuf>,
+    live: Option<crate::relay_client::hosted::live::Live>,
     hosted: Option<crate::relay_client::hosted::Take>,
 }
 
@@ -46,6 +47,7 @@ impl RelaySttProvider {
             audio_buffer: Vec::new(),
             upload_probe: None,
             data_dir_override: None,
+            live: None,
             hosted: None,
         }
     }
@@ -62,6 +64,7 @@ impl RelaySttProvider {
 #[async_trait]
 impl SttProvider for RelaySttProvider {
     async fn connect(&mut self, config: &SttConfig) -> Result<(), AppError> {
+        self.live = None;
         // Validate the configured Host Endpoint ID before recording starts.
         if let RelaySpeechTarget::Paired {
             host_endpoint_id, ..
@@ -83,6 +86,12 @@ impl SttProvider for RelaySttProvider {
         Ok(())
     }
 
+    fn enable_hold_preview(&mut self) {
+        if let Some(take) = self.hosted.take() {
+            self.live = Some(crate::relay_client::hosted::live::Live::start(take));
+        }
+    }
+
     async fn send_audio(&mut self, chunk: &[u8]) -> Result<(), AppError> {
         if self.audio_buffer.len() + chunk.len() > MAX_AUDIO_BYTES {
             return Err(AppError::Config(format!(
@@ -91,17 +100,30 @@ impl SttProvider for RelaySttProvider {
             )));
         }
         self.audio_buffer.extend_from_slice(chunk);
+        if let Some(live) = &mut self.live {
+            live.push(&self.audio_buffer);
+        }
         Ok(())
     }
 
     async fn recv_transcript(&mut self) -> Result<Option<TranscriptEvent>, AppError> {
-        // Relay transcribes in disconnect; a ready result would keep the capture loop spinning.
+        if let Some(live) = &mut self.live {
+            if let Some((settled, draft)) = live
+                .recv(&self.audio_buffer)
+                .await
+                .map_err(AppError::HostedInference)?
+            {
+                return Ok(Some(TranscriptEvent::HoldPhrase { settled, draft }));
+            }
+        }
+        // A closed preview channel must not spin the capture loop.
         std::future::pending().await
     }
 
     async fn disconnect(&mut self) -> Result<Option<String>, AppError> {
         let pcm = std::mem::take(&mut self.audio_buffer);
         if pcm.is_empty() {
+            self.live = None;
             return Ok(None);
         }
         let sample_rate = self
@@ -110,6 +132,18 @@ impl SttProvider for RelaySttProvider {
             .map_or(crate::relay_wav::SAMPLE_RATE, |cfg| cfg.sample_rate);
         if let Some(probe) = self.upload_probe.as_ref() {
             probe.note_audio(pcm.len(), sample_rate);
+        }
+        // The held take checks the open tail separately. Rechecking the whole
+        // recording here could suppress a phrase that already has a final.
+        if let Some(live) = self.live.take() {
+            let (take, result) = live
+                .finalize(&pcm, self.upload_probe.as_ref())
+                .await
+                .map_err(AppError::HostedInference)?;
+            if let Some(probe) = &self.upload_probe {
+                probe.set_cloud_take(take);
+            }
+            return Ok(result);
         }
         let profile = SpeechProfile::Relay;
         let activity = VoiceActivity::measure_with_profile(&pcm, sample_rate, profile);
