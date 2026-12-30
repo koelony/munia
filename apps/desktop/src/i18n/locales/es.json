@@ -1697,7 +1697,17 @@
     "devices": "Mis dispositivos",
     "deviceDetail": "Usa la voz y la IA de un dispositivo emparejado.",
     "chooseDevice": "Elegir un dispositivo",
-    "cloudDetail": "Usa Koelony Cloud para voz, mejora de texto y traducción.",
+    "signInTitle": "Iniciar sesión en Koelony",
+    "signInNotice": "Al iniciar sesión se selecciona Koelony Cloud automáticamente. El audio y el texto se envían a la nube para dictar, mejorar el texto y traducir. Puedes cambiar de dispositivo en Ajustes.",
+    "learnLite": "Descubre Lite",
+    "relayTitle": "Dicta en la nube sin descargar modelos",
+    "relayNotice": "Al cambiar a la nube, Munia envía el audio y el texto a Koelony Cloud para reconocer la voz, mejorar el texto y traducir.",
+    "useCloud": "Usar Koelony Cloud",
+    "switchToCloud": "Cambiar a la nube",
+    "cloudNotice": "El audio y el texto se envían a la nube para reconocer la voz, mejorar el texto y traducir.",
+    "freeDetail": "Sin descargar modelos · {{limit}} palabras por semana con Free",
+    "cloudDetail": "Sin descargar modelos · Incluido en Lite",
+    "liteActive": "Koelony Lite · En uso",
     "noDevices": "No hay dispositivos emparejados",
     "liteIncluded": "Incluye voz, mejora de texto y traducción de Koelony Cloud. También puedes usar tus dispositivos.",
     "freeIncluded": "Usa el cupo semanal de palabras de Koelony Cloud o tus dispositivos.",
@@ -1707,6 +1717,6 @@
     "upgrade": "Mejorar plan",
     "connectDevice": "Conectar un dispositivo",
     "allowance": "{{limit}} palabras por semana",
-    "allowanceLeft": "{{limit}} palabras por semana · quedan {{left}}"
+    "allowanceLeft": "Esta semana quedan {{left}} de {{limit}} palabras"
   }
 }

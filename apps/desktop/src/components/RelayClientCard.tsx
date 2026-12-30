@@ -1,8 +1,8 @@
 import { LoaderCircle } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { parsePairingAddress } from '../lib/manualPairing'
 import { useTranslation } from 'react-i18next'
-import { useEffect, useRef, useState } from 'react'
 import {
   isCloudHost,
   CLOUD_HOST,
@@ -13,7 +13,7 @@ import {
 import { accountOrigin, accountRpc } from '../lib/cloudAccount'
 import { CloudUpgradeLink } from './CloudUpgradeLink'
 import { CloudSourceChoice } from './CloudSourceChoice'
-import type { CloudSource } from '../lib/cloudSourceChoice'
+import { useCloudAllowance, type CloudSource } from '../lib/cloudSourceChoice'
 import {
   getRelayClientStatus,
   pairLocalRelay,
@@ -63,14 +63,73 @@ function OfflineHostStatus({ nextCheckAt }: { nextCheckAt: number }) {
   )
 }
 
+function RelayCloudEntry({
+  select,
+  pending,
+  error,
+}: {
+  select: () => void
+  pending: string | null
+  error?: string
+}) {
+  const { t } = useTranslation()
+  const id = useId()
+  return (
+    <section className="relay-cloud-entry" aria-labelledby={`${id}-title`}>
+      <span className="grid size-11 shrink-0 place-items-center rounded-full bg-accent/10 text-accent">
+        <svg
+          width="28"
+          height="28"
+          viewBox="0 0 28 28"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          aria-hidden="true"
+        >
+          <path d="M6 20a5.5 5.5 0 0 1 0-11 8.3 8.3 0 0 1 15.8 2A4.7 4.7 0 0 1 22 20M10 17v4m4-8v12m4-10v8" />
+        </svg>
+      </span>
+      <div className="min-w-0 flex-[1_1_220px]">
+        <h2 id={`${id}-title`} className="text-[16px] font-bold">
+          {t('cloudPlan.relayTitle')}
+        </h2>
+        <p id={`${id}-notice`} className="mt-1 text-[13px] leading-[1.6] text-text-secondary">
+          {t('cloudPlan.relayNotice')}
+        </p>
+        {error && (
+          <p role="alert" className="mt-1 text-[13px] text-error">
+            {error}
+          </p>
+        )}
+      </div>
+      <button
+        type="button"
+        className="btn-accent cloud-source-switch"
+        aria-describedby={`${id}-notice`}
+        disabled={pending !== null}
+        onClick={select}
+      >
+        {pending === CLOUD_HOST ? (
+          <span role="status">{t('relayClient.connectingHost')}</span>
+        ) : (
+          t('cloudPlan.useCloud')
+        )}
+      </button>
+    </section>
+  )
+}
+
 export function RelayClientCard({
   compact = false,
   sourceChoice = false,
   summary,
+  cloudEntryTarget,
 }: {
   compact?: boolean
   sourceChoice?: boolean
   summary?: ReactNode
+  cloudEntryTarget?: HTMLElement | null
 }) {
   const { t, i18n } = useTranslation()
   const { signedIn, local, warning } = useRelaySources()
@@ -213,22 +272,29 @@ export function RelayClientCard({
     }
   }
 
-  if (!compact && !signedIn && !direct && !hostedSelected && !chooseAgain && !hostedProblem)
-    return null
-  const hostedNotice =
+  const reportedProblem =
     hostedProblem ??
     (hostedSelected
       ? warning === 'Sign in again'
         ? { code: 'unauthenticated' as const }
         : remoteModels?.hostedError
       : null)
-  const quota = hostedNotice?.code === 'quota_exhausted' ? hostedNotice : undefined
+  const quota = reportedProblem?.code === 'quota_exhausted' ? reportedProblem : undefined
+  const { balance, quotaNotice, showLite } = useCloudAllowance(
+    !compact && hostedSelected ? plan : undefined,
+    currentProfile?.username,
+    quota,
+  )
+  if (!compact && !signedIn && !direct && !hostedSelected && !chooseAgain && !hostedProblem)
+    return null
+  const hostedNotice = reportedProblem ?? quotaNotice
+  const showEntry = !compact && showHosted && !warning && !hostedSelected
   const sourceCards = compact && sourceChoice && (plan === 'free' || plan === 'lite')
   const hostedFeedback = (
     <>
       {chooseAgain && !compact && !hostedSelected && <Row help={t('hosted.chooseAgain')} />}
       {hostedSelected && <Row help={t('hosted.searchOff')} />}
-      {hostedNotice && (!quota || !sourceCards) && (
+      {hostedNotice && !showEntry && (!quota || !sourceCards) && (
         <Row>
           <p className="min-w-0 text-[13px]" role="alert">
             {hostedErrorMessage(hostedNotice, t, i18n?.language)}
@@ -245,7 +311,6 @@ export function RelayClientCard({
               {t('relayClient.retry')}
             </button>
           )}
-          {quota && <CloudUpgradeLink />}
           {hostedNotice.code === 'unauthenticated' && (
             <button type="button" className="link-button" onClick={() => navigate('account')}>
               {t('nav.account')}
@@ -433,8 +498,16 @@ export function RelayClientCard({
       </Group>
     )
   }
+  const entry = showEntry && (
+    <RelayCloudEntry
+      pending={pending}
+      select={chooseHosted}
+      error={hostedNotice ? hostedErrorMessage(hostedNotice, t, i18n?.language) : undefined}
+    />
+  )
   return (
     <Group label={t('relayClient.choose')}>
+      {entry && cloudEntryTarget ? createPortal(entry, cloudEntryTarget) : entry}
       <button
         type="button"
         className="row w-full !py-0 text-start enabled:hover:bg-bg-secondary"
@@ -458,21 +531,28 @@ export function RelayClientCard({
           />
         </button>
       )}
-      {(showHosted || hostedSelected) && (
-        <button
-          type="button"
-          className="row w-full !py-0 text-start enabled:hover:bg-bg-secondary"
-          disabled={pending !== null || !showHosted}
-          onClick={() => void chooseHosted()}
-        >
-          <DeviceRow
-            name={t('hosted.name')}
-            platform="cloud"
-            detail={t('hosted.detail')}
-            inUse={hostedSelected && !hostedNotice}
-            connecting={pending === CLOUD_HOST}
-          />
-        </button>
+      {!showEntry && (showHosted || hostedSelected) && (
+        <div className="row !p-0">
+          <button
+            type="button"
+            className="flex min-w-0 flex-1 px-3.5 text-start enabled:hover:bg-bg-secondary"
+            disabled={pending !== null || !showHosted}
+            onClick={() => void chooseHosted()}
+          >
+            <DeviceRow
+              name={t('hosted.name')}
+              platform="cloud"
+              detail={hostedSelected && plan === 'free' ? balance : t('hosted.detail')}
+              inUse={hostedSelected && !hostedNotice}
+              connecting={pending === CLOUD_HOST}
+            />
+          </button>
+          {showLite && (!hostedNotice || hostedNotice.code === 'quota_exhausted') && (
+            <div className="me-4 max-w-[40%]">
+              <CloudUpgradeLink />
+            </div>
+          )}
+        </div>
       )}
       {hostedFeedback}
       {signedIn &&

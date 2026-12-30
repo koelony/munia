@@ -1697,7 +1697,17 @@
     "devices": "自分のデバイス",
     "deviceDetail": "ペアリング済みデバイスの音声と AI を使います。",
     "chooseDevice": "デバイスを選択",
-    "cloudDetail": "Koelony Cloud で音声認識、推敲、翻訳を行います。",
+    "signInTitle": "Koelony にログイン",
+    "signInNotice": "ログインすると Koelony Cloud が自動的に選択されます。音声入力、文章の推敲、翻訳のために音声とテキストがクラウドに送信されます。デバイスは設定で切り替えられます。",
+    "learnLite": "Lite の詳細",
+    "relayTitle": "モデルをダウンロードせずにクラウドで音声入力",
+    "relayNotice": "切り替えると、音声認識、文章の推敲、翻訳のために音声とテキストが Koelony Cloud に送信されます。",
+    "useCloud": "Koelony Cloud を使う",
+    "switchToCloud": "クラウドに切り替え",
+    "cloudNotice": "音声認識、文章の推敲、翻訳のために音声とテキストがクラウドに送信されます。",
+    "freeDetail": "モデルのダウンロード不要 · Free では週 {{limit}} 語",
+    "cloudDetail": "モデルのダウンロード不要 · Lite に含まれます",
+    "liteActive": "Koelony Lite · 使用中",
     "noDevices": "ペアリング済みデバイスがありません",
     "liteIncluded": "Koelony Cloud の音声認識、推敲、翻訳が含まれます。ご自身のデバイスも使えます。",
     "freeIncluded": "Koelony Cloud を週ごとの単語数の上限まで利用するか、ご自身のデバイスを使えます。",
@@ -1707,6 +1717,6 @@
     "upgrade": "アップグレード",
     "connectDevice": "デバイスを接続",
     "allowance": "週 {{limit}} 語",
-    "allowanceLeft": "週 {{limit}} 語 · 残り {{left}} 語"
+    "allowanceLeft": "今週の残り {{left}} 語（全 {{limit}} 語）"
   }
 }

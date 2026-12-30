@@ -21,7 +21,8 @@ import { useAppStore } from '../stores/appStore'
 import { Group, Row } from './ui/Group'
 import { PageFrame } from './PageFrame'
 import { MembershipPanel } from './MembershipPanel'
-import { GoogleSignInButton } from './ui/GoogleSignInButton'
+import { CloudSignIn } from './CloudSignIn'
+import { hostedError, hostedErrorMessage, selectCloudHost } from '../lib/hostedInference'
 
 type Device = {
   endpoint: string
@@ -202,6 +203,28 @@ export function AccountPage() {
     await refresh()
   }
 
+  async function finishSignIn(account: string) {
+    // A refreshed session should not displace a device picked in Settings.
+    let selectionError: string | undefined
+    if (cloudIntegrationEnabled() && account && user !== account) {
+      try {
+        await selectCloudHost()
+        useAppStore.setState({ chooseModelsAgain: false })
+      } catch (error) {
+        const problem = hostedError(error)
+        if (problem.code === 'unauthenticated') {
+          useAppStore.setState({ accountWarning: 'Sign in again' })
+          return
+        }
+        // Sign-in succeeded even if the speech service is unavailable.
+        selectionError = hostedErrorMessage(problem, t, language)
+      }
+    }
+    if (username() !== account) return
+    await enrollAfterSignIn()
+    if (selectionError) throw selectionError
+  }
+
   function submitAuth() {
     if (!agentTestLogin) return
     if (creating) {
@@ -231,7 +254,7 @@ export function AccountPage() {
         accountProfile: session ?? null,
       })
       setUser(login)
-      await enrollAfterSignIn()
+      await finishSignIn(login)
     })
   }
 
@@ -243,7 +266,8 @@ export function AccountPage() {
       localStorage.setItem('account-user', session.username)
       useAppStore.setState({ accountWarning: null, accountUsage: null, accountProfile: session })
       setUser(session.username)
-      await enrollAfterSignIn()
+      if (link) await enrollAfterSignIn()
+      else await finishSignIn(session.username)
     })
   }
 
@@ -298,12 +322,12 @@ export function AccountPage() {
     )
   }
   const signedIn = Boolean(user) && !expired
-  const status = (warning || offline || message || deleted) && (
+  const status = ((!expired && warning) || offline || message || deleted) && (
     <div className="cloud-card mb-4 px-3 py-2" role="status">
       {deleted && (
         <p>{t(deleted === 'pending' ? 'deviceRows.deletePending' : 'deviceRows.deleteDone')}</p>
       )}
-      {warning && <p>{expired ? t('deviceRows.sessionEnded') : warning}</p>}
+      {warning && !expired && <p>{warning}</p>}
       {offline && !expired && (
         <p>
           {!warning && t('deviceRows.serviceUnavailable')}
@@ -325,15 +349,13 @@ export function AccountPage() {
         <div className="account-pane account-sign-in-pane flex min-h-full flex-col justify-center py-4 text-[13px]">
           <fieldset disabled={busy} className="mx-auto min-w-0 w-full max-w-[380px]">
             {status}
-            <div className="cloud-card flex flex-col items-center gap-4 px-5 py-6 text-center">
-              <p className="text-[15px] text-text-secondary">{t('deviceRows.connectAnywhere')}</p>
-              <GoogleSignInButton
-                onClick={() => {
-                  setDeleted(null)
-                  google()
-                }}
-              />
-            </div>
+            <CloudSignIn
+              expired={expired}
+              onClick={() => {
+                setDeleted(null)
+                google()
+              }}
+            />
             {agentTestLogin && (
               <form
                 className="mt-[22px]"

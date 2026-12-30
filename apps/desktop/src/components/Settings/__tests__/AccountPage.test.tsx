@@ -44,6 +44,7 @@ it('offers sign-in again for the saved account and retains the host registration
   fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }))
   await waitFor(() => expect(screen.getByText('Signed in as demo')).toBeVisible())
   expect(localStorage.getItem('account-host')).toBe('host-key')
+  expect(invoke).not.toHaveBeenCalledWith('select_cloud_host', expect.anything())
 })
 
 it('shows the offline approval warning alongside the cached directory', async () => {
@@ -95,7 +96,8 @@ it('keeps this device and inactive devices out of the active peer list', async (
 it('shows only Google sign-in by default', () => {
   render(<AccountPage />)
   expect(screen.getByRole('heading', { name: 'Account · Koelony Cloud' })).toBeVisible()
-  expect(screen.getByText('Connect your devices from anywhere')).toBeVisible()
+  expect(screen.getByText(/automatically selects Koelony Cloud/i)).toBeVisible()
+  expect(screen.queryByRole('checkbox')).toBeNull()
   expect(screen.getAllByRole('button')).toEqual([
     screen.getByRole('button', { name: 'Sign in with Google' }),
   ])
@@ -223,6 +225,7 @@ it('labels a Google session by its verified profile', async () => {
     await screen.findByText('Signed in as Example account · profile@example.test'),
   ).toBeVisible()
   expect(screen.queryByText(username, { exact: false })).not.toBeInTheDocument()
+  expect(invoke).toHaveBeenCalledWith('select_cloud_host', { api: 'https://api-dev.koelony.com' })
 })
 
 it('shows invalid credentials on sign-in and allows retry after registration', async () => {
@@ -399,44 +402,49 @@ it('stops holding the place when usage also fails after a visit to the website',
   expect(loading()).toBeNull()
 })
 
-it('asks for usage once a minute, and again after a visit to the website', async () => {
-  vi.stubEnv('VITE_KOEL_APP_URL', 'https://account.example.test')
-  localStorage.setItem('account-user', 'repeat')
-  const free = { username: 'repeat', plan: 'free' as const }
-  useAppStore.setState({ accountProfile: free })
-  let plan = 'free'
-  const actions: string[] = []
-  vi.mocked(invoke).mockImplementation(async (_command, args) => {
-    const action = (args as { action?: string } | undefined)?.action ?? ''
-    actions.push(action)
-    if (action === 'wordUsage')
-      return { plan, limit: 120, recentWords: plan === 'lite' ? '1234' : '0' }
-    if (action === 'session') return { ...free, plan, planPeriodEnd: '2099-01-12T12:00:00Z' }
-    return { devices: [] }
-  })
-  const count = (action: string) => actions.filter((name) => name === action).length
-  const first = render(<AccountPage />)
-  await screen.findByRole('button', { name: 'Manage plan' })
-  first.unmount()
-  render(<AccountPage />)
-  const manage = await screen.findByRole('button', { name: 'Manage plan' })
-  await act(async () => {
-    fireEvent.click(manage)
-  })
-  expect(openUrl).toHaveBeenCalledWith('https://account.example.test/account')
-  expect(count('wordUsage')).toBe(1)
-  expect(count('session')).toBe(0)
-  plan = 'lite'
-  await act(async () => {
+it.each(['Manage plan', 'Explore Lite'])(
+  'refreshes usage after opening %s and returning',
+  async (label) => {
+    vi.stubEnv('VITE_KOEL_APP_URL', 'https://account.example.test')
+    localStorage.setItem('account-user', 'repeat')
+    const free = { username: 'repeat', plan: 'free' as const }
+    useAppStore.setState({ accountProfile: free })
+    let plan = 'free'
+    const actions: string[] = []
+    vi.mocked(invoke).mockImplementation(async (_command, args) => {
+      const action = (args as { action?: string } | undefined)?.action ?? ''
+      actions.push(action)
+      if (action === 'wordUsage')
+        return { plan, limit: 120, recentWords: plan === 'lite' ? '1234' : '0' }
+      if (action === 'session') return { ...free, plan, planPeriodEnd: '2099-01-12T12:00:00Z' }
+      return { devices: [] }
+    })
+    const count = (action: string) => actions.filter((name) => name === action).length
+    const first = render(<AccountPage />)
+    await screen.findByRole('button', { name: 'Manage plan' })
+    first.unmount()
+    render(<AccountPage />)
+    const manage = await screen.findByRole('button', { name: label })
+    expect(screen.getByRole('button', { name: 'Explore Lite' })).toBeVisible()
+    await act(async () => {
+      fireEvent.click(manage)
+    })
+    expect(openUrl).toHaveBeenCalledWith('https://account.example.test/account')
+    expect(count('wordUsage')).toBe(1)
+    expect(count('session')).toBe(0)
+    plan = 'lite'
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(await screen.findByText('1,234')).toBeVisible()
+    expect(await screen.findByText(/Lite renews/)).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Explore Lite' })).toBeNull()
+    expect(count('wordUsage')).toBe(2)
+    expect(count('session')).toBe(1)
     window.dispatchEvent(new Event('focus'))
-  })
-  expect(await screen.findByText('1,234')).toBeVisible()
-  expect(await screen.findByText(/Lite renews/)).toBeVisible()
-  expect(count('wordUsage')).toBe(2)
-  expect(count('session')).toBe(1)
-  window.dispatchEvent(new Event('focus'))
-  expect(count('wordUsage')).toBe(2)
-})
+    expect(count('wordUsage')).toBe(2)
+  },
+)
 
 it('says so when the browser does not open', async () => {
   vi.stubEnv('VITE_KOEL_APP_URL', 'https://account.example.test')
@@ -634,4 +642,27 @@ it('cancels a pending Google verification for that attempt and closes the dialog
     if (close) Object.defineProperty(dialog, 'close', close)
     else Reflect.deleteProperty(dialog, 'close')
   }
+})
+
+it('keeps the new session and registers the device if Cloud selection fails', async () => {
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === 'select_cloud_host') throw { code: 'network' }
+    const action = (args as { action?: string })?.action
+    if (action === 'google') return { username: 'fixture' }
+    if (action === 'register') return { endpoint: 'registered' }
+    if (action === 'list')
+      return {
+        localEndpoint: 'registered',
+        devices: [{ endpoint: 'registered', role: 'client', name: 'Studio' }],
+      }
+    return { devices: [] }
+  })
+  render(<AccountPage />)
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }))
+  expect(await screen.findByText(translate('hosted.errors.network'))).toBeVisible()
+  expect(localStorage.getItem('account-host')).toBe('registered')
+  expect(localStorage.getItem('account-user')).toBe('fixture')
+  expect(
+    vi.mocked(invoke).mock.calls.filter(([name]) => name === 'select_cloud_host'),
+  ).toHaveLength(1)
 })

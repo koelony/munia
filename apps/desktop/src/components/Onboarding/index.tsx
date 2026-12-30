@@ -101,7 +101,7 @@ export function Onboarding({
   const step = !cloudAvailable && currentStep === KOEL_CLOUD_STEP ? SPEECH_STEP : currentStep
   const setStep = preview ? setPreviewStep : setSavedStep
   const relayStep = step === KOEL_CLOUD_STEP || step === SPEECH_STEP
-  const relay = useOnboardingRelay(cloudAvailable && relayStep, mockHosts)
+  const relay = useOnboardingRelay(cloudAvailable && relayStep, mockHosts, activateCloud)
   const [relayChoice, setRelayChoice] = useState<RelayHostChoice | null>(null)
   const [speechRelayTab, setSpeechRelayTab] = useState(false)
   const cloudApplying = useRef(false)
@@ -318,7 +318,11 @@ export function Onboarding({
       else setPlanPairing(true)
       return
     }
-    if (cloudApplying.current || !planProfile) return
+    if (planProfile) await activateCloud()
+  }
+
+  async function activateCloud() {
+    if (cloudApplying.current) return
     cloudApplying.current = true
     setApplying(true)
     setCloudError('')
@@ -331,6 +335,9 @@ export function Onboarding({
       if (!alreadyCloud) previousSpeech.current ??= config.active_speech_preset_id
       const { speech_presets, active_speech_preset_id } = await getConfig()
       applyPersistedConfigPatch({ speech_presets, active_speech_preset_id })
+      if (!isCloudHost(activeSpeechPreset(useAppStore.getState().config))) {
+        throw new Error('Cloud speech selection was not saved')
+      }
       setSpeechSkipped(true)
       relay.cancel()
       setStep(SHORTCUT_TOUR_FIRST_STEP)

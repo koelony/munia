@@ -1,10 +1,11 @@
-import { ExternalLink } from 'lucide-react'
+import { ArrowUpRight } from 'lucide-react'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { accountPlanUrl } from '../lib/cloudAccount'
+import './cloud-source-choice.css'
 
-export function CloudUpgradeLink() {
+export function CloudUpgradeLink({ onOpened }: { onOpened?: () => void }) {
   const { t } = useTranslation()
   const [openFailed, setOpenFailed] = useState(false)
   const billing = accountPlanUrl()
@@ -16,15 +17,15 @@ export function CloudUpgradeLink() {
         className="link-button cloud-source-upgrade-action"
         onClick={() => {
           setOpenFailed(false)
-          void openUrl(billing).catch(() => setOpenFailed(true))
+          void openUrl(billing).then(onOpened, () => setOpenFailed(true))
         }}
       >
-        {t('cloudPlan.upgrade')} <ExternalLink size={13} aria-hidden="true" />
+        {t('cloudPlan.learnLite')} <ArrowUpRight size={14} aria-hidden="true" />
       </button>
       {openFailed && (
-        <p role="alert" className="text-error">
+        <span role="alert" className="block text-[12px] text-error">
           {t('membership.openFailed')}
-        </p>
+        </span>
       )}
     </>
   )
