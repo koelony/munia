@@ -218,6 +218,33 @@ describe('ShortcutBindingList (macOS native capture)', () => {
     expect(onChange).toHaveBeenCalledWith([{ primary: 'F13', modifiers: [] }])
   })
 
+  it.each([
+    'RightShift',
+    'RightOption',
+    'RightControl',
+    'RightCommand',
+    'LeftShift',
+    'LeftOption',
+    'LeftControl',
+    'LeftCommand',
+    'Fn',
+  ])('accepts %s alone for dictation', async (key) => {
+    const onChange = vi.fn()
+    render(
+      <ShortcutBindingList
+        role="dictation"
+        label="Dictate"
+        bindings={[ctrlSlash]}
+        otherBindings={[]}
+        required
+        onChange={onChange}
+      />,
+    )
+    await startCaptureOn('Control + /')
+    emitCapture([key], true)
+    expect(onChange).toHaveBeenCalledWith([{ primary: key, modifiers: [] }])
+  })
+
   it('asks for a modifier when a single typing key is recorded', async () => {
     const onChange = vi.fn()
     render(
@@ -233,7 +260,7 @@ describe('ShortcutBindingList (macOS native capture)', () => {
 
     await startCaptureOn('Control + /')
     emitCapture(['A'], true)
-    expect(screen.getByText('Needs a modifier')).toBeInTheDocument()
+    expect(screen.getByText('A — Needs a modifier')).toBeInTheDocument()
     expect(onChange).not.toHaveBeenCalled()
     expect(tauri.stopShortcutCapture).toHaveBeenCalled()
   })

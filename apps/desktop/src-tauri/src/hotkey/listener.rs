@@ -1120,6 +1120,44 @@ mod tests {
     }
 
     #[test]
+    fn mac_side_modifiers_record_and_share_tap_with_hold() {
+        for name in [
+            "LeftShift",
+            "RightShift",
+            "LeftControl",
+            "RightControl",
+            "LeftOption",
+            "RightOption",
+            "LeftCommand",
+            "RightCommand",
+            "Fn",
+        ] {
+            let key = native_keys::key_by_name(name).unwrap();
+            let code = key.code;
+            let recorded = capture_run(&[down(code), up(code)]);
+            let result = recorded.last().unwrap();
+            assert!(result.finished);
+            assert_eq!(result.held, [name]);
+            let mut matcher = ChordMatcher::new(vec![
+                binding(HotkeyRole::Dictation, &[code]),
+                binding(HotkeyRole::Hold, &[code]),
+            ]);
+            let mut events = Vec::new();
+            matcher.handle(down(code), &mut events);
+            matcher.handle(up(code), &mut events);
+            assert!(matches!(
+                events[0].hold,
+                Some(HoldEdge::Down {
+                    tap: Some(HotkeyRole::Dictation),
+                    ..
+                })
+            ));
+            assert_eq!(events.len(), 2);
+            assert_eq!(events[1].hold, Some(HoldEdge::Up));
+        }
+    }
+
+    #[test]
     fn hold_repeats_typing_escape_and_lost_edges() {
         let mut matcher = shared_hold();
         let mut events = Vec::new();
