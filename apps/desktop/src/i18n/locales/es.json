@@ -1111,6 +1111,16 @@
     "original": "Original",
     "replacement": "Reemplazo",
     "selectionChanged": "Vuelve a seleccionar el texto e inténtalo de nuevo.",
+    "applyProblem": {
+      "selectionChanged": "El texto original ya no está seleccionado. Copia el resultado o vuelve a seleccionarlo y reintenta.",
+      "otherWindow": "Hay otra ventana delante. Copia el resultado o vuelve a la ventana original y reintenta.",
+      "targetClosed": "La ventana original está cerrada. Usa Copiar.",
+      "notEditable": "Aquí no se puede reemplazar el texto original. Usa Copiar.",
+      "noPermission": "{{appName}} necesita el permiso de Accesibilidad para reemplazar texto. Usa Copiar.",
+      "copyOnly": "{{appName}} está configurado para copiar el texto en vez de escribirlo.",
+      "failed": "No se pudo reemplazar el texto. Copia el resultado o inténtalo de nuevo."
+    },
+    "copyFailed": "No se pudo copiar. Inténtalo de nuevo.",
     "targetsLabel": "Idiomas de traducción",
     "remove": "Quitar",
     "pillLanguage": "Traducir al {{language}}",

@@ -30,6 +30,16 @@ pub(crate) fn restore_target_application(target: &TargetAppGuard) -> bool {
         .is_ok_and(|status| status.success())
 }
 
+/// Whether the app has quit. Signal 0 only checks that the process exists; nothing is sent.
+pub(crate) fn target_is_closed(target: &TargetAppGuard) -> bool {
+    let Some(pid) = target.process_id.and_then(|pid| i32::try_from(pid).ok()) else {
+        return false;
+    };
+    // SAFETY: a plain query with no pointers.
+    let missing = unsafe { libc::kill(pid, 0) } != 0;
+    missing && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+}
+
 /// Plan `native-target-check`: the frontmost app's process ID and bundle ID, read in-process
 /// from `NSWorkspace.frontmostApplication` (an `NSRunningApplication`). `collect` runs an
 /// AppleScript through System Events, about 200-300 ms per call, and paste checked the target
@@ -291,6 +301,21 @@ fn read_browser_host(browser_name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_process_that_has_quit_counts_as_closed() {
+        let target = |process_id| TargetAppGuard {
+            process_id,
+            native_identity: None,
+        };
+        let mut child = Command::new("/usr/bin/true").spawn().unwrap();
+        child.wait().unwrap();
+        assert!(target_is_closed(&target(Some(child.id()))));
+        assert!(!target_is_closed(&target(Some(std::process::id()))));
+        // launchd belongs to root: it runs, though Munia may not signal it.
+        assert!(!target_is_closed(&target(Some(1))));
+        assert!(!target_is_closed(&target(None)));
+    }
 
     #[test]
     fn automation_permission_status_only_requests_action_for_permission_errors() {

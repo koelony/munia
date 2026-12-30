@@ -1111,6 +1111,16 @@
     "original": "原文",
     "replacement": "替換",
     "selectionChanged": "選取文字已變更或無法取用，請重新選取後再試。",
+    "applyProblem": {
+      "selectionChanged": "原文已不在選取狀態。可複製結果，或重新選取原文後再試。",
+      "otherWindow": "目前前方是另一個視窗。可複製結果，或返回原視窗後再試。",
+      "targetClosed": "原視窗已關閉，請改用複製。",
+      "notEditable": "無法在此替換原文，請改用複製。",
+      "noPermission": "{{appName}} 需要輔助功能許可權才能替換文字，請改用複製。",
+      "copyOnly": "{{appName}} 已設為只複製文字，不會自動輸入。",
+      "failed": "無法替換文字。可複製結果，或再試一次。"
+    },
+    "copyFailed": "無法複製，請再試一次。",
     "targetsLabel": "翻譯語言",
     "remove": "移除",
     "pillLanguage": "翻譯為{{language}}",

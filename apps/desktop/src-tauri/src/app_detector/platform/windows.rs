@@ -13,6 +13,11 @@ pub(crate) fn restore_target_application(target: &TargetAppGuard) -> bool {
     unsafe { restore_process_window(process_id) }
 }
 
+/// Whether the window the recording started in is gone. Its app may still run.
+pub(crate) fn target_is_closed(_target: &TargetAppGuard) -> bool {
+    !crate::output::windows_focus::recording_window_exists()
+}
+
 #[repr(C)]
 struct WindowSearch {
     process_id: u32,

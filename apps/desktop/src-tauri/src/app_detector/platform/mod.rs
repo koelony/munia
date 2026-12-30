@@ -63,6 +63,23 @@ pub(crate) fn restore_target_application(target: &TargetAppGuard) -> bool {
     }
 }
 
+/// Whether the app or window the recording started in is closed, so nothing can be put there.
+pub(crate) fn target_is_closed(target: &TargetAppGuard) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        macos::target_is_closed(target)
+    }
+    #[cfg(target_os = "windows")]
+    {
+        windows::target_is_closed(target)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let _ = target;
+        false
+    }
+}
+
 pub(crate) fn request_browser_access(target: BrowserTarget) -> BrowserAccessStatus {
     #[cfg(target_os = "macos")]
     {

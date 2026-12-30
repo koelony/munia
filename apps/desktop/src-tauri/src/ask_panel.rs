@@ -633,14 +633,7 @@ pub async fn copy_ask_text(text: String) -> Result<(), String> {
     if text.trim().is_empty() {
         return Err("Nothing to copy".to_string());
     }
-    let copy_only = crate::output::clipboard::ClipboardOutput::with_options(
-        crate::output::clipboard::ClipboardOutputOptions {
-            restore_after_paste: false,
-            auto_paste: false,
-            ..crate::output::clipboard::ClipboardOutputOptions::default()
-        },
-    );
-    crate::output::TextOutput::type_text(&copy_only, &text)
+    crate::output::clipboard::copy_text(&text)
         .await
         .map_err(|error| error.to_string())?;
     tracing::info!("Ask panel: copied ({} chars)", text.chars().count());

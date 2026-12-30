@@ -151,6 +151,24 @@ pub trait TextOutput: Send + Sync {
     fn mode(&self) -> OutputMode;
 }
 
+/// Takes the place of the recovery copy for a caller that still shows the text and offers Copy
+/// itself: the clipboard stays as the user left it.
+struct HeldByCaller;
+
+#[async_trait]
+impl TextOutput for HeldByCaller {
+    async fn type_text(&self, text: &str) -> Result<InsertResult, AppError> {
+        Ok(InsertResult::held_for_copy(
+            InsertionStrategy::ClipboardCopyOnly,
+            text.chars().count(),
+        ))
+    }
+
+    fn mode(&self) -> OutputMode {
+        OutputMode::Clipboard
+    }
+}
+
 pub fn create_output(mode: OutputMode, app_handle: &tauri::AppHandle) -> Box<dyn TextOutput> {
     create_output_with_clipboard_options(
         mode,
@@ -237,14 +255,18 @@ pub async fn output_with_strategy(
         windows_sendinput::WindowsSendInputOutput::new(windows_sendinput_options);
     let clipboard_paste =
         create_output_with_clipboard_options(OutputMode::Clipboard, app_handle, clipboard_options);
-    let clipboard_copy = create_output_with_clipboard_options(
-        OutputMode::Clipboard,
-        app_handle,
-        clipboard::ClipboardOutputOptions {
-            auto_paste: false,
-            ..clipboard_options
-        },
-    );
+    let clipboard_copy: Box<dyn TextOutput> = if clipboard_options.copy_on_failure {
+        create_output_with_clipboard_options(
+            OutputMode::Clipboard,
+            app_handle,
+            clipboard::ClipboardOutputOptions {
+                auto_paste: false,
+                ..clipboard_options
+            },
+        )
+    } else {
+        Box::new(HeldByCaller)
+    };
 
     output_with_strategy_using(
         text,
@@ -519,6 +541,32 @@ mod tests {
             InsertionStrategy::ClipboardCopyOnly.direct_streaming_strategy(),
             None
         );
+    }
+
+    #[tokio::test]
+    async fn a_caller_that_offers_copy_never_gets_a_silent_recovery_copy() {
+        let unused = FakeOutput::err(OutputMode::Keyboard, "not used");
+        let partial = FakeOutput::ok(
+            OutputMode::Keyboard,
+            InsertResult::partially_inserted(InsertionStrategy::WindowsSendInput, 2),
+        );
+        for strategy in [
+            InsertionStrategy::WindowsSendInput,
+            InsertionStrategy::ClipboardCopyOnly,
+        ] {
+            let outcome = output_with_strategy_using(
+                "hello",
+                strategy,
+                &unused,
+                &partial,
+                &unused,
+                &HeldByCaller,
+                None,
+            )
+            .await
+            .unwrap();
+            assert_eq!(outcome.insert_result.status, InsertStatus::HeldForCopy);
+        }
     }
 
     #[tokio::test]
