@@ -14,6 +14,7 @@ use std::time::Duration;
 use tauri::Manager;
 
 pub(super) const REMOTE: &str = "Choose built-in Speech or your own speech service for meetings.";
+pub(super) const CLOUD_SETUP: &str = "Meeting service unavailable.";
 const SETTINGS: &str = "Could not read meeting settings.";
 pub(super) const SPEECH_SETUP: &str = "Set up and test Speech before starting a meeting.";
 const SPEECH_FAILED: &str = "Could not transcribe meeting audio.";
@@ -21,6 +22,8 @@ const AI_SETUP: &str = "Enable and test AI polish to generate meeting notes.";
 const RATE: usize = 16_000;
 
 pub(super) struct Engine {
+    #[cfg(feature = "cloud-integration")]
+    cloud: Option<crate::relay_client::hosted::Take>,
     client: reqwest::Client,
     speech: SpeechPreset,
     stt: SttConfig,
@@ -32,13 +35,31 @@ impl Engine {
     pub(super) fn new(app: &tauri::AppHandle) -> Result<Self, String> {
         let settings = app.try_state::<ConfigManager>().ok_or(SETTINGS)?;
         let config = tauri::async_runtime::block_on(settings.load()).map_err(|_| SETTINGS)?;
+        #[cfg(feature = "cloud-integration")]
+        if config.active_speech_preset().is_cloud_host() {
+            let take = tauri::async_runtime::block_on(async {
+                crate::relay_client::hosted::Take::signed_in()
+                    .await?
+                    .meeting_session()
+                    .await
+            })
+            .map_err(|_| CLOUD_SETUP)?;
+            return Ok(Self {
+                cloud: Some(take),
+                speech: config.active_speech_preset().clone(),
+                stt: SttConfig::default(),
+                client: crate::http_client::shared_builder()
+                    .build()
+                    .map_err(|_| SETTINGS)?,
+                ai: None,
+            });
+        }
         Self::snapshot(&config, &SystemCredentialVault)
     }
 
     fn snapshot(config: &AppConfig, vault: &impl CredentialSecretReader) -> Result<Self, String> {
         let speech = config.active_speech_preset();
-        // Hosted and paired presets both use Relay. Dictation receipts and permissions
-        // do not authorize meeting uploads or summaries. Never fall back to another preset.
+        // The local/custom path must never impersonate a hosted or paired session.
         if speech.is_relay() {
             return Err(REMOTE.into());
         }
@@ -80,6 +101,8 @@ impl Engine {
             None
         };
         Ok(Self {
+            #[cfg(feature = "cloud-integration")]
+            cloud: None,
             client,
             speech: speech.clone(),
             stt,
@@ -101,6 +124,14 @@ impl Engine {
             return Ok(String::new());
         }
 
+        #[cfg(feature = "cloud-integration")]
+        if let Some(cloud) = &self.cloud {
+            return cloud
+                .meeting_turn(&audio)
+                .await
+                .map(Option::unwrap_or_default)
+                .map_err(|_| CLOUD_SETUP.into());
+        }
         let mut provider = stt::provider_for_preset(&self.speech, Some(self.client.clone()))
             .map_err(|_| SPEECH_SETUP)?;
         let recognize = async {
@@ -116,6 +147,16 @@ impl Engine {
     }
 
     pub(super) async fn minutes(&self, transcript: &str) -> Result<String, String> {
+        #[cfg(feature = "cloud-integration")]
+        if let Some(cloud) = &self.cloud {
+            return minutes::reduce(minutes::sections(transcript)?, async |part, partial| {
+                cloud
+                    .meeting_notes(part, partial)
+                    .await
+                    .map_err(|_| CLOUD_SETUP.to_string())
+            })
+            .await;
+        }
         let (preset, key) = self.ai.as_ref().ok_or(AI_SETUP)?;
         minutes::summarize(&self.client, preset, key, transcript).await
     }

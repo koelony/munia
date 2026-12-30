@@ -202,6 +202,49 @@ impl HostedTransport<'static> {
         Ok(Self::new(client, token))
     }
 
+    /// A meeting is bound to the account that was active before capture started.
+    /// Never pick up a replacement account, vocabulary or dictation receipt.
+    pub(crate) async fn meeting_session(mut self) -> Result<Self, HostedError> {
+        let reply = self
+            .post(br#"{"v":1,"kind":"capabilities"}"#, CAPABILITIES_TIMEOUT)
+            .await?;
+        let caps: Value = decode_model_bytes(&reply).map_err(|_| Code::HandlerFailed)?;
+        if caps["meeting"] != true {
+            return Err(Code::KindNotAvailable.into());
+        }
+        Ok(self)
+    }
+
+    fn meeting_request(&self) -> Result<Self, HostedError> {
+        self.ensure_current()?;
+        let mut request = Self::new(self.client, self.token.clone());
+        request.ended = self.ended.clone();
+        Ok(request)
+    }
+
+    pub(crate) async fn meeting_turn(&self, pcm: &[u8]) -> Result<Option<String>, HostedError> {
+        self.meeting_request()?.transcribe(pcm, None).await
+    }
+
+    pub(crate) async fn meeting_notes(
+        &self,
+        text: &str,
+        partial: bool,
+    ) -> Result<String, HostedError> {
+        let payload = json!({"v":1,"kind":"meeting","text":text,"partial":partial}).to_string();
+        let reply = self
+            .meeting_request()?
+            .post(payload.as_bytes(), relay_models::CHAT_TIMEOUT)
+            .await?;
+        let result = decode_model_bytes::<TextReply>(&reply)
+            .map_err(|_| Code::HandlerFailed)?
+            .text;
+        if result.trim().is_empty() || result.len() > relay_models::TEXT_BYTES {
+            return Err(Code::HandlerFailed.into());
+        }
+        Ok(result)
+    }
+
     /// Gives the recognizer the words to expect. Support is checked while the user speaks, so
     /// stopping does not wait for it.
     pub(crate) fn set_vocabulary(&mut self, terms: &[Term]) {
@@ -734,6 +777,46 @@ mod tests {
                     assert!(body.get("dictionary").is_none());
                 }
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn meeting_requires_capability_and_never_follows_a_switched_account() {
+        for enabled in [false, true] {
+            let server = MockServer::start().await;
+            let client = Box::leak(Box::new(HostedClient::new(&server.uri()).unwrap()));
+            let take = HostedTransport::new(client, "meeting-test".into());
+            host_request("application/json", "meeting-test")
+                .and(body_json(json!({"v":1,"kind":"capabilities"})))
+                .respond_with(ResponseTemplate::new(200).set_body_json(if enabled {
+                    json!({"meeting":true})
+                } else {
+                    json!({})
+                }))
+                .expect(1)
+                .mount(&server)
+                .await;
+            let result = take.meeting_session().await;
+            if !enabled {
+                assert!(result.is_err());
+                continue;
+            }
+            let session = result.unwrap();
+            host_request("application/json","meeting-test")
+                .and(body_json(json!({"v":1,"kind":"meeting","partial":false,"text":"[00:01] Speaker 1: Thursday."})))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({"text":"Thursday."})))
+                .expect(1).mount(&server).await;
+            assert_eq!(
+                session
+                    .meeting_notes("[00:01] Speaker 1: Thursday.", false)
+                    .await
+                    .unwrap(),
+                "Thursday."
+            );
+            let _other = HostedTransport::new(client, "other-account".into());
+            assert!(session.meeting_notes("unused", true).await.is_err());
+            assert!(session.meeting_turn(&[0; 320]).await.is_err());
+            assert_eq!(server.received_requests().await.unwrap().len(), 2);
         }
     }
 

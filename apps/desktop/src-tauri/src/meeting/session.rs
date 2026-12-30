@@ -58,6 +58,7 @@ fn indicator(app: &AppHandle) -> Result<Indicator, &'static str> {
 
 pub(super) fn run(app: &AppHandle, mic: bool, signal: &AtomicU8) -> Outcome {
     let engine = Engine::new(app).map_err(|reason| match reason.as_str() {
+        super::inference::CLOUD_SETUP => "cloud",
         super::inference::REMOTE => "remote",
         super::inference::SPEECH_SETUP => "setup",
         _ => "speech",
@@ -223,7 +224,13 @@ pub(super) fn transcribe(
         let Some(result) = cancellable(signal, engine.transcribe(pcm)) else {
             return Ok(());
         };
-        let text = result.map_err(|_| "speech")?;
+        let text = result.map_err(|e| {
+            if e == super::inference::CLOUD_SETUP {
+                "cloud"
+            } else {
+                "speech"
+            }
+        })?;
         let text = text.trim();
         if text.is_empty() {
             continue;

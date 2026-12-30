@@ -21,7 +21,7 @@ and short bullets for decisions, action items (owners and deadlines only when ex
 questions. Omit empty sections.";
 
 // Prefer intact speaker turns. A single very long turn may have no spaces.
-fn sections(mut text: &str) -> Result<Vec<String>, String> {
+pub(super) fn sections(mut text: &str) -> Result<Vec<String>, String> {
     let mut parts = Vec::new();
     while text.len() > INPUT_BYTES {
         if parts.len() + 1 >= MAX_SECTIONS {
@@ -55,20 +55,33 @@ pub(super) async fn summarize(
     if transcript.is_empty() {
         return Err("No speech to summarize.".into());
     }
-    let mut parts = sections(transcript)?;
+    let parts = sections(transcript)?;
     let config = builtin::llm_config(preset, key.to_owned())
         .await
         .map_err(|_| FAILED)?;
     let url = protocol::chat_endpoint(&config.base_url).map_err(|_| FAILED)?;
     let client = crate::http_client::for_url(client, &url);
 
+    reduce(parts, async |part, partial| {
+        complete(client, &url, &config, part, partial).await
+    })
+    .await
+}
+
+pub(super) async fn reduce(
+    mut parts: Vec<String>,
+    summarize: impl AsyncFn(&str, bool) -> Result<String, String>,
+) -> Result<String, String> {
     // Every two partial answers fit in one input, so each pass at least halves
     // the request count (at most 63 calls including the final minutes).
     while parts.len() > 1 {
         let mut next = Vec::new();
         let mut group = String::new();
         for part in parts {
-            let summary = complete(client, &url, &config, &part, true).await?;
+            let summary = summarize(&part, true).await?;
+            if summary.len() > PARTIAL_BYTES || summary.trim().is_empty() {
+                return Err(FAILED.into());
+            }
             if group.len() + 2 + summary.len() > INPUT_BYTES {
                 next.push(std::mem::take(&mut group));
             }
@@ -80,7 +93,7 @@ pub(super) async fn summarize(
         next.push(group);
         parts = next;
     }
-    complete(client, &url, &config, &parts[0], false).await
+    summarize(&parts[0], false).await
 }
 
 fn request(config: &LlmConfig, source: &str, partial: bool) -> Value {
