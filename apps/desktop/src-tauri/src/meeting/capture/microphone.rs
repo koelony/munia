@@ -5,7 +5,8 @@ use cpal::{SampleFormat, Stream};
 use std::sync::Arc;
 use std::time::Instant;
 
-const MIC_ERROR: &str = "Could not start the default microphone. Check microphone access or turn off the microphone for meeting notes.";
+const MIC_ERROR: &str =
+    "Could not start the selected microphone. Check microphone access and input settings.";
 
 pub(super) fn check_permission() -> Result<(), String> {
     // CoreAudio may return silence when access is denied. Use Munia's

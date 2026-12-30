@@ -4,9 +4,11 @@ The [meeting notes plan](index.md) keeps audio collection separate from dictatio
 
 Obtain everyone's consent before recording. Close or mute unrelated apps because system audio can include notifications, videos and other calls. Headphones reduce the amount of system audio reaching the microphone.
 
-Enable meeting notes in Settings. Press Command+Option+Shift+M on macOS or Ctrl+Alt+Shift+M on Windows to start or stop. The meeting page offers the same controls. The red tray indicator also stops recording. Clear the last result before starting another meeting. Copying shares text with the OS clipboard and any enabled clipboard history.
+Enabling meeting notes in Settings checks microphone access without starting a recording. On macOS, Munia asks for system audio access only after microphone access is granted. Both grants are required. Windows may leave microphone access undetermined until the first recording. Denied access blocks enablement on either platform.
 
-macOS 13 or newer uses the audio output of ScreenCaptureKit and requires system recording permission. No video frames are requested. Windows uses WASAPI loopback. The optional microphone is a separate input. Two clocks share a session origin. Each track supplies 16 kHz mono frames to a boundary detector. A 760 ms pause ends a turn. The detector preserves up to 150 ms at each edge, ignores activity shorter than 300 ms and limits a chunk to 25 seconds. Continuous speech may cross a hard cut.
+The meeting page shows the selected input device or the system default before recording. Press Command+Option+Shift+M on macOS or Ctrl+Alt+Shift+M on Windows to start or stop. The meeting page offers the same controls. The red tray indicator also stops recording. Clear the last result before starting another meeting. Copying shares text with the OS clipboard and any enabled clipboard history.
+
+macOS 13 or newer uses the audio output of ScreenCaptureKit. No video frames are requested. Windows uses WASAPI loopback. Every meeting also records the selected microphone on a separate track. If that device is missing, capture fails instead of switching inputs. Two clocks share a session origin. Each track supplies 16 kHz mono frames to a boundary detector. A 760 ms pause ends a turn. The detector preserves up to 150 ms at each edge, ignores activity shorter than 300 ms and limits a chunk to 25 seconds. Continuous speech may cross a hard cut.
 
 A bounded queue holds up to eight pending chunks. Backpressure or device loss ends capture and reports an error. During normal stop, queued work finishes before summarization. Cancellation clears partial results and stops scheduling requests. It cannot retract requests already sent.
 

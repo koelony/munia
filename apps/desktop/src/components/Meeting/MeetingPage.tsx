@@ -8,7 +8,6 @@ import { activeSpeechPreset } from '../../lib/connectionStatus'
 import { settingsPaneHash } from '../../lib/router'
 import { isMacPlatform, isRelaySpeech, useAppStore } from '../../stores/appStore'
 import { PageFrame } from '../PageFrame'
-import { Toggle } from '../Settings/shared/Toggle'
 import { toast } from '../toast-service'
 import { Group, Row } from '../ui/Group'
 import { MeetingSettings, MeetingShortcut, MeetingPermissionButton } from './index'
@@ -314,17 +313,9 @@ export default function MeetingPage() {
           )}
           {ready && !remote && (
             <Row
-              label={t('meeting.includeMic')}
+              label={t('meeting.both')}
               help={t('meeting.systemHint', { device: input || t('mic.systemDefault') })}
-            >
-              <Toggle
-                hideLabel
-                label={t('meeting.includeMic')}
-                checked={meeting.mic}
-                disabled={session.pending}
-                onChange={(mic) => session.configure(true, mic)}
-              />
-            </Row>
+            />
           )}
         </Group>
       }

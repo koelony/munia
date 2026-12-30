@@ -24,7 +24,7 @@ export const MeetingContext = createContext<{
   meeting: Meeting | null
   pending: boolean
   active: boolean
-  configure: (enabled: boolean, mic: boolean) => void
+  configure: (enabled: boolean) => void
   control: (action: MeetingAction) => void
 } | null>(null)
 

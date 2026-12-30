@@ -245,6 +245,6 @@ mod tests {
     #[test]
     fn unsupported_platform_never_opens_the_microphone() {
         let (tx, _rx) = sync_channel(1);
-        assert!(start(true, tx).is_err());
+        assert!(start(true, "", tx).is_err());
     }
 }

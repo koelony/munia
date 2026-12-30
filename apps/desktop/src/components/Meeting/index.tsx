@@ -55,12 +55,13 @@ export function MeetingProvider({ children }: { children: ReactNode }) {
     return () => window.clearInterval(timer)
   }, [active, refresh])
 
-  async function run(command: () => Promise<Meeting>, checkMic = false) {
+  async function run(command: () => Promise<Meeting>, requireMicrophone = false) {
     if (pending) return
     setPending(true)
     try {
-      if (checkMic) {
+      if (requireMicrophone) {
         const permission = await requestMicrophonePermission()
+        // Windows may only establish access when the recording stream opens.
         if (permission !== 'granted' && !(isWindowsPlatform() && permission === 'not_determined')) {
           toast.error(t(isWindowsPlatform() ? 'mic.windowsPrivacyHint' : 'mic.monitorFailed'))
           return
@@ -85,8 +86,8 @@ export function MeetingProvider({ children }: { children: ReactNode }) {
         meeting,
         active,
         pending,
-        configure: (enabled, mic) =>
-          run(() => invoke<Meeting>('meeting_configure', { enabled, mic }), mic),
+        configure: (enabled) =>
+          run(() => invoke<Meeting>('meeting_configure', { enabled }), enabled),
         control: (action) => run(() => invoke<Meeting>('meeting_control', { action })),
       }}
     >
@@ -161,25 +162,10 @@ export function MeetingPermissionButton() {
 
 export function MeetingSettings() {
   const disclosure = useId()
-  const [includeMic, setIncludeMic] = useState(false)
-  const [checkingMic, setCheckingMic] = useState(false)
-  const input = useAppStore((s) => s.config.input_device)
   const session = useContext(MeetingContext)
   const { t } = useTranslation()
   const { navigate } = useRoute()
   const cloud = useAppStore((s) => isCloudHost(activeSpeechPreset(s.config)))
-  async function chooseMic(value: boolean) {
-    if (!value) return setIncludeMic(false)
-    setCheckingMic(true)
-    try {
-      if ((await requestMicrophonePermission()) === 'granted') setIncludeMic(true)
-      else toast.error(t('mic.monitorFailed'))
-    } catch {
-      toast.error(t('mic.monitorFailed'))
-    } finally {
-      setCheckingMic(false)
-    }
-  }
   if (!session?.meeting) return null
   const { meeting, active, pending, configure } = session
   return (
@@ -195,32 +181,14 @@ export function MeetingSettings() {
               </span>
             )}
             <span className="mt-1 block">{t('meeting.retention')}</span>
+            {!meeting.enabled && isMacPlatform() && (
+              <span className="mt-1 block">{t('meeting.permissions')}</span>
+            )}
           </span>
         }
       >
         <MeetingShortcut />
       </Row>
-      {isMacPlatform() && !active && !hasResult(meeting) && (
-        <Row
-          label={t('meeting.includeMic')}
-          help={
-            meeting.enabled
-              ? t('meeting.systemHint', { device: input || t('mic.systemDefault') })
-              : t('meeting.permissions')
-          }
-        >
-          <div className="flex items-center gap-2">
-            <span className="max-w-40 truncate text-xs">{input || t('mic.systemDefault')}</span>
-            <Toggle
-              hideLabel
-              label={t('meeting.includeMic')}
-              checked={meeting.enabled ? meeting.mic : includeMic}
-              disabled={pending || active || checkingMic}
-              onChange={meeting.enabled ? (mic) => configure(true, mic) : chooseMic}
-            />
-          </div>
-        </Row>
-      )}
       <Row
         label={t('meeting.enable')}
         help={
@@ -239,11 +207,8 @@ export function MeetingSettings() {
           hideLabel
           describedBy={disclosure}
           checked={meeting.enabled}
-          disabled={pending || active || checkingMic}
-          onChange={(enabled) => {
-            if (!enabled) setIncludeMic(false)
-            configure(enabled, enabled && includeMic)
-          }}
+          disabled={pending || active}
+          onChange={configure}
         />
       </Row>
       {!meeting.enabled && meeting.error && (

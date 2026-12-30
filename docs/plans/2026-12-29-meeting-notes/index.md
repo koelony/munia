@@ -1,6 +1,6 @@
 # Experimental meeting notes
 
-An explicit desktop session records system output and, optionally, the default microphone. Munia shows a timeline during the meeting and drafts minutes after capture stops.
+An explicit desktop session records system output and the selected microphone. Munia shows a timeline during the meeting and drafts minutes after capture stops.
 
 Status: building · 2026-12-29
 
@@ -12,6 +12,7 @@ Support calls in different apps without a meeting bot. Keep results in memory un
 
 - Enable in Settings for this app session only. The user can review consent and provider settings before registering a system-wide shortcut.
 - Use a distinct recording indicator and an independent stop control so a hidden window cannot conceal capture.
+- Require both audio sources so the recording includes the local side of a call. Ask for microphone access first to avoid a second permission prompt if access is denied.
 - Keep microphone and system audio separate. A microphone can pick up other people in the room, so the label describes the source.
 - Apply optional speaker labels only to system audio. They are estimates scoped to one recording.
 - Keep ordinary dictation limits independent. Bounded audio queues and an automatic two-hour stop limit resource use.

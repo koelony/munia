@@ -75,7 +75,7 @@ impl Meeting {
     fn reset(&mut self) {
         *self = Self {
             enabled: self.enabled,
-            mic: self.mic,
+            mic: self.enabled,
             ..Self::default()
         };
     }
@@ -215,7 +215,6 @@ pub(crate) fn meeting_status(window: WebviewWindow) -> Result<Meeting, String> {
 pub(crate) async fn meeting_configure(
     window: WebviewWindow,
     enabled: bool,
-    mic: bool,
 ) -> Result<Meeting, String> {
     let app = check(&window)?;
     let s = app.state::<State>();
@@ -227,6 +226,11 @@ pub(crate) async fn meeting_configure(
     }
     #[cfg(target_os = "macos")]
     if enabled && !s.lock().view.enabled {
+        use crate::commands::permissions::{get_microphone_permission, PermissionStatus};
+        // The UI requests the microphone first. Never trigger the system prompt without it.
+        if get_microphone_permission() != PermissionStatus::Granted {
+            return Err("capture".into());
+        }
         let permission = tauri::async_runtime::spawn_blocking(|| capture::system_permission(true))
             .await
             .map_err(|_| "access")?;
@@ -258,12 +262,13 @@ pub(crate) async fn meeting_configure(
     s.registered.store(enabled, Ordering::Release);
     s.pressed.store(false, Ordering::Release);
     let mut state = s.lock();
-    if enabled && state.view.error == Some("access") {
-        state.view.error = None;
-    }
     state.view.enabled = enabled;
-    state.view.mic = mic;
-    if !enabled && state.view.lines.is_empty() && state.view.minutes.is_empty() {
+    if enabled {
+        state.view.mic = true;
+        if state.view.error == Some("access") {
+            state.view.error = None;
+        }
+    } else if state.view.lines.is_empty() && state.view.minutes.is_empty() {
         state.view.reset();
     }
     let view = state.snapshot();
@@ -306,13 +311,12 @@ fn control(app: &AppHandle, action: &str) -> Result<Meeting, String> {
             state.view.phase = Phase::Starting;
             state.signal = Arc::new(AtomicU8::new(RUN));
             let signal = state.signal.clone();
-            let mic = state.view.mic;
             let handle = app.clone();
             if std::thread::Builder::new()
                 .name("meeting".into())
                 .spawn(move || {
                     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        session::run(&handle, mic, &signal)
+                        session::run(&handle, true, &signal)
                     }))
                     .unwrap_or(Err("interrupted"));
                     tracing::info!(
@@ -357,11 +361,10 @@ fn control(app: &AppHandle, action: &str) -> Result<Meeting, String> {
 mod tests {
     use super::*;
     #[test]
-    fn results_cannot_be_overwritten_and_clear_keeps_preferences() {
+    fn results_cannot_be_overwritten_and_clear_preserves_both_sources_when_enabled() {
         let mut m = Meeting::default();
         assert!(!m.ready());
         m.enabled = true;
-        m.mic = true;
         m.phase = Phase::Processing;
         assert!(!m.ready());
         m.phase = Phase::Error;
@@ -376,5 +379,8 @@ mod tests {
         assert!(!m.ready());
         m.reset();
         assert!(m.ready() && m.mic && m.lines.is_empty());
+        m.enabled = false;
+        m.reset();
+        assert!(!m.ready() && !m.mic);
     }
 }
