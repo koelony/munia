@@ -927,6 +927,17 @@ fn platform_cancel_keycode() -> Option<u16> {
 }
 
 impl NativeHotkeyRuntime {
+    #[cfg(target_os = "macos")]
+    pub(crate) fn has_disabled_tap(&self) -> bool {
+        // No monitor is valid when only optional bindings use the listener.
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .monitor
+            .as_ref()
+            .is_some_and(|monitor| !monitor.is_enabled())
+    }
+
     #[cfg(target_os = "windows")]
     pub fn refresh_navigation_prefixes(&self) {
         if let Some(monitor) = &self.inner.lock().unwrap_or_else(|e| e.into_inner()).monitor {
@@ -1597,8 +1608,14 @@ mod tests {
             switch_language: switch_language.map(binding),
             hold_shortcuts: crate::storage::default_hold_shortcuts(),
         };
+        mac_plan_matcher(&config)
+    }
+
+    fn mac_plan_matcher(
+        config: &crate::storage::HotkeyConfig,
+    ) -> (ChordMatcher, Arc<std::sync::atomic::AtomicBool>) {
         let plan =
-            crate::hotkey::hotkey_registration_plan_from_config_for_platform(&config, "macos")
+            crate::hotkey::hotkey_registration_plan_from_config_for_platform(config, "macos")
                 .unwrap();
         let bindings = plan
             .native
@@ -1994,6 +2011,123 @@ mod tests {
             flags,
             autorepeat: false,
         }
+    }
+
+    #[test]
+    fn saved_right_shift_hold_recovers_after_a_missed_typing_key_up() {
+        use crate::shortcut_gate::{ShortcutGate, ShortcutGateState};
+        use crate::storage::{AppConfig, HotkeyConfig, ShortcutBinding};
+
+        let mut saved = HotkeyConfig::from_legacy("Fn", "Fn+Space", "toggle");
+        saved.translate = ShortcutBinding::from_hotkey("Fn+LeftShift");
+        saved.hold_shortcuts[0].binding = ShortcutBinding::from_hotkey("RightShift");
+        saved.hold_shortcuts[1].binding = ShortcutBinding::from_hotkey("RightOption");
+        let config = AppConfig::from_stored_value_with_onboarding(
+            serde_json::json!({ "hotkeys": saved }),
+            true,
+        )
+        .unwrap();
+        let (matcher, translating) = mac_plan_matcher(&config.hotkeys);
+        let gate = ShortcutGateState::new(ShortcutGate::at_startup(true));
+        let live = gate.clone();
+        let mut tap = TapLogic::Hotkeys(Box::new(
+            matcher.with_role_gate(Arc::new(move |role| live.allows(role))),
+        ));
+        let press = mac(
+            MacEventKind::FlagsChanged,
+            RIGHT_SHIFT,
+            native_keys::FLAG_DEVICE_RIGHT_SHIFT,
+        );
+        let release = mac(MacEventKind::FlagsChanged, RIGHT_SHIFT, 0);
+
+        // While the letter really is down, Shift still belongs to the editor.
+        tap.process_mac_event(mac(MacEventKind::KeyDown, K, 0));
+        let typing = tap.process_mac_event_with_key_state(press, false, |code| code == K);
+        assert!(!typing.swallow && typing.hotkey_events.is_empty());
+        tap.process_mac_event(release);
+
+        // No K-up reached the tap. The next press must work without rebinding.
+        let down = tap.process_mac_event_with_key_state(press, false, |_| false);
+        assert!(!down.swallow);
+        assert_eq!(down.hotkey_events.len(), 1);
+        assert_eq!(down.hotkey_events[0].index, 0);
+        assert_eq!(
+            down.hotkey_events[0].hold,
+            Some(HoldEdge::Down {
+                tap: None,
+                keys: [Some(RIGHT_SHIFT), None, None],
+            })
+        );
+        assert_eq!(
+            tap.process_mac_event(release).hotkey_events[0].hold,
+            Some(HoldEdge::Up)
+        );
+        set(&translating, true);
+        assert_eq!(
+            tap.process_mac_event(press).hotkey_events[0].role,
+            HotkeyRole::SwitchLanguage
+        );
+        tap.process_mac_event(release);
+        set(&translating, false);
+        gate.set(ShortcutGate::closed());
+        tap.process_mac_event(mac(MacEventKind::KeyDown, K, 0));
+        let gated = tap.process_mac_event_with_key_state(press, false, |_| false);
+        assert!(!gated.swallow && gated.hotkey_events.is_empty());
+    }
+
+    #[test]
+    fn consecutive_tap_resets_cancel_the_old_hold_and_rearm_the_next_press() {
+        let mut tap = TapLogic::Hotkeys(Box::new(shared_hold()));
+        let press = mac(
+            MacEventKind::FlagsChanged,
+            RIGHT_SHIFT,
+            native_keys::FLAG_DEVICE_RIGHT_SHIFT,
+        );
+        let release = mac(MacEventKind::FlagsChanged, RIGHT_SHIFT, 0);
+        tap.process_mac_event(press);
+        assert_eq!(tap.reset().hotkey_events[0].hold, Some(HoldEdge::Cancel));
+        assert!(tap.reset().hotkey_events.is_empty());
+        assert!(tap.process_mac_event(release).hotkey_events.is_empty());
+        assert!(matches!(
+            tap.process_mac_event(press).hotkey_events[0].hold,
+            Some(HoldEdge::Down { .. })
+        ));
+        assert_eq!(
+            tap.process_mac_event(release).hotkey_events[0].hold,
+            Some(HoldEdge::Up)
+        );
+    }
+
+    #[test]
+    fn missed_release_cancels_a_hold_and_drops_a_deferred_tap() {
+        let press = mac(
+            MacEventKind::FlagsChanged,
+            RIGHT_SHIFT,
+            native_keys::FLAG_DEVICE_RIGHT_SHIFT,
+        );
+        let mut tap = TapLogic::Hotkeys(Box::new(ChordMatcher::new(vec![
+            binding(HotkeyRole::Dictation, &[END]),
+            binding(HotkeyRole::TranslateSelection, &[END, RIGHT_SHIFT]),
+            binding(HotkeyRole::Hold, &[RIGHT_SHIFT]),
+        ])));
+        assert!(
+            tap.process_mac_event(mac(MacEventKind::KeyDown, END, 0))
+                .swallow
+        );
+        let down = tap.process_mac_event_with_key_state(press, false, |_| false);
+        assert_eq!(down.hotkey_events.len(), 1);
+        assert!(matches!(
+            down.hotkey_events[0].hold,
+            Some(HoldEdge::Down { .. })
+        ));
+        // Right Shift went up, but only the subsequent modifier change reached us.
+        let next = tap.process_mac_event(mac(
+            MacEventKind::FlagsChanged,
+            LEFT_SHIFT,
+            native_keys::FLAG_DEVICE_LEFT_SHIFT,
+        ));
+        assert_eq!(next.hotkey_events.len(), 1);
+        assert_eq!(next.hotkey_events[0].hold, Some(HoldEdge::Cancel));
     }
 
     #[cfg(target_os = "macos")]

@@ -527,6 +527,29 @@ mod tests {
         assert!(!restore_shortcuts(env!("MUNIA_BUNDLE_ID"), &reloaded));
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn disabled_shortcut_listener_retries_unless_capture_takes_over() {
+        let supervisor = hotkey::HotkeySupervisor::default();
+        let generation = supervisor.begin_registration_attempt();
+        supervisor.record_registration_success(generation);
+        check_shortcut_listener(&supervisor, || false);
+        assert_eq!(supervisor.begin_retry_registration_attempt(), None);
+        check_shortcut_listener(&supervisor, || true);
+        assert_eq!(
+            supervisor.begin_retry_registration_attempt(),
+            Some(generation)
+        );
+
+        supervisor.record_registration_success(generation);
+        check_shortcut_listener(&supervisor, || {
+            supervisor.disable();
+            true
+        });
+        check_shortcut_listener(&supervisor, || panic!("capture must stay paused"));
+        assert_eq!(supervisor.begin_retry_registration_attempt(), None);
+    }
+
     /// `package.json` is the one place the version is set (the UI and tauri.conf.json read it);
     /// Cargo needs its own copy, which must match.
     #[test]
@@ -1423,6 +1446,21 @@ fn log_hotkey_retry_failure(supervisor: &hotkey::HotkeySupervisor, message: &str
     }
 }
 
+// The tap tries to re-enable itself in the callback. If it is still disabled,
+// retry through the usual generation guard, never during shortcut capture.
+#[cfg(target_os = "macos")]
+fn check_shortcut_listener(supervisor: &hotkey::HotkeySupervisor, disabled: impl FnOnce() -> bool) {
+    let snapshot = supervisor.snapshot();
+    if snapshot.state == hotkey::HotkeySupervisorState::Installed && disabled() {
+        #[cfg(any(feature = "dev-build", feature = "cloud-staging"))]
+        tracing::warn!(target: "munia_lib::pipeline::hold", "Reinstalling disabled macOS shortcut listener");
+        supervisor.record_registration_failure(
+            snapshot.generation,
+            "macOS shortcut listener is no longer enabled".to_string(),
+        );
+    }
+}
+
 /// Retries a failed shortcut registration until it works (plan `typing-speed-and-nudge`: the
 /// key listener cannot start while the Accessibility grant is missing or stale, and must start
 /// as soon as it is fixed). The wait grows from 1 s to 10 s ([`hotkey::hotkey_retry_delay`]).
@@ -1441,6 +1479,12 @@ fn spawn_hotkey_supervisor(app_handle: tauri::AppHandle) {
                 tracing::debug!("Hotkey supervisor stopped");
                 break;
             }
+            #[cfg(target_os = "macos")]
+            check_shortcut_listener(&supervisor, || {
+                app_handle
+                    .state::<hotkey::NativeHotkeyRuntime>()
+                    .has_disabled_tap()
+            });
             let Some(generation) = supervisor.begin_retry_registration_attempt() else {
                 continue;
             };
