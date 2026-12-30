@@ -5,7 +5,9 @@ import { NotebookPen } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { requestMicrophonePermission } from '../../lib/tauri'
 import { useRoute } from '../../lib/router'
-import { isWindowsPlatform } from '../../stores/appStore'
+import { isCloudHost } from '../../lib/hostedInference'
+import { activeSpeechPreset } from '../../lib/connectionStatus'
+import { isWindowsPlatform, useAppStore } from '../../stores/appStore'
 import { Toggle } from '../Settings/shared/Toggle'
 import { toast } from '../toast-service'
 import { Group, Row } from '../ui/Group'
@@ -145,6 +147,7 @@ export function MeetingSettings() {
   const session = useContext(MeetingContext)
   const { t } = useTranslation()
   const { navigate } = useRoute()
+  const cloud = useAppStore((s) => isCloudHost(activeSpeechPreset(s.config)))
   if (!session?.meeting) return null
   const { meeting, active, pending, configure } = session
   return (
@@ -153,7 +156,13 @@ export function MeetingSettings() {
         label={t('meeting.title')}
         help={
           <span id={disclosure}>
-            {t('meeting.disclosure')} <span className="mt-1 block">{t('meeting.retention')}</span>
+            {t('meeting.disclosure')}{' '}
+            {cloud && (
+              <span className="mt-1 block">
+                {t('meeting.cloudNotice', { cloud: t('hosted.name') })}
+              </span>
+            )}
+            <span className="mt-1 block">{t('meeting.retention')}</span>
           </span>
         }
       >

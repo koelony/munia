@@ -2,6 +2,7 @@ import { memo, useContext, useLayoutEffect, useRef, useState } from 'react'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import { Circle, Copy, Mic, Monitor, Square, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { isCloudHost } from '../../lib/hostedInference'
 import { activeSpeechPreset } from '../../lib/connectionStatus'
 import { settingsPaneHash } from '../../lib/router'
 import { isMacPlatform, isRelaySpeech, useAppStore } from '../../stores/appStore'
@@ -186,7 +187,9 @@ export default function MeetingPage() {
   const { t } = useTranslation()
   const scroller = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
-  const remote = useAppStore((s) => isRelaySpeech(activeSpeechPreset(s.config)))
+  const speech = useAppStore((s) => activeSpeechPreset(s.config))
+  const cloud = isCloudHost(speech)
+  const remote = isRelaySpeech(speech) && !cloud
   const meeting = session?.meeting
   const active = session?.active
 
@@ -294,7 +297,13 @@ export default function MeetingPage() {
             <p>{t('meeting.waiting')}</p>
           ) : (
             <>
-              {!remote && <p>{t('meeting.providers', { cloud: t('hosted.name') })}</p>}
+              {!remote && (
+                <p>
+                  {cloud
+                    ? t('meeting.cloudNotice', { cloud: t('hosted.name') })
+                    : t('meeting.providers')}
+                </p>
+              )}
               {isMacPlatform() && <p>{t('meeting.macAccess')}</p>}
               <p>{t('meeting.retention')}</p>
             </>

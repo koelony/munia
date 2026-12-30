@@ -1,3 +1,5 @@
+import { cloudIntegrationEnabled } from '../../../lib/cloudIntegration'
+import { CLOUD_HOST } from '../../../lib/hostedInference'
 import { useAppStore } from '../../../stores/appStore'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -118,7 +120,7 @@ it('explains collection and retention before opt-in, without starting a meeting 
   expect(await screen.findByRole('heading', { name: 'Meeting notes' })).toBeVisible()
   expect(button('Start recording')).toBeEnabled()
   expect(screen.getByText(/macOS 13/)).toBeVisible()
-  expect(screen.getByText(/paired devices/)).toBeVisible()
+  expect(screen.getByText(/selected speech and AI services/)).toBeVisible()
   expect(invoke).not.toHaveBeenCalledWith('meeting_control', expect.anything())
 })
 
@@ -261,3 +263,30 @@ it('links remote users to Speech before recording or requesting mic access', asy
     })
   }
 })
+
+it.runIf(cloudIntegrationEnabled())(
+  'allows Cloud with an upfront notice of uploads and limits',
+  async () => {
+    const config = useAppStore.getState().config
+    const preset = {
+      ...config.speech_presets[0],
+      id: CLOUD_HOST,
+      kind: 'relay' as const,
+      model: CLOUD_HOST,
+      base_url: CLOUD_HOST,
+    }
+    useAppStore.setState({
+      config: { ...config, active_speech_preset_id: preset.id, speech_presets: [preset] },
+    })
+    try {
+      await open(idle)
+      expect(button('Start recording')).toBeEnabled()
+      expect(screen.getByText(/Account limits apply/)).toHaveTextContent('Cloud')
+      expect(screen.queryByRole('alert')).toBeNull()
+    } finally {
+      await act(async () => {
+        useAppStore.setState({ config })
+      })
+    }
+  },
+)
