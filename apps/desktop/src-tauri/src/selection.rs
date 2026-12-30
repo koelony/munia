@@ -195,9 +195,39 @@ pub fn still_selected(source: &str) -> bool {
     capture_with_copy(started).is_some_and(|now| same_text(&now, source))
 }
 
+/// How long an app gets to replace the highlight after Munia typed or pasted over it.
+const REPLACE_TIMEOUT_MS: u64 = 1_000;
+
+/// Whether typing over `source` took. An app that still reports the same highlight a second later
+/// ignored the keys: a read-only page or field. An app that does not tell is believed.
+pub fn was_replaced(source: &str) -> bool {
+    highlight_left(
+        focus::focused_selected_text,
+        source,
+        std::time::Duration::from_millis(REPLACE_TIMEOUT_MS),
+        std::time::Duration::from_millis(CLIPBOARD_POLL_MS),
+    )
+}
+
+fn highlight_left(
+    mut read: impl FnMut() -> SelectedText,
+    source: &str,
+    timeout: std::time::Duration,
+    poll: std::time::Duration,
+) -> bool {
+    let deadline = std::time::Instant::now() + timeout;
+    while matches!(read(), SelectedText::Text(now) if same_text(&now, source)) {
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(poll);
+    }
+    true
+}
+
 /// Equal apart from spacing, line breaks and the invisible characters that stand for embedded
 /// objects, which differ between ways of reading one highlight.
-fn same_text(first: &str, second: &str) -> bool {
+pub fn same_text(first: &str, second: &str) -> bool {
     let visible = |text: &str| -> String {
         text.chars()
             .filter(|c| !c.is_whitespace() && !matches!(c, '\u{fffc}' | '\u{200b}' | '\u{feff}'))
@@ -285,6 +315,38 @@ mod tests {
         assert!(!same_text("Hello there", "Hello here"));
         assert!(!same_text("Hello", "hello"));
         assert!(!same_text(" ", "\n"));
+    }
+
+    #[test]
+    fn a_highlight_that_stays_was_not_replaced() {
+        let poll = std::time::Duration::from_millis(1);
+        let stays = || SelectedText::Text("Hello there".to_string());
+        assert!(!highlight_left(
+            stays,
+            "Hello there",
+            std::time::Duration::from_millis(10),
+            poll
+        ));
+
+        // The app needs a moment, then reports the caret after the new text.
+        let mut reads = vec![stays(), stays(), SelectedText::Nothing].into_iter();
+        assert!(highlight_left(
+            || reads.next().unwrap(),
+            "Hello there",
+            std::time::Duration::from_secs(5),
+            poll
+        ));
+        for now in [
+            SelectedText::Unknown,
+            SelectedText::Text("Bonjour".to_string()),
+        ] {
+            assert!(highlight_left(
+                || now.clone(),
+                "Hello there",
+                std::time::Duration::ZERO,
+                poll
+            ));
+        }
     }
 
     #[test]

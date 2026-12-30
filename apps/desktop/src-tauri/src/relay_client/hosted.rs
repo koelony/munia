@@ -1,3 +1,4 @@
+pub(crate) mod live;
 use std::{sync::OnceLock, time::Duration};
 
 use reqwest::header::{CONTENT_TYPE, RETRY_AFTER};
@@ -153,6 +154,8 @@ pub(crate) struct HostedTransport<'a> {
     client: &'a HostedClient,
     token: String,
     ended: tokio::sync::watch::Receiver<()>,
+    signed_text: Vec<[u8; 32]>,
+    live_final: Option<live::Finals>,
     speech_receipts: Vec<String>,
     continuation: Option<String>,
     missing_receipt: bool,
@@ -161,15 +164,53 @@ pub(crate) struct HostedTransport<'a> {
 
 impl<'a> HostedTransport<'a> {
     fn new(client: &'a HostedClient, token: String) -> Self {
+        let ended = account::hosted_session(&client.origin, &token);
+        Self::in_session(client, token, ended)
+    }
+
+    // Secondary requests must never register an old token again after an account switch.
+    fn in_session(
+        client: &'a HostedClient,
+        token: String,
+        ended: tokio::sync::watch::Receiver<()>,
+    ) -> Self {
         Self {
             client,
-            ended: account::hosted_session(&client.origin, &token),
+            ended,
             token,
+            signed_text: Vec::new(),
+            live_final: None,
             speech_receipts: Vec::new(),
             continuation: None,
             missing_receipt: false,
             vocabulary: Vec::new(),
         }
+    }
+
+    fn matches_speech(&self, text: &str) -> bool {
+        let mut rest = text.trim();
+        for (digest, receipt) in self.signed_text.iter().zip(&self.speech_receipts) {
+            let Some(len) = receipt
+                .split_once(':')
+                .and_then(|(len, _)| len.parse::<usize>().ok())
+            else {
+                return false;
+            };
+            let mut units = 0;
+            let mut end = 0;
+            for c in rest.chars() {
+                units += c.len_utf16();
+                end += c.len_utf8();
+                if units >= len {
+                    break;
+                }
+            }
+            if units != len || account::fingerprint(&rest[..end]) != *digest {
+                return false;
+            }
+            rest = rest[end..].trim_start();
+        }
+        !self.signed_text.is_empty() && rest.is_empty()
     }
 
     fn receipt(&self) -> Option<String> {
@@ -207,7 +248,7 @@ impl HostedTransport<'static> {
     pub(crate) fn set_vocabulary(&mut self, terms: &[Term]) {
         self.vocabulary = crate::stt::vocabulary::bounded(terms);
         if !self.vocabulary.is_empty() {
-            let mut check = Self::new(self.client, self.token.clone());
+            let mut check = Self::in_session(self.client, self.token.clone(), self.ended.clone());
             tokio::spawn(async move { check.takes_speech_dictionary().await });
         }
     }
@@ -289,6 +330,20 @@ impl HostedTransport<'_> {
         let spoken = crate::llm::spoken_text(&req.raw_text);
         let source = match req.voice_intent.kind {
             VoiceIntentKind::TranslateSelection => req.selected_text.as_deref().unwrap_or_default(),
+            // A dictation receipt covers exactly the original transcript. Editing it
+            // before submission would turn polish into a separately metered request.
+            VoiceIntentKind::DictateInsert | VoiceIntentKind::TranslateInsert
+                if self.matches_speech(&req.raw_text) =>
+            {
+                &req.raw_text
+            }
+            // A hold has already paid for its finished phrases. Never submit an edited
+            // join as new text if it no longer matches the receipts.
+            VoiceIntentKind::DictateInsert | VoiceIntentKind::TranslateInsert
+                if self.live_final.is_some() =>
+            {
+                return Err(Code::HandlerFailed.into());
+            }
             VoiceIntentKind::DictateInsert | VoiceIntentKind::TranslateInsert => &spoken,
             _ => return Err(Code::KindNotAvailable.into()),
         }
@@ -347,6 +402,9 @@ impl HostedTransport<'_> {
         if text.trim().is_empty() || text.len() > relay_models::TEXT_BYTES {
             return Err(Code::HandlerFailed.into());
         }
+        if !req.translate_enabled && spoken.as_ref() != req.raw_text {
+            return Ok(crate::llm::spoken_text(&text).into_owned());
+        }
         Ok(text)
     }
 
@@ -395,6 +453,9 @@ impl HostedTransport<'_> {
             )
             .timeout(timeout)
             .body(payload.to_vec());
+        if let Some(hold) = self.live_final.as_mut().filter(|_| speech) {
+            request = request.header("x-koel-hold", hold.next_header());
+        }
         if let Some(receipt) = self.continuation.take().filter(|_| !speech) {
             request = request.header(DICTATION_HEADER, receipt);
         }
@@ -447,6 +508,7 @@ impl HostedTransport<'_> {
                                 && receipt.len() <= 80
                                 && !receipt.contains([',', ':']) =>
                         {
+                            self.signed_text.push(account::fingerprint(text.trim()));
                             self.speech_receipts.push(format!("{length}:{receipt}"));
                         }
                         _ => self.missing_receipt = true,
@@ -532,7 +594,7 @@ mod tests {
         Mock, MockBuilder, MockServer, ResponseTemplate,
     };
 
-    fn text_request(text: &str) -> crate::llm::PolishRequest {
+    pub(super) fn text_request(text: &str) -> crate::llm::PolishRequest {
         let dir = tempfile::tempdir().unwrap();
         crate::pipeline::relay_polish_request(
             &crate::storage::AppConfig::new_install_default(),

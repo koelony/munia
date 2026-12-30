@@ -1,5 +1,6 @@
 {
   "hold": {
+    "cloudUsage": "A check marks a finished phrase. Cloud usage counts even if you press Esc. Release to insert the text.",
     "title": "Hold to talk",
     "clear": "Clear shortcut for {{action}}",
     "share": "You can share a key with Dictate or Translate. Tap to start or stop, or hold to talk.",
@@ -1110,6 +1111,16 @@
     "original": "Original",
     "replacement": "Replacement",
     "selectionChanged": "Selection changed or unavailable. Select the text and try again.",
+    "applyProblem": {
+      "selectionChanged": "The original text is no longer selected. Copy the result, or select the text again and retry.",
+      "otherWindow": "Another window is in front. Copy the result, or go back to the original one and retry.",
+      "targetClosed": "The original window is closed. Copy the result instead.",
+      "notEditable": "The original text can’t be replaced here. Copy the result instead.",
+      "noPermission": "{{appName}} needs Accessibility permission to replace text. Copy the result instead.",
+      "copyOnly": "{{appName}} is set to copy text instead of typing it.",
+      "failed": "Couldn’t replace the text. Copy the result, or retry."
+    },
+    "copyFailed": "Couldn’t copy. Try again.",
     "targetsLabel": "Translation languages",
     "remove": "Remove",
     "pillLanguage": "Translate to {{language}}",

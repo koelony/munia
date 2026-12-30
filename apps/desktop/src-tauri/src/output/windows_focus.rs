@@ -104,6 +104,15 @@ pub fn recording_window_matches() -> bool {
     target.is_some() && unsafe { win::current_foreground_info() } == *target
 }
 
+#[cfg(target_os = "windows")]
+pub fn recording_window_exists() -> bool {
+    ACTIVE_RECORDING_TARGET
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .is_some_and(|target| unsafe { win::matches_window(target) })
+}
+
 /// Logs the current foreground window right before output/paste, and restores focus back
 /// to the recording-start target when a Munia overlay gained focus or foreground is missing.
 #[cfg(target_os = "windows")]

@@ -14,7 +14,8 @@
 //! that tell Right Shift from Left Shift.
 
 use super::{
-    CaptureState, ChordMatcher, KeyClass, KeyInput, NativeHotkeyEvent, ShortcutCaptureEvent,
+    CaptureState, ChordMatcher, HoldEdge, HotkeyRole, KeyClass, KeyInput, NativeHotkeyEvent,
+    ShortcutCaptureEvent,
 };
 use crate::native_keys;
 
@@ -146,6 +147,15 @@ impl TapLogic {
         event: MacKeyEvent,
         own_keystroke: bool,
     ) -> TapOutput {
+        self.process_mac_event_with_key_state(event, own_keystroke, |_| true)
+    }
+
+    pub(super) fn process_mac_event_with_key_state(
+        &mut self,
+        event: MacKeyEvent,
+        own_keystroke: bool,
+        key_down: impl Fn(u16) -> bool,
+    ) -> TapOutput {
         let mut output = TapOutput::default();
         let held = self.held_codes();
         for (code, down) in modifier_mismatches(&held, event.flags) {
@@ -154,6 +164,10 @@ impl TapLogic {
                 MacEventKind::KeyDown | MacEventKind::KeyUp => down,
             };
             if allowed && !(own_keystroke && down) {
+                if let (Self::Hotkeys(matcher), false) = (&mut *self, down) {
+                    matcher.missed_release(code, &mut output.hotkey_events);
+                    continue;
+                }
                 let input = KeyInput {
                     code,
                     pressed: down,
@@ -166,6 +180,9 @@ impl TapLogic {
 
         if let Some(input) = mac_key_input(event) {
             if !(own_keystroke && input.pressed && !input.autorepeat) {
+                if let Self::Hotkeys(matcher) = self {
+                    matcher.reconcile_hold_press(input, &held, key_down, &mut output.hotkey_events);
+                }
                 output.swallow = self.feed(input, &mut output);
             }
         } else if matches!(self, Self::Capture(_)) && event.kind != MacEventKind::FlagsChanged {
@@ -184,6 +201,49 @@ impl TapLogic {
             Self::Capture(capture) => capture.reset(),
         }
         output
+    }
+}
+
+impl ChordMatcher {
+    // A missed key-up leaves an extra key in every subsequent hold chord. Only
+    // query earlier keys when a hold could start. The event flags cover modifiers.
+    fn reconcile_hold_press(
+        &mut self,
+        input: KeyInput,
+        held: &[u16],
+        key_down: impl Fn(u16) -> bool,
+        events: &mut Vec<NativeHotkeyEvent>,
+    ) {
+        if held.is_empty()
+            || !input.pressed
+            || input.autorepeat
+            || !self.bindings.iter().any(|binding| {
+                binding.role == HotkeyRole::Hold && binding.chord.contains(input.code)
+            })
+        {
+            return;
+        }
+        for &code in held {
+            if code != input.code
+                && !native_keys::key_by_code(code).is_some_and(|key| key.is_modifier)
+                && !key_down(code)
+            {
+                self.missed_release(code, events);
+            }
+        }
+    }
+
+    // A missing release must never commit a hold or fire a deferred tap.
+    fn missed_release(&mut self, code: u16, events: &mut Vec<NativeHotkeyEvent>) {
+        if self
+            .hold
+            .is_some_and(|i| self.bindings[i].chord.contains(code))
+        {
+            self.end_hold(HoldEdge::Cancel, events);
+        }
+        self.deferred
+            .retain(|i| !self.bindings[*i].chord.contains(code));
+        self.release(code, events);
     }
 }
 
@@ -267,6 +327,7 @@ mod event_tap {
         ) -> CfMachPortRef;
         fn CGEventTapEnable(tap: CfMachPortRef, enable: bool);
         fn CGEventTapIsEnabled(tap: CfMachPortRef) -> bool;
+        fn CGEventSourceKeyState(state: i32, code: u16) -> bool;
         fn CGEventGetIntegerValueField(event: CgEventRef, field: CgEventField) -> i64;
         fn CGEventGetFlags(event: CgEventRef) -> CgEventFlags;
     }
@@ -278,6 +339,7 @@ mod event_tap {
             port: CfMachPortRef,
             order: isize,
         ) -> CfRunLoopSourceRef;
+        fn CFMachPortInvalidate(port: CfMachPortRef);
         fn CFRunLoopGetCurrent() -> CfRunLoopRef;
         fn CFRunLoopAddSource(rl: CfRunLoopRef, source: CfRunLoopSourceRef, mode: CfStringRef);
         fn CFRunLoopRun();
@@ -304,6 +366,23 @@ mod event_tap {
             }
         }
 
+        // Serialize a reset with shutdown. A disable notification can arrive
+        // while this tap is being replaced by the shortcut recorder.
+        fn with_active_tap(&self, f: impl FnOnce(CfMachPortRef) -> bool) -> Option<bool> {
+            let tap = self.tap.lock().unwrap_or_else(|e| e.into_inner());
+            if self.cancelled.load(Ordering::SeqCst) {
+                return None;
+            }
+            tap.map(f)
+        }
+
+        fn enable(&self) -> Option<bool> {
+            self.with_active_tap(|tap| unsafe {
+                CGEventTapEnable(tap, true);
+                CGEventTapIsEnabled(tap)
+            })
+        }
+
         fn shutdown(&self) {
             self.cancelled.store(true, Ordering::SeqCst);
             if let Some(tap) = self.tap.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
@@ -318,6 +397,17 @@ mod event_tap {
                 unsafe { CFRunLoopStop(*runloop) };
             }
         }
+    }
+
+    #[test]
+    fn a_late_disable_notification_cannot_reenable_a_retired_tap() {
+        let handles = MacShutdownHandles::new();
+        // Stand in for a registered tap. Only the test closures see this pointer.
+        *handles.tap.lock().unwrap() = Some(std::ptr::null_mut());
+        assert_eq!(handles.with_active_tap(|_| false), Some(false));
+        assert_eq!(handles.with_active_tap(|_| true), Some(true));
+        handles.cancelled.store(true, Ordering::SeqCst);
+        assert_eq!(handles.with_active_tap(|_| panic!("retired tap")), None);
     }
 
     pub struct PlatformNativeMonitor {
@@ -348,6 +438,12 @@ mod event_tap {
     }
 
     impl PlatformNativeMonitor {
+        pub fn is_enabled(&self) -> bool {
+            self.handles
+                .with_active_tap(|tap| unsafe { CGEventTapIsEnabled(tap) })
+                .unwrap_or(false)
+        }
+
         pub fn start(matcher: ChordMatcher, handler: NativeHotkeyHandler) -> Result<Self, String> {
             let keystrokes = matcher.keystroke_observer();
             Self::start_tap(
@@ -483,9 +579,13 @@ mod event_tap {
 
             CFRunLoopAddSource(runloop, source, kCFRunLoopCommonModes);
             CFRelease(source as *const c_void);
-            CGEventTapEnable(tap, true);
-
-            if status_tx.send(Ok(())).is_err() || handles.cancelled.load(Ordering::SeqCst) {
+            let enabled = handles.enable() == Some(true);
+            let status = if enabled {
+                Ok(())
+            } else {
+                Err("macOS native hotkey EventTap did not enable".to_string())
+            };
+            if status_tx.send(status).is_err() || !enabled {
                 handles.shutdown();
             }
 
@@ -495,6 +595,7 @@ mod event_tap {
 
             if let Some(tap) = handles.tap.lock().unwrap_or_else(|e| e.into_inner()).take() {
                 CGEventTapEnable(tap, false);
+                CFMachPortInvalidate(tap);
                 CFRelease(tap as *const c_void);
             }
             *handles.runloop.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -514,22 +615,15 @@ mod event_tap {
             return event;
         }
         let context = unsafe { &*(user_info as *const CallbackContext) };
+        if context.handles.cancelled.load(Ordering::SeqCst) {
+            return event;
+        }
 
         let kind = match event_type {
             TAP_DISABLED_BY_TIMEOUT | TAP_DISABLED_BY_USER_INPUT => {
-                let mut enabled = false;
-                if let Some(tap) = context
-                    .handles
-                    .tap
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .as_ref()
-                {
-                    unsafe {
-                        CGEventTapEnable(*tap, true);
-                        enabled = CGEventTapIsEnabled(*tap);
-                    }
-                }
+                let Some(enabled) = context.handles.enable() else {
+                    return event;
+                };
                 crate::capsule_diagnostics::key_event(
                     crate::capsule_diagnostics::KeyDiagnostic::TapReset {
                         timeout: event_type == TAP_DISABLED_BY_TIMEOUT,
@@ -574,7 +668,17 @@ mod event_tap {
             .logic
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .process_mac_event_during(mac_event, own_keystroke_in_flight());
+            .process_mac_event_with_key_state(mac_event, own_keystroke_in_flight(), |code| {
+                // Combined session state and hardware state (including swallowed keys).
+                let down = unsafe { CGEventSourceKeyState(0, code) || CGEventSourceKeyState(1, code) };
+                #[cfg(any(feature = "dev-build", feature = "cloud-staging"))]
+                if !down {
+                    tauri::async_runtime::spawn(async {
+                        tracing::info!(target: "munia_lib::pipeline::hold", "Cleared a missed key release before a hold");
+                    });
+                }
+                down
+            });
         let swallow = output.swallow;
         if output.typed {
             if let Some(observer) = context.keystrokes.as_ref() {

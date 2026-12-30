@@ -80,6 +80,7 @@ impl SttConfig {
 #[derive(Debug, Clone)]
 pub enum TranscriptEvent {
     Partial { text: String },
+    HoldPhrase { settled: String, draft: String },
     Final { text: String, confidence: f32 },
     SpeechStarted,
     SpeechEnded,
@@ -94,6 +95,9 @@ pub trait SttProvider: Send + Sync {
     /// Disconnect and optionally return a final transcript (for file-based providers).
     async fn disconnect(&mut self) -> Result<Option<String>, AppError>;
     fn name(&self) -> &str;
+    /// Request partial text after connecting for a hold.
+    fn enable_hold_preview(&mut self) {}
+
     /// Plan `speed-board`: gives the provider a slot to note when its upload starts and ends, for
     /// the Speed board. Providers that do not upload a file can ignore it.
     fn set_upload_probe(&mut self, _probe: crate::timing::UploadProbe) {}

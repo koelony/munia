@@ -1,5 +1,6 @@
 {
   "hold": {
+    "cloudUsage": "勾号表示这一段已完成转录。按 Esc 取消后，已完成的分段仍计入云端用量。松开按键即可输入文字。",
     "title": "按住说话",
     "clear": "清除“{{action}}”快捷键",
     "share": "可以和听写或翻译共用快捷键。轻按开始或停止，按住即可说话。",
@@ -1110,6 +1111,16 @@
     "original": "原文",
     "replacement": "替换",
     "selectionChanged": "选区已更改或不可用，请重新选择后再试。",
+    "applyProblem": {
+      "selectionChanged": "原文已不在选中状态。可复制结果，或重新选中原文后再试。",
+      "otherWindow": "当前前方是另一个窗口。可复制结果，或返回原窗口后再试。",
+      "targetClosed": "原窗口已关闭，请改用复制。",
+      "notEditable": "无法在此替换原文，请改用复制。",
+      "noPermission": "{{appName}} 需要辅助功能权限才能替换文字，请改用复制。",
+      "copyOnly": "{{appName}} 已设为只复制文字，不会自动输入。",
+      "failed": "无法替换文字。可复制结果，或再试一次。"
+    },
+    "copyFailed": "无法复制，请再试一次。",
     "targetsLabel": "翻译语言",
     "remove": "移除",
     "pillLanguage": "翻译为{{language}}",
