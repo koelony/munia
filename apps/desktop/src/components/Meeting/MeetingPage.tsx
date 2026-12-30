@@ -187,6 +187,7 @@ export default function MeetingPage() {
   const { t } = useTranslation()
   const scroller = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
+  const input = useAppStore((s) => s.config.input_device)
   const speech = useAppStore((s) => activeSpeechPreset(s.config))
   const cloud = isCloudHost(speech)
   const remote = isRelaySpeech(speech) && !cloud
@@ -246,8 +247,27 @@ export default function MeetingPage() {
               <MeetingActions key={meeting.phase} remote={remote} />
             </div>
           </Row>
+          {meeting.phase === 'recording' && (
+            <div className="flex flex-wrap gap-x-6 gap-y-2 px-4 py-2">
+              {(meeting.mic ? ['system', 'mic'] : ['system']).map((key, index) => (
+                <label key={key} className="flex min-w-40 flex-1 items-center gap-3 text-xs">
+                  {key === 'mic' ? <Mic size={14} /> : <Monitor size={14} />}
+                  {t(key === 'mic' ? 'meeting.mic' : 'meeting.system')}
+                  <meter
+                    min={0}
+                    max={100}
+                    value={meeting.levels?.[index] ?? 0}
+                    className="min-w-12 flex-1"
+                  />
+                </label>
+              ))}
+            </div>
+          )}
           {ready && !remote && (
-            <Row label={t('meeting.includeMic')} help={t('meeting.systemHint')}>
+            <Row
+              label={t('meeting.includeMic')}
+              help={t('meeting.systemHint', { device: input || t('mic.systemDefault') })}
+            >
               <Toggle
                 hideLabel
                 label={t('meeting.includeMic')}

@@ -7,7 +7,7 @@ import { openPrivacySettings, requestMicrophonePermission } from '../../lib/taur
 import { useRoute } from '../../lib/router'
 import { isCloudHost } from '../../lib/hostedInference'
 import { activeSpeechPreset } from '../../lib/connectionStatus'
-import { isWindowsPlatform, useAppStore } from '../../stores/appStore'
+import { isMacPlatform, isWindowsPlatform, useAppStore } from '../../stores/appStore'
 import { Toggle } from '../Settings/shared/Toggle'
 import { toast } from '../toast-service'
 import { Group, Row } from '../ui/Group'
@@ -161,10 +161,25 @@ export function MeetingPermissionButton() {
 
 export function MeetingSettings() {
   const disclosure = useId()
+  const [includeMic, setIncludeMic] = useState(false)
+  const [checkingMic, setCheckingMic] = useState(false)
+  const input = useAppStore((s) => s.config.input_device)
   const session = useContext(MeetingContext)
   const { t } = useTranslation()
   const { navigate } = useRoute()
   const cloud = useAppStore((s) => isCloudHost(activeSpeechPreset(s.config)))
+  async function chooseMic(value: boolean) {
+    if (!value) return setIncludeMic(false)
+    setCheckingMic(true)
+    try {
+      if ((await requestMicrophonePermission()) === 'granted') setIncludeMic(true)
+      else toast.error(t('mic.monitorFailed'))
+    } catch {
+      toast.error(t('mic.monitorFailed'))
+    } finally {
+      setCheckingMic(false)
+    }
+  }
   if (!session?.meeting) return null
   const { meeting, active, pending, configure } = session
   return (
@@ -185,6 +200,27 @@ export function MeetingSettings() {
       >
         <MeetingShortcut />
       </Row>
+      {isMacPlatform() && !active && !hasResult(meeting) && (
+        <Row
+          label={t('meeting.includeMic')}
+          help={
+            meeting.enabled
+              ? t('meeting.systemHint', { device: input || t('mic.systemDefault') })
+              : t('meeting.permissions')
+          }
+        >
+          <div className="flex items-center gap-2">
+            <span className="max-w-40 truncate text-xs">{input || t('mic.systemDefault')}</span>
+            <Toggle
+              hideLabel
+              label={t('meeting.includeMic')}
+              checked={meeting.enabled ? meeting.mic : includeMic}
+              disabled={pending || active || checkingMic}
+              onChange={meeting.enabled ? (mic) => configure(true, mic) : chooseMic}
+            />
+          </div>
+        </Row>
+      )}
       <Row
         label={t('meeting.enable')}
         help={
@@ -203,8 +239,11 @@ export function MeetingSettings() {
           hideLabel
           describedBy={disclosure}
           checked={meeting.enabled}
-          disabled={pending || active}
-          onChange={(enabled) => configure(enabled, false)}
+          disabled={pending || active || checkingMic}
+          onChange={(enabled) => {
+            if (!enabled) setIncludeMic(false)
+            configure(enabled, enabled && includeMic)
+          }}
         />
       </Row>
       {!meeting.enabled && meeting.error && (

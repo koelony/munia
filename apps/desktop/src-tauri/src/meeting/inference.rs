@@ -22,6 +22,7 @@ const AI_SETUP: &str = "Enable and test AI polish to generate meeting notes.";
 const RATE: usize = 16_000;
 
 pub(super) struct Engine {
+    pub(super) input_device: String,
     #[cfg(feature = "cloud-integration")]
     cloud: Option<crate::relay_client::hosted::Take>,
     client: reqwest::Client,
@@ -45,6 +46,7 @@ impl Engine {
             })
             .map_err(|_| CLOUD_SETUP)?;
             return Ok(Self {
+                input_device: config.input_device.clone(),
                 cloud: Some(take),
                 speech: config.active_speech_preset().clone(),
                 stt: SttConfig::default(),
@@ -101,6 +103,7 @@ impl Engine {
             None
         };
         Ok(Self {
+            input_device: config.input_device.clone(),
             #[cfg(feature = "cloud-integration")]
             cloud: None,
             client,

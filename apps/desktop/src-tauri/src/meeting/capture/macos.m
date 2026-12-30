@@ -3,12 +3,23 @@
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import <CoreGraphics/CoreGraphics.h>
 
-// Permission only. No display enumeration, stream or microphone is opened.
+// Check the same ScreenCaptureKit authorization used at start. On newer
+// macOS versions the CoreGraphics check alone may miss session approval.
+// No stream is started and no display/window metadata is retained.
 int munia_meeting_permission(bool request) {
     @autoreleasepool {
         if (@available(macOS 13.0, *)) {
-            if (CGPreflightScreenCaptureAccess()) return 0;
-            return request && CGRequestScreenCaptureAccess() ? 0 : 2;
+            if (!request) return CGPreflightScreenCaptureAccess() ? 0 : 2;
+            dispatch_semaphore_t done = dispatch_semaphore_create(0);
+            __block BOOL allowed = NO;
+            [SCShareableContent getShareableContentExcludingDesktopWindows:YES
+                onScreenWindowsOnly:YES completionHandler:^(SCShareableContent *content, NSError *error) {
+                    allowed = !error && content.displays.count > 0;
+                    dispatch_semaphore_signal(done);
+                }];
+            if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC)))
+                return 2;
+            return allowed && CGPreflightScreenCaptureAccess() ? 0 : 2;
         }
         return 1;
     }

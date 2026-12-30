@@ -54,6 +54,7 @@ pub(crate) struct Meeting {
     mic: bool,
     phase: Phase,
     elapsed_ms: u64,
+    levels: [u8; 2],
     lines: Vec<Line>,
     minutes: String,
     error: Option<&'static str>,

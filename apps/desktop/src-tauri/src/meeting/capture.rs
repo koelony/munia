@@ -70,12 +70,12 @@ impl Drop for Capture {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-pub fn start(_mic: bool, _tx: SyncSender<Packet>) -> Result<Capture, String> {
+pub fn start(_mic: bool, _input_device: &str, _tx: SyncSender<Packet>) -> Result<Capture, String> {
     Err("Meeting audio capture requires macOS or Windows.".into())
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-pub fn start(mic: bool, tx: SyncSender<Packet>) -> Result<Capture, String> {
+pub fn start(mic: bool, input_device: &str, tx: SyncSender<Packet>) -> Result<Capture, String> {
     if mic {
         microphone::check_permission()?;
     }
@@ -86,7 +86,10 @@ pub fn start(mic: bool, tx: SyncSender<Packet>) -> Result<Capture, String> {
         mic: None,
     };
     if mic {
-        capture.mic = Some(microphone::start(capture.session.clone())?);
+        capture.mic = Some(microphone::start(
+            capture.session.clone(),
+            input_device.to_owned(),
+        )?);
     }
     if capture.failed() {
         return Err("Meeting audio stopped during setup. Check your audio devices.".into());

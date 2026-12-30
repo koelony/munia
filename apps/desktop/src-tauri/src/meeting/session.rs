@@ -85,7 +85,8 @@ pub(super) fn run(app: &AppHandle, mic: bool, signal: &AtomicU8) -> Outcome {
     let (tx, rx) = mpsc::sync_channel::<Packet>(512);
     let dot = indicator(app)?;
     tracing::info!("Meeting indicator ready, starting capture");
-    let capture = capture::start(mic, tx).map_err(|_| "capture")?;
+    let capture = capture::start(mic, &engine.input_device, tx).map_err(|_| "capture")?;
+    tracing::info!(mic, "Meeting sources opened");
     tracing::info!("Meeting capture started");
     let start = Instant::now();
     let s = app.state::<State>();
@@ -115,6 +116,10 @@ pub(super) fn run(app: &AppHandle, mic: bool, signal: &AtomicU8) -> Outcome {
             }
             result
         });
+        let mut peaks = [0u8; 2];
+        let mut packets = [0u64; 2];
+        let mut audible = [false; 2];
+        let mut meter = Instant::now();
         let mut tracks = [Track::new(false), Track::new(true)];
         let mut outcome = Ok(());
         let mut full = false;
@@ -133,6 +138,16 @@ pub(super) fn run(app: &AppHandle, mic: bool, signal: &AtomicU8) -> Outcome {
             }
             match rx.recv_timeout(Duration::from_millis(50)) {
                 Ok(p) => {
+                    if let Packet::Samples { mic, pcm, .. } = &p {
+                        let index = usize::from(*mic);
+                        packets[index] += 1;
+                        peaks[index] = peaks[index].max(level(pcm));
+                        audible[index] |= peaks[index] > 0;
+                    }
+                    if meter.elapsed() >= Duration::from_secs(1) {
+                        s.lock().view.levels = std::mem::take(&mut peaks);
+                        meter = Instant::now();
+                    }
                     if !chunks::accept(&mut tracks, p, &mut |chunk| {
                         full |= jobs.try_send(chunk).is_err()
                     }) {
@@ -154,6 +169,13 @@ pub(super) fn run(app: &AppHandle, mic: bool, signal: &AtomicU8) -> Outcome {
         if capture.stop().is_err() && outcome.is_ok() {
             outcome = Err("capture");
         }
+        tracing::info!(
+            system_packets = packets[0],
+            mic_packets = packets[1],
+            system_signal = audible[0],
+            mic_signal = audible[1],
+            "Meeting capture ended"
+        );
         drop(dot);
         {
             let mut inner = s.lock();
@@ -182,6 +204,20 @@ pub(super) fn run(app: &AppHandle, mic: bool, signal: &AtomicU8) -> Outcome {
         outcome
     });
     outcome
+}
+
+// Peak RMS across each second, scaled from -60 dBFS to full scale.
+fn level(pcm: &[f32]) -> u8 {
+    let power = pcm.iter().map(|s| s * s).sum::<f32>() / pcm.len().max(1) as f32;
+    ((10.0 * power.log10() + 60.0) * (100.0 / 60.0)).clamp(0.0, 100.0) as u8
+}
+
+#[test]
+fn meters_distinguish_silence_and_quiet_input() {
+    assert_eq!(level(&[]), 0);
+    assert_eq!(level(&[0.0; 160]), 0);
+    assert!(level(&[0.01; 160]) > 0);
+    assert_eq!(level(&[1.0; 160]), 100);
 }
 
 fn stamp(ms: u64) -> String {
@@ -250,6 +286,12 @@ pub(super) fn transcribe(
             }
         })?;
         let text = text.trim();
+        tracing::info!(
+            mic,
+            duration_ms = end_ms - start_ms,
+            recognized = !text.is_empty(),
+            "Meeting segment processed"
+        );
         if text.is_empty() {
             continue;
         }

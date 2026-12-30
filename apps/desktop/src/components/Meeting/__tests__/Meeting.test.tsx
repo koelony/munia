@@ -310,3 +310,24 @@ it('keeps meetings off until system audio access is granted and lets the user re
   expect(requestMicrophonePermission).not.toHaveBeenCalled()
   expect(invoke).not.toHaveBeenCalledWith('meeting_control', expect.anything())
 })
+
+it('requests the optional microphone before screen authorization and never starts a stream on enable', async () => {
+  await open({ ...idle, enabled: false }, 'settings')
+  const choose = screen.getByRole('switch', { name: 'Include microphone' })
+  vi.mocked(requestMicrophonePermission).mockResolvedValueOnce('denied')
+  await click(choose)
+  expect(choose).toHaveAttribute('aria-checked', 'false')
+  await click(choose)
+  expect(choose).toHaveAttribute('aria-checked', 'true')
+  expect(invoke).not.toHaveBeenCalledWith('meeting_configure', expect.anything())
+  current = { ...idle, mic: true }
+  await click(screen.getByRole('switch', { name: 'Enable meeting notes' }))
+  expect(invoke).toHaveBeenCalledWith('meeting_configure', { enabled: true, mic: true })
+  expect(invoke).not.toHaveBeenCalledWith('meeting_control', expect.anything())
+})
+
+it('shows each source independently, even when one track is silent', async () => {
+  await open({ ...idle, phase: 'recording', mic: true, levels: [60, 0] })
+  expect(screen.getByRole('meter', { name: 'System audio' })).toHaveAttribute('value', '60')
+  expect(screen.getByRole('meter', { name: 'Microphone' })).toHaveAttribute('value', '0')
+})
