@@ -20,7 +20,7 @@ export function Participants({
   const [find, setFind] = useState('')
   const [replacement, setReplacement] = useState('')
   const { edits, update } = r
-  const names = [...new Set(r.roster.map(r.name))]
+  const roster = [...new Map(r.roster.map((key) => [r.name(key), key])).values()]
   const count = find
     ? [r.minutes, ...meeting.lines.map(r.text)].reduce(
         (sum, s) => sum + s.split(find).length - 1,
@@ -54,7 +54,7 @@ export function Participants({
   }
   return (
     <Group
-      label={t('meeting.voices', { total: names.length })}
+      label={t('meeting.voices', { total: roster.length })}
       actions={
         <button className="btn-secondary" aria-expanded={editing} onClick={toggle}>
           {t(editing ? 'meeting.finishReview' : 'meeting.review')}
@@ -63,11 +63,11 @@ export function Participants({
     >
       <div className="space-y-3 px-4 py-3">
         <div className="flex flex-wrap gap-2">
-          {(editing ? r.choices : r.roster).map((key) => {
+          {(editing ? r.choices : roster).map((key) => {
             const mic = key.startsWith('Microphone')
             const Icon = mic ? Mic : Monitor
             return (
-              <label
+              <div
                 key={key}
                 className="flex min-w-0 items-center gap-1.5 rounded-lg bg-text-secondary/10 px-2 py-1.5 text-xs"
               >
@@ -78,8 +78,11 @@ export function Participants({
                 <span className="truncate">{editing ? label(key, t) : r.name(key)}</span>
                 {editing && (
                   <input
+                    autoComplete="off"
+                    spellCheck={false}
                     className="field w-32 min-w-0"
                     maxLength={60}
+                    aria-label={label(key, t)}
                     placeholder={t('meeting.name')}
                     value={edits.names[key] ?? ''}
                     onChange={(e) => update({ names: { ...edits.names, [key]: e.target.value } })}
@@ -94,7 +97,7 @@ export function Participants({
                     <X size={14} />
                   </button>
                 )}
-              </label>
+              </div>
             )
           })}
           {editing && (
@@ -119,6 +122,8 @@ export function Participants({
               }}
             >
               <input
+                autoComplete="off"
+                spellCheck={false}
                 className="field min-w-32 flex-1"
                 aria-label={t('meeting.find')}
                 placeholder={t('meeting.find')}
@@ -127,6 +132,8 @@ export function Participants({
                 onChange={(e) => setFind(e.target.value)}
               />
               <input
+                autoComplete="off"
+                spellCheck={false}
                 className="field min-w-32 flex-1"
                 aria-label={t('meeting.replace')}
                 placeholder={t('meeting.replace')}

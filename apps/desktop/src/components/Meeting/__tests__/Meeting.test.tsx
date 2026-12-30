@@ -476,3 +476,24 @@ it('expands either document independently and restores the other', async () => {
     }
   }
 })
+
+it('restores only a selected microphone turn and excludes the remaining echo from copies', async () => {
+  const echoes = [1000, 2000].map((startMs, i) => ({
+    mic: true,
+    speaker: i + 1,
+    startMs,
+    endMs: startMs + 500,
+    echo: true,
+    text: 'Voice ' + i,
+  }))
+  await open({ ...result, lines: [...result.lines, ...echoes] })
+  await click(button('Review & edit'))
+  await click(button(/Show possible mic echoes/))
+  const options = screen.getAllByRole('checkbox', { name: 'Possible echo' })
+  await click(options.find((o) => o.hasAttribute('checked'))!)
+  await click(button('Done'))
+  await click(button(/Hide possible mic echoes/))
+  await click(button('Copy transcript'))
+  expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining('Voice 0'))
+  expect(writeText).toHaveBeenLastCalledWith(expect.not.stringContaining('Voice 1'))
+})

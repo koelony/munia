@@ -17,10 +17,11 @@ type Changes = {
   names: Record<string, string>
   assignments: Record<string, string>
   texts: Record<string, string>
+  echoes: Record<string, boolean>
   minutes?: string
   extra: string[]
 }
-const blank: Changes = { names: {}, assignments: {}, texts: {}, extra: [] }
+const blank: Changes = { names: {}, assignments: {}, texts: {}, echoes: {}, extra: [] }
 export function useChanges(available: boolean) {
   const [edits, set] = useState(blank)
   const [undo, snapshot] = useState<Changes>()
@@ -52,7 +53,11 @@ export function useReview(meeting: Meeting, t: TFunction) {
   const id = (line: Line) => edits.assignments[lineKey(line)] ?? voice(line)
   const name = (key: string) => edits.names[key]?.trim() || label(key, t)
   const text = (line: Line) => edits.texts[lineKey(line)] ?? line.text
-  const turns = meeting.lines.filter((l) => !l.echo)
+  const lines = meeting.lines.map((line) => {
+    const echo = edits.echoes[lineKey(line)]
+    return echo === undefined ? line : { ...line, echo }
+  })
+  const turns = lines.filter((l) => !l.echo)
   const sources = [...new Set(turns.map(voice))]
   const choices = [...sources, ...edits.extra]
   const roster = [...new Set([...turns.map(id), ...edits.extra])].filter(
@@ -72,6 +77,19 @@ export function useReview(meeting: Meeting, t: TFunction) {
     }
     update({ texts, minutes: minutes.split(from).join(to) }, true)
   }
-  return { edits, update, undo, id, name, text, choices, roster, minutes, displayMinutes, replace }
+  return {
+    lines,
+    edits,
+    update,
+    undo,
+    id,
+    name,
+    text,
+    choices,
+    roster,
+    minutes,
+    displayMinutes,
+    replace,
+  }
 }
 export type Review = ReturnType<typeof useReview>

@@ -213,6 +213,7 @@ function Results({ meeting }: { meeting: Meeting }) {
         >
           {editing ? (
             <textarea
+              spellCheck={false}
               className="field max-h-[calc(100vh-10rem)] w-full resize-y"
               rows={panel ? 18 : 9}
               aria-label={t('meeting.minutes')}
@@ -232,7 +233,7 @@ function Results({ meeting }: { meeting: Meeting }) {
       )}
       {panel !== 'minutes' && meeting.lines.length > 0 && (
         <Transcript
-          lines={meeting.lines}
+          lines={review.lines}
           review={review}
           editing={editing}
           expanded={!!panel}
@@ -275,7 +276,7 @@ const Transcript = memo(
       .filter((line) => showEchoes || !line.echo)
       .sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs)
     const source = (line: Meeting['lines'][number]) =>
-      review ? review.name(review.id(line)) : label(voice(line), t)
+      line.echo ? t('meeting.echo') : review ? review.name(review.id(line)) : label(voice(line), t)
     const content = (line: Meeting['lines'][number]) => review?.text(line) ?? line.text
     const range = (line: Meeting['lines'][number]) =>
       meetingTime(line.startMs) + '–' + meetingTime(line.endMs)
@@ -344,9 +345,24 @@ const Transcript = memo(
                   <span className="text-[11px] whitespace-nowrap text-text-secondary tabular-nums">
                     {range(line)}
                   </span>
+                  {editing && review && line.mic && (
+                    <label className="mt-1 flex items-center gap-1 text-xs text-text-secondary">
+                      <input
+                        type="checkbox"
+                        checked={!!line.echo}
+                        onChange={(e) =>
+                          review.update({
+                            echoes: { ...review.edits.echoes, [key]: e.target.checked },
+                          })
+                        }
+                      />
+                      {t('meeting.echo')}
+                    </label>
+                  )}
                 </div>
                 {editing && review ? (
                   <textarea
+                    spellCheck={false}
                     dir="auto"
                     aria-label={source(line) + ' ' + range(line)}
                     rows={2}
