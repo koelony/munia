@@ -1,5 +1,6 @@
 {
   "hold": {
+    "cloudUsage": "Une coche indique une phrase terminée. Elle compte dans votre utilisation du cloud même si vous appuyez sur Échap. Relâchez pour insérer.",
     "title": "Maintenir pour parler",
     "clear": "Effacer le raccourci « {{action}} »",
     "share": "Vous pouvez réutiliser la touche de dictée ou de traduction. Appuyez pour démarrer ou arrêter, maintenez pour parler.",

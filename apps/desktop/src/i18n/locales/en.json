@@ -1,5 +1,6 @@
 {
   "hold": {
+    "cloudUsage": "A check marks a finished phrase. Cloud usage counts even if you press Esc. Release to insert the text.",
     "title": "Hold to talk",
     "clear": "Clear shortcut for {{action}}",
     "share": "You can share a key with Dictate or Translate. Tap to start or stop, or hold to talk.",
