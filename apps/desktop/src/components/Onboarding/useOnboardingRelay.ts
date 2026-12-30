@@ -31,7 +31,11 @@ type Device = RelayHostChoice & {
 
 export const mockNames = ['Studio device', 'Desk device']
 
-export function useOnboardingRelay(active: boolean, mockHosts?: MockRelayHosts) {
+export function useOnboardingRelay(
+  active: boolean,
+  mockHosts: MockRelayHosts | undefined,
+  onSignedIn: () => Promise<void>,
+) {
   const mock = import.meta.env.DEV && mockHosts !== undefined
   const relayAvailable = useAppStore(
     (state) => cloudIntegrationEnabled() && state.platformCapabilities?.relayDev === true,
@@ -170,6 +174,9 @@ export function useOnboardingRelay(active: boolean, mockHosts?: MockRelayHosts) 
       rememberAccountDeviceName(name)
       setLocalDevice({ endpoint: registration.endpoint, name, role: 'client' })
       setRevision((value) => value + 1)
+      if (user !== session.username && localStorage.getItem('account-user') === session.username) {
+        await onSignedIn()
+      }
     })
   }
 

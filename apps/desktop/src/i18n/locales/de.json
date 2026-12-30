@@ -1697,7 +1697,17 @@
     "devices": "Meine Geräte",
     "deviceDetail": "Verwende Sprache und KI auf einem gekoppelten Gerät.",
     "chooseDevice": "Gerät auswählen",
-    "cloudDetail": "Verwende Koelony Cloud für Sprache, Textüberarbeitung und Übersetzung.",
+    "signInTitle": "Bei Koelony anmelden",
+    "signInNotice": "Bei der Anmeldung wird automatisch Koelony Cloud ausgewählt. Für Diktat, Textüberarbeitung und Übersetzung werden Audio und Text an die Cloud gesendet. In den Einstellungen kannst du das Gerät wechseln.",
+    "learnLite": "Lite entdecken",
+    "relayTitle": "In der Cloud diktieren, ohne Modelle herunterzuladen",
+    "relayNotice": "Nach dem Wechsel sendet Munia Audio und Text zur Spracherkennung, Überarbeitung und Übersetzung an Koelony Cloud.",
+    "useCloud": "Koelony Cloud nutzen",
+    "switchToCloud": "Zur Cloud wechseln",
+    "cloudNotice": "Audio und Text werden zur Spracherkennung, Überarbeitung und Übersetzung an die Cloud gesendet.",
+    "freeDetail": "Kein Modell-Download · Free umfasst {{limit}} Wörter pro Woche",
+    "cloudDetail": "Kein Modell-Download · In Lite enthalten",
+    "liteActive": "Koelony Lite · In Verwendung",
     "noDevices": "Keine Geräte gekoppelt",
     "liteIncluded": "Enthält Sprache, Textüberarbeitung und Übersetzung mit Koelony Cloud. Du kannst auch deine Geräte verwenden.",
     "freeIncluded": "Nutze das wöchentliche Wortkontingent von Koelony Cloud oder deine Geräte.",
@@ -1707,6 +1717,6 @@
     "upgrade": "Tarif wechseln",
     "connectDevice": "Gerät verbinden",
     "allowance": "{{limit}} Wörter pro Woche",
-    "allowanceLeft": "{{limit}} Wörter pro Woche · {{left}} übrig"
+    "allowanceLeft": "Diese Woche noch {{left}} von {{limit}} Wörtern übrig"
   }
 }

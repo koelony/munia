@@ -206,7 +206,7 @@
     "none": "冇可用主機",
     "ready": "在線 · 可以聽寫",
     "unavailable": "語音主機暫時用唔到",
-    "selected": "已選取",
+    "selected": "已選擇",
     "use": "使用呢部主機",
     "selectedHost": "已選主機",
     "connectReady": "可以連線",
@@ -1697,7 +1697,17 @@
     "devices": "我嘅裝置",
     "deviceDetail": "用已配對裝置上設定好嘅語音同 AI。",
     "chooseDevice": "揀一部裝置",
-    "cloudDetail": "用 Koelony Cloud 處理語音辨識、潤飾同翻譯。",
+    "signInTitle": "登入 Koelony 帳戶",
+    "signInNotice": "登入後會自動使用 Koelony Cloud。聽寫時，音訊同文字會傳送到雲端做語音辨識、潤飾同翻譯。你可以隨時喺設定轉用其他裝置。",
+    "learnLite": "了解 Lite",
+    "relayTitle": "用雲端聽寫，毋須下載模型",
+    "relayNotice": "轉用雲端後，音訊同文字會傳送到 Koelony Cloud 做語音辨識、潤飾同翻譯。",
+    "useCloud": "使用 Koelony Cloud",
+    "switchToCloud": "轉用雲端",
+    "cloudNotice": "音訊同文字會傳送到雲端做語音辨識、潤飾同翻譯。",
+    "freeDetail": "毋須下載模型 · Free 每星期 {{limit}} 字",
+    "cloudDetail": "毋須下載模型 · Lite 已包括",
+    "liteActive": "Koelony Lite · 使用中",
     "noDevices": "未有已配對嘅裝置",
     "liteIncluded": "包 Koelony Cloud 語音辨識、潤飾同翻譯。你亦可以用自己嘅裝置。",
     "freeIncluded": "可以用 Koelony Cloud 嘅每週字數，亦可以用自己嘅裝置。",
@@ -1707,6 +1717,6 @@
     "upgrade": "升級",
     "connectDevice": "連接裝置",
     "allowance": "每星期 {{limit}} 字",
-    "allowanceLeft": "每星期 {{limit}} 字 · 仲有 {{left}} 字"
+    "allowanceLeft": "今個星期仲有 {{left}} 字（共 {{limit}} 字）"
   }
 }

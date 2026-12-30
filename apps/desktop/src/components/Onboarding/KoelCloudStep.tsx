@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { Group, Row } from '../ui/Group'
-import { GoogleSignInButton } from '../ui/GoogleSignInButton'
+import { CloudSignIn } from '../CloudSignIn'
 import type { OnboardingRelay, RelayHostChoice } from './useOnboardingRelay'
 
 export function RelayHostPicker({
@@ -172,21 +172,17 @@ export function KoelCloudStep({
         </>
       ) : (
         <>
-          <fieldset
-            disabled={relay.busy}
-            className="cloud-card flex min-w-0 flex-col items-center gap-4 px-5 py-6 text-center"
-          >
-            <p className="text-[15px] text-text-secondary">Connect your devices from anywhere</p>
-            <GoogleSignInButton onClick={relay.signIn} />
+          <fieldset disabled={relay.busy} className="min-w-0">
+            <CloudSignIn expired={relay.expired} onClick={relay.signIn} />
           </fieldset>
           {relay.notice && (
             <p className="text-center text-[12px] text-text-secondary" role="status">
               {relay.notice}
             </p>
           )}
-          {(relay.error || relay.expired) && (
+          {relay.error && (
             <p className="text-center text-[12px] text-error" role="alert">
-              {relay.error || 'Your session ended. Sign in again to see your devices.'}
+              {relay.error}
             </p>
           )}
         </>

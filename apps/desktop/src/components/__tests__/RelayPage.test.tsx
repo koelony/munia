@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { invoke } from '@tauri-apps/api/core'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
@@ -369,6 +369,45 @@ const hosting: relay.RelayStatus = {
   shortPort: 49152,
   pairingExpiresInMs: 120_000,
 }
+
+it('puts a single Cloud choice below the account and keeps selection failures beside it', async () => {
+  localStorage.setItem('account-user', 'demo')
+  useAppStore.setState({
+    platformCapabilities: {
+      os: 'macos',
+      sessionType: 'unknown',
+      globalHotkeyReliable: true,
+      keyboardOutputReliable: true,
+      clipboardAutoPasteReliable: true,
+      accountDev: true,
+      relayDev: true,
+    },
+    accountProfile: { username: 'demo', plan: 'free' },
+  })
+  vi.mocked(relay.onRelayPairingChanged).mockResolvedValue(() => {})
+  vi.mocked(relay.refreshRelayNetwork).mockResolvedValue({ ...hosting, running: false })
+  vi.mocked(invoke).mockImplementation(async (command) => {
+    if (command === 'relay_client_status') return { registered: true }
+    if (command === 'cloud_account') return { devices: [] }
+    if (command === 'select_cloud_host') throw { code: 'network' }
+    throw new Error(command)
+  })
+  render(<RelayPage />)
+  const account = screen.getByRole('button', { name: /Koelony Cloud · Connected/ })
+  const entry = await screen.findByRole('region', { name: /Dictate in the cloud/ })
+  const host = screen.getByRole('switch', { name: 'Use this device as host' })
+  expect(account.nextElementSibling).toContainElement(entry)
+  expect(entry.compareDocumentPosition(host) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  const hosts = screen.getByRole('region', { name: 'Choose a host' })
+  expect(within(hosts).queryByText('Koelony Cloud')).toBeNull()
+  const action = within(entry).getByRole('button', { name: 'Use Koelony Cloud' })
+  expect(action).toHaveAccessibleDescription(/audio and text to Koelony Cloud/)
+  fireEvent.click(action)
+  expect(await within(entry).findByRole('alert')).toHaveTextContent('Check your connection')
+  expect(action).toBeEnabled()
+  expect(within(hosts).getByRole('img', { name: 'In use' })).toBeVisible()
+  expect(screen.getByRole('switch', { name: 'Use this device as host' })).toBe(host)
+})
 
 it('shows Wi-Fi and Stop in the action row when Tailscale is unavailable', async () => {
   vi.mocked(relay.refreshRelayNetwork).mockResolvedValue(hosting)

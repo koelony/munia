@@ -45,6 +45,18 @@ When upgrading with sync enabled, the previously shared dictionary stays with it
 account, including edits waiting to sync. New local entries start in a separate list.
 A dictionary that has never synced stays local.
 
+## Desktop speech after sign-in
+
+In a Cloud-enabled build, signing in from Account or the setup tour selects Koelony Cloud for
+speech and AI after the service confirms availability. Dictation sends audio and text to that
+service. To use a local model or a paired device instead, choose it in Settings → Speech.
+Reopening the app, renewing the same expired session or linking Google keeps the current choice.
+If the service cannot be selected, the account stays signed in and the user can retry in Relay.
+Dictionary sync remains a separate choice.
+
+Free accounts have a Lite link next to Manage plan. While using Cloud, Settings and Relay
+also show it once at least 80% of the weekly word allowance has been used.
+
 ## Environments
 
 Choose the app for the environment. Each app has its own sign-in, data and permissions.

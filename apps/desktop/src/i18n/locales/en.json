@@ -1697,7 +1697,17 @@
     "devices": "My devices",
     "deviceDetail": "Use speech and AI set up on a paired device.",
     "chooseDevice": "Choose a device",
-    "cloudDetail": "Use Koelony Cloud for speech, polish and translation.",
+    "signInTitle": "Sign in to Koelony",
+    "signInNotice": "Signing in automatically selects Koelony Cloud. Audio and text are sent to the cloud for dictation, polishing and translation. You can switch devices in Settings.",
+    "learnLite": "Explore Lite",
+    "relayTitle": "Dictate in the cloud without downloading models",
+    "relayNotice": "When you switch, Munia sends audio and text to Koelony Cloud for speech recognition, polishing and translation.",
+    "useCloud": "Use Koelony Cloud",
+    "switchToCloud": "Switch to Cloud",
+    "cloudNotice": "Audio and text are sent to the cloud for speech recognition, polishing and translation.",
+    "freeDetail": "No model download · {{limit}} words a week on Free",
+    "cloudDetail": "No model download · Included with Lite",
+    "liteActive": "Koelony Lite · In use",
     "noDevices": "No devices paired",
     "liteIncluded": "Koelony Cloud speech, polish and translation are included. You can also use your devices.",
     "freeIncluded": "Use Koelony Cloud within the weekly word allowance, or use your devices.",
@@ -1707,6 +1717,6 @@
     "upgrade": "Upgrade",
     "connectDevice": "Connect a device",
     "allowance": "{{limit}} words a week",
-    "allowanceLeft": "{{limit}} words a week · {{left}} left"
+    "allowanceLeft": "{{left}} of {{limit}} words left this week"
   }
 }

@@ -402,6 +402,49 @@ it('lets a Free account choose hosted inference alongside paired hosts', async (
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
+it.each([
+  ['free', '799', false],
+  ['free', '800', true],
+  ['free', '1000', true],
+  ['lite', '1000', false],
+] as const)(
+  'shows the Relay Lite link only for active Free Cloud at 80%% or above (%s, %s/1000)',
+  async (plan, weekUsed, offer) => {
+    vi.stubEnv('VITE_KOEL_APP_URL', 'https://app.koelony.com')
+    prepareCloudHost(plan)
+    useAppStore.setState({
+      accountUsage: {
+        user: 'demo',
+        at: Date.now(),
+        usage: { plan: 'free', weekUsed, limit: 1000 },
+      },
+    })
+    render(<RelayClientCard />)
+    await screen.findByRole('button', { name: 'Studio Desktop' })
+    expect(screen.queryByText('Explore Lite')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Use Koelony Cloud' }))
+    await screen.findByText(/web search are unavailable/)
+    expect(screen.queryByText('Use Koelony Cloud')).toBeNull()
+    const host = screen.getByRole('button', { name: /^Koelony Cloud/ })
+    if (plan === 'free') {
+      expect(host).toHaveTextContent(`${1000 - Number(weekUsed)} of 1,000 words left this week`)
+      if (weekUsed === '1000')
+        expect(screen.getByRole('alert')).toHaveTextContent('Weekly Cloud words used up')
+    }
+    expect(within(host).queryByText('Explore Lite')).toBeNull()
+    expect(Boolean(screen.queryByRole('button', { name: 'Explore Lite' }))).toBe(offer)
+  },
+)
+
+it('does not show a Cloud entry or plan offer for a stale profile', async () => {
+  prepareCloudHost('free')
+  useAppStore.setState({ accountProfile: { username: 'other', plan: 'free' } })
+  render(<RelayClientCard />)
+  await screen.findByRole('button', { name: 'Studio Desktop' })
+  expect(screen.queryByRole('button', { name: /Koelony Cloud/ })).toBeNull()
+  expect(screen.queryByText('Explore Lite')).toBeNull()
+})
+
 it('selects Koelony Cloud from the shared Settings picker and explains the unavailable services', async () => {
   prepareCloudHost('lite')
   render(<RelayClientCard compact />)
@@ -462,13 +505,14 @@ it('offers pairing and lets a Free account select Cloud without devices', async 
   })
   render(<RelayClientCard compact sourceChoice />)
   expect(screen.getByText('Current plan · Free')).toBeVisible()
-  expect(await screen.findByText('2,000 words a week · 1,240 left')).toBeVisible()
+  expect(await screen.findByText('No model download · 2,000 words a week on Free')).toBeVisible()
   fireEvent.click(screen.getByRole('radio', { name: /My devices/ }))
   expect(await screen.findByRole('button', { name: /manual/i })).toBeVisible()
-  fireEvent.click(screen.getByRole('radio', { name: /Koelony Cloud/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Switch to Cloud' }))
   await waitFor(() =>
     expect(invoke).toHaveBeenCalledWith('select_cloud_host', { api: expect.any(String) }),
   )
+  expect(await screen.findByText('1,240 of 2,000 words left this week')).toBeVisible()
 })
 
 it('requests a new choice after the previous cloud session ended', () => {

@@ -1,11 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { accountLabel, type AccountProfile } from '../../lib/cloudAccount'
-import {
-  initialCloudSource,
-  isOnlineSpeechDevice,
-  type CloudSource,
-} from '../../lib/cloudSourceChoice'
+import { isOnlineSpeechDevice, type CloudSource } from '../../lib/cloudSourceChoice'
 import type { HostedError } from '../../lib/hostedInference'
 import { CloudSourceChoice } from '../CloudSourceChoice'
 import { MembershipCard, type Plan } from '../MembershipCard'
@@ -29,10 +25,9 @@ export function CloudPlanSetup({
   onContinue: (source: CloudSource, host?: RelayHostChoice) => void
 }) {
   const { t, i18n } = useTranslation()
-  const [choice, choose] = useState<CloudSource | null>(null)
+  const [source, choose] = useState<CloudSource>('cloud')
   const [device, chooseDevice] = useState('')
   const online = relay.hosts.find((host) => isOnlineSpeechDevice(host))
-  const source = choice ?? initialCloudSource(Boolean(online))
   const host = relay.hosts.find((host) => host.endpoint === device) ?? online ?? relay.hosts[0]
   const end = Date.parse(profile.planPeriodEnd ?? '')
   const period =
@@ -69,6 +64,7 @@ export function CloudPlanSetup({
           </div>
         </div>
         <CloudSourceChoice
+          onboarding
           plan={profile.plan}
           user={profile.username}
           quota={quota}
