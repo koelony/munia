@@ -80,6 +80,7 @@ impl SttConfig {
 #[derive(Debug, Clone)]
 pub enum TranscriptEvent {
     Partial { text: String },
+    HoldPhrase { settled: String, draft: String },
     Final { text: String, confidence: f32 },
     SpeechStarted,
     SpeechEnded,

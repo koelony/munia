@@ -2383,6 +2383,16 @@ impl PipelineHandle {
                     }
                     transcript = provider.recv_transcript() => {
                         match transcript {
+                            Ok(Some(TranscriptEvent::HoldPhrase { settled, draft })) => {
+                                if let Some(run) = &stt_control.hold {
+                                    if should_finalize_stt_task(&abort_flag_ref, &active_session_id_ref, stt_control.id) {
+                                        if !(settled.is_empty() && draft.is_empty()) && std::mem::take(&mut first_partial) {
+                                            tracing::info!(target: "munia_lib::pipeline::hold", "Hold first_text_ms={}",run.down.elapsed().as_millis());
+                                        }
+                                        let _ = app_handle.emit("hold:preview", serde_json::json!({"settled":settled,"draft":draft}));
+                                    }
+                                }
+                            }
                             Ok(Some(TranscriptEvent::Partial { text })) => {
                                 if should_finalize_stt_task(
                                     abort_flag_ref.as_ref(),

@@ -155,7 +155,7 @@ pub(crate) struct HostedTransport<'a> {
     token: String,
     ended: tokio::sync::watch::Receiver<()>,
     signed_text: Vec<[u8; 32]>,
-    live_final: Option<(String, usize, usize)>,
+    live_final: Option<live::Finals>,
     speech_receipts: Vec<String>,
     continuation: Option<String>,
     missing_receipt: bool,
@@ -164,9 +164,19 @@ pub(crate) struct HostedTransport<'a> {
 
 impl<'a> HostedTransport<'a> {
     fn new(client: &'a HostedClient, token: String) -> Self {
+        let ended = account::hosted_session(&client.origin, &token);
+        Self::in_session(client, token, ended)
+    }
+
+    // Secondary requests must never register an old token again after an account switch.
+    fn in_session(
+        client: &'a HostedClient,
+        token: String,
+        ended: tokio::sync::watch::Receiver<()>,
+    ) -> Self {
         Self {
             client,
-            ended: account::hosted_session(&client.origin, &token),
+            ended,
             token,
             signed_text: Vec::new(),
             live_final: None,
@@ -238,7 +248,7 @@ impl HostedTransport<'static> {
     pub(crate) fn set_vocabulary(&mut self, terms: &[Term]) {
         self.vocabulary = crate::stt::vocabulary::bounded(terms);
         if !self.vocabulary.is_empty() {
-            let mut check = Self::new(self.client, self.token.clone());
+            let mut check = Self::in_session(self.client, self.token.clone(), self.ended.clone());
             tokio::spawn(async move { check.takes_speech_dictionary().await });
         }
     }
@@ -326,6 +336,13 @@ impl HostedTransport<'_> {
                 if self.matches_speech(&req.raw_text) =>
             {
                 &req.raw_text
+            }
+            // A hold has already paid for its finished phrases. Never submit an edited
+            // join as new text if it no longer matches the receipts.
+            VoiceIntentKind::DictateInsert | VoiceIntentKind::TranslateInsert
+                if self.live_final.is_some() =>
+            {
+                return Err(Code::HandlerFailed.into());
             }
             VoiceIntentKind::DictateInsert | VoiceIntentKind::TranslateInsert => &spoken,
             _ => return Err(Code::KindNotAvailable.into()),
@@ -436,10 +453,8 @@ impl HostedTransport<'_> {
             )
             .timeout(timeout)
             .body(payload.to_vec());
-        if let Some((id, index, count)) = self.live_final.as_mut().filter(|_| speech) {
-            let suffix = if *index + 1 == *count { ".last" } else { "" };
-            request = request.header("x-koel-hold", format!("{id}.{index}{suffix}"));
-            *index += 1;
+        if let Some(hold) = self.live_final.as_mut().filter(|_| speech) {
+            request = request.header("x-koel-hold", hold.next_header());
         }
         if let Some(receipt) = self.continuation.take().filter(|_| !speech) {
             request = request.header(DICTATION_HEADER, receipt);
@@ -579,7 +594,7 @@ mod tests {
         Mock, MockBuilder, MockServer, ResponseTemplate,
     };
 
-    fn text_request(text: &str) -> crate::llm::PolishRequest {
+    pub(super) fn text_request(text: &str) -> crate::llm::PolishRequest {
         let dir = tempfile::tempdir().unwrap();
         crate::pipeline::relay_polish_request(
             &crate::storage::AppConfig::new_install_default(),
