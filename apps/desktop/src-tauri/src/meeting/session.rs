@@ -227,6 +227,48 @@ fn stamp(ms: u64) -> String {
     let sec = ms / 1000;
     format!("{:02}:{:02}:{:02}", sec / 3600, sec / 60 % 60, sec % 60)
 }
+// Keep the original transcript intact. Suppress only adjacent, verbatim
+// multi-character Han loops in the summary input and generated minutes.
+fn clean_loops(text: &str) -> String {
+    let chars: Vec<_> = text.chars().collect();
+    let mut output = String::with_capacity(text.len());
+    let mut rest = chars.as_slice();
+    while let Some(&first) = rest.first() {
+        if ('\u{3400}'..='\u{9fff}').contains(&first) {
+            for n in 2..=12.min(rest.len() / 3) {
+                let phrase = &rest[..n];
+                if phrase
+                    .iter()
+                    .any(|c| !('\u{3400}'..='\u{9fff}').contains(c))
+                {
+                    break;
+                }
+                if phrase.iter().all(|c| *c == first) {
+                    continue;
+                }
+                if rest[n..].starts_with(phrase) && rest[2 * n..].starts_with(phrase) {
+                    while rest[n..].starts_with(phrase) {
+                        rest = &rest[n..];
+                    }
+                    break;
+                }
+            }
+        }
+        output.push(first);
+        rest = &rest[1..];
+    }
+    output
+}
+
+#[test]
+fn summarize_repeated_phrases_once_without_changing_emphasis_or_numbers() {
+    assert_eq!(
+        clean_loops("團隊團隊團隊開會，討論討論，哈哈哈 333。"),
+        "團隊開會，討論討論，哈哈哈 333。"
+    );
+    assert_eq!(clean_loops("計劃計劃計劃計劃"), "計劃");
+}
+
 pub(super) fn transcript(lines: &[Line]) -> String {
     lines
         .iter()
@@ -237,13 +279,13 @@ pub(super) fn transcript(lines: &[Line]) -> String {
                 stamp(l.start_ms),
                 stamp(l.end_ms),
                 if l.mic {
-                    "Me".to_owned()
+                    "Microphone".to_owned()
                 } else if let Some(id) = l.speaker {
                     format!("Speaker {id}")
                 } else {
                     "System audio".to_owned()
                 },
-                l.text
+                clean_loops(&l.text)
             )
         })
         .collect::<Vec<_>>()
@@ -339,7 +381,7 @@ pub(super) fn transcribe(
     }
     let mut inner = state.lock();
     if signal.load(Ordering::Acquire) != CANCEL {
-        inner.view.minutes = notes;
+        inner.view.minutes = clean_loops(&notes);
     }
     Ok(())
 }
@@ -376,7 +418,7 @@ mod tests {
         ];
         assert_eq!(
             transcript(&lines),
-            "[01:00:01 - 01:00:03] System audio: Ready?\n[01:00:02 - 01:00:04] Me: 好"
+            "[01:00:01 - 01:00:03] System audio: Ready?\n[01:00:02 - 01:00:04] Microphone: 好"
         );
     }
 }
