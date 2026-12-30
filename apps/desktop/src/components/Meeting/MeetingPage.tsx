@@ -1,4 +1,5 @@
-import { memo, useContext, useLayoutEffect, useRef, useState } from 'react'
+import { listen } from '@tauri-apps/api/event'
+import { memo, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import { Circle, Copy, Mic, Monitor, Square, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -33,6 +34,52 @@ function CopyButton({ label, text }: { label: string; text: () => string }) {
       <Copy size={13} aria-hidden="true" />
       {t('capsule.copy')}
     </button>
+  )
+}
+
+function AudioMeters({ mic, initial }: { mic: boolean; initial: Meeting['levels'] }) {
+  const { t } = useTranslation()
+  const [live, setLive] = useState<Meeting['levels']>()
+  useEffect(() => {
+    const subscription = listen<[number, number]>('meeting-levels', ({ payload }) =>
+      setLive(payload),
+    ).catch(() => undefined)
+    return () => {
+      void subscription.then((stop) => stop?.())
+    }
+  }, [])
+  return (
+    <div className="flex flex-wrap gap-x-6 gap-y-2 px-4 pt-1 pb-3">
+      {(mic ? ['system', 'mic'] : ['system']).map((key, index) => {
+        const label = t(key === 'mic' ? 'meeting.mic' : 'meeting.system')
+        const Icon = key === 'mic' ? Mic : Monitor
+        const level = (live ?? initial)?.[index] ?? 0
+        return (
+          <div key={key} className="flex min-w-48 flex-1 items-center gap-2 text-xs">
+            <Icon
+              size={14}
+              className={key === 'mic' ? 'shrink-0 text-feature-dictate' : 'shrink-0 text-accent'}
+            />
+            <span>{label}</span>
+            <div
+              role="meter"
+              aria-label={label}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={level}
+              className="ml-1 flex h-2.5 min-w-20 flex-1 gap-0.5"
+            >
+              {Array.from({ length: 24 }, (_, i) => (
+                <span
+                  key={i}
+                  className={`flex-1 rounded-sm motion-safe:transition-colors motion-safe:duration-100 ${i * 100 >= level * 24 ? 'bg-text-secondary/20' : key === 'mic' ? 'bg-feature-dictate' : 'bg-accent'}`}
+                />
+              ))}
+            </div>
+          </div>
+        )
+      })}
+    </div>
   )
 }
 
@@ -263,20 +310,7 @@ export default function MeetingPage() {
             </div>
           </Row>
           {meeting.phase === 'recording' && (
-            <div className="flex flex-wrap gap-x-6 gap-y-2 px-4 py-2">
-              {(meeting.mic ? ['system', 'mic'] : ['system']).map((key, index) => (
-                <label key={key} className="flex min-w-40 flex-1 items-center gap-3 text-xs">
-                  {key === 'mic' ? <Mic size={14} /> : <Monitor size={14} />}
-                  {t(key === 'mic' ? 'meeting.mic' : 'meeting.system')}
-                  <meter
-                    min={0}
-                    max={100}
-                    value={meeting.levels?.[index] ?? 0}
-                    className="min-w-12 flex-1"
-                  />
-                </label>
-              ))}
-            </div>
+            <AudioMeters mic={meeting.mic} initial={meeting.levels} />
           )}
           {ready && !remote && (
             <Row

@@ -9,7 +9,7 @@ use std::sync::{
     mpsc,
 };
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 const LIMIT: Duration = Duration::from_secs(2 * 3600);
 type Outcome = Result<(), &'static str>;
@@ -136,6 +136,13 @@ pub(super) fn run(app: &AppHandle, mic: bool, signal: &AtomicU8) -> Outcome {
                 outcome = Err(error);
                 break;
             }
+            // Send only levels between snapshots. Timeouts must decay to silence too.
+            if meter.elapsed() >= Duration::from_millis(120) {
+                let levels = std::mem::take(&mut peaks);
+                s.lock().view.levels = levels;
+                let _ = app.emit_to("main", "meeting-levels", levels);
+                meter = Instant::now();
+            }
             match rx.recv_timeout(Duration::from_millis(50)) {
                 Ok(p) => {
                     if let Packet::Samples { mic, pcm, .. } = &p {
@@ -143,10 +150,6 @@ pub(super) fn run(app: &AppHandle, mic: bool, signal: &AtomicU8) -> Outcome {
                         packets[index] += 1;
                         peaks[index] = peaks[index].max(level(pcm));
                         audible[index] |= peaks[index] > 0;
-                    }
-                    if meter.elapsed() >= Duration::from_secs(1) {
-                        s.lock().view.levels = std::mem::take(&mut peaks);
-                        meter = Instant::now();
                     }
                     if !chunks::accept(&mut tracks, p, &mut |chunk| {
                         full |= jobs.try_send(chunk).is_err()
@@ -206,7 +209,7 @@ pub(super) fn run(app: &AppHandle, mic: bool, signal: &AtomicU8) -> Outcome {
     outcome
 }
 
-// Peak RMS across each second, scaled from -60 dBFS to full scale.
+// Peak RMS across each meter interval, scaled from -60 dBFS to full scale.
 fn level(pcm: &[f32]) -> u8 {
     let power = pcm.iter().map(|s| s * s).sum::<f32>() / pcm.len().max(1) as f32;
     ((10.0 * power.log10() + 60.0) * (100.0 / 60.0)).clamp(0.0, 100.0) as u8

@@ -328,8 +328,12 @@ it('requests the optional microphone before screen authorization and never start
 
 it('shows each source independently, even when one track is silent', async () => {
   await open({ ...idle, phase: 'recording', mic: true, levels: [60, 0] })
-  expect(screen.getByRole('meter', { name: 'System audio' })).toHaveAttribute('value', '60')
-  expect(screen.getByRole('meter', { name: 'Microphone' })).toHaveAttribute('value', '0')
+  expect(screen.getByRole('meter', { name: 'System audio' })).toHaveAttribute('aria-valuenow', '60')
+  expect(screen.getByRole('meter', { name: 'Microphone' })).toHaveAttribute('aria-valuenow', '0')
+  const update = vi.mocked(listen).mock.calls.find(([name]) => name === 'meeting-levels')![1]
+  await act(async () => update({ event: 'meeting-levels', id: 2, payload: [0, 85] }))
+  expect(screen.getByRole('meter', { name: 'Microphone' })).toHaveAttribute('aria-valuenow', '85')
+  expect(screen.getByRole('meter', { name: 'System audio' })).toHaveAttribute('aria-valuenow', '0')
 })
 
 it('hides possible mic echoes from display and copy until explicitly revealed', async () => {
