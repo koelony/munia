@@ -281,6 +281,38 @@ impl Client {
         Ok(response.json().await?)
     }
 
+    // SignInWithGoogle has no plan. Use the freshly saved token and account from that
+    // exchange. Don't delay sign-in or keep looking after the page or session closes.
+    fn send_browser_plan(
+        self,
+        user: &str,
+        mut page: tokio::sync::oneshot::Sender<super::google::Plan>,
+    ) {
+        let Some(token) = self.token.as_deref().filter(|s| !s.is_empty()) else {
+            return;
+        };
+        if page.is_closed() || user.is_empty() {
+            return;
+        }
+        let user = user.to_owned();
+        let mut ended = budget::hosted_session(&self.origin, token);
+        tokio::spawn(async move {
+            let session = tokio::select! {
+                biased;
+                _ = ended.changed() => return,
+                _ = page.closed() => return,
+                _ = tokio::time::sleep(Duration::from_secs(2)) => return,
+                result = self.rpc("AuthService/GetSession", json!({}), true) => result,
+            };
+            if let Some(plan) = session
+                .ok()
+                .and_then(|s| super::google::Plan::verified(&user, &s))
+            {
+                let _ = page.send(plan);
+            }
+        });
+    }
+
     async fn auth_rpc(&self, method: &'static str, fields: Value) -> Result<Value> {
         self.rpc(method, fields, false).await.map_err(|error| {
             if error.is::<RateLimited>() {
@@ -832,7 +864,7 @@ pub async fn cloud_account(
             .map_err(|_| json!("failed"))?;
     }
     let client_device = app.state::<crate::relay_client::RelayClient>();
-    let result = run(&relay, &client_device, &api, &action, fields).await;
+    let result = run(&app, &relay, &client_device, &api, &action, fields).await;
     if result
         .as_ref()
         .is_err_and(|error| error.is::<SessionExpired>())
@@ -909,6 +941,7 @@ fn account_status_value(rt: &Runtime) -> Value {
 }
 
 async fn run(
+    app: &tauri::AppHandle,
     relay: &RelayHost,
     client_device: &crate::relay_client::RelayClient,
     api: &str,
@@ -957,6 +990,7 @@ async fn run(
             return client.auth_rpc("AuthService/Register", fields).await;
         }
         "signin" | "google" | "linkGoogle" => {
+            let mut browser_plan = None;
             let response = match action {
                 #[cfg(feature = "relay-dev")]
                 "signin" => {
@@ -972,10 +1006,15 @@ async fn run(
                     let challenge = client
                         .auth_rpc("AuthService/BeginGoogleSignIn", json!({}))
                         .await?;
-                    let grant = super::google::authorize(
+                    let (grant, page) = super::google::authorize(
+                        app,
                         challenge["nonce"].as_str().context("Missing nonce")?,
+                        false,
                     )
                     .await?;
+                    if action == "google" {
+                        browser_plan = Some(page);
+                    }
                     client
                         .rpc(
                             "AuthService/SignInWithGoogle",
@@ -1101,6 +1140,9 @@ async fn run(
                 }
             }
             reconcile(relay, &client).await?;
+            if let (Some(page), Some(name)) = (browser_plan, response["username"].as_str()) {
+                client.send_browser_plan(name, page);
+            }
             return Ok(json!({
                 "username": user,
                 "displayName": response.get("displayName"),
@@ -1122,8 +1164,11 @@ async fn run(
                 .await?;
             let nonce = challenge["nonce"].as_str().context("Missing nonce")?;
             let attempt = fields["attempt"].as_str().unwrap_or_default();
-            let mut proof =
-                deletion_proof(attempt, super::google::authorize_deletion(nonce)).await?;
+            let mut proof = deletion_proof(attempt, async {
+                let (proof, _) = super::google::authorize(app, nonce, true).await?;
+                Ok(proof)
+            })
+            .await?;
             proof["reauthenticate"] = json!(true);
             client
                 .rpc("AuthService/SignInWithGoogle", proof, true)
@@ -1530,6 +1575,38 @@ mod tests {
         });
         assert!(f.restart(mismatch, 660).await.0.is_empty());
         assert!(f.restart(Validation::Offline, 661).await.0.is_empty());
+    }
+
+    #[tokio::test]
+    async fn browser_plan_uses_the_new_session_and_stops_at_sign_out() {
+        use wiremock::matchers::{header, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/koel.cloud.v1.AuthService/GetSession"))
+            .and(header("authorization", "Bearer fixture-session"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "username":"fixture", "plan":"free"
+            })))
+            .expect(2)
+            .mount(&server)
+            .await;
+        let mut client = Client::new(&server.uri()).unwrap();
+        client.token = Some("fixture-session".into());
+        let request = |user| {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            client.clone().send_browser_plan(user, tx);
+            rx
+        };
+        assert!(request("previous").await.is_err());
+        assert_eq!(
+            request("fixture").await.unwrap(),
+            crate::relay_host::google::Plan::Free
+        );
+        let pending = request("fixture");
+        budget::end_hosted_session(&server.uri());
+        assert!(pending.await.is_err());
     }
 
     #[tokio::test]
