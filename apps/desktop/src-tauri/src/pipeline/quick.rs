@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 const BYTES_PER_MS: usize = 32;
 const WINDOW: usize = 20 * BYTES_PER_MS;
-const PAUSE: usize = 2000 / 20;
+const PAUSE: usize = 800 / 20;
 
 pub(super) fn available(preset: &SpeechPreset) -> bool {
     match preset.kind {
@@ -66,7 +66,7 @@ impl Phrase {
                 .filter(|&&db| db >= threshold)
                 .count()
         };
-        if n >= PAUSE && voiced(0) >= 75 {
+        if n >= PAUSE && voiced(0) >= 15 {
             let quiet = (floor + 8.0).max(threshold.min(-38.0));
             let tail = &self.levels[n - PAUSE..];
             if tail[0] < quiet
@@ -169,14 +169,7 @@ impl Quick {
                 return None;
             }
             let draft = if let Some(cut) = request.cut {
-                self.settled = join(&self.settled, &answer.text);
-                self.language = answer.language;
-                self.qwen = answer.qwen;
-                self.phrase.pcm.drain(..cut * WINDOW);
-                self.phrase.levels.drain(..cut);
-                self.phrase.sent = 0;
-                self.phrase.checked = 0;
-                tracing::info!(target: "munia_lib::pipeline::hold", "Hold phrase settled");
+                self.accept_phrase(cut, answer);
                 String::new()
             } else {
                 answer
@@ -186,7 +179,7 @@ impl Quick {
             };
             return Some((self.settled.clone(), draft));
         }
-        if self.request.is_some()
+        if self.request.as_ref().is_some_and(|r| r.cut.is_some())
             || self.failures >= 3
             || self.phrase.levels.len() < self.phrase.checked + 5
         {
@@ -197,9 +190,12 @@ impl Quick {
         let Some(settle) = self.phrase.request() else {
             return None;
         };
-        if !settle && Instant::now() < self.next {
+        if !settle && (self.request.is_some() || Instant::now() < self.next) {
             return None;
         }
+        // A slow draft must not hide the pause until speech resumes. Only
+        // speculative jobs can be superseded, never a submitted phrase.
+        self.request.take();
         self.phrase.sent = self.phrase.levels.len();
         let cut = settle.then(|| self.phrase.sent - 15); // keep 300 ms of quiet before the next word
         let pcm = self.phrase.pcm.clone();
@@ -228,6 +224,17 @@ impl Quick {
         None
     }
 
+    fn accept_phrase(&mut self, cut: usize, answer: Answer) {
+        self.settled = join(&self.settled, &answer.text);
+        self.language = answer.language;
+        self.qwen = answer.qwen;
+        self.phrase.pcm.drain(..cut * WINDOW);
+        self.phrase.levels.drain(..cut);
+        self.phrase.sent = 0;
+        self.phrase.checked = 0;
+        tracing::info!(target: "munia_lib::pipeline::hold", "Hold phrase settled");
+    }
+
     pub(super) fn first_update(&mut self) -> bool {
         std::mem::take(&mut self.first)
     }
@@ -237,7 +244,19 @@ impl Quick {
         provider: &mut dyn stt::SttProvider,
         probe: &crate::timing::UploadProbe,
     ) -> Result<Option<String>, crate::error::AppError> {
-        self.request.take();
+        // A pause may have already sent the final phrase just before release.
+        // Reuse its answer, including any new audio that arrived after the cut.
+        if let Some(mut request) = self.request.take() {
+            if let Some(cut) = request.cut {
+                if let Ok(Ok(Some(answer))) =
+                    tokio::time::timeout(Duration::from_millis(650), &mut request.job).await
+                {
+                    if !answer.text.trim().is_empty() {
+                        self.accept_phrase(cut, answer);
+                    }
+                }
+            }
+        }
         let tail = &self.phrase.pcm;
         let text = if !self.settled.is_empty() && !VoiceActivity::measure(tail, 16000).has_speech()
         {
@@ -279,13 +298,19 @@ mod tests {
     }
 
     #[test]
-    fn a_pause_settles_after_two_seconds_but_not_after_a_click_or_a_short_word() {
+    fn a_short_word_settles_after_800ms_but_a_click_does_not() {
         let mut phrase = Phrase::default();
         phrase.push(&[0; WINDOW * 15]);
         phrase.push(&stt::silence::pcm_tone(0.3, 0.5, 16000));
         assert_eq!(phrase.request(), Some(false));
         phrase.push(&vec![0; WINDOW * PAUSE]);
-        assert_ne!(phrase.request(), Some(true));
+        assert_eq!(phrase.request(), Some(true));
+        let mut click = Phrase::default();
+        click.push(&[0; WINDOW * 15]);
+        click.push(&stt::silence::pcm_tone(0.3, 0.08, 16000));
+        click.push(&vec![0; WINDOW * PAUSE]);
+        assert_ne!(click.request(), Some(true));
+        let mut phrase = Phrase::default();
         phrase.push(&stt::silence::pcm_tone(0.3, 2.0, 16000));
         phrase.push(&vec![0; WINDOW * (PAUSE - 1)]);
         assert_ne!(phrase.request(), Some(true));
