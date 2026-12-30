@@ -513,6 +513,20 @@ async fn show_ask_window(
 mod tests {
     use super::*;
 
+    #[cfg(all(feature = "relay-dev", debug_assertions))]
+    #[test]
+    fn isolated_desktop_restores_saved_holds_but_a_relay_host_stays_passive() {
+        let mut keys = storage::AppConfig::new_install_default().hotkeys;
+        let preview = concat!(env!("MUNIA_BUNDLE_ID"), ".ui-preview.field-test");
+        assert!(!restore_shortcuts(preview, &keys));
+        keys.hold_shortcuts[1].binding =
+            Some(storage::ShortcutBinding::from_hotkey("LeftShift").unwrap());
+        let saved = serde_json::to_vec(&keys).unwrap();
+        let reloaded = serde_json::from_slice(&saved).unwrap();
+        assert!(restore_shortcuts(preview, &reloaded));
+        assert!(!restore_shortcuts(env!("MUNIA_BUNDLE_ID"), &reloaded));
+    }
+
     /// `package.json` is the one place the version is set (the UI and tauri.conf.json read it);
     /// Cargo needs its own copy, which must match.
     #[test]
@@ -1701,6 +1715,19 @@ fn is_isolated_relay_preview(identifier: &str) -> bool {
             .is_some_and(|suffix| !suffix.is_empty())
 }
 
+// Dedicated relay hosts stay passive. A desktop field test with saved hold
+// bindings needs the same listener and retry supervisor after every launch.
+fn restore_shortcuts(_identifier: &str, _keys: &storage::HotkeyConfig) -> bool {
+    #[cfg(all(feature = "relay-dev", debug_assertions))]
+    if is_isolated_relay_preview(_identifier) {
+        return _keys
+            .hold_shortcuts
+            .iter()
+            .any(|slot| slot.binding.is_some());
+    }
+    !cfg!(feature = "relay-dev")
+}
+
 fn bundle_log_file_path(
     _identifier: &str,
     default_path: impl FnOnce() -> Option<std::path::PathBuf>,
@@ -1996,7 +2023,8 @@ pub fn run() {
                     .with_handler(handler)
                     .build(),
             )?;
-            if !cfg!(feature = "relay-dev") {
+            if restore_shortcuts(&app.config().identifier,&initial_config.hotkeys) {
+                tracing::info!(target:"munia_lib::pipeline::hold", "Restoring configured shortcuts at startup");
                 let generation = hotkey_supervisor.begin_registration_attempt();
                 if let Err(message) = record_hotkey_registration_result(
                     &app_handle,
