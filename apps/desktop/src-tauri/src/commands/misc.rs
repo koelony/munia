@@ -235,6 +235,8 @@ fn register_configured_shortcuts_guarded(
                 .with_escape_card_gate(Arc::new(move || crate::hotkey::escape_card_visible(&cards)))
         };
         let gestures = crate::pipeline::hold::Gestures::default();
+        #[cfg(any(feature = "dev-build", feature = "cloud-staging"))]
+        let first_hold = std::sync::atomic::AtomicBool::new(true);
         let installed = native_runtime.install(
             matcher,
             // Switch language and the Translate stop keys only listen while a Translate
@@ -255,6 +257,13 @@ fn register_configured_shortcuts_guarded(
                 .map(|stats| crate::speed_stats::keystroke_observer(stats.inner().clone())),
             Arc::new(move |event| {
                 if let Some(edge) = event.hold {
+                    // Report routing once per installation, off the event tap thread.
+                    #[cfg(any(feature = "dev-build", feature = "cloud-staging"))]
+                    if first_hold.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                        tauri::async_runtime::spawn(async {
+                            tracing::info!(target: "munia_lib::pipeline::hold", "Native listener routed its first hold");
+                        });
+                    }
                     gestures.edge(&handle, event.index, edge);
                 } else if event.stop_only {
                     crate::hotkey::stop_ordered_recording(&handle, event.role);
@@ -267,6 +276,21 @@ fn register_configured_shortcuts_guarded(
                 }
             }),
         );
+        #[cfg(any(feature = "dev-build", feature = "cloud-staging"))]
+        if hotkeys
+            .hold_shortcuts
+            .iter()
+            .any(|slot| slot.binding.is_some())
+        {
+            tracing::info!(
+                target: "munia_lib::pipeline::hold",
+                installed = installed.is_ok(),
+                allowed = gate_allows_role(app, crate::hotkey::HotkeyRole::Hold),
+                raw = hotkeys.hold_shortcuts[0].binding.is_some(),
+                polished = hotkeys.hold_shortcuts[1].binding.is_some(),
+                "Native hold listener registration"
+            );
+        }
         match installed {
             Ok(()) => {
                 for registered in &plan.native {
