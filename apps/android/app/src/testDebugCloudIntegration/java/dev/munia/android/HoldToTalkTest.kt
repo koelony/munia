@@ -362,6 +362,32 @@ class HoldToTalkTest : HoldFixture() {
         assertEquals(0, polishes.get())
     }
 
+    @Test fun shortDraftLeavesRoomForTheMeterAndClockOutsideTheField() {
+        FakePairedComputer.transcribe = { "你好" }
+        field.answers = false
+        openChat()
+        press()
+        val draft = label("quickLabel")
+        speakUntilText { draft.text.toString() == "你好" }
+        val pill = draft.parent as View
+        val params = pill.layoutParams
+        pill.measure(View.MeasureSpec.makeMeasureSpec(params.width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(params.height, View.MeasureSpec.EXACTLY))
+        pill.layout(0, 0, params.width, params.height)
+        val timer = label("timerLabel")
+        val meter = ReflectionHelpers.getField<View>(service, "levelMeter")
+        val row = timer.parent as View
+        assertTrue(meter.width > 0 && timer.left >= meter.right)
+        assertTrue(timer.width >= timer.paint.measureText(timer.text.toString()))
+        assertTrue(row.left + timer.right <= pill.width - pill.paddingRight)
+        assertTrue(draft.top >= row.bottom && draft.bottom <= pill.height - pill.paddingBottom)
+        microphone.fallSilentFor(1_200)
+        waitUntil("the confirmed phrase") { label("detailLabel").text == context.getString(R.string.hold_phrase_confirmed) }
+        assertEquals("你好", draft.text.toString())
+        assertEquals("", field.text)
+        release()
+    }
+
     @Test fun aFieldThatDoesNotAnswerGetsItsTextOnceAndThePreviewShowsBesideTheBubble() {
         field.answers = false
         openChat()

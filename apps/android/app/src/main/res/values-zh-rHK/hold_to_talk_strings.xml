@@ -4,6 +4,7 @@
     <string name="hold_to_talk_polish_title">按住講嘢兼潤飾</string>
     <string name="hold_to_talk_polish_summary">放手之後，Munia 會潤飾成段文字嘅用字同標點。熄咗就直接保留辨識出嚟嘅文字。</string>
     <string name="hold_to_talk_hint">放手完成，移開取消。</string>
+    <string name="hold_phrase_confirmed">呢句已確認，可以繼續講。</string>
     <string name="hold_to_talk_cancelled">已取消</string>
     <string name="hold_to_talk_no_live_text">暫時未有即時文字。你可以繼續講，放手就會見到文字。</string>
     <string name="hold_to_talk_unclear">聽唔清楚你講咩。貼近少少再試。</string>

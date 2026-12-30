@@ -92,6 +92,7 @@ class MuniaFloatingService : AccessibilityService() {
         val quick: QuickText, val field: QuickTextField?, val hosted: Boolean, val live: LiveHold?, val polish: Boolean,
     ) {
         var words = ""
+        var phraseConfirmed = false
         /** Quick text on the card beside the bubble. See [cardText]. */
         var preview: CharSequence = ""
         val inField get() = field?.accepting == true
@@ -1189,7 +1190,9 @@ class MuniaFloatingService : AccessibilityService() {
         held.words = words.text
         held.field?.show(words.text)
         val preview = cardText(words, held.inField)
-        if (preview.isEmpty() && held.preview.isEmpty()) return
+        val confirmed = words.text.isNotBlank() && words.settled == words.text.length
+        if (preview.isEmpty() && held.preview.isEmpty() && confirmed == held.phraseConfirmed) return
+        held.phraseConfirmed = confirmed
         held.preview = preview
         renderOverlay()
     }
@@ -1917,9 +1920,10 @@ class MuniaFloatingService : AccessibilityService() {
         pillRow = primaryRow
         expandedPill = ui.column().apply {
             gravity = Gravity.CENTER_VERTICAL
-            addView(primaryRow)
+            // The recording controls must contribute their own width even for a two-character draft.
+            addView(primaryRow, LinearLayout.LayoutParams(-2, -2))
             addView(quick)
-            addView(detail)
+            addView(detail, LinearLayout.LayoutParams(-2, -2))
             addView(card)
             accessibilityDelegate = bubbleAccessibility
             setOnClickListener { dispatchGesture(BubbleGestureOutcome.TAP) }
@@ -2028,7 +2032,9 @@ class MuniaFloatingService : AccessibilityService() {
             recording && startingFgs -> getString(R.string.voice_opening)
             recording && polishing -> getString(R.string.relay_polishing_section)
             recording && waitingForConnection -> getString(R.string.relay_waiting_for_connection)
-            recording && touchTracker.talking -> hold?.trouble ?: getString(R.string.hold_to_talk_hint)
+            recording && touchTracker.talking -> hold?.trouble ?: getString(
+                if (hold?.phraseConfirmed == true) R.string.hold_phrase_confirmed else R.string.hold_to_talk_hint
+            )
             recording -> recordingNote.orEmpty()
             else -> ""
         }
