@@ -2,7 +2,9 @@ import { memo, useContext, useLayoutEffect, useRef, useState } from 'react'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import { Circle, Copy, Mic, Monitor, Square, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { isMacPlatform } from '../../stores/appStore'
+import { activeSpeechPreset } from '../../lib/connectionStatus'
+import { settingsPaneHash } from '../../lib/router'
+import { isMacPlatform, isRelaySpeech, useAppStore } from '../../stores/appStore'
 import { PageFrame } from '../PageFrame'
 import { Toggle } from '../Settings/shared/Toggle'
 import { toast } from '../toast-service'
@@ -33,12 +35,19 @@ function CopyButton({ label, text }: { label: string; text: () => string }) {
   )
 }
 
-function MeetingActions() {
+function MeetingActions({ remote }: { remote: boolean }) {
   const { t } = useTranslation()
   const { pending, control, active, meeting } = useContext(MeetingContext)!
   const [confirm, setConfirm] = useState(false)
   if (!meeting) return null
   if (!active && !hasResult(meeting)) {
+    if (remote) {
+      return (
+        <a className="btn-accent" href={settingsPaneHash('stt')}>
+          {t('deviceRows.speechSettings')}
+        </a>
+      )
+    }
     return (
       <button
         type="button"
@@ -177,6 +186,7 @@ export default function MeetingPage() {
   const { t } = useTranslation()
   const scroller = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
+  const remote = useAppStore((s) => isRelaySpeech(activeSpeechPreset(s.config)))
   const meeting = session?.meeting
   const active = session?.active
 
@@ -220,18 +230,20 @@ export default function MeetingPage() {
                 {meeting.phase === 'recording' && (
                   <span className="size-2 rounded-full bg-feature-dictate" />
                 )}
-                <span role="status">{t('meeting.phase.' + meeting.phase)}</span>
+                <span role="status">
+                  {ready && remote ? t('deviceRows.notSetUp') : t('meeting.phase.' + meeting.phase)}
+                </span>
                 {!ready && <span className="tabular-nums">{meetingTime(meeting.elapsedMs)}</span>}
               </span>
             }
             help={ready ? undefined : t(withMic ? 'meeting.both' : 'meeting.system')}
           >
             <div className="flex flex-wrap items-center justify-end gap-2">
-              {(ready || meeting.phase === 'recording') && <MeetingShortcut />}
-              <MeetingActions key={meeting.phase} />
+              {((ready && !remote) || meeting.phase === 'recording') && <MeetingShortcut />}
+              <MeetingActions key={meeting.phase} remote={remote} />
             </div>
           </Row>
-          {ready && (
+          {ready && !remote && (
             <Row label={t('meeting.includeMic')} help={t('meeting.systemHint')}>
               <Toggle
                 hideLabel
@@ -245,10 +257,22 @@ export default function MeetingPage() {
         </Group>
       }
     >
-      {meeting.error && (
-        <p role="alert" className="mb-4 text-[13px] text-error">
-          {t(meetingErrorKey(meeting.error))}
+      {ready && remote ? (
+        <p role="alert" className="mb-4 text-[13px] text-text-primary">
+          {t('meeting.errors.remote', { local: t('cloudPlan.local') })}
         </p>
+      ) : (
+        meeting.error &&
+        meeting.error !== 'remote' && (
+          <p role="alert" className="mb-4 text-[13px] text-error">
+            {t(meetingErrorKey(meeting.error))}
+            {ready && ['setup', 'speech'].includes(meeting.error) && (
+              <a className="ml-2 underline" href={settingsPaneHash('stt')}>
+                {t('deviceRows.speechSettings')}
+              </a>
+            )}
+          </p>
+        )
       )}
       {meeting.minutes && (
         <Group
@@ -270,7 +294,7 @@ export default function MeetingPage() {
             <p>{t('meeting.waiting')}</p>
           ) : (
             <>
-              <p>{t('meeting.providers', { cloud: t('hosted.name') })}</p>
+              {!remote && <p>{t('meeting.providers', { cloud: t('hosted.name') })}</p>}
               {isMacPlatform() && <p>{t('meeting.macAccess')}</p>}
               <p>{t('meeting.retention')}</p>
             </>

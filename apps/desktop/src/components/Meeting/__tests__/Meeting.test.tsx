@@ -1,3 +1,4 @@
+import { useAppStore } from '../../../stores/appStore'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
@@ -240,4 +241,23 @@ it('preserves partial results after a summary error and never shows raw failures
   await click(button('Start recording'))
   expect(toast.error).toHaveBeenLastCalledWith('Couldn’t complete this action. Try again.')
   expect(screen.queryByText(/sensitive response/)).toBeNull()
+})
+
+it('links remote users to Speech before recording or requesting mic access', async () => {
+  const config = useAppStore.getState().config
+  const preset = { ...config.speech_presets[0], id: 'cloud-test', kind: 'relay' as const }
+  useAppStore.setState({
+    config: { ...config, active_speech_preset_id: preset.id, speech_presets: [preset] },
+  })
+  try {
+    await open(idle)
+    expect(screen.getByRole('alert')).toHaveTextContent('This device')
+    expect(screen.getByRole('link')).toHaveAttribute('href', '#/settings?pane=stt')
+    expect(screen.queryByRole('button', { name: 'Start recording' })).toBeNull()
+    expect(requestMicrophonePermission).not.toHaveBeenCalled()
+  } finally {
+    await act(async () => {
+      useAppStore.setState({ config })
+    })
+  }
 })

@@ -313,6 +313,8 @@
     },
     "errors": {
       "capture": "Enregistrement impossible. Vérifiez les autorisations du micro et du son du système.",
+      "remote": "Les notes de réunion ne prennent en charge ni le cloud ni les appareils associés. Dans Reconnaissance vocale, choisissez « {{local}} », puis configurez et testez un modèle intégré ou votre service. La dictée changera aussi.",
+      "setup": "Configurez et testez un modèle vocal avant l’enregistrement.",
       "speech": "Transcription impossible. Vérifiez les réglages de reconnaissance vocale.",
       "summary": "Impossible de générer le compte rendu. Vérifiez que la révision par IA est activée et configurée.",
       "backlog": "La transcription a pris trop de retard. L’enregistrement a été arrêté et une partie de l’audio peut manquer.",

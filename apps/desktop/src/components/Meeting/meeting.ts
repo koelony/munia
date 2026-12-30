@@ -35,6 +35,8 @@ export function meetingTime(ms: number) {
 const errors = new Set([
   'capture',
   'speech',
+  'remote',
+  'setup',
   'summary',
   'backlog',
   'empty',

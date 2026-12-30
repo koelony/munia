@@ -313,6 +313,8 @@
     },
     "errors": {
       "capture": "Aufnahme fehlgeschlagen. Prüfe die Berechtigungen für Systemton und Mikrofon.",
+      "remote": "Cloud und gekoppelte Geräte sind für Besprechungen nicht verfügbar. Wähle „{{local}}“ in der Spracherkennung und richte ein integriertes Modell oder einen eigenen Dienst ein. Teste die Auswahl. Sie gilt auch fürs Diktieren.",
+      "setup": "Richte vor der Aufnahme ein Sprachmodell ein und teste es.",
       "speech": "Transkription fehlgeschlagen. Prüfe die Einstellungen der Spracherkennung.",
       "summary": "Das Protokoll konnte nicht erstellt werden. Prüfe, ob die KI-Überarbeitung aktiviert und eingerichtet ist.",
       "backlog": "Die Transkription kam nicht nach. Die Aufnahme wurde gestoppt und ist möglicherweise unvollständig.",

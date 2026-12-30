@@ -13,8 +13,9 @@ use crate::stt::{self, silence, SttConfig};
 use std::time::Duration;
 use tauri::Manager;
 
+pub(super) const REMOTE: &str = "Choose built-in Speech or your own speech service for meetings.";
 const SETTINGS: &str = "Could not read meeting settings.";
-const SPEECH_SETUP: &str = "Set up and test Speech before starting a meeting.";
+pub(super) const SPEECH_SETUP: &str = "Set up and test Speech before starting a meeting.";
 const SPEECH_FAILED: &str = "Could not transcribe meeting audio.";
 const AI_SETUP: &str = "Enable and test AI polish to generate meeting notes.";
 const RATE: usize = 16_000;
@@ -39,7 +40,7 @@ impl Engine {
         // Hosted and paired presets both use Relay. Dictation receipts and permissions
         // do not authorize meeting uploads or summaries. Never fall back to another preset.
         if speech.is_relay() {
-            return Err("Choose built-in Speech or your own speech service for meetings.".into());
+            return Err(REMOTE.into());
         }
         if speech.id != config.active_speech_preset_id || !config.speech_ready() {
             return Err(SPEECH_SETUP.into());

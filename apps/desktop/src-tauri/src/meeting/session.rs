@@ -57,7 +57,11 @@ fn indicator(app: &AppHandle) -> Result<Indicator, &'static str> {
 }
 
 pub(super) fn run(app: &AppHandle, mic: bool, signal: &AtomicU8) -> Outcome {
-    let engine = Engine::new(app).map_err(|_| "speech")?;
+    let engine = Engine::new(app).map_err(|reason| match reason.as_str() {
+        super::inference::REMOTE => "remote",
+        super::inference::SPEECH_SETUP => "setup",
+        _ => "speech",
+    })?;
     if signal.load(Ordering::Acquire) != RUN {
         return Ok(());
     }

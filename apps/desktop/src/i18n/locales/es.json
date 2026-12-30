@@ -313,6 +313,8 @@
     },
     "errors": {
       "capture": "No se pudo grabar el audio. Revisa los permisos de audio del sistema y del micrófono.",
+      "remote": "Las notas de reunión no admiten la nube ni dispositivos vinculados. Elige «{{local}}» en Reconocimiento de voz, configura y prueba un modelo integrado o tu propio servicio. También cambiará el dictado.",
+      "setup": "Configura y prueba un modelo de voz antes de grabar.",
       "speech": "No se pudo transcribir el audio. Revisa la configuración de reconocimiento de voz.",
       "summary": "No se pudo generar el resumen. Comprueba que la mejora con IA esté activada y configurada.",
       "backlog": "La transcripción no pudo seguir el ritmo. La grabación se detuvo y puede faltar parte del audio.",
