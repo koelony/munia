@@ -3,7 +3,8 @@
 Hold the floating bubble on Android, speak, and let go. While the finger is down, quick text from
 speech recognition appears in the text field and keeps updating. On release the rest is transcribed and the
 transcript stays. With **Hold-to-Talk with polishing** on, the whole hold is polished once as one text, which replaces it.
-Once Hold to talk starts, moving the finger away cancels the speech and leaves the bubble in place.
+In the first second of recording, moving the finger away moves the bubble instead. After that it cancels the
+speech and leaves the bubble in place.
 
 Status: building 2026-12-29
 
@@ -47,8 +48,8 @@ Status: building 2026-12-29
 - **Words that can still change are underlined on the card, not in the field.** No style is safe in every app's
   text field. See [field-and-gesture.md](field-and-gesture.md#words-that-can-still-change).
 - **Moving 48 dp away cancels.** That is about one bubble, well beyond a resting thumb's drift.
-- **Once Hold to talk starts, moving away only cancels.** Pulling the bubble before the 300 ms hold threshold
-  moves it. Once Hold to talk is active, moving 48 dp away cancels the speech and leaves the bubble in place.
+- **Moving away cancels only after one second of recording.** Before that it moves the bubble, because a pull
+  that starts slowly would otherwise cancel instead. Changed 2027-01-01.
 - **A new hold does not wait for polish.** The last hold keeps its transcript unpolished, because the
   words being spoken now cannot be repeated.
 
