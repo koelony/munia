@@ -58,13 +58,12 @@ class MainActivity : Activity() {
         ACCOUNT(R.string.tab_account, R.drawable.ic_nav_account, R.drawable.ic_nav_account_filled),
         SETTINGS(R.string.tab_settings, R.drawable.ic_nav_settings, R.drawable.ic_nav_settings_filled),
         ABOUT(R.string.tab_about, R.drawable.ic_nav_about, R.drawable.ic_nav_about_filled),
-        LANGUAGES, TYPING_TEST, PAIR, ACCOUNT_PAIRING, ONBOARDING,
+        LANGUAGES, PAIR, ACCOUNT_PAIRING, ONBOARDING,
     }
     private var pendingCloudNotificationStart = false
     private var screen = Screen.HOME
     private val speedStats by lazy { SpeedStats(this) }
     private var speedCard: SpeedCard? = null
-    private var typingTest: TypingTestPage? = null
     private val speedObserver = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> speedCard?.refresh() }
     private val navigation by lazy { getSharedPreferences("main-navigation", MODE_PRIVATE) }
     private val onboardingPreferences by lazy { OnboardingPreferences(this) }
@@ -295,7 +294,6 @@ class MainActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        typingTest?.windowFocusChanged(hasFocus)
         if (BuildConfig.CLOUD_INTEGRATION && hasFocus && ::setup.isInitialized) {
             refreshFloatingBubble()
         }
@@ -341,7 +339,6 @@ class MainActivity : Activity() {
         if (screen == Screen.ACCOUNT || screen == Screen.ACCOUNT_PAIRING) accountPage.detach()
         homeActions = null
         speedCard = null
-        typingTest = null
         floatingShowToggle = null
         floatingOptions = null
         floatingSize = null
@@ -396,15 +393,6 @@ class MainActivity : Activity() {
                 },
             )
             Screen.LANGUAGES -> translationSettings()
-            Screen.TYPING_TEST -> typingTest = TypingTestPage(
-                page,
-                speedStats,
-                hideKeyboard = {
-                    root.requestFocus()
-                    hideEditorKeyboard("typing_test")
-                },
-                goHome = { display(Screen.HOME) },
-            )
             Screen.PAIR -> pairingScreen()
             Screen.ONBOARDING -> error("Onboarding has its own layout")
         }
@@ -469,7 +457,7 @@ class MainActivity : Activity() {
             Screen.PAIR -> if (parentScreen == Screen.ONBOARDING) getString(R.string.pair_direct) else getString(R.string.tab_settings)
             Screen.ACCOUNT_PAIRING -> getString(R.string.tab_settings)
             Screen.DICTIONARY -> if (dictionarySubpage) getString(R.string.tab_dictionary) else null
-            Screen.LANGUAGES, Screen.TYPING_TEST -> getString(R.string.tab_home)
+            Screen.LANGUAGES -> getString(R.string.tab_home)
             else -> null
         }
         if (parent != null) {
@@ -538,7 +526,7 @@ class MainActivity : Activity() {
     }
 
     private fun addSpeedCard() {
-        speedCard = SpeedCard(this, speedStats) { display(Screen.TYPING_TEST) }.also {
+        speedCard = SpeedCard(this, speedStats).also {
             page.addView(it.view, LinearLayout.LayoutParams(-1, -2))
         }
     }
