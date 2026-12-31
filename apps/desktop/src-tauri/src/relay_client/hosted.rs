@@ -112,6 +112,8 @@ struct Cooldown {
 struct HostedClient {
     origin: String,
     http: reqwest::Client,
+    /// For WebSockets, which need HTTP/1.1 and stay open longer than any request.
+    live: reqwest::Client,
     cooldown: Mutex<Option<Cooldown>>,
     offer: Mutex<Option<Offer>>,
 }
@@ -123,6 +125,8 @@ struct Offer {
     checked: Instant,
     /// It takes dictionary words with the audio.
     speech_dictionary: bool,
+    /// It takes the audio while it is spoken.
+    live: bool,
 }
 
 const OFFER_FOR: Duration = Duration::from_secs(5 * 60);
@@ -130,18 +134,17 @@ const OFFER_FOR: Duration = Duration::from_secs(5 * 60);
 impl HostedClient {
     fn new(api: &str) -> anyhow::Result<Self> {
         let origin = parse_api_origin(api)?;
-        let http = crate::http_client::scoped(
-            reqwest::Client::builder()
+        let builder = || {
+            let builder = reqwest::Client::builder()
                 .connect_timeout(Duration::from_secs(8))
-                .timeout(Duration::from_secs(110))
                 .retry(reqwest::retry::never())
-                .redirect(reqwest::redirect::Policy::none()),
-            &origin,
-        )
-        .build()?;
+                .redirect(reqwest::redirect::Policy::none());
+            crate::http_client::scoped(builder, &origin)
+        };
         Ok(Self {
+            http: builder().timeout(Duration::from_secs(110)).build()?,
+            live: builder().http1_only().build()?,
             origin,
-            http,
             cooldown: Mutex::new(None),
             offer: Mutex::new(None),
         })
@@ -336,6 +339,7 @@ impl HostedTransport<'_> {
             session,
             checked: Instant::now(),
             speech_dictionary: models.speech_dictionary,
+            live: models.takes_live_audio(),
         });
         *last
     }
@@ -484,7 +488,7 @@ impl HostedTransport<'_> {
             .timeout(timeout)
             .body(payload.to_vec());
         if let Some(hold) = self.live_final.as_mut().filter(|_| speech) {
-            request = request.header("x-koel-hold", hold.next_header());
+            request = request.header(live::HOLD_HEADER, hold.next_header());
         }
         if let Some(receipt) = self.continuation.take().filter(|_| !speech) {
             request = request.header(DICTATION_HEADER, receipt);
