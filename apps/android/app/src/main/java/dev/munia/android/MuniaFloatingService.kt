@@ -1309,20 +1309,10 @@ class MuniaFloatingService : AccessibilityService() {
         return true
     }
 
-    /** The finger moved away late, which only cancels. The bubble stays, and the rest of the touch does nothing. */
+    /** The finger moved away during a hold, which cancels it. The bubble stays, and the rest of the touch does nothing. */
     private fun cancelTalk() {
         if (forgetTalk(getString(R.string.hold_to_talk_cancelled))) compactBubble?.performHapticFeedback(HapticFeedbackConstants.REJECT)
         artwork?.release()
-    }
-
-    /** The finger moved away early: forget the speech, and let it move the bubble. False when there is nothing to drag. */
-    private fun dropTalk(): Boolean {
-        forgetTalk()
-        if (stateMachine.state == FloatingBubbleState.ERROR) dismissNotice()
-        val free = stateMachine.state == FloatingBubbleState.IDLE
-        if (free) compactBubble?.performHapticFeedback(HapticFeedbackConstants.REJECT)
-        else touchTracker.cancel()
-        return free
     }
 
     private fun deliverSection(origin: HealthTarget, section: DictationSection, outcome: DictationResult) {
@@ -2410,17 +2400,12 @@ class MuniaFloatingService : AccessibilityService() {
                 restY = event.rawY
                 fingerMovedAt = event.eventTime
             }
-            val moving = touchTracker.onMove(event.rawX, event.rawY, event.eventTime, bounds)
+            touchTracker.onMove(event.rawX, event.rawY, event.eventTime, bounds)
             if (touchTracker.talking) {
                 val (dx, dy) = touchTracker.offset(event.rawX, event.rawY)
                 artwork?.gesture(bubbleResistedOffset(dx, dy, resources.displayMetrics.density, dockedEdge, idle = false),
                     showHints = false, idle = false, null, BubbleGestureOutcome.NONE)
-            } else if (moving == null) cancelTalk()
-            else if (dropTalk()) {
-                initialState = FloatingBubbleState.IDLE
-                artwork?.lift()
-                follow(moving, bounds)
-            } else artwork?.release()
+            } else cancelTalk()
         }
         fun endTouch() {
             touching = false

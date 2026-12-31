@@ -334,9 +334,9 @@ the device checks for speech as for any other recording. The `No words` log line
 nothing was transcribed: `app_check`, `service`, `too_short` or `no_signal` (a muted microphone), with the
 sound levels.
 
-Moving the finger 48 dp away drops the speech and takes the quick text out again. In the first 2 seconds the
-bubble then follows the finger. Later it stays where it is and the card says "Cancelled". To move the bubble,
-pull it or use its accessibility actions. The `Bubble hold`, `Quick text` and `Live text` log lines show the
+Once Hold to talk starts (after 300 ms held still), moving the finger 48 dp away drops the speech, takes the
+quick text out again, leaves the bubble where it is and shows "Cancelled". To move the bubble, pull it before
+Hold to talk starts or use its accessibility actions. The `Bubble hold`, `Quick text` and `Live text` log lines show the
 timings. See plan [hold-to-talk](../../docs/plans/2026-12-27-hold-to-talk/index.md).
 
 ## Dictionary

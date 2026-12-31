@@ -17,5 +17,5 @@
     <string name="hold_to_talk_guide_description">你講嘅嘢會喺輸入欄出現。放手就會保留啲字，移開手指就會刪走今次講嘅字。</string>
     <string name="bubble_guide_page">浮動掣教學，第 %1$d 頁，共 %2$d 頁</string>
     <string name="hold_to_talk_guide_move">拉住搬位</string>
-    <string name="hold_to_talk_guide_move_detail">繼續拉就可以搬位。按住講嘢夠 2 秒之後，移開手指只會取消，浮動掣唔會郁。</string>
+    <string name="hold_to_talk_guide_move_detail">按住即刻拉就可以搬位。一開始按住講嘢，移開手指只會取消，浮動掣唔會郁。</string>
 </resources>

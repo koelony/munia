@@ -72,8 +72,6 @@ internal const val BUBBLE_HOLD_MS = 300L
 internal const val BUBBLE_FLICK_MS = 250L
 /** Hold to talk: about one bubble away from where the hold started. A thumb at rest drifts far less. */
 internal const val BUBBLE_TALK_CANCEL_DP = 48
-/** From here on, moving away only cancels: nobody who has talked this long wants to move the bubble. */
-internal const val BUBBLE_TALK_STAY_MS = 2_000L
 internal const val BUBBLE_DEFAULT_PORTRAIT_FRACTION = .55f
 internal const val BUBBLE_DEFAULT_LANDSCAPE_FRACTION = .40f
 internal const val BUBBLE_KEYBOARD_MARGIN_DP = 8
@@ -413,8 +411,8 @@ internal class BubbleTouchTracker(
         private set
 
     /**
-     * The hold became speech (plan `hold-to-talk`). It ends by release, by [cancel], or by moving [talkDistance]. Then
-     * the bubble follows the finger, or after [BUBBLE_TALK_STAY_MS] the rest of the touch does nothing.
+     * The hold became speech (plan `hold-to-talk`). It ends by release, by [cancel], or by moving [talkDistance],
+     * after which the rest of the touch does nothing.
      */
     var talking: Boolean = false
         private set
@@ -474,9 +472,8 @@ internal class BubbleTouchTracker(
         if (talking) {
             if (!exceedsTouchSlop(dx, dy, talkDistance)) return null
             talking = false
-            dragging = time - downAt < BUBBLE_TALK_STAY_MS
-            active = dragging
-            if (!active) return null
+            active = false
+            return null
         }
         trackMovement(dx, dy)
         if (pullFarEnough(dx, dy, time)) dragging = true
