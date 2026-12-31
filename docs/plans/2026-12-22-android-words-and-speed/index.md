@@ -10,7 +10,10 @@ inside the app.
 
 ![The typing test: before typing, with a Chinese sentence typed, and the result of an English test](typing-test.png)
 
-Status: building 2026-12-23
+Status: released in 0.1.1. **Changed 2027-01-01:** Munia can't measure typing in other apps, and few people
+want to take a test, so the typing test and the comparison were removed. Home now shows only the words dictated
+and the speaking speed, below What's new, the bubble and the voice input practice. The parts below about typing
+speed describe the earlier version.
 
 ## Goals and non-goals
 
