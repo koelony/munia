@@ -1280,6 +1280,14 @@
     "failed": "Die Aufnahme des Kurzbefehls konnte nicht gestartet werden: {{error}}"
   },
   "whatsNew": {
+    "holdToTalk": "Zum Sprechen halten: Halte ein Tastenkürzel gedrückt, während du sprichst, und lass es los, um den Text einzufügen. Esc bricht ab. Unter Einstellungen → Allgemein legst du ein Kürzel fest, das deine Worte beibehält, und eines, das sie mit KI überarbeitet.",
+    "holdLiveText": "Solange du das Kürzel hältst, erscheinen deine Worte beim Sprechen in der Pille. Das geht mit Koelony Cloud, mit der Spracherkennung auf deinem Computer und mit einem gekoppelten Gerät. Bei anderen Diensten kommt der Text nach dem Loslassen.",
+    "simplerCloudSignIn": "Einfachere Anmeldung bei Koelony Cloud: Wenn du dich mit Google anmeldest, wird die Cloud automatisch ausgewählt und du kehrst zu Munia zurück. Beim Diktieren werden dann Audio und Text an die Cloud gesendet. In den Einstellungen kannst du zu deinen eigenen Geräten wechseln.",
+    "numbersAndSigns": "Die Überarbeitung schreibt Zahlen in jeder Sprache als Ziffern und setzt Zeichen wie _, - und %, wenn du sie aussprichst.",
+    "recordingFixes": "Munia bleibt nach vielen Aufnahmen nicht mehr bei „Transkribiert“ hängen und sagt dir, wenn das Mikrofon nicht reagiert. Auf dem Mac schaltet sich ein in den Einstellungen gewähltes Mikrofon jetzt nach jeder Aufnahme aus.",
+    "askWebSearch": "„Frag alles“ nutzt bei der Websuche Zusammenfassungen aus Wikipedia und lässt Links weg, die sich nicht öffnen lassen. Die eingebaute Websuche startet jetzt auch unter Windows.",
+    "applyOffersCopy": "Wenn „Anwenden“ den markierten Text nicht ersetzen kann, nennt Munia den Grund und du kannst das Ergebnis kopieren.",
+    "portableFolder": "Windows-ZIP: Einstellungen, Modelle und Wörterbuch liegen jetzt im Ordner der App, sodass du ihn als Ganzes verschieben kannst. Beim ersten Start bietet Munia an, deine bisherigen Daten zu kopieren.",
     "windowsStartup": "Windows: Munia schließt sich auf manchen PCs nicht mehr direkt nach dem Start, und die Spracherkennung auf deinem Computer läuft auch auf Prozessoren ohne AVX-512.",
     "muteFollowsOutput": "Das Stummschalten anderer Töne während der Aufnahme folgt jetzt der Ausgabe, die gerade spielt, auch bei Kopfhörern, die du anschließt oder auswählst, und stellt genau das wieder her, was geändert wurde.",
     "quietInBackground": "Windows: Munia braucht deutlich weniger Prozessorzeit, solange es ausgeblendet oder minimiert ist.",
