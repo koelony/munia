@@ -1284,6 +1284,7 @@
     "holdLiveText": "使用 Koelony Cloud、本机语音识别或已配对的设备时，按住期间会边说边显示文字。",
     "simplerCloudSignIn": "使用 Google 登录后会自动选用 Koelony Cloud，音频和文本会发送到云端。你可以在设置中更改。",
     "numbersAndSigns": "润色会将数字写成 0-9，说出下划线、百分之等符号时会输入 _ 和 %。",
+    "macSettingsCrash": "Mac：修复打开设置或选择麦克风时 Munia 自动关闭的问题。",
     "recordingFixes": "修复多次录音后一直停在“转录中”的问题。",
     "askWebSearch": "“随便问”会参考维基百科摘要，也不会列出打不开的链接。",
     "applyOffersCopy": "“应用”无法替换文字时，你可以复制结果。",
