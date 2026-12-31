@@ -8,11 +8,17 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import kotlinx.coroutines.runBlocking
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.content.SharedPreferences
+import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Typeface
+import android.graphics.drawable.RippleDrawable
+import android.net.Uri
 import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.text.format.DateFormat
@@ -208,28 +214,29 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         }
         if (signedIn && !pairing) {
             body.gap(13)
-            if (BuildConfig.CLOUD_INTEGRATION) {
-                body.addView(
-                    control(getString(R.string.account_delete), Color.TRANSPARENT, brand.redText) {
-                        if (!busy) confirmDeleteAccount()
-                    }.apply {
-                        isEnabled = !busy
-                        setPaddingRelative(0, paddingTop, paddingEnd, paddingBottom)
-                    },
-                    LinearLayout.LayoutParams(-2, -2),
-                )
-            }
             if (BuildConfig.AGENT_TEST_LOGIN) {
                 body.addView(control(getString(R.string.account_link), Color.TRANSPARENT, brand.slate) { google(true) })
             }
-            body.addView(
-                control(getString(R.string.account_logout), Color.TRANSPARENT, brand.ink) {
-                    if (busy) return@control
-                    (host.application as MuniaApp).dictionaryAccount.signedOut()
-                    task(getString(R.string.account_logging_out), work = service.beginSignOut())
-                }.apply { setPaddingRelative(0, paddingTop, paddingEnd, paddingBottom) },
-                LinearLayout.LayoutParams(-2, -2),
-            )
+            body.addView(button(getString(R.string.account_logout), Emphasis.SECONDARY) {
+                if (busy) return@button
+                (host.application as MuniaApp).dictionaryAccount.signedOut()
+                task(getString(R.string.account_logging_out), work = service.beginSignOut())
+            }.apply {
+                textSize = 16f
+                minHeight = dp(56)
+                isEnabled = !busy
+                if (busy) alpha = 0.5f
+            }, LinearLayout.LayoutParams(-1, -2))
+            if (BuildConfig.CLOUD_INTEGRATION) {
+                body.gap(4)
+                body.addView(control(getString(R.string.account_delete), Color.TRANSPARENT, brand.soft) {
+                    openAccountDeletion()
+                }.apply {
+                    paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
+                    // The link leaves the app, which its short name does not say.
+                    contentDescription = getString(R.string.open_browser, text)
+                }, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
+            }
         }
         viewport.post { viewport.scrollTo(0, offset) }
     }
@@ -306,14 +313,9 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         finishSignIn(result.getString("username"), result)
     }
 
-    private fun googleProof(deletionSession: String? = null): JSONObject {
+    private fun googleProof(): JSONObject {
         requireInput(service.api.startsWith("https://"), R.string.account_google_api)
-        val nonce = service.rpc(
-            "AuthService/BeginGoogleSignIn",
-            JSONObject().put("forDeletion", deletionSession != null),
-            auth = deletionSession != null,
-            expectedToken = deletionSession,
-        ).getString("nonce")
+        val nonce = service.rpc("AuthService/BeginGoogleSignIn", auth = false).getString("nonce")
         val option = GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_WEB_CLIENT_ID)
             .setNonce(nonce).build()
         val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
@@ -326,44 +328,14 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
         return data("nonce" to nonce, "idToken" to token)
     }
 
-    private fun confirmDeleteAccount() {
-        AlertDialog.Builder(host)
-            .setTitle(R.string.account_delete)
-            .setMessage(R.string.account_delete_confirmation)
-            .setNegativeButton(R.string.floating_bubble_cancel, null)
-            .setPositiveButton(R.string.account_delete_verify) { _, _ -> deleteAccount() }
-            .show()
-    }
-
-    private fun deleteAccount() {
-        val session = prefs.getString("token", null) ?: return
-        var pending = false
-        task(getString(R.string.account_delete_waiting), onSuccess = {
-            notice = getString(if (pending) R.string.account_delete_pending else R.string.account_delete_done)
-        }) {
-            val proof = googleProof(session).put("reauthenticate", true)
-            service.rpc("AuthService/SignInWithGoogle", proof, expectedToken = session)
-            val result = try {
-                service.rpc(
-                    "AuthService/DeleteAccount",
-                    data("confirmation" to "DELETE", "reauthenticationNonce" to proof.getString("nonce")),
-                    expectedToken = session,
-                    timeoutMs = 30_000,
-                )
-            } catch (lost: java.io.IOException) {
-                // The reply may be lost after the service accepted the request, which revokes every
-                // session. Check now instead of waiting for the next 401: if this session is gone,
-                // the request went through, and dictionary sync stops with the cleared token.
-                runCatching { service.rpc("UsageService/GetCurrent", expectedToken = session) }
-                if (prefs.getString("token", null) == session) throw lost
-                if (prefs.getString("token", null) == null) service.clearSession()
-                JSONObject().put("pending", true)
-            }
-            pending = result.optBoolean("pending")
-            if (prefs.getString("token", null) == session) {
-                (host.application as MuniaApp).dictionaryAccount.signedOut()
-                service.clearSession()
-            }
+    /** Accounts are deleted on the website, which checks the Google account and asks to confirm. */
+    private fun openAccountDeletion() {
+        val language = if (interfaceLocale.language == "zh") "zh-hk" else "en"
+        try {
+            host.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("${BuildConfig.DELETE_ACCOUNT_URL}?lang=$language")))
+        } catch (_: ActivityNotFoundException) {
+            notice = getString(R.string.browser_missing)
+            render()
         }
     }
 

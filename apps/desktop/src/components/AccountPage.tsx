@@ -1,4 +1,5 @@
 import { cloudIntegrationEnabled } from '../lib/cloudIntegration'
+import { openUrl } from '@tauri-apps/plugin-opener'
 import { ChevronRight, Cloud } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -6,6 +7,7 @@ import type { TFunction } from 'i18next'
 import { useRoute } from '../lib/router'
 import {
   accountAuthError,
+  accountDeletionUrl,
   accountLabel,
   accountRelayUrl,
   enrollSignedInDevice,
@@ -127,8 +129,7 @@ export function AccountPage() {
   const [seenAt, setSeenAt] = useState(() => Number(localStorage.getItem('account-seen') || 0))
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
-  const [deleteOpen, setDeleteOpen] = useState(false)
-  const [deleted, setDeleted] = useState<'pending' | 'complete' | null>(null)
+  const [openFailed, setOpenFailed] = useState(false)
   const directoryRequest = useRef(0)
   const cancelRefresh = useCallback(() => {
     directoryRequest.current++
@@ -322,11 +323,9 @@ export function AccountPage() {
     )
   }
   const signedIn = Boolean(user) && !expired
-  const status = ((!expired && warning) || offline || message || deleted) && (
+  const deleteUrl = cloudIntegrationEnabled() ? accountDeletionUrl(language) : null
+  const status = ((!expired && warning) || offline || message) && (
     <div className="cloud-card mb-4 px-3 py-2" role="status">
-      {deleted && (
-        <p>{t(deleted === 'pending' ? 'deviceRows.deletePending' : 'deviceRows.deleteDone')}</p>
-      )}
       {warning && !expired && <p>{warning}</p>}
       {offline && !expired && (
         <p>
@@ -349,13 +348,7 @@ export function AccountPage() {
         <div className="account-pane account-sign-in-pane flex min-h-full flex-col justify-center py-4 text-[13px]">
           <fieldset disabled={busy} className="mx-auto min-w-0 w-full max-w-[380px]">
             {status}
-            <CloudSignIn
-              expired={expired}
-              onClick={() => {
-                setDeleted(null)
-                google()
-              }}
-            />
+            <CloudSignIn expired={expired} onClick={() => google()} />
             {agentTestLogin && (
               <form
                 className="mt-[22px]"
@@ -542,7 +535,7 @@ export function AccountPage() {
           )}
           {showInactive && hidden.map(deviceRow)}
         </Group>
-        <div className="mt-[22px] flex flex-wrap gap-2">
+        <div className="mt-[22px] flex flex-col items-center gap-2">
           {agentTestLogin && (
             <button type="button" className="btn-secondary" onClick={() => google(true)}>
               {t('deviceRows.linkGoogle')}
@@ -550,7 +543,7 @@ export function AccountPage() {
           )}
           <button
             type="button"
-            className="btn-secondary"
+            className="btn-secondary w-full !py-2.5 !text-[14px]"
             onClick={() =>
               void run(t('deviceRows.signingOut'), async () => {
                 try {
@@ -563,122 +556,27 @@ export function AccountPage() {
           >
             {t('deviceRows.signOut')}
           </button>
-          {cloudIntegrationEnabled() && (
-            <button type="button" className="btn-secondary" onClick={() => setDeleteOpen(true)}>
+          {deleteUrl && (
+            <button
+              type="button"
+              className="cursor-pointer border-none bg-transparent px-2 py-1 text-[12.5px] text-text-tertiary underline underline-offset-2 hover:text-text-secondary"
+              title={t('deviceRows.deleteOpen')}
+              onClick={() => {
+                setOpenFailed(false)
+                openUrl(deleteUrl).catch(() => setOpenFailed(true))
+              }}
+            >
               {t('deviceRows.deleteAccount')}
             </button>
           )}
+          {openFailed && (
+            <p role="alert" className="text-[12.5px] text-error">
+              {t('membership.openFailed')}
+            </p>
+          )}
         </div>
       </fieldset>
-      {deleteOpen && (
-        <DeleteAccountDialog
-          onClose={() => setDeleteOpen(false)}
-          onDeleted={(pending) => {
-            setDeleteOpen(false)
-            setDeleted(pending ? 'pending' : 'complete')
-            forget()
-          }}
-        />
-      )}
     </PageFrame>
-  )
-}
-
-function DeleteAccountDialog({
-  onClose,
-  onDeleted,
-}: {
-  onClose: () => void
-  onDeleted: (pending: boolean) => void
-}) {
-  const { t } = useTranslation()
-  const dialog = useRef<HTMLDialogElement>(null)
-  const [confirmation, setConfirmation] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
-  const [cancelling, setCancelling] = useState(false)
-  const attempt = useRef('')
-  // While Google verification is pending, Cancel abandons that wait. Nothing is deleted yet,
-  // and the challenge expires on its own. Once verified, the deletion request still finishes.
-  const cancel = () => {
-    if (!busy) return onClose()
-    setCancelling(true)
-    void rpc('cancelDeleteAccount', { attempt: attempt.current }).catch(() => {})
-  }
-
-  useEffect(() => {
-    const element = dialog.current
-    element?.showModal()
-    return () => element?.close()
-  }, [])
-
-  return (
-    <dialog
-      ref={dialog}
-      aria-labelledby="delete-account-title"
-      className="m-auto w-[min(420px,calc(100%-48px))] rounded-2xl border border-hairline bg-bg-secondary p-5 text-text-primary shadow-2xl backdrop:bg-black/50"
-      onCancel={(event) => {
-        event.preventDefault()
-        cancel()
-      }}
-    >
-      <h2 id="delete-account-title" className="text-[17px] font-semibold">
-        {t('deviceRows.deleteAccount')}
-      </h2>
-      <p className="mt-2 text-[13px] text-text-secondary">{t('deviceRows.deleteHelp')}</p>
-      <form
-        className="mt-4 space-y-3"
-        onSubmit={async (event) => {
-          event.preventDefault()
-          if (busy || confirmation !== 'DELETE') return
-          attempt.current = crypto.randomUUID()
-          setBusy(true)
-          setFailed(false)
-          setCancelling(false)
-          try {
-            const result = await rpc<{ pending?: boolean }>('deleteAccount', {
-              confirmation,
-              attempt: attempt.current,
-            })
-            onDeleted(Boolean(result.pending))
-          } catch (error) {
-            if (error === 'cancelled') return onClose()
-            setBusy(false)
-            setFailed(true)
-          }
-        }}
-      >
-        <label className="block text-[13px]" htmlFor="delete-account-confirmation">
-          {t('deviceRows.deleteType')}
-        </label>
-        <input
-          id="delete-account-confirmation"
-          className="field w-full"
-          value={confirmation}
-          onChange={(event) => setConfirmation(event.target.value)}
-          disabled={busy}
-          autoComplete="off"
-          spellCheck={false}
-        />
-        {failed && (
-          <p role="alert" className="text-[13px] text-error">
-            {t('deviceRows.deleteError')}
-          </p>
-        )}
-        <div className="flex justify-end gap-2">
-          <button type="button" className="btn-secondary" disabled={cancelling} onClick={cancel}>
-            {t('deviceRows.cancel')}
-          </button>
-          <button
-            type="submit"
-            className="btn-secondary text-error"
-            disabled={busy || confirmation !== 'DELETE'}
-          >
-            {t(busy ? 'deviceRows.deleteWaiting' : 'deviceRows.deleteVerify')}
-          </button>
-        </div>
-      </form>
-    </dialog>
   )
 }
 

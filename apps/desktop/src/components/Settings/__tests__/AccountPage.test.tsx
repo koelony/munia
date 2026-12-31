@@ -525,123 +525,29 @@ it('omits membership and its request with Cloud off', () => {
   )
 })
 
-it('requires typed confirmation and clears the saved account when deletion is accepted', async () => {
-  const dialog = HTMLDialogElement.prototype
-  const showModal = Object.getOwnPropertyDescriptor(dialog, 'showModal')
-  const close = Object.getOwnPropertyDescriptor(dialog, 'close')
-  Object.defineProperties(dialog, {
-    showModal: {
-      configurable: true,
-      value(this: HTMLDialogElement) {
-        this.open = true
-      },
-    },
-    close: {
-      configurable: true,
-      value(this: HTMLDialogElement) {
-        this.open = false
-      },
-    },
-  })
-  try {
-    localStorage.setItem('account-user', 'demo')
-    vi.mocked(invoke).mockImplementation(async (_cmd, args) =>
-      (args as { action?: string } | undefined)?.action === 'deleteAccount'
-        ? { pending: true }
-        : { devices: [] },
-    )
-    render(<AccountPage />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete account' }))
-    const submit = screen.getByRole('button', { name: 'Verify and delete' })
-    expect(submit).toBeDisabled()
-    fireEvent.change(screen.getByLabelText('Type DELETE to confirm.'), {
-      target: { value: 'DELETE' },
-    })
-    fireEvent.click(submit)
-    await waitFor(() =>
-      expect(invoke).toHaveBeenCalledWith('cloud_account', {
-        api: 'https://api-dev.koelony.com',
-        action: 'deleteAccount',
-        fields: { confirmation: 'DELETE', attempt: expect.any(String) },
-      }),
-    )
-    expect(await screen.findByText(/Your deletion request was accepted/)).toBeVisible()
-    expect(localStorage.getItem('account-user')).toBeNull()
-  } finally {
-    cleanup()
-    if (showModal) Object.defineProperty(dialog, 'showModal', showModal)
-    else Reflect.deleteProperty(dialog, 'showModal')
-    if (close) Object.defineProperty(dialog, 'close', close)
-    else Reflect.deleteProperty(dialog, 'close')
-  }
+it('opens the website to delete the account and calls nothing itself', async () => {
+  vi.stubEnv('VITE_KOEL_APP_URL', 'https://account.example.test')
+  localStorage.setItem('account-user', 'demo')
+  vi.mocked(invoke).mockResolvedValue({ devices: [] })
+  render(<AccountPage />)
+  const link = await screen.findByRole('button', { name: 'Delete account' })
+  vi.mocked(invoke).mockClear()
+  fireEvent.click(link)
+  expect(openUrl).toHaveBeenCalledWith('https://account.example.test/delete-account?lang=en')
+  expect(invoke).not.toHaveBeenCalled()
+  expect(localStorage.getItem('account-user')).toBe('demo')
+
+  vi.mocked(openUrl).mockRejectedValueOnce(new Error('blocked'))
+  fireEvent.click(link)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t open your browser')
 })
 
-it('cancels a pending Google verification for that attempt and closes the dialog', async () => {
-  const dialog = HTMLDialogElement.prototype
-  const showModal = Object.getOwnPropertyDescriptor(dialog, 'showModal')
-  const close = Object.getOwnPropertyDescriptor(dialog, 'close')
-  Object.defineProperties(dialog, {
-    showModal: {
-      configurable: true,
-      value(this: HTMLDialogElement) {
-        this.open = true
-      },
-    },
-    close: {
-      configurable: true,
-      value(this: HTMLDialogElement) {
-        this.open = false
-      },
-    },
-  })
-  try {
-    localStorage.setItem('account-user', 'demo')
-    let reject: (reason: unknown) => void = () => {}
-    vi.mocked(invoke).mockImplementation(async (_cmd, args) => {
-      const { action } = (args as { action?: string } | undefined) ?? {}
-      if (action === 'deleteAccount')
-        return new Promise((_, fail) => {
-          reject = fail
-        })
-      if (action === 'cancelDeleteAccount') {
-        reject('cancelled')
-        return {}
-      }
-      return { devices: [] }
-    })
-    render(<AccountPage />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete account' }))
-    fireEvent.change(screen.getByLabelText('Type DELETE to confirm.'), {
-      target: { value: 'DELETE' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Verify and delete' }))
-    const cancel = await screen.findByRole('button', { name: 'Cancel' })
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Waiting for Google…' })).toBeDisabled(),
-    )
-    expect(cancel).toBeEnabled()
-    fireEvent.click(cancel)
-    const started = vi
-      .mocked(invoke)
-      .mock.calls.find(([, args]) => (args as { action?: string }).action === 'deleteAccount')
-    const attempt = (started?.[1] as { fields: { attempt: string } }).fields.attempt
-    expect(invoke).toHaveBeenCalledWith('cloud_account', {
-      api: 'https://api-dev.koelony.com',
-      action: 'cancelDeleteAccount',
-      fields: { attempt },
-    })
-    await waitFor(() =>
-      expect(screen.queryByRole('heading', { name: 'Delete account' })).toBeNull(),
-    )
-    expect(screen.queryByRole('alert')).toBeNull()
-    expect(localStorage.getItem('account-user')).toBe('demo')
-  } finally {
-    cleanup()
-    if (showModal) Object.defineProperty(dialog, 'showModal', showModal)
-    else Reflect.deleteProperty(dialog, 'showModal')
-    if (close) Object.defineProperty(dialog, 'close', close)
-    else Reflect.deleteProperty(dialog, 'close')
-  }
+it('shows no deletion link when the build has no account site', async () => {
+  localStorage.setItem('account-user', 'demo')
+  vi.mocked(invoke).mockResolvedValue({ devices: [] })
+  render(<AccountPage />)
+  expect(await screen.findByRole('button', { name: 'Sign out' })).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Delete account' })).toBeNull()
 })
 
 it('keeps the new session and registers the device if Cloud selection fails', async () => {
