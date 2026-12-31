@@ -15,7 +15,8 @@
     "plainHelp": "直接保留你說的話。",
     "polishedHelp": "放開後由 AI 潤飾文字。",
     "again": "可以再按住任一快捷鍵試試",
-    "finishing": "處理中…"
+    "finishing": "處理中…",
+    "record": "按一下設定"
   },
   "hosted": {
     "name": "Koelony Cloud",
@@ -182,13 +183,7 @@
     "noOtherDevices": "冇其他活躍裝置",
     "inactive": "不活躍或已撤銷（{{count}}）",
     "deleteAccount": "刪除帳戶",
-    "deleteHelp": "你嘅 Koelony 帳戶、同步詞典同已登記裝置會刪除。生效中嘅 Lite 訂閱會終止。請用返同一個 Google 帳戶驗證。",
-    "deleteType": "輸入 DELETE 確認。",
-    "deleteVerify": "驗證並刪除",
-    "deleteWaiting": "等緊 Google 驗證…",
-    "deleteError": "確認唔到刪除要求。請用返已連結 Koelony 嘅 Google 帳戶再試。",
-    "deletePending": "已收到你嘅刪除要求。我哋正完成刪除程序。",
-    "deleteDone": "你嘅 Koelony 帳戶已經刪除。",
+    "deleteOpen": "會打開 Koelony Cloud 網站",
     "signingOut": "正在登出…",
     "signOut": "登出",
     "connected": "已連接",
@@ -448,6 +443,10 @@
         "paste": "貼上較慢；可以把文字輸出改為「直接打字」。"
       },
       "openSpeechGuide": "檢視語音指南"
+    },
+    "hold": {
+      "new": "新",
+      "done": "完成"
     }
   },
   "onboarding": {
@@ -1284,6 +1283,9 @@
     "holdLiveText": "用 Koelony Cloud、本機語音識別或者配對咗嘅裝置，按住嗰陣會邊講邊出字。",
     "simplerCloudSignIn": "用 Google 登入後會自動揀用 Koelony Cloud，音訊同文字會傳送到雲端。你可以喺設定更改。",
     "numbersAndSigns": "潤飾會將數字寫成 0-9，講出底線、百分之等符號就會輸入 _ 同 %。",
+    "holdOnHome": "主頁嘅快捷鍵旁邊會見到「按住說話」。",
+    "deleteOnWebsite": "刪除帳戶會開 Koelony 網站，先確認係你本人。",
+    "keychainSync": "Mac：更新之後答咗鑰匙圈提示，Koelony Cloud 就會自動同步。",
     "macSettingsCrash": "Mac：修正開設定或者揀咪高峰時 Munia 自動關閉嘅問題。",
     "recordingFixes": "修正多次錄音後一直停喺「轉錄中」嘅問題。",
     "askWebSearch": "「隨便問」會參考維基百科摘要，亦唔會列出開唔到嘅連結。",

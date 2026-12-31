@@ -1,12 +1,25 @@
 import { useRelayHostStatus, useRemoteModels } from '../../hooks/useRelaySources'
 import { HomeFinch } from './HomeScenery'
-import { useState } from 'react'
-import { ChevronLeft, ChevronRight, Globe, Mic, MessageSquare, type LucideIcon } from 'lucide-react'
+import { useId, useState } from 'react'
+import {
+  ChevronLeft,
+  AudioLines,
+  ChevronRight,
+  Globe,
+  Mic,
+  MessageSquare,
+  Sparkles,
+  type LucideIcon,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import {
   bindingKeyNames,
+  defaultHoldShortcuts,
   findActivePreset,
+  isMacPlatform,
+  isWindowsPlatform,
   useAppStore,
+  type HoldShortcut,
   type ShortcutBinding,
 } from '../../stores/appStore'
 import { settingsPaneHash } from '../../lib/router'
@@ -54,7 +67,72 @@ interface ShortcutItem extends ShortcutTile {
 const TILE_LOOK: Record<string, { icon: LucideIcon; color: string }> = {
   dictate: { icon: Mic, color: 'var(--color-feature-dictate)' },
   translate: { icon: Globe, color: 'var(--color-feature-translate)' },
+  hold: { icon: AudioLines, color: 'var(--color-success)' },
   ask: { icon: MessageSquare, color: 'var(--color-feature-ask)' },
+}
+
+/** Hold to talk's keys on one line. A small star on the corner marks the key that polishes. */
+function HoldTileKeys({ slots: [plain, polished] }: { slots: [HoldShortcut, HoldShortcut] }) {
+  const { t } = useTranslation()
+  if (!plain.binding && !polished.binding) {
+    return (
+      <span className="flex items-center gap-1.5">
+        <span className="btn-accent !py-[2px] !text-[12px]">{t('home.setup.setUp')}</span>
+        <span className="badge">{t('home.hold.new')}</span>
+      </span>
+    )
+  }
+  return (
+    // The tile's own tooltip names the keys, so the caps' native titles stay out of its way.
+    <span className="pointer-events-none flex items-center gap-2.5">
+      {plain.binding && <BindingCaps binding={plain.binding} />}
+      {plain.binding && polished.binding && (
+        <span className="h-4 w-px flex-none bg-border" aria-hidden="true" />
+      )}
+      {polished.binding && (
+        <span className="relative" data-testid="hold-polished-key">
+          <BindingCaps binding={polished.binding} />
+          <Sparkles size={11} className="tile-star" aria-hidden="true" />
+        </span>
+      )}
+    </span>
+  )
+}
+
+/** Shown while the pointer or the keyboard focus is on the tile: what each key does. */
+function HoldTileTooltip({
+  id,
+  slots: [plain, polished],
+}: {
+  id: string
+  slots: [HoldShortcut, HoldShortcut]
+}) {
+  const { t } = useTranslation()
+  return (
+    <div role="tooltip" id={id} className="tile-tooltip">
+      {plain.binding && (
+        <>
+          <BindingCaps binding={plain.binding} />
+          <span>
+            <strong>{t('hold.plain')}</strong>
+            {t('hold.plainHelp')}
+          </span>
+        </>
+      )}
+      {polished.binding && (
+        <>
+          <span className="relative justify-self-start">
+            <BindingCaps binding={polished.binding} />
+            <Sparkles size={11} className="tile-star" aria-hidden="true" />
+          </span>
+          <span>
+            <strong>{t('hold.polished')}</strong>
+            {t('hold.polishedHelp')}
+          </span>
+        </>
+      )}
+    </div>
+  )
 }
 
 function ShortcutTiles() {
@@ -80,6 +158,12 @@ function ShortcutTiles() {
       binding: hotkeys.askBindings?.[0] ?? hotkeys.ask ?? null,
     },
   ]
+
+  const canHold = isMacPlatform() || isWindowsPlatform()
+  const holdSlots = hotkeys.holdShortcuts ?? defaultHoldShortcuts()
+  const holdSet = holdSlots.some((slot) => slot.binding)
+  const holdTooltip = useId()
+  if (canHold) tiles.splice(1, 0, { id: 'hold', name: t('hold.title'), binding: null })
 
   // Secondary features appear only when the user has bound them.
   const extras: ShortcutItem[] = []
@@ -110,27 +194,47 @@ function ShortcutTiles() {
 
   return (
     <section aria-label={t('home.shortcuts.title')}>
-      <div className="grid grid-cols-3 gap-2.5">
+      <div
+        className={`grid gap-2.5 ${canHold ? 'grid-cols-2 min-[860px]:grid-cols-4' : 'grid-cols-3'}`}
+      >
         {tiles.map((tile) => {
           const look = TILE_LOOK[tile.id]
           const Icon = look.icon
-          return (
+          const button = (
             <button
               key={tile.id}
               type="button"
               data-testid={`shortcut-row-${tile.id}`}
-              onClick={() => openSettings('general')}
+              onClick={() =>
+                tile.id === 'hold'
+                  ? useAppStore.getState().startHoldSetup()
+                  : openSettings('general')
+              }
               className="tile"
+              aria-describedby={tile.id === 'hold' && holdSet ? holdTooltip : undefined}
               style={{ '--tile-color': look.color } as React.CSSProperties}
             >
               <span className="flex min-w-0 items-center gap-2">
                 <span className="tile-icon flex-none" aria-hidden="true">
                   <Icon size={15} strokeWidth={2} />
                 </span>
-                <span className="truncate text-[13.5px] font-semibold">{tile.name}</span>
+                <span className="truncate text-[13.5px] font-semibold" title={tile.name}>
+                  {tile.name}
+                </span>
               </span>
-              <BindingCaps binding={tile.binding} />
+              {tile.id === 'hold' ? (
+                <HoldTileKeys slots={holdSlots} />
+              ) : (
+                <BindingCaps binding={tile.binding} />
+              )}
             </button>
+          )
+          if (tile.id !== 'hold' || !holdSet) return button
+          return (
+            <div key={tile.id} className="tile-with-tooltip">
+              {button}
+              <HoldTileTooltip id={holdTooltip} slots={holdSlots} />
+            </div>
           )
         })}
       </div>

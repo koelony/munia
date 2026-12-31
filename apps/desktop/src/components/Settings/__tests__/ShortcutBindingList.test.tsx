@@ -251,7 +251,7 @@ describe('ShortcutBindingList (macOS native capture)', () => {
       for (const slot of [0, 1]) {
         const save = vi.fn()
         const view = render(<HoldShortcuts onChange={save} />)
-        fireEvent.click(screen.getAllByRole('button', { name: 'onboarding.setup.notSet' })[slot])
+        fireEvent.click(screen.getAllByRole('button', { name: 'hold.record' })[slot])
         await waitFor(() => expect(tauri.startShortcutCapture).toHaveBeenCalledTimes(slot + 1))
         emitCapture([key])
         expect(save).not.toHaveBeenCalled()
@@ -523,7 +523,7 @@ describe('ShortcutBindingList (web fallback off macOS)', () => {
     expect(screen.queryByRole('switch')).not.toBeInTheDocument()
     expect(screen.getByText('hold.plain')).toBeVisible()
     expect(screen.getByText('hold.polished')).toBeVisible()
-    fireEvent.click(screen.getAllByRole('button', { name: 'onboarding.setup.notSet' })[0])
+    fireEvent.click(screen.getAllByRole('button', { name: 'hold.record' })[0])
     fireEvent.keyDown(window, { key: 'Shift', code: 'ShiftRight', shiftKey: true })
     expect(save).not.toHaveBeenCalled()
     fireEvent.keyUp(window, { key: 'Shift', code: 'ShiftRight' })

@@ -22,16 +22,22 @@ export type AccountUsage = {
   nextExpiry?: string
 }
 
-export function accountPlanUrl() {
+function accountSiteUrl(path: string) {
   const site = import.meta.env.VITE_KOEL_APP_URL?.trim()
   if (!site) return null
   try {
-    const url = new URL('/account', site)
+    const url = new URL(path, site)
     return url.protocol === 'https:' && !url.username && !url.password ? url.href : null
   } catch {
     return null
   }
 }
+
+export const accountPlanUrl = () => accountSiteUrl('/account')
+
+/** Accounts are deleted on the website, which checks the Google account and asks to confirm. */
+export const accountDeletionUrl = (language: string) =>
+  accountSiteUrl(`/delete-account?lang=${/^zh/i.test(language) ? 'zh-hk' : 'en'}`)
 
 const internalGoogleUsername = /^google-[a-f0-9]{32}$/i
 

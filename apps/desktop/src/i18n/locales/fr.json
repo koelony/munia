@@ -15,7 +15,8 @@
     "plainHelp": "Conservez vos mots.",
     "polishedHelp": "L’IA améliore le texte au relâchement.",
     "again": "Réessayez avec le raccourci de votre choix",
-    "finishing": "Traitement…"
+    "finishing": "Traitement…",
+    "record": "Définir"
   },
   "hosted": {
     "name": "Koelony Cloud",
@@ -182,13 +183,7 @@
     "noOtherDevices": "Aucun autre appareil actif",
     "inactive": "Inactifs ou révoqués ({{count}})",
     "deleteAccount": "Supprimer le compte",
-    "deleteHelp": "Votre compte Koelony, votre dictionnaire synchronisé et vos appareils enregistrés seront supprimés. Tout abonnement Lite actif prendra fin. Vérifiez votre identité avec le même compte Google.",
-    "deleteType": "Saisissez DELETE pour confirmer.",
-    "deleteVerify": "Vérifier et supprimer",
-    "deleteWaiting": "En attente de Google…",
-    "deleteError": "Impossible de confirmer la suppression. Réessayez avec le compte Google associé à Koelony.",
-    "deletePending": "Votre demande a été acceptée. La suppression est en cours de finalisation.",
-    "deleteDone": "Votre compte Koelony a été supprimé.",
+    "deleteOpen": "Ouvre le site web de Koelony Cloud",
     "signingOut": "Déconnexion…",
     "signOut": "Se déconnecter",
     "connected": "Connecté",
@@ -448,6 +443,10 @@
         "paste": "Le collage est lent ; essayez de passer la sortie du texte sur Saisie directe."
       },
       "openSpeechGuide": "Voir le guide de la reconnaissance vocale"
+    },
+    "hold": {
+      "new": "Nouveau",
+      "done": "Terminé"
     }
   },
   "onboarding": {
@@ -1284,6 +1283,9 @@
     "holdLiveText": "Vos mots s’affichent pendant que vous maintenez le raccourci, avec Koelony Cloud, la reconnaissance vocale de votre ordinateur ou un appareil associé.",
     "simplerCloudSignIn": "La connexion avec Google sélectionne désormais Koelony Cloud, qui reçoit votre audio et votre texte. Vous pouvez changer cela dans les Réglages.",
     "numbersAndSigns": "La retouche écrit les nombres en chiffres et saisit les signes comme _ et % lorsque vous les prononcez.",
+    "holdOnHome": "L’accueil affiche Maintenir pour parler à côté des autres raccourcis.",
+    "deleteOnWebsite": "Supprimer le compte ouvre le site web de Koelony, où vous confirmez d’abord votre identité.",
+    "keychainSync": "Mac : Koelony Cloud se synchronise dès que vous répondez à la demande du Trousseau après une mise à jour.",
     "macSettingsCrash": "Mac : correction d’un plantage à l’ouverture des réglages ou au choix d’un micro.",
     "recordingFixes": "Corrigé : Munia pouvait rester sur « Transcription » après de nombreux enregistrements.",
     "askWebSearch": "« Demander n’importe quoi » utilise les résumés de Wikipédia et écarte les liens qui ne fonctionnent pas.",

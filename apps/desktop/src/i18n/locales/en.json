@@ -15,7 +15,8 @@
     "plainHelp": "Keep the words you say.",
     "polishedHelp": "Clean up the text with AI after release.",
     "again": "Try again with either shortcut",
-    "finishing": "Finishing…"
+    "finishing": "Finishing…",
+    "record": "Click to set"
   },
   "hosted": {
     "name": "Koelony Cloud",
@@ -182,13 +183,7 @@
     "noOtherDevices": "No other active devices",
     "inactive": "Inactive or revoked ({{count}})",
     "deleteAccount": "Delete account",
-    "deleteHelp": "Your Koelony account, synced dictionary, and registered devices will be deleted. Any active Lite subscription will end. Verify with the same Google account.",
-    "deleteType": "Type DELETE to confirm.",
-    "deleteVerify": "Verify and delete",
-    "deleteWaiting": "Waiting for Google…",
-    "deleteError": "Couldn’t confirm deletion. Try again with the Google account linked to Koelony.",
-    "deletePending": "Your deletion request was accepted. We’re finishing the deletion.",
-    "deleteDone": "Your Koelony account has been deleted.",
+    "deleteOpen": "Opens the Koelony Cloud website",
     "signingOut": "Signing out…",
     "signOut": "Sign out",
     "connected": "Connected",
@@ -448,6 +443,10 @@
         "paste": "Pasting is slow; try switching text output to Type directly."
       },
       "openSpeechGuide": "See the speech guide"
+    },
+    "hold": {
+      "new": "New",
+      "done": "Done"
     }
   },
   "onboarding": {
@@ -1284,6 +1283,9 @@
     "holdLiveText": "Your words appear while you hold, with Koelony Cloud, on-device speech or a paired device.",
     "simplerCloudSignIn": "Signing in with Google now selects Koelony Cloud, which receives your audio and text. You can change this in Settings.",
     "numbersAndSigns": "Polish writes numbers as digits and types signs such as _ and % when you say them.",
+    "holdOnHome": "Home shows Hold to talk beside the other shortcuts.",
+    "deleteOnWebsite": "Delete account opens the Koelony website, where you confirm it’s you first.",
+    "keychainSync": "Mac: Koelony Cloud syncs once you answer the Keychain prompt after an update.",
     "macSettingsCrash": "Mac: fixed a crash when you opened Settings or chose a microphone.",
     "recordingFixes": "Fixed: Munia could stay on “Transcribing” after many recordings.",
     "askWebSearch": "Ask uses Wikipedia summaries and leaves out broken links.",

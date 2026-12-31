@@ -672,6 +672,9 @@ interface AppState {
   onboardingTour: boolean
   /** Opens onboarding at the Dictate step for the shortcut tour. Earlier choices are kept. */
   startShortcutTour: () => void
+  /** The Hold to talk page on its own, opened from Home. */
+  holdSetup: boolean
+  startHoldSetup: () => void
 
   // Capsule
   capsuleExpanded: boolean
@@ -1537,8 +1540,16 @@ export const useAppStore = create<AppState>((set) => ({
   onboardingStep: 0,
   setOnboardingStep: (onboardingStep) => set({ onboardingStep }),
   onboardingTour: false,
+  holdSetup: false,
+  startHoldSetup: () =>
+    set({
+      holdSetup: true,
+      onboardingTour: true,
+      onboardingCompleted: false,
+    }),
   startShortcutTour: () =>
     set({
+      holdSetup: false,
       onboardingTour: true,
       onboardingStep: SHORTCUT_TOUR_FIRST_STEP,
       onboardingCompleted: false,

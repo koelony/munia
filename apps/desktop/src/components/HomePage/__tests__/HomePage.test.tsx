@@ -1,7 +1,11 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { translate } from '../../../test-utils/i18nMock'
-import { SHORTCUT_TOUR_FIRST_STEP, useAppStore } from '../../../stores/appStore'
+import {
+  defaultHoldShortcuts,
+  SHORTCUT_TOUR_FIRST_STEP,
+  useAppStore,
+} from '../../../stores/appStore'
 import { IDLE_SETUP_STATUS, useSpeechSetupStore } from '../../../stores/speechSetupStore'
 import * as tauri from '../../../lib/tauri'
 import en from '../../../i18n/locales/en.json'
@@ -79,6 +83,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   window.location.hash = ''
 })
 
@@ -214,6 +219,69 @@ describe('HomePage', () => {
     expect(row.querySelectorAll('kbd').length).toBe(3)
   })
 
+  it('offers Hold to talk between Dictate and Translate, and opens its own page', () => {
+    vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel')
+    render(<HomePage />)
+
+    const rows = screen.getAllByTestId(/^shortcut-row-/).map((row) => row.dataset.testid)
+    expect(rows.slice(0, 4)).toEqual([
+      'shortcut-row-dictate',
+      'shortcut-row-hold',
+      'shortcut-row-translate',
+      'shortcut-row-ask',
+    ])
+    const hold = screen.getByTestId('shortcut-row-hold')
+    expect(hold).toHaveTextContent('Set up')
+    expect(hold).toHaveTextContent('New')
+    expect(hold.querySelectorAll('kbd')).toHaveLength(0)
+
+    fireEvent.click(hold)
+    expect(useAppStore.getState()).toMatchObject({ holdSetup: true, onboardingCompleted: false })
+  })
+
+  it('shows both Hold to talk keys and says which one polishes', () => {
+    vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel')
+    const [plain, polished] = defaultHoldShortcuts()
+    setHotkeys({
+      holdShortcuts: [
+        { ...plain, binding: { primary: 'Fn', modifiers: [] } },
+        { ...polished, binding: { primary: 'RightOption', modifiers: [] } },
+      ],
+    })
+    render(<HomePage />)
+
+    const hold = screen.getByTestId('shortcut-row-hold')
+    expect(hold.querySelectorAll('kbd')).toHaveLength(2)
+    const marked = within(hold).getByTestId('hold-polished-key')
+    expect(marked.querySelector('kbd')).toHaveAttribute('title', 'Right Option')
+    expect(marked.querySelector('svg')).not.toBeNull()
+
+    const tooltip = screen.getByRole('tooltip', { hidden: true })
+    expect(hold).toHaveAttribute('aria-describedby', tooltip.id)
+    expect(tooltip).toHaveTextContent('Without polish')
+    expect(tooltip).toHaveTextContent('With polish')
+    expect(hold).not.toHaveTextContent('New')
+  })
+
+  it('shows only the Hold to talk key that is set', () => {
+    vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel')
+    const [plain, polished] = defaultHoldShortcuts()
+    setHotkeys({
+      holdShortcuts: [plain, { ...polished, binding: { primary: 'RightOption', modifiers: [] } }],
+    })
+    render(<HomePage />)
+
+    expect(screen.getByTestId('shortcut-row-hold').querySelectorAll('kbd')).toHaveLength(1)
+    expect(screen.getByTestId('hold-polished-key')).toBeInTheDocument()
+    expect(screen.getByRole('tooltip', { hidden: true })).not.toHaveTextContent('Without polish')
+  })
+
+  it('has no Hold to talk tile where the shortcut is not supported', () => {
+    vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('Linux x86_64')
+    render(<HomePage />)
+    expect(screen.queryByTestId('shortcut-row-hold')).toBeNull()
+  })
+
   it('opens Settings → General from the shortcuts panel', () => {
     render(<HomePage />)
 
@@ -292,7 +360,7 @@ describe("What's New data", () => {
   it('lists releases newest first, from 1.0.0, with text for every change in both languages', async () => {
     const { WHATS_NEW } =
       await vi.importActual<typeof import('../../../lib/whatsNew')>('../../../lib/whatsNew')
-    expect(WHATS_NEW[0].version).toBe('1.5.1')
+    expect(WHATS_NEW[0].version).toBe('1.5.2')
     expect(WHATS_NEW[WHATS_NEW.length - 1].version).toBe('1.0.0')
     const lookup = (messages: Record<string, unknown>, key: string) =>
       (messages.whatsNew as Record<string, string>)[key]
