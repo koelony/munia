@@ -253,6 +253,33 @@ class HostedHoldTest : HoldFixture() {
         assertTrue("$name names the same hold", name == "${cloud.hold}.0.last")
     }
 
+    @Test fun aSilentHoldThatLostItsConnectionNeverSaysThatNothingWasSent() {
+        cloud.greets = false
+        silentHold { cloud.drop() }
+        assertEquals(context.getString(R.string.hold_to_talk_unclear), label("feedbackTitle").text.toString())
+        assertEquals(1, cloud.sockets.get())
+    }
+
+    @Test fun aSilentHoldWithoutLiveTextSaysThatNothingWasSent() {
+        cloud.live = false
+        silentHold()
+        assertEquals(context.getString(R.string.floating_bubble_not_heard), label("feedbackTitle").text.toString())
+        assertEquals(0, cloud.sockets.get())
+    }
+
+    private fun silentHold(meanwhile: () -> Unit = {}) {
+        openChat()
+        press()
+        microphone.fallSilentFor(3_000)
+        waitUntil("the end of the silence") { microphone.finished }
+        meanwhile()
+        repeat(60) { settle() }
+        release()
+        waitUntil("the message") { state == FloatingBubbleState.ERROR }
+        assertEquals("", field.text)
+        assertEquals("silence is no request", 0, cloud.recordings.size)
+    }
+
     @Test fun aServiceWithoutLiveTextGetsTheRecordingOnceOnRelease() {
         cloud.live = false
         openChat()
@@ -326,6 +353,8 @@ internal class FakeCloud {
     /** Refuses live text with this code. */
     @Volatile var refusal: String? = null
     @Volatile var polished = true
+    /** Says that it is ready for the hold. */
+    @Volatile var greets = true
     /** How long the model needed for each draft. */
     @Volatile var tookMs = 5
     /** How recognition ends a finished chunk. */
@@ -392,7 +421,7 @@ internal class FakeCloud {
 
         override fun onOpen(webSocket: WebSocket, response: Response) {
             socket = webSocket
-            webSocket.send("""{"t":"ready"}""")
+            if (greets) webSocket.send("""{"t":"ready"}""")
         }
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) {

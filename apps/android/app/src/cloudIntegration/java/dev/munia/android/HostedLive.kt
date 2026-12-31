@@ -106,7 +106,11 @@ internal class LiveSocket private constructor(
         if (opened) socket.close(NORMAL, null) else socket.cancel()
     }
 
-    override fun onOpen(webSocket: WebSocket, response: Response) { opened = true }
+    override fun onOpen(webSocket: WebSocket, response: Response) {
+        opened = true
+        events.connected()
+    }
+
     override fun onMessage(webSocket: WebSocket, text: String) = events.message(text)
 
     override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -248,6 +252,8 @@ internal class LiveStream(
         post { take(message) }
     }
 
+    override fun connected() = post { streamed = true }
+
     override fun closed(outcome: String) = post { lose(outcome) }
 
     private fun take(message: JSONObject) {
@@ -257,7 +263,6 @@ internal class LiveStream(
             "ready" -> {
                 readyMs = now() - startedAt
                 streaming = true
-                streamed = true
                 waiting?.let(::expect)
             }
             "draft" -> {
