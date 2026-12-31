@@ -27,11 +27,13 @@ must leave the normal final transcription available.
 
 A loopback OpenAI-compatible server can also recognise snapshots. Other upload services
 (including Qwen Cloud and ElevenLabs) use the ordinary release path.
-Koelony Cloud can negotiate live drafts and submit completed phrases on the same
-take. An acknowledged phrase counts towards usage even if Escape later cancels
-insertion. Release waits for pending finals and sends only the remaining speech.
-Without live support the normal single upload runs at release. No route silently
-changes provider.
+Koelony Cloud takes the audio once, over one connection for each hold, and answers with drafts
+and the final text of each finished phrase. The rules, limits and fallback are
+[the same as on Android](../2026-12-27-hold-to-talk/cloud.md): a phrase settles after 900 ms of
+quiet, and whatever the connection can't deliver goes out as an ordinary request under the
+same name, so it counts once. A finished phrase counts towards usage even if Escape later
+cancels insertion. Escape closes the connection and sends nothing more. Without live support
+the normal single upload runs at release. No route silently changes provider.
 
 The nonactivating capsule shows Escape and marks the changing words. On release the
 transcript goes through optional whole-take polish, with streaming insertion disabled.

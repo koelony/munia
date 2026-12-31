@@ -132,6 +132,10 @@ Speech and Polish timings, route changes, errors and host start and stop events.
 dictated or translated text, transcripts, clipboard contents, account names, email
 addresses, tokens, device IDs and network addresses out of logs.
 
+Each hold on Koelony Cloud adds a `Hold live text` line: how its connection ended (`outcome`),
+when it was ready and over (`ready_ms`, `over_ms`), the number of drafts and their model time,
+and how many phrases came over the connection (`finals`) or as ordinary requests (`fallbacks`).
+
 | App | macOS | Windows |
 | --- | --- | --- |
 | Munia Staging | `~/Library/Logs/Munia Staging/munia.log` | `%LOCALAPPDATA%\Munia Staging\Logs\munia.log` |
