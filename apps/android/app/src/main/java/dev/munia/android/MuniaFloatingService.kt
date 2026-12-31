@@ -438,6 +438,7 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private var overlayLocales: android.os.LocaleList? = null
+    private var overlayNight = false
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -459,7 +460,11 @@ class MuniaFloatingService : AccessibilityService() {
                 showHealth()
             }
         }
-        if (overlayAttached) rebuildOverlayForAppearance(languageChanged)
+        // The bubble keeps its views while it is hidden, and people change the language or theme in another screen.
+        val stale = languageChanged || overlayNight != newConfig.isNightModeActive
+        overlayLocales = newConfig.locales
+        overlayNight = newConfig.isNightModeActive
+        if (overlayAttached || stale) rebuildOverlayForAppearance(languageChanged)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -1808,8 +1813,9 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun ensureOverlayViews() {
-        overlayLocales = resources.configuration.locales
         if (compactBubble != null) return
+        overlayLocales = resources.configuration.locales
+        overlayNight = resources.configuration.isNightModeActive
         val ui = themedContext()
         val colors = ui.brand
         artwork = FloatingBubbleArtwork(ui).apply {
