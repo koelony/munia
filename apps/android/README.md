@@ -276,9 +276,10 @@ disclosure before system settings if needed. Tap **Dictate** or **Translate** in
 capture, then stop or cancel. While recording, a red dot, the elapsed time and an input meter show
 that audio is arriving. A take that stayed near silence is flagged as very low input.
 
-Munia checks every recording for speech on the device before it sends anything. It uses the desktop
-app's FireRedVAD network, which goes by the sound and not by its level, so a soft voice or a voice in a
-noisy place counts and noise alone doesn't. If nothing was heard, nothing is sent and Munia says so.
+Munia checks every recording for speech on the device before it sends anything, except in Hold to talk
+with live text, where the audio goes out while you speak. The check uses the desktop app's FireRedVAD
+network, which goes by the sound and not by its level, so a soft voice or a voice in a noisy place counts
+and noise alone doesn't. If nothing was heard and nothing was sent, Munia says so.
 Other people talking nearby still count as speech. If the check can't run, or takes more than two
 seconds, a loudness check decides instead. To measure your own recordings, put 16 kHz mono PCM16
 WAVs in a folder and run

@@ -61,7 +61,10 @@ class LiveStreamTest {
     }
 
     private fun say(message: String) { checkNotNull(opened).message(message) }
-    private fun ready() = say("""{"t":"ready"}""")
+    private fun ready() {
+        checkNotNull(opened).connected()
+        say("""{"t":"ready"}""")
+    }
     private fun final(chunk: Int, text: String, receipt: String? = null) =
         say(JSONObject().put("t", "final").put("chunk", chunk).put("text", text).putOpt("receipt", receipt).toString())
 
@@ -267,8 +270,8 @@ class LiveStreamTest {
         val stream = stream()
         stream.start()
         run("the connection") { opened != null }
-        ready()
-        run("the start") { main.isEmpty() }
+        // The service has the audio, although it never got to say that it is ready.
+        checkNotNull(opened).connected()
         checkNotNull(opened).closed("lost")
         stream.finish(piece(0))
         run("the ordinary request") { heard.size == 1 }

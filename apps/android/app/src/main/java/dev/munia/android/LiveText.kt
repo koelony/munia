@@ -42,6 +42,8 @@ internal interface LiveLink {
 
 /** Called from any thread. */
 internal interface LiveLinkEvents {
+    /** From here on, audio may have left the device. */
+    fun connected()
     fun message(text: String)
     fun closed(outcome: String)
 }
