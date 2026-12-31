@@ -1523,7 +1523,7 @@ class MuniaFloatingService : AccessibilityService() {
         }
         noticeDetail = listOfNotNull(gapNotice, hostedGap, rawNotice, held?.note).joinToString("\n")
         if (!result.pending && (gapCount > 0 || rawReason?.meansFailure == true)) {
-            result.deliver(stitch(recoveredText)) { false }
+            result.offerCopy(stitch(recoveredText))
         }
         // Why a take ends with a Copy card or a note even when its text went in. No text is logged.
         MuniaLog.i("Bubble take finished inserted_any=$insertedAny copy_offered=${result.pending} " +
@@ -2156,7 +2156,11 @@ class MuniaFloatingService : AccessibilityService() {
     private fun renderFeedbackCard(card: Boolean, copy: Boolean, error: Boolean, settings: Boolean, connection: HealthNotice?) {
         feedbackCard?.visibility = if (card) View.VISIBLE else View.GONE
         feedbackTitle?.apply {
-            text = if (copy) getString(R.string.floating_bubble_copy_ready) else connection?.title ?: stateMachine.statusMessage.orEmpty()
+            text = when {
+                copy && result.inserted -> getString(R.string.floating_bubble_copy_inserted)
+                copy -> getString(R.string.floating_bubble_copy_ready)
+                else -> connection?.title ?: stateMachine.statusMessage.orEmpty()
+            }
             setTextColor(if (error) context.brand.redText else context.brand.ink)
         }
         feedbackAdvice?.apply {
