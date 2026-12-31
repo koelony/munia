@@ -6,6 +6,7 @@
     <string name="news_page">%1$d / %2$d</string>
     <string name="news_page_description">%1$s，第 %2$d 頁，共 %3$d 頁</string>
 
+    <string name="news_hold_guide">新教學：喺浮動掣按住講嘢，邊講邊出字。</string>
     <string name="news_home">主頁簡單咗，打字測試亦已經移除。</string>
 
     <string name="news_hold">喺浮動掣按住講嘢，邊講邊出字。</string>

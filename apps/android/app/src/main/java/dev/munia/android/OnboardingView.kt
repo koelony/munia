@@ -31,6 +31,8 @@ internal data class OnboardingPageState(
     val bubbleSize: Int = BUBBLE_SIZE_DEFAULT_DP,
     val bubbleSide: BubbleEdge = BubbleEdge.RIGHT,
     val tapMode: VoiceMode = VoiceMode.DICTATE,
+    /** One guide page opened from Home, outside onboarding. SECONDARY goes back. */
+    val fromHome: Boolean = false,
 ) {
     val alreadyConnected get() = cloudHost != null || directlyPaired
 }
@@ -67,13 +69,17 @@ internal class OnboardingView(
 
     fun build() = ui.column().apply {
         setBackgroundColor(colors.paper)
-        addView(ui.onboardingHeader(), LinearLayout.LayoutParams(-1, ui.dp(60)))
+        addView(if (state.fromHome) ui.row().apply {
+            setPadding(ui.dp(14), 0, ui.dp(14), 0)
+            addView(ui.brandBack(ui.getString(R.string.tab_home)) { act(OnboardingAction.SECONDARY) },
+                LinearLayout.LayoutParams(-2, ui.dp(MIN_TOUCH_DP)))
+        } else ui.onboardingHeader(), LinearLayout.LayoutParams(-1, ui.dp(60)))
         addView(scroll.apply {
             isFillViewport = true
             isVerticalScrollBarEnabled = false
             addView(ui.column().apply {
                 setPadding(ui.dp(22), ui.dp(18), ui.dp(22), ui.dp(18))
-                addView(ui.label(connectionStep?.stepLabel ?: ui.getString(R.string.onboarding_step, step.number), 13f, colors.soft))
+                if (!state.fromHome) addView(ui.label(connectionStep?.stepLabel ?: ui.getString(R.string.onboarding_step, step.number), 13f, colors.soft))
                 gap(if (connectionStep == null) 12 else 7)
                 val (title, detail) = connectionStep?.let { it.title to it.subtitle } ?: heading()
                 addView(ui.displayLabel(title, if (connectionStep == null) 30f else 26f).apply { isAccessibilityHeading = true })
@@ -131,7 +137,11 @@ internal class OnboardingView(
         OnboardingStep.HOST -> ui.getString(R.string.onboarding_continue)
         OnboardingStep.DIRECT -> if (state.directlyPaired) ui.getString(R.string.onboarding_continue) else ui.getString(R.string.scan_qr)
         OnboardingStep.ACCESS -> ui.getString(R.string.floating_settings_open_accessibility)
-        in bubbleGuideSteps -> ui.getString(R.string.onboarding_next)
+        in bubbleGuideSteps -> ui.getString(when {
+            !state.fromHome -> R.string.onboarding_next
+            state.bubbleGranted -> R.string.hold_guide_done
+            else -> R.string.home_open_bubble
+        })
         OnboardingStep.DONE -> ui.getString(R.string.try_voice)
         else -> ui.getString(R.string.onboarding_continue)
     }
@@ -141,7 +151,7 @@ internal class OnboardingView(
         OnboardingStep.HOST -> ui.getString(R.string.onboarding_instead)
         OnboardingStep.DIRECT -> if (state.directlyPaired) null else ui.getString(R.string.onboarding_skip)
         OnboardingStep.ACCESS -> ui.getString(R.string.floating_access_not_now)
-        in bubbleGuideSteps -> ui.getString(R.string.onboarding_skip_guide)
+        in bubbleGuideSteps -> if (state.fromHome) null else ui.getString(R.string.onboarding_skip_guide)
         else -> null
     }
 
@@ -315,6 +325,7 @@ internal class OnboardingView(
                 })
             }
         })
+        if (state.fromHome) return
         parent.gap(16)
         parent.addView(ui.row().apply {
             gravity = Gravity.CENTER
