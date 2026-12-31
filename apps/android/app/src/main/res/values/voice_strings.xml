@@ -58,6 +58,7 @@
     <string name="floating_bubble_route_changed">The selected device changed. Try again.</string>
     <string name="floating_bubble_no_speech">No speech recognised.</string>
     <string name="floating_bubble_copy_ready">Text wasn’t inserted</string>
+    <string name="floating_bubble_copy_inserted">Text inserted</string>
     <string name="floating_bubble_copy_failed">Couldn’t copy. Try again.</string>
     <string name="floating_bubble_copied">Copied</string>
     <string name="floating_bubble_dismiss">Dismiss</string>
