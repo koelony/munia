@@ -10,6 +10,7 @@ export interface WhatsNewEntry {
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
+  { version: '1.5.1', changeKeys: ['macSettingsCrash'] },
   {
     version: '1.5.0',
     changeKeys: [

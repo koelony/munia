@@ -1284,6 +1284,7 @@
     "holdLiveText": "Your words appear while you hold, with Koelony Cloud, on-device speech or a paired device.",
     "simplerCloudSignIn": "Signing in with Google now selects Koelony Cloud, which receives your audio and text. You can change this in Settings.",
     "numbersAndSigns": "Polish writes numbers as digits and types signs such as _ and % when you say them.",
+    "macSettingsCrash": "Mac: fixed a crash when you opened Settings or chose a microphone.",
     "recordingFixes": "Fixed: Munia could stay on “Transcribing” after many recordings.",
     "askWebSearch": "Ask uses Wikipedia summaries and leaves out broken links.",
     "applyOffersCopy": "If Apply can’t replace your text, you can copy the result.",
