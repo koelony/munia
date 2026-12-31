@@ -200,19 +200,7 @@ pub(crate) async fn after_response(
             // Drop the saved expired token as well, without erasing a concurrent new sign-in.
             #[cfg(not(test))]
             if first {
-                use crate::credentials::{
-                    relay_credential, CredentialSecretReader, SystemCredentialVault,
-                };
-                let origin = origin.to_owned();
-                let token = token.to_owned();
-                let _ = relay_credential(move || {
-                    let vault = SystemCredentialVault;
-                    if vault.get_secret("account-dev", &origin)?.as_deref() == Some(&token) {
-                        vault.remove_secret("account-dev", &origin)?;
-                    }
-                    Ok(())
-                })
-                .await;
+                let _ = crate::relay_session::remove_expired(origin, token).await;
             }
             #[cfg(test)]
             let _ = first;
