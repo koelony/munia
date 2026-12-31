@@ -15,7 +15,8 @@
     "plainHelp": "Conservez vos mots.",
     "polishedHelp": "L’IA améliore le texte au relâchement.",
     "again": "Réessayez avec le raccourci de votre choix",
-    "finishing": "Traitement…"
+    "finishing": "Traitement…",
+    "record": "Définir"
   },
   "hosted": {
     "name": "Koelony Cloud",
@@ -448,6 +449,10 @@
         "paste": "Le collage est lent ; essayez de passer la sortie du texte sur Saisie directe."
       },
       "openSpeechGuide": "Voir le guide de la reconnaissance vocale"
+    },
+    "hold": {
+      "new": "Nouveau",
+      "done": "Terminé"
     }
   },
   "onboarding": {

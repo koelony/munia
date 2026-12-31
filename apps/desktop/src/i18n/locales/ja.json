@@ -15,7 +15,8 @@
     "plainHelp": "話した言葉をそのまま残します。",
     "polishedHelp": "キーを離すと AI が文章を整えます。",
     "again": "どちらのキーでももう一度試せます",
-    "finishing": "処理中…"
+    "finishing": "処理中…",
+    "record": "クリックして設定"
   },
   "hosted": {
     "name": "Koelony Cloud",
@@ -448,6 +449,10 @@
         "paste": "ペーストに時間がかかっています。テキスト出力を「直接入力」に切り替えてみてください。"
       },
       "openSpeechGuide": "音声ガイドを見る"
+    },
+    "hold": {
+      "new": "新機能",
+      "done": "完了"
     }
   },
   "onboarding": {

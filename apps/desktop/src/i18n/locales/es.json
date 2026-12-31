@@ -15,7 +15,8 @@
     "plainHelp": "Conserva tus palabras.",
     "polishedHelp": "La IA mejora el texto al soltar las teclas.",
     "again": "Vuelve a probar con cualquier atajo",
-    "finishing": "Procesando…"
+    "finishing": "Procesando…",
+    "record": "Elegir"
   },
   "hosted": {
     "name": "Koelony Cloud",
@@ -448,6 +449,10 @@
         "paste": "Pegar es lento; prueba a cambiar la salida de texto a Escribir directamente."
       },
       "openSpeechGuide": "Ver la guía de voz"
+    },
+    "hold": {
+      "new": "Nuevo",
+      "done": "Listo"
     }
   },
   "onboarding": {
