@@ -5,6 +5,8 @@
 - Home starts with What's new, then the floating bubble, the voice input practice, and your words and speed.
 - Hold to talk has its own row on Home. It opens a short guide, and so does its line in What's new.
 - Words and speed is smaller. It shows the words you dictated and your speaking speed.
+- Move the bubble more easily: in the first second of Hold to talk, moving your finger moves the bubble.
+  After that, moving away cancels, as before.
 - Remove the typing test. Reset also clears a result that an earlier version saved.
 
 ## 0.2.0

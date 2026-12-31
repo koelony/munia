@@ -72,6 +72,8 @@ internal const val BUBBLE_HOLD_MS = 300L
 internal const val BUBBLE_FLICK_MS = 250L
 /** Hold to talk: about one bubble away from where the hold started. A thumb at rest drifts far less. */
 internal const val BUBBLE_TALK_CANCEL_DP = 48
+/** Moving that far only cancels after this much recording. Sooner, the person is moving the bubble. */
+internal const val BUBBLE_TALK_CANCEL_AFTER_MS = 1_000L
 internal const val BUBBLE_DEFAULT_PORTRAIT_FRACTION = .55f
 internal const val BUBBLE_DEFAULT_LANDSCAPE_FRACTION = .40f
 internal const val BUBBLE_KEYBOARD_MARGIN_DP = 8
@@ -389,7 +391,7 @@ internal class BubbleTouchTracker(
     private val swipeDistance: Float,
     private val holdWobble: Float,
     private val pullDistance: Float,
-    /** With hold to talk, how far the finger may drift before the speech is dropped. */
+    /** With hold to talk, how far the finger may drift before it moves the bubble or drops the speech. */
     private val talkDistance: Float = pullDistance,
 ) {
     init {
@@ -401,6 +403,7 @@ internal class BubbleTouchTracker(
     private var startWindowX = 0
     private var startWindowY = 0
     private var downAt = 0L
+    private var recordingAt = 0L
     private var canDrag = false
     private var canTalk = false
     private var active = false
@@ -411,8 +414,9 @@ internal class BubbleTouchTracker(
         private set
 
     /**
-     * The hold became speech (plan `hold-to-talk`). It ends by release, by [cancel], or by moving [talkDistance],
-     * after which the rest of the touch does nothing.
+     * The hold became speech (plan `hold-to-talk`). It ends by release, by [cancel], or by moving [talkDistance].
+     * In the first [BUBBLE_TALK_CANCEL_AFTER_MS] of the recording that drags the bubble. Later it drops the
+     * speech, and the rest of the touch does nothing.
      */
     var talking: Boolean = false
         private set
@@ -425,6 +429,7 @@ internal class BubbleTouchTracker(
         startWindowX = windowX
         startWindowY = windowY
         downAt = time
+        recordingAt = 0L
         this.canDrag = canDrag
         this.canTalk = canTalk
         dragging = false
@@ -446,6 +451,13 @@ internal class BubbleTouchTracker(
         talking = true
         return true
     }
+
+    /** The microphone opened for the speech at [time]. */
+    fun recordingStarted(time: Long) {
+        recordingAt = time
+    }
+
+    private fun canCancel(time: Long) = recordingAt > 0L && time - recordingAt >= BUBBLE_TALK_CANCEL_AFTER_MS
 
     /** Whether a distance is more than the natural trembling of a finger. */
     fun moved(dx: Float, dy: Float) = exceedsTouchSlop(dx, dy, touchSlop)
@@ -471,9 +483,15 @@ internal class BubbleTouchTracker(
         val (dx, dy) = offset(rawX, rawY)
         if (talking) {
             if (!exceedsTouchSlop(dx, dy, talkDistance)) return null
+            if (canCancel(time)) {
+                talking = false
+                active = false
+                return null
+            }
+            if (!canDrag) return null
             talking = false
-            active = false
-            return null
+            dragging = true
+            return dropPosition(rawX, rawY, bounds)
         }
         trackMovement(dx, dy)
         if (pullFarEnough(dx, dy, time)) dragging = true
