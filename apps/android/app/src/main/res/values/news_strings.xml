@@ -6,6 +6,7 @@
     <string name="news_page">%1$d / %2$d</string>
     <string name="news_page_description">%1$s, page %2$d of %3$d</string>
 
+    <string name="news_hold_guide">New guide: hold the bubble to type as you talk.</string>
     <string name="news_home">Home is simpler, and the typing test is gone.</string>
 
     <string name="news_hold">Hold the bubble to type as you talk.</string>
