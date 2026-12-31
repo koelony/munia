@@ -1,6 +1,5 @@
 pub mod dictionary;
 use super::*;
-use crate::credentials::{CredentialSecretReader, CredentialVault};
 use crate::relay_account_http::{self as budget, RateLimited, SessionExpired};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
@@ -222,11 +221,13 @@ impl Client {
     }
 
     async fn load_session(&mut self) -> Result<()> {
-        let origin = self.origin.clone();
-        self.token = crate::credentials::relay_credential(move || {
-            SystemCredentialVault.get_secret("account-dev", &origin)
-        })
-        .await?;
+        self.token = crate::relay_session::load(&self.origin).await?;
+        Ok(())
+    }
+
+    /// Waits for an open permission prompt. Never call this while holding a lock.
+    async fn load_session_after_prompt(&mut self) -> Result<()> {
+        self.token = crate::relay_session::load_after_prompt(&self.origin).await?;
         Ok(())
     }
 
@@ -816,8 +817,13 @@ pub(super) async fn refresh_role(app: &tauri::AppHandle) -> Result<()> {
 
 pub(super) fn sync_at_start(app: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
-        if refresh_role(&app).await.is_err() {
-            tracing::warn!("Koel Cloud startup sync failed");
+        // After an update, macOS asks before this build may read the saved session.
+        let sync = crate::credentials::after_credential_prompt(|| refresh_role(&app)).await;
+        if let Err(error) = sync {
+            tracing::warn!(
+                credential_prompt = error.is::<crate::credentials::CredentialPending>(),
+                "Koel Cloud startup sync failed"
+            );
         }
     });
 }
@@ -960,7 +966,8 @@ async fn run(
         "pending" => Some("PairingService/ListPending"),
         _ => None,
     } {
-        client.load_session().await?;
+        // The app asks for these once when it opens, so an open prompt must not lose them.
+        client.load_session_after_prompt().await?;
         let mut result = client.rpc(method, fields, true).await?;
         if action == "list" {
             let rt = relay.runtime.lock().await;
@@ -1044,12 +1051,7 @@ async fn run(
                 .as_str()
                 .context("Missing session")?
                 .to_owned();
-            let origin = client.origin.clone();
-            let stored_token = token.clone();
-            crate::credentials::relay_credential(move || {
-                SystemCredentialVault.set_secret("account-dev", &origin, &stored_token)
-            })
-            .await?;
+            crate::relay_session::save(&client.origin, &token).await?;
             #[cfg(any(feature = "relay-dev-logs", feature = "cloud-staging"))]
             budget::session_saved(&client.origin, &token);
             let _operation = relay.account_lock.lock().await;
@@ -1181,11 +1183,7 @@ async fn run(
                 )
                 .await?;
             budget::end_hosted_session(&client.origin);
-            let origin = client.origin.clone();
-            let _ = crate::credentials::relay_credential(move || {
-                SystemCredentialVault.remove_secret("account-dev", &origin)
-            })
-            .await;
+            let _ = crate::relay_session::remove(&client.origin).await;
             let _ = clear_registration(relay).await;
             return Ok(result);
         }
@@ -1195,11 +1193,7 @@ async fn run(
                 clear_registration(relay).await?;
                 client.rpc("AuthService/SignOut", json!({}), true).await?;
             }
-            let origin = client.origin.clone();
-            crate::credentials::relay_credential(move || {
-                SystemCredentialVault.remove_secret("account-dev", &origin)
-            })
-            .await?;
+            crate::relay_session::remove(&client.origin).await?;
         }
         "register" => {
             let name = fields["name"].as_str().context("Missing name")?;
