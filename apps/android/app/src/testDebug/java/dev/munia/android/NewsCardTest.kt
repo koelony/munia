@@ -83,7 +83,7 @@ class NewsCardTest {
                 assertTrue(title.isAccessibilityHeading)
                 if (BuildConfig.CLOUD_INTEGRATION) {
                     val speed = labels.single { it.text == activity.getString(R.string.speed_title) }
-                    assertTrue(labels.indexOf(title) > labels.indexOf(speed))
+                    assertTrue(labels.indexOf(title) < labels.indexOf(speed))
                 }
                 val texts = labels.map { it.text.toString() }
                 assertTrue(texts.containsAll(news.first().changes))
