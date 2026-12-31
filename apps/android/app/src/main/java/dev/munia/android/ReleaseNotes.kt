@@ -7,8 +7,15 @@ internal data class ReleaseNotes(val version: String?, val changes: List<String>
 /** Newest first. Resolve strings each time Home opens so they follow the app language. */
 internal fun Context.androidNews(
     cloud: Boolean = BuildConfig.CLOUD_INTEGRATION,
-): List<ReleaseNotes> = listOfNotNull(
-    ReleaseNotes(version = "0.2.1", changes = listOf(getString(R.string.news_hold_guide), getString(R.string.news_home))).takeIf { cloud },
+): List<ReleaseNotes> = listOf(
+    ReleaseNotes(
+        version = "0.2.1",
+        changes = if (cloud) {
+            listOf(getString(R.string.news_hold_guide), getString(R.string.news_home))
+        } else {
+            listOf(getString(R.string.news_no_changes))
+        },
+    ),
     ReleaseNotes(
         version = "0.2.0",
         changes = buildList {
