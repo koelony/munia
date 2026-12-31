@@ -55,10 +55,21 @@ class HostedHoldTest : HoldFixture() {
         assertEquals("polish is free with the receipt of the live text", "18:${FakeCloud.RECEIPT}", cloud.receipt)
     }
 
+    /**
+     * The first phrase of a hold, until its live text is [there]. A pause settles nothing before that, and this
+     * microphone is faster than real time: the whole pause could be over before the connection is ready.
+     */
+    private fun sayPhrase(seconds: Int = 4, there: () -> Boolean = { field.text.contains("word1", ignoreCase = true) }) {
+        microphone.speak(seconds)
+        waitUntil("the phrase") { microphone.finished && there() }
+    }
+
     /** Says a phrase and stops for longer than a sentence needs. Returns the text that settled. */
     private fun sayAndPause(silentMs: Int = 60_000, first: Boolean = true): String {
-        if (first) microphone.speak(4) else microphone.speakAgain(4_000)
-        waitUntil("the phrase") { microphone.finished }
+        if (first) sayPhrase() else {
+            microphone.speakAgain(4_000)
+            waitUntil("the phrase") { microphone.finished }
+        }
         // Only a final ends with a full stop. The next pause settles nothing until this one is in the field.
         val settled = field.text.count { it == '.' }
         microphone.fallSilentFor(silentMs)
@@ -151,8 +162,7 @@ class HostedHoldTest : HoldFixture() {
         cloud.polished = false
         openChat()
         press()
-        microphone.speak(4)
-        waitUntil("the phrase") { microphone.finished }
+        sayPhrase()
         microphone.fallSilentFor(2_200)
         waitUntil("the settled text") { cloud.finals.get() == 1 && microphone.finished }
         microphone.speakAgain(3_000)
@@ -167,8 +177,7 @@ class HostedHoldTest : HoldFixture() {
         cloud.stop = ""
         openChat()
         press()
-        microphone.speak(4)
-        waitUntil("the phrase") { microphone.finished }
+        sayPhrase()
         microphone.fallSilentFor(2_200)
         waitUntil("the settled text") { cloud.finals.get() == 1 && microphone.finished }
         repeat(20) { settle() }
@@ -210,8 +219,7 @@ class HostedHoldTest : HoldFixture() {
         }
         openChat()
         press()
-        microphone.speak(2)
-        waitUntil("the speech") { microphone.finished }
+        sayPhrase(2) { label("quickLabel").text.contains("word1", ignoreCase = true) }
         microphone.fallSilentFor(2_500)
         waitUntil("the phrase beside the bubble") { cloud.finals.get() == 1 && label("quickLabel").text.isNotEmpty() }
         assertEquals("", field.text)
