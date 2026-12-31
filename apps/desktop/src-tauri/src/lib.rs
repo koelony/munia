@@ -55,6 +55,8 @@ mod relay_health;
 mod relay_host;
 #[cfg(feature = "cloud-integration")]
 mod relay_models;
+#[cfg(feature = "cloud-integration")]
+mod relay_session;
 #[cfg(any(feature = "relay-poc", feature = "cloud-integration"))]
 pub mod relay_wav;
 pub mod search_server;

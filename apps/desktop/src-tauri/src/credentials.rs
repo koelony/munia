@@ -18,25 +18,105 @@ pub(crate) fn isolate_preview_credentials() {
     PREVIEW_CREDENTIALS.get_or_init(Default::default);
 }
 
+/// A vault read is still waiting, usually for the person to answer a system permission prompt.
+#[cfg(feature = "cloud-integration")]
+#[derive(Debug)]
+pub(crate) struct CredentialPending;
+
+#[cfg(feature = "cloud-integration")]
+impl std::fmt::Display for CredentialPending {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(
+            "Waiting for credential access. Check for a system permission prompt, then try again.",
+        )
+    }
+}
+
+#[cfg(feature = "cloud-integration")]
+impl std::error::Error for CredentialPending {}
+
+/// Lets one vault operation run at a time, so only one permission prompt is open.
+#[cfg(feature = "cloud-integration")]
+struct CredentialAccess {
+    /// Held until the operation ends, even after its caller gave up. True when it succeeded.
+    succeeded: tokio::sync::Mutex<bool>,
+    queue: std::time::Duration,
+    answer: std::time::Duration,
+}
+
+#[cfg(feature = "cloud-integration")]
+static CREDENTIAL_ACCESS: CredentialAccess = CredentialAccess::new(
+    std::time::Duration::from_secs(1),
+    std::time::Duration::from_secs(4),
+);
+
+#[cfg(feature = "cloud-integration")]
+impl CredentialAccess {
+    /// The prompts that may each delay one attempt: the speech key, then the account session.
+    const ATTEMPTS: usize = 3;
+
+    const fn new(queue: std::time::Duration, answer: std::time::Duration) -> Self {
+        Self {
+            succeeded: tokio::sync::Mutex::const_new(true),
+            queue,
+            answer,
+        }
+    }
+
+    async fn run<T: Send + 'static>(
+        &'static self,
+        operation: impl FnOnce() -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let mut succeeded = tokio::time::timeout(self.queue, self.succeeded.lock())
+            .await
+            .map_err(|_| CredentialPending)?;
+        tokio::time::timeout(
+            self.answer,
+            tokio::task::spawn_blocking(move || {
+                *succeeded = false;
+                let result = operation();
+                *succeeded = result.is_ok();
+                result
+            }),
+        )
+        .await
+        .map_err(|_| CredentialPending)??
+    }
+
+    async fn after_prompt<T, F: std::future::Future<Output = Result<T>>>(
+        &'static self,
+        mut attempt: impl FnMut() -> F,
+    ) -> Result<T> {
+        for _ in 1..Self::ATTEMPTS {
+            match attempt().await {
+                Err(error) if error.is::<CredentialPending>() => {
+                    // A refused prompt must not open again by itself.
+                    if !*self.succeeded.lock().await {
+                        return Err(error);
+                    }
+                }
+                result => return result,
+            }
+        }
+        attempt().await
+    }
+}
+
+/// Runs one vault operation. Fails with `CredentialPending` instead of waiting for a prompt.
 #[cfg(feature = "cloud-integration")]
 pub(crate) async fn relay_credential<T: Send + 'static>(
     operation: impl FnOnce() -> Result<T> + Send + 'static,
 ) -> Result<T> {
-    static ACCESS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    const HINT: &str =
-        "Waiting for credential access. Check for a system permission prompt, then try again.";
-    let permit = tokio::time::timeout(std::time::Duration::from_secs(1), ACCESS.lock())
-        .await
-        .map_err(|_| anyhow!(HINT))?;
-    tokio::time::timeout(
-        std::time::Duration::from_secs(4),
-        tokio::task::spawn_blocking(move || {
-            let _permit = permit;
-            operation()
-        }),
-    )
-    .await
-    .map_err(|_| anyhow!(HINT))??
+    CREDENTIAL_ACCESS.run(operation).await
+}
+
+/// Repeats `attempt` once an open permission prompt has been allowed. This can wait as long as
+/// the prompt stays open, so never call it while holding a lock.
+#[cfg(feature = "cloud-integration")]
+pub(crate) async fn after_credential_prompt<T, F: std::future::Future<Output = Result<T>>>(
+    attempt: impl FnMut() -> F,
+) -> Result<T> {
+    CREDENTIAL_ACCESS.after_prompt(attempt).await
 }
 
 pub trait CredentialVault {
@@ -275,6 +355,8 @@ pub fn resolve_llm_preset_secret<V: CredentialSecretReader>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "cloud-integration")]
+    use std::sync::Arc;
     use std::sync::Mutex;
 
     #[derive(Default)]
@@ -413,5 +495,88 @@ mod tests {
         }
         #[cfg(not(feature = "relay-dev"))]
         assert_eq!(SERVICE_NAME, crate::APP_NAME);
+    }
+
+    #[cfg(feature = "cloud-integration")]
+    mod prompts {
+        use super::*;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::time::Duration;
+
+        fn access() -> &'static CredentialAccess {
+            Box::leak(Box::new(CredentialAccess::new(
+                Duration::from_millis(20),
+                Duration::from_millis(80),
+            )))
+        }
+
+        /// Attempts whose first `slow` reads wait for a prompt that is then allowed or refused.
+        async fn attempts(slow: usize, allow: bool) -> (Result<&'static str>, usize) {
+            let access = access();
+            let reads = Arc::new(AtomicUsize::new(0));
+            let result = access
+                .after_prompt(|| {
+                    let reads = reads.clone();
+                    access.run(move || {
+                        if reads.fetch_add(1, Ordering::SeqCst) < slow {
+                            std::thread::sleep(Duration::from_millis(400));
+                            anyhow::ensure!(allow, "denied");
+                        }
+                        Ok("session")
+                    })
+                })
+                .await;
+            (result, reads.load(Ordering::SeqCst))
+        }
+
+        #[tokio::test]
+        async fn an_allowed_prompt_repeats_the_attempt() {
+            let (result, reads) = attempts(1, true).await;
+            assert_eq!(result.unwrap(), "session");
+            assert_eq!(reads, 2);
+        }
+
+        #[tokio::test]
+        async fn a_refused_prompt_is_not_repeated() {
+            let (result, reads) = attempts(1, false).await;
+            assert!(result.unwrap_err().is::<CredentialPending>());
+            assert_eq!(reads, 1);
+        }
+
+        #[tokio::test]
+        async fn prompts_cannot_repeat_forever() {
+            let (result, reads) = attempts(usize::MAX, true).await;
+            assert!(result.unwrap_err().is::<CredentialPending>());
+            assert_eq!(reads, CredentialAccess::ATTEMPTS);
+        }
+
+        #[tokio::test]
+        async fn other_errors_are_not_repeated() {
+            let access = access();
+            let mut calls = 0;
+            let result: Result<()> = access
+                .after_prompt(|| {
+                    calls += 1;
+                    async { Err(anyhow!("offline")) }
+                })
+                .await;
+            assert_eq!(result.unwrap_err().to_string(), "offline");
+            assert_eq!(calls, 1);
+        }
+
+        #[tokio::test]
+        async fn a_read_behind_an_open_prompt_waits_for_it() {
+            let access = access();
+            let prompt = tokio::spawn(access.run(|| {
+                std::thread::sleep(Duration::from_millis(400));
+                Ok(())
+            }));
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            let blocked = access.run(|| Ok("early")).await;
+            assert!(blocked.unwrap_err().is::<CredentialPending>());
+            let read = access.after_prompt(|| access.run(|| Ok("late"))).await;
+            assert_eq!(read.unwrap(), "late");
+            assert!(prompt.await.unwrap().is_err());
+        }
     }
 }
