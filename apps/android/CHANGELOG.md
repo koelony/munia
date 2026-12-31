@@ -1,5 +1,16 @@
 # Munia for Android
 
+## 0.2.1
+
+- Home starts with What's new, then the floating bubble, the voice input practice, and your words and speed.
+- Hold to talk has its own row on Home. It opens a short guide, and so does its line in What's new.
+- Words and speed is smaller. It shows the words you dictated and your speaking speed.
+- Move the bubble more easily: in the first second of Hold to talk, moving your finger moves the bubble.
+  After that, moving away cancels, as before.
+- Remove the typing test. Reset also clears a result that an earlier version saved.
+- Sign out is a full-size button on the Account page. Delete account below it now opens the Koelony website,
+  where you confirm it's you first.
+
 ## 0.2.0
 
 - Hold to talk: hold the floating bubble while you speak and let go to finish. Text appears as you talk.

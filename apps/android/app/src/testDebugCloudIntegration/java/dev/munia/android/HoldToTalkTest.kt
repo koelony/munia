@@ -102,23 +102,30 @@ class HoldToTalkTest : HoldFixture() {
         assertTrue(totals.words > 0)
     }
 
-    @Test fun movingAwayRightAfterHoldActivationCancelsWithoutDragging() {
+    @Test fun movingAsSoonAsAHoldStartsDragsTheBubble() = dragEarly(spoken = false)
+
+    @Test fun movingInTheFirstSecondOfSpeechDragsTheBubbleAndDropsTheText() = dragEarly(spoken = true)
+
+    private fun dragEarly(spoken: Boolean) {
+        field.start("Mine")
         openChat()
-        val dock = dock()
+        val before = checkNotNull(dock())
         press()
         assertTrue("hold-to-talk is active", tracker.talking)
-        assertEquals(FloatingBubbleState.RECORDING, state)
-        move(-90f, -120f, heldMs = BUBBLE_HOLD_MS + 50)
+        if (spoken) speakUntilText()
+        move(-90f, -120f, heldMs = 900)
         assertFalse(busy)
         assertFalse(tracker.talking)
-        assertFalse("never drags once hold-to-talk started", tracker.dragging)
-        assertEquals(FloatingBubbleState.RESULT_NOTICE, state)
-        assertEquals(context.getString(R.string.hold_to_talk_cancelled), label("feedbackTitle").text.toString())
-        release(-90f, -120f)
-        assertEquals("the bubble stays", dock, dock())
-        repeat(400) { settle() }
-        assertTrue("the note goes by itself", idle)
-        assertEquals(0, requests.get())
+        assertTrue("the bubble follows the finger", tracker.dragging)
+        assertEquals("nothing says cancelled", FloatingBubbleState.IDLE, state)
+        move(-100f, -130f, heldMs = 3_000)
+        assertTrue(tracker.dragging)
+        release(-100f, -130f)
+        assertTrue("the bubble moved", dock() != before)
+        waitUntil("the quick text to go") { field.text == "Mine" }
+        repeat(100) { settle() }
+        assertTrue(idle)
+        assertEquals("Mine", field.text)
         assertEquals(0, polishes.get())
     }
 
@@ -137,11 +144,11 @@ class HoldToTalkTest : HoldFixture() {
         assertEquals(0, requests.get())
     }
 
-    @Test fun movingAwaySoonAfterSpeechCancelsOnTheRight() = cancelOnDrag(BubbleEdge.RIGHT, heldMs = 500)
+    @Test fun movingAwayAfterASecondCancelsOnTheRight() = cancelOnDrag(BubbleEdge.RIGHT, heldMs = 2_010)
 
-    @Test fun movingAwaySoonAfterSpeechCancelsOnTheLeft() = cancelOnDrag(BubbleEdge.LEFT, heldMs = 500)
+    @Test fun movingAwayAfterASecondCancelsOnTheLeft() = cancelOnDrag(BubbleEdge.LEFT, heldMs = 2_010)
 
-    @Test fun movingAwayLateOnlyCancelsOnTheRight() = cancelOnDrag(BubbleEdge.RIGHT, heldMs = 2_010)
+    @Test fun movingAwayLateOnlyCancels() = cancelOnDrag(BubbleEdge.RIGHT, heldMs = 9_000)
 
     private fun cancelOnDrag(edge: BubbleEdge, heldMs: Long) {
         VoicePreferences(context).floatingBubbleSide = edge
@@ -180,7 +187,7 @@ class HoldToTalkTest : HoldFixture() {
         openChat()
         press()
         speakUntilText()
-        move(-200f, 0f, heldMs = 500)
+        move(-200f, 0f, heldMs = 2_010)
         release(-200f, 0f)
         waitUntil("the quick text to go") { field.text == "" }
         assertEquals(FloatingBubbleState.RESULT_NOTICE, state)
@@ -199,7 +206,7 @@ class HoldToTalkTest : HoldFixture() {
         field.clear()
         press()
         speakUntilText()
-        move(-200f, 0f, heldMs = 500)
+        move(-200f, 0f, heldMs = 2_010)
         release(-200f, 0f)
         waitUntil("the quick text to go") { field.text == "" }
         press()

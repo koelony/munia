@@ -138,7 +138,7 @@ Set `MUNIA_ANDROID_VERSION_NAME` to the release line's `X.Y.Z` and `MUNIA_ANDROI
 to a positive integer up to 2100000000. Use Gradle properties (`-P`) or environment variables
 with the same names. Properties take precedence. These settings affect release APKs and bundles
 only. Debug builds and local builds without overrides keep the source defaults (currently
-`0.2.0` and `1`). Allocate a [new code per upload](../../docs/releasing.md#android-apk-and-play-bundle-releases)
+`0.2.1` and `1`). Allocate a [new code per upload](../../docs/releasing.md#android-apk-and-play-bundle-releases)
 for each package. The commands below use example versions.
 
 ```sh
@@ -288,10 +288,8 @@ WAVs in a folder and run
 
 **Words and speed** on Home counts the words you dictated into other apps with the floating
 bubble, and shows your speaking speed after 10 seconds of dictation. Each Chinese character is one
-word. **Measure typing speed** times you while you type one sentence in English or Chinese with
-your own keyboard. When both speeds are for the same kind of language and speaking is faster, Home
-also shows how many times faster. Munia keeps totals only, on the device: no text, no app names
-and no times of day. **Reset** clears them. The rules are in the plan
+word. Munia keeps totals only, on the device: no text, no app names and no times of day. **Reset**
+clears them. The rules are in the plan
 [android-words-and-speed](../../docs/plans/2026-12-22-android-words-and-speed/index.md).
 
 **Settings → Appearance** applies System, Light or Dark to both the app and the bubble.

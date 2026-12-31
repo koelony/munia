@@ -76,7 +76,7 @@ class DictationCountTest {
         bubbleTake(field, seconds = 8)
         waitUntil("the end of the take") { totals.words > 3 }
         assertEquals("你好，world", field.text)
-        assertEquals(SpeedTotals(words = 6, cjkWords = 2, speakingMs = 20_000), totals)
+        assertEquals(SpeedTotals(words = 6, speakingMs = 20_000), totals)
     }
 
     @Test fun textThatDidNotReachTheFieldIsNotCounted() {
@@ -116,7 +116,7 @@ class DictationCountTest {
         bubbleTake(field, seconds = 12, action = BubbleAction.TRANSLATE)
         waitUntil("the end of the take") { totals.words > 0 }
         assertEquals("你好，世界。", field.text)
-        assertEquals(SpeedTotals(words = 4, cjkWords = 4, speakingMs = 12_000), totals)
+        assertEquals(SpeedTotals(words = 4, speakingMs = 12_000), totals)
     }
 
     /** A take is cut at the first pause after 20 seconds. */

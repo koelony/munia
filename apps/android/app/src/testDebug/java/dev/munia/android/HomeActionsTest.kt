@@ -285,4 +285,69 @@ class HomeActionsTest {
             assertTrue(heading.isShown)
         }
     }
+
+    private fun click(root: View, text: String) {
+        val label = descendants(root).filterIsInstance<TextView>().first { it.text.toString() == text }
+        val target = generateSequence<View>(label) { it.parent as? View }.first { it.isClickable }
+        assertTrue(target.performClick())
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test fun holdToTalkRowOpensItsGuideAndIsNewOnlyUntilThen() {
+        assumeTrue(BuildConfig.CLOUD_INTEGRATION)
+        launchHome(ready = true).use { controller ->
+            val activity = controller.get()
+            val decor = activity.window.decorView
+            assertTrue("New" in texts(decor))
+
+            click(decor, "Type as you talk, in any app")
+            assertTrue(activity.getString(R.string.hold_to_talk_guide_talk_detail) in texts(decor))
+            assertTrue("In Settings → Floating bubble, turn on Hold-to-Talk with polishing. " +
+                "Munia then tidies the whole text when you let go." in texts(decor))
+            // One page on its own: no step count, page dots or way to skip a tour.
+            assertFalse(activity.getString(R.string.onboarding_step, OnboardingStep.HOLD.number) in texts(decor))
+            assertFalse(activity.getString(R.string.onboarding_skip_guide) in texts(decor))
+            assertFalse("Use in any app" in texts(decor))
+
+            click(decor, "Home")
+            assertTrue("Use in any app" in texts(decor))
+            assertFalse("New" in texts(decor))
+            assertFalse(VoicePreferences(app).floatingBubbleEnabled)
+        }
+    }
+
+    @Test fun holdGuideTurnsOnTheBubbleOrJustCloses() {
+        assumeTrue(BuildConfig.CLOUD_INTEGRATION)
+        setAccessibilityEnabled(true)
+        launchHome(ready = true).use { controller ->
+            val decor = controller.get().window.decorView
+            click(decor, "Type as you talk, in any app")
+            click(decor, "Open floating bubble")
+            assertTrue(VoicePreferences(app).floatingBubbleEnabled)
+            assertTrue("Close floating bubble" in texts(decor))
+
+            click(decor, "Type as you talk, in any app")
+            click(decor, "Done")
+            assertTrue(VoicePreferences(app).floatingBubbleEnabled)
+            assertTrue("Use in any app" in texts(decor))
+        }
+    }
+
+    @Test fun whatsNewLinksToTheHoldGuide() {
+        assumeTrue(BuildConfig.CLOUD_INTEGRATION)
+        launchHome(ready = true).use { controller ->
+            val activity = controller.get()
+            val decor = activity.window.decorView
+            val guide = activity.getString(R.string.hold_to_talk_guide_talk_detail)
+            click(decor, activity.getString(R.string.news_hold_guide))
+            assertTrue(guide in texts(decor))
+            click(decor, "Home")
+
+            descendants(decor).first { it.contentDescription == activity.getString(R.string.news_older) }.performClick()
+            click(decor, activity.getString(R.string.news_hold))
+            assertTrue(guide in texts(decor))
+            assertFalse(descendants(decor).filterIsInstance<TextView>()
+                .any { it.text.toString() == activity.getString(R.string.news_home) })
+        }
+    }
 }

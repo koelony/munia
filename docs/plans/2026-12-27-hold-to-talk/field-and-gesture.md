@@ -11,12 +11,17 @@ interrupted. Part of [hold to talk](index.md).
 | Moves more than 16 dp before 300 ms | Swipe or pull, as before |
 | Still for 300 ms | Recording starts |
 | Drifts less than 48 dp | Recording goes on. The bubble leans towards the finger |
-| Moves more than 48 dp | The speech is dropped and the card says "Cancelled". The bubble stays, and nothing else happens until the finger lifts |
+| Moves more than 48 dp in the first second of recording | The bubble follows the finger. The speech is dropped without a note |
+| Moves more than 48 dp later | The speech is dropped and the card says "Cancelled". The bubble stays, and nothing else happens until the finger lifts |
 | Lifts | Recording ends and the text is finished |
 
 The bubble vibrates when the microphone is open, not when the hold is recognised, so nobody speaks into
 a closed microphone. A cancel has its own vibration, and the next touch works at once, also while
 "Cancelled" still shows. Holding the card beside the bubble still moves the bubble. The screen reader actions to move it do not depend on a hold and stay as they are.
+
+People who pull the bubble often rest on it first, so the hold started and their pull only cancelled it. That
+is why the first second still moves the bubble. The second starts when the microphone opens. Where the bubble
+can't be dragged, such as after an error, the first second ignores the movement.
 
 A second finger is ignored, and the hold ends with the first one. If Android takes the touch away, that
 counts as letting go: words already spoken are kept.
