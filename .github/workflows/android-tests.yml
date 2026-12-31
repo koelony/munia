@@ -3,6 +3,10 @@ name: Android tests
 on:
   pull_request:
     branches: [main, feat/koel-cloud-integration]
+  # Pull requests can read the downloads that a run on main has saved.
+  push:
+    branches: [main]
+    paths: ['apps/android/**', '.github/workflows/android-tests.yml']
   workflow_dispatch:
 
 permissions:
@@ -34,6 +38,19 @@ jobs:
           export JAVA_HOME="$JAVA_HOME_17_X64"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.1.12297006" >> "$GITHUB_ENV"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.1.12297006'
+      # Maven Central answers 429 when every job downloads everything again. Robolectric keeps its Android
+      # versions in ~/.m2 and gets them while the tests run.
+      - name: Keep downloads between runs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+            ~/.m2/repository/org/robolectric
+          key: android-downloads-${{ matrix.cloud }}-${{ hashFiles('apps/android/**/*.gradle.kts', 'apps/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            android-downloads-${{ matrix.cloud }}-
+            android-downloads-
       - name: Test and check APK contents
         working-directory: apps/android
         run: |
