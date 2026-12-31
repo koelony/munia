@@ -164,9 +164,10 @@ Keys are shown as macOS menus show them (⇧ is Shift). Every shortcut can be ch
 
 In **Settings → General → Hold to talk**, you can reuse a Dictate or Translate shortcut.
 Tap it to start or stop that action. Hold it for 300 ms to dictate instead. Press **Esc**
-to discard the take. With built-in speech, a paired computer or a local OpenAI-compatible
-server, you can read the words in the pill as you speak. Other servers transcribe on release
-to avoid repeated uploads. Try it in the shortcut tour without typing into another app.
+to discard the take. With built-in speech, a paired computer, a local OpenAI-compatible
+server or Koelony Cloud, you can read the words in the pill as you speak. Other servers
+transcribe on release to avoid repeated uploads. Try it in the shortcut tour without typing
+into another app.
 
 ## Screenshots
 

@@ -25,7 +25,7 @@ name = "relay_pair"
 required-features = ["relay-dev"]
 
 [features]
-cloud-integration = ["tokio/process", "dep:koel-connect", "dep:tempfile", "dep:subtle"]
+cloud-integration = ["tokio/process", "dep:koel-connect", "dep:tempfile", "dep:subtle", "dep:tokio-websockets", "dep:sha1_smol"]
 cloud-production = ["cloud-integration"]
 cloud-staging = ["cloud-integration"]
 relay-dev = ["cloud-integration", "koel-connect/dev-relay-ca", "dev-build", "relay-poc"]
@@ -67,7 +67,11 @@ subtle = { version = "2", optional = true }
 tempfile = { version = "3", optional = true }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-futures-util = "0.3"
+futures-util = { version = "0.3", features = ["sink"] }
+# Live text on Koelony Cloud: a WebSocket over reqwest's own connection. Already in the tree
+# through KoelRelay, with its SHA-1.
+tokio-websockets = { version = "0.13", default-features = false, features = ["client", "getrandom", "sha1_smol"], optional = true }
+sha1_smol = { version = "1", optional = true }
 async-trait = "0.1"
 arboard = "3"
 http = "1"
@@ -158,6 +162,7 @@ plist = "1"
 tar = "0.4"
 tauri = { version = "=2.11.6", features = ["test"] }
 tempfile = "3"
+tokio-websockets = { version = "0.13", default-features = false, features = ["server", "sha1_smol"] }
 wiremock = "0.6"
 
 [profile.release]
