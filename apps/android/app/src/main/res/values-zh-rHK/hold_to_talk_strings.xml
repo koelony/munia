@@ -14,6 +14,8 @@
     <string name="hold_to_talk_guide_live">邊講邊出字</string>
     <string name="hold_to_talk_guide_live_detail">浮動掣旁邊有底線嘅字仲可能會改。停一停，等句話確認咗，底線就會消失。</string>
     <string name="hold_to_talk_guide_finish">完成或者取消</string>
+    <string name="hold_to_talk_guide_polish">潤飾文字</string>
+    <string name="hold_to_talk_guide_polish_detail">喺「%1$s」→「%2$s」開啟「%3$s」，放手之後 Munia 就會執好成段文字。</string>
     <string name="hold_to_talk_guide_description">你講嘅嘢會喺輸入欄出現。放手就會保留啲字，移開手指就會刪走今次講嘅字。</string>
     <string name="bubble_guide_page">浮動掣教學，第 %1$d 頁，共 %2$d 頁</string>
     <string name="hold_to_talk_guide_move">拉住搬位</string>

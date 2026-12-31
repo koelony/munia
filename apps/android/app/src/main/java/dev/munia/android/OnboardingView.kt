@@ -292,6 +292,12 @@ internal class OnboardingView(
             OnboardingStep.HOLD -> listOf(
                 GuideRow("●", ui.getString(R.string.hold_to_talk_guide_live), ui.getString(R.string.hold_to_talk_guide_live_detail)),
                 GuideRow("●", ui.getString(R.string.hold_to_talk_guide_finish), ui.getString(R.string.hold_to_talk_hint)),
+                GuideRow("●", ui.getString(R.string.hold_to_talk_guide_polish), ui.getString(
+                    R.string.hold_to_talk_guide_polish_detail,
+                    ui.getString(R.string.tab_settings),
+                    ui.getString(R.string.floating_settings_title),
+                    ui.getString(R.string.hold_to_talk_polish_title),
+                )),
             )
             OnboardingStep.GESTURES -> listOf(
                 GuideRow("↓", ui.getString(R.string.onboarding_down), ui.getString(R.string.onboarding_down_help)),
