@@ -1280,6 +1280,14 @@
     "failed": "Impossible de commencer l’enregistrement du raccourci : {{error}}"
   },
   "whatsNew": {
+    "holdToTalk": "Maintenir pour parler : maintenez un raccourci pendant que vous parlez, puis relâchez-le pour insérer le texte. Appuyez sur Échap pour annuler. Dans Réglages → Général, choisissez un raccourci qui conserve vos mots et un autre qui les retouche avec l’IA.",
+    "holdLiveText": "Pendant que vous maintenez le raccourci, vos mots s’affichent dans la pastille au fur et à mesure si la reconnaissance vocale fonctionne sur votre ordinateur ou un appareil associé. Avec Koelony Cloud et les autres services en ligne, le texte arrive au relâchement.",
+    "simplerCloudSignIn": "Connexion à Koelony Cloud simplifiée : lorsque vous vous connectez avec Google, le cloud est sélectionné automatiquement et vous revenez à Munia. La dictée envoie ensuite l’audio et le texte dans le cloud. Vous pouvez passer à vos propres appareils dans les Réglages.",
+    "numbersAndSigns": "La retouche écrit les nombres en chiffres dans toutes les langues et saisit les signes comme _, - et % lorsque vous les prononcez.",
+    "recordingFixes": "Munia ne reste plus bloquée sur « Transcription » après de nombreux enregistrements et vous prévient si le micro ne répond pas. Sur Mac, le micro choisi dans les Réglages s’éteint désormais après chaque enregistrement.",
+    "askWebSearch": "« Demander n’importe quoi » utilise les résumés de Wikipédia dans ses recherches web et écarte les liens qui ne s’ouvrent pas. La recherche web intégrée démarre désormais sous Windows.",
+    "applyOffersCopy": "Lorsque Appliquer ne peut pas remplacer le texte sélectionné, Munia vous dit pourquoi et vous permet de copier le résultat.",
+    "portableFolder": "ZIP Windows : les réglages, les modèles et le dictionnaire restent désormais dans le dossier de l’application, que vous pouvez déplacer en entier. Au premier démarrage, Munia propose de copier vos données existantes.",
     "windowsStartup": "Windows : Munia ne se ferme plus au lancement sur certains PC, et la reconnaissance vocale sur votre ordinateur fonctionne avec les processeurs sans AVX-512.",
     "muteFollowsOutput": "La coupure des autres sons pendant l’enregistrement suit désormais la sortie en cours de lecture, y compris un casque branché ou choisi entre-temps, et rétablit exactement ce qui a été modifié.",
     "quietInBackground": "Windows : Munia utilise beaucoup moins le processeur lorsqu’elle est masquée ou réduite.",

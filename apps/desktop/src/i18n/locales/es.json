@@ -1280,6 +1280,14 @@
     "failed": "No se pudo empezar a grabar el atajo: {{error}}"
   },
   "whatsNew": {
+    "holdToTalk": "Mantén pulsado para hablar: mantén pulsado un atajo mientras hablas y suéltalo para insertar el texto. Pulsa Esc para cancelar. En Ajustes → General puedes elegir un atajo que conserva tus palabras y otro que las pule con IA.",
+    "holdLiveText": "Mientras mantienes el atajo, tus palabras aparecen en la píldora a medida que hablas si el reconocimiento de voz funciona en tu ordenador o en un dispositivo vinculado. Con Koelony Cloud y otros servicios en línea, el texto llega al soltar.",
+    "simplerCloudSignIn": "Inicio de sesión más sencillo en Koelony Cloud: al iniciar sesión con Google, la nube se selecciona automáticamente y vuelves a Munia. A partir de ahí, al dictar se envían audio y texto a la nube. Puedes cambiar a tus propios dispositivos en Ajustes.",
+    "numbersAndSigns": "El pulido escribe los números con cifras en todos los idiomas y pone signos como _, - y % cuando los dices.",
+    "recordingFixes": "Munia ya no se queda en «Transcribiendo» tras muchas grabaciones y te avisa si el micrófono no responde. En Mac, el micrófono que eliges en Ajustes ahora se apaga después de cada grabación.",
+    "askWebSearch": "«Pregunta lo que sea» usa resúmenes de Wikipedia en las búsquedas web y omite los enlaces que no se abren. La búsqueda web integrada ahora también arranca en Windows.",
+    "applyOffersCopy": "Cuando Aplicar no puede reemplazar el texto resaltado, Munia te dice por qué y te permite copiar el resultado.",
+    "portableFolder": "ZIP de Windows: los ajustes, los modelos y el diccionario ahora se guardan en la carpeta de la aplicación, así que puedes moverla entera. En el primer inicio, Munia te ofrece copiar los datos que ya tenías.",
     "windowsStartup": "Windows: Munia ya no se cierra al iniciarse en algunos equipos, y el reconocimiento de voz en tu ordenador funciona en procesadores sin AVX-512.",
     "muteFollowsOutput": "Silenciar otros sonidos durante la grabación ahora sigue la salida que está sonando, incluidos los auriculares que conectes o elijas, y restaura exactamente lo que cambió.",
     "quietInBackground": "Windows: Munia usa mucho menos procesador mientras está oculta o minimizada.",

@@ -1280,6 +1280,14 @@
     "failed": "Could not start recording the shortcut: {{error}}"
   },
   "whatsNew": {
+    "holdToTalk": "Hold to talk: hold a shortcut while you speak, then let go to insert the text. Press Esc to cancel. In Settings → General, set one shortcut that keeps your words and another that polishes them with AI.",
+    "holdLiveText": "While you hold, your words appear in the pill as you speak when speech recognition runs on your computer or a paired device. With Koelony Cloud and other online services, the text comes when you let go.",
+    "simplerCloudSignIn": "Simpler Koelony Cloud sign-in: signing in with Google selects the cloud for you and brings you back to Munia. Dictation then sends audio and text to the cloud. You can switch to your own devices in Settings.",
+    "numbersAndSigns": "Polish writes numbers as digits in every language, and types signs such as _, - and % when you say them.",
+    "recordingFixes": "Munia no longer gets stuck on “Transcribing” after many recordings, and tells you when the microphone isn’t responding. On a Mac, a microphone you choose in Settings now turns off after each recording.",
+    "askWebSearch": "Ask uses Wikipedia summaries in web searches and leaves out links that don’t open. Built-in web search now starts on Windows.",
+    "applyOffersCopy": "When Apply can’t replace the highlighted text, Munia tells you why and lets you copy the result.",
+    "portableFolder": "Windows ZIP: settings, models and your dictionary now stay in the app’s own folder, so you can move it as a whole. On first start, Munia offers to copy what you already have.",
     "windowsStartup": "Windows: Munia no longer closes at launch on some PCs, and speech recognition on your computer runs on processors without AVX-512.",
     "muteFollowsOutput": "Muting other audio while recording now follows the output that is playing, including headphones you plug in or switch to, and puts back exactly what it changed.",
     "quietInBackground": "Windows: Munia uses much less processor time while it is hidden or minimized.",

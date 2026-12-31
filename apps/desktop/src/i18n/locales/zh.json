@@ -1280,6 +1280,14 @@
     "failed": "无法开始录制快捷键：{{error}}"
   },
   "whatsNew": {
+    "holdToTalk": "按住说话：按住快捷键说话，松开后输入文字，按 Esc 可取消。在“设置 → 通用”中可分别设置两个快捷键，一个保留原话，另一个用 AI 润色。",
+    "holdLiveText": "按住说话时，如果语音识别在你的电脑或已配对的设备上运行，胶囊会边说边显示文字。使用 Koelony Cloud 或其他在线服务时，松开后才会出现文字。",
+    "simplerCloudSignIn": "Koelony Cloud 登录更简单：使用 Google 登录后会自动选用云端，并带你回到 Munia。之后听写会将音频和文本发送到云端。你可以在设置中切换到自己的设备。",
+    "numbersAndSigns": "润色时，任何语言的数字都会写成 0-9；说出下划线、减号、百分之等符号时，会直接输入 _、- 和 %。",
+    "recordingFixes": "修复多次录音后一直停在“转录中”的问题；麦克风没有响应时，Munia 会提示你。在 Mac 上，你在设置中选择的麦克风现在每次录音后都会关闭。",
+    "askWebSearch": "“随便问”搜索网络时会参考维基百科摘要，也不再列出打不开的链接。内置网页搜索现在可以在 Windows 上正常启动。",
+    "applyOffersCopy": "“应用”无法替换选中的文字时，Munia 会说明原因，并让你复制结果。",
+    "portableFolder": "Windows ZIP 版：设置、模型和词典现在保存在程序自己的文件夹中，可以整个文件夹一起移动。首次启动时，Munia 会询问是否复制原有数据。",
     "windowsStartup": "Windows：修复部分电脑启动 Munia 后立即关闭的问题，本机语音识别也可在不支持 AVX-512 的处理器上运行。",
     "muteFollowsOutput": "录音时静音其他声音，现在会跟随正在播放的输出设备，包括中途插入或切换的耳机，结束后准确还原更改过的设置。",
     "quietInBackground": "Windows：Munia 隐藏或最小化时，处理器占用大幅降低。",
