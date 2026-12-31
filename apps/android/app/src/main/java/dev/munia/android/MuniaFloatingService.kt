@@ -918,6 +918,7 @@ class MuniaFloatingService : AccessibilityService() {
                         // The microphone is open now, so this is the moment to speak.
                         compactBubble?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                         held.quick.start()
+                        touchTracker.recordingStarted(SystemClock.uptimeMillis())
                         MuniaLog.i("Bubble hold microphone finger_ms=${SystemClock.uptimeMillis() - fingerDownAt}")
                     }
                 }
@@ -1314,7 +1315,7 @@ class MuniaFloatingService : AccessibilityService() {
         return true
     }
 
-    /** The finger moved away during a hold, which cancels it. The bubble stays, and the rest of the touch does nothing. */
+    /** The finger moved away after a second of recording, which cancels it. The bubble stays, and the rest of the touch does nothing. */
     private fun cancelTalk() {
         if (forgetTalk(getString(R.string.hold_to_talk_cancelled))) compactBubble?.performHapticFeedback(HapticFeedbackConstants.REJECT)
         artwork?.release()
@@ -2404,17 +2405,29 @@ class MuniaFloatingService : AccessibilityService() {
         }
         /** Follows a finger that is talking. */
         fun moveTalk(event: MotionEvent) {
+            // The recording did not start, for example without the permission, so there is nothing to move or cancel.
+            if (!holdQueued && pendingTap == null && stateMachine.state != FloatingBubbleState.RECORDING) {
+                touchTracker.cancel()
+                artwork?.release()
+                return
+            }
             val bounds = checkNotNull(dragBounds)
             if (touchTracker.moved(event.rawX - restX, event.rawY - restY)) {
                 restX = event.rawX
                 restY = event.rawY
                 fingerMovedAt = event.eventTime
             }
-            touchTracker.onMove(event.rawX, event.rawY, event.eventTime, bounds)
+            val dragged = touchTracker.onMove(event.rawX, event.rawY, event.eventTime, bounds)
             if (touchTracker.talking) {
                 val (dx, dy) = touchTracker.offset(event.rawX, event.rawY)
                 artwork?.gesture(bubbleResistedOffset(dx, dy, resources.displayMetrics.density, dockedEdge, idle = false),
                     showHints = false, idle = false, null, BubbleGestureOutcome.NONE)
+            } else if (dragged != null) {
+                MuniaLog.i("Bubble hold became a drag finger_ms=${event.eventTime - fingerDownAt}")
+                forgetTalk()
+                if (!overlayAttached) return
+                lift()
+                follow(dragged, bounds)
             } else cancelTalk()
         }
         fun endTouch() {
