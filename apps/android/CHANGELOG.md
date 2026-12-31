@@ -7,6 +7,8 @@
 - Move the bubble more easily: in the first second of Hold to talk, moving your finger moves the bubble.
   After that, moving away cancels, as before.
 - Remove the typing test. Reset also clears a result that an earlier version saved.
+- Sign out is a full-size button on the Account page. Delete account below it now opens the Koelony website,
+  where you confirm it's you first.
 
 ## 0.2.0
 
