@@ -1,21 +1,20 @@
 # Munia for Android
 
-## Unreleased
-
-- Read what changed in each version on Home. Use the arrows to browse earlier versions,
-  even when offline.
-- Choose Follow phone, English or 廣東話 in Settings → Language. The app, floating bubble and
-  notifications follow the choice. Your translation language and bookmarks stay the same.
+## 0.2.0
 
 - Hold to talk: hold the floating bubble while you speak and let go to finish. Text appears as you talk.
   After a short pause, the text so far settles and only new words keep changing. They are
   underlined beside the bubble. Move your finger away to cancel. Tapping the bubble works as before.
-- The floating bubble guide now shows how to hold to talk, finish and cancel.
-- To move the bubble, pull it. Holding it still now starts Hold to talk.
 - Hold-to-Talk with polishing, a bubble setting, tidies the whole text when you let go. Off by default.
+- To move the bubble, pull it. Holding it still now starts Hold to talk.
+- The floating bubble guide now shows how to hold to talk, finish and cancel.
+- Choose Follow phone, English or 廣東話 in Settings → Language. The app, floating bubble and
+  notifications follow the choice. Your translation language and bookmarks stay the same.
+- Read what changed in each version on Home. Use the arrows to browse earlier versions,
+  even when offline.
+- Speech in noisy places and soft voices are no longer dropped before transcription.
 - Remove Munia Keyboard. The floating bubble dictates and translates over the keyboard you already use.
   If Munia Keyboard was selected, Android goes back to another keyboard.
-- Speech in noisy places and soft voices are no longer dropped before transcription.
 - Remove Live dictation and the Experimental section. Hold to talk shows text while you speak, on Koelony
   Cloud and on your paired devices.
 
