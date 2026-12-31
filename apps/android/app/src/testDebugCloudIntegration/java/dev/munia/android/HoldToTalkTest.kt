@@ -54,18 +54,19 @@ class HoldToTalkTest : HoldFixture() {
         press()
         microphone.speak(6)
         waitUntil("the phrase") { microphone.finished }
-        microphone.fallSilentFor(30_000)
+        microphone.fallSilentFor(1_000)
         waitUntil("the settled text") { microphone.finished && field.text.contains("word6") }
         repeat(60) { settle() }
         val settled = field.text
         val before = lengths.size
-        microphone.speakAgain(3_000)
+        microphone.speakAgain(1_000)
         waitUntil("new quick text") { field.text.startsWith(settled) && field.text.length > settled.length }
         waitUntil("the end of the speech") { microphone.finished }
         repeat(60) { settle() }
         assertTrue("only the new speech is sent: $lengths", lengths.drop(before).all { it <= 3_600 })
         release()
         waitUntil("the polished text") { idle && field.text == "Polished words." }
+        assertTrue("release sends only the short ending: $lengths", lengths.drop(before).all { it <= 1_600 })
         assertEquals(1, polishes.get())
     }
 
@@ -101,31 +102,48 @@ class HoldToTalkTest : HoldFixture() {
         assertTrue(totals.words > 0)
     }
 
-    @Test fun movingAwaySoonCancelsTheSpeechAndDragsTheBubble() {
-        field.start("Mine")
+    @Test fun movingAwayRightAfterHoldActivationCancelsWithoutDragging() {
         openChat()
+        val dock = dock()
         press()
-        speakUntilText()
-        move(-90f, -120f, heldMs = 1_990)
-        assertEquals(FloatingBubbleState.IDLE, state)
-        assertTrue("the bubble follows the finger", tracker.dragging)
-        val asked = requests.get()
-        microphone.continueFor(3_000)
-        waitUntil("the quick text to go") { field.text == "Mine" }
+        assertTrue("hold-to-talk is active", tracker.talking)
+        assertEquals(FloatingBubbleState.RECORDING, state)
+        move(-90f, -120f, heldMs = BUBBLE_HOLD_MS + 50)
+        assertFalse(busy)
+        assertFalse(tracker.talking)
+        assertFalse("never drags once hold-to-talk started", tracker.dragging)
+        assertEquals(FloatingBubbleState.RESULT_NOTICE, state)
+        assertEquals(context.getString(R.string.hold_to_talk_cancelled), label("feedbackTitle").text.toString())
         release(-90f, -120f)
-        repeat(300) { settle() }
-        assertEquals("Mine", field.text)
-        assertTrue("nothing is sent after the cancel", requests.get() <= asked + 1)
+        assertEquals("the bubble stays", dock, dock())
+        repeat(400) { settle() }
+        assertTrue("the note goes by itself", idle)
+        assertEquals(0, requests.get())
         assertEquals(0, polishes.get())
-        assertEquals(SpeedTotals(), totals)
-        assertFalse("nothing is offered for copying", result.pending)
     }
 
-    @Test fun movingAwayLateOnlyCancelsOnTheRight() = lateCancel(BubbleEdge.RIGHT)
+    @Test fun pullingBeforeHoldActivationDragsTheBubbleWithoutStartingHold() {
+        openChat()
+        val before = checkNotNull(dock())
+        touch(MotionEvent.ACTION_DOWN)
+        move(-40f, -40f, heldMs = 100)
+        move(-120f, -120f, heldMs = BUBBLE_FLICK_MS + 10)
+        advance(100)
+        assertTrue("dragging started before hold", tracker.dragging)
+        assertFalse("hold-to-talk never activated", tracker.talking)
+        assertEquals(FloatingBubbleState.IDLE, state)
+        release(-120f, -120f)
+        assertTrue("the bubble moved", dock() != before)
+        assertEquals(0, requests.get())
+    }
 
-    @Test fun movingAwayLateOnlyCancelsOnTheLeft() = lateCancel(BubbleEdge.LEFT)
+    @Test fun movingAwaySoonAfterSpeechCancelsOnTheRight() = cancelOnDrag(BubbleEdge.RIGHT, heldMs = 500)
 
-    private fun lateCancel(edge: BubbleEdge) {
+    @Test fun movingAwaySoonAfterSpeechCancelsOnTheLeft() = cancelOnDrag(BubbleEdge.LEFT, heldMs = 500)
+
+    @Test fun movingAwayLateOnlyCancelsOnTheRight() = cancelOnDrag(BubbleEdge.RIGHT, heldMs = 2_010)
+
+    private fun cancelOnDrag(edge: BubbleEdge, heldMs: Long) {
         VoicePreferences(context).floatingBubbleSide = edge
         field.start("Mine")
         openChat()
@@ -133,10 +151,10 @@ class HoldToTalkTest : HoldFixture() {
         assertEquals(edge, dock?.edge)
         press()
         speakUntilText()
-        move(20f, -20f, heldMs = 2_000)
+        move(20f, -20f, heldMs = heldMs - 10)
         assertEquals("a small drift keeps recording", FloatingBubbleState.RECORDING, state)
         val inward = -200f * edge.outward
-        move(inward, -120f, heldMs = 2_010)
+        move(inward, -120f, heldMs = heldMs)
         assertFalse(busy)
         assertFalse(tracker.dragging)
         assertEquals(context.getString(R.string.hold_to_talk_cancelled), label("feedbackTitle").text.toString())
@@ -158,11 +176,11 @@ class HoldToTalkTest : HoldFixture() {
         assertFalse("nothing is offered for copying", result.pending)
     }
 
-    @Test fun afterALateCancelTheNextTouchWorksAtOnce() {
+    @Test fun afterACancelTheNextTouchWorksAtOnce() {
         openChat()
         press()
         speakUntilText()
-        move(-200f, 0f, heldMs = 2_500)
+        move(-200f, 0f, heldMs = 500)
         release(-200f, 0f)
         waitUntil("the quick text to go") { field.text == "" }
         assertEquals(FloatingBubbleState.RESULT_NOTICE, state)
@@ -181,7 +199,7 @@ class HoldToTalkTest : HoldFixture() {
         field.clear()
         press()
         speakUntilText()
-        move(-200f, 0f, heldMs = 2_500)
+        move(-200f, 0f, heldMs = 500)
         release(-200f, 0f)
         waitUntil("the quick text to go") { field.text == "" }
         press()
@@ -361,6 +379,32 @@ class HoldToTalkTest : HoldFixture() {
         assertEquals(0, polishes.get())
     }
 
+    @Test fun shortDraftLeavesRoomForTheMeterAndClockOutsideTheField() {
+        FakePairedComputer.transcribe = { "你好" }
+        field.answers = false
+        openChat()
+        press()
+        val draft = label("quickLabel")
+        speakUntilText { draft.text.toString() == "你好" }
+        val pill = draft.parent as View
+        val params = pill.layoutParams
+        pill.measure(View.MeasureSpec.makeMeasureSpec(params.width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(params.height, View.MeasureSpec.EXACTLY))
+        pill.layout(0, 0, params.width, params.height)
+        val timer = label("timerLabel")
+        val meter = ReflectionHelpers.getField<View>(service, "levelMeter")
+        val row = timer.parent as View
+        assertTrue(meter.width > 0 && timer.left >= meter.right)
+        assertTrue(timer.width >= timer.paint.measureText(timer.text.toString()))
+        assertTrue(row.left + timer.right <= pill.width - pill.paddingRight)
+        assertTrue(draft.top >= row.bottom && draft.bottom <= pill.height - pill.paddingBottom)
+        microphone.fallSilentFor(1_200)
+        waitUntil("the confirmed phrase") { label("detailLabel").text == context.getString(R.string.hold_phrase_confirmed) }
+        assertEquals("你好", draft.text.toString())
+        assertEquals("", field.text)
+        release()
+    }
+
     @Test fun aFieldThatDoesNotAnswerGetsItsTextOnceAndThePreviewShowsBesideTheBubble() {
         field.answers = false
         openChat()
@@ -379,14 +423,21 @@ class HoldToTalkTest : HoldFixture() {
         assertEquals("Polished words.", field.text)
     }
 
-    @Test fun withoutAMicrophonePermissionTheBubbleCanStillBeMoved() {
+    @Test fun withoutAMicrophonePermissionPullingStillMovesTheBubbleWhileHoldShowsTheError() {
         shadowOf(context).denyPermissions(Manifest.permission.RECORD_AUDIO)
         openChat()
-        press(waitForMicrophone = false)
-        waitUntil("the message") { state == FloatingBubbleState.ERROR }
-        move(-90f, -120f, heldMs = 1_000)
+        touch(MotionEvent.ACTION_DOWN)
+        move(-40f, -40f, heldMs = 100)
+        move(-120f, -120f, heldMs = BUBBLE_FLICK_MS + 10)
         assertEquals(FloatingBubbleState.IDLE, state)
         assertTrue(tracker.dragging)
+        release(-120f, -120f)
+
+        press(waitForMicrophone = false)
+        waitUntil("the message") { state == FloatingBubbleState.ERROR }
+        move(-90f, -120f, heldMs = 500)
+        assertEquals(FloatingBubbleState.ERROR, state)
+        assertFalse(tracker.dragging)
         release(-90f, -120f)
     }
 

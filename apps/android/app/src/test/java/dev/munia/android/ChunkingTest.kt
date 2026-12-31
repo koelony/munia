@@ -171,23 +171,23 @@ class ChunkingTest {
 
     @Test fun aLongerPauseSettlesWhatWasSaid() {
         val audio = pause(300) + speech(2.0) + pause(2500) + speech(3.0) + pause(2200) + speech(1.0)
-        // Each chunk ends about two seconds into the pause and begins some 300 ms before the voice comes back.
+        // Each chunk ends within a second into the pause and begins some 300 ms before the voice comes back.
         val (first, second, third) = chunks(hold(), audio)
-        assertEquals(0 to 4_260, first)
-        assertEquals(9_760, second.second)
+        assertEquals(0 to 3_160, first)
+        assertEquals(8_660, second.second)
         assertTrue("$second", second.first in 4_300..4_500)
         assertTrue("$third", third.first in 8_800..9_800 && third.second == 11_000)
     }
 
-    @Test fun aBreathOrAFewWordsDoNotSettle() {
-        assertEquals("pauses under two seconds", 1, chunks(hold(), speech(2.0) + pause(1940) + speech(3.0) + pause(600)).size)
-        // One second of words is not enough, but it counts together with what follows.
-        assertEquals(listOf(0 to 7_160), chunks(hold(), pause(200) + speech(1.0) + pause(3000) + speech(1.0) + pause(2000)))
+    @Test fun aBreathDoesNotSettleButAShortReplyDoes() {
+        assertEquals("a brief breath", 1, chunks(hold(), speech(2.0) + pause(800) + speech(3.0) + pause(600)).size)
+        // A short reply settles without waiting for the next sentence.
+        assertEquals(listOf(0 to 1_560), chunks(hold(), pause(200) + speech(0.5) + pause(1000)))
     }
 
     @Test fun silenceAfterASettledPartBelongsToNoChunk() {
         val (first, second) = chunks(hold(), pause(200) + speech(2.0) + pause(120_000) + speech(1.0) + pause(400))
-        assertEquals(0 to 4_160, first)
+        assertEquals(0 to 3_060, first)
         assertTrue("$second", second.first in 121_700..122_200)
         assertEquals("nothing follows", 1, chunks(hold(), pause(200) + speech(2.0) + pause(60_000)).size)
         assertEquals("a click is no speech", 1, chunks(hold(), pause(200) + speech(2.0) + pause(3000) + speech(0.04) + pause(3000)).size)
@@ -211,7 +211,7 @@ class ChunkingTest {
         assertEquals("a click during the pause", 1, chunks(hold(), click()).size)
         assertTrue(chunks(hold(), click()).single().second < 4_500)
         // The next word has just begun, and it stays whole.
-        assertEquals(1, chunks(hold(), pause(300) + speech(2.0) + pause(1940) + speech(1.0)).size)
+        assertEquals(1, chunks(hold(), pause(300) + speech(2.0) + pause(800) + speech(1.0)).size)
     }
 
     @Test fun noSpeechIsLostBetweenChunks() {

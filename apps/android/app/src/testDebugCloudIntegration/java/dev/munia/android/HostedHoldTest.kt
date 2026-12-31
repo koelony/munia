@@ -1,6 +1,8 @@
 package dev.munia.android
 
 import android.view.View
+import android.view.inputmethod.InputConnectionWrapper
+import android.view.inputmethod.SurroundingText
 import java.net.InetAddress
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -67,8 +69,8 @@ class HostedHoldTest : HoldFixture() {
     @Test fun aPauseSettlesTheTextAndTheRestStaysLive() {
         openChat()
         press()
-        val settled = sayAndPause()
-        assertTrue("a minute of silence isn't sent, but ${cloud.openMs} ms", cloud.openMs <= 300)
+        val settled = sayAndPause(1_000)
+        assertTrue("trailing silence isn't sent, but ${cloud.openMs} ms", cloud.openMs <= 300)
         val card = label("quickLabel")
         waitUntil("nothing on the card can still change") { card.text.isEmpty() }
         assertEquals("the card keeps its size", View.INVISIBLE, card.visibility)
@@ -184,6 +186,43 @@ class HostedHoldTest : HoldFixture() {
         assertEquals("nothing more is asked of the service", 0, cloud.polishes.get() + cloud.recordings.size)
         assertEquals(2, cloud.finals.get())
         assertTrue("the words count as dictated", totals.words > 0)
+    }
+
+    @Test fun missingReadbackAfterAHostedHoldNeverDuplicatesInsertedText() = unverifiedWrite(keepsText = true)
+
+    @Test fun anEditorThatDropsTheWriteOffersTheSameCopyFallback() = unverifiedWrite(keepsText = false)
+
+    private fun unverifiedWrite(keepsText: Boolean) {
+        VoicePreferences(context).polishHold = false
+        field.answers = false
+        val writes = AtomicInteger()
+        val readsAfterWrite = AtomicInteger()
+        FakeBubbleConnection.field = object : InputConnectionWrapper(field, false) {
+            override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
+                writes.incrementAndGet()
+                return !keepsText || super.commitText(text, newCursorPosition)
+            }
+
+            override fun getSurroundingText(before: Int, after: Int, flags: Int): SurroundingText? {
+                if (writes.get() > 0) readsAfterWrite.incrementAndGet()
+                return null
+            }
+        }
+        openChat()
+        press()
+        microphone.speak(2)
+        waitUntil("the speech") { microphone.finished }
+        microphone.fallSilentFor(2_500)
+        waitUntil("the phrase beside the bubble") { cloud.finals.get() == 1 && label("quickLabel").text.isNotEmpty() }
+        assertEquals("", field.text)
+        release()
+        waitUntil("the unconfirmed text offered for copying") { result.pending && !busy }
+        assertTrue(result.text.isNotBlank())
+        assertEquals(if (keepsText) result.text else "", field.text)
+        assertEquals(1, writes.get())
+        assertEquals(2, readsAfterWrite.get())
+        assertEquals(0L, totals.words)
+        assertEquals(0, cloud.polishes.get() + cloud.recordings.size)
     }
 
     @Test fun aRefusedConnectionIsSilentAndTheHoldGoesOn() {
