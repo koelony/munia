@@ -1281,7 +1281,7 @@
   },
   "whatsNew": {
     "holdToTalk": "Mantén pulsado para hablar: mantén pulsado un atajo mientras hablas y suéltalo para insertar el texto. Pulsa Esc para cancelar. En Ajustes → General puedes elegir un atajo que conserva tus palabras y otro que las pule con IA.",
-    "holdLiveText": "Mientras mantienes el atajo, tus palabras aparecen en la píldora a medida que hablas si el reconocimiento de voz funciona en tu ordenador o en un dispositivo vinculado. Con Koelony Cloud y otros servicios en línea, el texto llega al soltar.",
+    "holdLiveText": "Mientras mantienes el atajo, tus palabras aparecen en la píldora a medida que hablas. Funciona con Koelony Cloud, con el reconocimiento de voz de tu ordenador y con un dispositivo vinculado. Con otros servicios, el texto llega al soltar.",
     "simplerCloudSignIn": "Inicio de sesión más sencillo en Koelony Cloud: al iniciar sesión con Google, la nube se selecciona automáticamente y vuelves a Munia. A partir de ahí, al dictar se envían audio y texto a la nube. Puedes cambiar a tus propios dispositivos en Ajustes.",
     "numbersAndSigns": "El pulido escribe los números con cifras en todos los idiomas y pone signos como _, - y % cuando los dices.",
     "recordingFixes": "Munia ya no se queda en «Transcribiendo» tras muchas grabaciones y te avisa si el micrófono no responde. En Mac, el micrófono que eliges en Ajustes ahora se apaga después de cada grabación.",

@@ -1281,7 +1281,7 @@
   },
   "whatsNew": {
     "holdToTalk": "Hold to talk: hold a shortcut while you speak, then let go to insert the text. Press Esc to cancel. In Settings → General, set one shortcut that keeps your words and another that polishes them with AI.",
-    "holdLiveText": "While you hold, your words appear in the pill as you speak when speech recognition runs on your computer or a paired device. With Koelony Cloud and other online services, the text comes when you let go.",
+    "holdLiveText": "While you hold, your words appear in the pill as you speak with Koelony Cloud, speech recognition on your computer or a paired device. With other services, the text comes when you let go.",
     "simplerCloudSignIn": "Simpler Koelony Cloud sign-in: signing in with Google selects the cloud for you and brings you back to Munia. Dictation then sends audio and text to the cloud. You can switch to your own devices in Settings.",
     "numbersAndSigns": "Polish writes numbers as digits in every language, and types signs such as _, - and % when you say them.",
     "recordingFixes": "Munia no longer gets stuck on “Transcribing” after many recordings, and tells you when the microphone isn’t responding. On a Mac, a microphone you choose in Settings now turns off after each recording.",

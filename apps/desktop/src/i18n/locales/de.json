@@ -1281,7 +1281,7 @@
   },
   "whatsNew": {
     "holdToTalk": "Zum Sprechen halten: Halte ein Tastenkürzel gedrückt, während du sprichst, und lass es los, um den Text einzufügen. Esc bricht ab. Unter Einstellungen → Allgemein legst du ein Kürzel fest, das deine Worte beibehält, und eines, das sie mit KI überarbeitet.",
-    "holdLiveText": "Solange du das Kürzel hältst, erscheinen deine Worte beim Sprechen in der Pille, wenn die Spracherkennung auf deinem Computer oder einem gekoppelten Gerät läuft. Mit Koelony Cloud und anderen Onlinediensten kommt der Text nach dem Loslassen.",
+    "holdLiveText": "Solange du das Kürzel hältst, erscheinen deine Worte beim Sprechen in der Pille. Das geht mit Koelony Cloud, mit der Spracherkennung auf deinem Computer und mit einem gekoppelten Gerät. Bei anderen Diensten kommt der Text nach dem Loslassen.",
     "simplerCloudSignIn": "Einfachere Anmeldung bei Koelony Cloud: Wenn du dich mit Google anmeldest, wird die Cloud automatisch ausgewählt und du kehrst zu Munia zurück. Beim Diktieren werden dann Audio und Text an die Cloud gesendet. In den Einstellungen kannst du zu deinen eigenen Geräten wechseln.",
     "numbersAndSigns": "Die Überarbeitung schreibt Zahlen in jeder Sprache als Ziffern und setzt Zeichen wie _, - und %, wenn du sie aussprichst.",
     "recordingFixes": "Munia bleibt nach vielen Aufnahmen nicht mehr bei „Transkribiert“ hängen und sagt dir, wenn das Mikrofon nicht reagiert. Auf dem Mac schaltet sich ein in den Einstellungen gewähltes Mikrofon jetzt nach jeder Aufnahme aus.",
