@@ -48,6 +48,9 @@ pub(crate) struct Capabilities {
     /// The host takes words and pronunciations with the audio ([`crate::relay_wav::with_dictionary`]).
     #[serde(default)]
     pub speech_dictionary: bool,
+    /// How Koelony Cloud takes audio while it is spoken. Paired hosts don't.
+    #[serde(default, skip_serializing)]
+    pub live: Value,
 }
 
 pub(crate) fn display_name(name: &str, fallback: &str) -> String {
@@ -61,6 +64,11 @@ pub(crate) fn display_name(name: &str, fallback: &str) -> String {
 }
 
 impl Capabilities {
+    pub fn takes_live_audio(&self) -> bool {
+        let modes = self.live.as_array();
+        modes.is_some_and(|modes| modes.iter().any(|mode| mode == "socket"))
+    }
+
     pub fn from_config(config: &AppConfig) -> Self {
         Self {
             speech: crate::relay_host::relay_speech_preset_ready(config.active_speech_preset())
@@ -81,6 +89,7 @@ impl Capabilities {
             speech_dictionary: crate::relay_host::takes_speech_dictionary(
                 config.active_speech_preset(),
             ),
+            live: Value::Null,
         }
     }
 }
