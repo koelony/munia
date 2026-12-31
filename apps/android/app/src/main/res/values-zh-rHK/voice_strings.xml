@@ -55,6 +55,7 @@
     <string name="floating_bubble_route_changed">揀咗嘅裝置有變。請再試。</string>
     <string name="floating_bubble_no_speech">聽唔到有人講嘢。</string>
     <string name="floating_bubble_copy_ready">插入唔到文字</string>
+    <string name="floating_bubble_copy_inserted">已插入文字</string>
     <string name="floating_bubble_copy_failed">複製唔到。請再試。</string>
     <string name="floating_bubble_copied">已複製</string>
     <string name="floating_bubble_dismiss">關閉</string>

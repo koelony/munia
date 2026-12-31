@@ -5,15 +5,29 @@ internal class BubbleResult {
     private val parts = mutableListOf<String>()
     val pending get() = parts.isNotEmpty()
     val text get() = stitch(parts)
+    /** The words are already in the field. The card only offers them again because part of the take went wrong. */
+    var inserted = false
+        private set
 
     fun deliver(chunk: String, insert: (String) -> Boolean): Boolean {
         if (chunk.isBlank()) return false
         if (!pending && insert(chunk)) return true
         parts.add(chunk)
+        inserted = false
         return false
     }
 
-    fun clear() = parts.clear()
+    /** Offers a copy of words that went into the field. Words that did not go in come first. */
+    fun offerCopy(chunk: String) {
+        if (pending || chunk.isBlank()) return
+        parts.add(chunk)
+        inserted = true
+    }
+
+    fun clear() {
+        parts.clear()
+        inserted = false
+    }
 }
 
 /** Android node equality compares the source node ID and window ID. */
