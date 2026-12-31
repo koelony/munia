@@ -15,7 +15,8 @@
     "plainHelp": "Gib das Gesagte direkt ein.",
     "polishedHelp": "Die KI überarbeitet den Text nach dem Loslassen.",
     "again": "Probiere einen der Kurzbefehle erneut aus",
-    "finishing": "Wird verarbeitet…"
+    "finishing": "Wird verarbeitet…",
+    "record": "Festlegen"
   },
   "hosted": {
     "name": "Koelony Cloud",
@@ -448,6 +449,10 @@
         "paste": "Das Einfügen ist langsam; stell die Textausgabe auf Direkt tippen um."
       },
       "openSpeechGuide": "Zur Sprachanleitung"
+    },
+    "hold": {
+      "new": "Neu",
+      "done": "Fertig"
     }
   },
   "onboarding": {

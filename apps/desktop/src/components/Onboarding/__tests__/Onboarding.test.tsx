@@ -459,6 +459,23 @@ describe('Onboarding flow', () => {
     expect(useAppStore.getState().onboardingTour).toBe(false)
   })
 
+  it('opens Hold to talk on its own from Home, and Done saves without replaying the tour', async () => {
+    useAppStore.setState({ onboardingStep: 3 })
+    useAppStore.getState().startHoldSetup()
+    render(<Onboarding />)
+
+    expect(screen.getByText('Hold practice')).toBeVisible()
+    expect(layout()).toHaveAttribute('data-total-steps', '1')
+    expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled()
+    await waitFor(() => expect(tauri.setShortcutGate).toHaveBeenLastCalledWith(['hold']))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(useAppStore.getState().onboardingCompleted).toBe(true))
+    expect(useAppStore.getState()).toMatchObject({ holdSetup: false, onboardingTour: false })
+    expect(tauri.setShortcutTourState).toHaveBeenCalledTimes(0)
+    expect(window.location.hash).toBe('#/')
+  })
+
   it('shows the error and stays when saving on Finish fails', async () => {
     vi.mocked(tauri.updateConfig).mockRejectedValue('disk full')
     useAppStore.setState({ onboardingStep: PAGE.edit })

@@ -15,7 +15,8 @@
     "plainHelp": "直接保留你说的话。",
     "polishedHelp": "松开后由 AI 润色文字。",
     "again": "可以再按住任一快捷键试试",
-    "finishing": "处理中…"
+    "finishing": "处理中…",
+    "record": "点击设置"
   },
   "hosted": {
     "name": "Koelony Cloud",
@@ -448,6 +449,10 @@
         "paste": "粘贴较慢；可以把文字输出改为“直接打字”。"
       },
       "openSpeechGuide": "查看语音指南"
+    },
+    "hold": {
+      "new": "新",
+      "done": "完成"
     }
   },
   "onboarding": {

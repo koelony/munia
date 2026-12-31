@@ -57,7 +57,7 @@ export function HoldShortcuts({
                 preserveOrder
                 ordered={isWindowsPlatform() && !!binding?.pressOrder?.length}
                 disabled={disabled}
-                value={binding ? describeBinding(binding) : t('onboarding.setup.notSet')}
+                value={binding ? describeBinding(binding) : t('hold.record')}
                 keycaps={binding ? bindingKeyNames(binding) : undefined}
                 validateHotkey={(value, order) => {
                   const next = bindingFromHotkey(value, order)
