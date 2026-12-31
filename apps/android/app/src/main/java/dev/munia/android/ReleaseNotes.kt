@@ -9,7 +9,7 @@ internal fun Context.androidNews(
     cloud: Boolean = BuildConfig.CLOUD_INTEGRATION,
 ): List<ReleaseNotes> = listOf(
     ReleaseNotes(
-        version = null, // Unreleased. Set to X.Y.Z when numbering the changelog.
+        version = "0.2.0",
         changes = buildList {
             if (cloud) {
                 add(getString(R.string.news_hold))
