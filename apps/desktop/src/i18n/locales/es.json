@@ -1284,6 +1284,7 @@
     "holdLiveText": "Tus palabras aparecen mientras mantienes el atajo, con Koelony Cloud, el reconocimiento de voz de tu ordenador o un dispositivo vinculado.",
     "simplerCloudSignIn": "Al iniciar sesión con Google, ahora se selecciona Koelony Cloud, que recibe tu audio y tu texto. Puedes cambiarlo en Ajustes.",
     "numbersAndSigns": "El pulido escribe los números con cifras y pone signos como _ y % cuando los dices.",
+    "macSettingsCrash": "Mac: corregido un cierre inesperado al abrir Ajustes o elegir un micrófono.",
     "recordingFixes": "Corregido: Munia podía quedarse en «Transcribiendo» tras muchas grabaciones.",
     "askWebSearch": "«Pregunta lo que sea» usa resúmenes de Wikipedia y omite los enlaces rotos.",
     "applyOffersCopy": "Si Aplicar no puede reemplazar tu texto, puedes copiar el resultado.",
