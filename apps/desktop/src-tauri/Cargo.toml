@@ -179,3 +179,12 @@ opt-level = 3
 
 [profile.release.package.whisper-rs-sys]
 opt-level = 3
+
+# cpal 0.16 with its macOS crash fixed (see `vendor/cpal/README.md`).
+[patch.crates-io]
+cpal = { path = "vendor/cpal" }
+
+# The compiler must optimise cpal for the crash to happen, as it does in a release.
+# `tests/microphone_release` then catches it.
+[profile.dev.package.cpal]
+opt-level = "s"
