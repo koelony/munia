@@ -176,14 +176,15 @@ gradle.taskGraph.whenReady {
         "App bundles are for Google Play. Add -Pdistribution=google-play."
     }
 }
+val accountSite = koelOrigin("KOEL_APP_URL", when (koelEnvironment) {
+    "staging" -> "https://app-staging.koelony.com"
+    "production" -> "https://app.koelony.com"
+    else -> "https://app-dev.koelony.com"
+})
+// Every Cloud build links here: Google Play asks apps to offer account deletion.
+val deleteAccountUrl = if (cloudIntegration) "$accountSite/delete-account" else ""
 // Google Play doesn't allow a link to a payment page outside Play, so its builds don't contain one.
-val planUrl = if (cloudIntegration && distribution == "ghos") {
-    koelOrigin("KOEL_APP_URL", when (koelEnvironment) {
-        "staging" -> "https://app-staging.koelony.com"
-        "production" -> "https://app.koelony.com"
-        else -> "https://app-dev.koelony.com"
-    }) + "/account"
-} else ""
+val planUrl = if (cloudIntegration && distribution == "ghos") "$accountSite/account" else ""
 
 androidComponents {
     onVariants { variant ->
@@ -299,6 +300,7 @@ android {
         buildConfigField("boolean", "DIAGNOSTICS_LOG", "false")
         buildConfigField("String", "DISTRIBUTION", "\"$distribution\"")
         buildConfigField("String", "PLAN_URL", "\"$planUrl\"")
+        buildConfigField("String", "DELETE_ACCOUNT_URL", "\"$deleteAccountUrl\"")
         // Munia Staging installs next to Munia, so testers can tell the two apart.
         manifestPlaceholders["appLabel"] = if (appIdentity == "staging") "Munia Staging" else "Munia"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
