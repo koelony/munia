@@ -15,7 +15,8 @@
     "plainHelp": "Keep the words you say.",
     "polishedHelp": "Clean up the text with AI after release.",
     "again": "Try again with either shortcut",
-    "finishing": "Finishing…"
+    "finishing": "Finishing…",
+    "record": "Click to set"
   },
   "hosted": {
     "name": "Koelony Cloud",
@@ -442,6 +443,10 @@
         "paste": "Pasting is slow; try switching text output to Type directly."
       },
       "openSpeechGuide": "See the speech guide"
+    },
+    "hold": {
+      "new": "New",
+      "done": "Done"
     }
   },
   "onboarding": {
