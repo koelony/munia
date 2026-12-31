@@ -251,6 +251,29 @@ class FloatingBubbleTest {
         assertEquals("", result.text)
     }
 
+    @Test fun aCopyOfInsertedWordsIsNotCalledUninserted() {
+        val result = BubbleResult()
+        assertTrue(result.deliver("In the field") { true })
+        result.offerCopy("In the field")
+        assertTrue(result.pending)
+        assertTrue(result.inserted)
+        assertEquals("In the field", result.text)
+
+        result.clear()
+        assertFalse(result.pending)
+        assertFalse(result.inserted)
+
+        // Words that never reached the field keep the card for themselves.
+        assertFalse(result.deliver("Not in the field") { false })
+        result.offerCopy("In the field")
+        assertFalse(result.inserted)
+        assertEquals("Not in the field", result.text)
+
+        result.clear()
+        result.offerCopy(" ")
+        assertFalse(result.pending)
+    }
+
     @Test fun focusLossPermanentlyInvalidatesTheOriginalDestination() {
         val start = BubbleField(1, "editor", 12)
         for (other in listOf(start.copy(window = 2), start.copy(owner = "other"), start.copy(node = 13))) {
