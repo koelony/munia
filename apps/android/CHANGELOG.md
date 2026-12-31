@@ -1,5 +1,10 @@
 # Munia for Android
 
+## Unreleased
+
+- Sign out is a full-size button on the Account page. Delete account below it now opens the Koelony website,
+  where you confirm it's you first.
+
 ## 0.2.0
 
 - Hold to talk: hold the floating bubble while you speak and let go to finish. Text appears as you talk.
