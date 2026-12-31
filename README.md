@@ -54,13 +54,13 @@ The Windows build is unsigned. If SmartScreen warns when you open the official d
 
 **Android 13 or later (ARM64, open-source pre-release)**
 
-Download `Munia-Android-0.2.0-arm64.apk` from the
-[latest Android pre-release (`android-v0.2.0`)](https://github.com/koelony/munia/releases/tag/android-v0.2.0)
+Download `Munia-Android-0.2.1-arm64.apk` from the
+[latest Android pre-release (`android-v0.2.1`)](https://github.com/koelony/munia/releases/tag/android-v0.2.1)
 (verify against `SHA256SUMS.txt` with `shasum -a 256 -c SHA256SUMS.txt`). Install the APK on your
 phone — no model downloads are needed on the device — then connect to a paired computer over
 [KoelRelay](https://koelony.com/relay/) or sign in to [Koelony Cloud](https://koelony.com/cloud/).
 If Play Protect blocks sideloading an Accessibility app in your region, install over USB with
-`adb install -r Munia-Android-0.2.0-arm64.apk`. See [Munia for Android](apps/android/README.md)
+`adb install -r Munia-Android-0.2.1-arm64.apk`. See [Munia for Android](apps/android/README.md)
 for details and build instructions.
 
 ### Build from source on macOS
