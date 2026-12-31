@@ -574,6 +574,59 @@ body,
     background: color-mix(in srgb, var(--tile-color) 18%, transparent);
   }
 
+  /* The star on the corner of the key that polishes. The outline cuts it out of the key's border. */
+  .tile-star {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    padding: 0.5px;
+    border-radius: 50%;
+    color: var(--color-accent);
+    fill: currentColor;
+    background: var(--color-bg-elevated);
+  }
+  .tile-with-tooltip {
+    position: relative;
+    display: grid;
+    min-width: 0;
+  }
+  .tile-tooltip {
+    position: absolute;
+    z-index: 20;
+    top: calc(100% + 8px);
+    left: 0;
+    display: grid;
+    width: max-content;
+    max-width: 300px;
+    grid-template-columns: auto 1fr;
+    gap: 10px 12px;
+    align-items: center;
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: var(--color-bg-elevated);
+    box-shadow: var(--shadow-float);
+    color: var(--color-text-secondary);
+    font-size: 12px;
+    line-height: 1.4;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      opacity 0.12s ease,
+      visibility 0.12s;
+  }
+  .tile-tooltip strong {
+    display: block;
+    color: var(--color-text-primary);
+    font-weight: 600;
+  }
+  .tile-with-tooltip:hover .tile-tooltip,
+  .tile-with-tooltip:has(:focus-visible) .tile-tooltip {
+    opacity: 1;
+    visibility: visible;
+    transition-delay: 0.15s;
+  }
+
   /* Plan `speed-by-preset`: a section that opens and closes with a smooth height change. The
      grid row animates from 0fr (collapsed) to 1fr (its content's height). */
   .collapsible {
