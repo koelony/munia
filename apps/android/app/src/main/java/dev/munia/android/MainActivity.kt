@@ -500,21 +500,30 @@ class MainActivity : Activity() {
             addSpeedCard()
         } else {
             page.brandPageHeading(getString(R.string.tab_home), null)
+            page.gap(24)
+            page.addView(newsCard())
         }
-        page.addView(newsCard())
+    }
+
+    private fun tryVoiceHeading() = column().apply {
+        gap(24)
+        addView(displayLabel(getString(R.string.try_voice), 19f).apply { isAccessibilityHeading = true })
+        gap(4)
+        addView(label(getString(R.string.try_voice_help), 14f, brand.soft))
     }
 
     private fun addVoiceActions() {
         val state = currentHomeState()
         homeState = state
         if (state.ready) {
-            page.gap(18)
-            val prompt = page.brandPageHeading(getString(R.string.try_voice), getString(R.string.try_voice_help))
-            val tryCard = column().also(page::addView)
+            page.gap(6)
+            page.addView(newsCard())
             val actions = addHomeActions()
+            val prompt = tryVoiceHeading().also(page::addView)
+            val tryCard = column().also(page::addView)
             addVoicePractice(tryCard) { blocked ->
                 val visibility = if (blocked) View.GONE else View.VISIBLE
-                prompt?.visibility = visibility
+                prompt.visibility = visibility
                 actions.view.visibility = visibility
             }
             return
@@ -522,6 +531,8 @@ class MainActivity : Activity() {
 
         page.brandPageHeading(getString(R.string.try_voice), getString(R.string.try_voice_help))
         page.addView(homeSetupReminder(state.microphone, ::allowMicrophone) { display(Screen.SETTINGS) })
+        page.gap(24)
+        page.addView(newsCard())
         addHomeActions()
     }
 
