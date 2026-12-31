@@ -55,10 +55,21 @@ class HostedHoldTest : HoldFixture() {
         assertEquals("polish is free with the receipt of the live text", "18:${FakeCloud.RECEIPT}", cloud.receipt)
     }
 
+    /**
+     * The first phrase of a hold, until its live text is [there]. A pause settles nothing before that, and this
+     * microphone is faster than real time: the whole pause could be over before the connection is ready.
+     */
+    private fun sayPhrase(seconds: Int = 4, there: () -> Boolean = { field.text.contains("word1", ignoreCase = true) }) {
+        microphone.speak(seconds)
+        waitUntil("the phrase") { microphone.finished && there() }
+    }
+
     /** Says a phrase and stops for longer than a sentence needs. Returns the text that settled. */
     private fun sayAndPause(silentMs: Int = 60_000, first: Boolean = true): String {
-        if (first) microphone.speak(4) else microphone.speakAgain(4_000)
-        waitUntil("the phrase") { microphone.finished }
+        if (first) sayPhrase() else {
+            microphone.speakAgain(4_000)
+            waitUntil("the phrase") { microphone.finished }
+        }
         // Only a final ends with a full stop. The next pause settles nothing until this one is in the field.
         val settled = field.text.count { it == '.' }
         microphone.fallSilentFor(silentMs)
@@ -151,8 +162,7 @@ class HostedHoldTest : HoldFixture() {
         cloud.polished = false
         openChat()
         press()
-        microphone.speak(4)
-        waitUntil("the phrase") { microphone.finished }
+        sayPhrase()
         microphone.fallSilentFor(2_200)
         waitUntil("the settled text") { cloud.finals.get() == 1 && microphone.finished }
         microphone.speakAgain(3_000)
@@ -167,8 +177,7 @@ class HostedHoldTest : HoldFixture() {
         cloud.stop = ""
         openChat()
         press()
-        microphone.speak(4)
-        waitUntil("the phrase") { microphone.finished }
+        sayPhrase()
         microphone.fallSilentFor(2_200)
         waitUntil("the settled text") { cloud.finals.get() == 1 && microphone.finished }
         repeat(20) { settle() }
@@ -210,8 +219,7 @@ class HostedHoldTest : HoldFixture() {
         }
         openChat()
         press()
-        microphone.speak(2)
-        waitUntil("the speech") { microphone.finished }
+        sayPhrase(2) { label("quickLabel").text.contains("word1", ignoreCase = true) }
         microphone.fallSilentFor(2_500)
         waitUntil("the phrase beside the bubble") { cloud.finals.get() == 1 && label("quickLabel").text.isNotEmpty() }
         assertEquals("", field.text)
@@ -251,6 +259,33 @@ class HostedHoldTest : HoldFixture() {
         waitUntil("the polished text") { idle && field.text == "Polished words." }
         val (name) = cloud.recordings.single()
         assertTrue("$name names the same hold", name == "${cloud.hold}.0.last")
+    }
+
+    @Test fun aSilentHoldThatLostItsConnectionNeverSaysThatNothingWasSent() {
+        cloud.greets = false
+        silentHold { cloud.drop() }
+        assertEquals(context.getString(R.string.hold_to_talk_unclear), label("feedbackTitle").text.toString())
+        assertEquals(1, cloud.sockets.get())
+    }
+
+    @Test fun aSilentHoldWithoutLiveTextSaysThatNothingWasSent() {
+        cloud.live = false
+        silentHold()
+        assertEquals(context.getString(R.string.floating_bubble_not_heard), label("feedbackTitle").text.toString())
+        assertEquals(0, cloud.sockets.get())
+    }
+
+    private fun silentHold(meanwhile: () -> Unit = {}) {
+        openChat()
+        press()
+        microphone.fallSilentFor(3_000)
+        waitUntil("the end of the silence") { microphone.finished }
+        meanwhile()
+        repeat(60) { settle() }
+        release()
+        waitUntil("the message") { state == FloatingBubbleState.ERROR }
+        assertEquals("", field.text)
+        assertEquals("silence is no request", 0, cloud.recordings.size)
     }
 
     @Test fun aServiceWithoutLiveTextGetsTheRecordingOnceOnRelease() {
@@ -326,6 +361,8 @@ internal class FakeCloud {
     /** Refuses live text with this code. */
     @Volatile var refusal: String? = null
     @Volatile var polished = true
+    /** Says that it is ready for the hold. */
+    @Volatile var greets = true
     /** How long the model needed for each draft. */
     @Volatile var tookMs = 5
     /** How recognition ends a finished chunk. */
@@ -392,7 +429,7 @@ internal class FakeCloud {
 
         override fun onOpen(webSocket: WebSocket, response: Response) {
             socket = webSocket
-            webSocket.send("""{"t":"ready"}""")
+            if (greets) webSocket.send("""{"t":"ready"}""")
         }
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) {

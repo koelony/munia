@@ -438,6 +438,7 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private var overlayLocales: android.os.LocaleList? = null
+    private var overlayNight = false
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -459,7 +460,11 @@ class MuniaFloatingService : AccessibilityService() {
                 showHealth()
             }
         }
-        if (overlayAttached) rebuildOverlayForAppearance(languageChanged)
+        // The bubble keeps its views while it is hidden, and people change the language or theme in another screen.
+        val stale = languageChanged || overlayNight != newConfig.isNightModeActive
+        overlayLocales = newConfig.locales
+        overlayNight = newConfig.isNightModeActive
+        if (overlayAttached || stale) rebuildOverlayForAppearance(languageChanged)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -1523,7 +1528,7 @@ class MuniaFloatingService : AccessibilityService() {
         }
         noticeDetail = listOfNotNull(gapNotice, hostedGap, rawNotice, held?.note).joinToString("\n")
         if (!result.pending && (gapCount > 0 || rawReason?.meansFailure == true)) {
-            result.deliver(stitch(recoveredText)) { false }
+            result.offerCopy(stitch(recoveredText))
         }
         // Why a take ends with a Copy card or a note even when its text went in. No text is logged.
         MuniaLog.i("Bubble take finished inserted_any=$insertedAny copy_offered=${result.pending} " +
@@ -1808,8 +1813,9 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun ensureOverlayViews() {
-        overlayLocales = resources.configuration.locales
         if (compactBubble != null) return
+        overlayLocales = resources.configuration.locales
+        overlayNight = resources.configuration.isNightModeActive
         val ui = themedContext()
         val colors = ui.brand
         artwork = FloatingBubbleArtwork(ui).apply {
@@ -2156,7 +2162,11 @@ class MuniaFloatingService : AccessibilityService() {
     private fun renderFeedbackCard(card: Boolean, copy: Boolean, error: Boolean, settings: Boolean, connection: HealthNotice?) {
         feedbackCard?.visibility = if (card) View.VISIBLE else View.GONE
         feedbackTitle?.apply {
-            text = if (copy) getString(R.string.floating_bubble_copy_ready) else connection?.title ?: stateMachine.statusMessage.orEmpty()
+            text = when {
+                copy && result.inserted -> getString(R.string.floating_bubble_copy_inserted)
+                copy -> getString(R.string.floating_bubble_copy_ready)
+                else -> connection?.title ?: stateMachine.statusMessage.orEmpty()
+            }
             setTextColor(if (error) context.brand.redText else context.brand.ink)
         }
         feedbackAdvice?.apply {
