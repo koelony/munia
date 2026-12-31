@@ -462,3 +462,6 @@ fn levels(audio: &[u8]) -> impl Iterator<Item = f64> + '_ {
     let windows = audio.as_chunks::<WINDOW>().0;
     windows.iter().map(|window| window_level_db(window))
 }
+
+#[cfg(test)]
+mod tests;
