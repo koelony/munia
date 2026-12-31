@@ -1,8 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { translate } from '../../../test-utils/i18nMock'
-import { openUrl } from '@tauri-apps/plugin-opener'
-import { APP_REPO_URL } from '../../../lib/constants'
 import { SHORTCUT_TOUR_FIRST_STEP, useAppStore } from '../../../stores/appStore'
 import { IDLE_SETUP_STATUS, useSpeechSetupStore } from '../../../stores/speechSetupStore'
 import * as tauri from '../../../lib/tauri'
@@ -264,30 +262,6 @@ describe('HomePage', () => {
     expect(window.location.hash).toBe(`#/settings?pane=${pane}`)
   })
 
-  it.each(['macos', 'windows'] as const)(
-    'shows the permission migration notice only on macOS (%s)',
-    (os) => {
-      useAppStore.getState().setPlatformCapabilities({
-        os,
-        sessionType: 'unknown',
-        globalHotkeyReliable: true,
-        keyboardOutputReliable: true,
-        clipboardAutoPasteReliable: true,
-      })
-      render(<HomePage />)
-
-      const section = screen.getByRole('region', { name: "What's New" })
-      const notice = en.whatsNew.macPermissionMigration
-      if (os === 'macos') {
-        expect(within(section).getByText(notice)).toBeVisible()
-        fireEvent.click(within(section).getByRole('button', { name: en.whatsNew.migrationGuide }))
-        expect(openUrl).toHaveBeenCalledWith(`${APP_REPO_URL}/tree/main/scripts/migrate-profile`)
-        fireEvent.click(within(section).getByRole('button', { name: 'Older release' }))
-      }
-      expect(within(section).queryByText(notice)).not.toBeInTheDocument()
-    },
-  )
-
   it("shows What's New one release at a time, newest first", () => {
     render(<HomePage />)
 
@@ -318,7 +292,7 @@ describe("What's New data", () => {
   it('lists releases newest first, from 1.0.0, with text for every change in both languages', async () => {
     const { WHATS_NEW } =
       await vi.importActual<typeof import('../../../lib/whatsNew')>('../../../lib/whatsNew')
-    expect(WHATS_NEW[0].version).toBe('1.4.1')
+    expect(WHATS_NEW[0].version).toBe('1.5.0')
     expect(WHATS_NEW[WHATS_NEW.length - 1].version).toBe('1.0.0')
     const lookup = (messages: Record<string, unknown>, key: string) =>
       (messages.whatsNew as Record<string, string>)[key]

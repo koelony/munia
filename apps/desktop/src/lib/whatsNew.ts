@@ -11,6 +11,19 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    version: '1.5.0',
+    changeKeys: [
+      'holdToTalk',
+      'holdLiveText',
+      'simplerCloudSignIn',
+      'numbersAndSigns',
+      'recordingFixes',
+      'askWebSearch',
+      'applyOffersCopy',
+      'portableFolder',
+    ],
+  },
+  {
     version: '1.4.1',
     changeKeys: [
       'windowsStartup',
