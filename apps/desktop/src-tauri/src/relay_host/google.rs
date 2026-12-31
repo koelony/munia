@@ -94,7 +94,6 @@ async fn next_request(listener: &TcpListener) -> Result<(TcpStream, Request)> {
 pub(super) async fn authorize(
     app: &tauri::AppHandle,
     nonce: &str,
-    for_deletion: bool,
 ) -> Result<(serde_json::Value, oneshot::Sender<Plan>)> {
     ensure!(!CLIENT.is_empty(), "Google sign-in is not configured");
     let language = app
@@ -113,7 +112,7 @@ pub(super) async fn authorize(
             .unwrap_or_else(|| crate::APP_NAME.to_owned()),
         focus: Box::new(move || crate::restore_main_window(&app)),
     };
-    authorize_in_browser(nonce, for_deletion, page, |url| {
+    authorize_in_browser(nonce, page, |url| {
         tauri_plugin_opener::open_url(url.as_str(), None::<&str>)?;
         Ok(())
     })
@@ -122,7 +121,6 @@ pub(super) async fn authorize(
 
 async fn authorize_in_browser(
     nonce: &str,
-    for_deletion: bool,
     page: Page,
     launch: impl FnOnce(&Url) -> Result<()>,
 ) -> Result<(serde_json::Value, oneshot::Sender<Plan>)> {
@@ -142,10 +140,6 @@ async fn authorize_in_browser(
         ("code_challenge", &challenge),
         ("code_challenge_method", "S256"),
     ]);
-    if for_deletion {
-        url.query_pairs_mut()
-            .append_pair("prompt", "select_account");
-    }
     launch(&url)?;
     let (stream, result) = timeout(Duration::from_secs(300), async {
         loop {
@@ -198,7 +192,6 @@ mod tests {
             .await?;
         let (grant, _) = authorize_in_browser(
             nonce["nonce"].as_str().context("Missing nonce")?,
-            false,
             fixture(),
             |url| {
                 std::process::Command::new(browser)
@@ -309,7 +302,7 @@ mod tests {
         let mut page = fixture();
         page.focus = Box::new(move || focus.send(()).unwrap());
         let auth = tokio::spawn(async move {
-            authorize_in_browser("test-nonce", false, page, move |url| {
+            authorize_in_browser("test-nonce", page, move |url| {
                 tx.send(url.clone()).unwrap();
                 Ok(())
             })
