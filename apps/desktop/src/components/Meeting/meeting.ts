@@ -15,6 +15,7 @@ export interface Meeting {
     text: string
   }[]
   minutes: string
+  hasRecording?: boolean
   error: string | null
 }
 

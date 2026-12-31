@@ -135,7 +135,8 @@ export function transcriptRows(lines: Line[], t: TFunction, review?: Review, edi
       !previous.line.echo &&
       previous.line.mic === line.mic &&
       previous.id === id &&
-      / [1-9]\d*$/.test(id)
+      / [1-9]\d*$/.test(id) &&
+      line.startMs - previous.endMs <= 10_000
     ) {
       previous.endMs = Math.max(previous.endMs, line.endMs)
       previous.parts.push(text)

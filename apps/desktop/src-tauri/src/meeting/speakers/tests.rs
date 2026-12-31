@@ -82,6 +82,91 @@ fn rapid_changes_have_a_bounded_transcription_cost() {
     assert!(cuts.windows(2).all(|pair| pair[1] >= pair[0] + 1000 * MS));
 }
 
+fn sys_line(speaker: Option<usize>, start_ms: u64, text: &str) -> Line {
+    Line {
+        echo: false,
+        speaker,
+        mic: false,
+        start_ms,
+        end_ms: start_ms + 2000,
+        text: text.into(),
+    }
+}
+
+#[test]
+fn offline_recluster_merges_four_drifted_clusters_back_to_two_and_recovers_ambiguous_turns() {
+    let unit = |v: [f32; 5]| normalize(v.to_vec()).unwrap();
+    // Speaker A spans dims 0..2 and drifted across online IDs 1 and 3 (cos = 0.60 >= 0.42).
+    let a1 = unit([1.0, 0.0, 0.0, 0.0, 0.0]);
+    let a2 = unit([0.60, 0.80, 0.0, 0.0, 0.0]);
+    // Speaker B spans dims 2..4 and drifted across online IDs 2 and 4 (cos = 0.60 >= 0.42).
+    let b1 = unit([0.0, 0.0, 1.0, 0.0, 0.0]);
+    let b2 = unit([0.0, 0.0, 0.60, 0.80, 0.0]);
+    // Previously unlabeled turn close to merged Speaker A centroid (cos ~ 0.49 >= 0.36, margin > 0.06).
+    let a_recover = unit([0.45, 0.25, 0.05, 0.0, 0.85]);
+    // Truly ambiguous turn equally between A and B (margin = 0 < 0.06) must stay None.
+    let ambiguous = unit([0.50, 0.25, 0.50, 0.25, 0.0]);
+    // Distant unknown turn mostly along orthogonal dim 4 (cos < 0.36 to both) must stay None.
+    let unknown = unit([0.10, 0.0, 0.10, 0.0, 0.99]);
+
+    let mut lines = vec![
+        sys_line(Some(4), 1000, "B early"),
+        sys_line(Some(1), 3000, "A early"),
+        sys_line(Some(2), 5000, "B later"),
+        sys_line(Some(3), 7000, "A drifted"),
+        sys_line(None, 9000, "A recovered"),
+        sys_line(None, 11000, "Ambiguous"),
+        sys_line(None, 13000, "Unknown"),
+        // Mic turn must remain untouched.
+        Line {
+            mic: true,
+            speaker: Some(1),
+            ..sys_line(Some(1), 15000, "User mic")
+        },
+    ];
+    let embeddings = vec![
+        Some(b2),
+        Some(a1),
+        Some(b1),
+        Some(a2),
+        Some(a_recover),
+        Some(ambiguous),
+        Some(unknown),
+        None,
+    ];
+
+    recluster_system_turns(&mut lines, &embeddings);
+
+    // Chronological numbering: B appeared first -> Speaker 1; A appeared second -> Speaker 2.
+    assert_eq!(lines[0].speaker, Some(1));
+    assert_eq!(lines[1].speaker, Some(2));
+    assert_eq!(lines[2].speaker, Some(1));
+    assert_eq!(lines[3].speaker, Some(2));
+    assert_eq!(lines[4].speaker, Some(2));
+    assert_eq!(lines[5].speaker, None);
+    assert_eq!(lines[6].speaker, None);
+    assert_eq!(lines[7].speaker, Some(1));
+}
+
+#[test]
+fn offline_recluster_keeps_genuinely_distinct_speakers_separate() {
+    let unit = |v: [f32; 3]| normalize(v.to_vec()).unwrap();
+    // Pairwise cosine between (1,2) is 0.35 < 0.42; (3) is orthogonal.
+    let s1 = unit([1.0, 0.0, 0.0]);
+    let s2 = unit([0.35, 0.9367, 0.0]);
+    let s3 = unit([0.0, 0.0, 1.0]);
+    let mut lines = vec![
+        sys_line(Some(1), 1000, "One"),
+        sys_line(Some(2), 3000, "Two"),
+        sys_line(Some(3), 5000, "Three"),
+    ];
+    recluster_system_turns(&mut lines, &[Some(s1), Some(s2), Some(s3)]);
+    assert_eq!(
+        lines.iter().map(|l| l.speaker).collect::<Vec<_>>(),
+        vec![Some(1), Some(2), Some(3)]
+    );
+}
+
 fn fixture(id: u8) -> Vec<f32> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../evals/speech/yue/audio/common-voice")

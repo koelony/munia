@@ -1,10 +1,15 @@
 //! Optional, session-local WeSpeaker clustering. We never download a voice model
 //! or keep embeddings across meetings. An unrecognised model leaves source labels intact.
+use super::Line;
 use crate::stt::mvad::{self, MvadGate};
 use ort::{session::Session, value::TensorRef};
 use sha2::{Digest, Sha256};
 
 mod split;
+
+const OFFLINE_MERGE_THRESHOLD: f32 = 0.42;
+const OFFLINE_REASSIGN_THRESHOLD: f32 = 0.36;
+const OFFLINE_REASSIGN_MARGIN: f32 = 0.06;
 
 pub(super) struct Speakers {
     model: Session,
@@ -122,6 +127,168 @@ impl Speakers {
             self.microphone.assign(v)
         } else {
             self.system.assign(v)
+        }
+    }
+}
+
+struct OfflineCluster {
+    online_ids: Vec<usize>,
+    members: Vec<usize>,
+    centroid: Vec<f32>,
+}
+
+fn mean_centroid(embeddings: &[Option<Vec<f32>>], members: &[usize]) -> Option<Vec<f32>> {
+    let mut iter = members
+        .iter()
+        .filter_map(|&idx| embeddings.get(idx).and_then(|e| e.as_deref()));
+    let first = iter.next()?;
+    let mut acc = first.to_vec();
+    for v in iter {
+        if v.len() == acc.len() {
+            for (a, &b) in acc.iter_mut().zip(v) {
+                *a += b;
+            }
+        }
+    }
+    normalize(acc)
+}
+
+/// Offline agglomerative re-clustering over all non-echo System-audio turn embeddings.
+///
+/// 1. Starts from online system speaker clusters and iteratively merges the closest pair
+///    whose centroid cosine similarity is `>= 0.42`.
+/// 2. Re-assigns previously unlabeled (`speaker: None`) system turns that have an embedding
+///    to the closest final centroid if cosine similarity `>= 0.36` (and at least `0.06`
+///    better than the second-best centroid when more than one cluster exists).
+/// 3. Renumbers final system speakers `1..=K` in chronological order of first appearance.
+pub(super) fn recluster_system_turns(lines: &mut [Line], embeddings: &[Option<Vec<f32>>]) {
+    let mut clusters: Vec<OfflineCluster> = Vec::new();
+    let mut online_to_cluster: Vec<(usize, usize)> = Vec::new();
+    let mut unembedded_online_ids: Vec<usize> = Vec::new();
+
+    for (idx, line) in lines.iter().enumerate() {
+        if line.mic || line.echo {
+            continue;
+        }
+        let Some(online_id) = line.speaker.filter(|&id| id > 0) else {
+            continue;
+        };
+        let has_emb = embeddings
+            .get(idx)
+            .and_then(|e| e.as_ref())
+            .is_some_and(|v| !v.is_empty());
+        if !has_emb {
+            if !unembedded_online_ids.contains(&online_id) {
+                unembedded_online_ids.push(online_id);
+            }
+            continue;
+        }
+        if let Some(&(_, cidx)) = online_to_cluster.iter().find(|&&(id, _)| id == online_id) {
+            clusters[cidx].members.push(idx);
+        } else {
+            let cidx = clusters.len();
+            online_to_cluster.push((online_id, cidx));
+            clusters.push(OfflineCluster {
+                online_ids: vec![online_id],
+                members: vec![idx],
+                centroid: Vec::new(),
+            });
+        }
+    }
+
+    for cluster in &mut clusters {
+        if let Some(c) = mean_centroid(embeddings, &cluster.members) {
+            cluster.centroid = c;
+        }
+    }
+    clusters.retain(|c| !c.centroid.is_empty());
+
+    // Iteratively merge the most similar cluster pair while cosine >= OFFLINE_MERGE_THRESHOLD.
+    loop {
+        let mut best: Option<(usize, usize, f32)> = None;
+        for i in 0..clusters.len() {
+            for j in (i + 1)..clusters.len() {
+                if clusters[i].centroid.len() != clusters[j].centroid.len() {
+                    continue;
+                }
+                let sim = cosine(&clusters[i].centroid, &clusters[j].centroid);
+                if sim >= OFFLINE_MERGE_THRESHOLD && best.is_none_or(|(_, _, prev)| sim > prev) {
+                    best = Some((i, j, sim));
+                }
+            }
+        }
+        let Some((i, j, _)) = best else {
+            break;
+        };
+        let removed = clusters.remove(j);
+        clusters[i].online_ids.extend(removed.online_ids);
+        clusters[i].members.extend(removed.members);
+        if let Some(c) = mean_centroid(embeddings, &clusters[i].members) {
+            clusters[i].centroid = c;
+        }
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Group {
+        Cluster(usize),
+        Legacy(usize),
+    }
+
+    let mut assigned: Vec<Option<Group>> = vec![None; lines.len()];
+    for (idx, line) in lines.iter().enumerate() {
+        if line.mic || line.echo {
+            continue;
+        }
+        if let Some(online_id) = line.speaker.filter(|&id| id > 0) {
+            if let Some(cidx) = clusters
+                .iter()
+                .position(|c| c.online_ids.contains(&online_id))
+            {
+                assigned[idx] = Some(Group::Cluster(cidx));
+            } else {
+                assigned[idx] = Some(Group::Legacy(online_id));
+            }
+        } else if !clusters.is_empty() {
+            if let Some(emb) = embeddings.get(idx).and_then(|e| e.as_deref()) {
+                let mut best: Option<(usize, f32)> = None;
+                let mut second = f32::NEG_INFINITY;
+                for (cidx, cluster) in clusters.iter().enumerate() {
+                    if cluster.centroid.len() != emb.len() {
+                        continue;
+                    }
+                    let sim = cosine(emb, &cluster.centroid);
+                    if best.is_none_or(|(_, prev)| sim > prev) {
+                        if let Some((_, prev)) = best {
+                            second = second.max(prev);
+                        }
+                        best = Some((cidx, sim));
+                    } else {
+                        second = second.max(sim);
+                    }
+                }
+                if let Some((cidx, best_sim)) = best {
+                    let margin_ok =
+                        clusters.len() == 1 || (best_sim - second) >= OFFLINE_REASSIGN_MARGIN;
+                    if best_sim >= OFFLINE_REASSIGN_THRESHOLD && margin_ok {
+                        assigned[idx] = Some(Group::Cluster(cidx));
+                    }
+                }
+            }
+        }
+    }
+
+    // Renumber final system speakers 1..=K in chronological order of first appearance.
+    let mut order: Vec<Group> = Vec::new();
+    for (idx, line) in lines.iter_mut().enumerate() {
+        if line.mic || line.echo {
+            continue;
+        }
+        if let Some(group) = assigned[idx] {
+            let pos = order.iter().position(|&g| g == group).unwrap_or_else(|| {
+                order.push(group);
+                order.len() - 1
+            });
+            line.speaker = Some(pos + 1);
         }
     }
 }

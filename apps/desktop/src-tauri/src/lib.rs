@@ -2253,6 +2253,7 @@ pub fn run() {
             meeting::meeting_status,
             meeting::meeting_control,
             meeting::meeting_configure,
+            meeting::export_meeting_recording,
             data_location::settings_store_path,
             #[cfg(feature = "cloud-integration")]
             relay_host::refresh_relay_network,
@@ -2445,6 +2446,8 @@ pub fn run() {
             if let tauri::RunEvent::Exit = _event {
                 // First, so nothing below can leave the user without sound.
                 audio::output_mute::quit();
+                // Delete any temporary meeting recording WAV before process exit.
+                meeting::cleanup(_app);
                 #[cfg(feature = "cloud-integration")]
                 relay_host::stop(_app);
                 // No more shortcut retries while the app quits.

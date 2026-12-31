@@ -3,6 +3,7 @@ mod capture;
 mod chunks;
 mod echo;
 mod inference;
+mod recording;
 mod session;
 mod speakers;
 
@@ -59,6 +60,7 @@ pub(crate) struct Meeting {
     levels: [u8; 2],
     lines: Vec<Line>,
     minutes: String,
+    has_recording: bool,
     error: Option<&'static str>,
 }
 
@@ -90,14 +92,33 @@ struct Inner {
     view: Meeting,
     started: Option<Instant>,
     signal: Arc<AtomicU8>,
+    /// Session-only WeSpeaker embeddings aligned 1:1 with `view.lines`. Never persisted.
+    embeddings: Vec<Option<Vec<f32>>>,
+    /// Session-scoped temporary WAV recording. Dropped (and deleted) on clear, new meeting, or exit.
+    recording: Option<Arc<recording::TempRecording>>,
 }
 impl Inner {
+    fn reset(&mut self) {
+        self.view.reset();
+        self.embeddings.clear();
+        self.recording = None;
+    }
+
     fn snapshot(&self) -> Meeting {
         let mut view = self.view.clone();
         if let Some(start) = self.started {
             view.elapsed_ms = start.elapsed().as_millis() as u64;
         }
+        view.has_recording = self.recording.is_some() && !view.busy();
         view
+    }
+}
+
+pub(crate) fn cleanup(app: &AppHandle) {
+    if let Some(s) = app.try_state::<State>() {
+        let mut state = s.lock();
+        state.signal.store(CANCEL, Ordering::SeqCst);
+        state.reset();
     }
 }
 
@@ -269,12 +290,73 @@ pub(crate) async fn meeting_configure(
             state.view.error = None;
         }
     } else if state.view.lines.is_empty() && state.view.minutes.is_empty() {
-        state.view.reset();
+        state.reset();
     }
     let view = state.snapshot();
     drop(state);
     changed(&app);
     Ok(view)
+}
+
+#[tauri::command]
+pub(crate) async fn export_meeting_recording(
+    window: WebviewWindow,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::{DialogExt, FilePath};
+
+    let app = check(&window)?;
+    let recording = {
+        let state = app.state::<State>();
+        let inner = state.lock();
+        if inner.view.busy() {
+            return Err("busy".into());
+        }
+        inner.recording.clone()
+    };
+    let Some(recording) = recording else {
+        return Err("empty".into());
+    };
+
+    let stamp = chrono::Local::now().format("meeting-%Y-%m-%d-%H%M");
+    let builder = app
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_can_create_directories(true);
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .set_file_name(format!("{stamp}.m4a"))
+        .add_filter("Audio", &["m4a", "wav"]);
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder
+        .set_file_name(format!("{stamp}.wav"))
+        .add_filter("WAV Audio", &["wav"]);
+
+    let (sender, receiver) = tokio::sync::oneshot::channel::<Option<FilePath>>();
+    builder.save_file(move |path| {
+        let _ = sender.send(path);
+    });
+    let Some(dest) = receiver
+        .await
+        .ok()
+        .flatten()
+        .and_then(|p| p.into_path().ok())
+    else {
+        return Ok(None);
+    };
+
+    let saved = tauri::async_runtime::spawn_blocking(move || {
+        recording::export_to_path(recording.path(), &dest)
+    })
+    .await
+    .map_err(|_| "failed".to_string())?
+    .map_err(|_| "failed".to_string())?;
+
+    let name = saved
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    Ok(Some(name))
 }
 
 #[tauri::command]
@@ -286,10 +368,10 @@ fn control(app: &AppHandle, action: &str) -> Result<Meeting, String> {
     let s = app.state::<State>();
     let mut state = s.lock();
     match action {
-        "clear" if !state.view.busy() => state.view.reset(),
+        "clear" if !state.view.busy() => state.reset(),
         "cancel" if state.view.busy() => {
             state.signal.store(CANCEL, Ordering::SeqCst);
-            state.view.reset();
+            state.reset();
             state.view.phase = Phase::Processing;
         }
         "stop" if matches!(state.view.phase, Phase::Starting | Phase::Recording) => {
@@ -307,7 +389,7 @@ fn control(app: &AppHandle, action: &str) -> Result<Meeting, String> {
             {
                 return Err("busy".into());
             }
-            state.view.reset();
+            state.reset();
             state.view.phase = Phase::Starting;
             state.signal = Arc::new(AtomicU8::new(RUN));
             let signal = state.signal.clone();
@@ -331,7 +413,7 @@ fn control(app: &AppHandle, action: &str) -> Result<Meeting, String> {
                             && state.view.lines.is_empty()
                             && result.is_ok())
                     {
-                        state.view.reset();
+                        state.reset();
                     } else {
                         state.view.phase = if result.is_ok() {
                             Phase::Done
@@ -345,7 +427,7 @@ fn control(app: &AppHandle, action: &str) -> Result<Meeting, String> {
                 })
                 .is_err()
             {
-                state.view.reset();
+                state.reset();
                 return Err("interrupted".into());
             }
         }

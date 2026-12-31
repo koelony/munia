@@ -1,9 +1,20 @@
 import { Participants } from './Participants'
 import { lineKey, transcriptRows, useReview, type Review } from './review'
+import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { memo, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
-import { Maximize2, Minimize2, Circle, Copy, Mic, Monitor, Square, Trash2 } from 'lucide-react'
+import {
+  Maximize2,
+  Minimize2,
+  Circle,
+  Copy,
+  Download,
+  Mic,
+  Monitor,
+  Square,
+  Trash2,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { isCloudHost } from '../../lib/hostedInference'
 import { activeSpeechPreset } from '../../lib/connectionStatus'
@@ -34,6 +45,34 @@ function CopyButton({ label, text }: { label: string; text: () => string }) {
     >
       <Copy size={13} aria-hidden="true" />
       {t('capsule.copy')}
+    </button>
+  )
+}
+
+function DownloadRecordingButton() {
+  const { t } = useTranslation()
+  const [saving, setSaving] = useState(false)
+  async function download() {
+    if (saving) return
+    setSaving(true)
+    try {
+      const saved = await invoke<string | null>('export_meeting_recording')
+      if (saved) toast.success(t('meeting.recordingSaved'))
+    } catch {
+      toast.error(t('meeting.recordingSaveFailed'))
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <button
+      type="button"
+      className="btn-secondary tracking-normal"
+      disabled={saving}
+      onClick={download}
+    >
+      <Download size={13} aria-hidden="true" />
+      {t('meeting.downloadRecording')}
     </button>
   )
 }
@@ -207,6 +246,7 @@ function Results({ meeting }: { meeting: Meeting }) {
           actions={
             <>
               <Expand open={!!panel} toggle={() => toggle('minutes')} />
+              {meeting.hasRecording && meeting.lines.length === 0 && <DownloadRecordingButton />}
               <CopyButton label={t('meeting.copyMinutes')} text={() => review.displayMinutes} />
             </>
           }
@@ -237,6 +277,7 @@ function Results({ meeting }: { meeting: Meeting }) {
           review={review}
           editing={editing}
           expanded={!!panel}
+          hasRecording={!!meeting.hasRecording}
           toggle={() => toggle('transcript')}
         />
       )}
@@ -261,12 +302,14 @@ const Transcript = memo(
     review,
     editing,
     expanded,
+    hasRecording,
     toggle,
   }: {
     lines: Meeting['lines']
     review?: Review
     editing?: boolean
     expanded?: boolean
+    hasRecording?: boolean
     toggle?: () => void
   }) {
     const { t } = useTranslation()
@@ -287,6 +330,7 @@ const Transcript = memo(
         actions={
           <>
             {toggle && <Expand open={!!expanded} toggle={toggle} />}
+            {hasRecording && <DownloadRecordingButton />}
             <CopyButton label={t('meeting.copyTranscript')} text={text} />
           </>
         }

@@ -131,6 +131,26 @@ pub fn split_language_tag(text: &str) -> (&str, Option<&str>) {
     (&rest[end + MARKER.len()..], Some(name))
 }
 
+/// Strips any leading Qwen3-ASR `<asr_text>` tag on the first line (`^[^\n]*?<asr_text>`),
+/// including bare language headers such as `Cantonese<asr_text>…` or `language Cantonese<asr_text>…`.
+/// Returns an empty slice when the header explicitly marks no speech (`None` / `language None`).
+pub fn strip_asr_text_prefix(text: &str) -> &str {
+    const MARKER: &str = "<asr_text>";
+    let first_line = text.split('\n').next().unwrap_or(text);
+    let Some(pos) = first_line.find(MARKER) else {
+        return text;
+    };
+    let header = first_line[..pos].trim();
+    if is_no_speech_language_tag(header)
+        || header
+            .strip_prefix("language")
+            .is_some_and(|rest| is_no_speech_language_tag(rest.trim()))
+    {
+        return "";
+    }
+    &text[pos + MARKER.len()..]
+}
+
 /// Chinese, Japanese and Korean characters and their punctuation, which are written without
 /// spaces between them.
 fn is_cjk(c: char) -> bool {
@@ -190,6 +210,32 @@ mod tests {
         ] {
             assert_eq!(split_language_tag(text), (text, None));
         }
+    }
+
+    #[test]
+    fn strip_asr_text_prefix_removes_any_leading_first_line_tag() {
+        assert_eq!(
+            strip_asr_text_prefix("Cantonese<asr_text>我哋聽日開會"),
+            "我哋聽日開會"
+        );
+        assert_eq!(
+            strip_asr_text_prefix("language Cantonese<asr_text>我哋聽日開會"),
+            "我哋聽日開會"
+        );
+        assert_eq!(
+            strip_asr_text_prefix("  English<asr_text>Hello\nSecond line"),
+            "Hello\nSecond line"
+        );
+        assert_eq!(
+            strip_asr_text_prefix("language None<asr_text>我哋嘅生活"),
+            ""
+        );
+        assert_eq!(strip_asr_text_prefix("None<asr_text>"), "");
+        assert_eq!(
+            strip_asr_text_prefix("First line\nCantonese<asr_text>kept"),
+            "First line\nCantonese<asr_text>kept"
+        );
+        assert_eq!(strip_asr_text_prefix("Plain text"), "Plain text");
     }
 
     #[test]

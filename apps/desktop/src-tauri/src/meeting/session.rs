@@ -2,16 +2,18 @@ use super::{
     capture, changed,
     chunks::{self, Chunk, Track},
     inference::Engine,
+    recording::WavRecorder,
     Line, Packet, Phase, State, CANCEL, RUN,
 };
 use std::sync::{
     atomic::{AtomicU8, Ordering},
-    mpsc,
+    mpsc, Arc,
 };
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
 const LIMIT: Duration = Duration::from_secs(2 * 3600);
+const MAX_MERGE_GAP_MS: u64 = 10_000;
 type Outcome = Result<(), &'static str>;
 
 // A separate, high-contrast tray dot stays visible when the main window is hidden.
@@ -121,6 +123,17 @@ pub(super) fn run(app: &AppHandle, mic: bool, signal: &AtomicU8) -> Outcome {
         let mut audible = [false; 2];
         let mut meter = Instant::now();
         let mut tracks = [Track::new(false), Track::new(true)];
+        let temp_dir = app
+            .path()
+            .temp_dir()
+            .unwrap_or_else(|_| std::env::temp_dir());
+        let mut recorder = match WavRecorder::create(&temp_dir, mic) {
+            Ok(rec) => Some(rec),
+            Err(err) => {
+                tracing::warn!("Could not open temporary meeting recording: {err}");
+                None
+            }
+        };
         let mut outcome = Ok(());
         let mut full = false;
         while signal.load(Ordering::Acquire) == RUN {
@@ -145,11 +158,14 @@ pub(super) fn run(app: &AppHandle, mic: bool, signal: &AtomicU8) -> Outcome {
             }
             match rx.recv_timeout(Duration::from_millis(50)) {
                 Ok(p) => {
-                    if let Packet::Samples { mic, pcm, .. } = &p {
+                    if let Packet::Samples { mic, pcm, at_ms } = &p {
                         let index = usize::from(*mic);
                         packets[index] += 1;
                         peaks[index] = peaks[index].max(level(pcm));
                         audible[index] |= peaks[index] > 0;
+                        if let Some(rec) = recorder.as_mut() {
+                            rec.push(*mic, *at_ms, pcm);
+                        }
                     }
                     if !chunks::accept(&mut tracks, p, &mut |chunk| {
                         full |= jobs.try_send(chunk).is_err()
@@ -194,12 +210,23 @@ pub(super) fn run(app: &AppHandle, mic: bool, signal: &AtomicU8) -> Outcome {
                 }
             };
             for packet in rx.try_iter() {
+                if let Packet::Samples { mic, pcm, at_ms } = &packet {
+                    if let Some(rec) = recorder.as_mut() {
+                        rec.push(*mic, *at_ms, pcm);
+                    }
+                }
                 if !chunks::accept(&mut tracks, packet, &mut send) {
                     outcome = Err("capture");
                 }
             }
             for track in &mut tracks {
                 track.finish(&mut send);
+            }
+        }
+        let finished_recording = recorder.and_then(WavRecorder::finish);
+        if signal.load(Ordering::Acquire) != CANCEL {
+            if let Some(rec) = finished_recording {
+                s.lock().recording = Some(Arc::new(rec));
             }
         }
         drop(jobs);
@@ -296,9 +323,16 @@ pub(super) fn merge_consecutive_turns(lines: &mut Vec<Line>) {
         }
         let can_merge = last_spoken.is_some_and(|idx| {
             let prev = &merged[idx];
-            prev.speaker.is_some_and(|id| id > 0)
-                && line.speaker == prev.speaker
-                && line.mic == prev.mic
+            let within_gap = line.start_ms.saturating_sub(prev.end_ms) <= MAX_MERGE_GAP_MS;
+            let same_speaker = if prev.mic {
+                match (prev.speaker, line.speaker) {
+                    (Some(a), Some(b)) => a == b,
+                    _ => true,
+                }
+            } else {
+                prev.speaker.is_some_and(|id| id > 0) && line.speaker == prev.speaker
+            };
+            line.mic == prev.mic && within_gap && same_speaker
         });
         if can_merge {
             let prev = &mut merged[last_spoken.unwrap()];
@@ -311,6 +345,7 @@ pub(super) fn merge_consecutive_turns(lines: &mut Vec<Line>) {
             }
             prev.text.push_str(&line.text);
             prev.end_ms = prev.end_ms.max(line.end_ms);
+            prev.speaker = prev.speaker.or(line.speaker);
         } else {
             last_spoken = Some(merged.len());
             merged.push(line);
@@ -417,16 +452,25 @@ pub(super) fn transcribe(
         if signal.load(Ordering::Acquire) == CANCEL {
             return Ok(());
         }
-        let cuts = speakers
-            .as_mut()
-            .map(|model| model.split(&chunk.pcm))
-            .unwrap_or_default();
+        let cuts = if chunk.mic {
+            // Single-speaker mic default: never split the local user's microphone track.
+            Vec::new()
+        } else {
+            speakers
+                .as_mut()
+                .map(|model| model.split(&chunk.pcm))
+                .unwrap_or_default()
+        };
         for Chunk { mic, pcm, start_ms } in split_turn(chunk, cuts) {
             if signal.load(Ordering::Acquire) == CANCEL {
                 return Ok(());
             }
             let end_ms = start_ms + pcm.len() as u64 / 16;
-            let vector = speakers.as_mut().and_then(|s| s.embed(&pcm));
+            let vector = if mic {
+                None
+            } else {
+                speakers.as_mut().and_then(|s| s.embed(&pcm))
+            };
             let Some(result) = cancellable(signal, engine.transcribe(pcm)) else {
                 return Ok(());
             };
@@ -455,10 +499,14 @@ pub(super) fn transcribe(
             if signal.load(Ordering::Acquire) == CANCEL {
                 return Ok(());
             }
-            let lines = &mut inner.view.lines;
-            let speaker = vector.and_then(|v| speakers.as_mut()?.assign(v, mic));
-            super::echo::insert(
-                lines,
+            let embedding = vector.clone();
+            let speaker = if mic {
+                Some(1)
+            } else {
+                vector.and_then(|v| speakers.as_mut()?.assign(v, false))
+            };
+            let idx = super::echo::insert(
+                &mut inner.view.lines,
                 Line {
                     echo: false,
                     speaker,
@@ -468,6 +516,7 @@ pub(super) fn transcribe(
                     text: text.into(),
                 },
             );
+            inner.embeddings.insert(idx, embedding);
             drop(inner);
             notify();
         }
@@ -475,8 +524,15 @@ pub(super) fn transcribe(
     if signal.load(Ordering::Acquire) == CANCEL {
         return Ok(());
     }
-    let mut lines = state.lock().view.lines.clone();
+    let (mut lines, embeddings) = {
+        let mut inner = state.lock();
+        (
+            inner.view.lines.clone(),
+            std::mem::take(&mut inner.embeddings),
+        )
+    };
     super::echo::finish(&mut lines);
+    super::speakers::recluster_system_turns(&mut lines, &embeddings);
     let text = transcript(&lines);
     merge_consecutive_turns(&mut lines);
     {
@@ -574,28 +630,84 @@ mod tests {
             turn(false, Some(1), 3400, "the"),
             turn(false, Some(1), 4500, "new model"),
             turn(false, Some(1), 5600, "。"),
-            turn(true, Some(1), 6700, "Yes"),
-            turn(true, Some(1), 7800, "please."),
-            turn(true, None, 8900, "One"),
-            turn(true, None, 10_000, "Two"),
-            turn(true, Some(1), 11_000, "Three"),
-            turn(true, Some(2), 12_000, "Four"),
+            // Gap > 10,000 ms (6600 -> 17_000 = 10_400 ms) starts a new row for Speaker 1.
+            turn(false, Some(1), 17_000, "Later."),
+            // Unlabeled system turns must stay separate.
+            turn(false, None, 18_500, "Sys A"),
+            turn(false, None, 20_000, "Sys B"),
+            // Consecutive mic turns merge even when speaker is None (within 10s gap).
+            turn(true, Some(1), 21_500, "Yes"),
+            turn(true, None, 22_800, "please."),
+            turn(true, None, 24_000, "One"),
+            turn(true, Some(1), 25_200, "Two"),
+            // Distinct mic speaker ID stays separate.
+            turn(true, Some(2), 26_500, "Four"),
+            // Mic turn after > 10,000 ms gap stays separate.
+            turn(true, Some(2), 38_000, "After pause."),
         ];
         merge_consecutive_turns(&mut lines);
-        assert_eq!(lines.len(), 7);
+        assert_eq!(lines.len(), 8);
         assert_eq!(lines[0].start_ms, 1100);
         assert_eq!(lines[0].end_ms, 6600);
         assert_eq!(lines[0].text, "聽日試下 the new model。");
         assert!(!lines[0].echo);
         assert!(lines[1].echo);
         assert_eq!(lines[1].text, "echo");
-        assert_eq!(lines[2].start_ms, 6700);
-        assert_eq!(lines[2].end_ms, 8800);
-        assert_eq!(lines[2].text, "Yes please.");
-        assert_eq!(lines[3].text, "One");
-        assert_eq!(lines[4].text, "Two");
-        assert_eq!(lines[5].text, "Three");
+        assert_eq!(lines[2].start_ms, 17_000);
+        assert_eq!(lines[2].text, "Later.");
+        assert_eq!(lines[3].text, "Sys A");
+        assert_eq!(lines[4].text, "Sys B");
+        assert_eq!(lines[5].start_ms, 21_500);
+        assert_eq!(lines[5].end_ms, 26_200);
+        assert_eq!(lines[5].speaker, Some(1));
+        assert_eq!(lines[5].text, "Yes please. One Two");
+        assert_eq!(lines[6].speaker, Some(2));
         assert_eq!(lines[6].text, "Four");
+        assert_eq!(lines[7].start_ms, 38_000);
+        assert_eq!(lines[7].text, "After pause.");
+    }
+
+    #[test]
+    fn finish_recluster_then_merge_converges_split_speakers_into_single_turn() {
+        let mut lines = vec![
+            Line {
+                echo: false,
+                speaker: Some(1),
+                mic: false,
+                start_ms: 1000,
+                end_ms: 3000,
+                text: "今日講下".into(),
+            },
+            Line {
+                echo: false,
+                speaker: Some(3),
+                mic: false,
+                start_ms: 3500,
+                end_ms: 5500,
+                text: "會議記錄功能。".into(),
+            },
+            Line {
+                echo: false,
+                speaker: Some(2),
+                mic: false,
+                start_ms: 6000,
+                end_ms: 8000,
+                text: "好呀。".into(),
+            },
+        ];
+        // Speaker 1 and 3 are close (cos > 0.42), Speaker 2 is orthogonal.
+        let embeddings = vec![
+            Some(vec![0.9, 0.4359, 0.0]),
+            Some(vec![0.95, 0.3122, 0.0]),
+            Some(vec![0.0, 0.0, 1.0]),
+        ];
+        super::super::speakers::recluster_system_turns(&mut lines, &embeddings);
+        merge_consecutive_turns(&mut lines);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0].speaker, Some(1));
+        assert_eq!(lines[0].text, "今日講下會議記錄功能。");
+        assert_eq!(lines[1].speaker, Some(2));
+        assert_eq!(lines[1].text, "好呀。");
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //! finish in either order, so a late system turn can reclassify a mic turn.
 use super::Line;
 
-pub(super) fn insert(lines: &mut Vec<Line>, mut incoming: Line) {
+pub(super) fn insert(lines: &mut Vec<Line>, mut incoming: Line) -> usize {
     let start = incoming.start_ms;
     let first = lines.partition_point(|l| l.start_ms.saturating_add(650) < start);
     for other in lines[first..]
@@ -23,6 +23,7 @@ pub(super) fn insert(lines: &mut Vec<Line>, mut incoming: Line) {
     }
     let idx = lines.partition_point(|l| (l.start_ms, l.end_ms) <= (start, incoming.end_ms));
     lines.insert(idx, incoming);
+    idx
 }
 
 // The two detectors can disagree about where one sentence ends. Compare
@@ -119,6 +120,14 @@ fn normalized(text: &str) -> Vec<char> {
         .collect()
 }
 
+fn is_cjk(c: char) -> bool {
+    crate::stt::chinese_script::is_han(c) || matches!(c as u32, 0x3040..=0x30ff | 0xac00..=0xd7af)
+}
+
+fn effective_len(chars: &[char]) -> usize {
+    chars.iter().map(|&c| if is_cjk(c) { 2 } else { 1 }).sum()
+}
+
 fn likely_echo(mic: &Line, system: &Line) -> bool {
     let overlap = mic
         .end_ms
@@ -130,21 +139,24 @@ fn likely_echo(mic: &Line, system: &Line) -> bool {
     }
     let a = normalized(&mic.text);
     let b = normalized(&system.text);
-    let n = a.len().min(b.len());
+    let eff = effective_len(&a).min(effective_len(&b));
     // Bound the edit-distance work even for an unexpectedly large ASR reply.
-    if n < 8 || a.len().max(b.len()) > 512 {
+    // Script-aware effective length: CJK ideographs count as 2 units so 3+ CJK
+    // character exact echoes are caught while 2-char backchannels stay intact.
+    if eff < 6 || a.len().max(b.len()) > 512 {
         return false;
     }
     if a == b {
         return true;
     }
+    let n = a.len().min(b.len());
     let numbers = |s: &[char]| {
         s.iter()
             .copied()
             .filter(|c| c.is_numeric() || "零一二三四五六七八九十百千萬兩".contains(*c))
             .collect::<Vec<_>>()
     };
-    if n < 20 || a.len().abs_diff(b.len()) > n / 5 || numbers(&a) != numbers(&b) {
+    if eff < 16 || a.len().abs_diff(b.len()) > n / 5 || numbers(&a) != numbers(&b) {
         return false;
     }
     // Preserve changes of intent even when the rest of a long sentence matches.
@@ -242,6 +254,32 @@ mod tests {
             assert!(!prompt.contains("now"));
         }
     }
+    #[test]
+    fn catches_short_cantonese_echoes_while_preserving_two_char_backchannels() {
+        for (a, b) in [
+            ("佢覺得係夏天喎", "佢覺得係夏天喎。"),
+            ("我明白", "我明白"),
+            ("我哋聽日三點開會呀", "我哋聽日三點開會喎"),
+        ] {
+            assert!(
+                likely_echo(&turn(true, 0, a), &turn(false, 0, b)),
+                "expected echo for {a:?} vs {b:?}"
+            );
+        }
+        for (a, b) in [
+            ("收到", "收到"),
+            ("好啊", "好啊"),
+            ("係呀", "係呀"),
+            ("佢覺得係夏天喎", "佢覺得唔係夏天喎"),
+            ("我哋聽日三點開會呀", "我哋聽日四點開會呀"),
+        ] {
+            assert!(
+                !likely_echo(&turn(true, 0, a), &turn(false, 0, b)),
+                "expected non-echo for {a:?} vs {b:?}"
+            );
+        }
+    }
+
     #[test]
     fn preserve_replies_different_numbers_and_separate_turns() {
         for (a, b) in [

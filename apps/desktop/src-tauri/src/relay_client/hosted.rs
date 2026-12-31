@@ -223,7 +223,11 @@ impl HostedTransport<'static> {
     }
 
     pub(crate) async fn meeting_turn(&self, pcm: &[u8]) -> Result<Option<String>, HostedError> {
-        self.meeting_request()?.transcribe(pcm, None).await
+        let text = self.meeting_request()?.transcribe(pcm, None).await?;
+        Ok(text.and_then(|raw| {
+            let cleaned = crate::stt::transcript::strip_asr_text_prefix(&raw).trim();
+            (!cleaned.is_empty()).then(|| cleaned.to_owned())
+        }))
     }
 
     pub(crate) async fn meeting_notes(
@@ -802,6 +806,17 @@ mod tests {
                 continue;
             }
             let session = result.unwrap();
+            host_request("audio/wav", "meeting-test")
+                .respond_with(
+                    ResponseTemplate::new(200).set_body_string("Cantonese<asr_text>今日開會。"),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+            assert_eq!(
+                session.meeting_turn(&[0; 320]).await.unwrap().as_deref(),
+                Some("今日開會。")
+            );
             host_request("application/json","meeting-test")
                 .and(body_json(json!({"v":1,"kind":"meeting","partial":false,"text":"[00:01] Speaker 1: Thursday."})))
                 .respond_with(ResponseTemplate::new(200).set_body_json(json!({"text":"Thursday."})))
@@ -816,7 +831,7 @@ mod tests {
             let _other = HostedTransport::new(client, "other-account".into());
             assert!(session.meeting_notes("unused", true).await.is_err());
             assert!(session.meeting_turn(&[0; 320]).await.is_err());
-            assert_eq!(server.received_requests().await.unwrap().len(), 2);
+            assert_eq!(server.received_requests().await.unwrap().len(), 3);
         }
     }
 

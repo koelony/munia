@@ -227,6 +227,105 @@ fn two_sources_flow_through_chunking_asr_and_minutes_in_clock_order() {
     assert!(prompt.find("00:00:01").unwrap() < prompt.find("00:00:03").unwrap());
 }
 
+#[tokio::test]
+async fn strips_asr_text_prefix_and_drops_short_cantonese_silence_hallucinations() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/audio/transcriptions"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"text": "Cantonese<asr_text>今日開會講返進度。"})),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    let engine = Engine::snapshot(&custom(&server.uri()), &Vault).unwrap();
+    assert_eq!(
+        engine.transcribe(short_turn()).await.unwrap(),
+        "今日開會講返進度。"
+    );
+
+    // Hallucinated silence phrase on a short clip must be dropped cleanly.
+    let server2 = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/audio/transcriptions"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"text": "Cantonese<asr_text>我哋嘅生活。"})),
+        )
+        .expect(1)
+        .mount(&server2)
+        .await;
+    let engine2 = Engine::snapshot(&custom(&server2.uri()), &Vault).unwrap();
+    assert!(engine2.transcribe(short_turn()).await.unwrap().is_empty());
+}
+
+#[test]
+fn meeting_audio_gate_blocks_silence_and_ambient_noise_but_keeps_real_quiet_speech() {
+    use crate::stt::silence::test_audio;
+
+    // 1. Pure digital silence.
+    assert!(gate_meeting_audio(
+        vec![0.0; RATE],
+        RATE as u32,
+        true,
+        silence::SpeechProfile::MacOs,
+    )
+    .is_none());
+
+    // 2. Low-amplitude flat ambient noise (-44 dBFS) with a digital-silence lead-in
+    //    (which tricks plain SNR checks if noise_floor_db drops to -100 dBFS).
+    let mut quiet_noise: Vec<f32> = vec![0.0; RATE / 4];
+    quiet_noise.extend(test_audio::hiss(-44.0, 1.0).into_iter().map(|s| s as f32));
+    assert!(gate_meeting_audio(
+        quiet_noise.clone(),
+        RATE as u32,
+        false,
+        silence::SpeechProfile::MacOs,
+    )
+    .is_none());
+    assert!(gate_meeting_audio(
+        quiet_noise,
+        RATE as u32,
+        true,
+        silence::SpeechProfile::MacOs,
+    )
+    .is_none());
+
+    // 3. Louder non-speech ambient hiss (-35 dBFS) with silence lead-in is blocked by mVAD.
+    let mut louder_noise: Vec<f32> = vec![0.0; RATE / 4];
+    louder_noise.extend(test_audio::hiss(-35.0, 1.0).into_iter().map(|s| s as f32));
+    assert!(gate_meeting_audio(
+        louder_noise,
+        RATE as u32,
+        true,
+        silence::SpeechProfile::MacOs,
+    )
+    .is_none());
+
+    // 4. Real Cantonese speech at normal volume AND quiet (-20 dB) passes with mVAD enabled!
+    let yue = test_audio::fixture("yue");
+    let normal_f32: Vec<f32> = test_audio::in_room(&yue, -60.0)
+        .into_iter()
+        .map(|s| s as f32)
+        .collect();
+    assert!(
+        gate_meeting_audio(normal_f32, RATE as u32, true, silence::SpeechProfile::MacOs,).is_some()
+    );
+
+    let quiet_speech_f32: Vec<f32> = test_audio::in_room(&test_audio::scaled(&yue, -20.0), -60.0)
+        .into_iter()
+        .map(|s| s as f32)
+        .collect();
+    assert!(gate_meeting_audio(
+        quiet_speech_f32,
+        RATE as u32,
+        true,
+        silence::SpeechProfile::MacOs,
+    )
+    .is_some());
+}
+
 /// Two synthetic turns and two local OpenAI-compatible test servers. The test
 /// never reads the user's app configuration or forwards data to a public host.
 #[test]

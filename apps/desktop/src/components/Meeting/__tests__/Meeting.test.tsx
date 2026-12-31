@@ -607,3 +607,41 @@ it('restores only a selected microphone turn and excludes the remaining echo fro
   expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining('Voice 0'))
   expect(writeText).toHaveBeenLastCalledWith(expect.not.stringContaining('Voice 1'))
 })
+
+it('shows Download recording only once finished with a recording and exports via backend', async () => {
+  await open({ ...idle, phase: 'recording', hasRecording: true, lines: result.lines })
+  expect(screen.queryByRole('button', { name: 'Download recording' })).toBeNull()
+
+  await changed({ ...result, hasRecording: false })
+  expect(screen.queryByRole('button', { name: 'Download recording' })).toBeNull()
+
+  await changed({ ...result, hasRecording: true })
+  const download = button('Download recording')
+  expect(download).toBeVisible()
+
+  vi.mocked(invoke).mockResolvedValueOnce('meeting-2026-12-31.m4a')
+  await click(download)
+  expect(invoke).toHaveBeenCalledWith('export_meeting_recording')
+  expect(toast.success).toHaveBeenCalledWith('Recording saved.')
+
+  vi.mocked(invoke).mockResolvedValueOnce(null)
+  await click(download)
+  expect(toast.success).toHaveBeenCalledTimes(1)
+  expect(toast.error).not.toHaveBeenCalled()
+
+  vi.mocked(invoke).mockRejectedValueOnce('failed')
+  await click(download)
+  expect(toast.error).toHaveBeenCalledWith('Couldn’t save the recording.')
+})
+
+it('keeps same-speaker turns separate in finished view when separated by more than 10 seconds', async () => {
+  const lines = [
+    { mic: false, speaker: 1, startMs: 1000, endMs: 4000, text: 'First point.' },
+    { mic: false, speaker: 1, startMs: 16_000, endMs: 19_000, text: 'Second point.' },
+  ]
+  await open({ ...result, lines })
+  expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+    'Speaker 100:01–00:04First point.',
+    'Speaker 100:16–00:19Second point.',
+  ])
+})
