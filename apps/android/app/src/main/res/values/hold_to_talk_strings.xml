@@ -17,4 +17,8 @@
     <string name="bubble_guide_page">Bubble guide, page %1$d of %2$d</string>
     <string name="hold_to_talk_guide_move">Pull to move</string>
     <string name="hold_to_talk_guide_move_detail">Pull the bubble straight away. Once Hold to talk starts, moving away only cancels.</string>
+
+    <string name="hold_new">New</string>
+    <string name="hold_row_help">Type as you talk, in any app</string>
+    <string name="hold_guide_done">Done</string>
 </resources>

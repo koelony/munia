@@ -22,6 +22,8 @@ import android.widget.TextView
 internal class HomeActions(
     private val context: Context,
     onFloatingBubbleClick: () -> Unit,
+    onHoldGuide: () -> Unit = {},
+    holdGuideIsNew: Boolean = false,
 ) {
     private val colors = context.brand
     private val night = colors == Brand.dark
@@ -44,6 +46,8 @@ internal class HomeActions(
         addView(context.brandCard().apply {
             setPadding(context.dp(15), context.dp(4), context.dp(15), context.dp(4))
             addView(buildFloatingBubbleRow(onFloatingBubbleClick), LinearLayout.LayoutParams(-1, -2))
+            deviceRowDivider()
+            addView(holdRow(holdGuideIsNew, onHoldGuide), LinearLayout.LayoutParams(-1, -2))
         }, LinearLayout.LayoutParams(-1, -2))
     }
 
@@ -134,6 +138,28 @@ internal class HomeActions(
             addView(pill, LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(10) })
             bubbleRow = this
         }
+    }
+
+    private fun holdRow(isNew: Boolean, onClick: () -> Unit) = actionRow(onClick).apply {
+        addView(iconWell(ImageView(context).apply {
+            setImageResource(R.drawable.ic_microphone)
+            imageTintList = ColorStateList.valueOf(colors.slate)
+            inaccessibleDecoration()
+        }), LinearLayout.LayoutParams(context.dp(38), context.dp(38)).apply { marginEnd = context.dp(12) })
+        weighted(context.column().apply {
+            addView(context.label(context.getString(R.string.hold_to_talk_title), 15f, colors.ink, strong = true))
+            gap(3)
+            addView(context.label(context.getString(R.string.hold_row_help), 13f, colors.soft))
+        })
+        if (isNew) addView(context.label(context.getString(R.string.hold_new), 12f, colors.onSlate, strong = true).apply {
+            setPadding(context.dp(10), context.dp(4), context.dp(10), context.dp(4))
+            background = context.rounded(colors.slate, 99)
+        }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(10) })
+        addView(ImageView(context).apply {
+            setImageResource(R.drawable.ic_settings_chevron)
+            imageTintList = ColorStateList.valueOf(colors.soft)
+            inaccessibleDecoration()
+        }, LinearLayout.LayoutParams(context.dp(18), context.dp(18)).apply { marginStart = context.dp(6) })
     }
 
     private fun iconWell(icon: ImageView) = FrameLayout(context).apply {

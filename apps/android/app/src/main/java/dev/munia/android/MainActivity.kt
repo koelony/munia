@@ -58,7 +58,7 @@ class MainActivity : Activity() {
         ACCOUNT(R.string.tab_account, R.drawable.ic_nav_account, R.drawable.ic_nav_account_filled),
         SETTINGS(R.string.tab_settings, R.drawable.ic_nav_settings, R.drawable.ic_nav_settings_filled),
         ABOUT(R.string.tab_about, R.drawable.ic_nav_about, R.drawable.ic_nav_about_filled),
-        LANGUAGES, PAIR, ACCOUNT_PAIRING, ONBOARDING,
+        LANGUAGES, PAIR, ACCOUNT_PAIRING, ONBOARDING, HOLD_GUIDE,
     }
     private var pendingCloudNotificationStart = false
     private var screen = Screen.HOME
@@ -358,11 +358,11 @@ class MainActivity : Activity() {
         }
         updateBackCallback()
         root.removeAllViews()
-        if (next == Screen.ONBOARDING) {
+        if (next == Screen.ONBOARDING || next == Screen.HOLD_GUIDE) {
             flock.visibility = View.GONE
             scenery.visibility = View.GONE
             bottomNavigation = null
-            renderOnboarding()
+            if (next == Screen.ONBOARDING) renderOnboarding() else renderHoldGuide()
             applyBottomInsets()
             root.requestFocus()
             return
@@ -394,7 +394,7 @@ class MainActivity : Activity() {
             )
             Screen.LANGUAGES -> translationSettings()
             Screen.PAIR -> pairingScreen()
-            Screen.ONBOARDING -> error("Onboarding has its own layout")
+            Screen.ONBOARDING, Screen.HOLD_GUIDE -> error("${next.name} has its own layout")
         }
         bottomNavigation = if (next.tabTitle != null) {
             BottomNavigation(this, topLevelTabs(BuildConfig.CLOUD_INTEGRATION), next) { tab ->
@@ -517,7 +517,7 @@ class MainActivity : Activity() {
         homeState = state
         if (state.ready) {
             page.gap(6)
-            page.addView(newsCard())
+            page.addView(newsCard(onHoldGuide = { display(Screen.HOLD_GUIDE) }))
             val actions = addHomeActions()
             val prompt = tryVoiceHeading().also(page::addView)
             val tryCard = column().also(page::addView)
@@ -532,8 +532,20 @@ class MainActivity : Activity() {
         page.brandPageHeading(getString(R.string.try_voice), getString(R.string.try_voice_help))
         page.addView(homeSetupReminder(state.microphone, ::allowMicrophone) { display(Screen.SETTINGS) })
         page.gap(24)
-        page.addView(newsCard())
+        page.addView(newsCard(onHoldGuide = { display(Screen.HOLD_GUIDE) }))
         addHomeActions()
+    }
+
+    /** The Hold to talk page of the bubble guide on its own, opened from Home. */
+    private fun renderHoldGuide() {
+        navigation.edit().putBoolean("hold-guide-seen", true).apply()
+        val active = floatingBubbleActive()
+        val state = OnboardingPageState(OnboardingStep.HOLD, bubbleGranted = active, fromHome = true)
+        val view = OnboardingView(this, state, act = { action ->
+            display(Screen.HOME)
+            if (action == OnboardingAction.PRIMARY && !active) toggleFloatingBubbleFromHome()
+        })
+        root.addView(view.build(), LinearLayout.LayoutParams(-1, 0, 1f))
     }
 
     private fun addSpeedCard() {
@@ -543,7 +555,12 @@ class MainActivity : Activity() {
     }
 
     private fun addHomeActions(): HomeActions {
-        val actions = HomeActions(this, onFloatingBubbleClick = ::toggleFloatingBubbleFromHome)
+        val actions = HomeActions(
+            this,
+            onFloatingBubbleClick = ::toggleFloatingBubbleFromHome,
+            onHoldGuide = { display(Screen.HOLD_GUIDE) },
+            holdGuideIsNew = !navigation.getBoolean("hold-guide-seen", false),
+        )
         homeActions = actions
         actions.updateFloatingBubble(floatingBubbleActive())
         page.addView(actions.view, LinearLayout.LayoutParams(-1, -2))
