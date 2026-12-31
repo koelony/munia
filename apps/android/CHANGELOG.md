@@ -1,5 +1,11 @@
 # Munia for Android
 
+## Unreleased
+
+- Home starts with What's new, then the floating bubble, the voice input practice, and your words and speed.
+- Words and speed is smaller. It shows the words you dictated and your speaking speed.
+- Remove the typing test. Reset also clears a result that an earlier version saved.
+
 ## 0.2.0
 
 - Hold to talk: hold the floating bubble while you speak and let go to finish. Text appears as you talk.

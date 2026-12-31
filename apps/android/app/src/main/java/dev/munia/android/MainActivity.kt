@@ -58,13 +58,12 @@ class MainActivity : Activity() {
         ACCOUNT(R.string.tab_account, R.drawable.ic_nav_account, R.drawable.ic_nav_account_filled),
         SETTINGS(R.string.tab_settings, R.drawable.ic_nav_settings, R.drawable.ic_nav_settings_filled),
         ABOUT(R.string.tab_about, R.drawable.ic_nav_about, R.drawable.ic_nav_about_filled),
-        LANGUAGES, TYPING_TEST, PAIR, ACCOUNT_PAIRING, ONBOARDING,
+        LANGUAGES, PAIR, ACCOUNT_PAIRING, ONBOARDING,
     }
     private var pendingCloudNotificationStart = false
     private var screen = Screen.HOME
     private val speedStats by lazy { SpeedStats(this) }
     private var speedCard: SpeedCard? = null
-    private var typingTest: TypingTestPage? = null
     private val speedObserver = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> speedCard?.refresh() }
     private val navigation by lazy { getSharedPreferences("main-navigation", MODE_PRIVATE) }
     private val onboardingPreferences by lazy { OnboardingPreferences(this) }
@@ -295,7 +294,6 @@ class MainActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        typingTest?.windowFocusChanged(hasFocus)
         if (BuildConfig.CLOUD_INTEGRATION && hasFocus && ::setup.isInitialized) {
             refreshFloatingBubble()
         }
@@ -341,7 +339,6 @@ class MainActivity : Activity() {
         if (screen == Screen.ACCOUNT || screen == Screen.ACCOUNT_PAIRING) accountPage.detach()
         homeActions = null
         speedCard = null
-        typingTest = null
         floatingShowToggle = null
         floatingOptions = null
         floatingSize = null
@@ -396,15 +393,6 @@ class MainActivity : Activity() {
                 },
             )
             Screen.LANGUAGES -> translationSettings()
-            Screen.TYPING_TEST -> typingTest = TypingTestPage(
-                page,
-                speedStats,
-                hideKeyboard = {
-                    root.requestFocus()
-                    hideEditorKeyboard("typing_test")
-                },
-                goHome = { display(Screen.HOME) },
-            )
             Screen.PAIR -> pairingScreen()
             Screen.ONBOARDING -> error("Onboarding has its own layout")
         }
@@ -469,7 +457,7 @@ class MainActivity : Activity() {
             Screen.PAIR -> if (parentScreen == Screen.ONBOARDING) getString(R.string.pair_direct) else getString(R.string.tab_settings)
             Screen.ACCOUNT_PAIRING -> getString(R.string.tab_settings)
             Screen.DICTIONARY -> if (dictionarySubpage) getString(R.string.tab_dictionary) else null
-            Screen.LANGUAGES, Screen.TYPING_TEST -> getString(R.string.tab_home)
+            Screen.LANGUAGES -> getString(R.string.tab_home)
             else -> null
         }
         if (parent != null) {
@@ -512,21 +500,30 @@ class MainActivity : Activity() {
             addSpeedCard()
         } else {
             page.brandPageHeading(getString(R.string.tab_home), null)
+            page.gap(24)
+            page.addView(newsCard())
         }
-        page.addView(newsCard())
+    }
+
+    private fun tryVoiceHeading() = column().apply {
+        gap(24)
+        addView(displayLabel(getString(R.string.try_voice), 19f).apply { isAccessibilityHeading = true })
+        gap(4)
+        addView(label(getString(R.string.try_voice_help), 14f, brand.soft))
     }
 
     private fun addVoiceActions() {
         val state = currentHomeState()
         homeState = state
         if (state.ready) {
-            page.gap(18)
-            val prompt = page.brandPageHeading(getString(R.string.try_voice), getString(R.string.try_voice_help))
-            val tryCard = column().also(page::addView)
+            page.gap(6)
+            page.addView(newsCard())
             val actions = addHomeActions()
+            val prompt = tryVoiceHeading().also(page::addView)
+            val tryCard = column().also(page::addView)
             addVoicePractice(tryCard) { blocked ->
                 val visibility = if (blocked) View.GONE else View.VISIBLE
-                prompt?.visibility = visibility
+                prompt.visibility = visibility
                 actions.view.visibility = visibility
             }
             return
@@ -534,11 +531,13 @@ class MainActivity : Activity() {
 
         page.brandPageHeading(getString(R.string.try_voice), getString(R.string.try_voice_help))
         page.addView(homeSetupReminder(state.microphone, ::allowMicrophone) { display(Screen.SETTINGS) })
+        page.gap(24)
+        page.addView(newsCard())
         addHomeActions()
     }
 
     private fun addSpeedCard() {
-        speedCard = SpeedCard(this, speedStats) { display(Screen.TYPING_TEST) }.also {
+        speedCard = SpeedCard(this, speedStats).also {
             page.addView(it.view, LinearLayout.LayoutParams(-1, -2))
         }
     }

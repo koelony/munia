@@ -65,7 +65,6 @@ internal fun Context.newsCard(releases: List<ReleaseNotes> = androidNews()): Lin
         addView(changes)
     }
     return column().apply {
-        gap(24)
         addView(displayLabel(getString(R.string.news_title), 19f).apply { isAccessibilityHeading = true })
         gap(10)
         addView(card, LinearLayout.LayoutParams(-1, -2))
