@@ -13,6 +13,8 @@
     <string name="hold_to_talk_guide_live">Watch your words appear</string>
     <string name="hold_to_talk_guide_live_detail">Underlined words beside the bubble can still change. After a short pause, the underline disappears when the phrase is confirmed.</string>
     <string name="hold_to_talk_guide_finish">Finish or cancel</string>
+    <string name="hold_to_talk_guide_polish">Polish the text</string>
+    <string name="hold_to_talk_guide_polish_detail">In %1$s → %2$s, turn on %3$s. Munia then tidies the whole text when you let go.</string>
     <string name="hold_to_talk_guide_description">Words appear in the field as you speak. Lift your finger to keep them. Slide away to cancel just this recording.</string>
     <string name="bubble_guide_page">Bubble guide, page %1$d of %2$d</string>
     <string name="hold_to_talk_guide_move">Pull to move</string>

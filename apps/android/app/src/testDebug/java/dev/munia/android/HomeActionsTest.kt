@@ -302,6 +302,8 @@ class HomeActionsTest {
 
             click(decor, "Type as you talk, in any app")
             assertTrue(activity.getString(R.string.hold_to_talk_guide_talk_detail) in texts(decor))
+            assertTrue("In Settings → Floating bubble, turn on Hold-to-Talk with polishing. " +
+                "Munia then tidies the whole text when you let go." in texts(decor))
             // One page on its own: no step count, page dots or way to skip a tour.
             assertFalse(activity.getString(R.string.onboarding_step, OnboardingStep.HOLD.number) in texts(decor))
             assertFalse(activity.getString(R.string.onboarding_skip_guide) in texts(decor))
