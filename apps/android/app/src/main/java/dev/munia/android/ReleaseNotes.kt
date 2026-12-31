@@ -8,7 +8,7 @@ internal data class ReleaseNotes(val version: String?, val changes: List<String>
 internal fun Context.androidNews(
     cloud: Boolean = BuildConfig.CLOUD_INTEGRATION,
 ): List<ReleaseNotes> = listOfNotNull(
-    ReleaseNotes(version = null, changes = listOf(getString(R.string.news_hold_guide), getString(R.string.news_home))).takeIf { cloud },
+    ReleaseNotes(version = "0.2.1", changes = listOf(getString(R.string.news_hold_guide), getString(R.string.news_home))).takeIf { cloud },
     ReleaseNotes(
         version = "0.2.0",
         changes = buildList {
