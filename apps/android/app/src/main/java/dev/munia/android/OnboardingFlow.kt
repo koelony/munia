@@ -9,6 +9,16 @@ internal val bubbleGuideSteps = listOf(
     OnboardingStep.TALK, OnboardingStep.HOLD, OnboardingStep.GESTURES, OnboardingStep.MOVE, OnboardingStep.TROUBLE,
 )
 
+/** Bubble guide pages opened from Home, outside onboarding. */
+internal data class HomeGuide(val complete: Boolean, val page: Int = 0) {
+    val steps get() = if (complete) bubbleGuideSteps else listOf(OnboardingStep.HOLD)
+    val step get() = steps[page]
+    val isLast get() = page == steps.lastIndex
+
+    fun next() = if (isLast) null else copy(page = page + 1)
+    fun previous() = if (page == 0) null else copy(page = page - 1)
+}
+
 /** The navigation path survives a trip to Android settings or process recreation. */
 internal class OnboardingFlow(
     private val cloudAvailable: Boolean,

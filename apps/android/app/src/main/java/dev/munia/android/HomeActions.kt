@@ -22,6 +22,7 @@ import android.widget.TextView
 internal class HomeActions(
     private val context: Context,
     onFloatingBubbleClick: () -> Unit,
+    onCompleteGuide: () -> Unit = {},
     onHoldGuide: () -> Unit = {},
     holdGuideIsNew: Boolean = false,
 ) {
@@ -40,9 +41,14 @@ internal class HomeActions(
     private var bubblePillLabel: TextView? = null
 
     val view: LinearLayout = context.column().apply {
-        gap(24)
-        addView(context.displayLabel(context.getString(R.string.home_any_app), 19f).apply { isAccessibilityHeading = true })
-        gap(10)
+        // The link's tap height already adds space above and below the heading.
+        gap(13)
+        addView(context.row().apply {
+            weighted(context.displayLabel(context.getString(R.string.home_any_app), 19f).apply { isAccessibilityHeading = true })
+            addView(context.button(context.getString(R.string.bubble_guide_complete), Emphasis.SEGMENT, onCompleteGuide).apply {
+                setPaddingRelative(context.dp(12), paddingTop, 0, paddingBottom)
+            }, LinearLayout.LayoutParams(-2, -2))
+        })
         addView(context.brandCard().apply {
             setPadding(context.dp(15), context.dp(4), context.dp(15), context.dp(4))
             addView(buildFloatingBubbleRow(onFloatingBubbleClick), LinearLayout.LayoutParams(-1, -2))
