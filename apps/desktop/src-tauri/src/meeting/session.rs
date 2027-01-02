@@ -16,6 +16,66 @@ const LIMIT: Duration = Duration::from_secs(2 * 3600);
 const MAX_MERGE_GAP_MS: u64 = 10_000;
 type Outcome = Result<(), &'static str>;
 
+// Retain the original eight full-length chunks of headroom. Short replies
+// share that space, with a five-second minimum to also bound the request count.
+const QUEUED_SECONDS: usize = 200;
+const MIN_JOB_SECONDS: usize = 5;
+struct PendingAudio {
+    budget: Arc<tokio::sync::Semaphore>,
+    jobs: mpsc::SyncSender<(Chunk, tokio::sync::OwnedSemaphorePermit)>,
+}
+
+fn audio_queue() -> (PendingAudio, impl Iterator<Item = Chunk>) {
+    let (jobs, rx) = mpsc::sync_channel(QUEUED_SECONDS / MIN_JOB_SECONDS);
+    let budget = Arc::new(tokio::sync::Semaphore::new(QUEUED_SECONDS));
+    // Release the reservation when the worker takes the chunk, or on disconnect.
+    (
+        PendingAudio { budget, jobs },
+        rx.into_iter().map(|(chunk, _)| chunk),
+    )
+}
+
+impl PendingAudio {
+    // Never block capture. Only the final drain may wait for space.
+    fn enqueue(&self, chunk: Chunk, drain: Option<&AtomicU8>) -> bool {
+        let seconds = chunk.pcm.len().div_ceil(16_000).max(MIN_JOB_SECONDS);
+        if seconds > QUEUED_SECONDS {
+            return false;
+        }
+        let budget = self.budget.clone();
+        let permit = match drain {
+            Some(signal) => {
+                cancellable(signal, budget.acquire_many_owned(seconds as u32)).and_then(Result::ok)
+            }
+            None => budget.try_acquire_many_owned(seconds as u32).ok(),
+        };
+        permit.is_some_and(|p| self.jobs.try_send((chunk, p)).is_ok())
+    }
+}
+
+#[test]
+fn queue_shares_the_same_audio_budget_between_short_and_long_turns() {
+    let chunk = |seconds: usize| Chunk {
+        mic: false,
+        start_ms: 0,
+        pcm: vec![0.; seconds * 16_000],
+    };
+    let (queue, mut work) = audio_queue();
+    for _ in 0..7 {
+        assert!(queue.enqueue(chunk(25), None));
+    }
+    for _ in 0..5 {
+        assert!(queue.enqueue(chunk(1), None));
+    }
+    assert!(!queue.enqueue(chunk(1), None));
+    assert_eq!(work.next().unwrap().pcm.len(), 25 * 16_000);
+    assert!(queue.enqueue(chunk(25), None));
+    assert!(!queue.enqueue(chunk(1), Some(&AtomicU8::new(CANCEL))));
+    drop(work);
+    assert_eq!(queue.budget.available_permits(), QUEUED_SECONDS);
+    assert!(!queue.enqueue(chunk(1), None));
+}
+
 // A separate, high-contrast tray dot stays visible when the main window is hidden.
 // Dropping the handle removes it as soon as both recording devices stop.
 // Tauri creates the native status item on the main thread and retains it in
@@ -101,8 +161,7 @@ pub(super) fn run(app: &AppHandle, mic: bool, signal: &AtomicU8) -> Outcome {
         inner.view.phase = Phase::Recording;
     }
     changed(app);
-    // Maximum queued PCM is 8 x 25 seconds, even if the network stalls indefinitely.
-    let (jobs, work) = mpsc::sync_channel::<Chunk>(8);
+    let (jobs, work) = audio_queue();
     let (failure, failed) = mpsc::channel();
     let outcome = std::thread::scope(|scope| {
         let worker = scope.spawn(move || {
@@ -168,7 +227,7 @@ pub(super) fn run(app: &AppHandle, mic: bool, signal: &AtomicU8) -> Outcome {
                         }
                     }
                     if !chunks::accept(&mut tracks, p, &mut |chunk| {
-                        full |= jobs.try_send(chunk).is_err()
+                        full |= !jobs.enqueue(chunk, None)
                     }) {
                         outcome = Err("capture");
                         break;
@@ -206,7 +265,7 @@ pub(super) fn run(app: &AppHandle, mic: bool, signal: &AtomicU8) -> Outcome {
         if signal.load(Ordering::Acquire) != CANCEL && !full {
             let mut send = |chunk| {
                 if signal.load(Ordering::Acquire) != CANCEL {
-                    let _ = jobs.send(chunk);
+                    let _ = jobs.enqueue(chunk, Some(signal));
                 }
             };
             for packet in rx.try_iter() {
@@ -444,7 +503,7 @@ pub(super) fn transcribe(
     notify: impl Fn(),
     engine: &Engine,
     signal: &AtomicU8,
-    work: mpsc::Receiver<Chunk>,
+    work: impl IntoIterator<Item = Chunk>,
 ) -> Outcome {
     let mut chars = 0;
     let mut speakers = super::speakers::Speakers::from_env();
