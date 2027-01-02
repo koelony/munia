@@ -4,8 +4,31 @@ use super::Packet;
 const RATE: usize = 16;
 const FRAME: usize = 20 * RATE;
 const MAX: usize = 25_000 * RATE;
+const LOOK_BACK: usize = 5_000 * RATE;
+const QUIET_FRAMES: usize = 5;
 const PAD: usize = 150 * RATE;
 const PAUSE: usize = 760 * RATE;
+
+fn active(frame: &[f32]) -> bool {
+    frame.iter().map(|x| x * x).sum::<f32>() > FRAME as f32 * 0.002 * 0.002
+}
+
+/// Prefer a brief pause to cutting through a word. Keep a second on the
+/// right so the remainder is not just a few frames when capture stops.
+fn pause_before_limit(pcm: &[f32]) -> Option<usize> {
+    let start = MAX - LOOK_BACK;
+    let mut quiet = 0;
+    for (idx, frame) in pcm[start..MAX - 1000 * RATE]
+        .rchunks_exact(FRAME)
+        .enumerate()
+    {
+        quiet = if active(frame) { 0 } else { quiet + 1 };
+        if quiet == QUIET_FRAMES {
+            return Some(MAX - 1000 * RATE - (idx + 1 - QUIET_FRAMES / 2) * FRAME);
+        }
+    }
+    None
+}
 
 pub(super) struct Chunk {
     pub mic: bool,
@@ -71,14 +94,21 @@ impl Track {
                 break;
             }
             // Cheap boundary detector only. The speech provider still filters non-speech.
-            let power = self.pcm[self.scanned..].iter().map(|x| x * x).sum::<f32>();
-            if power > FRAME as f32 * 0.002 * 0.002 {
+            if active(&self.pcm[self.scanned..]) {
                 self.first.get_or_insert(self.scanned);
                 self.last = self.pcm.len();
             }
             self.scanned += FRAME;
             if self.scanned == MAX {
-                self.cut(true, send);
+                if let Some(boundary) = pause_before_limit(&self.pcm) {
+                    let tail = self.pcm.split_off(boundary);
+                    self.cut(true, send);
+                    // Process the retained frames on their original clock. The
+                    // tail is shorter than MAX so this cannot recurse again.
+                    self.feed(self.start, &tail, send);
+                } else {
+                    self.cut(true, send);
+                }
             } else if self.first.is_some() && self.scanned - self.last >= PAUSE {
                 self.cut(false, send);
             } else if self.first.is_none() && self.scanned >= 2000 * RATE {
@@ -110,6 +140,24 @@ pub(super) fn accept(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn late_pause_splits_before_the_limit_and_keeps_the_tail_on_its_clock() {
+        let mut pcm = vec![0.25; 28_000 * RATE];
+        pcm[22_000 * RATE..22_120 * RATE].fill(0.);
+        pcm[23_500 * RATE..23_540 * RATE].fill(0.); // too short
+        pcm[24_000 * RATE..].fill(0.4);
+        let mut track = Track::new(false);
+        let mut out = Vec::new();
+        for (i, part) in pcm.chunks(377).enumerate() {
+            track.feed(500 + (i * 377 / RATE) as u64, part, &mut |c| out.push(c));
+        }
+        track.finish(&mut |c| out.push(c));
+        assert_eq!(out.len(), 2);
+        assert!((22_000 * RATE..22_120 * RATE).contains(&out[0].pcm.len()));
+        assert_eq!(out[1].start_ms, 500 + (out[0].pcm.len() / RATE) as u64);
+        assert_eq!([out[0].pcm.as_slice(), out[1].pcm.as_slice()].concat(), pcm);
+    }
+
     #[test]
     fn long_speech_is_contiguous_and_bounded_on_uneven_callbacks() {
         let mut track = Track::new(false);
