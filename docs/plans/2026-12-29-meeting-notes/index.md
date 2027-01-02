@@ -2,11 +2,11 @@
 
 An explicit desktop session records system output and the selected microphone. Munia shows a timeline during the meeting and drafts minutes after capture stops.
 
-Status: building · 2026-12-29
+Status: building · 2027-01-02
 
 ## Goals and non-goals
 
-Support calls in different apps without a meeting bot. Keep results in memory until cleared or the app exits. This experiment does not archive recordings, identify people, separate simultaneous voices, or paste notes into the focused app.
+Support calls in different apps without a meeting bot. Keep text in memory and audio in a temporary file until cleared or the app exits. Only the user can export a recording. This experiment does not identify people, separate simultaneous voices, or paste notes into the focused app.
 
 ## Decisions
 

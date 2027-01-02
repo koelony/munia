@@ -3,8 +3,7 @@
 //! Captured audio is streamed to a temporary WAV file inside the app's temp directory:
 //! - Stereo (Left = Microphone, Right = System audio) when mic capture is enabled.
 //! - Mono (System audio) when mic capture is disabled.
-//! Both channels are kept time-aligned on the shared 16 kHz recording clock with bounded
-//! in-memory buffering. Dropping [`TempRecording`] deletes the temporary WAV file.
+//! The OS reclaims the scratch file when its last handle closes, even on process exit.
 
 use std::collections::VecDeque;
 use std::fs::{self, File};
@@ -19,25 +18,11 @@ const GAP_ALIGN_FRAMES: u64 = 1_600;
 /// Cap how far one channel can run ahead before flushing zeros for the quiet channel (2 s).
 const MAX_CHANNEL_LEAD_FRAMES: usize = 32_000;
 
-/// Owns a session-scoped temporary WAV file and deletes it automatically on drop.
-pub(super) struct TempRecording {
-    path: PathBuf,
-}
-
-impl TempRecording {
-    pub(super) fn path(&self) -> &Path {
-        &self.path
-    }
-}
-
-impl Drop for TempRecording {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
-    }
-}
+/// Unlinked on Unix and delete-on-close on Windows. Serialize exports because
+/// duplicate handles share the same file offset.
+pub(super) struct TempRecording(std::sync::Mutex<File>);
 
 pub(super) struct WavRecorder {
-    path: PathBuf,
     writer: BufWriter<File>,
     stereo: bool,
     written_frames: u64,
@@ -49,21 +34,11 @@ pub(super) struct WavRecorder {
 impl WavRecorder {
     pub(super) fn create(dir: &Path, stereo: bool) -> Result<Self, String> {
         fs::create_dir_all(dir).map_err(|e| format!("create temp dir: {e}"))?;
-        let path = dir.join(format!("munia-meeting-{}.wav", uuid::Uuid::new_v4()));
-        let mut file = File::create(&path).map_err(|e| format!("create wav: {e}"))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
-        }
+        let mut file = tempfile::tempfile_in(dir).map_err(|e| format!("create wav: {e}"))?;
         let header = build_wav_header(if stereo { 2 } else { 1 }, 0);
-        if let Err(err) = file.write_all(&header) {
-            drop(file);
-            let _ = fs::remove_file(&path);
-            return Err(format!("write wav header: {err}"));
-        }
+        file.write_all(&header)
+            .map_err(|e| format!("write wav header: {e}"))?;
         Ok(Self {
-            path,
             writer: BufWriter::with_capacity(64 * 1024, file),
             stereo,
             written_frames: 0,
@@ -178,8 +153,6 @@ impl WavRecorder {
             }
         }
         if self.failed || self.written_frames == 0 {
-            drop(self.writer);
-            let _ = fs::remove_file(&self.path);
             return None;
         }
         let channels: u16 = if self.stereo { 2 } else { 1 };
@@ -188,23 +161,21 @@ impl WavRecorder {
             .saturating_mul(u64::from(channels))
             .saturating_mul(2);
         let Ok(data_bytes_u32) = u32::try_from(data_bytes) else {
-            drop(self.writer);
-            let _ = fs::remove_file(&self.path);
             return None;
         };
         let header = build_wav_header(channels, data_bytes_u32);
-        let finalize_res = (|| -> std::io::Result<()> {
+        let finalize_res = (|| -> std::io::Result<File> {
             self.writer.flush()?;
             let mut file = self.writer.into_inner().map_err(|e| e.into_error())?;
             file.seek(SeekFrom::Start(0))?;
             file.write_all(&header)?;
-            file.flush()
+            file.flush()?;
+            Ok(file)
         })();
         match finalize_res {
-            Ok(()) => Some(TempRecording { path: self.path }),
+            Ok(file) => Some(TempRecording(std::sync::Mutex::new(file))),
             Err(err) => {
                 tracing::warn!("Meeting recording finalize failed: {err}");
-                let _ = fs::remove_file(&self.path);
                 None
             }
         }
@@ -237,47 +208,71 @@ fn build_wav_header(channels: u16, data_bytes: u32) -> [u8; WAV_HEADER_BYTES] {
 /// On macOS, `.m4a` targets are converted with `/usr/bin/afconvert -f m4af -d aac`. If
 /// `afconvert` fails, this falls back to copying a `.wav` file alongside the requested name.
 /// Returns the actual path written.
-pub(super) fn export_to_path(src_wav: &Path, dest: &Path) -> Result<PathBuf, String> {
+pub(super) fn export_to_path(recording: &TempRecording, dest: &Path) -> Result<PathBuf, String> {
+    let mut src = recording.0.lock().map_err(|_| "recording busy")?;
+    src.rewind().map_err(|e| e.to_string())?;
+    // Never truncate a previous export if encoding or copying fails.
+    let dir = dest.parent().ok_or("missing export directory")?;
+    let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
     #[cfg(target_os = "macos")]
+    if dest
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(std::ffi::OsStr::new("m4a")))
     {
-        let wants_m4a = dest
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("m4a"));
-        if wants_m4a {
-            let status = std::process::Command::new("/usr/bin/afconvert")
-                .args(["-f", "m4af", "-d", "aac"])
-                .arg(src_wav)
-                .arg(dest)
-                .status();
-            match status {
-                Ok(s) if s.success() && dest.is_file() => return Ok(dest.to_path_buf()),
-                Ok(s) => {
-                    tracing::warn!(
-                        code = ?s.code(),
-                        "afconvert failed; falling back to WAV export"
-                    );
-                    let _ = fs::remove_file(dest);
-                }
-                Err(err) => {
-                    tracing::warn!(
-                        "Could not launch afconvert ({err}); falling back to WAV export"
-                    );
-                    let _ = fs::remove_file(dest);
-                }
-            }
-            let fallback = dest.with_extension("wav");
-            fs::copy(src_wav, &fallback).map_err(|e| format!("copy wav fallback: {e}"))?;
-            return Ok(fallback);
+        let status = std::process::Command::new("/usr/bin/afconvert")
+            .args(["-f", "m4af", "-d", "aac", "/dev/stdin"])
+            .stdin(src.try_clone().map_err(|e| e.to_string())?)
+            .arg(tmp.path())
+            .status();
+        if status.is_ok_and(|s| s.success()) && fs::metadata(tmp.path()).is_ok_and(|m| m.len() > 0)
+        {
+            tmp.persist(dest).map_err(|e| e.error.to_string())?;
+            return Ok(dest.to_owned());
         }
+        tracing::warn!("Meeting audio conversion failed, exporting WAV instead");
+        let fallback = dest.with_extension("wav");
+        src.rewind().map_err(|e| e.to_string())?;
+        let mut wav = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
+        std::io::copy(&mut *src, &mut wav).map_err(|e| e.to_string())?;
+        // The fallback name wasn't selected in the dialog.
+        wav.persist_noclobber(&fallback)
+            .map_err(|e| e.error.to_string())?;
+        return Ok(fallback);
     }
-    fs::copy(src_wav, dest).map_err(|e| format!("copy wav: {e}"))?;
-    Ok(dest.to_path_buf())
+    std::io::copy(&mut *src, &mut tmp).map_err(|e| e.to_string())?;
+    tmp.persist(dest).map_err(|e| e.error.to_string())?;
+    Ok(dest.to_owned())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn read_recording(recording: &TempRecording) -> Vec<u8> {
+        use std::io::Read;
+        let mut file = recording.0.lock().unwrap();
+        file.rewind().unwrap();
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).unwrap();
+        bytes
+    }
+
+    #[test]
+    fn interrupted_and_finished_recordings_leave_no_scratch_files() {
+        let dir = tempfile::tempdir().unwrap();
+        for finish in [false, true] {
+            let mut rec = WavRecorder::create(dir.path(), false).unwrap();
+            rec.push(false, 0, &[0.25; 1600]);
+            #[cfg(unix)]
+            assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+            if finish {
+                drop(rec.finish().unwrap());
+            } else {
+                drop(rec);
+            }
+            assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+        }
+    }
 
     fn parse_wav_frames(bytes: &[u8]) -> (u16, u32, Vec<i16>) {
         assert!(bytes.len() >= WAV_HEADER_BYTES);
@@ -302,10 +297,7 @@ mod tests {
         rec.push(true, 0, &vec![0.5; 1600]);
         rec.push(false, 300, &vec![-0.25; 1600]);
         let temp = rec.finish().unwrap();
-        let path = temp.path().to_path_buf();
-        assert!(path.is_file());
-
-        let bytes = fs::read(&path).unwrap();
+        let bytes = read_recording(&temp);
         let (channels, rate, samples) = parse_wav_frames(&bytes);
         assert_eq!(channels, 2);
         assert_eq!(rate, 16_000);
@@ -323,7 +315,7 @@ mod tests {
 
         // Export to WAV works on all platforms.
         let wav_dest = dir.path().join("exported.wav");
-        let saved_wav = export_to_path(&path, &wav_dest).unwrap();
+        let saved_wav = export_to_path(&temp, &wav_dest).unwrap();
         assert_eq!(saved_wav, wav_dest);
         assert_eq!(fs::read(&wav_dest).unwrap(), bytes);
 
@@ -331,13 +323,13 @@ mod tests {
         #[cfg(target_os = "macos")]
         {
             let m4a_dest = dir.path().join("exported.m4a");
-            let saved_m4a = export_to_path(&path, &m4a_dest).unwrap();
+            let saved_m4a = export_to_path(&temp, &m4a_dest).unwrap();
             assert_eq!(saved_m4a, m4a_dest);
             assert!(fs::metadata(&m4a_dest).unwrap().len() > 0);
         }
 
         drop(temp);
-        assert!(!path.exists());
+        assert_eq!(fs::read(&wav_dest).unwrap(), bytes);
     }
 
     #[test]
@@ -347,7 +339,7 @@ mod tests {
         rec.push(true, 0, &vec![0.9; 1600]); // ignored in mono mode
         rec.push(false, 0, &vec![0.25; 1600]);
         let temp = rec.finish().unwrap();
-        let bytes = fs::read(temp.path()).unwrap();
+        let bytes = read_recording(&temp);
         let (channels, rate, samples) = parse_wav_frames(&bytes);
         assert_eq!(channels, 1);
         assert_eq!(rate, 16_000);

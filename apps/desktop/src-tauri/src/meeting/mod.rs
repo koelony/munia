@@ -345,12 +345,11 @@ pub(crate) async fn export_meeting_recording(
         return Ok(None);
     };
 
-    let saved = tauri::async_runtime::spawn_blocking(move || {
-        recording::export_to_path(recording.path(), &dest)
-    })
-    .await
-    .map_err(|_| "failed".to_string())?
-    .map_err(|_| "failed".to_string())?;
+    let saved =
+        tauri::async_runtime::spawn_blocking(move || recording::export_to_path(&recording, &dest))
+            .await
+            .map_err(|_| "failed".to_string())?
+            .map_err(|_| "failed".to_string())?;
 
     let name = saved
         .file_name()
