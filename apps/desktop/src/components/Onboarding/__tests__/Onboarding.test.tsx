@@ -459,6 +459,23 @@ describe('Onboarding flow', () => {
     expect(useAppStore.getState().onboardingTour).toBe(false)
   })
 
+  it('opens Hold to talk on its own from Home, and Done saves without replaying the tour', async () => {
+    useAppStore.setState({ onboardingStep: 3 })
+    useAppStore.getState().startHoldSetup()
+    render(<Onboarding />)
+
+    expect(screen.getByText('Hold practice')).toBeVisible()
+    expect(layout()).toHaveAttribute('data-total-steps', '1')
+    expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled()
+    await waitFor(() => expect(tauri.setShortcutGate).toHaveBeenLastCalledWith(['hold']))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(useAppStore.getState().onboardingCompleted).toBe(true))
+    expect(useAppStore.getState()).toMatchObject({ holdSetup: false, onboardingTour: false })
+    expect(tauri.setShortcutTourState).toHaveBeenCalledTimes(0)
+    expect(window.location.hash).toBe('#/')
+  })
+
   it('shows the error and stays when saving on Finish fails', async () => {
     vi.mocked(tauri.updateConfig).mockRejectedValue('disk full')
     useAppStore.setState({ onboardingStep: PAGE.edit })
@@ -660,9 +677,27 @@ describe('Optional Koelony Cloud step', () => {
     expect(invoke).not.toHaveBeenCalledWith('cloud_account', expect.anything())
   })
 
-  it('signs in, preserves the edited device name, and continues when no host is ready', async () => {
+  it('does not change speech if sign-in completes after skipping the step', async () => {
+    let resolve!: (value: { username: string }) => void
+    const pending = new Promise<{ username: string }>((done) => {
+      resolve = done
+    })
+    vi.mocked(invoke).mockImplementation(async (_command, args) =>
+      (args as { action?: string })?.action === 'google' ? pending : { devices: [] },
+    )
+    render(<Onboarding />)
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }))
+    await screen.findByText('Speech step')
+    await act(async () => resolve({ username: 'late' }))
+    expect(invoke).not.toHaveBeenCalledWith('select_cloud_host', expect.anything())
+    expect(screen.getByText('Speech step')).toBeVisible()
+  })
+
+  it('allows manual setup after Cloud fails and preserves the edited device name', async () => {
     vi.mocked(invoke).mockImplementation(async (_command, args) => {
       const action = (args as { action?: string } | undefined)?.action
+      if (_command === 'select_cloud_host') throw { code: 'unavailable' }
       if (action === 'google' || action === 'session') {
         return { username: 'fixture', displayName: 'Example account' }
       }
@@ -754,6 +789,68 @@ describe('Optional Koelony Cloud step', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue model setup' }))
     expect(await screen.findByText('Speech step')).toBeVisible()
     expect(layout()).toHaveAttribute('data-total-steps', '17')
+  })
+
+  it('activates Cloud directly on a new Google sign-in without waiting for plan metadata', async () => {
+    vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+      if (cmd === 'select_cloud_host') return
+      const action = (args as { action?: string })?.action
+      if (action === 'google' || action === 'session') return { username: 'fresh' }
+      if (action === 'register') return { endpoint: 'this-device' }
+      return { devices: [] }
+    })
+    const config = useAppStore.getState().config
+    vi.mocked(tauri.getConfig)
+      .mockResolvedValueOnce(config)
+      .mockResolvedValue({
+        ...config,
+        speech_presets: [
+          ...config.speech_presets,
+          {
+            ...config.speech_presets[0],
+            id: 'koel-cloud',
+            kind: 'relay',
+            base_url: 'koel-cloud',
+            model: 'koel-cloud',
+            verified_at: 1,
+          },
+        ],
+        active_speech_preset_id: 'koel-cloud',
+      })
+    render(<Onboarding />)
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }))
+    expect(await screen.findByText('Setup page dictation')).toBeVisible()
+    expect(
+      vi.mocked(invoke).mock.calls.filter(([name]) => name === 'select_cloud_host'),
+    ).toHaveLength(1)
+  })
+
+  it('defaults to Cloud with a recent paired host, without changing speech on mount', async () => {
+    localStorage.setItem('account-user', 'fixture')
+    vi.mocked(invoke).mockImplementation(async (_command, args) => {
+      const action = (args as { action?: string } | undefined)?.action
+      if (action === 'session') return { username: 'fixture', plan: 'free' }
+      if (action === 'list')
+        return {
+          devices: [
+            {
+              endpoint: 'online',
+              name: 'Online host',
+              seen: Math.floor(Date.now() / 1000),
+              role: 'host',
+              speechReady: true,
+            },
+          ],
+        }
+      return {}
+    })
+    render(<Onboarding />)
+    const cloud = await screen.findByRole('radio', { name: /Koelony Cloud/ })
+    await waitFor(() => expect(cloud).toBeChecked())
+    expect(invoke).not.toHaveBeenCalledWith('select_cloud_host', expect.anything())
+    fireEvent.click(screen.getByRole('radio', { name: /My devices/ }))
+    expect(await screen.findByRole('option', { name: 'Online host' })).toBeVisible()
+    expect(cloud).not.toBeChecked()
   })
 
   it('choosing Koelony Cloud goes on to the Dictate and Translate pages, without AI setup, web search or Ask', async () => {

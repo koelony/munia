@@ -5,20 +5,13 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Bundle
 import android.os.Looper
-import android.text.InputType
 import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.ViewGroup
-import android.view.inputmethod.EditorInfo
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
-import java.time.Duration
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -30,7 +23,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlertDialog
-import org.robolectric.shadows.ShadowSystemClock
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -38,7 +30,6 @@ class SpeedCardTest {
     private val app = RuntimeEnvironment.getApplication()
     private val stats = SpeedStats(app)
     private val notes = "com.example.notes"
-    private var now = 1_000L
 
     @Before fun clear() {
         app.getSharedPreferences("speed_stats", Context.MODE_PRIVATE).edit().clear().commit()
@@ -80,9 +71,9 @@ class SpeedCardTest {
         stats.addDictation("Hello there, 你好。", 4_000, notes)
         stats.addDictation("See you", 2_500, null)
         // A new instance reads what the bubble stored, as after a restart.
-        assertEquals(SpeedTotals(words = 6, cjkWords = 2, speakingMs = 6_500), SpeedStats(app).totals)
+        assertEquals(SpeedTotals(words = 6, speakingMs = 6_500), SpeedStats(app).totals)
         val stored = app.getSharedPreferences("speed_stats", Context.MODE_PRIVATE).all
-        assertEquals(setOf("words", "cjk-words", "speaking-ms"), stored.keys)
+        assertEquals(setOf("words", "speaking-ms"), stored.keys)
         assertTrue(stored.values.all { it is Number })
     }
 
@@ -94,12 +85,9 @@ class SpeedCardTest {
         assertEquals(SpeedTotals(), stats.totals)
     }
 
-    @Test fun aNewTypingTestReplacesTheLastOneAndResetClearsEverything() {
+    @Test fun resetClearsEverythingIncludingAnOldTypingTest() {
+        app.getSharedPreferences("speed_stats", Context.MODE_PRIVATE).edit().putLong("typing-ms", 30_000).commit()
         speak(30, 12_000)
-        stats.saveTyping(TypingResult(20f, 30_000, cjk = true))
-        stats.saveTyping(TypingResult(22f, 24_000, cjk = false))
-        assertEquals(TypingResult(22f, 24_000, cjk = false), SpeedStats(app).totals.typing)
-        assertEquals(30, stats.totals.words)
         stats.reset()
         assertEquals(SpeedTotals(), SpeedStats(app).totals)
         assertTrue(app.getSharedPreferences("speed_stats", Context.MODE_PRIVATE).all.isEmpty())
@@ -107,73 +95,53 @@ class SpeedCardTest {
 
     // Card
 
-    @Test fun emptyCardSaysWhatIsMissingAndOffersNoReset() {
-        val shown = texts(SpeedCard(ui(), stats) {}.view)
-        assertTrue("Nothing dictated yet" in shown)
-        assertTrue("After 10 seconds of dictation" in shown)
-        assertTrue("Not measured yet" in shown)
-        assertTrue("Measure typing speed" in shown)
-        assertFalse("Reset" in shown)
-        assertFalse(shown.any { "faster" in it || "a minute" in it })
+    @Test fun emptyCardSaysWhatCountsAndOffersNoReset() {
+        val shown = texts(SpeedCard(ui(), stats).view)
+        assertEquals(listOf("Words and speed", EMPTY), shown)
     }
 
-    @Test fun cardShowsEachNumberOnlyOnceItIsKnown() {
-        val card = SpeedCard(ui(), stats) {}
+    @Test fun cardShowsTheSpeedOnlyOnceItIsKnown() {
+        val card = SpeedCard(ui(), stats)
         speak(1, 500)
         card.refresh()
-        assertTrue("1 word dictated" in texts(card.view))
-        assertTrue("After 10 seconds of dictation" in texts(card.view))
+        assertEquals(listOf("Words and speed", "Reset", "1", "word dictated", "After 10 seconds of dictation"), texts(card.view))
 
         speak(1_499, 599_500)
         card.refresh()
-        assertTrue("1,500 words dictated" in texts(card.view))
-        assertTrue("150 words a minute" in texts(card.view))
-        assertTrue("Not measured yet" in texts(card.view))
-        assertFalse(texts(card.view).any { "faster" in it })
-
-        stats.saveTyping(TypingResult(20f, 30_000, cjk = false))
-        card.refresh()
-        assertTrue("40 words a minute" in texts(card.view))
-        assertTrue("3.8× faster than typing" in texts(card.view))
-        assertTrue("Measure typing speed again" in texts(card.view))
-    }
-
-    @Test fun cardDoesNotCompareDifferentLanguagesOrClaimSlowSpeechIsFaster() {
-        val differ = "Not compared, because your dictated text and your typing test are in different languages."
-        speak(150, 60_000)
-        stats.saveTyping(TypingResult(33f, 60_000, cjk = true))
-        val shown = texts(SpeedCard(ui(), stats) {}.view)
-        assertTrue(differ in shown)
-        assertFalse(shown.any { "faster" in it })
-
-        stats.saveTyping(TypingResult(160f, 60_000, cjk = false))
-        val slower = texts(SpeedCard(ui(), stats) {}.view)
-        assertTrue("160 words a minute" in slower)
-        assertFalse(differ in slower)
-        assertFalse(slower.any { "faster" in it })
+        assertEquals(listOf("Words and speed", "Reset", "1,500", "words dictated", "150", "words a minute"), texts(card.view))
     }
 
     @Test @Config(sdk = [35], qualifiers = "zh-rHK") fun cardSpeaksCantonese() {
         stats.addDictation("字".repeat(200), 60_000, notes)
-        stats.saveTyping(TypingResult(40f, 60_000, cjk = true))
-        val shown = texts(SpeedCard(ui(), stats) {}.view)
-        assertTrue(shown.toString(), "語音輸入咗 200 個字" in shown)
-        assertTrue("每分鐘 200 字" in shown)
-        assertTrue("講嘢速度係打字嘅 5.0 倍" in shown)
+        val shown = texts(SpeedCard(ui(), stats).view)
+        assertTrue(shown.toString(), shown.containsAll(listOf("200", "語音輸入字數", "每分鐘講幾多個字")))
+    }
+
+    @Test fun largeTextPutsTheNumbersBelowEachOther() {
+        speak(150, 60_000)
+        fun numbers(fontScale: Float): LinearLayout {
+            val configuration = Configuration(app.resources.configuration)
+            configuration.fontScale = fontScale
+            configuration.screenWidthDp = 360
+            val card = SpeedCard(ContextThemeWrapper(app.createConfigurationContext(configuration), R.style.Theme_Munia), stats)
+            return descendants(card.view).filterIsInstance<LinearLayout>().first { it.isScreenReaderFocusable }.parent as LinearLayout
+        }
+        assertEquals(LinearLayout.HORIZONTAL, numbers(fontScale = 1f).orientation)
+        assertEquals(LinearLayout.VERTICAL, numbers(fontScale = 2f).orientation)
     }
 
     @Test fun talkBackReadsEachNumberWithItsLabel() {
         speak(150, 60_000)
-        val card = SpeedCard(ui(), stats) {}
+        val card = SpeedCard(ui(), stats)
         val group = descendants(card.view).filterIsInstance<LinearLayout>().first { it.isScreenReaderFocusable }
-        assertEquals(listOf("Speaking", "150 words a minute"), texts(group))
+        assertEquals(listOf("150", "words dictated"), texts(group))
         assertTrue(descendants(card.view).filterIsInstance<TextView>().first().isAccessibilityHeading)
         descendants(card.view).filterIsInstance<Button>().forEach { assertTrue(it.minHeight >= app.dp(MIN_TOUCH_DP)) }
     }
 
     @Test fun resetAsksFirst() {
         speak(150, 60_000)
-        val card = SpeedCard(ui(), stats) {}
+        val card = SpeedCard(ui(), stats)
         tap(card.view, "Reset")
         (ShadowAlertDialog.getLatestAlertDialog() as AlertDialog).getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
         idle()
@@ -183,7 +151,7 @@ class SpeedCardTest {
         (ShadowAlertDialog.getLatestAlertDialog() as AlertDialog).getButton(AlertDialog.BUTTON_POSITIVE).performClick()
         idle()
         assertTrue(stats.totals.isEmpty)
-        assertTrue("Nothing dictated yet" in texts(card.view))
+        assertTrue(EMPTY in texts(card.view))
     }
 
     // Home
@@ -200,173 +168,23 @@ class SpeedCardTest {
         home().use { controller ->
             val decor = controller.get().window.decorView
             assertTrue("Words and speed" in texts(decor))
-            assertTrue("Nothing dictated yet" in texts(decor))
+            assertTrue(EMPTY in texts(decor))
             speak(25, 10_000)
             idle()
-            assertTrue("25 words dictated" in texts(decor))
-            assertTrue("150 words a minute" in texts(decor))
+            assertTrue("25" in texts(decor))
+            assertTrue("150" in texts(decor))
 
             controller.pause().stop()
             speak(25, 10_000)
             idle()
             // The card does not listen in the background. It catches up when Home comes back.
-            assertTrue("25 words dictated" in texts(decor))
+            assertTrue("25" in texts(decor))
             controller.start().resume()
-            assertTrue("50 words dictated" in texts(decor))
+            assertTrue("50" in texts(decor))
         }
     }
 
-    @Test fun homeOpensTheTypingTest() {
-        assumeTrue(BuildConfig.CLOUD_INTEGRATION)
-        home().use { controller ->
-            val decor = controller.get().window.decorView
-            tap(decor, "Measure typing speed")
-            assertTrue(TypingSentence.ENGLISH.text in texts(decor))
-            assertFalse("Words and speed" in texts(decor))
-            val state = Bundle().also(controller::saveInstanceState)
-            assertEquals("TYPING_TEST", state.getString("screen"))
-        }
-        activity("TYPING_TEST").use { assertTrue(TypingSentence.ENGLISH.text in texts(it.get().window.decorView)) }
-    }
-
-    // Typing test
-
-    private class Shown(val page: LinearLayout, val test: TypingTestPage, var home: Int = 0)
-
-    private fun typingTest(): Shown {
-        lateinit var shown: Shown
-        val page = LinearLayout(ui()).apply { orientation = LinearLayout.VERTICAL }
-        shown = Shown(page, TypingTestPage(
-            page, stats, {}, { shown.home++ }, now = { now },
-        ))
-        return shown
-    }
-
-    private fun field(page: View) = descendants(page).filterIsInstance<EditText>().single()
-
-    private fun type(page: View, text: String, keyMs: Long = 300) = text.forEach {
-        now += keyMs
-        field(page).append(it.toString())
-    }
-
-    @Test fun typingTheSentenceStoresOnlyTheSpeed() {
-        val shown = typingTest()
-        type(shown.page, TypingSentence.ENGLISH.text)
-        tap(shown.page, "Done")
-        val typing = checkNotNull(stats.totals.typing)
-        assertEquals((TypingSentence.ENGLISH.text.length - 1) * 300L, typing.milliseconds)
-        assertEquals(40.0, typing.wordsPerMinute!!, 1.0)
-        assertTrue(texts(shown.page).any { it.endsWith("words a minute") })
-        assertTrue(descendants(shown.page).none { it is EditText })
-        tap(shown.page, "Back to Home")
-        assertEquals(1, shown.home)
-        val stored = app.getSharedPreferences("speed_stats", Context.MODE_PRIVATE).all
-        assertTrue(stored.values.none { it is String })
-        // Typing here is not dictation.
-        assertEquals(0, stats.totals.words)
-    }
-
-    @Test fun keyboardsMayCorrectAndSuggestAsInAChat() {
-        val type = field(typingTest().page).inputType
-        assertTrue(type and InputType.TYPE_TEXT_FLAG_AUTO_CORRECT != 0)
-        assertEquals(0, type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
-    }
-
-    @Test fun theKeyboardsDoneKeyEndsTheTest() {
-        val shown = typingTest()
-        type(shown.page, TypingSentence.ENGLISH.text)
-        field(shown.page).onEditorAction(EditorInfo.IME_ACTION_DONE)
-        assertNotNull(stats.totals.typing)
-        assertTrue(descendants(shown.page).none { it is EditText })
-    }
-
-    @Test fun unfinishedOrPastedTextSaysSoAndStoresNothing() {
-        val shown = typingTest()
-        tap(shown.page, "Done")
-        assertTrue("This is not the sentence yet. Check for missing or wrong words." in texts(shown.page))
-        now += 2_000
-        field(shown.page).append(TypingSentence.ENGLISH.text)
-        tap(shown.page, "Done")
-        assertTrue(texts(shown.page).any { it.startsWith("Not enough of this was typed by hand") })
-        assertNull(stats.totals.typing)
-
-        // Starting again forgets the pasted text.
-        tap(shown.page, "Start again")
-        assertEquals("", field(shown.page).text.toString())
-        type(shown.page, TypingSentence.ENGLISH.text)
-        tap(shown.page, "Done")
-        assertFalse(stats.totals.typing == null)
-    }
-
-    @Test fun aSpeedThatNobodyTypesSaysSoAndStoresNothing() {
-        val shown = typingTest()
-        type(shown.page, TypingSentence.ENGLISH.text, keyMs = 90)
-        tap(shown.page, "Done")
-        assertTrue(texts(shown.page).any { it.startsWith("This is faster than people type on a touch screen") })
-        assertNull(stats.totals.typing)
-    }
-
-    @Test fun aChineseDictationStartsWithTheChineseSentence() {
-        stats.addDictation("字".repeat(20), 8_000, notes)
-        val shown = typingTest()
-        assertTrue(TypingSentence.TRADITIONAL_CHINESE.text in texts(shown.page))
-        tap(shown.page, "简体中文")
-        assertTrue(TypingSentence.SIMPLIFIED_CHINESE.text in texts(shown.page))
-        type(shown.page, TypingSentence.SIMPLIFIED_CHINESE.text, keyMs = 1_000)
-        tap(shown.page, "Done")
-        assertEquals(true, stats.totals.typing?.cjk)
-    }
-
-    @Test fun aSlowPersonMayTypeChineseAPhraseAtATime() {
-        // The keyboard keeps each phrase to itself until it is chosen, here at 20 characters a minute.
-        val shown = typingTest()
-        tap(shown.page, "繁體中文")
-        TypingSentence.TRADITIONAL_CHINESE.text.chunked(7).forEach {
-            now += it.length * 3_000L
-            field(shown.page).append(it)
-        }
-        tap(shown.page, "Done")
-        // 33 of the 37 characters are words, the rest is punctuation.
-        assertEquals(20.0 * 33 / 37, stats.totals.typing?.wordsPerMinute ?: 0.0, 0.01)
-    }
-
-    @Test fun theTimeStopsWhileThePersonChoosesAKeyboard() {
-        assumeTrue(BuildConfig.CLOUD_INTEGRATION)
-        activity("TYPING_TEST").use { controller ->
-            val decor = controller.get().window.decorView
-            val text = TypingSentence.ENGLISH.text
-            fun type(part: String) = part.forEach {
-                ShadowSystemClock.advanceBy(Duration.ofMillis(300))
-                field(decor).append(it.toString())
-            }
-            type(text.take(50))
-            controller.windowFocusChanged(false)
-            ShadowSystemClock.advanceBy(Duration.ofSeconds(5))
-            controller.windowFocusChanged(true)
-            type(text.drop(50))
-            tap(decor, "Done")
-            // Nothing says when the first character began, nor the first one after the choice.
-            assertEquals((text.length - 2) * 300L, stats.totals.typing?.milliseconds)
-        }
-    }
-
-    @Test fun largeTextPutsTheLanguagesBelowEachOther() {
-        fun choices(fontScale: Float): LinearLayout {
-            val configuration = Configuration(app.resources.configuration)
-            configuration.fontScale = fontScale
-            configuration.screenWidthDp = 360
-            val page = ContextThemeWrapper(app.createConfigurationContext(configuration), R.style.Theme_Munia).column()
-            TypingTestPage(page, stats, {}, {})
-            return descendants(page).filterIsInstance<Button>().first { it.text.toString() == "English" }.parent as LinearLayout
-        }
-        assertEquals(LinearLayout.HORIZONTAL, choices(fontScale = 1f).orientation)
-        assertEquals(LinearLayout.VERTICAL, choices(fontScale = 2f).orientation)
-    }
-
-    @Test fun screenReadersCanReadWhatWasTyped() {
-        val entry = field(typingTest().page)
-        // A description on a field can hide its text from them. The hint names the field.
-        assertNull(entry.contentDescription)
-        assertEquals("Type the sentence here", entry.hint.toString())
+    private companion object {
+        const val EMPTY = "Words you dictate into other apps are counted here. Practice in Munia is not."
     }
 }

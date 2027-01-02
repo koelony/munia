@@ -1,5 +1,6 @@
 {
   "hold": {
+    "cloudUsage": "A check marks a finished phrase. Cloud usage counts even if you press Esc. Release to insert the text.",
     "title": "Hold to talk",
     "clear": "Clear shortcut for {{action}}",
     "share": "You can share a key with Dictate or Translate. Tap to start or stop, or hold to talk.",
@@ -14,7 +15,8 @@
     "plainHelp": "Keep the words you say.",
     "polishedHelp": "Clean up the text with AI after release.",
     "again": "Try again with either shortcut",
-    "finishing": "Finishing…"
+    "finishing": "Finishing…",
+    "record": "Click to set"
   },
   "hosted": {
     "name": "Koelony Cloud",
@@ -181,13 +183,7 @@
     "noOtherDevices": "No other active devices",
     "inactive": "Inactive or revoked ({{count}})",
     "deleteAccount": "Delete account",
-    "deleteHelp": "Your Koelony account, synced dictionary, and registered devices will be deleted. Any active Lite subscription will end. Verify with the same Google account.",
-    "deleteType": "Type DELETE to confirm.",
-    "deleteVerify": "Verify and delete",
-    "deleteWaiting": "Waiting for Google…",
-    "deleteError": "Couldn’t confirm deletion. Try again with the Google account linked to Koelony.",
-    "deletePending": "Your deletion request was accepted. We’re finishing the deletion.",
-    "deleteDone": "Your Koelony account has been deleted.",
+    "deleteOpen": "Opens the Koelony Cloud website",
     "signingOut": "Signing out…",
     "signOut": "Sign out",
     "connected": "Connected",
@@ -525,6 +521,10 @@
         "paste": "Pasting is slow; try switching text output to Type directly."
       },
       "openSpeechGuide": "See the speech guide"
+    },
+    "hold": {
+      "new": "New",
+      "done": "Done"
     }
   },
   "onboarding": {
@@ -1188,6 +1188,16 @@
     "original": "Original",
     "replacement": "Replacement",
     "selectionChanged": "Selection changed or unavailable. Select the text and try again.",
+    "applyProblem": {
+      "selectionChanged": "The original text is no longer selected. Copy the result, or select the text again and retry.",
+      "otherWindow": "Another window is in front. Copy the result, or go back to the original one and retry.",
+      "targetClosed": "The original window is closed. Copy the result instead.",
+      "notEditable": "The original text can’t be replaced here. Copy the result instead.",
+      "noPermission": "{{appName}} needs Accessibility permission to replace text. Copy the result instead.",
+      "copyOnly": "{{appName}} is set to copy text instead of typing it.",
+      "failed": "Couldn’t replace the text. Copy the result, or retry."
+    },
+    "copyFailed": "Couldn’t copy. Try again.",
     "targetsLabel": "Translation languages",
     "remove": "Remove",
     "pillLanguage": "Translate to {{language}}",
@@ -1347,6 +1357,18 @@
     "failed": "Could not start recording the shortcut: {{error}}"
   },
   "whatsNew": {
+    "holdToTalk": "Hold to talk: hold a shortcut, speak, then let go to insert the text. Choose the shortcuts in Settings → General.",
+    "holdLiveText": "Your words appear while you hold, with Koelony Cloud, on-device speech or a paired device.",
+    "simplerCloudSignIn": "Signing in with Google now selects Koelony Cloud, which receives your audio and text. You can change this in Settings.",
+    "numbersAndSigns": "Polish writes numbers as digits and types signs such as _ and % when you say them.",
+    "holdOnHome": "Home shows Hold to talk beside the other shortcuts.",
+    "deleteOnWebsite": "Delete account opens the Koelony website, where you confirm it’s you first.",
+    "keychainSync": "Mac: Koelony Cloud syncs once you answer the Keychain prompt after an update.",
+    "macSettingsCrash": "Mac: fixed a crash when you opened Settings or chose a microphone.",
+    "recordingFixes": "Fixed: Munia could stay on “Transcribing” after many recordings.",
+    "askWebSearch": "Ask uses Wikipedia summaries and leaves out broken links.",
+    "applyOffersCopy": "If Apply can’t replace your text, you can copy the result.",
+    "portableFolder": "Windows ZIP: settings, models and dictionary stay in the app’s folder.",
     "windowsStartup": "Windows: Munia no longer closes at launch on some PCs, and speech recognition on your computer runs on processors without AVX-512.",
     "muteFollowsOutput": "Muting other audio while recording now follows the output that is playing, including headphones you plug in or switch to, and puts back exactly what it changed.",
     "quietInBackground": "Windows: Munia uses much less processor time while it is hidden or minimized.",
@@ -1356,8 +1378,6 @@
     "koelonyCloud": "Koelony Cloud: sign in with Google to use hosted Cantonese speech recognition, polishing, and translation without running local models. View your weekly word allowance and manage your plan from Account.",
     "koelRelayPairing": "KoelRelay companion pairing: pair Munia on Android with your Mac or Windows computer over your local network, Tailscale, or an encrypted relay so your phone can use your computer’s models.",
     "cloudDictionary": "Dictionary presets and cloud sync: organize words, pronunciations, and corrections into presets, and keep a cloud dictionary synced across your signed-in devices.",
-    "macPermissionMigration": "Updating on Mac? Munia starts fresh. To keep your settings, dictionary, presets and API keys, quit Munia and run the optional migration script. Grant Accessibility and Microphone access again once in System Settings.",
-    "migrationGuide": "Migration instructions",
     "hkCantoneseModel": "Built-in speech for Cantonese is now Qwen3-ASR-1.7B-HK-Cantonese, the {{appName}} team's own fine-tune of Qwen3-ASR for Hong Kong Cantonese: it writes Hong Kong characters and keeps the English words you mix in. It is the suggested model for any language list with Cantonese. If you set up Qwen3-ASR before, Settings shows Update (1.8 GB); your files keep working until then.",
     "dictionaryToSpeech": "Your dictionary now reaches speech recognition too (built-in and OpenAI-compatible servers), so names and terms come out spelled your way before polish sees them.",
     "textBeforeCursor": "Use text before the cursor (Settings → AI → Advanced, off by default): Dictate sends up to about 300 characters before the cursor to the AI, so a dictation continues the sentence that is there, with the right capital letters and punctuation. Never from password fields.",
@@ -1764,7 +1784,17 @@
     "devices": "My devices",
     "deviceDetail": "Use speech and AI set up on a paired device.",
     "chooseDevice": "Choose a device",
-    "cloudDetail": "Use Koelony Cloud for speech, polish and translation.",
+    "signInTitle": "Sign in to Koelony",
+    "signInNotice": "Signing in automatically selects Koelony Cloud. Audio and text are sent to the cloud for dictation, polishing and translation. You can switch devices in Settings.",
+    "learnLite": "Explore Lite",
+    "relayTitle": "Dictate in the cloud without downloading models",
+    "relayNotice": "When you switch, Munia sends audio and text to Koelony Cloud for speech recognition, polishing and translation.",
+    "useCloud": "Use Koelony Cloud",
+    "switchToCloud": "Switch to Cloud",
+    "cloudNotice": "Audio and text are sent to the cloud for speech recognition, polishing and translation.",
+    "freeDetail": "No model download · {{limit}} words a week on Free",
+    "cloudDetail": "No model download · Included with Lite",
+    "liteActive": "Koelony Lite · In use",
     "noDevices": "No devices paired",
     "liteIncluded": "Koelony Cloud speech, polish and translation are included. You can also use your devices.",
     "freeIncluded": "Use Koelony Cloud within the weekly word allowance, or use your devices.",
@@ -1774,6 +1804,6 @@
     "upgrade": "Upgrade",
     "connectDevice": "Connect a device",
     "allowance": "{{limit}} words a week",
-    "allowanceLeft": "{{limit}} words a week · {{left}} left"
+    "allowanceLeft": "{{left}} of {{limit}} words left this week"
   }
 }

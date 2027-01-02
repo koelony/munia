@@ -24,10 +24,14 @@ Updating from an older Mac build? Munia starts fresh. Use the [optional profile 
   <img src="docs/media/hero.gif" width="800" alt="Munia's pill listening at the bottom of the screen, then clean text is pasted into a chat: fillers and a self-correction are removed">
 </p>
 
-Munia is a voice keyboard for macOS and Windows. Hold or tap a shortcut and speak. Munia turns your
-speech into text, removes fillers, applies your self-corrections, adds punctuation and pastes the
-result where you are typing. It can also translate what you say, or answer a question about the
-text you have highlighted.
+Munia is a voice keyboard for macOS, Windows and Android. Hold or tap a shortcut (or use the
+floating bubble on Android) and speak. Munia turns your speech into text, removes fillers, applies
+your self-corrections, adds punctuation and pastes the result where you are typing. It can also
+translate what you say, or answer a question about highlighted text on desktop.
+
+On Android, Munia is available as an open-source APK pre-release on GitHub. It pairs with your
+computer over [KoelRelay](https://koelony.com/relay/) or runs standalone with
+[Koelony Cloud](https://koelony.com/cloud/), with no model downloads on the phone.
 
 ## Quick start
 
@@ -47,6 +51,17 @@ text you have highlighted.
 From the [release downloads](https://github.com/koelony/munia/releases), choose the x64 setup EXE to install Munia, or extract the portable ZIP and run `munia.exe` from the extracted folder. Installed copies support automatic updates. A portable copy keeps its settings, models and logs in the `userdata` folder next to `munia.exe`. To update it, quit Munia and extract the new ZIP to the same place, replacing the files. See [Portable Munia on Windows](docs/guides/portable-windows.md) for what can't move with the folder.
 
 The Windows build is unsigned. If SmartScreen warns when you open the official download, select **More info → Run anyway**. Open Munia and follow the microphone and model setup prompts.
+
+**Android 13 or later (ARM64, open-source pre-release)**
+
+Download `Munia-Android-0.2.1-arm64.apk` from the
+[latest Android pre-release (`android-v0.2.1`)](https://github.com/koelony/munia/releases/tag/android-v0.2.1)
+(verify against `SHA256SUMS.txt` with `shasum -a 256 -c SHA256SUMS.txt`). Install the APK on your
+phone — no model downloads are needed on the device — then connect to a paired computer over
+[KoelRelay](https://koelony.com/relay/) or sign in to [Koelony Cloud](https://koelony.com/cloud/).
+If Play Protect blocks sideloading an Accessibility app in your region, install over USB with
+`adb install -r Munia-Android-0.2.1-arm64.apk`. See [Munia for Android](apps/android/README.md)
+for details and build instructions.
 
 ### Build from source on macOS
 
@@ -149,9 +164,10 @@ Keys are shown as macOS menus show them (⇧ is Shift). Every shortcut can be ch
 
 In **Settings → General → Hold to talk**, you can reuse a Dictate or Translate shortcut.
 Tap it to start or stop that action. Hold it for 300 ms to dictate instead. Press **Esc**
-to discard the take. With built-in speech, a paired computer or a local OpenAI-compatible
-server, you can read the words in the pill as you speak. Other servers transcribe on release
-to avoid repeated uploads. Try it in the shortcut tour without typing into another app.
+to discard the take. With built-in speech, a paired computer, a local OpenAI-compatible
+server or Koelony Cloud, you can read the words in the pill as you speak. Other servers
+transcribe on release to avoid repeated uploads. Try it in the shortcut tour without typing
+into another app.
 
 ## Screenshots
 
@@ -184,6 +200,7 @@ See [media generation](docs/media/README.md) for recording and Copy capsule stil
 | [Choosing models](docs/guides/models/README.md) | Speech and polish models by hardware |
 | [Languages](docs/guides/languages/README.md) | Guides per language, translation languages, presets and recognition |
 | [Portable Munia on Windows](docs/guides/portable-windows.md) | Where the portable copy keeps its files, updating and moving it |
+| [Munia for Android](apps/android/README.md) | Android app features, floating bubble, Relay pairing, Koelony Cloud and build commands |
 | [Sharing presets](docs/guides/sharing-presets.md) | Export and import your speech and AI presets |
 | [Benchmarks](docs/guides/benchmarks/README.md) | Polish and speech speed on real setups, and how to measure yours |
 | [Code performance](docs/benchmarks/README.md) | Application baseline, runtime evaluations, recorded decisions and performance PR workflow |

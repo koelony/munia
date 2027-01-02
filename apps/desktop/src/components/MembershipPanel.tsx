@@ -9,6 +9,7 @@ import {
   type AccountUsage,
 } from '../lib/cloudAccount'
 import { useAppStore } from '../stores/appStore'
+import { CloudUpgradeLink } from './CloudUpgradeLink'
 import { MembershipCard, type Plan } from './MembershipCard'
 
 const FRESH_MS = 60_000
@@ -179,6 +180,11 @@ export function MembershipPanel({ user }: { user: string }) {
           >
             {t('membership.manage')}
           </button>
+        )}
+        {site && plan === 'free' && (
+          <span className="ms-3 inline-flex border-s border-border ps-3 align-middle">
+            <CloudUpgradeLink onOpened={refreshOnReturn} />
+          </span>
         )}
         {openFailed && <p role="alert">{t('membership.openFailed')}</p>}
       </div>

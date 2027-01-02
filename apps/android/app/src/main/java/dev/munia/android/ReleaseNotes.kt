@@ -7,17 +7,29 @@ internal data class ReleaseNotes(val version: String?, val changes: List<String>
 /** Newest first. Resolve strings each time Home opens so they follow the app language. */
 internal fun Context.androidNews(
     cloud: Boolean = BuildConfig.CLOUD_INTEGRATION,
-    bubble: Boolean = BuildConfig.FLOATING_BUBBLE,
 ): List<ReleaseNotes> = listOf(
+    // Also covers the small changes in 0.2.1 and 0.2.2.
     ReleaseNotes(
-        version = null, // Unreleased. Set to X.Y.Z when numbering the changelog.
+        version = "0.2.3",
         changes = buildList {
-            if (bubble) {
+            if (cloud) {
+                add(getString(R.string.news_hold_guide))
+                add(getString(R.string.news_complete_guide))
+            }
+            add(getString(R.string.news_update))
+            if (cloud) add(getString(R.string.news_home))
+            add(getString(R.string.news_beta))
+        },
+    ),
+    ReleaseNotes(
+        version = "0.2.0",
+        changes = buildList {
+            if (cloud) {
                 add(getString(R.string.news_hold))
                 add(getString(R.string.news_polish))
             }
             add(getString(R.string.news_language))
-            if (bubble) add(getString(R.string.news_keyboard))
+            if (cloud) add(getString(R.string.news_keyboard))
         },
     ),
     ReleaseNotes(

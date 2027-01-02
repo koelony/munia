@@ -98,10 +98,15 @@ export function Onboarding({
     (s) => cloudIntegrationEnabled() && s.platformCapabilities?.accountDev === true,
   )
   const currentStep = preview ? previewStep : savedStep
-  const step = !cloudAvailable && currentStep === KOEL_CLOUD_STEP ? SPEECH_STEP : currentStep
+  const holdSetup = useAppStore((s) => s.holdSetup) && !preview
+  const step = holdSetup
+    ? HOLD_STEP
+    : !cloudAvailable && currentStep === KOEL_CLOUD_STEP
+      ? SPEECH_STEP
+      : currentStep
   const setStep = preview ? setPreviewStep : setSavedStep
   const relayStep = step === KOEL_CLOUD_STEP || step === SPEECH_STEP
-  const relay = useOnboardingRelay(cloudAvailable && relayStep, mockHosts)
+  const relay = useOnboardingRelay(cloudAvailable && relayStep, mockHosts, activateCloud)
   const [relayChoice, setRelayChoice] = useState<RelayHostChoice | null>(null)
   const [speechRelayTab, setSpeechRelayTab] = useState(false)
   const cloudApplying = useRef(false)
@@ -167,6 +172,7 @@ export function Onboarding({
     const translate = visibleSteps.findIndex((index) => shortcutPageAt(index)?.role === 'translate')
     visibleSteps.splice(translate, 0, HOLD_STEP)
   }
+  if (holdSetup) visibleSteps.splice(0, visibleSteps.length, HOLD_STEP)
   const progressStep = visibleSteps.indexOf(step)
   const isLast = step === visibleSteps[visibleSteps.length - 1]
   const cloudStep = step === KOEL_CLOUD_STEP
@@ -181,7 +187,7 @@ export function Onboarding({
   const sourceForm = 'onboarding-inference-source'
   const exerciseDone = page?.kind === 'exercise' && statuses[page.exercise.id] === 'done'
   // The tour starts at the Dictate step; the earlier steps are already done.
-  const firstStep = tour ? SHORTCUT_TOUR_FIRST_STEP : 0
+  const firstStep = holdSetup ? HOLD_STEP : tour ? SHORTCUT_TOUR_FIRST_STEP : 0
 
   const canNext = (() => {
     if (step === HOLD_STEP) return true
@@ -318,7 +324,11 @@ export function Onboarding({
       else setPlanPairing(true)
       return
     }
-    if (cloudApplying.current || !planProfile) return
+    if (planProfile) await activateCloud()
+  }
+
+  async function activateCloud() {
+    if (cloudApplying.current) return
     cloudApplying.current = true
     setApplying(true)
     setCloudError('')
@@ -331,6 +341,9 @@ export function Onboarding({
       if (!alreadyCloud) previousSpeech.current ??= config.active_speech_preset_id
       const { speech_presets, active_speech_preset_id } = await getConfig()
       applyPersistedConfigPatch({ speech_presets, active_speech_preset_id })
+      if (!isCloudHost(activeSpeechPreset(useAppStore.getState().config))) {
+        throw new Error('Cloud speech selection was not saved')
+      }
       setSpeechSkipped(true)
       relay.cancel()
       setStep(SHORTCUT_TOUR_FIRST_STEP)
@@ -395,7 +408,7 @@ export function Onboarding({
           console.error('[onboarding] failed to save the finished tour', error),
         )
       }
-      useAppStore.setState({ onboardingTour: false })
+      useAppStore.setState({ onboardingTour: false, holdSetup: false })
       window.location.hash = '#/'
       setOnboardingCompleted(true)
     } catch (error) {
@@ -434,7 +447,7 @@ export function Onboarding({
   const handleNext = async () => {
     const next = visibleSteps[progressStep + 1]
     if (isLast) {
-      await finish(true)
+      await finish(!holdSetup)
     } else if (step === LANGUAGES_STEP) {
       await keepShownLanguages()
       if (next !== undefined) await goTo(next)
@@ -461,7 +474,7 @@ export function Onboarding({
   // Closing the tour goes back to Home; closing first-run onboarding quits (the default).
   const handleCloseTour = () => {
     void applyShortcutGate('all')
-    useAppStore.setState({ onboardingTour: false })
+    useAppStore.setState({ onboardingTour: false, holdSetup: false })
     setOnboardingCompleted(true)
   }
 
@@ -477,7 +490,7 @@ export function Onboarding({
   }
 
   const nextLabel = isLast
-    ? t('onboarding.layout.finish')
+    ? t(holdSetup ? 'home.hold.done' : 'onboarding.layout.finish')
     : page?.kind === 'setup'
       ? t('onboarding.layout.tryIt')
       : t('onboarding.layout.next')

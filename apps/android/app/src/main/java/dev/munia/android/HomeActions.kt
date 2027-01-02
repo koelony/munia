@@ -18,13 +18,13 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/**
- * Home action card on Home with the floating bubble toggle, styled with Munia's card and
- * list-row grammar. Only builds with the bubble show it.
- */
+/** Home action card for the floating bubble in Cloud-enabled builds. */
 internal class HomeActions(
     private val context: Context,
     onFloatingBubbleClick: () -> Unit,
+    onCompleteGuide: () -> Unit = {},
+    onHoldGuide: () -> Unit = {},
+    holdGuideIsNew: Boolean = false,
 ) {
     private val colors = context.brand
     private val night = colors == Brand.dark
@@ -41,12 +41,19 @@ internal class HomeActions(
     private var bubblePillLabel: TextView? = null
 
     val view: LinearLayout = context.column().apply {
-        gap(24)
-        addView(context.displayLabel(context.getString(R.string.home_any_app), 19f).apply { isAccessibilityHeading = true })
-        gap(10)
+        // The link's tap height already adds space above and below the heading.
+        gap(13)
+        addView(context.row().apply {
+            weighted(context.displayLabel(context.getString(R.string.home_any_app), 19f).apply { isAccessibilityHeading = true })
+            addView(context.button(context.getString(R.string.bubble_guide_complete), Emphasis.SEGMENT, onCompleteGuide).apply {
+                setPaddingRelative(context.dp(12), paddingTop, 0, paddingBottom)
+            }, LinearLayout.LayoutParams(-2, -2))
+        })
         addView(context.brandCard().apply {
             setPadding(context.dp(15), context.dp(4), context.dp(15), context.dp(4))
             addView(buildFloatingBubbleRow(onFloatingBubbleClick), LinearLayout.LayoutParams(-1, -2))
+            deviceRowDivider()
+            addView(holdRow(holdGuideIsNew, onHoldGuide), LinearLayout.LayoutParams(-1, -2))
         }, LinearLayout.LayoutParams(-1, -2))
     }
 
@@ -137,6 +144,28 @@ internal class HomeActions(
             addView(pill, LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(10) })
             bubbleRow = this
         }
+    }
+
+    private fun holdRow(isNew: Boolean, onClick: () -> Unit) = actionRow(onClick).apply {
+        addView(iconWell(ImageView(context).apply {
+            setImageResource(R.drawable.ic_microphone)
+            imageTintList = ColorStateList.valueOf(colors.slate)
+            inaccessibleDecoration()
+        }), LinearLayout.LayoutParams(context.dp(38), context.dp(38)).apply { marginEnd = context.dp(12) })
+        weighted(context.column().apply {
+            addView(context.label(context.getString(R.string.hold_to_talk_title), 15f, colors.ink, strong = true))
+            gap(3)
+            addView(context.label(context.getString(R.string.hold_row_help), 13f, colors.soft))
+        })
+        if (isNew) addView(context.label(context.getString(R.string.hold_new), 12f, colors.onSlate, strong = true).apply {
+            setPadding(context.dp(10), context.dp(4), context.dp(10), context.dp(4))
+            background = context.rounded(colors.slate, 99)
+        }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(10) })
+        addView(ImageView(context).apply {
+            setImageResource(R.drawable.ic_settings_chevron)
+            imageTintList = ColorStateList.valueOf(colors.soft)
+            inaccessibleDecoration()
+        }, LinearLayout.LayoutParams(context.dp(18), context.dp(18)).apply { marginStart = context.dp(6) })
     }
 
     private fun iconWell(icon: ImageView) = FrameLayout(context).apply {

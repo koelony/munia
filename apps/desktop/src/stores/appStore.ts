@@ -315,6 +315,17 @@ export interface InsertResult {
   message: string | null
 }
 
+/** Why a reviewed replacement cannot go over the highlighted text (`ApplyProblem` in Rust). */
+export type ApplyProblem =
+  | 'expired'
+  | 'selectionChanged'
+  | 'otherWindow'
+  | 'targetClosed'
+  | 'notEditable'
+  | 'noPermission'
+  | 'copyOnly'
+  | 'failed'
+
 /**
  * Plan `copy-when-no-field`: a result that was not pasted because no text field had focus. The pill
  * shows it
@@ -323,6 +334,8 @@ export interface InsertResult {
 export interface CopyOffer {
   selectionSession?: number
   selectionApplied?: boolean
+  /** What rules Apply out before it is pressed; the review then offers Copy from the start. */
+  applyProblem?: ApplyProblem
   sourceText?: string
   text: string
   targetLang: string | null
@@ -659,6 +672,9 @@ interface AppState {
   onboardingTour: boolean
   /** Opens onboarding at the Dictate step for the shortcut tour. Earlier choices are kept. */
   startShortcutTour: () => void
+  /** The Hold to talk page on its own, opened from Home. */
+  holdSetup: boolean
+  startHoldSetup: () => void
 
   // Capsule
   capsuleExpanded: boolean
@@ -1524,8 +1540,16 @@ export const useAppStore = create<AppState>((set) => ({
   onboardingStep: 0,
   setOnboardingStep: (onboardingStep) => set({ onboardingStep }),
   onboardingTour: false,
+  holdSetup: false,
+  startHoldSetup: () =>
+    set({
+      holdSetup: true,
+      onboardingTour: true,
+      onboardingCompleted: false,
+    }),
   startShortcutTour: () =>
     set({
+      holdSetup: false,
       onboardingTour: true,
       onboardingStep: SHORTCUT_TOUR_FIRST_STEP,
       onboardingCompleted: false,

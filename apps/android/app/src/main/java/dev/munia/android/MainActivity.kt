@@ -58,13 +58,18 @@ class MainActivity : Activity() {
         ACCOUNT(R.string.tab_account, R.drawable.ic_nav_account, R.drawable.ic_nav_account_filled),
         SETTINGS(R.string.tab_settings, R.drawable.ic_nav_settings, R.drawable.ic_nav_settings_filled),
         ABOUT(R.string.tab_about, R.drawable.ic_nav_about, R.drawable.ic_nav_about_filled),
-        LANGUAGES, TYPING_TEST, PAIR, ACCOUNT_PAIRING, ONBOARDING,
+        LANGUAGES, PAIR, ACCOUNT_PAIRING, ONBOARDING, BUBBLE_GUIDE, UPDATE,
     }
     private var pendingCloudNotificationStart = false
     private var screen = Screen.HOME
+    private var homeGuide = HomeGuide(complete = false)
+    private var update: AppUpdate? = null
+    private var updateSlot: LinearLayout? = null
+    private var beforeUpdate = Screen.HOME
+    private val updateObserver: (AppUpdate?) -> Unit = ::showUpdate
+    private val updateRetry = Runnable { showUpdate(AppUpdates.current) }
     private val speedStats by lazy { SpeedStats(this) }
     private var speedCard: SpeedCard? = null
-    private var typingTest: TypingTestPage? = null
     private val speedObserver = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> speedCard?.refresh() }
     private val navigation by lazy { getSharedPreferences("main-navigation", MODE_PRIVATE) }
     private val onboardingPreferences by lazy { OnboardingPreferences(this) }
@@ -132,6 +137,7 @@ class MainActivity : Activity() {
                 if (onboarding.back()) showOnboardingStep() else finish()
             }
             screen == Screen.DICTIONARY && dictionaryPage?.handleBack() == true -> Unit
+            screen == Screen.BUBBLE_GUIDE -> showHomeGuide(homeGuide.previous())
             else -> display(parentScreen)
         }
     }
@@ -172,11 +178,15 @@ class MainActivity : Activity() {
         capture = Capture(this)
         setup = SpeechSetup(this)
         preferences = VoicePreferences(this)
-        onboarding = onboardingPreferences.restore(BuildConfig.CLOUD_INTEGRATION, BuildConfig.FLOATING_BUBBLE)
+        onboarding = onboardingPreferences.restore(BuildConfig.CLOUD_INTEGRATION)
         awaitingBubbleAccess = savedInstanceState?.getBoolean("awaitingBubbleAccess") == true
         screen = restoreScreen(
             savedInstanceState?.getString("screen") ?: navigation.getString("tab", null),
             cloudIntegration = BuildConfig.CLOUD_INTEGRATION,
+        )
+        if (savedInstanceState != null) homeGuide = HomeGuide(
+            savedInstanceState.getBoolean("homeGuideComplete"),
+            savedInstanceState.getInt("homeGuidePage"),
         )
         // A pairing token never survives the process, so a restored pairing screen starts over.
         if (screen == Screen.PAIR) screen = parentScreen
@@ -238,19 +248,19 @@ class MainActivity : Activity() {
         if (!BuildConfig.CLOUD_INTEGRATION) return
         speedStats.listen(speedObserver)
         speedCard?.refresh()
-        if (BuildConfig.FLOATING_BUBBLE) {
-            floatingPrefs.registerOnSharedPreferenceChangeListener(floatingStyleObserver)
-            contentResolver.registerContentObserver(
-                Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES), false, accessibilityObserver,
-            )
-            contentResolver.registerContentObserver(
-                Settings.Secure.getUriFor(Settings.Secure.ACCESSIBILITY_ENABLED), false, accessibilityObserver,
-            )
-        }
+        floatingPrefs.registerOnSharedPreferenceChangeListener(floatingStyleObserver)
+        contentResolver.registerContentObserver(
+            Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES), false, accessibilityObserver,
+        )
+        contentResolver.registerContentObserver(
+            Settings.Secure.getUriFor(Settings.Secure.ACCESSIBILITY_ENABLED), false, accessibilityObserver,
+        )
         accountPrefs.registerOnSharedPreferenceChangeListener(accountListener)
         AccountPresence.startup(this)
         CloudInput.start(this)
         updateAccountAttention()
+        AppUpdates.observe(updateObserver)
+        AppUpdates.refresh(this, opened = true)
     }
 
     override fun onResume() {
@@ -297,7 +307,6 @@ class MainActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        typingTest?.windowFocusChanged(hasFocus)
         if (BuildConfig.CLOUD_INTEGRATION && hasFocus && ::setup.isInitialized) {
             refreshFloatingBubble()
         }
@@ -306,12 +315,12 @@ class MainActivity : Activity() {
     override fun onStop() {
         super.onStop()
         if (!BuildConfig.CLOUD_INTEGRATION) return
+        AppUpdates.stopObserving(updateObserver)
+        root.removeCallbacks(updateRetry)
         speedStats.stopListening(speedObserver)
         voicePanel?.discard()
-        if (BuildConfig.FLOATING_BUBBLE) {
-            contentResolver.unregisterContentObserver(accessibilityObserver)
-            floatingPrefs.unregisterOnSharedPreferenceChangeListener(floatingStyleObserver)
-        }
+        contentResolver.unregisterContentObserver(accessibilityObserver)
+        floatingPrefs.unregisterOnSharedPreferenceChangeListener(floatingStyleObserver)
         accountPrefs.unregisterOnSharedPreferenceChangeListener(accountListener)
     }
 
@@ -331,11 +340,18 @@ class MainActivity : Activity() {
         outState.putBoolean("birdLanded", scenery.landed)
         outState.putBoolean("awaitingBubbleAccess", awaitingBubbleAccess)
         outState.putString("screen", screen.name)
+        outState.putBoolean("homeGuideComplete", homeGuide.complete)
+        outState.putInt("homeGuidePage", homeGuide.page)
         if (screen == Screen.SETTINGS) outState.putInt("settingsScroll", scroll.scrollY)
         super.onSaveInstanceState(outState)
     }
 
-    private fun display(next: Screen) {
+    private fun display(requested: Screen) {
+        val next = when {
+            update?.required != null -> Screen.UPDATE
+            requested == Screen.UPDATE -> Screen.HOME
+            else -> requested
+        }
         stopObservingHome()
         homeHealth = null
         dictionaryPage?.detach()
@@ -345,7 +361,6 @@ class MainActivity : Activity() {
         if (screen == Screen.ACCOUNT || screen == Screen.ACCOUNT_PAIRING) accountPage.detach()
         homeActions = null
         speedCard = null
-        typingTest = null
         floatingShowToggle = null
         floatingOptions = null
         floatingSize = null
@@ -353,6 +368,7 @@ class MainActivity : Activity() {
         floatingSideIds = emptyMap()
         voicePanel?.discard()
         voicePanel = null
+        updateSlot = null
         relayError = null
         relayStatus = null
         pairingTick.removeCallbacksAndMessages(null)
@@ -365,11 +381,15 @@ class MainActivity : Activity() {
         }
         updateBackCallback()
         root.removeAllViews()
-        if (next == Screen.ONBOARDING) {
+        if (next == Screen.ONBOARDING || next == Screen.BUBBLE_GUIDE || next == Screen.UPDATE) {
             flock.visibility = View.GONE
             scenery.visibility = View.GONE
             bottomNavigation = null
-            renderOnboarding()
+            when (next) {
+                Screen.ONBOARDING -> renderOnboarding()
+                Screen.BUBBLE_GUIDE -> renderHomeGuide()
+                else -> renderRequiredUpdate()
+            }
             applyBottomInsets()
             root.requestFocus()
             return
@@ -400,17 +420,8 @@ class MainActivity : Activity() {
                 },
             )
             Screen.LANGUAGES -> translationSettings()
-            Screen.TYPING_TEST -> typingTest = TypingTestPage(
-                page,
-                speedStats,
-                hideKeyboard = {
-                    root.requestFocus()
-                    hideEditorKeyboard("typing_test")
-                },
-                goHome = { display(Screen.HOME) },
-            )
             Screen.PAIR -> pairingScreen()
-            Screen.ONBOARDING -> error("Onboarding has its own layout")
+            Screen.ONBOARDING, Screen.BUBBLE_GUIDE, Screen.UPDATE -> error("${next.name} has its own layout")
         }
         bottomNavigation = if (next.tabTitle != null) {
             BottomNavigation(this, topLevelTabs(BuildConfig.CLOUD_INTEGRATION), next) { tab ->
@@ -457,7 +468,7 @@ class MainActivity : Activity() {
     }
 
     private fun updateBackCallback() {
-        val needed = screen != Screen.HOME && !imeVisible
+        val needed = screen != Screen.HOME && screen != Screen.UPDATE && !imeVisible
         if (needed == backRegistered) return
         if (needed) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, onBack)
@@ -473,7 +484,7 @@ class MainActivity : Activity() {
             Screen.PAIR -> if (parentScreen == Screen.ONBOARDING) getString(R.string.pair_direct) else getString(R.string.tab_settings)
             Screen.ACCOUNT_PAIRING -> getString(R.string.tab_settings)
             Screen.DICTIONARY -> if (dictionarySubpage) getString(R.string.tab_dictionary) else null
-            Screen.LANGUAGES, Screen.TYPING_TEST -> getString(R.string.tab_home)
+            Screen.LANGUAGES -> getString(R.string.tab_home)
             else -> null
         }
         if (parent != null) {
@@ -492,9 +503,16 @@ class MainActivity : Activity() {
                 inaccessibleDecoration()
             }
             addView(icon, LinearLayout.LayoutParams(dp(34), dp(34)))
-            addView(displayLabel(getString(R.string.app_name), 23f), LinearLayout.LayoutParams(0, -2, 1f).apply {
+            addView(displayLabel(getString(R.string.app_name), 23f), LinearLayout.LayoutParams(-2, -2).apply {
                 marginStart = dp(9)
             })
+            serviceNotice(this@MainActivity)?.let { notice ->
+                addView(label(notice.badge, 12f, brand.onSlate, strong = true).apply {
+                    contentDescription = notice.title
+                    setPadding(dp(9), dp(3), dp(9), dp(3))
+                    background = rounded(brand.slate, 99)
+                }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(9) })
+            }
         })
 
     }
@@ -511,45 +529,124 @@ class MainActivity : Activity() {
     }
 
     private fun home() {
+        updateSlot = column().also(page::addView)
+        fillUpdateSlot()
         if (BuildConfig.CLOUD_INTEGRATION) {
             addVoiceActions()
             addSpeedCard()
         } else {
             page.brandPageHeading(getString(R.string.tab_home), null)
+            page.gap(24)
+            page.addView(newsCard())
         }
-        page.addView(newsCard())
+    }
+
+    private fun fillUpdateSlot() {
+        val slot = updateSlot ?: return
+        slot.removeAllViews()
+        val card = updateCard(update ?: return, onUpdate = { AppUpdates.act(this) }, onLater = { AppUpdates.later(this) })
+        slot.gap(6)
+        slot.addView(card)
+        slot.gap(18)
+    }
+
+    private fun renderRequiredUpdate() {
+        val needed = update ?: return
+        root.addView(
+            updateRequiredPage(needed, BuildConfig.VERSION_NAME, onUpdate = { AppUpdates.act(this) }),
+            LinearLayout.LayoutParams(-1, 0, 1f),
+        )
+    }
+
+    private fun showUpdate(next: AppUpdate?) {
+        root.removeCallbacks(updateRetry)
+        if (next == update) return
+        val blocks = next?.required != null
+        val blocked = screen == Screen.UPDATE
+        // A required update waits until the words being spoken are written.
+        if (blocks && !blocked && voicePanel?.working == true) {
+            root.postDelayed(updateRetry, 1_000)
+            return
+        }
+        update = next
+        when {
+            blocks && !blocked -> {
+                beforeUpdate = screen
+                display(Screen.UPDATE)
+            }
+            blocked && !blocks -> display(beforeUpdate)
+            next != null && showDownload(root, next) -> Unit
+            blocked -> display(Screen.UPDATE)
+            else -> fillUpdateSlot()
+        }
+    }
+
+    private fun tryVoiceHeading() = column().apply {
+        gap(24)
+        addView(displayLabel(getString(R.string.try_voice), 19f).apply { isAccessibilityHeading = true })
+        gap(4)
+        addView(label(getString(R.string.try_voice_help), 14f, brand.soft))
     }
 
     private fun addVoiceActions() {
         val state = currentHomeState()
         homeState = state
         if (state.ready) {
-            page.gap(18)
-            val prompt = page.brandPageHeading(getString(R.string.try_voice), getString(R.string.try_voice_help))
-            val tryCard = column().also(page::addView)
+            page.gap(6)
+            page.addView(newsCard(onHoldGuide = { openHomeGuide(complete = false) }))
             val actions = addHomeActions()
+            val prompt = tryVoiceHeading().also(page::addView)
+            val tryCard = column().also(page::addView)
             addVoicePractice(tryCard) { blocked ->
                 val visibility = if (blocked) View.GONE else View.VISIBLE
-                prompt?.visibility = visibility
-                actions?.view?.visibility = visibility
+                prompt.visibility = visibility
+                actions.view.visibility = visibility
             }
             return
         }
 
         page.brandPageHeading(getString(R.string.try_voice), getString(R.string.try_voice_help))
         page.addView(homeSetupReminder(state.microphone, ::allowMicrophone) { display(Screen.SETTINGS) })
+        page.gap(24)
+        page.addView(newsCard(onHoldGuide = { openHomeGuide(complete = false) }))
         addHomeActions()
     }
 
+    /** Opens the whole bubble guide, or only its Hold to talk page. */
+    private fun openHomeGuide(complete: Boolean) = showHomeGuide(HomeGuide(complete))
+
+    private fun showHomeGuide(guide: HomeGuide?) {
+        if (guide != null) homeGuide = guide
+        display(if (guide == null) Screen.HOME else Screen.BUBBLE_GUIDE)
+    }
+
+    private fun renderHomeGuide() {
+        val guide = homeGuide
+        if (guide.step == OnboardingStep.HOLD) navigation.edit().putBoolean("hold-guide-seen", true).apply()
+        val active = floatingBubbleActive()
+        val state = OnboardingPageState(guide.step, bubbleGranted = active, homeGuide = guide)
+        val view = OnboardingView(this, state, act = { action ->
+            val next = if (action == OnboardingAction.PRIMARY) guide.next() else null
+            showHomeGuide(next)
+            if (action == OnboardingAction.PRIMARY && next == null && !active) toggleFloatingBubbleFromHome()
+        })
+        root.addView(view.build(), LinearLayout.LayoutParams(-1, 0, 1f))
+    }
+
     private fun addSpeedCard() {
-        speedCard = SpeedCard(this, speedStats) { display(Screen.TYPING_TEST) }.also {
+        speedCard = SpeedCard(this, speedStats).also {
             page.addView(it.view, LinearLayout.LayoutParams(-1, -2))
         }
     }
 
-    private fun addHomeActions(): HomeActions? {
-        if (!BuildConfig.FLOATING_BUBBLE) return null
-        val actions = HomeActions(this, onFloatingBubbleClick = ::toggleFloatingBubbleFromHome)
+    private fun addHomeActions(): HomeActions {
+        val actions = HomeActions(
+            this,
+            onFloatingBubbleClick = ::toggleFloatingBubbleFromHome,
+            onCompleteGuide = { openHomeGuide(complete = true) },
+            onHoldGuide = { openHomeGuide(complete = false) },
+            holdGuideIsNew = !navigation.getBoolean("hold-guide-seen", false),
+        )
         homeActions = actions
         actions.updateFloatingBubble(floatingBubbleActive())
         page.addView(actions.view, LinearLayout.LayoutParams(-1, -2))
@@ -596,7 +693,7 @@ class MainActivity : Activity() {
             step = onboarding.step,
             microphoneGranted = canRecord(),
             microphoneDenied = navigation.getBoolean("microphone-denied", false),
-            bubbleGranted = preferences.floatingBubbleEnabled && floatingBubbleServiceEnabled(),
+            bubbleGranted = floatingBubbleActive(),
             tailscale = onboarding.step == OnboardingStep.DIRECT && TailnetState.detect(this) == TailnetState.ACTIVE,
             cloudHost = cloud?.title?.takeIf { hostReady },
             cloudHosted = hostReady && cloud?.isHosted == true,
@@ -662,7 +759,7 @@ class MainActivity : Activity() {
     }
 
     private fun continueToBubble() {
-        val granted = BuildConfig.FLOATING_BUBBLE && floatingBubbleServiceEnabled()
+        val granted = BuildConfig.CLOUD_INTEGRATION && floatingBubbleServiceEnabled()
         onboarding.connectedOrSkipped(granted)
         if (granted && onboarding.step == OnboardingStep.TALK) preferences.floatingBubbleEnabled = true
     }
@@ -852,10 +949,10 @@ class MainActivity : Activity() {
             MuniaFloatingService.isServiceEnabled(this)
 
     private fun floatingBubbleActive(): Boolean =
-        BuildConfig.FLOATING_BUBBLE && preferences.floatingBubbleEnabled && floatingBubbleServiceEnabled()
+        BuildConfig.CLOUD_INTEGRATION && preferences.floatingBubbleEnabled && floatingBubbleServiceEnabled()
 
     private fun toggleFloatingBubbleFromHome() {
-        if (!BuildConfig.FLOATING_BUBBLE) return
+        if (!BuildConfig.CLOUD_INTEGRATION) return
         if (floatingBubbleActive()) {
             preferences.floatingBubbleEnabled = false
             refreshFloatingBubble()
@@ -996,8 +1093,6 @@ class MainActivity : Activity() {
             settingsSection(getString(R.string.devices))
             showRelay()
             page.gap(25)
-        }
-        if (BuildConfig.FLOATING_BUBBLE) {
             settingsSection(getString(R.string.floating_settings_title))
             floatingBubbleSetup()
             page.gap(25)
@@ -1039,10 +1134,7 @@ class MainActivity : Activity() {
         settingsSection(getString(R.string.app_language))
         page.addView(appLanguagePicker())
         if (BuildConfig.DIAGNOSTICS_LOG) addDevSettings(this, page) {
-            onboarding = OnboardingFlow(
-                cloudAvailable = BuildConfig.CLOUD_INTEGRATION,
-                bubbleAvailable = BuildConfig.FLOATING_BUBBLE,
-            )
+            onboarding = OnboardingFlow(cloudAvailable = BuildConfig.CLOUD_INTEGRATION)
             onboardingPreferences.restart(onboarding)
             display(Screen.ONBOARDING)
         }

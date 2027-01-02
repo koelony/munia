@@ -1,3 +1,4 @@
+pub(crate) mod live;
 use std::{sync::OnceLock, time::Duration};
 
 use reqwest::header::{CONTENT_TYPE, RETRY_AFTER};
@@ -21,6 +22,7 @@ use serde_json::{json, Value};
 pub(crate) static SESSION_CHANGE: RwLock<()> = RwLock::const_new(());
 
 const DICTATION_HEADER: &str = "x-koel-dictation";
+const CAPABILITIES: &str = r#"{"v":1,"kind":"capabilities"}"#;
 const MAX_PAYLOAD: usize = 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -110,37 +112,41 @@ struct Cooldown {
 struct HostedClient {
     origin: String,
     http: reqwest::Client,
+    /// For WebSockets, which need HTTP/1.1 and stay open longer than any request.
+    live: reqwest::Client,
     cooldown: Mutex<Option<Cooldown>>,
-    speech_dictionary: Mutex<Option<SpeechDictionary>>,
+    offer: Mutex<Option<Offer>>,
 }
 
-/// Whether the service takes dictionary words with the audio, as last answered to this session.
+/// What the service last told this session that it can do with a recording.
 #[derive(Clone, Copy)]
-struct SpeechDictionary {
+struct Offer {
     session: [u8; 32],
     checked: Instant,
-    supported: bool,
+    /// It takes dictionary words with the audio.
+    speech_dictionary: bool,
+    /// It takes the audio while it is spoken.
+    live: bool,
 }
 
-const SPEECH_DICTIONARY_FOR: Duration = Duration::from_secs(5 * 60);
+const OFFER_FOR: Duration = Duration::from_secs(5 * 60);
 
 impl HostedClient {
     fn new(api: &str) -> anyhow::Result<Self> {
         let origin = parse_api_origin(api)?;
-        let http = crate::http_client::scoped(
-            reqwest::Client::builder()
+        let builder = || {
+            let builder = reqwest::Client::builder()
                 .connect_timeout(Duration::from_secs(8))
-                .timeout(Duration::from_secs(110))
                 .retry(reqwest::retry::never())
-                .redirect(reqwest::redirect::Policy::none()),
-            &origin,
-        )
-        .build()?;
+                .redirect(reqwest::redirect::Policy::none());
+            crate::http_client::scoped(builder, &origin)
+        };
         Ok(Self {
+            http: builder().timeout(Duration::from_secs(110)).build()?,
+            live: builder().http1_only().build()?,
             origin,
-            http,
             cooldown: Mutex::new(None),
-            speech_dictionary: Mutex::new(None),
+            offer: Mutex::new(None),
         })
     }
 }
@@ -153,6 +159,8 @@ pub(crate) struct HostedTransport<'a> {
     client: &'a HostedClient,
     token: String,
     ended: tokio::sync::watch::Receiver<()>,
+    signed_text: Vec<[u8; 32]>,
+    live_final: Option<live::Finals>,
     speech_receipts: Vec<String>,
     continuation: Option<String>,
     missing_receipt: bool,
@@ -161,15 +169,53 @@ pub(crate) struct HostedTransport<'a> {
 
 impl<'a> HostedTransport<'a> {
     fn new(client: &'a HostedClient, token: String) -> Self {
+        let ended = account::hosted_session(&client.origin, &token);
+        Self::in_session(client, token, ended)
+    }
+
+    // Secondary requests must never register an old token again after an account switch.
+    fn in_session(
+        client: &'a HostedClient,
+        token: String,
+        ended: tokio::sync::watch::Receiver<()>,
+    ) -> Self {
         Self {
             client,
-            ended: account::hosted_session(&client.origin, &token),
+            ended,
             token,
+            signed_text: Vec::new(),
+            live_final: None,
             speech_receipts: Vec::new(),
             continuation: None,
             missing_receipt: false,
             vocabulary: Vec::new(),
         }
+    }
+
+    fn matches_speech(&self, text: &str) -> bool {
+        let mut rest = text.trim();
+        for (digest, receipt) in self.signed_text.iter().zip(&self.speech_receipts) {
+            let Some(len) = receipt
+                .split_once(':')
+                .and_then(|(len, _)| len.parse::<usize>().ok())
+            else {
+                return false;
+            };
+            let mut units = 0;
+            let mut end = 0;
+            for c in rest.chars() {
+                units += c.len_utf16();
+                end += c.len_utf8();
+                if units >= len {
+                    break;
+                }
+            }
+            if units != len || account::fingerprint(&rest[..end]) != *digest {
+                return false;
+            }
+            rest = rest[end..].trim_start();
+        }
+        !self.signed_text.is_empty() && rest.is_empty()
     }
 
     fn receipt(&self) -> Option<String> {
@@ -254,8 +300,8 @@ impl HostedTransport<'static> {
     pub(crate) fn set_vocabulary(&mut self, terms: &[Term]) {
         self.vocabulary = crate::stt::vocabulary::bounded(terms);
         if !self.vocabulary.is_empty() {
-            let mut check = Self::new(self.client, self.token.clone());
-            tokio::spawn(async move { check.takes_speech_dictionary().await });
+            let mut check = Self::in_session(self.client, self.token.clone(), self.ended.clone());
+            tokio::spawn(async move { check.offer().await });
         }
     }
 }
@@ -263,7 +309,7 @@ impl HostedTransport<'static> {
 #[async_trait::async_trait]
 impl HostTransport for HostedTransport<'_> {
     async fn send_wav(&mut self, payload: &[u8]) -> anyhow::Result<Vec<u8>> {
-        let with_words = !self.vocabulary.is_empty() && self.takes_speech_dictionary().await;
+        let with_words = self.takes_words().await;
         let with_words = with_words
             .then(|| crate::relay_wav::with_dictionary(payload.to_vec(), &self.vocabulary));
         self.post(
@@ -295,30 +341,59 @@ impl HostedTransport<'_> {
     }
 
     /// A failed check sends the recording without the words instead of failing it.
-    async fn takes_speech_dictionary(&mut self) -> bool {
+    async fn takes_words(&mut self) -> bool {
+        !self.vocabulary.is_empty()
+            && self
+                .offer()
+                .await
+                .is_some_and(|offer| offer.speech_dictionary)
+    }
+
+    /// A failed check never ends the session or holds up the recording. That gets its own answer.
+    async fn offer(&mut self) -> Option<Offer> {
         let client = self.client;
         let session = account::fingerprint(&self.token);
         // Held during the check, so a recording that ends early waits for its answer.
-        let mut last = client.speech_dictionary.lock().await;
-        if let Some(last) = *last {
-            if last.session == session && last.checked.elapsed() < SPEECH_DICTIONARY_FOR {
-                return last.supported;
+        let mut last = client.offer.lock().await;
+        if let Some(offer) = *last {
+            if offer.session == session && offer.checked.elapsed() < OFFER_FOR {
+                return Some(offer);
             }
         }
-        let Ok(models) = self.models().await else {
-            return false;
+        self.ensure_current().ok()?;
+        let request = client
+            .http
+            .post(format!("{}/inference/v1/host", client.origin))
+            .bearer_auth(&self.token)
+            .header(CONTENT_TYPE, "application/json")
+            .timeout(CAPABILITIES_TIMEOUT)
+            .body(CAPABILITIES);
+        let mut ended = self.ended.clone();
+        let check = async {
+            let response = request.send().await.ok()?;
+            if response.status() != 200 {
+                return None;
+            }
+            let bytes = self.read_response(response, session, false).await.ok()?;
+            decode_model_bytes::<Capabilities>(&bytes).ok()
         };
-        *last = Some(SpeechDictionary {
+        let models = tokio::select! {
+            biased;
+            _ = ended.changed() => None,
+            models = check => models,
+        }?;
+        *last = Some(Offer {
             session,
             checked: Instant::now(),
-            supported: models.speech_dictionary,
+            speech_dictionary: models.speech_dictionary,
+            live: models.takes_live_audio(),
         });
-        models.speech_dictionary
+        *last
     }
 
     pub(super) async fn models(&mut self) -> Result<Capabilities, HostedError> {
         let bytes = self
-            .post(br#"{"v":1,"kind":"capabilities"}"#, CAPABILITIES_TIMEOUT)
+            .post(CAPABILITIES.as_bytes(), CAPABILITIES_TIMEOUT)
             .await?;
         let mut models: Capabilities =
             decode_model_bytes(&bytes).map_err(|_| Code::HandlerFailed)?;
@@ -336,6 +411,20 @@ impl HostedTransport<'_> {
         let spoken = crate::llm::spoken_text(&req.raw_text);
         let source = match req.voice_intent.kind {
             VoiceIntentKind::TranslateSelection => req.selected_text.as_deref().unwrap_or_default(),
+            // A dictation receipt covers exactly the original transcript. Editing it
+            // before submission would turn polish into a separately metered request.
+            VoiceIntentKind::DictateInsert | VoiceIntentKind::TranslateInsert
+                if self.matches_speech(&req.raw_text) =>
+            {
+                &req.raw_text
+            }
+            // A hold has already paid for its finished phrases. Never submit an edited
+            // join as new text if it no longer matches the receipts.
+            VoiceIntentKind::DictateInsert | VoiceIntentKind::TranslateInsert
+                if self.live_final.is_some() =>
+            {
+                return Err(Code::HandlerFailed.into());
+            }
             VoiceIntentKind::DictateInsert | VoiceIntentKind::TranslateInsert => &spoken,
             _ => return Err(Code::KindNotAvailable.into()),
         }
@@ -394,6 +483,9 @@ impl HostedTransport<'_> {
         if text.trim().is_empty() || text.len() > relay_models::TEXT_BYTES {
             return Err(Code::HandlerFailed.into());
         }
+        if !req.translate_enabled && spoken.as_ref() != req.raw_text {
+            return Ok(crate::llm::spoken_text(&text).into_owned());
+        }
         Ok(text)
     }
 
@@ -442,6 +534,9 @@ impl HostedTransport<'_> {
             )
             .timeout(timeout)
             .body(payload.to_vec());
+        if let Some(hold) = self.live_final.as_mut().filter(|_| speech) {
+            request = request.header(live::HOLD_HEADER, hold.next_header());
+        }
         if let Some(receipt) = self.continuation.take().filter(|_| !speech) {
             request = request.header(DICTATION_HEADER, receipt);
         }
@@ -465,6 +560,24 @@ impl HostedTransport<'_> {
         result
     }
 
+    /// Keeps the receipt of a transcript, so the text step that follows isn't counted again.
+    fn note_speech(&mut self, text: &str, receipt: Option<&str>) {
+        let text = text.trim();
+        if text.is_empty() {
+            return;
+        }
+        match receipt {
+            Some(receipt)
+                if !receipt.is_empty() && receipt.len() <= 80 && !receipt.contains([',', ':']) =>
+            {
+                let length = text.encode_utf16().count();
+                self.signed_text.push(account::fingerprint(text));
+                self.speech_receipts.push(format!("{length}:{receipt}"));
+            }
+            _ => self.missing_receipt = true,
+        }
+    }
+
     async fn read_response(
         &mut self,
         mut response: reqwest::Response,
@@ -482,23 +595,8 @@ impl HostedTransport<'_> {
             }
             if speech {
                 let text = std::str::from_utf8(&bytes).map_err(|_| Code::HandlerFailed)?;
-                let length = text.trim().encode_utf16().count();
-                if length > 0 {
-                    match response
-                        .headers()
-                        .get(DICTATION_HEADER)
-                        .and_then(|value| value.to_str().ok())
-                    {
-                        Some(receipt)
-                            if !receipt.is_empty()
-                                && receipt.len() <= 80
-                                && !receipt.contains([',', ':']) =>
-                        {
-                            self.speech_receipts.push(format!("{length}:{receipt}"));
-                        }
-                        _ => self.missing_receipt = true,
-                    }
-                }
+                let receipt = response.headers().get(DICTATION_HEADER);
+                self.note_speech(text, receipt.and_then(|value| value.to_str().ok()));
             }
             return Ok(bytes);
         }
@@ -579,7 +677,7 @@ mod tests {
         Mock, MockBuilder, MockServer, ResponseTemplate,
     };
 
-    fn text_request(text: &str) -> crate::llm::PolishRequest {
+    pub(super) fn text_request(text: &str) -> crate::llm::PolishRequest {
         let dir = tempfile::tempdir().unwrap();
         crate::pipeline::relay_polish_request(
             &crate::storage::AppConfig::new_install_default(),

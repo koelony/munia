@@ -1,6 +1,6 @@
 # Munia for Android
 
-A native Kotlin app. In development builds with Cloud integration enabled, Dictate and Translate
+A native Kotlin app. In builds with Cloud integration enabled, Dictate and Translate
 can use a paired device over Relay or Koelony Cloud. The floating bubble puts the text in other apps.
 
 One recording lasts up to ten minutes. The app and the floating bubble show a countdown
@@ -21,7 +21,7 @@ version show “Unreleased” for pending notes. A new build version comes from
 Keep the changes short and add each line to both [English](app/src/main/res/values/news_strings.xml)
 and [Cantonese](app/src/main/res/values-zh-rHK/news_strings.xml). Only include features
 available in that build. Run `:app:testDebugUnitTest` to check the numbered entries against
-the changelog and the source version, translations, build flags and paging.
+the changelog and the source version, translations, feature availability and paging.
 
 ## Build
 
@@ -41,6 +41,10 @@ target. Desktop build tooling is independent of Android.
 Standard debug and all release builds default to OFF. The isolated development command below
 defaults to ON. Pass `-PcloudIntegration=false` to verify the OFF state with the same isolated
 package. Release builds also need a named hosted environment to include Cloud integration.
+
+Cloud-enabled builds include the floating bubble for both direct pairing and Koelony Cloud.
+The bubble starts off. To use it, turn it on in Munia and grant Accessibility access in Android.
+Recording also needs microphone permission.
 
 OFF builds show Home, Dictionary, Appearance and Language settings, and About. Android voice input uses Relay, so the
 voice onboarding, Devices settings, Account and floating bubble are unavailable in
@@ -63,8 +67,9 @@ errors. Startup and ongoing writes prune entries older than 24 hours. The files 
 and transcript text. **Show onboarding again** opens step 1 and leaves your account,
 paired devices and app settings in place.
 Use `:app:verifyDebugDiagnosticsPackaging` and `:app:verifyReleaseDiagnosticsPackaging` to check
-the APK for the diagnostics code, share provider and Relay JNI library. The JNI log
-sink ships when both Cloud integration and diagnostics are enabled.
+the APK for diagnostics code, its share provider and the Relay JNI library. The checks also
+verify that only Cloud-enabled APKs declare the bubble services and microphone permissions.
+The JNI log sink ships when both Cloud integration and diagnostics are enabled.
 
 **Sign in with Google** is the enabled debug **Account** tab’s only sign-in action.
 The first successful sign-in creates the account. Use `-PisolatedCloudApp=true` to install
@@ -125,9 +130,23 @@ Three switches describe a release build:
   the same apps as before.
 - `-Pdistribution` picks **where people get it**: `ghos`, the default, for the open-source APK on
   GitHub, or `google-play` for Google Play. Gradle builds an app bundle only for `google-play`.
-  In code, check `Distribution.current`. A `ghos` build links to the account site's plan page when
-  the free Cloud words run out. A `google-play` build only says that Lite has unlimited words,
-  because Google Play doesn't allow that link. `KOEL_APP_URL` overrides the account site address.
+  In code, check `Distribution.current`. A `ghos` build links to the account site's plan page on
+  the Account page and when the free Cloud words run out. A `google-play` build only says that Lite
+  has unlimited words, because Google Play doesn't allow that link. `KOEL_APP_URL` overrides the account site address.
+
+Production builds of Munia check for updates when they open. They read
+`https://koelony.com/munia/android.json`, which names the newest release and, in `required`, the
+oldest version still supported:
+
+```json
+{ "latest": "0.2.4", "required": "0.2.4" }
+```
+
+An older version than `latest` shows a card on Home. An older version than `required` shows a full
+page, and the floating bubble asks to update before it records. A `google-play` build gets the
+update from Play's in-app updates and shows either one only when Play has an update for that phone.
+A `ghos` build opens the release page and doesn't contain Google's library. Without an answer,
+Munia works as usual. Debug builds can set `-PMUNIA_UPDATE_URL`.
 
 Set `MUNIA_ANDROID_VERSION_NAME` to the release line's `X.Y.Z` and `MUNIA_ANDROID_VERSION_CODE`
 to a positive integer up to 2100000000. Use Gradle properties (`-P`) or environment variables
@@ -137,10 +156,9 @@ only. Debug builds and local builds without overrides keep the source defaults (
 for each package. The commands below use example versions.
 
 ```sh
-# Munia Staging (dev.munia.android.staging): staging services, full diagnostics.
-KOEL_GOOGLE_WEB_CLIENT_ID="$STAGING_WEB_CLIENT_ID" ./gradlew :app:bundleRelease \
+# Munia Staging (dev.munia.android.staging): staging services, full diagnostics. Install it directly.
+KOEL_GOOGLE_WEB_CLIENT_ID="$STAGING_WEB_CLIENT_ID" ./gradlew :app:assembleRelease \
   -PcloudIntegration=true -PkoelEnvironment=staging -PdiagnosticsLog=true \
-  -Pdistribution=google-play \
   -PMUNIA_ANDROID_VERSION_NAME=0.1.0 -PMUNIA_ANDROID_VERSION_CODE=2
 
 # Munia (dev.munia.android): production services, no diagnostics. Every Play track.
@@ -149,29 +167,21 @@ KOEL_GOOGLE_WEB_CLIENT_ID="$PRODUCTION_WEB_CLIENT_ID" ./gradlew :app:bundleRelea
   -Pdistribution=google-play \
   -PMUNIA_ANDROID_VERSION_NAME=0.1.0 -PMUNIA_ANDROID_VERSION_CODE=2
 
-# First Play launch only: Munia (dev.munia.android) on staging services, full diagnostics.
-# Its sign-in clients are in the production Google Cloud project, so it uses that web client.
-KOEL_GOOGLE_WEB_CLIENT_ID="$PRODUCTION_WEB_CLIENT_ID" ./gradlew :app:bundleRelease \
-  -PcloudIntegration=true -PkoelEnvironment=staging -PappIdentity=munia -PdiagnosticsLog=true \
-  -Pdistribution=google-play \
-  -PMUNIA_ANDROID_VERSION_NAME=0.1.0 -PMUNIA_ANDROID_VERSION_CODE=2
+# Munia for GitHub: production services, no diagnostics, with the link to plans and credits.
+KOEL_GOOGLE_WEB_CLIENT_ID="$PRODUCTION_WEB_CLIENT_ID" ./gradlew :app:assembleRelease \
+  -PcloudIntegration=true -PkoelEnvironment=production -Pdistribution=ghos \
+  -PMUNIA_ANDROID_VERSION_NAME=0.1.0 -PMUNIA_ANDROID_VERSION_CODE=3
 ```
-
-The last build is for Munia's first closed test on Google Play, which runs against staging
-until the production services are ready. See
-[First Play launch](../../docs/releasing.md#first-play-launch). It uses Munia's package, upload
-key and version code sequence, so its codes and the production build's codes never repeat.
 
 The Munia Staging identity, the default with `-PkoelEnvironment=staging`, names the app
 **Munia Staging** and adds the `.staging` package suffix to release builds, so it installs
-next to Munia with its own data and sign-in.
+next to Munia with its own data and sign-in. It has a dark icon. Debug builds with
+`isolatedCloudApp` are **Munia Dev**, with the same dark icon.
 
 Sign `app/build/outputs/bundle/release/app-release.aab` with the matching upload key.
-Munia Staging uses its own Play Console app, on the internal testing track only, from the end
-of the first Play launch. Never promote it to closed, open or production tracks. The team and invited internal testers need both a
-Play invitation and a place on the staging sign-in allowlist. Desktop testers download
-Munia Staging directly. For a local diagnostics APK, use `:app:assembleRelease` with the same
-settings, the staging app signing key and a code at least as high as the installed build.
+Munia Staging doesn't go to Google Play. Install its APK directly, signed with the staging app
+signing key, with a code at least as high as the installed build. Testers need a place on the
+staging sign-in allowlist.
 
 - `koelEnvironment` is `staging` or `production`. It sets the default origins
   (`api-staging`/`relay-staging` or `api`/`relay` on `koelony.com`). `KOEL_API_URL` and
@@ -185,7 +195,8 @@ settings, the staging app signing key and a code at least as high as the install
   service, and Munia Staging uses the dev and staging project's. Gradle refuses a release
   that mixes them.
 - Every Cloud build that isn't on production shows **Staging service** or **Dev service**
-  under **About**, in English and Traditional Chinese (Hong Kong). Production builds leave out
+  under **About**, in English and Traditional Chinese (Hong Kong), and a **Dev** label beside
+  the app name. Production builds leave out
   that code and its strings, and `verifyReleaseDiagnosticsPackaging` fails if they appear.
 - Test logins, emulator HTTP, `KOEL_RELAY_CA`, and the `munia-preview` links stay in
   debug builds. A production build fails if `-PdiagnosticsLog=true` is set.
@@ -260,20 +271,21 @@ build. Run the new Android build alongside the event-driven desktop host.
 
 ## App and floating bubble
 
-On first launch, grant microphone access, then connect over Koelony Cloud in supported dev builds
-or scan a Relay pairing code. On builds with the floating bubble, setup then explains the
-Accessibility access it needs and shows how to use it. **Not now** skips it. The app remembers
+On first launch in a Cloud-enabled build, grant microphone access, then connect over Koelony Cloud
+or scan a Relay pairing code. Setup then explains the Accessibility access the floating bubble
+needs and shows how to use it. **Not now** skips it. The app remembers
 your place when you open Android settings. If you skip the connection, Home offers a link to
 connect later. **Try voice input** and **Language settings** are available once the microphone is
 allowed and a processing location is selected. Below that, **Use in any app** has **Open floating
-bubble** on builds with the bubble. It shows the bubble's live state and opens the Accessibility
+bubble**. It shows the bubble's live state and opens the Accessibility
 disclosure before system settings if needed. Tap **Dictate** or **Translate** in the app to start
 capture, then stop or cancel. While recording, a red dot, the elapsed time and an input meter show
 that audio is arriving. A take that stayed near silence is flagged as very low input.
 
-Munia checks every recording for speech on the device before it sends anything. It uses the desktop
-app's FireRedVAD network, which goes by the sound and not by its level, so a soft voice or a voice in a
-noisy place counts and noise alone doesn't. If nothing was heard, nothing is sent and Munia says so.
+Munia checks every recording for speech on the device before it sends anything, except in Hold to talk
+with live text, where the audio goes out while you speak. The check uses the desktop app's FireRedVAD
+network, which goes by the sound and not by its level, so a soft voice or a voice in a noisy place counts
+and noise alone doesn't. If nothing was heard and nothing was sent, Munia says so.
 Other people talking nearby still count as speech. If the check can't run, or takes more than two
 seconds, a loudness check decides instead. To measure your own recordings, put 16 kHz mono PCM16
 WAVs in a folder and run
@@ -282,10 +294,8 @@ WAVs in a folder and run
 
 **Words and speed** on Home counts the words you dictated into other apps with the floating
 bubble, and shows your speaking speed after 10 seconds of dictation. Each Chinese character is one
-word. **Measure typing speed** times you while you type one sentence in English or Chinese with
-your own keyboard. When both speeds are for the same kind of language and speaking is faster, Home
-also shows how many times faster. Munia keeps totals only, on the device: no text, no app names
-and no times of day. **Reset** clears them. The rules are in the plan
+word. Munia keeps totals only, on the device: no text, no app names and no times of day. **Reset**
+clears them. The rules are in the plan
 [android-words-and-speed](../../docs/plans/2026-12-22-android-words-and-speed/index.md).
 
 **Settings → Appearance** applies System, Light or Dark to both the app and the bubble.
@@ -315,7 +325,7 @@ run if no location is selected.
 
 **Hold to talk** records while the floating bubble is held still, and finishes on release. A tap still
 starts and stops a normal recording. Quick text from speech recognition appears in the text field as you
-speak. When you stop for two seconds, the text so far settles: it no longer changes, and its audio isn't sent
+speak. After about a second of quiet following clear speech, the current phrase can settle: it no longer changes, and its audio isn't sent
 again. Words that can still change are underlined on the card beside the bubble. After release the last part
 is transcribed. **Settings → Floating bubble → Hold-to-Talk with polishing**, off by default, then
 polishes the whole text once and replaces it.
@@ -329,9 +339,9 @@ the device checks for speech as for any other recording. The `No words` log line
 nothing was transcribed: `app_check`, `service`, `too_short` or `no_signal` (a muted microphone), with the
 sound levels.
 
-Moving the finger 48 dp away drops the speech and takes the quick text out again. In the first 2 seconds the
-bubble then follows the finger. Later it stays where it is and the card says "Cancelled". To move the bubble,
-pull it or use its accessibility actions. The `Bubble hold`, `Quick text` and `Live text` log lines show the
+Once Hold to talk starts (after 300 ms held still), moving the finger 48 dp away drops the speech, takes the
+quick text out again, leaves the bubble where it is and shows "Cancelled". To move the bubble, pull it before
+Hold to talk starts or use its accessibility actions. The `Bubble hold`, `Quick text` and `Live text` log lines show the
 timings. See plan [hold-to-talk](../../docs/plans/2026-12-27-hold-to-talk/index.md).
 
 ## Dictionary

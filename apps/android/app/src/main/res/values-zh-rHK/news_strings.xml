@@ -6,6 +6,13 @@
     <string name="news_page">%1$d / %2$d</string>
     <string name="news_page_description">%1$s，第 %2$d 頁，共 %3$d 頁</string>
 
+    <string name="news_hold_guide">新教學：喺浮動掣按住講嘢，邊講邊出字。</string>
+    <string name="news_home">主頁簡單咗，打字測試亦已經移除。</string>
+
+    <string name="news_complete_guide">主頁嘅「完整教學」講晒浮動掣點用。</string>
+    <string name="news_update">有新版本，主頁會話你知。</string>
+    <string name="news_beta">Beta 測試開始咗，會有更多人試用 Munia。</string>
+
     <string name="news_hold">喺浮動掣按住講嘢，邊講邊出字。</string>
     <string name="news_polish">開咗潤飾，放手就會執好成段文字。</string>
     <string name="news_language">喺設定揀英文或者廣東話。</string>

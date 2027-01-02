@@ -44,6 +44,7 @@ it('offers sign-in again for the saved account and retains the host registration
   fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }))
   await waitFor(() => expect(screen.getByText('Signed in as demo')).toBeVisible())
   expect(localStorage.getItem('account-host')).toBe('host-key')
+  expect(invoke).not.toHaveBeenCalledWith('select_cloud_host', expect.anything())
 })
 
 it('shows the offline approval warning alongside the cached directory', async () => {
@@ -95,7 +96,8 @@ it('keeps this device and inactive devices out of the active peer list', async (
 it('shows only Google sign-in by default', () => {
   render(<AccountPage />)
   expect(screen.getByRole('heading', { name: 'Account · Koelony Cloud' })).toBeVisible()
-  expect(screen.getByText('Connect your devices from anywhere')).toBeVisible()
+  expect(screen.getByText(/automatically selects Koelony Cloud/i)).toBeVisible()
+  expect(screen.queryByRole('checkbox')).toBeNull()
   expect(screen.getAllByRole('button')).toEqual([
     screen.getByRole('button', { name: 'Sign in with Google' }),
   ])
@@ -223,6 +225,7 @@ it('labels a Google session by its verified profile', async () => {
     await screen.findByText('Signed in as Example account · profile@example.test'),
   ).toBeVisible()
   expect(screen.queryByText(username, { exact: false })).not.toBeInTheDocument()
+  expect(invoke).toHaveBeenCalledWith('select_cloud_host', { api: 'https://api-dev.koelony.com' })
 })
 
 it('shows invalid credentials on sign-in and allows retry after registration', async () => {
@@ -399,44 +402,49 @@ it('stops holding the place when usage also fails after a visit to the website',
   expect(loading()).toBeNull()
 })
 
-it('asks for usage once a minute, and again after a visit to the website', async () => {
-  vi.stubEnv('VITE_KOEL_APP_URL', 'https://account.example.test')
-  localStorage.setItem('account-user', 'repeat')
-  const free = { username: 'repeat', plan: 'free' as const }
-  useAppStore.setState({ accountProfile: free })
-  let plan = 'free'
-  const actions: string[] = []
-  vi.mocked(invoke).mockImplementation(async (_command, args) => {
-    const action = (args as { action?: string } | undefined)?.action ?? ''
-    actions.push(action)
-    if (action === 'wordUsage')
-      return { plan, limit: 120, recentWords: plan === 'lite' ? '1234' : '0' }
-    if (action === 'session') return { ...free, plan, planPeriodEnd: '2099-01-12T12:00:00Z' }
-    return { devices: [] }
-  })
-  const count = (action: string) => actions.filter((name) => name === action).length
-  const first = render(<AccountPage />)
-  await screen.findByRole('button', { name: 'Manage plan' })
-  first.unmount()
-  render(<AccountPage />)
-  const manage = await screen.findByRole('button', { name: 'Manage plan' })
-  await act(async () => {
-    fireEvent.click(manage)
-  })
-  expect(openUrl).toHaveBeenCalledWith('https://account.example.test/account')
-  expect(count('wordUsage')).toBe(1)
-  expect(count('session')).toBe(0)
-  plan = 'lite'
-  await act(async () => {
+it.each(['Manage plan', 'Explore Lite'])(
+  'refreshes usage after opening %s and returning',
+  async (label) => {
+    vi.stubEnv('VITE_KOEL_APP_URL', 'https://account.example.test')
+    localStorage.setItem('account-user', 'repeat')
+    const free = { username: 'repeat', plan: 'free' as const }
+    useAppStore.setState({ accountProfile: free })
+    let plan = 'free'
+    const actions: string[] = []
+    vi.mocked(invoke).mockImplementation(async (_command, args) => {
+      const action = (args as { action?: string } | undefined)?.action ?? ''
+      actions.push(action)
+      if (action === 'wordUsage')
+        return { plan, limit: 120, recentWords: plan === 'lite' ? '1234' : '0' }
+      if (action === 'session') return { ...free, plan, planPeriodEnd: '2099-01-12T12:00:00Z' }
+      return { devices: [] }
+    })
+    const count = (action: string) => actions.filter((name) => name === action).length
+    const first = render(<AccountPage />)
+    await screen.findByRole('button', { name: 'Manage plan' })
+    first.unmount()
+    render(<AccountPage />)
+    const manage = await screen.findByRole('button', { name: label })
+    expect(screen.getByRole('button', { name: 'Explore Lite' })).toBeVisible()
+    await act(async () => {
+      fireEvent.click(manage)
+    })
+    expect(openUrl).toHaveBeenCalledWith('https://account.example.test/account')
+    expect(count('wordUsage')).toBe(1)
+    expect(count('session')).toBe(0)
+    plan = 'lite'
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(await screen.findByText('1,234')).toBeVisible()
+    expect(await screen.findByText(/Lite renews/)).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Explore Lite' })).toBeNull()
+    expect(count('wordUsage')).toBe(2)
+    expect(count('session')).toBe(1)
     window.dispatchEvent(new Event('focus'))
-  })
-  expect(await screen.findByText('1,234')).toBeVisible()
-  expect(await screen.findByText(/Lite renews/)).toBeVisible()
-  expect(count('wordUsage')).toBe(2)
-  expect(count('session')).toBe(1)
-  window.dispatchEvent(new Event('focus'))
-  expect(count('wordUsage')).toBe(2)
-})
+    expect(count('wordUsage')).toBe(2)
+  },
+)
 
 it('says so when the browser does not open', async () => {
   vi.stubEnv('VITE_KOEL_APP_URL', 'https://account.example.test')
@@ -517,121 +525,50 @@ it('omits membership and its request with Cloud off', () => {
   )
 })
 
-it('requires typed confirmation and clears the saved account when deletion is accepted', async () => {
-  const dialog = HTMLDialogElement.prototype
-  const showModal = Object.getOwnPropertyDescriptor(dialog, 'showModal')
-  const close = Object.getOwnPropertyDescriptor(dialog, 'close')
-  Object.defineProperties(dialog, {
-    showModal: {
-      configurable: true,
-      value(this: HTMLDialogElement) {
-        this.open = true
-      },
-    },
-    close: {
-      configurable: true,
-      value(this: HTMLDialogElement) {
-        this.open = false
-      },
-    },
-  })
-  try {
-    localStorage.setItem('account-user', 'demo')
-    vi.mocked(invoke).mockImplementation(async (_cmd, args) =>
-      (args as { action?: string } | undefined)?.action === 'deleteAccount'
-        ? { pending: true }
-        : { devices: [] },
-    )
-    render(<AccountPage />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete account' }))
-    const submit = screen.getByRole('button', { name: 'Verify and delete' })
-    expect(submit).toBeDisabled()
-    fireEvent.change(screen.getByLabelText('Type DELETE to confirm.'), {
-      target: { value: 'DELETE' },
-    })
-    fireEvent.click(submit)
-    await waitFor(() =>
-      expect(invoke).toHaveBeenCalledWith('cloud_account', {
-        api: 'https://api-dev.koelony.com',
-        action: 'deleteAccount',
-        fields: { confirmation: 'DELETE', attempt: expect.any(String) },
-      }),
-    )
-    expect(await screen.findByText(/Your deletion request was accepted/)).toBeVisible()
-    expect(localStorage.getItem('account-user')).toBeNull()
-  } finally {
-    cleanup()
-    if (showModal) Object.defineProperty(dialog, 'showModal', showModal)
-    else Reflect.deleteProperty(dialog, 'showModal')
-    if (close) Object.defineProperty(dialog, 'close', close)
-    else Reflect.deleteProperty(dialog, 'close')
-  }
+it('opens the website to delete the account and calls nothing itself', async () => {
+  vi.stubEnv('VITE_KOEL_APP_URL', 'https://account.example.test')
+  localStorage.setItem('account-user', 'demo')
+  vi.mocked(invoke).mockResolvedValue({ devices: [] })
+  render(<AccountPage />)
+  const link = await screen.findByRole('button', { name: 'Delete account' })
+  vi.mocked(invoke).mockClear()
+  fireEvent.click(link)
+  expect(openUrl).toHaveBeenCalledWith('https://account.example.test/delete-account?lang=en')
+  expect(invoke).not.toHaveBeenCalled()
+  expect(localStorage.getItem('account-user')).toBe('demo')
+
+  vi.mocked(openUrl).mockRejectedValueOnce(new Error('blocked'))
+  fireEvent.click(link)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t open your browser')
 })
 
-it('cancels a pending Google verification for that attempt and closes the dialog', async () => {
-  const dialog = HTMLDialogElement.prototype
-  const showModal = Object.getOwnPropertyDescriptor(dialog, 'showModal')
-  const close = Object.getOwnPropertyDescriptor(dialog, 'close')
-  Object.defineProperties(dialog, {
-    showModal: {
-      configurable: true,
-      value(this: HTMLDialogElement) {
-        this.open = true
-      },
-    },
-    close: {
-      configurable: true,
-      value(this: HTMLDialogElement) {
-        this.open = false
-      },
-    },
-  })
-  try {
-    localStorage.setItem('account-user', 'demo')
-    let reject: (reason: unknown) => void = () => {}
-    vi.mocked(invoke).mockImplementation(async (_cmd, args) => {
-      const { action } = (args as { action?: string } | undefined) ?? {}
-      if (action === 'deleteAccount')
-        return new Promise((_, fail) => {
-          reject = fail
-        })
-      if (action === 'cancelDeleteAccount') {
-        reject('cancelled')
-        return {}
+it('shows no deletion link when the build has no account site', async () => {
+  localStorage.setItem('account-user', 'demo')
+  vi.mocked(invoke).mockResolvedValue({ devices: [] })
+  render(<AccountPage />)
+  expect(await screen.findByRole('button', { name: 'Sign out' })).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Delete account' })).toBeNull()
+})
+
+it('keeps the new session and registers the device if Cloud selection fails', async () => {
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === 'select_cloud_host') throw { code: 'network' }
+    const action = (args as { action?: string })?.action
+    if (action === 'google') return { username: 'fixture' }
+    if (action === 'register') return { endpoint: 'registered' }
+    if (action === 'list')
+      return {
+        localEndpoint: 'registered',
+        devices: [{ endpoint: 'registered', role: 'client', name: 'Studio' }],
       }
-      return { devices: [] }
-    })
-    render(<AccountPage />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete account' }))
-    fireEvent.change(screen.getByLabelText('Type DELETE to confirm.'), {
-      target: { value: 'DELETE' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Verify and delete' }))
-    const cancel = await screen.findByRole('button', { name: 'Cancel' })
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Waiting for Google…' })).toBeDisabled(),
-    )
-    expect(cancel).toBeEnabled()
-    fireEvent.click(cancel)
-    const started = vi
-      .mocked(invoke)
-      .mock.calls.find(([, args]) => (args as { action?: string }).action === 'deleteAccount')
-    const attempt = (started?.[1] as { fields: { attempt: string } }).fields.attempt
-    expect(invoke).toHaveBeenCalledWith('cloud_account', {
-      api: 'https://api-dev.koelony.com',
-      action: 'cancelDeleteAccount',
-      fields: { attempt },
-    })
-    await waitFor(() =>
-      expect(screen.queryByRole('heading', { name: 'Delete account' })).toBeNull(),
-    )
-    expect(screen.queryByRole('alert')).toBeNull()
-    expect(localStorage.getItem('account-user')).toBe('demo')
-  } finally {
-    cleanup()
-    if (showModal) Object.defineProperty(dialog, 'showModal', showModal)
-    else Reflect.deleteProperty(dialog, 'showModal')
-    if (close) Object.defineProperty(dialog, 'close', close)
-    else Reflect.deleteProperty(dialog, 'close')
-  }
+    return { devices: [] }
+  })
+  render(<AccountPage />)
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }))
+  expect(await screen.findByText(translate('hosted.errors.network'))).toBeVisible()
+  expect(localStorage.getItem('account-host')).toBe('registered')
+  expect(localStorage.getItem('account-user')).toBe('fixture')
+  expect(
+    vi.mocked(invoke).mock.calls.filter(([name]) => name === 'select_cloud_host'),
+  ).toHaveLength(1)
 })

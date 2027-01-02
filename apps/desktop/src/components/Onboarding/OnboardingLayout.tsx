@@ -78,8 +78,8 @@ export function OnboardingLayout({
           )}
         </div>
 
-        <div className="flex flex-none justify-center">
-          <StepIndicator total={totalSteps} current={step} />
+        <div className="flex min-h-2 flex-none justify-center">
+          {totalSteps > 1 && <StepIndicator total={totalSteps} current={step} />}
         </div>
 
         {/* Plan `tutorial-one-page`: title and content are one block, centred between the dots
@@ -94,7 +94,7 @@ export function OnboardingLayout({
             data-testid="onboarding-block"
           >
             <div className="onboarding-heading shrink-0 text-center">
-              {step === 0 && (
+              {step === 0 && totalSteps > 1 && (
                 <img className="onboarding-app-icon" src={appIcon} alt="" width={64} height={64} />
               )}
               <h1 className="page-title">{title}</h1>

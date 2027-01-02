@@ -283,6 +283,7 @@ function HostedDevices({
 export function RelayPage() {
   const { t } = useTranslation()
   const [status, setStatus] = useState<RelayStatus>()
+  const [cloudEntryTarget, setCloudEntryTarget] = useState<HTMLDivElement | null>(null)
   const [error, setError] = useState('')
   const [bindDraft, setBindDraft] = useState<string | null>(null)
   const { cloudConnected } = useRelaySources()
@@ -373,6 +374,7 @@ export function RelayPage() {
     <PageFrame title={t('nav.relay')} subtitle={t('relay.subtitle')}>
       <div className="max-w-[660px] space-y-5">
         <AccountRelay />
+        <div ref={setCloudEntryTarget} className="empty:hidden" />
         <section aria-labelledby="relay-host" className="space-y-3 cloud-card p-4">
           <div className="flex items-center justify-between gap-4">
             <h2 id="relay-host" className="text-[14px] font-semibold">
@@ -469,7 +471,7 @@ export function RelayPage() {
 
         {status && !hosting && (
           <>
-            <RelayClientCard />
+            <RelayClientCard cloudEntryTarget={cloudEntryTarget} />
             <LocalRelayPairing />
           </>
         )}

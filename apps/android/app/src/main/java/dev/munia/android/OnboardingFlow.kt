@@ -9,13 +9,22 @@ internal val bubbleGuideSteps = listOf(
     OnboardingStep.TALK, OnboardingStep.HOLD, OnboardingStep.GESTURES, OnboardingStep.MOVE, OnboardingStep.TROUBLE,
 )
 
+/** Bubble guide pages opened from Home, outside onboarding. */
+internal data class HomeGuide(val complete: Boolean, val page: Int = 0) {
+    val steps get() = if (complete) bubbleGuideSteps else listOf(OnboardingStep.HOLD)
+    val step get() = steps[page]
+    val isLast get() = page == steps.lastIndex
+
+    fun next() = if (isLast) null else copy(page = page + 1)
+    fun previous() = if (page == 0) null else copy(page = page - 1)
+}
+
 /** The navigation path survives a trip to Android settings or process recreation. */
 internal class OnboardingFlow(
     private val cloudAvailable: Boolean,
-    private val bubbleAvailable: Boolean,
     path: List<OnboardingStep> = emptyList(),
 ) {
-    private val history = path.filter { (cloudAvailable || it !in cloudSteps) && (bubbleAvailable || it !in bubbleSteps) }
+    private val history = path.filter { cloudAvailable || it !in cloudOnlySteps }
         .ifEmpty { listOf(OnboardingStep.MICROPHONE) }.toMutableList()
     val path: List<OnboardingStep> get() = history.toList()
     val step: OnboardingStep get() = history.last()
@@ -36,7 +45,7 @@ internal class OnboardingFlow(
         val done = history.indexOfLast { it == OnboardingStep.DONE }
         if (done >= 0) history.subList(done + 1, history.size).clear()
         else go(when {
-            !bubbleAvailable -> OnboardingStep.DONE
+            !cloudAvailable -> OnboardingStep.DONE
             hasAccess -> OnboardingStep.TALK
             else -> OnboardingStep.ACCESS
         })
@@ -78,6 +87,6 @@ internal class OnboardingFlow(
     private companion object {
         val cloudSteps = setOf(OnboardingStep.CLOUD, OnboardingStep.HOST)
         val connectionSteps = cloudSteps + OnboardingStep.DIRECT
-        val bubbleSteps = bubbleGuideSteps + listOf(OnboardingStep.ACCESS, OnboardingStep.BUBBLE_SETTINGS)
+        val cloudOnlySteps = cloudSteps + bubbleGuideSteps + OnboardingStep.ACCESS + OnboardingStep.BUBBLE_SETTINGS
     }
 }

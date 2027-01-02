@@ -38,43 +38,65 @@ class HoldToTalkGestureTest {
         }
     }
 
-    @Test fun movingPastTheOffsetWithinTwoSecondsTurnsTheHoldIntoADrag() {
-        down()
-        tracker.talkIfHeld(300)
-        assertEquals(50 to 109, tracker.onMove(100f, 149f, 1_999, bounds))
-        assertFalse(tracker.talking)
-        assertTrue(tracker.dragging)
-        assertEquals("and stays one near the start", 50 to 62, tracker.onMove(100f, 102f, 2_100, bounds))
-        assertEquals(BubbleGestureOutcome.DRAG, tracker.onUp(100f, 102f, 2_200))
-    }
-
-    @Test fun afterTwoSecondsMovingAwayOnlyEndsTheHold() {
+    @Test fun movingAwayAfterASecondOfRecordingCancelsWithoutDragging() {
         for ((x, y) in listOf(100f to 149f, 300f to 100f, 20f to 100f, 400f to 700f)) {
             down()
-            tracker.talkIfHeld(300)
-            assertNull("a small drift is fine", tracker.onMove(130f, 130f, 2_000, bounds))
+            assertTrue(tracker.talkIfHeld(BUBBLE_HOLD_MS))
+            tracker.recordingStarted(400)
+            assertNull("a small drift is fine", tracker.onMove(130f, 130f, 1_390, bounds))
             assertTrue(tracker.talking)
-            assertNull(tracker.onMove(x, y, 2_000, bounds))
+            assertNull("cancels without dragging", tracker.onMove(x, y, 1_400, bounds))
             assertFalse(tracker.talking)
-            assertNull("the bubble doesn't follow", tracker.onMove(x + 50, y + 50, 2_100, bounds))
-            assertNull("nor from where it started", tracker.onMove(100f, 100f, 3_000, bounds))
-            assertFalse("no second hold", tracker.talkIfHeld(3_400))
-            assertFalse(tracker.liftIfHeld(3_400))
+            assertFalse(tracker.dragging)
+            assertNull("the bubble doesn't follow", tracker.onMove(x + 50, y + 50, 1_500, bounds))
+            assertNull("nor from where it started", tracker.onMove(100f, 100f, 1_900, bounds))
+            assertFalse("no second hold", tracker.talkIfHeld(2_300))
+            assertFalse(tracker.liftIfHeld(2_300))
             assertFalse(tracker.revealHints(x, y))
             assertEquals(BubbleGestureOutcome.NONE, tracker.selection(x, y))
-            assertFalse(tracker.dragging)
-            assertEquals("no drag, swipe or tap", BubbleGestureOutcome.NONE, tracker.onUp(x, y, 3_500))
+            assertEquals("no drag, swipe or tap", BubbleGestureOutcome.NONE, tracker.onUp(x, y, 2_400))
         }
         down()
-        assertTrue("the next touch starts afresh", tracker.talkIfHeld(300))
+        assertTrue("the next touch starts afresh", tracker.talkIfHeld(BUBBLE_HOLD_MS))
     }
 
-    @Test fun aDragThatStartedInTimeGoesOn() {
+    @Test fun movingAwayInTheFirstSecondOfRecordingDragsTheBubble() {
+        // The microphone can open late, or not at all before the finger moves.
+        for ((recordingAt, movedAt) in listOf(400L to 1_399L, 2_000L to 2_500L, null to 5_000L)) {
+            down()
+            assertTrue(tracker.talkIfHeld(BUBBLE_HOLD_MS))
+            recordingAt?.let(tracker::recordingStarted)
+            assertNull("a small drift keeps talking", tracker.onMove(140f, 100f, movedAt - 10, bounds))
+            assertTrue(tracker.talking)
+            assertEquals(110 to 60, tracker.onMove(160f, 100f, movedAt, bounds))
+            assertTrue(tracker.dragging)
+            assertFalse(tracker.talking)
+            assertEquals("it stays a drag", 160 to 120, tracker.onMove(210f, 160f, movedAt + 5_000, bounds))
+            assertFalse(tracker.talkIfHeld(movedAt + 5_000))
+            assertEquals(BubbleGestureOutcome.DRAG, tracker.onUp(210f, 160f, movedAt + 5_100))
+        }
+    }
+
+    @Test fun aBubbleThatCannotBeDraggedKeepsTalkingForASecond() {
+        down(canDrag = false)
+        assertTrue(tracker.talkIfHeld(BUBBLE_HOLD_MS))
+        tracker.recordingStarted(400)
+        assertNull(tracker.onMove(200f, 100f, 1_399, bounds))
+        assertTrue(tracker.talking)
+        assertNull(tracker.onMove(200f, 100f, 1_400, bounds))
+        assertFalse(tracker.talking)
+        assertFalse(tracker.dragging)
+    }
+
+    @Test fun draggingBeforeHoldActivatesMovesTheBubbleAndBlocksHold() {
         down()
-        tracker.talkIfHeld(300)
-        tracker.onMove(100f, 149f, 1_900, bounds)
-        assertEquals(50 to 160, tracker.onMove(100f, 200f, 5_000, bounds))
-        assertEquals(BubbleGestureOutcome.DRAG, tracker.onUp(100f, 200f, 5_100))
+        assertNull(tracker.onMove(125f, 100f, 100, bounds))
+        assertEquals(150 to 60, tracker.onMove(200f, 100f, BUBBLE_FLICK_MS, bounds))
+        assertTrue(tracker.dragging)
+        assertFalse(tracker.talking)
+        assertFalse(tracker.talkIfHeld(BUBBLE_HOLD_MS))
+        assertEquals(160 to 120, tracker.onMove(210f, 160f, 400, bounds))
+        assertEquals(BubbleGestureOutcome.DRAG, tracker.onUp(210f, 160f, 450))
     }
 
     @Test fun movingBeforeTheHoldKeepsTheOldGestures() {

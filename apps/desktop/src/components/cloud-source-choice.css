@@ -47,20 +47,61 @@
   border-color: var(--color-accent);
   background: color-mix(in srgb, var(--color-accent) 8%, transparent);
 }
+.relay-cloud-entry,
+.cloud-source-option[data-source='cloud'][data-selected='false'] {
+  border: 1px solid color-mix(in srgb, var(--color-accent) 50%, transparent);
+  border-radius: 11px;
+  background: linear-gradient(
+    110deg,
+    color-mix(in srgb, var(--color-accent) 10%, var(--color-bg-elevated)),
+    var(--color-bg-elevated)
+  );
+}
+.relay-cloud-entry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 18px 15px;
+}
+.cloud-source-switch {
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--koel-btn-red-deep);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: normal;
+}
+.cloud-source-switch:hover:not(:disabled) {
+  background: var(--koel-btn-red-deeper);
+}
 .cloud-source-choice {
   display: grid;
   align-items: center;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 10px;
   padding: 9px 11px;
 }
 .cloud-source-choice-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(40%);
   align-items: center;
 }
 .cloud-source-choice-row > label {
-  flex: 1;
   cursor: pointer;
+}
+.cloud-source-choice-row > label:has(:disabled) {
+  cursor: default;
+}
+.cloud-source-option[data-source='cloud'] .cloud-source-choice {
+  padding-block: 12px;
+}
+.cloud-source-option[data-source='cloud'] .cloud-source-copy,
+.cloud-source-option[data-source='cloud'] .cloud-source-copy > span {
+  display: grid;
+  gap: 2px;
+  line-height: 1.5;
 }
 .cloud-source-choice input {
   accent-color: var(--color-accent);
@@ -86,13 +127,19 @@
   border-radius: 6px;
   padding: 4px 8px;
 }
-.cloud-source-upgrade {
-  padding-inline-end: 11px;
+.cloud-source-action {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  padding-inline-end: 14px;
+  text-align: end;
 }
+.cloud-source-selected,
 .cloud-source-upgrade-action {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 3px;
   color: var(--color-accent);
-  font-weight: 650;
+  font-size: 13px;
+  font-weight: 600;
+  vertical-align: middle;
 }

@@ -1,3 +1,5 @@
+import { activeSpeechPreset } from '../../lib/connectionStatus'
+import { isCloudHost } from '../../lib/hostedInference'
 import { X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -22,6 +24,7 @@ export function HoldShortcuts({
   disabled?: boolean
 }) {
   const { t } = useTranslation()
+  const hosted = useAppStore((s) => isCloudHost(activeSpeechPreset(s.config)))
   const hotkeys = useAppStore((s) => s.config.hotkeys)
   const slots = hotkeys.holdShortcuts ?? defaultHoldShortcuts()
   const update = (index: number, binding: HoldShortcut['binding']) => {
@@ -54,7 +57,7 @@ export function HoldShortcuts({
                 preserveOrder
                 ordered={isWindowsPlatform() && !!binding?.pressOrder?.length}
                 disabled={disabled}
-                value={binding ? describeBinding(binding) : t('onboarding.setup.notSet')}
+                value={binding ? describeBinding(binding) : t('hold.record')}
                 keycaps={binding ? bindingKeyNames(binding) : undefined}
                 validateHotkey={(value, order) => {
                   const next = bindingFromHotkey(value, order)
@@ -78,6 +81,11 @@ export function HoldShortcuts({
           </Row>
         )
       })}
+      {hosted && (
+        <Row>
+          <p className="row-help">{t('hold.cloudUsage')}</p>
+        </Row>
+      )}
     </>
   )
 }

@@ -28,7 +28,6 @@ use tauri::{Emitter, Manager};
 use tokio::sync::Mutex;
 
 use crate::{
-    credentials::{CredentialSecretReader, SystemCredentialVault},
     relay_models::{self, Capabilities, Failure, Reply, SearchReply, TextReply},
     relay_wav::{canonical_pcm, read_identity, MAX_PCM_BYTES, SAMPLE_RATE, WAV_HEADER_BYTES},
     storage::{ConfigManager, SpeechPreset},
@@ -546,13 +545,10 @@ impl AccountRpcClient {
 }
 
 async fn load_account_token(origin: &str) -> Result<String> {
-    let provider = origin.to_owned();
-    let token = crate::credentials::relay_credential(move || {
-        SystemCredentialVault.get_secret("account-dev", &provider)
-    })
-    .await?
-    .filter(|value| !value.is_empty())
-    .ok_or_else(|| crate::relay_account_http::missing_session(origin))?;
+    let token = crate::relay_session::load(origin)
+        .await?
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| crate::relay_account_http::missing_session(origin))?;
     crate::relay_account_http::check_session(origin, &token)?;
     Ok(token)
 }
@@ -2763,7 +2759,7 @@ mod tests {
 
         crate::credentials::isolate_preview_credentials();
         let api_origin = "http://127.0.0.1:1";
-        use crate::credentials::CredentialVault;
+        use crate::credentials::{CredentialVault, SystemCredentialVault};
         SystemCredentialVault
             .set_secret("account-dev", api_origin, "loopback-fixture")
             .unwrap();
@@ -2870,7 +2866,7 @@ mod tests {
         );
 
         close_cloud_route(&mut *CLOUD_ROUTE.lock().await).await;
-        SystemCredentialVault
+        crate::credentials::SystemCredentialVault
             .remove_secret("account-dev", api_origin)
             .unwrap();
         host.shutdown().await.unwrap();

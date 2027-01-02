@@ -1,5 +1,6 @@
 {
   "hold": {
+    "cloudUsage": "Ein Haken markiert fertige Abschnitte. Sie zählen auch bei Abbruch mit Esc zur Cloud-Nutzung. Zum Einfügen loslassen.",
     "title": "Zum Sprechen halten",
     "clear": "Kurzbefehl für „{{action}}“ entfernen",
     "share": "Auch die Taste zum Diktieren oder Übersetzen ist möglich. Kurz drücken zum Starten oder Stoppen, halten zum Sprechen.",
@@ -14,7 +15,8 @@
     "plainHelp": "Gib das Gesagte direkt ein.",
     "polishedHelp": "Die KI überarbeitet den Text nach dem Loslassen.",
     "again": "Probiere einen der Kurzbefehle erneut aus",
-    "finishing": "Wird verarbeitet…"
+    "finishing": "Wird verarbeitet…",
+    "record": "Festlegen"
   },
   "hosted": {
     "name": "Koelony Cloud",
@@ -181,13 +183,7 @@
     "noOtherDevices": "Keine weiteren aktiven Geräte",
     "inactive": "Inaktiv oder widerrufen ({{count}})",
     "deleteAccount": "Konto löschen",
-    "deleteHelp": "Dein Koelony-Konto, das synchronisierte Wörterbuch und registrierte Geräte werden gelöscht. Ein aktives Lite-Abo endet. Bestätige mit demselben Google-Konto.",
-    "deleteType": "Gib zur Bestätigung DELETE ein.",
-    "deleteVerify": "Bestätigen und löschen",
-    "deleteWaiting": "Warten auf Google…",
-    "deleteError": "Löschung konnte nicht bestätigt werden. Versuche es erneut mit dem verknüpften Google-Konto.",
-    "deletePending": "Dein Löschantrag wurde angenommen. Die Löschung wird abgeschlossen.",
-    "deleteDone": "Dein Koelony-Konto wurde gelöscht.",
+    "deleteOpen": "Öffnet die Website von Koelony Cloud",
     "signingOut": "Abmeldung läuft…",
     "signOut": "Abmelden",
     "connected": "Verbunden",
@@ -525,6 +521,10 @@
         "paste": "Das Einfügen ist langsam; stell die Textausgabe auf Direkt tippen um."
       },
       "openSpeechGuide": "Zur Sprachanleitung"
+    },
+    "hold": {
+      "new": "Neu",
+      "done": "Fertig"
     }
   },
   "onboarding": {
@@ -1188,6 +1188,16 @@
     "original": "Original",
     "replacement": "Ersatz",
     "selectionChanged": "Bitte den Text erneut auswählen und nochmals versuchen.",
+    "applyProblem": {
+      "selectionChanged": "Der Originaltext ist nicht mehr ausgewählt. Kopiere das Ergebnis oder wähle ihn neu aus.",
+      "otherWindow": "Ein anderes Fenster ist vorne. Kopiere das Ergebnis oder gehe zum Original zurück.",
+      "targetClosed": "Das ursprüngliche Fenster ist geschlossen. Nutze stattdessen Kopieren.",
+      "notEditable": "Der Originaltext lässt sich hier nicht ersetzen. Nutze stattdessen Kopieren.",
+      "noPermission": "{{appName}} braucht zum Ersetzen die Bedienungshilfen. Nutze stattdessen Kopieren.",
+      "copyOnly": "{{appName}} ist so eingestellt, dass Text nur kopiert wird.",
+      "failed": "Der Text konnte nicht ersetzt werden. Kopiere das Ergebnis oder versuche es erneut."
+    },
+    "copyFailed": "Kopieren fehlgeschlagen. Versuche es erneut.",
     "targetsLabel": "Übersetzungssprachen",
     "remove": "Entfernen",
     "pillLanguage": "Übersetzen in {{language}}",
@@ -1347,6 +1357,18 @@
     "failed": "Die Aufnahme des Kurzbefehls konnte nicht gestartet werden: {{error}}"
   },
   "whatsNew": {
+    "holdToTalk": "Zum Sprechen halten: Halte ein Tastenkürzel gedrückt, sprich und lass es los, um den Text einzufügen. Die Kürzel wählst du unter Einstellungen → Allgemein.",
+    "holdLiveText": "Mit Koelony Cloud, der Spracherkennung auf deinem Computer oder einem gekoppelten Gerät erscheinen deine Worte, während du das Kürzel hältst.",
+    "simplerCloudSignIn": "Wenn du dich mit Google anmeldest, wird jetzt Koelony Cloud ausgewählt. Sie erhält dann deine Audiodaten und Texte. Das kannst du in den Einstellungen ändern.",
+    "numbersAndSigns": "Die Überarbeitung schreibt Zahlen als Ziffern und setzt Zeichen wie _ und %, wenn du sie aussprichst.",
+    "holdOnHome": "Die Startseite zeigt „Halten zum Sprechen“ neben den anderen Tastenkürzeln.",
+    "deleteOnWebsite": "„Konto löschen“ öffnet die Koelony-Website, wo du zuerst bestätigst, dass du es bist.",
+    "keychainSync": "Mac: Koelony Cloud synchronisiert, sobald du nach einem Update die Schlüsselbund-Abfrage beantwortest.",
+    "macSettingsCrash": "Mac: Munia stürzt nicht mehr ab, wenn du die Einstellungen öffnest oder ein Mikrofon auswählst.",
+    "recordingFixes": "Behoben: Munia konnte nach vielen Aufnahmen bei „Transkribiert“ hängen bleiben.",
+    "askWebSearch": "„Frag alles“ nutzt Zusammenfassungen aus Wikipedia und lässt defekte Links weg.",
+    "applyOffersCopy": "Wenn „Anwenden“ deinen Text nicht ersetzen kann, kannst du das Ergebnis kopieren.",
+    "portableFolder": "Windows-ZIP: Einstellungen, Modelle und Wörterbuch bleiben im Ordner der App.",
     "windowsStartup": "Windows: Munia schließt sich auf manchen PCs nicht mehr direkt nach dem Start, und die Spracherkennung auf deinem Computer läuft auch auf Prozessoren ohne AVX-512.",
     "muteFollowsOutput": "Das Stummschalten anderer Töne während der Aufnahme folgt jetzt der Ausgabe, die gerade spielt, auch bei Kopfhörern, die du anschließt oder auswählst, und stellt genau das wieder her, was geändert wurde.",
     "quietInBackground": "Windows: Munia braucht deutlich weniger Prozessorzeit, solange es ausgeblendet oder minimiert ist.",
@@ -1356,8 +1378,6 @@
     "koelonyCloud": "Koelony Cloud: Melde dich mit Google an, um gehostete kantonesische Spracherkennung, Überarbeitung und Übersetzung ohne lokale Modelle zu nutzen. Unter „Konto“ siehst du dein wöchentliches Wortkontingent und verwaltest deinen Tarif.",
     "koelRelayPairing": "KoelRelay-Gerätekopplung: Kopple Munia auf Android über dein lokales Netzwerk, Tailscale oder ein verschlüsseltes Relay mit deinem Mac oder Windows-PC, damit dein Smartphone die Modelle deines Computers nutzen kann.",
     "cloudDictionary": "Wörterbuchvorlagen und Cloud-Synchronisierung: Ordne Wörter, Aussprachen und Korrekturen in Vorlagen und halte ein Cloud-Wörterbuch über deine angemeldeten Geräte hinweg synchron.",
-    "macPermissionMigration": "Nach dem Update auf dem Mac startet Munia mit einem neuen Profil. Um Einstellungen, Wörterbuch, Presets und API-Schlüssel zu übernehmen, beende Munia und führe das optionale Migrationsskript aus. Erteile den Zugriff auf Bedienungshilfen und Mikrofon einmal erneut in den Systemeinstellungen.",
-    "migrationGuide": "Anleitung zur Migration",
     "hkCantoneseModel": "Die eingebaute Spracherkennung für Kantonesisch ist jetzt Qwen3-ASR-1.7B-HK-Cantonese, das eigene Fine-Tuning des {{appName}}-Teams von Qwen3-ASR für Hongkong-Kantonesisch: Es schreibt Hongkonger Schriftzeichen und behält die englischen Wörter, die du einmischst. Es ist das vorgeschlagene Modell für jede Sprachliste mit Kantonesisch. Wenn du Qwen3-ASR schon eingerichtet hast, zeigen die Einstellungen „Aktualisieren“ (1,8 GB); bis dahin funktionieren deine Dateien weiter.",
     "dictionaryToSpeech": "Dein Wörterbuch erreicht jetzt auch die Spracherkennung (eingebaut und OpenAI-kompatible Server), sodass Namen und Begriffe schon vor dem Feinschliff so geschrieben sind wie bei dir.",
     "textBeforeCursor": "Text vor dem Cursor verwenden (Einstellungen → KI → Erweitert, standardmäßig aus): Diktieren schickt bis zu etwa 300 Zeichen vor dem Cursor an die KI, damit das Diktat den vorhandenen Satz fortsetzt, mit richtiger Groß- und Kleinschreibung und Zeichensetzung. Nie aus Passwortfeldern.",
@@ -1764,7 +1784,17 @@
     "devices": "Meine Geräte",
     "deviceDetail": "Verwende Sprache und KI auf einem gekoppelten Gerät.",
     "chooseDevice": "Gerät auswählen",
-    "cloudDetail": "Verwende Koelony Cloud für Sprache, Textüberarbeitung und Übersetzung.",
+    "signInTitle": "Bei Koelony anmelden",
+    "signInNotice": "Bei der Anmeldung wird automatisch Koelony Cloud ausgewählt. Für Diktat, Textüberarbeitung und Übersetzung werden Audio und Text an die Cloud gesendet. In den Einstellungen kannst du das Gerät wechseln.",
+    "learnLite": "Lite entdecken",
+    "relayTitle": "In der Cloud diktieren, ohne Modelle herunterzuladen",
+    "relayNotice": "Nach dem Wechsel sendet Munia Audio und Text zur Spracherkennung, Überarbeitung und Übersetzung an Koelony Cloud.",
+    "useCloud": "Koelony Cloud nutzen",
+    "switchToCloud": "Zur Cloud wechseln",
+    "cloudNotice": "Audio und Text werden zur Spracherkennung, Überarbeitung und Übersetzung an die Cloud gesendet.",
+    "freeDetail": "Kein Modell-Download · Free umfasst {{limit}} Wörter pro Woche",
+    "cloudDetail": "Kein Modell-Download · In Lite enthalten",
+    "liteActive": "Koelony Lite · In Verwendung",
     "noDevices": "Keine Geräte gekoppelt",
     "liteIncluded": "Enthält Sprache, Textüberarbeitung und Übersetzung mit Koelony Cloud. Du kannst auch deine Geräte verwenden.",
     "freeIncluded": "Nutze das wöchentliche Wortkontingent von Koelony Cloud oder deine Geräte.",
@@ -1774,6 +1804,6 @@
     "upgrade": "Tarif wechseln",
     "connectDevice": "Gerät verbinden",
     "allowance": "{{limit}} Wörter pro Woche",
-    "allowanceLeft": "{{limit}} Wörter pro Woche · {{left}} übrig"
+    "allowanceLeft": "Diese Woche noch {{left}} von {{limit}} Wörtern übrig"
   }
 }

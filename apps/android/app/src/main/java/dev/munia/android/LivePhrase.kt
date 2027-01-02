@@ -20,6 +20,7 @@ internal class LivePhrase(
     /** While [resting], anything louder than this ends the rest. */
     private var restDb = SILENT_DB
     private var settled = 0
+    private var previousPhraseSettled = false
 
     // One level per window of the current chunk. A live chunk never outgrows the normal limit.
     private var levels = DoubleArray(ChunkPolicy.HARD_SECONDS * 1000 / RelayVoice.WINDOW_MS + 1)
@@ -80,7 +81,7 @@ internal class LivePhrase(
      * check would discard a very short word, and the host drops a lone "Thank you." as invented text.
      */
     val tooShortAlone: Boolean get() {
-        if (!joinsEndings) return false
+        if (!joinsEndings || previousPhraseSettled) return false
         val voice = voice()
         if (voice.voicedMs >= MIN_VOICED_MS) return false
         val pause = pauseDb(voice)
@@ -93,6 +94,7 @@ internal class LivePhrase(
      */
     fun next(): Int {
         val voice = voice()
+        previousPhraseSettled = restDb != SILENT_DB
         val pause = maxOf(restDb, pauseDb(voice))
         val lead = quietWindows(pause)
         if (settling != null) {
@@ -162,15 +164,17 @@ internal class LivePhrase(
     }
 }
 
+internal const val HOLD_PAUSE_MS = 900
+
 /**
  * When a pause in a hold completes what was said before it (plan `hold-to-talk`). The chunk ends there. Its own
  * transcript replaces its drafts once, and nothing said later changes it.
  */
 internal class Settling(
-    /** Longer than most pauses to think, because a cut inside a sentence costs accuracy. The text shows either way. */
-    pauseMs: Int = 2_000,
-    /** Less voice than this stays open, so a few words on their own keep the words around them. */
-    val voicedMs: Int = 1_500,
+    /** Leave breathing room between words before finalising a phrase. */
+    pauseMs: Int = HOLD_PAUSE_MS,
+    /** Enough voice for a short reply, beyond the voice check's 200 ms minimum. */
+    val voicedMs: Int = 300,
     /** Koelony Cloud takes the receipts of 128 chunks. This leaves room for the long ones of ten minutes. */
     val most: Int = 90,
     /** Asked last, when everything else fits. */

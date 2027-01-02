@@ -11,13 +11,17 @@ interrupted. Part of [hold to talk](index.md).
 | Moves more than 16 dp before 300 ms | Swipe or pull, as before |
 | Still for 300 ms | Recording starts |
 | Drifts less than 48 dp | Recording goes on. The bubble leans towards the finger |
-| Moves more than 48 dp within 2 s of touching | The speech is dropped, and the bubble follows the finger |
+| Moves more than 48 dp in the first second of recording | The bubble follows the finger. The speech is dropped without a note |
 | Moves more than 48 dp later | The speech is dropped and the card says "Cancelled". The bubble stays, and nothing else happens until the finger lifts |
 | Lifts | Recording ends and the text is finished |
 
 The bubble vibrates when the microphone is open, not when the hold is recognised, so nobody speaks into
 a closed microphone. A cancel has its own vibration, and the next touch works at once, also while
 "Cancelled" still shows. Holding the card beside the bubble still moves the bubble. The screen reader actions to move it do not depend on a hold and stay as they are.
+
+People who pull the bubble often rest on it first, so the hold started and their pull only cancelled it. That
+is why the first second still moves the bubble. The second starts when the microphone opens. Where the bubble
+can't be dragged, such as after an error, the first second ignores the movement.
 
 A second finger is ignored, and the hold ends with the first one. If Android takes the touch away, that
 counts as letting go: words already spoken are kept.
@@ -67,7 +71,7 @@ away on release. Where the field can't take quick text, the card shows all of it
 | A chunk fails | Its last quick text stays, and the card says that a part is missing |
 | Focus, app or screen changes | The hold ends as if released. The text is offered on the card if the field is gone |
 | Microphone lost | Quick text stays and the error shows |
-| No microphone permission, no host | The usual message. Moving the finger within 2 s still drags the bubble |
+| No microphone permission, no host | The usual message. Pulling the bubble before 300 ms still drags it |
 | Ten-minute limit | The hold ends as if released. Moving the finger no longer cancels |
 | Bubble switched off, service stopped | What is in the field stays |
 | New hold during polish | The last hold keeps its transcript and the new one starts |

@@ -1,5 +1,6 @@
 {
   "hold": {
+    "cloudUsage": "チェック付きの部分は文字起こし済みです。Esc でキャンセルしても完了した分はクラウド使用量に含まれます。キーを離すと入力されます。",
     "title": "押しながら話す",
     "clear": "「{{action}}」のキーを解除",
     "share": "音声入力や翻訳と同じキーも使えます。短く押すと開始・停止、長押しすると話せます。",
@@ -14,7 +15,8 @@
     "plainHelp": "話した言葉をそのまま残します。",
     "polishedHelp": "キーを離すと AI が文章を整えます。",
     "again": "どちらのキーでももう一度試せます",
-    "finishing": "処理中…"
+    "finishing": "処理中…",
+    "record": "クリックして設定"
   },
   "hosted": {
     "name": "Koelony Cloud",
@@ -181,13 +183,7 @@
     "noOtherDevices": "ほかにアクティブなデバイスはありません",
     "inactive": "非アクティブまたは取り消し済み（{{count}}）",
     "deleteAccount": "アカウントを削除",
-    "deleteHelp": "Koelony アカウント、同期した辞書、登録済みデバイスが削除されます。有効な Lite サブスクリプションは終了します。同じ Google アカウントで認証してください。",
-    "deleteType": "確認のため DELETE と入力してください。",
-    "deleteVerify": "認証して削除",
-    "deleteWaiting": "Google の認証を待っています…",
-    "deleteError": "削除を確認できませんでした。Koelony に連携した Google アカウントで再試行してください。",
-    "deletePending": "削除リクエストを受け付けました。削除処理を完了しています。",
-    "deleteDone": "Koelony アカウントが削除されました。",
+    "deleteOpen": "Koelony Cloud のウェブサイトを開きます",
     "signingOut": "ログアウト中…",
     "signOut": "ログアウト",
     "connected": "接続済み",
@@ -525,6 +521,10 @@
         "paste": "ペーストに時間がかかっています。テキスト出力を「直接入力」に切り替えてみてください。"
       },
       "openSpeechGuide": "音声ガイドを見る"
+    },
+    "hold": {
+      "new": "新機能",
+      "done": "完了"
     }
   },
   "onboarding": {
@@ -1188,6 +1188,16 @@
     "original": "原文",
     "replacement": "置き換え",
     "selectionChanged": "選択範囲を確認し、もう一度お試しください。",
+    "applyProblem": {
+      "selectionChanged": "元のテキストの選択が外れています。結果をコピーするか、選択し直してもう一度お試しください。",
+      "otherWindow": "別のウインドウが前面にあります。結果をコピーするか、元のウインドウに戻ってもう一度お試しください。",
+      "targetClosed": "元のウインドウは閉じています。コピーを使ってください。",
+      "notEditable": "ここでは元のテキストを置き換えられません。コピーを使ってください。",
+      "noPermission": "{{appName}} がテキストを置き換えるにはアクセシビリティの許可が必要です。コピーを使ってください。",
+      "copyOnly": "{{appName}} はテキストを入力せず、コピーする設定になっています。",
+      "failed": "テキストを置き換えられませんでした。結果をコピーするか、もう一度お試しください。"
+    },
+    "copyFailed": "コピーできませんでした。もう一度お試しください。",
     "targetsLabel": "翻訳先の言語",
     "remove": "削除",
     "pillLanguage": "{{language}}に翻訳",
@@ -1347,6 +1357,18 @@
     "failed": "ショートカットの記録を開始できませんでした：{{error}}"
   },
   "whatsNew": {
+    "holdToTalk": "押しながら話す：ショートカットを押したまま話し、離すとテキストが入力されます。ショートカットは「設定 → 一般」で選べます。",
+    "holdLiveText": "Koelony Cloud、このコンピューターでの音声認識、ペアリング済みのデバイスでは、押している間、話した言葉が順次表示されます。",
+    "simplerCloudSignIn": "Google でサインインすると Koelony Cloud が選択され、音声とテキストがクラウドに送信されるようになりました。設定で変更できます。",
+    "numbersAndSigns": "推敲では数字を 0～9 で書き、アンダースコアやパーセントなどの記号を口にすると _ や % を入力します。",
+    "holdOnHome": "ホームで、ほかのショートカットと並んで「押している間だけ話す」が表示されます。",
+    "deleteOnWebsite": "アカウントの削除は Koelony のウェブサイトで行い、先に本人確認をします。",
+    "keychainSync": "Mac：アップデート後にキーチェーンの確認に答えると、Koelony Cloud が自動で同期します。",
+    "macSettingsCrash": "Mac：設定を開いたときやマイクを選んだときに Munia が終了する問題を修正しました。",
+    "recordingFixes": "何度も録音した後に「文字起こし中」のまま止まることがある問題を修正しました。",
+    "askWebSearch": "「なんでも質問」は Wikipedia の要約を使い、開けないリンクは表示しません。",
+    "applyOffersCopy": "「適用」でテキストを置き換えられないときは、結果をコピーできます。",
+    "portableFolder": "Windows の ZIP 版：設定、モデル、辞書はアプリのフォルダーに保存されます。",
     "windowsStartup": "Windows：一部の PC で起動直後に Munia が終了する問題を修正しました。このコンピューターでの音声認識は AVX-512 非対応のプロセッサでも動作します。",
     "muteFollowsOutput": "録音中のミュートが、再生中の出力に追従するようになりました。途中で接続または切り替えたヘッドホンにも対応し、変更した設定だけを正確に元に戻します。",
     "quietInBackground": "Windows：Munia を非表示または最小化しているときのプロセッサ使用量を大幅に減らしました。",
@@ -1356,8 +1378,6 @@
     "koelonyCloud": "Koelony Cloud：Google でサインインすると、ローカルモデルを動かさずにホスト型の広東語音声認識、文章の推敲、翻訳を利用できます。今週のクラウド残り単語数の確認やプランの管理も「アカウント」から行えます。",
     "koelRelayPairing": "KoelRelay デバイス連携：ローカルネットワーク、Tailscale、または暗号化リレー経由で Android 版 Munia と Mac や Windows PC をペアリングし、スマートフォンからパソコンのモデルを使えます。",
     "cloudDictionary": "辞書プリセットとクラウド同期：単語、読み、修正ルールをプリセットごとに整理し、サインインした複数のデバイス間でクラウド辞書を同期できます。",
-    "macPermissionMigration": "Mac の更新後、Munia は新しいプロファイルで起動します。設定、辞書、プリセット、API キーを引き継ぐには、Munia を終了して任意の移行スクリプトを実行してください。「システム設定」でアクセシビリティとマイクの権限を一度だけ再度許可してください。",
-    "migrationGuide": "移行手順",
     "hkCantoneseModel": "広東語の内蔵音声認識が Qwen3-ASR-1.7B-HK-Cantonese になりました。{{appName}} チームが香港広東語向けに独自にファインチューニングした Qwen3-ASR で、香港の字体で書き、混ぜて話した英語はそのまま残します。広東語を含む言語リストには、このモデルが提案されます。以前 Qwen3-ASR を設定した場合は、設定に「アップデート」（1.8 GB）が表示されます。それまでは今のファイルがそのまま使えます。",
     "dictionaryToSpeech": "辞書が音声認識にも届くようになりました（内蔵および OpenAI 互換サーバー）。名前や用語は、仕上げの前からあなたの表記になります。",
     "textBeforeCursor": "カーソルの前のテキストを使う（設定 → AI → 詳細、初期設定はオフ）：音声入力はカーソルの前の約 300 文字を AI に送り、入力が既存の文の続きになるようにします。大文字や句読点も合います。パスワード欄は読みません。",
@@ -1764,7 +1784,17 @@
     "devices": "自分のデバイス",
     "deviceDetail": "ペアリング済みデバイスの音声と AI を使います。",
     "chooseDevice": "デバイスを選択",
-    "cloudDetail": "Koelony Cloud で音声認識、推敲、翻訳を行います。",
+    "signInTitle": "Koelony にログイン",
+    "signInNotice": "ログインすると Koelony Cloud が自動的に選択されます。音声入力、文章の推敲、翻訳のために音声とテキストがクラウドに送信されます。デバイスは設定で切り替えられます。",
+    "learnLite": "Lite の詳細",
+    "relayTitle": "モデルをダウンロードせずにクラウドで音声入力",
+    "relayNotice": "切り替えると、音声認識、文章の推敲、翻訳のために音声とテキストが Koelony Cloud に送信されます。",
+    "useCloud": "Koelony Cloud を使う",
+    "switchToCloud": "クラウドに切り替え",
+    "cloudNotice": "音声認識、文章の推敲、翻訳のために音声とテキストがクラウドに送信されます。",
+    "freeDetail": "モデルのダウンロード不要 · Free では週 {{limit}} 語",
+    "cloudDetail": "モデルのダウンロード不要 · Lite に含まれます",
+    "liteActive": "Koelony Lite · 使用中",
     "noDevices": "ペアリング済みデバイスがありません",
     "liteIncluded": "Koelony Cloud の音声認識、推敲、翻訳が含まれます。ご自身のデバイスも使えます。",
     "freeIncluded": "Koelony Cloud を週ごとの単語数の上限まで利用するか、ご自身のデバイスを使えます。",
@@ -1774,6 +1804,6 @@
     "upgrade": "アップグレード",
     "connectDevice": "デバイスを接続",
     "allowance": "週 {{limit}} 語",
-    "allowanceLeft": "週 {{limit}} 語 · 残り {{left}} 語"
+    "allowanceLeft": "今週の残り {{left}} 語（全 {{limit}} 語）"
   }
 }

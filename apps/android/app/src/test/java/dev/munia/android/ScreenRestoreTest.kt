@@ -10,8 +10,12 @@ class ScreenRestoreTest {
         }
     }
 
+    @Test fun theRemovedTypingTestOpensHome() {
+        assertEquals(MainActivity.Screen.HOME, MainActivity.restoreScreen("TYPING_TEST", cloudIntegration = true))
+    }
+
     @Test fun voiceScreensFallBackToHomeWhenIntegrationIsOff() {
-        for (name in listOf("ACCOUNT", "ACCOUNT_PAIRING", "PAIR", "LANGUAGES", "GUIDES", "TYPING_TEST", "ONBOARDING")) {
+        for (name in listOf("ACCOUNT", "ACCOUNT_PAIRING", "PAIR", "LANGUAGES", "GUIDES", "ONBOARDING")) {
             assertEquals(MainActivity.Screen.HOME, MainActivity.restoreScreen(name, cloudIntegration = false))
         }
     }

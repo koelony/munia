@@ -1,5 +1,4 @@
 import com.android.build.api.artifact.SingleArtifact
-import groovy.json.JsonSlurper
 import java.net.URI
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
@@ -106,19 +105,6 @@ val emptyKoelRelayCa = tasks.register<BundleKoelRelayCa>("emptyKoelRelayCa") {
     outputDirectory.set(layout.buildDirectory.dir("generated/res/emptyKoelRelayCa"))
 }
 
-val featureFile = rootProject.layout.projectDirectory.file("../../features.json")
-val featureText = providers.fileContents(featureFile).asText.getOrElse("{}")
-val features = try {
-    JsonSlurper().parseText(featureText) as? Map<*, *>
-} catch (error: Exception) {
-    throw GradleException("features.json must contain a JSON object of feature names and booleans.", error)
-} ?: throw GradleException("features.json must contain a JSON object of feature names and booleans.")
-val knownFeatures = setOf("floatingBubble")
-features.forEach { (name, value) ->
-    require(name in knownFeatures) { "Unknown feature '$name' in features.json." }
-    require(value is Boolean) { "Feature '$name' in features.json must be true or false." }
-}
-val floatingBubble = features["floatingBubble"] == true
 val diagnosticsLog = providers.gradleProperty("diagnosticsLog").orNull == "true"
 // Release builds include Koel Cloud only for a named hosted environment, so they never fall back
 // to dev origins. Only staging releases may carry diagnostics.
@@ -190,14 +176,23 @@ gradle.taskGraph.whenReady {
         "App bundles are for Google Play. Add -Pdistribution=google-play."
     }
 }
+val accountSite = koelOrigin("KOEL_APP_URL", when (koelEnvironment) {
+    "staging" -> "https://app-staging.koelony.com"
+    "production" -> "https://app.koelony.com"
+    else -> "https://app-dev.koelony.com"
+})
+// Names the newest Android release and the oldest one still supported. Only production builds of
+// Munia check it. A debug build can point it at a test file.
+fun updateUrlIn(buildType: String): String = when {
+    !cloudIn(buildType) -> ""
+    buildType == "debug" -> koelSetting("MUNIA_UPDATE_URL").getOrElse("")
+    koelEnvironment == "production" -> "https://koelony.com/munia/android.json"
+    else -> ""
+}
+// Every Cloud build links here: Google Play asks apps to offer account deletion.
+val deleteAccountUrl = if (cloudIntegration) "$accountSite/delete-account" else ""
 // Google Play doesn't allow a link to a payment page outside Play, so its builds don't contain one.
-val planUrl = if (cloudIntegration && distribution == "ghos") {
-    koelOrigin("KOEL_APP_URL", when (koelEnvironment) {
-        "staging" -> "https://app-staging.koelony.com"
-        "production" -> "https://app.koelony.com"
-        else -> "https://app-dev.koelony.com"
-    }) + "/account"
-} else ""
+val planUrl = if (cloudIntegration && distribution == "ghos") "$accountSite/account" else ""
 
 androidComponents {
     onVariants { variant ->
@@ -210,16 +205,12 @@ androidComponents {
         if (expectsCloud && variant.buildType == "debug") {
             variant.sources.manifests.addStaticManifestFile("src/cloudIntegrationDebug/AndroidManifest.xml")
         }
-        if (expectsCloud && floatingBubble) {
-            variant.sources.manifests.addStaticManifestFile("src/floatingBubble/AndroidManifest.xml")
-        }
         val apkDirectory = variant.artifacts.get(SingleArtifact.APK)
         val expectsDiagnostics = diagnosticsIn(variant.buildType)
         val expectsServiceLabel = serviceLabelIn(variant.buildType)
         val variantTaskName = variant.name.replaceFirstChar { it.uppercase() }
         tasks.register("verify" + variantTaskName + "DiagnosticsPackaging") {
-            description = "Checks the APK for the expected presence or absence of diagnostics code and sharing, " +
-                "and of the label that names a non-production service."
+            description = "Checks APK contents for diagnostics, Relay, floating bubble services and the service label."
             inputs.dir(apkDirectory)
             doLast {
                 val apks = apkDirectory.get().asFile.listFiles { file -> file.extension == "apk" }.orEmpty()
@@ -243,12 +234,28 @@ androidComponents {
                         check((zip.getEntry(relayBridge) != null) == expectsCloud) {
                             "Unexpected Relay bridge in " + apk.name + " (expected=$expectsCloud)"
                         }
+                        for (entry in listOf(
+                            "dev.munia.android.MuniaFloatingService",
+                            "dev.munia.android.FloatingMicForegroundService",
+                            "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+                            "android.permission.RECORD_AUDIO",
+                        )) {
+                            check(contains("AndroidManifest.xml", entry) == expectsCloud) {
+                                "Unexpected manifest entry $entry in ${apk.name} (expected=$expectsCloud)"
+                            }
+                        }
                         val containsNativeSink = contains(relayBridge,
                             "Java_dev_munia_android_DiagnosticsBridge_registerNativeLog")
                         check(listOf(containsStore, containsProvider, containsUi, containsReplay).all { it == expectsDiagnostics } &&
                             containsNativeSink == (expectsDiagnostics && expectsCloud)) {
                             "Unexpected diagnostics in " + apk.name +
                                 " (expected=$expectsDiagnostics code=$containsStore provider=$containsProvider ui=$containsUi replay=$containsReplay native=$containsNativeSink)"
+                        }
+                        val containsPlayUpdates = zip.entries().asSequence()
+                            .filter { it.name.startsWith("classes") && it.name.endsWith(".dex") }
+                            .any { contains(it.name, "Lcom/google/android/play/core/appupdate/AppUpdateManager;") }
+                        check(containsPlayUpdates == (distribution == "google-play")) {
+                            "Unexpected Google Play update library in " + apk.name + " (distribution=$distribution)"
                         }
                         // Production builds don't ship the service label's code or strings at all.
                         val containsServiceLabel = contains("resources.arsc", "service_label_staging")
@@ -304,25 +311,28 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         buildConfigField("boolean", "CLOUD_INTEGRATION", "false")
-        buildConfigField("boolean", "FLOATING_BUBBLE", "false")
         buildConfigField("boolean", "DIAGNOSTICS_LOG", "false")
         buildConfigField("String", "DISTRIBUTION", "\"$distribution\"")
         buildConfigField("String", "PLAN_URL", "\"$planUrl\"")
-        // Munia Staging installs next to Munia, so testers can tell the two apart.
-        manifestPlaceholders["appLabel"] = if (appIdentity == "staging") "Munia Staging" else "Munia"
+        buildConfigField("String", "DELETE_ACCOUNT_URL", "\"$deleteAccountUrl\"")
+        manifestPlaceholders["appLabel"] = "Munia"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The KoelRelay JNI bridge is built for 64-bit ARM phones and Apple Silicon emulators.
         ndk { abiFilters += "arm64-v8a" }
     }
 
-    if (isolatedCloudApp) {
-        buildTypes.getByName("debug") { applicationIdSuffix = ".clouddev" }
+    // Munia Dev and Munia Staging install next to Munia. Their names and dark icons tell them apart.
+    fun testApp(buildType: String, suffix: String, label: String) {
+        buildTypes.getByName(buildType) {
+            applicationIdSuffix = suffix
+            manifestPlaceholders["appLabel"] = label
+        }
+        sourceSets[buildType].res.srcDir("src/testApp/res")
     }
+    if (isolatedCloudApp) testApp("debug", ".clouddev", "Munia Dev")
     // Munia Staging is a separate app with its own data, sign-in and Google client registration.
     // dev.munia.android is the app on Google Play's closed and public tracks.
-    if (appIdentity == "staging") {
-        buildTypes.getByName("release") { applicationIdSuffix = ".staging" }
-    }
+    if (appIdentity == "staging") testApp("release", ".staging", "Munia Staging")
 
     listOf("debug", "release").forEach { type ->
         buildTypes.getByName(type) {
@@ -330,7 +340,7 @@ android {
             val debug = type == "debug"
             buildConfigField("boolean", "DIAGNOSTICS_LOG", diagnosticsIn(type).toString())
             buildConfigField("boolean", "CLOUD_INTEGRATION", cloud.toString())
-            buildConfigField("boolean", "FLOATING_BUBBLE", (cloud && floatingBubble).toString())
+            buildConfigField("String", "UPDATE_URL", "\"${updateUrlIn(type)}\"")
             if (cloud) {
                 // Test logins, emulator HTTP and a private relay CA exist only in debug builds.
                 val agentTestLogin = debug && providers.gradleProperty("agentTestLogin").orNull == "true"
@@ -358,6 +368,8 @@ android {
         if (hooks == "diagnosticsLog") sourceSets[variant].res.srcDir("src/$hooks/res")
         val integration = if (cloudIn(variant)) "cloudIntegration" else "cloudIntegrationOff"
         sourceSets[variant].java.srcDir("src/$integration/java")
+        val store = if (distribution == "google-play") "googlePlay" else "otherStores"
+        sourceSets[variant].java.srcDir("src/$store/java")
         val label = if (serviceLabelIn(variant)) "serviceLabel" else "serviceLabelOff"
         sourceSets[variant].java.srcDir("src/$label/java")
         if (serviceLabelIn(variant)) sourceSets[variant].res.srcDir("src/serviceLabel/res")
@@ -373,6 +385,7 @@ android {
         sourceSets["release"].jniLibs.srcDir(layout.buildDirectory.dir("relay-jni/release"))
     }
 
+    if (distribution == "google-play") sourceSets["testDebug"].java.srcDir("src/testGooglePlay/java")
     if (diagnosticsLog) sourceSets["testDebug"].java.srcDir("src/testDiagnosticsLog/java")
 
     lint {
@@ -427,6 +440,8 @@ dependencies {
         }
     }
     if (cloudIntegration) testDebugImplementation("com.squareup.okhttp3:mockwebserver:4.12.1")
+    // Google's own library, so only the Google Play build has it.
+    if (distribution == "google-play") implementation("com.google.android.play:app-update:2.1.0")
     implementation("androidx.dynamicanimation:dynamicanimation:1.1.0")
     implementation("org.bouncycastle:bcprov-jdk18on:1.83")
     testImplementation("junit:junit:4.13.2")

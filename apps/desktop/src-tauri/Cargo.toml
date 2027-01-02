@@ -25,7 +25,7 @@ name = "relay_pair"
 required-features = ["relay-dev"]
 
 [features]
-cloud-integration = ["tokio/process", "dep:koel-connect", "dep:subtle"]
+cloud-integration = ["tokio/process", "dep:koel-connect", "dep:subtle", "dep:tokio-websockets", "dep:sha1_smol"]
 cloud-production = ["cloud-integration"]
 cloud-staging = ["cloud-integration"]
 relay-dev = ["cloud-integration", "koel-connect/dev-relay-ca", "dev-build", "relay-poc"]
@@ -68,7 +68,11 @@ subtle = { version = "2", optional = true }
 tempfile = "3"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-futures-util = "0.3"
+futures-util = { version = "0.3", features = ["sink"] }
+# Live text on Koelony Cloud: a WebSocket over reqwest's own connection. Already in the tree
+# through KoelRelay, with its SHA-1.
+tokio-websockets = { version = "0.13", default-features = false, features = ["client", "getrandom", "sha1_smol"], optional = true }
+sha1_smol = { version = "1", optional = true }
 async-trait = "0.1"
 arboard = "3"
 http = "1"
@@ -160,6 +164,7 @@ flate2 = "1"
 plist = "1"
 tar = "0.4"
 tauri = { version = "=2.11.6", features = ["test"] }
+tokio-websockets = { version = "0.13", default-features = false, features = ["server", "sha1_smol"] }
 wiremock = "0.6"
 
 [profile.release]
@@ -176,3 +181,12 @@ opt-level = 3
 
 [profile.release.package.whisper-rs-sys]
 opt-level = 3
+
+# cpal 0.16 with its macOS crash fixed (see `vendor/cpal/README.md`).
+[patch.crates-io]
+cpal = { path = "vendor/cpal" }
+
+# The compiler must optimise cpal for the crash to happen, as it does in a release.
+# `tests/microphone_release` then catches it.
+[profile.dev.package.cpal]
+opt-level = "s"

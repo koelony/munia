@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react'
 import type { HoldPreview } from '../../hooks/useHoldPreview'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
-import { X } from 'lucide-react'
+import { Check, X } from 'lucide-react'
 import { abortAskDictation, abortRecording } from '../../lib/tauri'
 import { Waveform } from './Waveform'
 import { useAppStore } from '../../stores/appStore'
@@ -77,7 +77,9 @@ export function CapsuleRecording({
           className="overflow-hidden whitespace-nowrap text-[13px] leading-[20px] text-white"
         >
           {hold.settled}
-          {hold.settled && hold.draft ? ' ' : ''}
+          {hold.settled && (
+            <Check aria-hidden="true" className="mx-1 inline-block text-emerald-300" size={14} />
+          )}
           <span className="underline decoration-dotted underline-offset-4">{hold.draft}</span>
           {!hold.settled && !hold.draft && <span className="text-white/70">{t('hold.title')}</span>}
         </div>

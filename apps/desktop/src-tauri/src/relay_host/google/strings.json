@@ -1,0 +1,65 @@
+{
+  "en": {
+    "title": "Ready to return",
+    "hint": "If the app doesn’t open automatically, use the button below to continue.",
+    "cancelled": "Couldn’t finish verification",
+    "retry": "Return to the app to try again.",
+    "open": "Open {{app}}",
+    "help": "Switch to {{app}} from the menu bar or taskbar. You can close this tab.",
+    "upgrade": "Upgrade"
+  },
+  "zh-Hant": {
+    "title": "可以返去 Munia 喇",
+    "hint": "如果冇自動開啟，撳下面個掣就可以繼續。",
+    "cancelled": "未能完成驗證",
+    "retry": "請返回應用程式再試。",
+    "open": "開啟 {{app}}",
+    "help": "你可以喺選單列或工作列開返 {{app}}，再關閉呢個分頁。",
+    "upgrade": "升級方案"
+  },
+  "zh": {
+    "title": "可以返回应用了",
+    "hint": "如果应用没有自动打开，请点击下方按钮继续。",
+    "cancelled": "未能完成验证",
+    "retry": "请返回应用重试。",
+    "open": "打开 {{app}}",
+    "help": "请从程序坞或任务栏切换到 {{app}}。你可以关闭此标签页。",
+    "upgrade": "升级方案"
+  },
+  "ja": {
+    "title": "アプリに戻れます",
+    "hint": "アプリが自動で開かない場合は、下のボタンを押して続けてください。",
+    "cancelled": "確認を完了できませんでした",
+    "retry": "アプリに戻ってもう一度お試しください。",
+    "open": "{{app}} を開く",
+    "help": "Dock またはタスクバーから {{app}} に切り替えてください。このタブは閉じてもかまいません。",
+    "upgrade": "アップグレード"
+  },
+  "es": {
+    "title": "Ya puedes volver",
+    "hint": "Si la aplicación no se abre automáticamente, pulsa el botón para continuar.",
+    "cancelled": "No se pudo completar la verificación",
+    "retry": "Vuelve a la aplicación para intentarlo de nuevo.",
+    "open": "Abrir {{app}}",
+    "help": "Vuelve a {{app}} desde el Dock o la barra de tareas. Puedes cerrar esta pestaña.",
+    "upgrade": "Mejorar el plan"
+  },
+  "fr": {
+    "title": "Vous pouvez revenir à l’application",
+    "hint": "Si elle ne s’ouvre pas automatiquement, cliquez sur le bouton pour continuer.",
+    "cancelled": "Échec de la vérification",
+    "retry": "Revenez à l’application pour réessayer.",
+    "open": "Ouvrir {{app}}",
+    "help": "Revenez à {{app}} depuis le Dock ou la barre des tâches. Vous pouvez fermer cet onglet.",
+    "upgrade": "Changer de forfait"
+  },
+  "de": {
+    "title": "Zurück zur App",
+    "hint": "Falls sich die App nicht automatisch öffnet, klicke unten auf die Schaltfläche.",
+    "cancelled": "Überprüfung fehlgeschlagen",
+    "retry": "Kehre zur App zurück und versuche es erneut.",
+    "open": "{{app}} öffnen",
+    "help": "Wechsle über das Dock oder die Taskleiste zu {{app}}. Du kannst diesen Tab schließen.",
+    "upgrade": "Upgrade"
+  }
+}

@@ -14,6 +14,46 @@ use std::sync::{Arc, Mutex};
 /// Event that shows the Copy pill (payload [`CopyOffer`]) or closes it (payload `null`).
 pub const COPY_OFFER_EVENT: &str = "pipeline:copy_offer";
 
+/// Why a reviewed replacement cannot go over the highlighted text. The review card shows the reason
+/// and turns Apply into Copy; `SelectionTranslation.tsx` has the message for each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ApplyProblem {
+    /// Escape or a new run closed the review meanwhile.
+    Expired,
+    /// Something else, or nothing, is highlighted now.
+    SelectionChanged,
+    /// Another app or window is in front of the original one.
+    OtherWindow,
+    /// The original app (on Windows, its window) is closed.
+    TargetClosed,
+    /// The highlighted text cannot be edited, or the app it came from is unknown.
+    NotEditable,
+    /// Munia may not type or paste (no Accessibility permission).
+    NoPermission,
+    /// The user's insertion setting only copies.
+    CopyOnly,
+    /// The text could not be typed or pasted.
+    Failed,
+}
+
+/// What rules Apply out whatever the user highlights, so the review can offer Copy from the start.
+pub fn known_apply_problem(
+    strategy: InsertionStrategy,
+    target_known: bool,
+    can_type: bool,
+) -> Option<ApplyProblem> {
+    if !strategy_pastes(strategy) {
+        Some(ApplyProblem::CopyOnly)
+    } else if !target_known {
+        Some(ApplyProblem::NotEditable)
+    } else if !can_type {
+        Some(ApplyProblem::NoPermission)
+    } else {
+        None
+    }
+}
+
 /// What the pill shows: the full result (it truncates the preview itself) and, for a
 /// translation, the target language code for the language tag.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -27,6 +67,8 @@ pub struct CopyOffer {
     pub source_text: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub selection_applied: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub apply_problem: Option<ApplyProblem>,
 }
 
 /// A run that may end in the Copy pill (Dictate and Translate; Ask never does). Carries the
@@ -215,11 +257,40 @@ mod tests {
             selection_session: None,
             source_text: None,
             selection_applied: None,
+            apply_problem: None,
             target_lang: Some("ja".to_string()),
         };
         assert_eq!(
-            serde_json::to_value(offer).unwrap(),
+            serde_json::to_value(&offer).unwrap(),
             serde_json::json!({ "text": "Hi", "targetLang": "ja" })
         );
+        let blocked = CopyOffer {
+            apply_problem: Some(ApplyProblem::CopyOnly),
+            ..offer
+        };
+        assert_eq!(
+            serde_json::to_value(blocked).unwrap(),
+            serde_json::json!({ "text": "Hi", "targetLang": "ja", "applyProblem": "copyOnly" })
+        );
+    }
+
+    #[test]
+    fn a_review_knows_when_apply_can_never_work() {
+        use InsertionStrategy::{Auto, ClipboardCopyOnly, ClipboardPaste};
+        for (strategy, target_known, can_type, expected) in [
+            (Auto, true, true, None),
+            (ClipboardPaste, true, true, None),
+            (ClipboardCopyOnly, true, true, Some(ApplyProblem::CopyOnly)),
+            // Copying needs no permission, so the setting is the reason to give.
+            (ClipboardCopyOnly, true, false, Some(ApplyProblem::CopyOnly)),
+            (Auto, false, true, Some(ApplyProblem::NotEditable)),
+            (Auto, true, false, Some(ApplyProblem::NoPermission)),
+        ] {
+            assert_eq!(
+                known_apply_problem(strategy, target_known, can_type),
+                expected,
+                "{strategy:?}, target known: {target_known}, can type: {can_type}"
+            );
+        }
     }
 }

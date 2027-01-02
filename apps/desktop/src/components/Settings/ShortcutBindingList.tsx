@@ -202,7 +202,11 @@ function NativeHotkeyRecorder({
       endSession()
       const { t: translate, validateHotkey: validate, onSaved: save } = latest.current
       if (capturedKeysNeedModifier(keys)) {
-        setError(translate('shortcutCapture.needsModifier', { modifier: 'Right Command' }))
+        setError(
+          keys[0] +
+            ' — ' +
+            translate('shortcutCapture.needsModifier', { modifier: 'Right Command' }),
+        )
         return
       }
       const hotkey = hotkeyFromCapturedKeys(keys)

@@ -149,12 +149,6 @@ async function main() {
     return
   }
   const settings = buildSettings(root, platform)
-  const featureFile = join(root, 'features.json')
-  const features = existsSync(featureFile) ? JSON.parse(readFileSync(featureFile, 'utf8')) : {}
-  for (const [name, value] of Object.entries(features)) {
-    if (typeof value !== 'boolean') throw new Error('Feature flags in features.json must be booleans.')
-    console.log(`${name}=${value}`)
-  }
   console.log(`${platform} ${version}, KoelCloudRelease=${settings.releaseEnabled}`)
   if (metadataOnly) return
 

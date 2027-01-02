@@ -1,5 +1,6 @@
 {
   "hold": {
+    "cloudUsage": "勾号表示这一段已完成转录。按 Esc 取消后，已完成的分段仍计入云端用量。松开按键即可输入文字。",
     "title": "按住说话",
     "clear": "清除“{{action}}”快捷键",
     "share": "可以和听写或翻译共用快捷键。轻按开始或停止，按住即可说话。",
@@ -14,7 +15,8 @@
     "plainHelp": "直接保留你说的话。",
     "polishedHelp": "松开后由 AI 润色文字。",
     "again": "可以再按住任一快捷键试试",
-    "finishing": "处理中…"
+    "finishing": "处理中…",
+    "record": "点击设置"
   },
   "hosted": {
     "name": "Koelony Cloud",
@@ -181,13 +183,7 @@
     "noOtherDevices": "没有其他活跃设备",
     "inactive": "不活跃或已撤销（{{count}}）",
     "deleteAccount": "删除账号",
-    "deleteHelp": "你的 Koelony 账号、同步词典和已注册设备将被删除。有效的 Lite 订阅将终止。请使用同一 Google 账号验证。",
-    "deleteType": "输入 DELETE 确认。",
-    "deleteVerify": "验证并删除",
-    "deleteWaiting": "正在等待 Google…",
-    "deleteError": "无法确认删除。请使用已关联 Koelony 的 Google 账号重试。",
-    "deletePending": "删除请求已受理，正在完成删除。",
-    "deleteDone": "你的 Koelony 账号已删除。",
+    "deleteOpen": "会打开 Koelony Cloud 网站",
     "signingOut": "正在退出登录…",
     "signOut": "退出登录",
     "connected": "已连接",
@@ -525,6 +521,10 @@
         "paste": "粘贴较慢；可以把文字输出改为“直接打字”。"
       },
       "openSpeechGuide": "查看语音指南"
+    },
+    "hold": {
+      "new": "新",
+      "done": "完成"
     }
   },
   "onboarding": {
@@ -1188,6 +1188,16 @@
     "original": "原文",
     "replacement": "替换",
     "selectionChanged": "选区已更改或不可用，请重新选择后再试。",
+    "applyProblem": {
+      "selectionChanged": "原文已不在选中状态。可复制结果，或重新选中原文后再试。",
+      "otherWindow": "当前前方是另一个窗口。可复制结果，或返回原窗口后再试。",
+      "targetClosed": "原窗口已关闭，请改用复制。",
+      "notEditable": "无法在此替换原文，请改用复制。",
+      "noPermission": "{{appName}} 需要辅助功能权限才能替换文字，请改用复制。",
+      "copyOnly": "{{appName}} 已设为只复制文字，不会自动输入。",
+      "failed": "无法替换文字。可复制结果，或再试一次。"
+    },
+    "copyFailed": "无法复制，请再试一次。",
     "targetsLabel": "翻译语言",
     "remove": "移除",
     "pillLanguage": "翻译为{{language}}",
@@ -1347,6 +1357,18 @@
     "failed": "无法开始录制快捷键：{{error}}"
   },
   "whatsNew": {
+    "holdToTalk": "按住说话：按住快捷键说话，松开后输入文字。在“设置 → 通用”中选择快捷键。",
+    "holdLiveText": "使用 Koelony Cloud、本机语音识别或已配对的设备时，按住期间会边说边显示文字。",
+    "simplerCloudSignIn": "使用 Google 登录后会自动选用 Koelony Cloud，音频和文本会发送到云端。你可以在设置中更改。",
+    "numbersAndSigns": "润色会将数字写成 0-9，说出下划线、百分之等符号时会输入 _ 和 %。",
+    "holdOnHome": "主页的快捷键旁边会显示“按住说话”。",
+    "deleteOnWebsite": "删除账号会打开 Koelony 网站，先确认是你本人。",
+    "keychainSync": "Mac：更新后回应钥匙串提示，Koelony Cloud 就会自动同步。",
+    "macSettingsCrash": "Mac：修复打开设置或选择麦克风时 Munia 自动关闭的问题。",
+    "recordingFixes": "修复多次录音后一直停在“转录中”的问题。",
+    "askWebSearch": "“随便问”会参考维基百科摘要，也不会列出打不开的链接。",
+    "applyOffersCopy": "“应用”无法替换文字时，你可以复制结果。",
+    "portableFolder": "Windows ZIP 版：设置、模型和词典保存在程序自己的文件夹中。",
     "windowsStartup": "Windows：修复部分电脑启动 Munia 后立即关闭的问题，本机语音识别也可在不支持 AVX-512 的处理器上运行。",
     "muteFollowsOutput": "录音时静音其他声音，现在会跟随正在播放的输出设备，包括中途插入或切换的耳机，结束后准确还原更改过的设置。",
     "quietInBackground": "Windows：Munia 隐藏或最小化时，处理器占用大幅降低。",
@@ -1356,8 +1378,6 @@
     "koelonyCloud": "Koelony Cloud：使用 Google 账号登录，无需运行本地模型即可使用云端粤语语音识别、润色和翻译。可在“账户”中查看每周云端字数额度并管理方案。",
     "koelRelayPairing": "KoelRelay 设备配对：通过局域网、Tailscale 或加密中继将 Android 上的 Munia 与你的 Mac 或 Windows 电脑配对，让手机直接使用电脑上的模型。",
     "cloudDictionary": "词典词库与云端同步：可将词语、发音和纠正规则按词库分类整理，并在已登录的多台设备间同步云端词典。",
-    "macPermissionMigration": "在 Mac 上更新后，Munia 会使用全新的配置。要保留设置、词典、预设和 API 密钥，请退出 Munia，再运行可选的迁移脚本。请在「系统设置」中重新授权一次辅助功能和麦克风。",
-    "migrationGuide": "迁移说明",
     "hkCantoneseModel": "粤语的内置语音识别改用 Qwen3-ASR-1.7B-HK-Cantonese，这是 {{appName}} 团队自己为香港粤语微调的 Qwen3-ASR：直接写出香港字，并保留你夹杂的英文。只要语言列表里有粤语，都会推荐它。如果你之前已设置 Qwen3-ASR，设置里会显示“更新”（1.8 GB）；更新前原有文件照常可用。",
     "dictionaryToSpeech": "你的词典现在也会传给语音识别（内置及 OpenAI 兼容服务器），人名和术语在润色之前就已按你的写法拼出。",
     "textBeforeCursor": "使用光标前的文字（设置 → AI → 高级，默认关闭）：听写会把光标前约 300 个字符发给 AI，让听写内容接上原有句子，大小写和标点都正确。绝不读取密码框。",
@@ -1764,7 +1784,17 @@
     "devices": "我的设备",
     "deviceDetail": "使用已配对设备上的语音和 AI。",
     "chooseDevice": "选择设备",
-    "cloudDetail": "使用 Koelony Cloud 进行语音识别、润色和翻译。",
+    "signInTitle": "登录 Koelony 账户",
+    "signInNotice": "登录后会自动选用 Koelony Cloud。音频和文本会发送到云端，用于听写、润色和翻译。你可以在设置中切换设备。",
+    "learnLite": "了解 Lite",
+    "relayTitle": "使用云端听写，无需下载模型",
+    "relayNotice": "切换到云端后，音频和文本会发送到 Koelony Cloud，用于语音识别、润色和翻译。",
+    "useCloud": "使用 Koelony Cloud",
+    "switchToCloud": "切换到云端",
+    "cloudNotice": "音频和文本会发送到云端，用于语音识别、润色和翻译。",
+    "freeDetail": "无需下载模型 · Free 每周 {{limit}} 字",
+    "cloudDetail": "无需下载模型 · Lite 已包含",
+    "liteActive": "Koelony Lite · 使用中",
     "noDevices": "没有已配对的设备",
     "liteIncluded": "包含 Koelony Cloud 语音识别、润色和翻译。也可以使用自己的设备。",
     "freeIncluded": "可使用 Koelony Cloud 的每周字数额度，也可使用自己的设备。",
@@ -1774,6 +1804,6 @@
     "upgrade": "升级",
     "connectDevice": "连接设备",
     "allowance": "每周 {{limit}} 字",
-    "allowanceLeft": "每周 {{limit}} 字 · 剩余 {{left}} 字"
+    "allowanceLeft": "本周剩余 {{left}} 字（共 {{limit}} 字）"
   }
 }

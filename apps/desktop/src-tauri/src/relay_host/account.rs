@@ -1,66 +1,8 @@
 pub mod dictionary;
 use super::*;
-use crate::credentials::{CredentialSecretReader, CredentialVault};
 use crate::relay_account_http::{self as budget, RateLimited, SessionExpired};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
-use std::sync::{LazyLock, Mutex};
-
-/// The deletion attempt whose Google verification the user cancelled.
-static CANCELLED_DELETION: Mutex<Option<String>> = Mutex::new(None);
-static DELETION_CANCEL: LazyLock<tokio::sync::Notify> = LazyLock::new(tokio::sync::Notify::new);
-
-fn valid_attempt(attempt: &str) -> bool {
-    (8..=64).contains(&attempt.len())
-        && attempt
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-}
-
-fn cancel_deletion(attempt: &str) {
-    if valid_attempt(attempt) {
-        *CANCELLED_DELETION.lock().unwrap_or_else(|e| e.into_inner()) = Some(attempt.to_owned());
-        DELETION_CANCEL.notify_waiters();
-    }
-}
-
-fn deletion_was_cancelled(attempt: &str, clear: bool) -> bool {
-    let mut cancelled = CANCELLED_DELETION.lock().unwrap_or_else(|e| e.into_inner());
-    let matched = cancelled.as_deref() == Some(attempt);
-    if matched && clear {
-        *cancelled = None;
-    }
-    matched
-}
-
-/// Resolves once this attempt is cancelled. Cancelling only abandons the wait for Google:
-/// nothing has been deleted yet, and the server-side challenge simply expires.
-async fn deletion_cancelled(attempt: &str) {
-    if !valid_attempt(attempt) {
-        return std::future::pending().await;
-    }
-    loop {
-        // Created before the check, so a cancel between the two still wakes it.
-        let notified = DELETION_CANCEL.notified();
-        if deletion_was_cancelled(attempt, false) {
-            return;
-        }
-        notified.await;
-    }
-}
-
-/// Wait for Google unless the user cancels this attempt first.
-async fn deletion_proof<F>(attempt: &str, verification: F) -> Result<Value>
-where
-    F: std::future::Future<Output = Result<Value>>,
-{
-    let proof = tokio::select! {
-        proof = verification => proof,
-        () = deletion_cancelled(attempt) => Err(anyhow::anyhow!("cancelled")),
-    };
-    deletion_was_cancelled(attempt, true);
-    proof
-}
 
 const SIGN_IN: &str = "Sign in again";
 const OFFLINE: &str = "Offline";
@@ -222,11 +164,13 @@ impl Client {
     }
 
     async fn load_session(&mut self) -> Result<()> {
-        let origin = self.origin.clone();
-        self.token = crate::credentials::relay_credential(move || {
-            SystemCredentialVault.get_secret("account-dev", &origin)
-        })
-        .await?;
+        self.token = crate::relay_session::load(&self.origin).await?;
+        Ok(())
+    }
+
+    /// Waits for an open permission prompt. Never call this while holding a lock.
+    async fn load_session_after_prompt(&mut self) -> Result<()> {
+        self.token = crate::relay_session::load_after_prompt(&self.origin).await?;
         Ok(())
     }
 
@@ -248,8 +192,6 @@ impl Client {
             .json(&body);
         if method == "PairingService/AuthorizeClient" {
             request = request.timeout(Duration::from_secs(4));
-        } else if method == "AuthService/DeleteAccount" {
-            request = request.timeout(Duration::from_secs(30));
         }
         if let Some(token) = token {
             request = request.bearer_auth(token);
@@ -279,6 +221,38 @@ impl Client {
             "Unexpected account service redirect"
         );
         Ok(response.json().await?)
+    }
+
+    // SignInWithGoogle has no plan. Use the freshly saved token and account from that
+    // exchange. Don't delay sign-in or keep looking after the page or session closes.
+    fn send_browser_plan(
+        self,
+        user: &str,
+        mut page: tokio::sync::oneshot::Sender<super::google::Plan>,
+    ) {
+        let Some(token) = self.token.as_deref().filter(|s| !s.is_empty()) else {
+            return;
+        };
+        if page.is_closed() || user.is_empty() {
+            return;
+        }
+        let user = user.to_owned();
+        let mut ended = budget::hosted_session(&self.origin, token);
+        tokio::spawn(async move {
+            let session = tokio::select! {
+                biased;
+                _ = ended.changed() => return,
+                _ = page.closed() => return,
+                _ = tokio::time::sleep(Duration::from_secs(2)) => return,
+                result = self.rpc("AuthService/GetSession", json!({}), true) => result,
+            };
+            if let Some(plan) = session
+                .ok()
+                .and_then(|s| super::google::Plan::verified(&user, &s))
+            {
+                let _ = page.send(plan);
+            }
+        });
     }
 
     async fn auth_rpc(&self, method: &'static str, fields: Value) -> Result<Value> {
@@ -784,8 +758,13 @@ pub(super) async fn refresh_role(app: &tauri::AppHandle) -> Result<()> {
 
 pub(super) fn sync_at_start(app: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
-        if refresh_role(&app).await.is_err() {
-            tracing::warn!("Koel Cloud startup sync failed");
+        // After an update, macOS asks before this build may read the saved session.
+        let sync = crate::credentials::after_credential_prompt(|| refresh_role(&app)).await;
+        if let Err(error) = sync {
+            tracing::warn!(
+                credential_prompt = error.is::<crate::credentials::CredentialPending>(),
+                "Koel Cloud startup sync failed"
+            );
         }
     });
 }
@@ -803,11 +782,6 @@ pub async fn cloud_account(
     if matches!(action.as_str(), "createAccount" | "signin" | "linkGoogle") {
         return Err(json!("Unsupported account action"));
     }
-    if action == "cancelDeleteAccount" {
-        // Takes no lock: the deletion it cancels holds the session lock while it waits.
-        cancel_deletion(fields["attempt"].as_str().unwrap_or_default());
-        return Ok(json!({}));
-    }
     let _change = if matches!(
         action.as_str(),
         "signout" | "signin" | "google" | "linkGoogle"
@@ -822,30 +796,18 @@ pub async fn cloud_account(
     } else {
         None
     };
-    let _deletion = if action == "deleteAccount" {
-        Some(crate::relay_client::hosted::SESSION_CHANGE.write().await)
-    } else {
-        None
-    };
     if matches!(action.as_str(), "signout" | "signin" | "google") {
         dictionary::stop(&app.state::<crate::storage::DictionaryStore>())
             .map_err(|_| json!("failed"))?;
     }
     let client_device = app.state::<crate::relay_client::RelayClient>();
-    let result = run(&relay, &client_device, &api, &action, fields).await;
+    let result = run(&app, &relay, &client_device, &api, &action, fields).await;
     if result
         .as_ref()
         .is_err_and(|error| error.is::<SessionExpired>())
     {
         let _ = dictionary::stop(&app.state::<crate::storage::DictionaryStore>());
         let _ = crate::relay_client::clear_cloud_host(&app, &config).await;
-    }
-    if action == "deleteAccount" && result.is_ok() {
-        let _ = dictionary::stop(&app.state::<crate::storage::DictionaryStore>());
-        let _ = crate::relay_client::clear_cloud_host(&app, &config).await;
-        let _ = client_device.on_host_account_change(true).await;
-        let _ = crate::relay_client::clear_account_speech_presets(&app, &config).await;
-        let _ = app.emit("relay-pairing-changed", ());
     }
     let result = result.map_err(|e| match e.downcast_ref::<AuthResponseStatus>() {
         Some(status) => json!({ "status": status.0 }),
@@ -909,6 +871,7 @@ fn account_status_value(rt: &Runtime) -> Value {
 }
 
 async fn run(
+    app: &tauri::AppHandle,
     relay: &RelayHost,
     client_device: &crate::relay_client::RelayClient,
     api: &str,
@@ -927,7 +890,8 @@ async fn run(
         "pending" => Some("PairingService/ListPending"),
         _ => None,
     } {
-        client.load_session().await?;
+        // The app asks for these once when it opens, so an open prompt must not lose them.
+        client.load_session_after_prompt().await?;
         let mut result = client.rpc(method, fields, true).await?;
         if action == "list" {
             let rt = relay.runtime.lock().await;
@@ -957,6 +921,7 @@ async fn run(
             return client.auth_rpc("AuthService/Register", fields).await;
         }
         "signin" | "google" | "linkGoogle" => {
+            let mut browser_plan = None;
             let response = match action {
                 #[cfg(feature = "relay-dev")]
                 "signin" => {
@@ -972,10 +937,14 @@ async fn run(
                     let challenge = client
                         .auth_rpc("AuthService/BeginGoogleSignIn", json!({}))
                         .await?;
-                    let grant = super::google::authorize(
+                    let (grant, page) = super::google::authorize(
+                        app,
                         challenge["nonce"].as_str().context("Missing nonce")?,
                     )
                     .await?;
+                    if action == "google" {
+                        browser_plan = Some(page);
+                    }
                     client
                         .rpc(
                             "AuthService/SignInWithGoogle",
@@ -1005,12 +974,7 @@ async fn run(
                 .as_str()
                 .context("Missing session")?
                 .to_owned();
-            let origin = client.origin.clone();
-            let stored_token = token.clone();
-            crate::credentials::relay_credential(move || {
-                SystemCredentialVault.set_secret("account-dev", &origin, &stored_token)
-            })
-            .await?;
+            crate::relay_session::save(&client.origin, &token).await?;
             #[cfg(any(feature = "relay-dev-logs", feature = "cloud-staging"))]
             budget::session_saved(&client.origin, &token);
             let _operation = relay.account_lock.lock().await;
@@ -1101,48 +1065,14 @@ async fn run(
                 }
             }
             reconcile(relay, &client).await?;
+            if let (Some(page), Some(name)) = (browser_plan, response["username"].as_str()) {
+                client.send_browser_plan(name, page);
+            }
             return Ok(json!({
                 "username": user,
                 "displayName": response.get("displayName"),
                 "email": response.get("email"),
             }));
-        }
-        "deleteAccount" => {
-            ensure!(fields["confirmation"] == "DELETE", "Confirmation required");
-            ensure!(
-                client.origin == crate::relay_client::GOOGLE_API_ORIGIN,
-                "Google sign-in requires the Koelony Cloud API"
-            );
-            let challenge = client
-                .rpc(
-                    "AuthService/BeginGoogleSignIn",
-                    json!({"forDeletion": true}),
-                    true,
-                )
-                .await?;
-            let nonce = challenge["nonce"].as_str().context("Missing nonce")?;
-            let attempt = fields["attempt"].as_str().unwrap_or_default();
-            let mut proof =
-                deletion_proof(attempt, super::google::authorize_deletion(nonce)).await?;
-            proof["reauthenticate"] = json!(true);
-            client
-                .rpc("AuthService/SignInWithGoogle", proof, true)
-                .await?;
-            let result = client
-                .rpc(
-                    "AuthService/DeleteAccount",
-                    json!({"confirmation": "DELETE", "reauthenticationNonce": nonce}),
-                    true,
-                )
-                .await?;
-            budget::end_hosted_session(&client.origin);
-            let origin = client.origin.clone();
-            let _ = crate::credentials::relay_credential(move || {
-                SystemCredentialVault.remove_secret("account-dev", &origin)
-            })
-            .await;
-            let _ = clear_registration(relay).await;
-            return Ok(result);
         }
         "signout" => {
             {
@@ -1150,11 +1080,7 @@ async fn run(
                 clear_registration(relay).await?;
                 client.rpc("AuthService/SignOut", json!({}), true).await?;
             }
-            let origin = client.origin.clone();
-            crate::credentials::relay_credential(move || {
-                SystemCredentialVault.remove_secret("account-dev", &origin)
-            })
-            .await?;
+            crate::relay_session::remove(&client.origin).await?;
         }
         "register" => {
             let name = fields["name"].as_str().context("Missing name")?;
@@ -1423,36 +1349,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cancelling_a_deletion_abandons_only_that_attempts_google_wait() {
-        // One test, because the cancel record is a single process-wide slot.
-        let waiting = tokio::spawn(deletion_proof(
-            "attempt-one-0001",
-            std::future::pending::<Result<Value>>(),
-        ));
-        tokio::task::yield_now().await;
-        cancel_deletion("attempt-other-002");
-        cancel_deletion("bad id");
-        tokio::task::yield_now().await;
-        assert!(!waiting.is_finished());
-        cancel_deletion("attempt-one-0001");
-        let error = waiting.await.unwrap().unwrap_err();
-        assert_eq!(error.to_string(), "cancelled");
-
-        // A cancel that lands before the wait starts still applies to its attempt.
-        cancel_deletion("attempt-early-03");
-        let early = deletion_proof("attempt-early-03", std::future::pending::<Result<Value>>());
-        assert_eq!(early.await.unwrap_err().to_string(), "cancelled");
-
-        // A stale cancel for a finished attempt never touches a new one.
-        let proof = deletion_proof("attempt-later-04", async {
-            Ok(json!({"idToken": "fixture"}))
-        })
-        .await
-        .unwrap();
-        assert_eq!(proof["idToken"], "fixture");
-    }
-
-    #[tokio::test]
     async fn restart_restores_the_current_server_authorized_selection() {
         let f = Fixture::new();
         assert_eq!(
@@ -1530,6 +1426,38 @@ mod tests {
         });
         assert!(f.restart(mismatch, 660).await.0.is_empty());
         assert!(f.restart(Validation::Offline, 661).await.0.is_empty());
+    }
+
+    #[tokio::test]
+    async fn browser_plan_uses_the_new_session_and_stops_at_sign_out() {
+        use wiremock::matchers::{header, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/koel.cloud.v1.AuthService/GetSession"))
+            .and(header("authorization", "Bearer fixture-session"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "username":"fixture", "plan":"free"
+            })))
+            .expect(2)
+            .mount(&server)
+            .await;
+        let mut client = Client::new(&server.uri()).unwrap();
+        client.token = Some("fixture-session".into());
+        let request = |user| {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            client.clone().send_browser_plan(user, tx);
+            rx
+        };
+        assert!(request("previous").await.is_err());
+        assert_eq!(
+            request("fixture").await.unwrap(),
+            crate::relay_host::google::Plan::Free
+        );
+        let pending = request("fixture");
+        budget::end_hosted_session(&server.uri());
+        assert!(pending.await.is_err());
     }
 
     #[tokio::test]

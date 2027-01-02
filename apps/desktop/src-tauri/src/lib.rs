@@ -56,6 +56,8 @@ mod relay_health;
 mod relay_host;
 #[cfg(feature = "cloud-integration")]
 mod relay_models;
+#[cfg(feature = "cloud-integration")]
+mod relay_session;
 #[cfg(any(feature = "relay-poc", feature = "cloud-integration"))]
 pub mod relay_wav;
 pub mod search_server;
@@ -513,6 +515,43 @@ async fn show_ask_window(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(all(feature = "relay-dev", debug_assertions))]
+    #[test]
+    fn isolated_desktop_restores_saved_holds_but_a_relay_host_stays_passive() {
+        let mut keys = storage::AppConfig::new_install_default().hotkeys;
+        let preview = concat!(env!("MUNIA_BUNDLE_ID"), ".ui-preview.field-test");
+        assert!(!restore_shortcuts(preview, &keys));
+        keys.hold_shortcuts[1].binding =
+            Some(storage::ShortcutBinding::from_hotkey("LeftShift").unwrap());
+        let saved = serde_json::to_vec(&keys).unwrap();
+        let reloaded = serde_json::from_slice(&saved).unwrap();
+        assert!(restore_shortcuts(preview, &reloaded));
+        assert!(!restore_shortcuts(env!("MUNIA_BUNDLE_ID"), &reloaded));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn disabled_shortcut_listener_retries_unless_capture_takes_over() {
+        let supervisor = hotkey::HotkeySupervisor::default();
+        let generation = supervisor.begin_registration_attempt();
+        supervisor.record_registration_success(generation);
+        check_shortcut_listener(&supervisor, || false);
+        assert_eq!(supervisor.begin_retry_registration_attempt(), None);
+        check_shortcut_listener(&supervisor, || true);
+        assert_eq!(
+            supervisor.begin_retry_registration_attempt(),
+            Some(generation)
+        );
+
+        supervisor.record_registration_success(generation);
+        check_shortcut_listener(&supervisor, || {
+            supervisor.disable();
+            true
+        });
+        check_shortcut_listener(&supervisor, || panic!("capture must stay paused"));
+        assert_eq!(supervisor.begin_retry_registration_attempt(), None);
+    }
 
     /// `package.json` is the one place the version is set (the UI and tauri.conf.json read it);
     /// Cargo needs its own copy, which must match.
@@ -1187,7 +1226,7 @@ async fn resolve_translation_preview(
     state: tauri::State<'_, pipeline::PipelineHandle>,
     id: u64,
     apply: bool,
-) -> Result<(), String> {
+) -> Result<(), copy_pill::ApplyProblem> {
     state.resolve_translation_preview(id, apply).await
 }
 
@@ -1410,6 +1449,21 @@ fn log_hotkey_retry_failure(supervisor: &hotkey::HotkeySupervisor, message: &str
     }
 }
 
+// The tap tries to re-enable itself in the callback. If it is still disabled,
+// retry through the usual generation guard, never during shortcut capture.
+#[cfg(target_os = "macos")]
+fn check_shortcut_listener(supervisor: &hotkey::HotkeySupervisor, disabled: impl FnOnce() -> bool) {
+    let snapshot = supervisor.snapshot();
+    if snapshot.state == hotkey::HotkeySupervisorState::Installed && disabled() {
+        #[cfg(any(feature = "dev-build", feature = "cloud-staging"))]
+        tracing::warn!(target: "munia_lib::pipeline::hold", "Reinstalling disabled macOS shortcut listener");
+        supervisor.record_registration_failure(
+            snapshot.generation,
+            "macOS shortcut listener is no longer enabled".to_string(),
+        );
+    }
+}
+
 /// Retries a failed shortcut registration until it works (plan `typing-speed-and-nudge`: the
 /// key listener cannot start while the Accessibility grant is missing or stale, and must start
 /// as soon as it is fixed). The wait grows from 1 s to 10 s ([`hotkey::hotkey_retry_delay`]).
@@ -1428,6 +1482,12 @@ fn spawn_hotkey_supervisor(app_handle: tauri::AppHandle) {
                 tracing::debug!("Hotkey supervisor stopped");
                 break;
             }
+            #[cfg(target_os = "macos")]
+            check_shortcut_listener(&supervisor, || {
+                app_handle
+                    .state::<hotkey::NativeHotkeyRuntime>()
+                    .has_disabled_tap()
+            });
             let Some(generation) = supervisor.begin_retry_registration_attempt() else {
                 continue;
             };
@@ -1701,6 +1761,19 @@ fn is_isolated_relay_preview(identifier: &str) -> bool {
             .strip_prefix(PREVIEW)
             .and_then(|suffix| suffix.strip_prefix('.'))
             .is_some_and(|suffix| !suffix.is_empty())
+}
+
+// Dedicated relay hosts stay passive. A desktop field test with saved hold
+// bindings needs the same listener and retry supervisor after every launch.
+fn restore_shortcuts(_identifier: &str, _keys: &storage::HotkeyConfig) -> bool {
+    #[cfg(all(feature = "relay-dev", debug_assertions))]
+    if is_isolated_relay_preview(_identifier) {
+        return _keys
+            .hold_shortcuts
+            .iter()
+            .any(|slot| slot.binding.is_some());
+    }
+    !cfg!(feature = "relay-dev")
 }
 
 fn bundle_log_file_path(
@@ -1999,7 +2072,8 @@ pub fn run() {
                     .with_handler(handler)
                     .build(),
             )?;
-            if !cfg!(feature = "relay-dev") {
+            if restore_shortcuts(&app.config().identifier,&initial_config.hotkeys) {
+                tracing::info!(target:"munia_lib::pipeline::hold", "Restoring configured shortcuts at startup");
                 let generation = hotkey_supervisor.begin_registration_attempt();
                 if let Err(message) = record_hotkey_registration_result(
                     &app_handle,

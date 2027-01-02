@@ -59,7 +59,7 @@ import kotlin.math.roundToInt
  * an active keyboard without switching input methods.
  */
 class MuniaFloatingService : AccessibilityService() {
-    private enum class NoticeAction { DISMISS, REQUEST_MIC, OPEN_SETTINGS, OPEN_PLAN, RETRY }
+    private enum class NoticeAction { DISMISS, REQUEST_MIC, OPEN_SETTINGS, OPEN_PLAN, OPEN_UPDATE, RETRY }
 
     private val stateMachine = FloatingBubbleStateMachine(FloatingBubbleState.HIDDEN)
     private val main = Handler(Looper.getMainLooper())
@@ -92,6 +92,7 @@ class MuniaFloatingService : AccessibilityService() {
         val quick: QuickText, val field: QuickTextField?, val hosted: Boolean, val live: LiveHold?, val polish: Boolean,
     ) {
         var words = ""
+        var phraseConfirmed = false
         /** Quick text on the card beside the bubble. See [cardText]. */
         var preview: CharSequence = ""
         val inField get() = field?.accepting == true
@@ -326,7 +327,8 @@ class MuniaFloatingService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        if (!BuildConfig.FLOATING_BUBBLE) return
+        if (!BuildConfig.CLOUD_INTEGRATION) return
+        AppUpdates.refresh(this)
         windowManager = getSystemService(WindowManager::class.java)
         windows = FloatingBubbleWindows(windowManager)
         prefs = getSharedPreferences(FloatingBubbleContract.PREFS_NAME, MODE_PRIVATE)
@@ -437,6 +439,7 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private var overlayLocales: android.os.LocaleList? = null
+    private var overlayNight = false
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -458,7 +461,11 @@ class MuniaFloatingService : AccessibilityService() {
                 showHealth()
             }
         }
-        if (overlayAttached) rebuildOverlayForAppearance(languageChanged)
+        // The bubble keeps its views while it is hidden, and people change the language or theme in another screen.
+        val stale = languageChanged || overlayNight != newConfig.isNightModeActive
+        overlayLocales = newConfig.locales
+        overlayNight = newConfig.isNightModeActive
+        if (overlayAttached || stale) rebuildOverlayForAppearance(languageChanged)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -769,7 +776,10 @@ class MuniaFloatingService : AccessibilityService() {
                 return@withSelection
             }
             val relay = origin.device
+            AppUpdates.refresh(this)
             when {
+                AppUpdates.current?.required != null ->
+                    showTransientError(getString(R.string.update_required_title), NoticeAction.OPEN_UPDATE)
                 relay == null -> showTransientError(getString(R.string.health_choose), NoticeAction.OPEN_SETTINGS)
                 !relay.isHosted && !RelayNative.available -> showTransientError(RelayFailure.UNAVAILABLE.title(this@MuniaFloatingService), NoticeAction.OPEN_SETTINGS)
                 !canRecord() -> {
@@ -912,6 +922,7 @@ class MuniaFloatingService : AccessibilityService() {
                         // The microphone is open now, so this is the moment to speak.
                         compactBubble?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                         held.quick.start()
+                        touchTracker.recordingStarted(SystemClock.uptimeMillis())
                         MuniaLog.i("Bubble hold microphone finger_ms=${SystemClock.uptimeMillis() - fingerDownAt}")
                     }
                 }
@@ -1189,7 +1200,9 @@ class MuniaFloatingService : AccessibilityService() {
         held.words = words.text
         held.field?.show(words.text)
         val preview = cardText(words, held.inField)
-        if (preview.isEmpty() && held.preview.isEmpty()) return
+        val confirmed = words.text.isNotBlank() && words.settled == words.text.length
+        if (preview.isEmpty() && held.preview.isEmpty() && confirmed == held.phraseConfirmed) return
+        held.phraseConfirmed = confirmed
         held.preview = preview
         renderOverlay()
     }
@@ -1306,20 +1319,10 @@ class MuniaFloatingService : AccessibilityService() {
         return true
     }
 
-    /** The finger moved away late, which only cancels. The bubble stays, and the rest of the touch does nothing. */
+    /** The finger moved away after a second of recording, which cancels it. The bubble stays, and the rest of the touch does nothing. */
     private fun cancelTalk() {
         if (forgetTalk(getString(R.string.hold_to_talk_cancelled))) compactBubble?.performHapticFeedback(HapticFeedbackConstants.REJECT)
         artwork?.release()
-    }
-
-    /** The finger moved away early: forget the speech, and let it move the bubble. False when there is nothing to drag. */
-    private fun dropTalk(): Boolean {
-        forgetTalk()
-        if (stateMachine.state == FloatingBubbleState.ERROR) dismissNotice()
-        val free = stateMachine.state == FloatingBubbleState.IDLE
-        if (free) compactBubble?.performHapticFeedback(HapticFeedbackConstants.REJECT)
-        else touchTracker.cancel()
-        return free
     }
 
     private fun deliverSection(origin: HealthTarget, section: DictationSection, outcome: DictationResult) {
@@ -1530,7 +1533,7 @@ class MuniaFloatingService : AccessibilityService() {
         }
         noticeDetail = listOfNotNull(gapNotice, hostedGap, rawNotice, held?.note).joinToString("\n")
         if (!result.pending && (gapCount > 0 || rawReason?.meansFailure == true)) {
-            result.deliver(stitch(recoveredText)) { false }
+            result.offerCopy(stitch(recoveredText))
         }
         // Why a take ends with a Copy card or a note even when its text went in. No text is logged.
         MuniaLog.i("Bubble take finished inserted_any=$insertedAny copy_offered=${result.pending} " +
@@ -1786,7 +1789,8 @@ class MuniaFloatingService : AccessibilityService() {
         dismissNotice()
         when (action) {
             NoticeAction.REQUEST_MIC -> openMicrophonePermission()
-            NoticeAction.OPEN_SETTINGS -> openSpeechSettings()
+            // Munia shows the required update over any screen.
+            NoticeAction.OPEN_SETTINGS, NoticeAction.OPEN_UPDATE -> openSpeechSettings()
             NoticeAction.OPEN_PLAN -> openPlan(this)
             NoticeAction.RETRY -> RelayHealth.retry(this)
             NoticeAction.DISMISS -> Unit
@@ -1815,8 +1819,9 @@ class MuniaFloatingService : AccessibilityService() {
     }
 
     private fun ensureOverlayViews() {
-        overlayLocales = resources.configuration.locales
         if (compactBubble != null) return
+        overlayLocales = resources.configuration.locales
+        overlayNight = resources.configuration.isNightModeActive
         val ui = themedContext()
         val colors = ui.brand
         artwork = FloatingBubbleArtwork(ui).apply {
@@ -1917,9 +1922,10 @@ class MuniaFloatingService : AccessibilityService() {
         pillRow = primaryRow
         expandedPill = ui.column().apply {
             gravity = Gravity.CENTER_VERTICAL
-            addView(primaryRow)
+            // The recording controls must contribute their own width even for a two-character draft.
+            addView(primaryRow, LinearLayout.LayoutParams(-2, -2))
             addView(quick)
-            addView(detail)
+            addView(detail, LinearLayout.LayoutParams(-2, -2))
             addView(card)
             accessibilityDelegate = bubbleAccessibility
             setOnClickListener { dispatchGesture(BubbleGestureOutcome.TAP) }
@@ -2028,7 +2034,9 @@ class MuniaFloatingService : AccessibilityService() {
             recording && startingFgs -> getString(R.string.voice_opening)
             recording && polishing -> getString(R.string.relay_polishing_section)
             recording && waitingForConnection -> getString(R.string.relay_waiting_for_connection)
-            recording && touchTracker.talking -> hold?.trouble ?: getString(R.string.hold_to_talk_hint)
+            recording && touchTracker.talking -> hold?.trouble ?: getString(
+                if (hold?.phraseConfirmed == true) R.string.hold_phrase_confirmed else R.string.hold_to_talk_hint
+            )
             recording -> recordingNote.orEmpty()
             else -> ""
         }
@@ -2160,7 +2168,11 @@ class MuniaFloatingService : AccessibilityService() {
     private fun renderFeedbackCard(card: Boolean, copy: Boolean, error: Boolean, settings: Boolean, connection: HealthNotice?) {
         feedbackCard?.visibility = if (card) View.VISIBLE else View.GONE
         feedbackTitle?.apply {
-            text = if (copy) getString(R.string.floating_bubble_copy_ready) else connection?.title ?: stateMachine.statusMessage.orEmpty()
+            text = when {
+                copy && result.inserted -> getString(R.string.floating_bubble_copy_inserted)
+                copy -> getString(R.string.floating_bubble_copy_ready)
+                else -> connection?.title ?: stateMachine.statusMessage.orEmpty()
+            }
             setTextColor(if (error) context.brand.redText else context.brand.ink)
         }
         feedbackAdvice?.apply {
@@ -2183,6 +2195,7 @@ class MuniaFloatingService : AccessibilityService() {
                 connection?.retry == true || noticeAction == NoticeAction.RETRY -> R.string.relay_retry
                 noticeAction == NoticeAction.REQUEST_MIC -> R.string.floating_settings_allow_mic
                 noticeAction == NoticeAction.OPEN_PLAN -> R.string.hosted_quota_upgrade_action
+                noticeAction == NoticeAction.OPEN_UPDATE -> R.string.update_now
                 else -> R.string.voice_open_setup
             })
         }
@@ -2398,23 +2411,30 @@ class MuniaFloatingService : AccessibilityService() {
         }
         /** Follows a finger that is talking. */
         fun moveTalk(event: MotionEvent) {
+            // The recording did not start, for example without the permission, so there is nothing to move or cancel.
+            if (!holdQueued && pendingTap == null && stateMachine.state != FloatingBubbleState.RECORDING) {
+                touchTracker.cancel()
+                artwork?.release()
+                return
+            }
             val bounds = checkNotNull(dragBounds)
             if (touchTracker.moved(event.rawX - restX, event.rawY - restY)) {
                 restX = event.rawX
                 restY = event.rawY
                 fingerMovedAt = event.eventTime
             }
-            val moving = touchTracker.onMove(event.rawX, event.rawY, event.eventTime, bounds)
+            val dragged = touchTracker.onMove(event.rawX, event.rawY, event.eventTime, bounds)
             if (touchTracker.talking) {
                 val (dx, dy) = touchTracker.offset(event.rawX, event.rawY)
                 artwork?.gesture(bubbleResistedOffset(dx, dy, resources.displayMetrics.density, dockedEdge, idle = false),
                     showHints = false, idle = false, null, BubbleGestureOutcome.NONE)
-            } else if (moving == null) cancelTalk()
-            else if (dropTalk()) {
-                initialState = FloatingBubbleState.IDLE
-                artwork?.lift()
-                follow(moving, bounds)
-            } else artwork?.release()
+            } else if (dragged != null) {
+                MuniaLog.i("Bubble hold became a drag finger_ms=${event.eventTime - fingerDownAt}")
+                forgetTalk()
+                if (!overlayAttached) return
+                lift()
+                follow(dragged, bounds)
+            } else cancelTalk()
         }
         fun endTouch() {
             touching = false
