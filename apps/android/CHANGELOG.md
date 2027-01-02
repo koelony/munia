@@ -1,5 +1,9 @@
 # Munia for Android
 
+## Unreleased
+
+- Complete guide, next to Use in any app on Home, goes through the whole floating bubble guide.
+
 ## 0.2.1
 
 - Home starts with What's new, then the floating bubble, the voice input practice, and your words and speed.

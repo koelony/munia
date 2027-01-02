@@ -3,6 +3,7 @@ package dev.munia.android
 import dev.munia.android.OnboardingStep.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -117,5 +118,27 @@ class OnboardingFlowTest {
         val flow = OnboardingFlow(true, listOf(MICROPHONE, DIRECT))
         flow.declineAccessibility()
         assertEquals(DIRECT, flow.step)
+    }
+
+    @Test fun completeGuideFromHomeVisitsEveryPageBothWays() {
+        var guide = HomeGuide(complete = true)
+        assertNull(guide.previous())
+        for (step in listOf(TALK, HOLD, GESTURES, MOVE)) {
+            assertEquals(step, guide.step)
+            assertFalse(guide.isLast)
+            guide = checkNotNull(guide.next())
+        }
+        assertEquals(TROUBLE, guide.step)
+        assertTrue(guide.isLast)
+        assertNull(guide.next())
+        assertEquals(MOVE, guide.previous()?.step)
+    }
+
+    @Test fun holdToTalkGuideFromHomeIsOnePage() {
+        val guide = HomeGuide(complete = false)
+        assertEquals(HOLD, guide.step)
+        assertTrue(guide.isLast)
+        assertNull(guide.next())
+        assertNull(guide.previous())
     }
 }
