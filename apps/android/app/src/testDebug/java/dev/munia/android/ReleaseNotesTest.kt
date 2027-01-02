@@ -24,6 +24,8 @@ class ReleaseNotesTest {
         val changelog = android.resolve("CHANGELOG.md")
         val headings = Regex("""^## (\d+\.\d+\.\d+)""", RegexOption.MULTILINE)
             .findAll(changelog.readText()).map { it.groupValues[1] }.toList()
+            // The 0.2.3 page also covers these two small releases.
+            .minus(setOf("0.2.2", "0.2.1"))
         assertEquals(headings, versions)
         assertTrue("Missing notes for ${BuildConfig.VERSION_NAME}", BuildConfig.VERSION_NAME in versions)
         assertTrue(releases.drop(1).all { it.version != null })

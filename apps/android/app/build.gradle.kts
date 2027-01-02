@@ -181,6 +181,14 @@ val accountSite = koelOrigin("KOEL_APP_URL", when (koelEnvironment) {
     "production" -> "https://app.koelony.com"
     else -> "https://app-dev.koelony.com"
 })
+// Names the newest Android release and the oldest one still supported. Only production builds of
+// Munia check it. A debug build can point it at a test file.
+fun updateUrlIn(buildType: String): String = when {
+    !cloudIn(buildType) -> ""
+    buildType == "debug" -> koelSetting("MUNIA_UPDATE_URL").getOrElse("")
+    koelEnvironment == "production" -> "https://koelony.com/munia/android.json"
+    else -> ""
+}
 // Every Cloud build links here: Google Play asks apps to offer account deletion.
 val deleteAccountUrl = if (cloudIntegration) "$accountSite/delete-account" else ""
 // Google Play doesn't allow a link to a payment page outside Play, so its builds don't contain one.
@@ -243,6 +251,12 @@ androidComponents {
                             "Unexpected diagnostics in " + apk.name +
                                 " (expected=$expectsDiagnostics code=$containsStore provider=$containsProvider ui=$containsUi replay=$containsReplay native=$containsNativeSink)"
                         }
+                        val containsPlayUpdates = zip.entries().asSequence()
+                            .filter { it.name.startsWith("classes") && it.name.endsWith(".dex") }
+                            .any { contains(it.name, "Lcom/google/android/play/core/appupdate/AppUpdateManager;") }
+                        check(containsPlayUpdates == (distribution == "google-play")) {
+                            "Unexpected Google Play update library in " + apk.name + " (distribution=$distribution)"
+                        }
                         // Production builds don't ship the service label's code or strings at all.
                         val containsServiceLabel = contains("resources.arsc", "service_label_staging")
                         check(containsServiceLabel == expectsServiceLabel) {
@@ -295,7 +309,7 @@ android {
         minSdk = 33
         targetSdk = 36
         versionCode = 1
-        versionName = "0.2.2"
+        versionName = "0.2.3"
         buildConfigField("boolean", "CLOUD_INTEGRATION", "false")
         buildConfigField("boolean", "DIAGNOSTICS_LOG", "false")
         buildConfigField("String", "DISTRIBUTION", "\"$distribution\"")
@@ -326,6 +340,7 @@ android {
             val debug = type == "debug"
             buildConfigField("boolean", "DIAGNOSTICS_LOG", diagnosticsIn(type).toString())
             buildConfigField("boolean", "CLOUD_INTEGRATION", cloud.toString())
+            buildConfigField("String", "UPDATE_URL", "\"${updateUrlIn(type)}\"")
             if (cloud) {
                 // Test logins, emulator HTTP and a private relay CA exist only in debug builds.
                 val agentTestLogin = debug && providers.gradleProperty("agentTestLogin").orNull == "true"
@@ -353,6 +368,8 @@ android {
         if (hooks == "diagnosticsLog") sourceSets[variant].res.srcDir("src/$hooks/res")
         val integration = if (cloudIn(variant)) "cloudIntegration" else "cloudIntegrationOff"
         sourceSets[variant].java.srcDir("src/$integration/java")
+        val store = if (distribution == "google-play") "googlePlay" else "otherStores"
+        sourceSets[variant].java.srcDir("src/$store/java")
         val label = if (serviceLabelIn(variant)) "serviceLabel" else "serviceLabelOff"
         sourceSets[variant].java.srcDir("src/$label/java")
         if (serviceLabelIn(variant)) sourceSets[variant].res.srcDir("src/serviceLabel/res")
@@ -368,6 +385,7 @@ android {
         sourceSets["release"].jniLibs.srcDir(layout.buildDirectory.dir("relay-jni/release"))
     }
 
+    if (distribution == "google-play") sourceSets["testDebug"].java.srcDir("src/testGooglePlay/java")
     if (diagnosticsLog) sourceSets["testDebug"].java.srcDir("src/testDiagnosticsLog/java")
 
     lint {
@@ -422,6 +440,8 @@ dependencies {
         }
     }
     if (cloudIntegration) testDebugImplementation("com.squareup.okhttp3:mockwebserver:4.12.1")
+    // Google's own library, so only the Google Play build has it.
+    if (distribution == "google-play") implementation("com.google.android.play:app-update:2.1.0")
     implementation("androidx.dynamicanimation:dynamicanimation:1.1.0")
     implementation("org.bouncycastle:bcprov-jdk18on:1.83")
     testImplementation("junit:junit:4.13.2")
