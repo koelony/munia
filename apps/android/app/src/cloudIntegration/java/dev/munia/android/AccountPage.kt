@@ -478,6 +478,7 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
                 if (recent != null) page.gap(6)
                 caption(getString(if (profile.ending) R.string.membership_ends else R.string.membership_renews, day(end)))
             }
+            planLink()
             return
         }
         if (usage?.optString("plan") != "free") return
@@ -512,6 +513,15 @@ internal class AccountPage(private val host: Activity) : ContextWrapper(host) {
             page.gap(9)
             caption(getString(R.string.membership_resets, day(reset, zone = ZoneId.of("Asia/Hong_Kong"))))
         }
+        planLink()
+    }
+
+    /** Opens the website to change plan or add credits. Google Play builds can't link there. */
+    private fun planLink() {
+        if (!canOpenPlan) return
+        page.gap(12)
+        page.addView(button(getString(R.string.membership_manage), Emphasis.SECONDARY) { openPlan(this) },
+            LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun signedIn() {
