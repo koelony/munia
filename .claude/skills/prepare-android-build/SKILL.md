@@ -20,10 +20,8 @@ and [Android testing on Google Play](../../../docs/releasing.md#android-testing-
    the `version_code` input. An empty input is for dry runs only.
 3. **Choose the app.**
    - Munia Staging (`dev.munia.android.staging`): Koel Cloud on, `koelEnvironment=staging`, full
-     diagnostics. Build the AAB with `:app:bundleRelease`. Use its own Play Console app on
-     the internal testing track only, never closed, open or production. Put the team and invited
-     internal testers on both the Play list and the staging sign-in allowlist. Desktop testers
-     download Munia Staging directly.
+     diagnostics. Build the APK with `:app:assembleRelease` and install it directly. It doesn't go
+     to Google Play. Put the team and invited internal testers on the staging sign-in allowlist.
    - Munia (`dev.munia.android`): Koel Cloud on, `koelEnvironment=production`, diagnostics off.
      The one binary for every Play track. Promote it between tracks rather than rebuilding.
 
@@ -35,8 +33,8 @@ and [Android testing on Google Play](../../../docs/releasing.md#android-testing-
    the target environment's Google OAuth Android client lists the Play app signing and upload
    SHA-1, and that its `/healthz` answers.
 5. **Hand over.** Give the maintainer the signed AAB, SHA-256, commit, package and version.
-   Record the upload to that app's internal track. For Munia Staging, confirm the existing
-   staging key is the Play app signing key and stop after internal testing.
+   Record the upload to Munia's internal track. Sign Munia Staging with the staging key and hand
+   over its APK.
 6. **Munia only.** After the production app passes internal testing, promote that build to
    closed testing and, with approval, production. Set the `release` environment variable
    `MUNIA_ANDROID_VERSION_CODE` to that build's code before tagging `android-vX.Y.Z`.

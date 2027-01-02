@@ -130,9 +130,9 @@ Three switches describe a release build:
   the same apps as before.
 - `-Pdistribution` picks **where people get it**: `ghos`, the default, for the open-source APK on
   GitHub, or `google-play` for Google Play. Gradle builds an app bundle only for `google-play`.
-  In code, check `Distribution.current`. A `ghos` build links to the account site's plan page when
-  the free Cloud words run out. A `google-play` build only says that Lite has unlimited words,
-  because Google Play doesn't allow that link. `KOEL_APP_URL` overrides the account site address.
+  In code, check `Distribution.current`. A `ghos` build links to the account site's plan page on
+  the Account page and when the free Cloud words run out. A `google-play` build only says that Lite
+  has unlimited words, because Google Play doesn't allow that link. `KOEL_APP_URL` overrides the account site address.
 
 Set `MUNIA_ANDROID_VERSION_NAME` to the release line's `X.Y.Z` and `MUNIA_ANDROID_VERSION_CODE`
 to a positive integer up to 2100000000. Use Gradle properties (`-P`) or environment variables
@@ -142,10 +142,9 @@ only. Debug builds and local builds without overrides keep the source defaults (
 for each package. The commands below use example versions.
 
 ```sh
-# Munia Staging (dev.munia.android.staging): staging services, full diagnostics.
-KOEL_GOOGLE_WEB_CLIENT_ID="$STAGING_WEB_CLIENT_ID" ./gradlew :app:bundleRelease \
+# Munia Staging (dev.munia.android.staging): staging services, full diagnostics. Install it directly.
+KOEL_GOOGLE_WEB_CLIENT_ID="$STAGING_WEB_CLIENT_ID" ./gradlew :app:assembleRelease \
   -PcloudIntegration=true -PkoelEnvironment=staging -PdiagnosticsLog=true \
-  -Pdistribution=google-play \
   -PMUNIA_ANDROID_VERSION_NAME=0.1.0 -PMUNIA_ANDROID_VERSION_CODE=2
 
 # Munia (dev.munia.android): production services, no diagnostics. Every Play track.
@@ -154,29 +153,21 @@ KOEL_GOOGLE_WEB_CLIENT_ID="$PRODUCTION_WEB_CLIENT_ID" ./gradlew :app:bundleRelea
   -Pdistribution=google-play \
   -PMUNIA_ANDROID_VERSION_NAME=0.1.0 -PMUNIA_ANDROID_VERSION_CODE=2
 
-# First Play launch only: Munia (dev.munia.android) on staging services, full diagnostics.
-# Its sign-in clients are in the production Google Cloud project, so it uses that web client.
-KOEL_GOOGLE_WEB_CLIENT_ID="$PRODUCTION_WEB_CLIENT_ID" ./gradlew :app:bundleRelease \
-  -PcloudIntegration=true -PkoelEnvironment=staging -PappIdentity=munia -PdiagnosticsLog=true \
-  -Pdistribution=google-play \
-  -PMUNIA_ANDROID_VERSION_NAME=0.1.0 -PMUNIA_ANDROID_VERSION_CODE=2
+# Munia for GitHub: production services, no diagnostics, with the link to plans and credits.
+KOEL_GOOGLE_WEB_CLIENT_ID="$PRODUCTION_WEB_CLIENT_ID" ./gradlew :app:assembleRelease \
+  -PcloudIntegration=true -PkoelEnvironment=production -Pdistribution=ghos \
+  -PMUNIA_ANDROID_VERSION_NAME=0.1.0 -PMUNIA_ANDROID_VERSION_CODE=3
 ```
-
-The last build is for Munia's first closed test on Google Play, which runs against staging
-until the production services are ready. See
-[First Play launch](../../docs/releasing.md#first-play-launch). It uses Munia's package, upload
-key and version code sequence, so its codes and the production build's codes never repeat.
 
 The Munia Staging identity, the default with `-PkoelEnvironment=staging`, names the app
 **Munia Staging** and adds the `.staging` package suffix to release builds, so it installs
-next to Munia with its own data and sign-in.
+next to Munia with its own data and sign-in. It has a dark icon. Debug builds with
+`isolatedCloudApp` are **Munia Dev**, with the same dark icon.
 
 Sign `app/build/outputs/bundle/release/app-release.aab` with the matching upload key.
-Munia Staging uses its own Play Console app, on the internal testing track only, from the end
-of the first Play launch. Never promote it to closed, open or production tracks. The team and invited internal testers need both a
-Play invitation and a place on the staging sign-in allowlist. Desktop testers download
-Munia Staging directly. For a local diagnostics APK, use `:app:assembleRelease` with the same
-settings, the staging app signing key and a code at least as high as the installed build.
+Munia Staging doesn't go to Google Play. Install its APK directly, signed with the staging app
+signing key, with a code at least as high as the installed build. Testers need a place on the
+staging sign-in allowlist.
 
 - `koelEnvironment` is `staging` or `production`. It sets the default origins
   (`api-staging`/`relay-staging` or `api`/`relay` on `koelony.com`). `KOEL_API_URL` and
@@ -190,7 +181,8 @@ settings, the staging app signing key and a code at least as high as the install
   service, and Munia Staging uses the dev and staging project's. Gradle refuses a release
   that mixes them.
 - Every Cloud build that isn't on production shows **Staging service** or **Dev service**
-  under **About**, in English and Traditional Chinese (Hong Kong). Production builds leave out
+  under **About**, in English and Traditional Chinese (Hong Kong), and a **Dev** label beside
+  the app name. Production builds leave out
   that code and its strings, and `verifyReleaseDiagnosticsPackaging` fails if they appear.
 - Test logins, emulator HTTP, `KOEL_RELAY_CA`, and the `munia-preview` links stay in
   debug builds. A production build fails if `-PdiagnosticsLog=true` is set.
