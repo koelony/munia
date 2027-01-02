@@ -295,7 +295,7 @@ android {
         minSdk = 33
         targetSdk = 36
         versionCode = 1
-        versionName = "0.2.1"
+        versionName = "0.2.2"
         buildConfigField("boolean", "CLOUD_INTEGRATION", "false")
         buildConfigField("boolean", "DIAGNOSTICS_LOG", "false")
         buildConfigField("String", "DISTRIBUTION", "\"$distribution\"")
