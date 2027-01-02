@@ -333,6 +333,38 @@ class HomeActionsTest {
         }
     }
 
+    @Test fun completeGuideGoesThroughEveryPageThenTurnsOnTheBubble() {
+        assumeTrue(BuildConfig.CLOUD_INTEGRATION)
+        setAccessibilityEnabled(true)
+        launchHome(ready = true).use { controller ->
+            val decor = controller.get().window.decorView
+            click(decor, "Complete guide")
+            assertFalse("Skip guide" in texts(decor))
+            for (title in listOf("Talk with the bubble", "Hold to talk", "Swipe for more actions", "Move the bubble")) {
+                assertTrue(title, title in texts(decor))
+                click(decor, "Next")
+            }
+            assertTrue("When something goes wrong" in texts(decor))
+            assertFalse("Next" in texts(decor))
+            click(decor, "Open floating bubble")
+            assertTrue(VoicePreferences(app).floatingBubbleEnabled)
+            assertTrue("Use in any app" in texts(decor))
+            assertFalse("New" in texts(decor))
+
+            click(decor, "Complete guide")
+            click(decor, "Home")
+            assertTrue("Use in any app" in texts(decor))
+        }
+    }
+
+    @Test fun onlyTestServicesShowTheDevLabel() {
+        assumeTrue(BuildConfig.CLOUD_INTEGRATION)
+        launchHome(ready = true).use { controller ->
+            val activity = controller.get()
+            assertEquals(serviceNotice(activity) != null, "Dev" in texts(activity.window.decorView))
+        }
+    }
+
     @Test fun whatsNewLinksToTheHoldGuide() {
         assumeTrue(BuildConfig.CLOUD_INTEGRATION)
         launchHome(ready = true).use { controller ->
@@ -343,7 +375,8 @@ class HomeActionsTest {
             assertTrue(guide in texts(decor))
             click(decor, "Home")
 
-            descendants(decor).first { it.contentDescription == activity.getString(R.string.news_older) }.performClick()
+            val older = descendants(decor).first { it.contentDescription == activity.getString(R.string.news_older) }
+            while (activity.getString(R.string.news_hold) !in texts(decor)) assertTrue(older.isEnabled && older.performClick())
             click(decor, activity.getString(R.string.news_hold))
             assertTrue(guide in texts(decor))
             assertFalse(descendants(decor).filterIsInstance<TextView>()
