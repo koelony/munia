@@ -58,10 +58,11 @@ class MainActivity : Activity() {
         ACCOUNT(R.string.tab_account, R.drawable.ic_nav_account, R.drawable.ic_nav_account_filled),
         SETTINGS(R.string.tab_settings, R.drawable.ic_nav_settings, R.drawable.ic_nav_settings_filled),
         ABOUT(R.string.tab_about, R.drawable.ic_nav_about, R.drawable.ic_nav_about_filled),
-        LANGUAGES, PAIR, ACCOUNT_PAIRING, ONBOARDING, HOLD_GUIDE,
+        LANGUAGES, PAIR, ACCOUNT_PAIRING, ONBOARDING, BUBBLE_GUIDE,
     }
     private var pendingCloudNotificationStart = false
     private var screen = Screen.HOME
+    private var homeGuide = HomeGuide(complete = false)
     private val speedStats by lazy { SpeedStats(this) }
     private var speedCard: SpeedCard? = null
     private val speedObserver = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> speedCard?.refresh() }
@@ -131,6 +132,7 @@ class MainActivity : Activity() {
                 if (onboarding.back()) showOnboardingStep() else finish()
             }
             screen == Screen.DICTIONARY && dictionaryPage?.handleBack() == true -> Unit
+            screen == Screen.BUBBLE_GUIDE -> showHomeGuide(homeGuide.previous())
             else -> display(parentScreen)
         }
     }
@@ -176,6 +178,10 @@ class MainActivity : Activity() {
         screen = restoreScreen(
             savedInstanceState?.getString("screen") ?: navigation.getString("tab", null),
             cloudIntegration = BuildConfig.CLOUD_INTEGRATION,
+        )
+        if (savedInstanceState != null) homeGuide = HomeGuide(
+            savedInstanceState.getBoolean("homeGuideComplete"),
+            savedInstanceState.getInt("homeGuidePage"),
         )
         // A pairing token never survives the process, so a restored pairing screen starts over.
         if (screen == Screen.PAIR) screen = parentScreen
@@ -325,6 +331,8 @@ class MainActivity : Activity() {
         outState.putBoolean("birdLanded", scenery.landed)
         outState.putBoolean("awaitingBubbleAccess", awaitingBubbleAccess)
         outState.putString("screen", screen.name)
+        outState.putBoolean("homeGuideComplete", homeGuide.complete)
+        outState.putInt("homeGuidePage", homeGuide.page)
         if (screen == Screen.SETTINGS) outState.putInt("settingsScroll", scroll.scrollY)
         super.onSaveInstanceState(outState)
     }
@@ -358,11 +366,11 @@ class MainActivity : Activity() {
         }
         updateBackCallback()
         root.removeAllViews()
-        if (next == Screen.ONBOARDING || next == Screen.HOLD_GUIDE) {
+        if (next == Screen.ONBOARDING || next == Screen.BUBBLE_GUIDE) {
             flock.visibility = View.GONE
             scenery.visibility = View.GONE
             bottomNavigation = null
-            if (next == Screen.ONBOARDING) renderOnboarding() else renderHoldGuide()
+            if (next == Screen.ONBOARDING) renderOnboarding() else renderHomeGuide()
             applyBottomInsets()
             root.requestFocus()
             return
@@ -394,7 +402,7 @@ class MainActivity : Activity() {
             )
             Screen.LANGUAGES -> translationSettings()
             Screen.PAIR -> pairingScreen()
-            Screen.ONBOARDING, Screen.HOLD_GUIDE -> error("${next.name} has its own layout")
+            Screen.ONBOARDING, Screen.BUBBLE_GUIDE -> error("${next.name} has its own layout")
         }
         bottomNavigation = if (next.tabTitle != null) {
             BottomNavigation(this, topLevelTabs(BuildConfig.CLOUD_INTEGRATION), next) { tab ->
@@ -476,9 +484,16 @@ class MainActivity : Activity() {
                 inaccessibleDecoration()
             }
             addView(icon, LinearLayout.LayoutParams(dp(34), dp(34)))
-            addView(displayLabel(getString(R.string.app_name), 23f), LinearLayout.LayoutParams(0, -2, 1f).apply {
+            addView(displayLabel(getString(R.string.app_name), 23f), LinearLayout.LayoutParams(-2, -2).apply {
                 marginStart = dp(9)
             })
+            serviceNotice(this@MainActivity)?.let { notice ->
+                addView(label(notice.badge, 12f, brand.onSlate, strong = true).apply {
+                    contentDescription = notice.title
+                    setPadding(dp(9), dp(3), dp(9), dp(3))
+                    background = rounded(brand.slate, 99)
+                }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(9) })
+            }
         })
 
     }
@@ -517,7 +532,7 @@ class MainActivity : Activity() {
         homeState = state
         if (state.ready) {
             page.gap(6)
-            page.addView(newsCard(onHoldGuide = { display(Screen.HOLD_GUIDE) }))
+            page.addView(newsCard(onHoldGuide = { openHomeGuide(complete = false) }))
             val actions = addHomeActions()
             val prompt = tryVoiceHeading().also(page::addView)
             val tryCard = column().also(page::addView)
@@ -532,18 +547,27 @@ class MainActivity : Activity() {
         page.brandPageHeading(getString(R.string.try_voice), getString(R.string.try_voice_help))
         page.addView(homeSetupReminder(state.microphone, ::allowMicrophone) { display(Screen.SETTINGS) })
         page.gap(24)
-        page.addView(newsCard(onHoldGuide = { display(Screen.HOLD_GUIDE) }))
+        page.addView(newsCard(onHoldGuide = { openHomeGuide(complete = false) }))
         addHomeActions()
     }
 
-    /** The Hold to talk page of the bubble guide on its own, opened from Home. */
-    private fun renderHoldGuide() {
-        navigation.edit().putBoolean("hold-guide-seen", true).apply()
+    /** Opens the whole bubble guide, or only its Hold to talk page. */
+    private fun openHomeGuide(complete: Boolean) = showHomeGuide(HomeGuide(complete))
+
+    private fun showHomeGuide(guide: HomeGuide?) {
+        if (guide != null) homeGuide = guide
+        display(if (guide == null) Screen.HOME else Screen.BUBBLE_GUIDE)
+    }
+
+    private fun renderHomeGuide() {
+        val guide = homeGuide
+        if (guide.step == OnboardingStep.HOLD) navigation.edit().putBoolean("hold-guide-seen", true).apply()
         val active = floatingBubbleActive()
-        val state = OnboardingPageState(OnboardingStep.HOLD, bubbleGranted = active, fromHome = true)
+        val state = OnboardingPageState(guide.step, bubbleGranted = active, homeGuide = guide)
         val view = OnboardingView(this, state, act = { action ->
-            display(Screen.HOME)
-            if (action == OnboardingAction.PRIMARY && !active) toggleFloatingBubbleFromHome()
+            val next = if (action == OnboardingAction.PRIMARY) guide.next() else null
+            showHomeGuide(next)
+            if (action == OnboardingAction.PRIMARY && next == null && !active) toggleFloatingBubbleFromHome()
         })
         root.addView(view.build(), LinearLayout.LayoutParams(-1, 0, 1f))
     }
@@ -558,7 +582,8 @@ class MainActivity : Activity() {
         val actions = HomeActions(
             this,
             onFloatingBubbleClick = ::toggleFloatingBubbleFromHome,
-            onHoldGuide = { display(Screen.HOLD_GUIDE) },
+            onCompleteGuide = { openHomeGuide(complete = true) },
+            onHoldGuide = { openHomeGuide(complete = false) },
             holdGuideIsNew = !navigation.getBoolean("hold-guide-seen", false),
         )
         homeActions = actions

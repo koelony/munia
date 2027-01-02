@@ -17,4 +17,5 @@
     <string name="membership_resets">Resets %1$s (Hong Kong time)</string>
     <string name="membership_renews">Lite renews %1$s</string>
     <string name="membership_ends">Lite ends %1$s</string>
+    <string name="membership_manage">Manage plan and credits</string>
 </resources>
