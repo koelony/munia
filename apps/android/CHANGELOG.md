@@ -1,5 +1,13 @@
 # Munia for Android
 
+## 0.2.2
+
+- Complete guide, next to Use in any app on Home, goes through the whole floating bubble guide.
+- The GitHub build has a button on the Account page to manage your plan and credits on the Koelony website.
+- Google Play testers now use the same Koelony Cloud service as the public. Sign in again after the update.
+  Your dictionary on the phone stays. The cloud copy from testing doesn't move.
+- Test builds have a dark icon and a Dev label on Home.
+
 ## 0.2.1
 
 - Home starts with What's new, then the floating bubble, the voice input practice, and your words and speed.

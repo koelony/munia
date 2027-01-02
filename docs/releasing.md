@@ -66,9 +66,8 @@ Every candidate passes these gates in order, on each platform. A failed gate sen
 `main` and then to the release branch, and the candidate starts again at the first gate.
 
 1. **Staging check.** Build Munia Staging from the release branch commit with diagnostics on.
-   The team and invited internal testers must be on the staging sign-in allowlist. On Android,
-   use the separate Munia Staging app in Play Console on the internal testing track only.
-   Never promote it to closed, open or production tracks. Desktop testers download it directly.
+   The team and invited internal testers must be on the staging sign-in allowlist. They install
+   it directly, on Android and desktop. It never goes to a Play track.
 2. **Production build.** Build the same commit once as Munia, with the production origins and
    diagnostics off. Every later gate uses this one build.
 3. **Internal test.** The team installs that build and checks it against the production
@@ -108,11 +107,10 @@ follows these steps instead of the gates above:
    removes their staging session, account device key, cloud dictionary copies and diagnostics
    log, and keeps their local dictionary, direct pairings and settings. See
    [when an update changes the service](../apps/android/README.md#when-an-update-changes-the-service).
-3. **Munia Staging on Play.** Until the switch, Munia Staging is installed directly. Its own
-   Play Console app, on the internal testing track only, starts at the switch. Register its Play
-   app signing certificate for Google sign-in in the dev and staging project then.
 
-Both Munia builds use one package, upload key and version code sequence. The
+The switch happened with Android 0.2.2.
+
+Every Munia build uses one package and version code sequence. The
 [release Gradle settings](../apps/android/README.md#builds-for-google-play-testers-and-production)
 list the commands.
 
@@ -449,29 +447,30 @@ build script uses an empty Bash array for release Cargo flags, which fails under
 
 ### Android testing on Google Play
 
-There are two Android apps, one per hosted environment. They install side by side and never
-share data or sign-in.
+Each Android release makes three builds from the same commit.
 
-| App | Package | Services | Diagnostics | Distribution |
-| --- | --- | --- | --- | --- |
-| Munia | `dev.munia.android` | Production | Off | Google Play: internal, closed, then production tracks |
-| Munia Staging | `dev.munia.android.staging` | Staging | On | Separate Play Console app, internal testing only |
+| Build | Package | Services | Diagnostics | Link to pay on the website | Distribution |
+| --- | --- | --- | --- | --- | --- |
+| Munia, `google-play` | `dev.munia.android` | Production | Off | No | Google Play: internal, closed, then production tracks |
+| Munia, `ghos` | `dev.munia.android` | Production | Off | Yes | GitHub release |
+| Munia Staging | `dev.munia.android.staging` | Staging | On | Yes | Installed directly on the team's devices |
+
+Munia Staging installs next to Munia and never shares data or sign-in with it. It has its own
+name, a dark icon and a **Dev** label beside the app name. The two Munia builds share one
+package, so a phone holds one of them. They also have different signing certificates: to
+change from one to the other, uninstall first.
 
 The `.clouddev` debug package is for development devices only and never goes to Play.
-Until Munia is public on Play, its first closed test runs Munia against staging and Munia
-Staging has no Play app yet. See [First Play launch](#first-play-launch).
+Munia Staging has no Play app for now. If it gets one, it stays on internal testing.
 
 - **One binary per Munia release.** Each Play track gets the same production build, and a build
   moves from internal to closed to production by promotion in Play Console. Nothing is rebuilt
   between tracks, so testers run exactly what ships.
-- **Staging access.** Add the team and invited internal testers to the Munia Staging internal
-  track and the staging sign-in allowlist. Play access alone cannot grant sign-in. Share the
-  opt-in link only with those testers. Never use closed, open or production tracks for this app.
-  After the staging check, build the same commit as Munia with production origins.
+- **Staging access.** Install the Munia Staging APK directly and add each person to the staging
+  sign-in allowlist. After the staging check, build the same commit as Munia with production origins.
   See [the release gates](#from-staging-to-a-public-release).
 - **Testing before launch.** The internal and closed tracks run Munia against the production
-  services, which before the public launch are open only to the team's and testers' Google
-  accounts. Grant closed testers Lite from the admin site.
+  services, so testers use what the public gets.
 - **Signing.** Use Play App Signing for each app. The `release` environment holds Munia's
   production upload key. For Munia Staging, import the existing staging app signing key with
   Play's encrypted key export tool (PEPK) before the first upload. This keeps Play installs
@@ -493,6 +492,7 @@ Staging has no Play app yet. See [First Play launch](#first-play-launch).
   safety, content rating, app access and target audience. Munia also needs the Accessibility API
   declaration with its prominent disclosure, and the foreground service declaration for the
   `microphone` and `connectedDevice` types.
-- **Payments.** The Android app sells nothing and links to no purchase page. People manage their
-  plan on the account site. Google Play's payments policy covers any purchase flow inside the app.
+- **Payments.** The Android app sells nothing. People manage their plan and credits on the account
+  site. The `ghos` build links there. The `google-play` build has no such link, because Google
+  Play's payments policy doesn't allow one.
   [Payments policy](https://support.google.com/googleplay/android-developer/answer/9858738)

@@ -9,6 +9,14 @@ internal fun Context.androidNews(
     cloud: Boolean = BuildConfig.CLOUD_INTEGRATION,
 ): List<ReleaseNotes> = listOf(
     ReleaseNotes(
+        version = "0.2.2",
+        changes = if (cloud) {
+            listOf(getString(R.string.news_hold_guide), getString(R.string.news_complete_guide))
+        } else {
+            listOf(getString(R.string.news_no_changes))
+        },
+    ),
+    ReleaseNotes(
         version = "0.2.1",
         changes = if (cloud) {
             listOf(getString(R.string.news_hold_guide), getString(R.string.news_home))

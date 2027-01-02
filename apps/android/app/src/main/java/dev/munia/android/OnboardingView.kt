@@ -31,9 +31,10 @@ internal data class OnboardingPageState(
     val bubbleSize: Int = BUBBLE_SIZE_DEFAULT_DP,
     val bubbleSide: BubbleEdge = BubbleEdge.RIGHT,
     val tapMode: VoiceMode = VoiceMode.DICTATE,
-    /** One guide page opened from Home, outside onboarding. SECONDARY goes back. */
-    val fromHome: Boolean = false,
+    /** Set when Home opened the guide, outside onboarding. SECONDARY goes back to Home. */
+    val homeGuide: HomeGuide? = null,
 ) {
+    val fromHome get() = homeGuide != null
     val alreadyConnected get() = cloudHost != null || directlyPaired
 }
 
@@ -138,7 +139,7 @@ internal class OnboardingView(
         OnboardingStep.DIRECT -> if (state.directlyPaired) ui.getString(R.string.onboarding_continue) else ui.getString(R.string.scan_qr)
         OnboardingStep.ACCESS -> ui.getString(R.string.floating_settings_open_accessibility)
         in bubbleGuideSteps -> ui.getString(when {
-            !state.fromHome -> R.string.onboarding_next
+            state.homeGuide?.isLast != true -> R.string.onboarding_next
             state.bubbleGranted -> R.string.hold_guide_done
             else -> R.string.home_open_bubble
         })
@@ -331,13 +332,14 @@ internal class OnboardingView(
                 })
             }
         })
-        if (state.fromHome) return
+        val pages = state.homeGuide?.steps ?: bubbleGuideSteps
+        if (pages.size == 1) return
         parent.gap(16)
         parent.addView(ui.row().apply {
             gravity = Gravity.CENTER
-            val active = bubbleGuideSteps.indexOf(step)
-            contentDescription = ui.getString(R.string.bubble_guide_page, active + 1, bubbleGuideSteps.size)
-            repeat(bubbleGuideSteps.size) { index ->
+            val active = pages.indexOf(step)
+            contentDescription = ui.getString(R.string.bubble_guide_page, active + 1, pages.size)
+            repeat(pages.size) { index ->
                 addView(View(ui).apply {
                     background = ui.rounded(if (index == active) colors.slate else colors.line, 4)
                     inaccessibleDecoration()

@@ -17,6 +17,7 @@
     <string name="hold_to_talk_guide_polish">潤飾文字</string>
     <string name="hold_to_talk_guide_polish_detail">喺「%1$s」→「%2$s」開啟「%3$s」，放手之後 Munia 就會執好成段文字。</string>
     <string name="hold_to_talk_guide_description">你講嘅嘢會喺輸入欄出現。放手就會保留啲字，移開手指就會刪走今次講嘅字。</string>
+    <string name="bubble_guide_complete">完整教學</string>
     <string name="bubble_guide_page">浮動掣教學，第 %1$d 頁，共 %2$d 頁</string>
     <string name="hold_to_talk_guide_move">拉住搬位</string>
     <string name="hold_to_talk_guide_move_detail">拉一下就可以搬位。按住之後，錄音頭一秒內都仲搬到；過咗一秒，移開手指就係取消。</string>
