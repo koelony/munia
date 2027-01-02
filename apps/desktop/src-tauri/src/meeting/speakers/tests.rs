@@ -234,3 +234,72 @@ fn onnx_five_voices_rejoin_with_independent_numbering_per_source() {
         assert_eq!(labels[5], Some(if mic { 2 } else { 1 }));
     }
 }
+
+#[test]
+fn offline_split_requires_repeated_evidence_and_respects_the_roster_limit() {
+    let a = vec![1., 0., 0.];
+    let b = vec![0., 1., 0.];
+    let mut lines: Vec<_> = (0..4)
+        .map(|i| sys_line(Some(1), i * 2000, "turn"))
+        .collect();
+    let repeated = [
+        Some(a.clone()),
+        Some(b.clone()),
+        Some(a.clone()),
+        Some(b.clone()),
+    ];
+    let mut turns = lines.clone();
+    turns.push(sys_line(None, 8000, "short"));
+    turns.push(Line {
+        mic: true,
+        ..sys_line(Some(1), 10000, "mic")
+    });
+    turns.push(Line {
+        echo: true,
+        ..sys_line(Some(7), 12000, "echo")
+    });
+    recluster_system_turns(&mut turns, &repeated);
+    assert_eq!(
+        turns.iter().map(|l| l.speaker).collect::<Vec<_>>(),
+        [Some(1), Some(2), Some(1), Some(2), None, Some(1), Some(7)]
+    );
+
+    // Never turn one outlier into a new speaker, or split when both voices are similar.
+    let mut outlier = repeated.clone();
+    outlier[3] = Some(a);
+    let mut similar = repeated.clone();
+    similar[1] = normalize(vec![0.40, 0.92, 0.]);
+    similar[3] = similar[1].clone();
+    for samples in [outlier, similar] {
+        recluster_system_turns(&mut lines, &samples);
+        assert!(lines.iter().all(|l| l.speaker == Some(1)));
+    }
+    for id in 2..=8 {
+        lines.push(sys_line(Some(id), id as u64 * 10_000, "no embedding"));
+    }
+    recluster_system_turns(&mut lines, &repeated);
+    assert!(lines[..4].iter().all(|l| l.speaker == Some(1)));
+    assert_eq!(lines.last().unwrap().speaker, Some(8));
+}
+
+#[test]
+#[ignore = "requires the optional local WeSpeaker model"]
+fn onnx_recovers_two_repeated_voices_given_one_wrong_live_label() {
+    let mut model = Speakers::from_env().unwrap();
+    let mut lines = Vec::new();
+    let mut embeddings = Vec::new();
+    for (id, start, gain) in [(1, 1460, 1.), (2, 1000, 1.), (1, 1500, 0.5), (2, 1050, 0.6)] {
+        let audio = fixture(id);
+        let pcm: Vec<_> = audio[start * MS..(start + 2800) * MS]
+            .iter()
+            .map(|x| x * gain)
+            .collect();
+        embeddings.push(Some(model.embed(&pcm).unwrap()));
+        lines.push(sys_line(Some(1), lines.len() as u64 * 3000, "turn"));
+    }
+    recluster_system_turns(&mut lines, &embeddings);
+    assert_eq!(
+        lines.iter().map(|l| l.speaker).collect::<Vec<_>>(),
+        [Some(1), Some(2), Some(1), Some(2)]
+    );
+}

@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 
 mod split;
 
+const MAX_SPEAKERS: usize = 8;
 const OFFLINE_MERGE_THRESHOLD: f32 = 0.42;
 const OFFLINE_REASSIGN_THRESHOLD: f32 = 0.36;
 const OFFLINE_REASSIGN_MARGIN: f32 = 0.06;
@@ -54,7 +55,7 @@ impl Clusters {
                 .collect();
             *center = normalize(next)?;
             Some(id + 1)
-        } else if score < 0.30 && self.0.len() < 8 {
+        } else if score < 0.30 && self.0.len() < MAX_SPEAKERS {
             self.0.push(v);
             Some(self.0.len())
         } else {
@@ -153,14 +154,100 @@ fn mean_centroid(embeddings: &[Option<Vec<f32>>], members: &[usize]) -> Option<V
     normalize(acc)
 }
 
+/// A live centroid may have drifted from one voice into another. Start with
+/// distant examples and refine two centers in a bounded number of linear passes.
+/// Require repeat evidence on both sides, even from the least certain turn.
+fn split_repeated_voices(
+    cluster: &OfflineCluster,
+    embeddings: &[Option<Vec<f32>>],
+) -> Option<[OfflineCluster; 2]> {
+    if cluster.members.len() < 4 {
+        return None;
+    }
+    let voice = |i: usize| {
+        embeddings
+            .get(i)
+            .and_then(Option::as_deref)
+            .unwrap_or_default()
+    };
+    if cluster.members.iter().any(|&i| {
+        voice(i).len() != cluster.centroid.len() || !voice(i).iter().all(|x| x.is_finite())
+    }) {
+        return None;
+    }
+    let farthest = |center: &[f32]| {
+        cluster
+            .members
+            .iter()
+            .map(|&i| voice(i))
+            .min_by(|a, b| cosine(a, center).total_cmp(&cosine(b, center)))
+    };
+    let first = farthest(&cluster.centroid)?;
+    let second = farthest(first)?;
+    if cosine(first, second) >= 0.26 {
+        return None;
+    }
+    let mut centers = [first.to_vec(), second.to_vec()];
+    let mut groups = [Vec::new(), Vec::new()];
+    for _ in 0..4 {
+        for group in &mut groups {
+            group.clear();
+        }
+        for &i in &cluster.members {
+            let right = cosine(voice(i), &centers[1]) > cosine(voice(i), &centers[0]);
+            groups[usize::from(right)].push(i);
+        }
+        for (group, center) in groups.iter().zip(&mut centers) {
+            if group.len() < 2 {
+                return None;
+            }
+            *center = mean_centroid(embeddings, group)?;
+        }
+    }
+    if cosine(&centers[0], &centers[1]) >= 0.26 {
+        return None;
+    }
+    for (side, members) in groups.iter().enumerate() {
+        // Compare each turn with its peers, excluding its own contribution.
+        let mut sum = vec![0.; centers[side].len()];
+        for &i in members {
+            for (s, x) in sum.iter_mut().zip(voice(i)) {
+                *s += x;
+            }
+        }
+        for &i in members {
+            let v = voice(i);
+            let peers = (cosine(v, &sum) - 1.) / (members.len() - 1) as f32;
+            if peers < 0.45 || cosine(v, &centers[side]) - cosine(v, &centers[1 - side]) < 0.15 {
+                return None;
+            }
+        }
+    }
+    let [a, b] = groups;
+    let [left, right] = centers;
+    Some([
+        OfflineCluster {
+            members: a,
+            centroid: left,
+            online_ids: Vec::new(),
+        },
+        OfflineCluster {
+            members: b,
+            centroid: right,
+            online_ids: Vec::new(),
+        },
+    ])
+}
+
 /// Offline agglomerative re-clustering over all non-echo System-audio turn embeddings.
 ///
 /// 1. Starts from online system speaker clusters and iteratively merges the closest pair
 ///    whose centroid cosine similarity is `>= 0.42`.
-/// 2. Re-assigns previously unlabeled (`speaker: None`) system turns that have an embedding
+/// 2. Checks for two clearly distinct, recurring voices within a live group.
+/// 3. Re-assigns previously unlabeled (`speaker: None`) system turns that have an embedding
 ///    to the closest final centroid if cosine similarity `>= 0.36` (and at least `0.06`
 ///    better than the second-best centroid when more than one cluster exists).
-/// 3. Renumbers final system speakers `1..=K` in chronological order of first appearance.
+/// 4. Renumbers final system speakers `1..=K` in chronological order of first appearance.
 pub(super) fn recluster_system_turns(lines: &mut [Line], embeddings: &[Option<Vec<f32>>]) {
     let mut clusters: Vec<OfflineCluster> = Vec::new();
     let mut online_to_cluster: Vec<(usize, usize)> = Vec::new();
@@ -228,6 +315,38 @@ pub(super) fn recluster_system_turns(lines: &mut [Line], embeddings: &[Option<Ve
         }
     }
 
+    // Reserve space for legacy labels without embeddings. Do not split a
+    // group when we would have to guess where one of its members belongs.
+    let legacy = unembedded_online_ids
+        .iter()
+        .filter(|id| !clusters.iter().any(|c| c.online_ids.contains(id)))
+        .count();
+    for idx in 0..clusters.len() {
+        if clusters.len() + legacy >= MAX_SPEAKERS {
+            break;
+        }
+        if clusters[idx]
+            .online_ids
+            .iter()
+            .any(|id| unembedded_online_ids.contains(id))
+        {
+            continue;
+        }
+        if let Some([left, right]) = split_repeated_voices(&clusters[idx], embeddings) {
+            // Don't create a second label for an already represented voice.
+            if clusters.iter().enumerate().any(|(j, c)| {
+                j != idx
+                    && [&left, &right]
+                        .iter()
+                        .any(|part| cosine(&c.centroid, &part.centroid) >= OFFLINE_MERGE_THRESHOLD)
+            }) {
+                continue;
+            }
+            clusters[idx] = left;
+            clusters.push(right);
+        }
+    }
+
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Group {
         Cluster(usize),
@@ -235,8 +354,13 @@ pub(super) fn recluster_system_turns(lines: &mut [Line], embeddings: &[Option<Ve
     }
 
     let mut assigned: Vec<Option<Group>> = vec![None; lines.len()];
+    for (cidx, cluster) in clusters.iter().enumerate() {
+        for &member in &cluster.members {
+            assigned[member] = Some(Group::Cluster(cidx));
+        }
+    }
     for (idx, line) in lines.iter().enumerate() {
-        if line.mic || line.echo {
+        if line.mic || line.echo || assigned[idx].is_some() {
             continue;
         }
         if let Some(online_id) = line.speaker.filter(|&id| id > 0) {
