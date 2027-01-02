@@ -484,9 +484,16 @@ class MainActivity : Activity() {
                 inaccessibleDecoration()
             }
             addView(icon, LinearLayout.LayoutParams(dp(34), dp(34)))
-            addView(displayLabel(getString(R.string.app_name), 23f), LinearLayout.LayoutParams(0, -2, 1f).apply {
+            addView(displayLabel(getString(R.string.app_name), 23f), LinearLayout.LayoutParams(-2, -2).apply {
                 marginStart = dp(9)
             })
+            serviceNotice(this@MainActivity)?.let { notice ->
+                addView(label(notice.badge, 12f, brand.onSlate, strong = true).apply {
+                    contentDescription = notice.title
+                    setPadding(dp(9), dp(3), dp(9), dp(3))
+                    background = rounded(brand.slate, 99)
+                }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(9) })
+            }
         })
 
     }

@@ -301,21 +301,24 @@ android {
         buildConfigField("String", "DISTRIBUTION", "\"$distribution\"")
         buildConfigField("String", "PLAN_URL", "\"$planUrl\"")
         buildConfigField("String", "DELETE_ACCOUNT_URL", "\"$deleteAccountUrl\"")
-        // Munia Staging installs next to Munia, so testers can tell the two apart.
-        manifestPlaceholders["appLabel"] = if (appIdentity == "staging") "Munia Staging" else "Munia"
+        manifestPlaceholders["appLabel"] = "Munia"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The KoelRelay JNI bridge is built for 64-bit ARM phones and Apple Silicon emulators.
         ndk { abiFilters += "arm64-v8a" }
     }
 
-    if (isolatedCloudApp) {
-        buildTypes.getByName("debug") { applicationIdSuffix = ".clouddev" }
+    // Munia Dev and Munia Staging install next to Munia. Their names and dark icons tell them apart.
+    fun testApp(buildType: String, suffix: String, label: String) {
+        buildTypes.getByName(buildType) {
+            applicationIdSuffix = suffix
+            manifestPlaceholders["appLabel"] = label
+        }
+        sourceSets[buildType].res.srcDir("src/testApp/res")
     }
+    if (isolatedCloudApp) testApp("debug", ".clouddev", "Munia Dev")
     // Munia Staging is a separate app with its own data, sign-in and Google client registration.
     // dev.munia.android is the app on Google Play's closed and public tracks.
-    if (appIdentity == "staging") {
-        buildTypes.getByName("release") { applicationIdSuffix = ".staging" }
-    }
+    if (appIdentity == "staging") testApp("release", ".staging", "Munia Staging")
 
     listOf("debug", "release").forEach { type ->
         buildTypes.getByName(type) {
