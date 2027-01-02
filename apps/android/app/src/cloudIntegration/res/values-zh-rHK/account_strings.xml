@@ -14,4 +14,5 @@
     <string name="membership_resets">香港時間 %1$s 重設</string>
     <string name="membership_renews">Lite 會喺 %1$s 續期</string>
     <string name="membership_ends">Lite 會喺 %1$s 到期</string>
+    <string name="membership_manage">管理方案同積分</string>
 </resources>
