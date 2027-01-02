@@ -520,6 +520,9 @@ internal class VoicePanel(
         view.keepScreenOn = false
     }
 
+    /** From the tap that starts a recording until its words are on screen. */
+    val working get() = opening || sending || dictation != null || cancelTranslation != null || sections?.polishing == true
+
     fun discard() {
         job++
         opening = false

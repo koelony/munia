@@ -10,6 +10,8 @@
     <string name="news_home">Home is simpler, and the typing test is gone.</string>
 
     <string name="news_complete_guide">Complete guide on Home shows everything the bubble can do.</string>
+    <string name="news_update">Home tells you when there’s a new version.</string>
+    <string name="news_beta">Beta testing has started, and more people are trying Munia.</string>
 
     <string name="news_hold">Hold the bubble to type as you talk.</string>
     <string name="news_polish">Choose to polish text when you let go.</string>

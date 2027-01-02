@@ -1,0 +1,21 @@
+<resources>
+    <string name="update_available">有新版本</string>
+    <string name="update_available_version">Munia %1$s 出咗</string>
+    <string name="update_play_detail">喺 Google Play 下載緊嗰陣，可以繼續用 Munia。</string>
+    <string name="update_play_required_detail">會喺 Google Play 下載。</string>
+    <string name="update_github_detail">喺 GitHub 下載，再直接裝上去就得。</string>
+    <string name="update_now">更新</string>
+    <string name="update_open_page">下載</string>
+    <string name="update_later">遲啲先</string>
+    <string name="update_downloading">下載緊更新</string>
+    <string name="update_percent">%1$d%%</string>
+    <string name="update_ready">更新下載好</string>
+    <string name="update_ready_detail">重新開 Munia 就會裝好。</string>
+    <string name="update_restart">重新開 Munia</string>
+    <string name="update_failed">下載唔到更新</string>
+    <string name="update_failed_detail">檢查網絡，再試多次。</string>
+    <string name="update_retry">再試</string>
+    <string name="update_required_title">更新 Munia 先可以繼續用</string>
+    <string name="update_required_detail">%1$s 版已經唔再支援，要更新到 %2$s 或者之後嘅版本。</string>
+    <string name="update_required_keeps">你嘅設定同手機上嘅詞典會保留。</string>
+</resources>
