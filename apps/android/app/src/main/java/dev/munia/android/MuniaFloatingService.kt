@@ -328,6 +328,7 @@ class MuniaFloatingService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         if (!BuildConfig.CLOUD_INTEGRATION) return
+        AppUpdates.refresh(this)
         windowManager = getSystemService(WindowManager::class.java)
         windows = FloatingBubbleWindows(windowManager)
         prefs = getSharedPreferences(FloatingBubbleContract.PREFS_NAME, MODE_PRIVATE)
