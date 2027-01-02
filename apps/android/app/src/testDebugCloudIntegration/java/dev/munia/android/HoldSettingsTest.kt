@@ -65,6 +65,22 @@ class HoldSettingsTest {
     private fun settings() = Robolectric.buildActivity(MainActivity::class.java)
         .create(Bundle().apply { putString("screen", "SETTINGS") }).start().resume().visible()
 
+    @Test fun autoStopStartsOffAndPersistsIndependentlyOfHoldPolishing() {
+        val first = settings()
+        val toggle = checkNotNull(first.get().window.decorView.switchNamed("Auto Stop"))
+        assertFalse(toggle.isChecked)
+        toggle.performClick()
+        assertTrue(VoicePreferences(first.get()).bubbleAutoStop)
+        assertFalse(VoicePreferences(first.get()).polishHold)
+        first.pause().stop().destroy()
+        val second = settings()
+        val saved = checkNotNull(second.get().window.decorView.switchNamed("Auto Stop"))
+        assertTrue(saved.isChecked)
+        saved.performClick()
+        assertFalse(VoicePreferences(second.get()).bubbleAutoStop)
+        second.pause().stop().destroy()
+    }
+
     @Test fun polishingIsTheOnlyHoldSettingAndStartsOff() {
         val first = settings()
         val page = first.get().window.decorView

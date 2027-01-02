@@ -46,6 +46,10 @@ internal class VoicePreferences(private val context: Context) {
         get() = prefs.getBoolean("polish_hold", false)
         set(value) { prefs.edit().putBoolean("polish_hold", value).apply() }
 
+    var bubbleAutoStop: Boolean
+        get() = prefs.getBoolean("bubble_auto_stop", false)
+        set(value) { prefs.edit().putBoolean("bubble_auto_stop", value).apply() }
+
     var floatingBubbleEnabled: Boolean
         get() = prefs.getBoolean(FloatingBubbleContract.KEY_ENABLED, FloatingBubbleContract.DEFAULT_ENABLED)
         set(value) { prefs.edit().putBoolean(FloatingBubbleContract.KEY_ENABLED, value).apply() }

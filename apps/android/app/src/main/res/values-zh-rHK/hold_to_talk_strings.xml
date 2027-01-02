@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="bubble_auto_stop_title">自動停止</string>
+    <string name="bubble_auto_stop_summary">聽寫或翻譯時，靜咗 4 秒就會自動完成。按住講嘢仍然要放手先完成。</string>
     <string name="hold_to_talk_title">按住講嘢</string>
     <string name="hold_to_talk_polish_title">按住講嘢兼潤飾</string>
     <string name="hold_to_talk_polish_summary">放手之後，Munia 會潤飾成段文字嘅用字同標點。熄咗就直接保留辨識出嚟嘅文字。</string>

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="bubble_auto_stop_title">Auto Stop</string>
+    <string name="bubble_auto_stop_summary">Finish dictation or translation after 4 seconds of silence. Hold to talk still ends when you let go.</string>
     <string name="hold_to_talk_title">Hold to talk</string>
     <string name="hold_to_talk_polish_title">Hold-to-Talk with polishing</string>
     <string name="hold_to_talk_polish_summary">When you let go, tidies the wording and punctuation of the whole text. When off, your words stay as they were recognised.</string>

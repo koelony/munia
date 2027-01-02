@@ -245,6 +245,80 @@ class HoldToTalkTest : HoldFixture() {
         waitUntil("the polished text") { idle && field.text == "Polished words." }
     }
 
+    @Test fun autoStopFinishesATapOnce() = finishAfterPause(0f)
+
+    @Test fun autoStopFinishesASwipeDownOnce() = finishAfterPause(180f)
+
+    @Test fun autoStopFinishesASwipeUpWithTranslation() = finishAfterPause(-180f)
+
+    private fun finishAfterPause(dy: Float) {
+        VoicePreferences(context).bubbleAutoStop = true
+        FakePairedComputer.translate = { "Translated." }
+        openChat()
+        touch(MotionEvent.ACTION_DOWN)
+        advance(80)
+        release(dy = dy)
+        startForeground()
+        waitUntil("recording") { state == FloatingBubbleState.RECORDING }
+        microphone.speak(2)
+        waitUntil("speech") { microphone.finished }
+        microphone.fallSilentFor(2_000)
+        waitUntil("short pause") { microphone.finished }
+        assertEquals(FloatingBubbleState.RECORDING, state)
+        microphone.speakAgain(1_000)
+        waitUntil("resumed speech") { microphone.finished }
+        microphone.fallSilentFor(4_000)
+        val expected = if (dy < 0) "Translated." else "Polished words."
+        waitUntil("automatic finish") { idle && field.text == expected }
+        assertEquals(1, requests.get())
+        assertEquals(if (dy < 0) 0 else 1, polishes.get())
+    }
+
+    @Test fun autoStopFromInitialSilenceInsertsNothing() {
+        VoicePreferences(context).bubbleAutoStop = true
+        openChat()
+        touch(MotionEvent.ACTION_DOWN)
+        advance(80)
+        release()
+        startForeground()
+        waitUntil("recording") { state == FloatingBubbleState.RECORDING }
+        microphone.fallSilentFor(4_000)
+        waitUntil("automatic stop without speech") { !busy }
+        assertEquals("", field.text)
+        assertEquals(0, requests.get())
+    }
+
+    @Test fun aManualStopBeforeAutoStopStillFinishesOnce() {
+        VoicePreferences(context).bubbleAutoStop = true
+        openChat()
+        touch(MotionEvent.ACTION_DOWN)
+        advance(80)
+        release()
+        startForeground()
+        microphone.speak(2)
+        waitUntil("speech") { microphone.finished }
+        microphone.fallSilentFor(2_000)
+        waitUntil("pause") { microphone.finished }
+        touch(MotionEvent.ACTION_DOWN)
+        advance(80)
+        release()
+        waitUntil("manual finish") { idle && field.text == "Polished words." }
+        assertEquals(1, requests.get())
+        assertEquals(1, polishes.get())
+    }
+
+    @Test fun autoStopNeverEndsAHold() {
+        VoicePreferences(context).bubbleAutoStop = true
+        openChat()
+        press()
+        speakUntilText()
+        microphone.fallSilentFor(5_000)
+        waitUntil("long hold pause") { microphone.finished }
+        assertEquals(FloatingBubbleState.RECORDING, state)
+        release()
+        waitUntil("release") { idle }
+    }
+
     @Test fun tapStillStartsAndStops() {
         openChat()
         touch(MotionEvent.ACTION_DOWN)
@@ -254,6 +328,9 @@ class HoldToTalkTest : HoldFixture() {
         waitUntil("the recording") { state == FloatingBubbleState.RECORDING }
         microphone.speak(3)
         waitUntil("the end of the speech") { microphone.finished }
+        microphone.fallSilentFor(5_000)
+        waitUntil("long pause with auto stop off") { microphone.finished }
+        assertEquals(FloatingBubbleState.RECORDING, state)
         assertEquals("a tap shows no quick text", "", field.text)
         assertEquals(0, requests.get())
         touch(MotionEvent.ACTION_DOWN)

@@ -323,6 +323,11 @@ the surface closes during capture, and on the next launch after a crash. The bub
 hides in password fields. Dictate and Translate ask you where to
 run if no location is selected.
 
+**Auto Stop** is off by default. Turn it on in **Settings → Floating bubble** to finish dictation
+or translation after four seconds of quiet. This applies when you tap or swipe the bubble. The
+phone measures the pause from microphone samples, including silence at the start. Speaking
+again restarts the wait. In noisy surroundings you can still tap to finish at any time.
+
 **Hold to talk** records while the floating bubble is held still, and finishes on release. A tap still
 starts and stops a normal recording. Quick text from speech recognition appears in the text field as you
 speak. After about a second of quiet following clear speech, the current phrase can settle: it no longer changes, and its audio isn't sent

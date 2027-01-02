@@ -937,6 +937,10 @@ class MainActivity : Activity() {
         }
         options.addView(modes)
         options.gap(20)
+        options.addView(switchRow(R.string.bubble_auto_stop_title, R.string.bubble_auto_stop_summary, preferences.bubbleAutoStop) {
+            preferences.bubbleAutoStop = it
+        })
+        options.gap(16)
         options.addView(switchRow(R.string.hold_to_talk_polish_title, R.string.hold_to_talk_polish_summary, preferences.polishHold) {
             preferences.polishHold = it
         })

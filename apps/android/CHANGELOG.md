@@ -1,5 +1,10 @@
 # Munia for Android
 
+## Unreleased
+
+- Turn on Auto Stop in Settings → Floating bubble to finish dictation or translation after
+  four seconds of quiet. Hold to talk still ends when you let go.
+
 ## 0.2.3
 
 - Home tells you when a new version is out. The Google Play version downloads it while you keep using Munia,

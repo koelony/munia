@@ -897,7 +897,7 @@ class MuniaFloatingService : AccessibilityService() {
         live = held?.live
         activeCapture.start(
             RECORDING_LIMIT_SECONDS,
-            if (held == null) Chunker()
+            if (held == null) Chunker(autoStop = if (voicePrefs.bubbleAutoStop) BubbleAutoStop() else null)
                 else holdChunker(relay, session, held.quick, held.live),
             { piece ->
                 if (token == job) {
