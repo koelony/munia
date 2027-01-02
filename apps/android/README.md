@@ -134,6 +134,20 @@ Three switches describe a release build:
   the Account page and when the free Cloud words run out. A `google-play` build only says that Lite
   has unlimited words, because Google Play doesn't allow that link. `KOEL_APP_URL` overrides the account site address.
 
+Production builds of Munia check for updates when they open. They read
+`https://koelony.com/munia/android.json`, which names the newest release and, in `required`, the
+oldest version still supported:
+
+```json
+{ "latest": "0.2.4", "required": "0.2.4" }
+```
+
+An older version than `latest` shows a card on Home. An older version than `required` shows a full
+page, and the floating bubble asks to update before it records. A `google-play` build gets the
+update from Play's in-app updates and shows either one only when Play has an update for that phone.
+A `ghos` build opens the release page and doesn't contain Google's library. Without an answer,
+Munia works as usual. Debug builds can set `-PMUNIA_UPDATE_URL`.
+
 Set `MUNIA_ANDROID_VERSION_NAME` to the release line's `X.Y.Z` and `MUNIA_ANDROID_VERSION_CODE`
 to a positive integer up to 2100000000. Use Gradle properties (`-P`) or environment variables
 with the same names. Properties take precedence. These settings affect release APKs and bundles

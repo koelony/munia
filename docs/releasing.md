@@ -488,6 +488,10 @@ Munia Staging has no Play app for now. If it gets one, it stays on internal test
   and take a new, higher `versionCode` for every upload. Record each build (app, services,
   version code, commit, checksum, track) in the maintainers' release record. Tag `android-vX.Y.Z` on the commit of
   the Munia build that reaches production.
+- **Update notices.** After a release is available, set `latest` in the website's
+  [android.json](../apps/android/README.md#builds-for-google-play-testers-and-production) to it. Raise `required` only for
+  a milestone that everyone must have, and only after every Play track has it. Versions before
+  0.2.3 don't check.
 - **Store listing and declarations.** Before closed testing, complete the privacy policy URL, Data
   safety, content rating, app access and target audience. Munia also needs the Accessibility API
   declaration with its prominent disclosure, and the foreground service declaration for the
