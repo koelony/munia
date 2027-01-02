@@ -160,6 +160,9 @@ class MuniaFloatingService : AccessibilityService() {
     private val recheckKeyboardDock = Runnable { updateDockBounds(recheck = false) }
     private var tucked = false
     private var touching = false
+    private var menuOpen = false
+    /** The bubble slides to or from the place where its whole menu fits on screen. */
+    private var menuMoving = false
     /** The dragged bird's centre on screen while a move is in progress; the artwork strip follows it. */
     private var dragCenterY: Float? = null
     private var completion = false
@@ -167,6 +170,8 @@ class MuniaFloatingService : AccessibilityService() {
 
     private var artwork: FloatingBubbleArtwork? = null
     private var compactBubble: FrameLayout? = null
+    private var wing: View? = null
+    private var menu: View? = null
     private var expandedPill: LinearLayout? = null
     private var timerLabel: TextView? = null
     private var levelMeter: LevelMeter? = null
@@ -224,7 +229,7 @@ class MuniaFloatingService : AccessibilityService() {
         }
     }
     private val tuckRunnable = Runnable {
-        if (overlayAttached && stateMachine.state == FloatingBubbleState.IDLE && !touching && !completion) {
+        if (overlayAttached && wingReady && !touching && !menuOpen) {
             tucked = true
             renderOverlay()
         }
@@ -249,6 +254,7 @@ class MuniaFloatingService : AccessibilityService() {
         if (key == "appearance" || key == null) rebuildOverlayForAppearance()
         if (overlayAttached && key in DOCK_PREFERENCES) {
             tucked = false
+            closeMenu("dock_changed", render = false)
             if (dockFrozen) deferDock()
             else {
                 sampleDock()
@@ -725,6 +731,7 @@ class MuniaFloatingService : AccessibilityService() {
 
     private fun dispatchAction(action: BubbleAction): Boolean {
         if (action !in stateMachine.availableActions(sections?.polishing == true)) return false
+        closeMenu("action")
         when (action) {
             BubbleAction.DICTATE -> startVoice(VoiceMode.DICTATE)
             BubbleAction.TRANSLATE -> startVoice(VoiceMode.TRANSLATE)
@@ -1846,6 +1853,18 @@ class MuniaFloatingService : AccessibilityService() {
                 systemGestureExclusionRects = listOf(Rect(0, 0, width, height))
             }
         }
+        wing = View(ui).apply {
+            // Screen readers already have every menu action and move on the bubble itself.
+            inaccessibleDecoration()
+            setOnTouchListener(bubbleTouchListener())
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                systemGestureExclusionRects = listOf(Rect(0, 0, width, height))
+            }
+        }
+        menu = View(ui).apply {
+            inaccessibleDecoration()
+            setOnTouchListener(menuTouchListener())
+        }
         val timer = ui.label(clock(0), 13f, colors.ink, strong = true).apply {
             fontFeatureSettings = "tnum"
             isSingleLine = true
@@ -1953,6 +1972,8 @@ class MuniaFloatingService : AccessibilityService() {
         detachOverlay("appearance")
         artwork = null
         compactBubble = null
+        wing = null
+        menu = null
         expandedPill = null
         if (wasVisible) {
             ensureOverlayViews()
@@ -1975,7 +1996,8 @@ class MuniaFloatingService : AccessibilityService() {
         if (dockDisplay == null || (dockDeferred && !dockFrozen)) sampleDock()
         if (dockFrozen && !dockDeferred) deferDock()
         val bounds = checkNotNull(dockDisplay).bounds
-        val dock = checkNotNull(dockPosition)
+        if (menuOpen && !wingReady) closeMenu("state_changed", render = false)
+        val dock = checkNotNull(dockPosition).let { if (menuOpen) it.copy(y = menuY(bounds, it.y)) else it }
         val cx = dockCenterX(bounds, dock.edge)
         val cy = dock.y + bounds.bubbleHeight / 2f
         val state = stateMachine.state
@@ -1992,13 +2014,14 @@ class MuniaFloatingService : AccessibilityService() {
         artworkShown = artworkShown || windows.contains(scene)
         val alert = dismissedHealthNotice.takeIf { idleHealth != null }
         scene.stage(pose, voiceMode, connectionAlert = alert != null)
+        if (!touching) scene.showMenu(menuOpen)
         val description = alert?.let {
             getString(R.string.floating_bubble_connection_description, it.title.replaceFirstChar { char -> char.lowercase() })
         } ?: getString(R.string.floating_bubble_description)
         if (bubble.contentDescription != description) bubble.contentDescription = description
         bubble.keepScreenOn = state == FloatingBubbleState.RECORDING
         renderPill(bounds, cx, cy, reason)
-        if (state == FloatingBubbleState.IDLE && !touching && !completion && !tucked) {
+        if (wingReady && !touching && !menuOpen && !tucked) {
             if (!main.hasCallbacks(tuckRunnable)) main.postDelayed(tuckRunnable, BUBBLE_IDLE_TUCK_MS)
         } else main.removeCallbacks(tuckRunnable)
     }
@@ -2015,7 +2038,7 @@ class MuniaFloatingService : AccessibilityService() {
     private fun renderPill(bounds: BubbleBounds, cx: Float, cy: Float, reason: String) {
         val pill = checkNotNull(expandedPill)
         val connection = idleHealth.takeIf { dismissedHealthNotice == null }
-        if (!stateMachine.isExpanded && connection == null) {
+        if (menuOpen || !stateMachine.isExpanded && connection == null) {
             windows.remove(pill, if (reason == "card_dismissed") reason else "card_closed")
             return
         }
@@ -2147,9 +2170,107 @@ class MuniaFloatingService : AccessibilityService() {
         returning: Boolean, reason: String,
     ) {
         scene.showAt(dockCenterX(bounds, dock.edge), dock.y + bounds.bubbleHeight / 2f,
-            voicePrefs.floatingBubbleSize, dock.edge, tucked, immediate = returning, immediateY = true)
+            voicePrefs.floatingBubbleSize, dock.edge, tucked, immediate = returning, immediateY = !menuMoving)
+        menuMoving = false
+        // Added first, so the bubble's own window stays above it and keeps every touch on the circle.
+        placeWing(bounds, dock, reason)
         windows.place(bubble, bubbleHitX(dock, tuckOffset(bounds)), dock.y, bounds.bubbleWidth, bounds.bubbleHeight,
             "control", reason, allowOffscreen = true)
+        placeMenu(bounds, dock, reason)
+    }
+
+    /** The wing is out only while the bubble rests, so nothing covers the recording or its controls. */
+    private val wingReady: Boolean
+        get() = stateMachine.state == FloatingBubbleState.IDLE && !completion && pendingTap == null && !startingFgs
+
+    private fun placeWing(bounds: BubbleBounds, dock: BubblePosition, reason: String) {
+        val area = BubbleWing.area(voicePrefs.floatingBubbleSize.toFloat(), tucked)
+        val density = resources.displayMetrics.density
+        val cx = bubbleHitX(dock, tuckOffset(bounds)) + bounds.bubbleWidth / 2f
+        val cy = dock.y + bounds.bubbleHeight / 2f
+        val side = ((area.outer - area.inner) * density).roundToInt()
+        val left = if (dock.edge == BubbleEdge.RIGHT) cx + area.inner * density else cx - area.outer * density
+        windows.place(checkNotNull(wing), left.roundToInt(), (cy + area.top * density).roundToInt(), side, side,
+            "wing", reason, touchable = wingReady && !menuOpen, allowOffscreen = true)
+    }
+
+    private fun placeMenu(bounds: BubbleBounds, dock: BubblePosition, reason: String) {
+        val view = checkNotNull(menu)
+        if (!menuOpen) {
+            windows.remove(view, "menu_closed")
+            return
+        }
+        val reach = menuReach()
+        val cx = dockCenterX(bounds, dock.edge).roundToInt()
+        val outward = (bubbleDiameter() / 2f).roundToInt() + bounds.horizontalMargin
+        windows.place(view, cx - if (dock.edge == BubbleEdge.RIGHT) reach else outward,
+            dock.y + bounds.bubbleHeight / 2 - reach, reach + outward, reach * 2, "menu", reason,
+            allowOffscreen = true, watchOutside = true)
+    }
+
+    private fun menuReach() =
+        (BubbleMenu.reach(voicePrefs.floatingBubbleSize.toFloat()) * resources.displayMetrics.density).roundToInt()
+
+    /** Moves a bubble near the top or bottom just far enough for its whole menu. */
+    private fun menuY(bounds: BubbleBounds, y: Int): Int {
+        val half = bounds.bubbleHeight / 2
+        val first = bounds.minY + menuReach() - half
+        val last = bounds.usableBottom - menuReach() - half
+        return if (first <= last) y.coerceIn(first, last) else y
+    }
+
+    private fun openMenu() {
+        if (!overlayAttached || menuOpen || !wingReady) return
+        MuniaLog.i("Bubble menu opened tucked=$tucked")
+        menuOpen = true
+        menuMoving = true
+        tucked = false
+    }
+
+    private fun closeMenu(cause: String, render: Boolean = true) {
+        if (!menuOpen) return
+        MuniaLog.i("Bubble menu closed cause=$cause")
+        menuOpen = false
+        menuMoving = true
+        if (render && overlayAttached) renderOverlay("menu_closed")
+    }
+
+    private fun menuTouchListener(): View.OnTouchListener {
+        var picked: BubbleAction? = null
+        var pressed = false
+        return View.OnTouchListener { view, event ->
+            fun actionAt(): BubbleAction? {
+                val density = resources.displayMetrics.density
+                val reach = menuReach()
+                val inward = if (dockedEdge == BubbleEdge.RIGHT) reach - event.x else event.x - (view.width - reach)
+                return BubbleMenu.action(inward / density, (event.y - reach) / density,
+                    voicePrefs.floatingBubbleSize.toFloat())
+            }
+            when (event.actionMasked) {
+                MotionEvent.ACTION_OUTSIDE -> closeMenu("outside")
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> if (menuOpen) {
+                    val next = actionAt()
+                    if (next != null && (next != picked || !pressed)) {
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    }
+                    pressed = true
+                    picked = next
+                    artwork?.showMenu(true, next)
+                }
+                MotionEvent.ACTION_UP -> {
+                    val action = actionAt().takeIf { pressed && menuOpen }
+                    pressed = false
+                    picked = null
+                    if (action == null) closeMenu("dismissed") else dispatchAction(action)
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    pressed = false
+                    picked = null
+                    if (menuOpen) artwork?.showMenu(true)
+                }
+            }
+            true
+        }
     }
 
     private fun tuckOffset(bounds: BubbleBounds): Int =
@@ -2251,6 +2372,9 @@ class MuniaFloatingService : AccessibilityService() {
         main.removeCallbacks(completionRunnable)
         completion = false
         touching = false
+        menuOpen = false
+        menuMoving = false
+        artwork?.showMenu(false)
         dragCenterY = null
         if (::touchTracker.isInitialized) touchTracker.cancel()
         copyPreviewLabel?.text = null
@@ -2258,6 +2382,8 @@ class MuniaFloatingService : AccessibilityService() {
         quickLabel?.text = null
         if (::windows.isInitialized) {
             windows.remove(compactBubble, reason)
+            windows.remove(wing, reason)
+            windows.remove(menu, reason)
             expandedPill?.animate()?.cancel()
             windows.remove(expandedPill, reason)
         }
@@ -2284,6 +2410,7 @@ class MuniaFloatingService : AccessibilityService() {
         )
         val touch = dp(bubbleTouchDp(voicePrefs.floatingBubbleSize))
         val bounds = BubbleBounds(screen.width(), screen.height(), touch, touch,
+            horizontalMargin = (bubbleDiameter() * BubbleWing.MARGIN).roundToInt(),
             safeTop = bars.top, safeBottom = sideBars.bottom, safeLeft = sideBars.left, safeRight = sideBars.right,
             visibleSize = dp(voicePrefs.floatingBubbleSize))
         val orientation = if (screen.width() > screen.height()) Configuration.ORIENTATION_LANDSCAPE
@@ -2374,12 +2501,14 @@ class MuniaFloatingService : AccessibilityService() {
     private fun bubbleTouchListener(): View.OnTouchListener {
         var initialState = FloatingBubbleState.HIDDEN
         var openingOnDown = false
+        var onWing = false
         var previousPick = BubbleGestureOutcome.NONE
         var lastX = 0f
         var lastY = 0f
         var dragBounds: BubbleBounds? = null
         fun lift() {
             artwork?.lift()
+            if (onWing) artwork?.holdWing(carrying = true)
             compactBubble?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         }
         fun follow(position: Pair<Int, Int>, bounds: BubbleBounds) {
@@ -2447,6 +2576,8 @@ class MuniaFloatingService : AccessibilityService() {
             if (!overlayAttached) return@OnTouchListener false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    onWing = wingReady && !menuOpen && (view === wing || view === compactBubble && wingOwns(view, event))
+                    if (view === wing && !onWing) return@OnTouchListener false
                     if (view === compactBubble && stateMachine.confirming) dismissNotice()
                     initialState = stateMachine.state
                     openingOnDown = pendingTap != null || startingFgs
@@ -2460,7 +2591,7 @@ class MuniaFloatingService : AccessibilityService() {
                     lastX = event.rawX
                     lastY = event.rawY
                     // Holding the card still moves the bubble: only the bubble itself listens.
-                    val mayTalk = !openingOnDown && view === compactBubble && canTalk()
+                    val mayTalk = !onWing && !openingOnDown && view === compactBubble && canTalk()
                     if (mayTalk) {
                         fingerDownAt = event.eventTime
                         warmLiveHold(this)
@@ -2469,8 +2600,13 @@ class MuniaFloatingService : AccessibilityService() {
                     restX = lastX
                     restY = lastY
                     touchTracker.onDown(lastX, lastY, bubbleHitX(dock, tuckOffset(bounds)), dock.y,
-                        event.eventTime, canDrag, mayTalk)
+                        event.eventTime, canDrag, mayTalk, onWing)
                     artwork?.pressed()
+                    if (onWing) {
+                        artwork?.holdWing(carrying = false)
+                        MuniaLog.i("Bubble wing pressed on=${if (view === wing) "wing" else "bubble"} tucked=$tucked")
+                        return@OnTouchListener true
+                    }
                     if (canDrag) main.postAtTime(pull, event.eventTime + BUBBLE_FLICK_MS + 1)
                     if (canDrag || mayTalk) main.postAtTime(hold, event.eventTime + BUBBLE_HOLD_MS)
                     true
@@ -2525,7 +2661,10 @@ class MuniaFloatingService : AccessibilityService() {
                             cancelActiveSession(resetToIdle = true)
                         }
                     } else if (stateMachine.state == initialState) when (gesture) {
-                        BubbleGestureOutcome.TAP -> view.performClick()
+                        BubbleGestureOutcome.TAP -> if (onWing) {
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            openMenu()
+                        } else view.performClick()
                         BubbleGestureOutcome.DRAG -> {
                             if (!wasDragging) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                             tucked = false
@@ -2558,6 +2697,13 @@ class MuniaFloatingService : AccessibilityService() {
                 else -> true
             }
         }
+    }
+
+    /** Whether a touch on the bubble landed in the corner that belongs to its wing. */
+    private fun wingOwns(view: View, event: MotionEvent): Boolean {
+        val density = resources.displayMetrics.density
+        return BubbleWing.owns((event.x - view.width / 2f) * dockedEdge.outward / density,
+            (event.y - view.height / 2f) / density, voicePrefs.floatingBubbleSize.toFloat(), tucked)
     }
 
     private val bubbleAccessibility = object : View.AccessibilityDelegate() {

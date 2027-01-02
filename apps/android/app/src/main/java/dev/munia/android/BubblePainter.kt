@@ -34,6 +34,12 @@ internal data class BubbleDrawingFrame(
     val picked: BubbleAction? = null,
     val direction: BubbleGestureOutcome = BubbleGestureOutcome.NONE,
     val connectionAlert: Boolean = false,
+    /** 0 is half hidden behind the bubble, and 1 is stretched out. */
+    val unfold: Float = 0f,
+    /** 1 turns the wing up along the rim while the bubble is tucked. */
+    val tuck: Float = 0f,
+    /** The actions stay until one is picked, so each has its label and the bubble closes them. */
+    val menu: Boolean = false,
 )
 
 internal class BubblePainter(private val context: Context) {
@@ -53,6 +59,16 @@ internal class BubblePainter(private val context: Context) {
     private val wing = Path().apply {
         moveTo(51f,33f); cubicTo(46f,28f,37f,29f,30f,32f); cubicTo(23f,35f,17f,40f,14f,43f)
         cubicTo(21f,44f,31f,43f,39f,40f); cubicTo(45f,39f,50f,37f,51f,33f); close()
+    }
+    private val handle = Path().apply {
+        moveTo(39f,48f); cubicTo(38f,29f,25f,11f,5f,5f); cubicTo(3.5f,11f,6f,16.5f,10.5f,19.5f)
+        cubicTo(8.5f,20f,6.5f,19.8f,5f,19.5f); cubicTo(5f,25.5f,8.5f,30f,13.5f,32f)
+        cubicTo(12f,32.7f,10.3f,32.8f,9f,32.7f); cubicTo(10f,39f,14f,44.5f,20f,48f); close()
+    }
+    private val handleFeathers = Path().apply {
+        moveTo(33.5f,41f); cubicTo(31f,28.5f,23f,17.5f,10.5f,11.5f); cubicTo(11.5f,15.5f,14.5f,18f,18.5f,20f)
+        cubicTo(16.5f,21f,14f,21.2f,12f,21f); cubicTo(14f,26f,17.5f,28.5f,22f,30f)
+        cubicTo(20.5f,31.3f,18.5f,32f,16.5f,32f); cubicTo(19.5f,36.5f,25f,40f,33.5f,41f); close()
     }
     private val cheek = Path().apply {
         moveTo(53f,24f); cubicTo(56f,18f,64f,17f,69f,20f); cubicTo(69f,25f,64f,29f,58f,28f)
@@ -97,6 +113,7 @@ internal class BubblePainter(private val context: Context) {
             rec -> 0xffb01b16.toInt()
             else -> colors.cardEdge
         }
+        if (pose == BubblePose.IDLE) drawHandle(canvas, opacity * (1f - reveal.coerceIn(0f, 1f)))
         if (rec) {
             val ring = if (blue) SOFT_BLUE else RED
             circle(canvas, 0f, 0f, 28f * (1.12f + this.level * .55f), ring, .20f * opacity)
@@ -129,6 +146,13 @@ internal class BubblePainter(private val context: Context) {
                 stroke(Color.WHITE, 3f, opacity)
                 canvas.drawPath(drawnTick, paint)
             }
+        } else if (menu) {
+            canvas.save()
+            canvas.scale(1.25f, 1.25f)
+            cancel.alpha = (255 * opacity).toInt()
+            cancel.setTint(colors.ink)
+            cancel.draw(canvas)
+            canvas.restore()
         } else drawBird(canvas, rec, work, blue, opacity)
         if (pose == BubblePose.ERROR || connectionAlert) {
             // The inward corner stays visible when the bubble tucks into the edge.
@@ -136,6 +160,30 @@ internal class BubblePainter(private val context: Context) {
             circle(canvas, cx, -20f, 8.5f, RED, opacity)
             text(canvas, "!", cx, -16.4f, 11f, Color.WHITE, opacity, Paint.Align.CENTER)
         }
+    }
+
+    /** The wing that moves the bubble and opens its menu. It is drawn for a bird on the left edge, then mirrored. */
+    private fun BubbleDrawingFrame.drawHandle(canvas: Canvas, opacity: Float) {
+        if (opacity <= .01f) return
+        val folded = 1f - unfold
+        canvas.save()
+        canvas.scale(-edge.outward * 28f / 26f, 28f / 26f)
+        canvas.rotate(BubbleWing.TUCK_TURN * tuck)
+        canvas.translate(-10f + 3f * folded, -14f + 2f * folded)
+        canvas.rotate(-8f * folded)
+        canvas.scale(1f - .05f * folded, 1f - .05f * folded)
+        canvas.rotate(-8f)
+        canvas.scale(.62f, .62f)
+        canvas.translate(-34f, -46f)
+        paint.setShadowLayer(3f, 0f, 1.5f, (48 * opacity).toInt() shl 24)
+        fill(colors.surface, opacity)
+        canvas.drawPath(handle, paint)
+        paint.clearShadowLayer()
+        stroke(colors.cardEdge, 1.5f, opacity)
+        canvas.drawPath(handle, paint)
+        fill(if (colors == Brand.dark) 0xff9c9183.toInt() else 0xff655b4f.toInt(), opacity)
+        canvas.drawPath(handleFeathers, paint)
+        canvas.restore()
     }
 
     private fun BubbleDrawingFrame.drawBird(canvas: Canvas, recording: Boolean, working: Boolean, blue: Boolean, opacity: Float) {
@@ -179,7 +227,7 @@ internal class BubblePainter(private val context: Context) {
     private fun BubbleDrawingFrame.drawHints(canvas: Canvas, opacity: Float) {
         val cx = x
         val cy = y
-        val distance = (46f + size * .58f) * reveal
+        val distance = BubbleMenu.distance(size) * reveal
         if (verticalHints) {
             drawHint(canvas, cx, cy - distance, if (idleHints) translate else cancel,
                 if (idleHints) BubbleAction.TRANSLATE else BubbleAction.CANCEL, opacity, BubbleGestureOutcome.UP)
@@ -212,7 +260,7 @@ internal class BubblePainter(private val context: Context) {
         icon.setTint(if (selected) Color.WHITE else colors.ink)
         icon.draw(canvas)
         canvas.restore()
-        if (!selected) return
+        if (!selected && !menu) return
         val label = when (action) {
             BubbleAction.DICTATE -> R.string.floating_bubble_dictate
             BubbleAction.TRANSLATE -> R.string.floating_bubble_translate

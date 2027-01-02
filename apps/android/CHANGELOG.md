@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Drag the wing beside the floating bubble to move it. Tap the wing to open a menu with Translate, Dictate and
+  Settings. Tap, swipe and hold on the bubble work as before.
 - Turn on Auto Stop in Settings → Floating bubble to finish dictation or translation after
   four seconds of quiet. Hold to talk still ends when you let go.
 

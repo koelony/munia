@@ -49,7 +49,7 @@ internal class FloatingBubbleWindows(private val manager: WindowManager) {
 
     fun place(
         view: View, x: Int, y: Int, width: Int, height: Int, role: String, reason: String,
-        touchable: Boolean = true, allowOffscreen: Boolean = false,
+        touchable: Boolean = true, allowOffscreen: Boolean = false, watchOutside: Boolean = false,
     ) {
         val current = attached[view]
         val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -57,7 +57,8 @@ internal class FloatingBubbleWindows(private val manager: WindowManager) {
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
             (if (touchable) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) or
-            (if (allowOffscreen) WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS else 0)
+            (if (allowOffscreen) WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS else 0) or
+            (if (watchOutside) WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH else 0)
         if (current != null && current.flags == flags &&
             current.x == x && current.y == y && current.width == width && current.height == height
         ) return

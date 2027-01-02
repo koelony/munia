@@ -22,7 +22,7 @@
     <string name="bubble_guide_complete">完整教學</string>
     <string name="bubble_guide_page">浮動掣教學，第 %1$d 頁，共 %2$d 頁</string>
     <string name="hold_to_talk_guide_move">拉住搬位</string>
-    <string name="hold_to_talk_guide_move_detail">拉一下就可以搬位。按住之後，錄音頭一秒內都仲搬到；過咗一秒，移開手指就係取消。</string>
+    <string name="hold_to_talk_guide_move_detail">拖住圓掣側邊隻翼就可以搬位，撳一下隻翼就會見到所有功能。直接拉圓掣都得。按住之後，錄音頭一秒內都仲搬到；過咗一秒，移開手指就係取消。</string>
 
     <string name="hold_new">新</string>
     <string name="hold_row_help">喺任何 app 都可以邊講邊出字</string>

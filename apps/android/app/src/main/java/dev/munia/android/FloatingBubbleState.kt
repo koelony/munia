@@ -85,7 +85,51 @@ internal data class BubbleOffset(val x: Float, val y: Float)
 internal fun bubbleSize(size: Int): Int = size.coerceIn(BUBBLE_SIZE_MIN_DP, BUBBLE_SIZE_MAX_DP)
 internal fun bubbleTouchDp(size: Int): Int = maxOf(48, bubbleSize(size))
 
-internal const val BUBBLE_TUCK_FRACTION = .28f
+/** How far an idle bubble slides out, as a part of its size. It first gives up the room kept for the wing. */
+internal const val BUBBLE_TUCK_FRACTION = .28f + BubbleWing.MARGIN
+
+/**
+ * The wing behind the bubble. Dragging it moves the bubble and tapping it opens the menu. Distances are measured
+ * from the bubble's centre: outward is towards the docked edge, and y grows downward.
+ */
+internal object BubbleWing {
+    /** Room between the bubble and the screen edge, as a part of the bubble's size. */
+    const val MARGIN = .13f
+    /** A tucked bubble hides its outer corner, so the wing turns up along the rim to stay on screen. */
+    const val TUCK_TURN = 40f
+
+    data class Area(val inner: Float, val outer: Float, val top: Float, val bottom: Float)
+
+    /** The touch area in dp. It reaches the screen edge and is never smaller than 48 dp. */
+    fun area(size: Float, tucked: Boolean): Area {
+        val outer = size * (.5f + MARGIN - if (tucked) BUBBLE_TUCK_FRACTION else 0f)
+        val bottom = -size * if (tucked) .19f else .08f
+        val side = maxOf(48f, size)
+        return Area(outer - side, outer, bottom - side, bottom)
+    }
+
+    /** The part of the bubble next to the wing also belongs to it, because a fingertip covers both. */
+    fun owns(outward: Float, y: Float, size: Float, tucked: Boolean): Boolean =
+        if (tucked) y <= -size * .27f else outward >= size * .115f && y <= -size * .115f
+}
+
+/** The actions shown around the bubble after a tap on its wing. Distances are in dp from the bubble's centre. */
+internal object BubbleMenu {
+    fun distance(size: Float) = 46f + size * .58f
+    fun reach(size: Float) = distance(size) + 28f
+
+    /** The action under a finger, or null for the bubble itself and the gaps, which close the menu. */
+    fun action(inward: Float, y: Float, size: Float): BubbleAction? {
+        val near = distance(size) - 28f
+        return when {
+            abs(y) > reach(size) || inward > reach(size) -> null
+            y <= -near -> BubbleAction.TRANSLATE
+            y >= near -> BubbleAction.DICTATE
+            inward >= near -> BubbleAction.SETTINGS
+            else -> null
+        }
+    }
+}
 
 internal fun bubbleHitX(dock: BubblePosition, tuck: Int): Int = dock.x + dock.edge.outward * tuck
 
@@ -381,8 +425,8 @@ internal object BubbleGeometry {
     }
 
     fun centerX(bounds: BubbleBounds, edge: BubbleEdge, diameter: Float): Float =
-        if (edge == BubbleEdge.LEFT) bounds.safeLeft + diameter / 2f
-        else bounds.screenWidth - bounds.safeRight - diameter / 2f
+        if (edge == BubbleEdge.LEFT) bounds.safeLeft + bounds.horizontalMargin + diameter / 2f
+        else bounds.screenWidth - bounds.safeRight - bounds.horizontalMargin - diameter / 2f
 }
 
 /** Interprets a single pointer independently of the bubble view. */
@@ -406,6 +450,7 @@ internal class BubbleTouchTracker(
     private var recordingAt = 0L
     private var canDrag = false
     private var canTalk = false
+    private var wing = false
     private var active = false
     private var moved = false
     private var holdBlocked = false
@@ -423,6 +468,7 @@ internal class BubbleTouchTracker(
 
     fun onDown(
         rawX: Float, rawY: Float, windowX: Int, windowY: Int, time: Long, canDrag: Boolean, canTalk: Boolean = false,
+        wing: Boolean = false,
     ) {
         downRawX = rawX
         downRawY = rawY
@@ -432,6 +478,7 @@ internal class BubbleTouchTracker(
         recordingAt = 0L
         this.canDrag = canDrag
         this.canTalk = canTalk
+        this.wing = wing
         dragging = false
         talking = false
         moved = false
@@ -440,7 +487,7 @@ internal class BubbleTouchTracker(
     }
 
     fun liftIfHeld(time: Long): Boolean {
-        if (canTalk || !canDrag || !held(time)) return false
+        if (wing || canTalk || !canDrag || !held(time)) return false
         dragging = true
         return true
     }
@@ -494,7 +541,8 @@ internal class BubbleTouchTracker(
             return dropPosition(rawX, rawY, bounds)
         }
         trackMovement(dx, dy)
-        if (pullFarEnough(dx, dy, time)) dragging = true
+        // The wing is a handle: it moves the bubble as soon as the finger does.
+        if (pullFarEnough(dx, dy, time) || wing && canDrag && moved) dragging = true
         liftIfHeld(time)
         return if (dragging) dropPosition(rawX, rawY, bounds) else null
     }
@@ -522,9 +570,9 @@ internal class BubbleTouchTracker(
         val (dx, dy) = offset(rawX, rawY)
         val outcome = when {
             !active || talking -> BubbleGestureOutcome.NONE
-            dragging || (time - downAt > BUBBLE_FLICK_MS && pullFarEnough(dx, dy, time)) ->
+            dragging || wing && canDrag && exceedsTouchSlop(dx, dy, touchSlop) || (time - downAt > BUBBLE_FLICK_MS && pullFarEnough(dx, dy, time)) ->
                 BubbleGestureOutcome.DRAG
-            !moved && !exceedsTouchSlop(dx, dy, touchSlop) && (!canDrag || time - downAt < BUBBLE_HOLD_MS) -> BubbleGestureOutcome.TAP
+            !moved && !exceedsTouchSlop(dx, dy, touchSlop) && (wing || !canDrag || time - downAt < BUBBLE_HOLD_MS) -> BubbleGestureOutcome.TAP
             else -> selection(rawX, rawY)
         }
         cancel()

@@ -28,7 +28,10 @@ internal class FloatingBubbleArtwork(
     private val reveal = Spring(360f, 30f)
     private val dim = Spring(250f, 28f, 1f)
     private val loudness = Spring(300f, 24f)
-    private val channels = listOf(x, y, visible, press, dragX, dragY, reveal, dim, loudness)
+    private val unfold = Spring(420f, 20f)
+    private val tuck = Spring(420f, 30f)
+    private val channels = listOf(x, y, visible, press, dragX, dragY, reveal, dim, loudness, unfold, tuck)
+    private var menu = false
     private var showing = false
     private var hiding: (() -> Unit)? = null
     private var phaseAnimator: ValueAnimator? = null
@@ -67,6 +70,7 @@ internal class FloatingBubbleArtwork(
         y.move(cy, immediateY)
         visible.move(1f, immediate)
         dim.move(if (tucked) .62f else 1f)
+        tuck.move(if (tucked) 1f else 0f, immediate)
         invalidate()
     }
 
@@ -106,6 +110,21 @@ internal class FloatingBubbleArtwork(
 
     fun pressed() = press.move(.93f)
 
+    /** The wing springs out under the finger, and a little further while it carries the bubble. */
+    fun holdWing(carrying: Boolean) = unfold.move(if (carrying) 1.6f else 1f)
+
+    /** Keeps the actions around the bubble until the menu closes. */
+    fun showMenu(open: Boolean, selection: BubbleAction? = null) {
+        if (!open && !menu) return
+        menu = open
+        idleHints = true
+        verticalHints = true
+        picked = selection
+        direction = BubbleGestureOutcome.NONE
+        reveal.move(if (open) 1f else 0f)
+        invalidate()
+    }
+
     fun lift() {
         press.move(1.14f)
         reveal.move(0f)
@@ -132,6 +151,7 @@ internal class FloatingBubbleArtwork(
 
     fun release() {
         press.move(1f)
+        unfold.move(0f)
         reveal.move(0f)
         dragX.move(0f, cause = "gesture_release")
         dragY.move(0f, cause = "gesture_release")
@@ -211,6 +231,7 @@ internal class FloatingBubbleArtwork(
             reveal = reveal.value, level = loudness.value, phase = phase, motion = motionAllowed(),
             pose = pose, mode = mode, edge = edge, picked = picked, direction = direction,
             idleHints = idleHints, verticalHints = verticalHints, connectionAlert = connectionAlert,
+            unfold = unfold.value, tuck = tuck.value, menu = menu,
         ))
         canvas.restore()
     }

@@ -21,7 +21,7 @@
     <string name="bubble_guide_complete">Complete guide</string>
     <string name="bubble_guide_page">Bubble guide, page %1$d of %2$d</string>
     <string name="hold_to_talk_guide_move">Pull to move</string>
-    <string name="hold_to_talk_guide_move_detail">Pull the bubble, or hold it and move within the first second of recording. After that, moving away cancels.</string>
+    <string name="hold_to_talk_guide_move_detail">Drag the wing beside the bubble. Tap the wing to see every action. You can also pull the bubble, or hold it and move within the first second of recording. After that, moving away cancels.</string>
 
     <string name="hold_new">New</string>
     <string name="hold_row_help">Type as you talk, in any app</string>
