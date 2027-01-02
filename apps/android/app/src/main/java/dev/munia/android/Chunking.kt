@@ -28,6 +28,7 @@ internal class Chunker(
     private val silenceRms: Double = ChunkPolicy.SILENCE_RMS,
     /** Set for a hold, which also ends chunks at earlier pauses. */
     val live: LivePhrase? = null,
+    val autoStop: BubbleAutoStop? = null,
 ) {
     private val minSamples = minSeconds.toLong() * sampleRate
     private val hardSamples = hardSeconds.toLong() * sampleRate
@@ -46,6 +47,7 @@ internal class Chunker(
         silentRun = if (rms < silenceRms) silentRun + count else 0
         samples += count
         live?.push(buffer, count)
+        autoStop?.feed(buffer, count)
         return samples >= hardSamples || samples >= minSamples && silentRun >= silenceSamples || live?.ended == true
     }
 

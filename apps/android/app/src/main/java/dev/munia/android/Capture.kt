@@ -261,6 +261,11 @@ internal class Capture(context: Context) {
                     chunkSamples = repeated.size
                     if (live?.resting != true) begin(take, repeated)
                 }
+                if (chunker?.autoStop?.finished == true) {
+                    // Finish through the same final chunk and result path as a manual stop.
+                    take.stopped = true
+                    MuniaLog.i("Bubble auto stop audio_ms=" + count * 1000L / SAMPLE_RATE)
+                }
                 if (windowSamples >= LEVEL_WINDOW_SAMPLES) {
                     val level = windowPeak
                     main.post { if (current === take) onLevel(level) }
