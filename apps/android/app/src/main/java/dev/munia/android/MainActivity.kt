@@ -58,11 +58,16 @@ class MainActivity : Activity() {
         ACCOUNT(R.string.tab_account, R.drawable.ic_nav_account, R.drawable.ic_nav_account_filled),
         SETTINGS(R.string.tab_settings, R.drawable.ic_nav_settings, R.drawable.ic_nav_settings_filled),
         ABOUT(R.string.tab_about, R.drawable.ic_nav_about, R.drawable.ic_nav_about_filled),
-        LANGUAGES, PAIR, ACCOUNT_PAIRING, ONBOARDING, BUBBLE_GUIDE,
+        LANGUAGES, PAIR, ACCOUNT_PAIRING, ONBOARDING, BUBBLE_GUIDE, UPDATE,
     }
     private var pendingCloudNotificationStart = false
     private var screen = Screen.HOME
     private var homeGuide = HomeGuide(complete = false)
+    private var update: AppUpdate? = null
+    private var updateSlot: LinearLayout? = null
+    private var beforeUpdate = Screen.HOME
+    private val updateObserver: (AppUpdate?) -> Unit = ::showUpdate
+    private val updateRetry = Runnable { showUpdate(AppUpdates.current) }
     private val speedStats by lazy { SpeedStats(this) }
     private var speedCard: SpeedCard? = null
     private val speedObserver = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> speedCard?.refresh() }
@@ -254,6 +259,8 @@ class MainActivity : Activity() {
         AccountPresence.startup(this)
         CloudInput.start(this)
         updateAccountAttention()
+        AppUpdates.observe(updateObserver)
+        AppUpdates.refresh(this, opened = true)
     }
 
     override fun onResume() {
@@ -308,6 +315,8 @@ class MainActivity : Activity() {
     override fun onStop() {
         super.onStop()
         if (!BuildConfig.CLOUD_INTEGRATION) return
+        AppUpdates.stopObserving(updateObserver)
+        root.removeCallbacks(updateRetry)
         speedStats.stopListening(speedObserver)
         voicePanel?.discard()
         contentResolver.unregisterContentObserver(accessibilityObserver)
@@ -337,7 +346,12 @@ class MainActivity : Activity() {
         super.onSaveInstanceState(outState)
     }
 
-    private fun display(next: Screen) {
+    private fun display(requested: Screen) {
+        val next = when {
+            update?.required != null -> Screen.UPDATE
+            requested == Screen.UPDATE -> Screen.HOME
+            else -> requested
+        }
         stopObservingHome()
         homeHealth = null
         dictionaryPage?.detach()
@@ -354,6 +368,7 @@ class MainActivity : Activity() {
         floatingSideIds = emptyMap()
         voicePanel?.discard()
         voicePanel = null
+        updateSlot = null
         relayError = null
         relayStatus = null
         pairingTick.removeCallbacksAndMessages(null)
@@ -366,11 +381,15 @@ class MainActivity : Activity() {
         }
         updateBackCallback()
         root.removeAllViews()
-        if (next == Screen.ONBOARDING || next == Screen.BUBBLE_GUIDE) {
+        if (next == Screen.ONBOARDING || next == Screen.BUBBLE_GUIDE || next == Screen.UPDATE) {
             flock.visibility = View.GONE
             scenery.visibility = View.GONE
             bottomNavigation = null
-            if (next == Screen.ONBOARDING) renderOnboarding() else renderHomeGuide()
+            when (next) {
+                Screen.ONBOARDING -> renderOnboarding()
+                Screen.BUBBLE_GUIDE -> renderHomeGuide()
+                else -> renderRequiredUpdate()
+            }
             applyBottomInsets()
             root.requestFocus()
             return
@@ -402,7 +421,7 @@ class MainActivity : Activity() {
             )
             Screen.LANGUAGES -> translationSettings()
             Screen.PAIR -> pairingScreen()
-            Screen.ONBOARDING, Screen.BUBBLE_GUIDE -> error("${next.name} has its own layout")
+            Screen.ONBOARDING, Screen.BUBBLE_GUIDE, Screen.UPDATE -> error("${next.name} has its own layout")
         }
         bottomNavigation = if (next.tabTitle != null) {
             BottomNavigation(this, topLevelTabs(BuildConfig.CLOUD_INTEGRATION), next) { tab ->
@@ -449,7 +468,7 @@ class MainActivity : Activity() {
     }
 
     private fun updateBackCallback() {
-        val needed = screen != Screen.HOME && !imeVisible
+        val needed = screen != Screen.HOME && screen != Screen.UPDATE && !imeVisible
         if (needed == backRegistered) return
         if (needed) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, onBack)
@@ -510,6 +529,8 @@ class MainActivity : Activity() {
     }
 
     private fun home() {
+        updateSlot = column().also(page::addView)
+        fillUpdateSlot()
         if (BuildConfig.CLOUD_INTEGRATION) {
             addVoiceActions()
             addSpeedCard()
@@ -517,6 +538,46 @@ class MainActivity : Activity() {
             page.brandPageHeading(getString(R.string.tab_home), null)
             page.gap(24)
             page.addView(newsCard())
+        }
+    }
+
+    private fun fillUpdateSlot() {
+        val slot = updateSlot ?: return
+        slot.removeAllViews()
+        val card = updateCard(update ?: return, onUpdate = { AppUpdates.act(this) }, onLater = { AppUpdates.later(this) })
+        slot.gap(6)
+        slot.addView(card)
+        slot.gap(18)
+    }
+
+    private fun renderRequiredUpdate() {
+        val needed = update ?: return
+        root.addView(
+            updateRequiredPage(needed, BuildConfig.VERSION_NAME, onUpdate = { AppUpdates.act(this) }),
+            LinearLayout.LayoutParams(-1, 0, 1f),
+        )
+    }
+
+    private fun showUpdate(next: AppUpdate?) {
+        root.removeCallbacks(updateRetry)
+        if (next == update) return
+        val blocks = next?.required != null
+        val blocked = screen == Screen.UPDATE
+        // A required update waits until the words being spoken are written.
+        if (blocks && !blocked && voicePanel?.working == true) {
+            root.postDelayed(updateRetry, 1_000)
+            return
+        }
+        update = next
+        when {
+            blocks && !blocked -> {
+                beforeUpdate = screen
+                display(Screen.UPDATE)
+            }
+            blocked && !blocks -> display(beforeUpdate)
+            next != null && showDownload(root, next) -> Unit
+            blocked -> display(Screen.UPDATE)
+            else -> fillUpdateSlot()
         }
     }
 

@@ -1,5 +1,14 @@
 # Munia for Android
 
+## 0.2.3
+
+- Home tells you when a new version is out. The Google Play version downloads it while you keep using Munia,
+  then restarts when you're ready. The GitHub version opens the download page.
+- When a version is no longer supported, Munia asks you to update before you continue. Your settings and the
+  dictionary on your phone stay.
+- Beta testing has started, and more people are trying Munia.
+- What's new has one page for 0.2.1, 0.2.2 and 0.2.3.
+
 ## 0.2.2
 
 - Complete guide, next to Use in any app on Home, goes through the whole floating bubble guide.

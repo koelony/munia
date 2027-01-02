@@ -1,0 +1,21 @@
+<resources>
+    <string name="update_available">Update available</string>
+    <string name="update_available_version">Munia %1$s is available</string>
+    <string name="update_play_detail">Keep using Munia while it downloads from Google Play.</string>
+    <string name="update_play_required_detail">It downloads from Google Play.</string>
+    <string name="update_github_detail">Download it from GitHub and install it over this version.</string>
+    <string name="update_now">Update</string>
+    <string name="update_open_page">Download</string>
+    <string name="update_later">Later</string>
+    <string name="update_downloading">Downloading the update</string>
+    <string name="update_percent">%1$d%%</string>
+    <string name="update_ready">Update downloaded</string>
+    <string name="update_ready_detail">Restart Munia to finish installing it.</string>
+    <string name="update_restart">Restart Munia</string>
+    <string name="update_failed">Couldn’t download the update</string>
+    <string name="update_failed_detail">Check your connection, then try again.</string>
+    <string name="update_retry">Try again</string>
+    <string name="update_required_title">Update Munia to continue</string>
+    <string name="update_required_detail">Version %1$s is no longer supported. Update to %2$s or later.</string>
+    <string name="update_required_keeps">Your settings and the dictionary on this device stay.</string>
+</resources>

@@ -59,7 +59,7 @@ import kotlin.math.roundToInt
  * an active keyboard without switching input methods.
  */
 class MuniaFloatingService : AccessibilityService() {
-    private enum class NoticeAction { DISMISS, REQUEST_MIC, OPEN_SETTINGS, OPEN_PLAN, RETRY }
+    private enum class NoticeAction { DISMISS, REQUEST_MIC, OPEN_SETTINGS, OPEN_PLAN, OPEN_UPDATE, RETRY }
 
     private val stateMachine = FloatingBubbleStateMachine(FloatingBubbleState.HIDDEN)
     private val main = Handler(Looper.getMainLooper())
@@ -775,7 +775,10 @@ class MuniaFloatingService : AccessibilityService() {
                 return@withSelection
             }
             val relay = origin.device
+            AppUpdates.refresh(this)
             when {
+                AppUpdates.current?.required != null ->
+                    showTransientError(getString(R.string.update_required_title), NoticeAction.OPEN_UPDATE)
                 relay == null -> showTransientError(getString(R.string.health_choose), NoticeAction.OPEN_SETTINGS)
                 !relay.isHosted && !RelayNative.available -> showTransientError(RelayFailure.UNAVAILABLE.title(this@MuniaFloatingService), NoticeAction.OPEN_SETTINGS)
                 !canRecord() -> {
@@ -1785,7 +1788,8 @@ class MuniaFloatingService : AccessibilityService() {
         dismissNotice()
         when (action) {
             NoticeAction.REQUEST_MIC -> openMicrophonePermission()
-            NoticeAction.OPEN_SETTINGS -> openSpeechSettings()
+            // Munia shows the required update over any screen.
+            NoticeAction.OPEN_SETTINGS, NoticeAction.OPEN_UPDATE -> openSpeechSettings()
             NoticeAction.OPEN_PLAN -> openPlan(this)
             NoticeAction.RETRY -> RelayHealth.retry(this)
             NoticeAction.DISMISS -> Unit
@@ -2190,6 +2194,7 @@ class MuniaFloatingService : AccessibilityService() {
                 connection?.retry == true || noticeAction == NoticeAction.RETRY -> R.string.relay_retry
                 noticeAction == NoticeAction.REQUEST_MIC -> R.string.floating_settings_allow_mic
                 noticeAction == NoticeAction.OPEN_PLAN -> R.string.hosted_quota_upgrade_action
+                noticeAction == NoticeAction.OPEN_UPDATE -> R.string.update_now
                 else -> R.string.voice_open_setup
             })
         }
